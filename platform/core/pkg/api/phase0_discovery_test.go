@@ -18,7 +18,7 @@ func TestPhase0_B4B5_CodesignPromptIncludesSpecAndFailureFeedback(t *testing.T) 
 	table := json.RawMessage(`{"inputs":[0,1,2],"outputs":[3]}`)
 	best := &codesignTrial{Toffoli: 2, PeakQubits: 4, TQ: json.Number("8"), Candidate: "2ops:ccx,cx"}
 
-	prompt := buildCodesignPrompt(spec, table, 1, 64, nil, "output bit 3 mismatch on input 110", best)
+	prompt := buildCodesignPrompt(spec, table, 1, 64, nil, []string{"output bit 3 mismatch on input 110"}, best)
 	if !strings.Contains(prompt, `spec_kind="maj3"`) {
 		t.Fatalf("expected spec_kind in prompt, got: %s", prompt)
 	}

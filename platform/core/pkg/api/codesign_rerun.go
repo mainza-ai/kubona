@@ -463,7 +463,22 @@ func (s *Server) runCodesignRerun(ctx context.Context, runID string, req codesig
 	}
 	current := []codesignOp{}
 	var best *codesignTrial
-	lastFailure := ""
+	recentFailures := make([]string, 0, 5)
+	recordFailure := func(reason string) {
+		r := truncateReason(strings.TrimSpace(reason))
+		if r == "" {
+			r = "candidate failed verification"
+		}
+		for _, prev := range recentFailures {
+			if prev == r {
+				return
+			}
+		}
+		recentFailures = append(recentFailures, r)
+		if len(recentFailures) > 5 {
+			recentFailures = recentFailures[len(recentFailures)-5:]
+		}
+	}
 	stopped := ""
 	for step := 0; step < req.BudgetSteps; step++ {
 		if !local {
@@ -476,7 +491,7 @@ func (s *Server) runCodesignRerun(ctx context.Context, runID string, req codesig
 				break
 			}
 		}
-		prompt := buildCodesignPrompt(spec, req.SpecTable, step, codesignRerunMaxOps, current, lastFailure, best)
+		prompt := buildCodesignPrompt(spec, req.SpecTable, step, codesignRerunMaxOps, current, recentFailures, best)
 		callCtx, cancel := context.WithTimeout(ctx, codesignRerunCallTimeout)
 		text, chatResp, _, err := s.llmClient.CompleteCapped(callCtx, "codesign", []llm.ChatMessage{
 			{Role: "system", Content: "You propose reversible Kickmix circuits. Reply with JSON only."},
@@ -501,8 +516,9 @@ func (s *Server) runCodesignRerun(ctx context.Context, runID string, req codesig
 		}
 		candidate, perr := parseCodesignProposal(text, spec.NumQubits, codesignRerunMaxOps)
 		if perr != nil {
-			lastFailure = truncateReason("proposal refused: " + perr.Error())
-			resp.Trials = append(resp.Trials, codesignTrial{Step: step, Valid: false, Reason: lastFailure})
+			msg := truncateReason("proposal refused: " + perr.Error())
+			recordFailure(msg)
+			resp.Trials = append(resp.Trials, codesignTrial{Step: step, Valid: false, Reason: msg})
 			continue
 		}
 		res, eerr := s.evaluateCodesign(ctx, req, candidate)
@@ -519,7 +535,6 @@ func (s *Server) runCodesignRerun(ctx context.Context, runID string, req codesig
 		resp.Trials = append(resp.Trials, trial)
 		resp.Steps = step + 1
 		if res.Valid {
-			lastFailure = ""
 			tq, _ := res.TQ.Float64()
 			bestTQ := 0.0
 			if best != nil {
@@ -533,10 +548,7 @@ func (s *Server) runCodesignRerun(ctx context.Context, runID string, req codesig
 				current = candidate
 			}
 		} else {
-			lastFailure = truncateReason(res.Reason)
-			if lastFailure == "" {
-				lastFailure = "candidate failed verification"
-			}
+			recordFailure(res.Reason)
 		}
 		if !local && resp.EstimatedUSD >= budget {
 			stopped = "budget"
@@ -591,7 +603,7 @@ func summarizeCodesignOps(ops []codesignOp) string {
 	return fmt.Sprintf("%dops:%s", len(ops), strings.Join(names, ","))
 }
 
-func buildCodesignPrompt(spec codesignSpecMeta, specTable json.RawMessage, step, maxOps int, current []codesignOp, lastFailure string, best *codesignTrial) string {
+func buildCodesignPrompt(spec codesignSpecMeta, specTable json.RawMessage, step, maxOps int, current []codesignOp, recentFailures []string, best *codesignTrial) string {
 	gates := make([]string, 0, len(codesignGateArity))
 	for g := range codesignGateArity {
 		gates = append(gates, g)
@@ -612,8 +624,8 @@ func buildCodesignPrompt(spec codesignSpecMeta, specTable json.RawMessage, step,
 		fmt.Fprintf(&b, "Best valid frontier so far: T*Q=%s (toffoli=%d, peak_qubits=%d, ops=%s). ",
 			best.TQ.String(), best.Toffoli, best.PeakQubits, best.Candidate)
 	}
-	if strings.TrimSpace(lastFailure) != "" {
-		fmt.Fprintf(&b, "Previous proposal failed with: %s. Fix this failure and do not repeat the same invalid circuit. ", lastFailure)
+	if len(recentFailures) > 0 {
+		fmt.Fprintf(&b, "Recent failure signatures (%d distinct; fix these and do not cycle back to them): %s. ", len(recentFailures), strings.Join(recentFailures, " | "))
 	}
 	b.WriteString(`Reply with JSON only, no prose and no markdown: {"ops": [[name, [qubits], [cond]], ...]}. Do not use escaped quotes inside JSON strings.`)
 	return b.String()

@@ -1122,3 +1122,86 @@ func (s *HindsightStore) StartDecayDaemon(ctx context.Context) {
 func (s *HindsightStore) Reflect(summary string) *MemoryItem {
 	return s.Retain(BankMentalModels, fmt.Sprintf("Consolidated model: %s", summary), 1.0)
 }
+
+// RetireHarmfulLessons (M3) automatically retracts candidate lessons whose
+// outcome feedback is net-negative once at least minVotes outcomes have been
+// recorded (HarmfulCount > HelpfulCount). Retired lessons never re-enter recall.
+func (s *HindsightStore) RetireHarmfulLessons(tenantID string, minVotes int) []string {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	if minVotes <= 0 {
+		minVotes = 3
+	}
+	s.mu.RLock()
+	var toRetire []string
+	for id, item := range s.items {
+		itTenant := item.TenantID
+		if itTenant == "" {
+			itTenant = "default"
+		}
+		if itTenant != tenantID || item.RetractedAt != nil || item.ValidTo != nil {
+			continue
+		}
+		votes := item.HelpfulCount + item.HarmfulCount
+		if votes >= minVotes && item.HarmfulCount > item.HelpfulCount {
+			toRetire = append(toRetire, id)
+		}
+	}
+	s.mu.RUnlock()
+	retired := make([]string, 0, len(toRetire))
+	for _, id := range toRetire {
+		if err := s.RetractScoped(tenantID, id, "auto-retired: negative outcome feedback"); err == nil {
+			retired = append(retired, id)
+		}
+	}
+	return retired
+}
+
+// PromoteValidatedLessons (M3) promotes experiences that have earned at least
+// minHelpful positive outcomes with net positive balance into BankMentalModels.
+func (s *HindsightStore) PromoteValidatedLessons(tenantID string, minHelpful int) []string {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	if minHelpful <= 0 {
+		minHelpful = 2
+	}
+	s.mu.RLock()
+	type candidate struct {
+		id         string
+		content    string
+		readership string
+		importance float64
+	}
+	var promote []candidate
+	for id, item := range s.items {
+		itTenant := item.TenantID
+		if itTenant == "" {
+			itTenant = "default"
+		}
+		if itTenant != tenantID || item.RetractedAt != nil || item.ValidTo != nil || item.Bank != BankExperiences {
+			continue
+		}
+		if item.HelpfulCount >= minHelpful && item.HelpfulCount > item.HarmfulCount {
+			promote = append(promote, candidate{
+				id: id, content: item.Content, readership: item.Readership, importance: item.Importance,
+			})
+		}
+	}
+	s.mu.RUnlock()
+	promotedIDs := make([]string, 0, len(promote))
+	for _, c := range promote {
+		readership := c.readership
+		if readership == "" {
+			readership = "public"
+		}
+		imp := math.Min(1.0, math.Max(0.85, c.importance))
+		promoted := s.RetainScoped(tenantID, readership, BankMentalModels, c.content, imp, nil)
+		if promoted != nil {
+			_ = s.SupersedeScoped(tenantID, c.id, promoted.ID)
+			promotedIDs = append(promotedIDs, promoted.ID)
+		}
+	}
+	return promotedIDs
+}

@@ -25,7 +25,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from kubona.qec.catalog import CatalogEntry, build_builtin_catalog, lookup_catalog
-from kubona.qec.distance import prove_distance_milp
+from kubona.qec.distance import prove_distance_independent, prove_distance_milp
 from kubona.qec.gf2 import css_parameters, css_validate, is_decomposable_css
 
 CLAIM_SIG_DOMAIN = "kubona:discovery_claim:v1"
@@ -102,11 +102,23 @@ class DiscoveryClaim:
     reproduction_ci_high: float | None = None
     seeds: list[int] = field(default_factory=lambda: [7, 11])
     tool_versions: dict[str, str] = field(default_factory=dict)
+    # Q4 declared 4-tuple & 99% CI + second-decoder ranking invariance + independent solver check
+    declared_metric: str = "logical_error_rate"
+    declared_noise_model: str = "si1000"
+    declared_schedule_id: str = "default"
+    declared_decoder: str = "bplsd"
+    ci_level: float = 0.99
+    second_decoder: str | None = None
+    second_decoder_ci_high: float | None = None
+    second_decoder_baseline_ci_low: float | None = None
+    require_independent_distance_crosscheck: bool = False
     status: str = "candidate"  # candidate | verified | claimed | retracted
     operator_signoff: str | None = None
     operator_pubkey_hex: str | None = None
     operator_signature_hex: str | None = None
     retraction_reason: str | None = None
+    human_escalation_required: bool = False
+    escalation_code: str | None = None
     artifact_sha256: str = ""
     gates_digest: str = ""
     gate_report: dict[str, Any] = field(default_factory=dict)
@@ -217,7 +229,21 @@ def evaluate_seven_gates(
         "witness_sha256": witness_sha256,
     }
 
-    # Gate 4: better on declared metric at fixed qubit budget (non-overlapping 95% CIs)
+    # Gate 4: better on declared 4-tuple (metric, noise_model, schedule_id, decoder)
+    # at fixed qubit budget with non-overlapping CIs (default 99% CI).
+    declared_4tuple = {
+        "metric": str(claim.declared_metric or "").strip(),
+        "noise_model": str(claim.declared_noise_model or "").strip(),
+        "schedule_id": str(claim.declared_schedule_id or "").strip(),
+        "decoder": str(claim.declared_decoder or "").strip(),
+    }
+    if any(not v for v in declared_4tuple.values()):
+        gates["gate4_frontier"] = {
+            "passed": False,
+            "code": "incomplete_4tuple",
+            "reason": f"declared 4-tuple must be non-empty: {declared_4tuple}",
+        }
+        return _finalize_report(claim, gates, failed_gate="gate4_frontier", failure_code="incomplete_4tuple")
     if claim.total_qubits > claim.baseline_total_qubits:
         gates["gate4_frontier"] = {
             "passed": False,
@@ -232,7 +258,12 @@ def evaluate_seven_gates(
             "reason": f"code_ci_high {claim.code_ci_high} >= baseline_ci_low {claim.baseline_ci_low}",
         }
         return _finalize_report(claim, gates, failed_gate="gate4_frontier", failure_code="ci_overlap")
-    gates["gate4_frontier"] = {"passed": True, "code": "ok"}
+    gates["gate4_frontier"] = {
+        "passed": True,
+        "code": "ok",
+        "ci_level": float(claim.ci_level),
+        "declared_4tuple": declared_4tuple,
+    }
 
     # Gate 5: survives held-out conditions
     if not claim.held_out_noise_is_held_out or claim.held_out_ci_high >= claim.held_out_baseline_ci_low:
@@ -244,7 +275,9 @@ def evaluate_seven_gates(
         return _finalize_report(claim, gates, failed_gate="gate5_held_out", failure_code="held_out_failed")
     gates["gate5_held_out"] = {"passed": True, "code": "ok"}
 
-    # Gate 6: independently reproduced (>=2 distinct seeds + verified d_circ > 0 + measured reproduction CI below baseline)
+    # Gate 6: independently reproduced (>=2 distinct seeds + verified d_circ > 0 +
+    # measured reproduction CI below baseline + optional second-decoder ranking invariance +
+    # independent second exact distance solver cross-check).
     has_repro_ci = (
         claim.reproduction_ler is not None
         and claim.reproduction_ci_low is not None
@@ -259,15 +292,65 @@ def evaluate_seven_gates(
             "reason": f"reproduced={claim.reproduced}, has_repro_ci={has_repro_ci}, d_circ={claim.d_circ}, distinct_seeds={len(set(claim.seeds))}",
         }
         return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="not_reproduced")
+
+    # Second-decoder ranking invariance check (when supplied)
+    if claim.second_decoder is not None:
+        if str(claim.second_decoder).strip().lower() == declared_4tuple["decoder"].lower():
+            gates["gate6_reproduced"] = {
+                "passed": False,
+                "code": "second_decoder_not_distinct",
+                "reason": f"second_decoder {claim.second_decoder!r} must differ from primary {declared_4tuple['decoder']!r}",
+            }
+            return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="second_decoder_not_distinct")
+        if (
+            claim.second_decoder_ci_high is None
+            or claim.second_decoder_baseline_ci_low is None
+            or claim.second_decoder_ci_high >= claim.second_decoder_baseline_ci_low
+        ):
+            gates["gate6_reproduced"] = {
+                "passed": False,
+                "code": "second_decoder_ranking_failed",
+                "reason": f"advantage did not hold under second decoder {claim.second_decoder!r}",
+            }
+            return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="second_decoder_ranking_failed")
+
+    # Independent second exact distance solver cross-check (pure GF(2) MITM, zero HiGHS code)
+    indep_solver_status = "skipped_large_n"
+    if claim.require_independent_distance_crosscheck or params["n"] <= 36:
+        indep = prove_distance_independent(Hx, Hz, time_limit_s=5.0, max_weight=int(claim.d))
+        if indep.get("kind") == "proved":
+            if int(indep["value"]) != int(claim.d):
+                gates["gate6_reproduced"] = {
+                    "passed": False,
+                    "code": "independent_distance_mismatch",
+                    "reason": f"independent GF(2) solver proved d={indep['value']} != MILP d={claim.d}",
+                }
+                return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="independent_distance_mismatch")
+            indep_solver_status = "proved_agreement"
+        elif claim.require_independent_distance_crosscheck:
+            gates["gate6_reproduced"] = {
+                "passed": False,
+                "code": "independent_distance_unproved",
+                "reason": f"independent GF(2) solver did not finish within budget: {indep.get('certificate')}",
+            }
+            return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="independent_distance_unproved")
+        else:
+            indep_solver_status = "timeout_nonfatal"
+
     gates["gate6_reproduced"] = {
         "passed": True,
         "code": "ok",
         "d_circ": claim.d_circ,
         "distinct_seeds": len(set(claim.seeds)),
         "reproduction_ler": claim.reproduction_ler,
+        "second_decoder": claim.second_decoder,
+        "independent_distance_crosscheck": indep_solver_status,
     }
 
-    # Gate 7: frozen bundle + Ed25519 operator signature over (claim_id, artifact_sha256, gates_digest)
+    # Gate 7 (Two-Speed):
+    # - Gates 0-6 passing -> status="verified", internal_campaign_usable=True
+    #   (autonomous campaigns can immediately build on it).
+    # - Human Ed25519 sign-off -> status="claimed", external publication/deposit unlocked.
     digest = claim.freeze_artifact_sha256()
     gates_digest = hashlib.sha256(
         json.dumps(gates, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -289,6 +372,7 @@ def evaluate_seven_gates(
     claim.status = "claimed" if signed else "verified"
     claim.gate_report = {
         "all_deterministic_passed": True,
+        "internal_campaign_usable": True,
         "claimed": signed,
         "status": claim.status,
         "failed_gate": None,
@@ -307,15 +391,26 @@ def _finalize_report(
     failed_gate: str,
     failure_code: str,
 ) -> dict[str, Any]:
-    if claim.status in ("verified", "claimed"):
+    prev_status = claim.status
+    if prev_status == "verified":
+        # Two-speed Gate 7: auto-retract broken internal verified claims immediately.
         claim.status = "retracted"
         claim.retraction_reason = f"re-verification failed at {failed_gate}: {failure_code}"
+    elif prev_status == "claimed":
+        # Previously human-signed claim failed re-verification -> retract + immediate human escalation.
+        claim.status = "retracted"
+        claim.retraction_reason = f"re-verification failed at {failed_gate}: {failure_code}"
+        claim.human_escalation_required = True
+        claim.escalation_code = "contested_reverify_failed"
     report = {
         "all_deterministic_passed": False,
+        "internal_campaign_usable": False,
         "claimed": False,
         "status": claim.status,
         "failed_gate": failed_gate,
         "failure_code": failure_code,
+        "human_escalation_required": claim.human_escalation_required,
+        "escalation_code": claim.escalation_code,
         "gates": gates,
     }
     claim.gate_report = report
@@ -327,7 +422,8 @@ def reverify_claims(
     *,
     catalog: Sequence[CatalogEntry],
 ) -> list[dict[str, Any]]:
-    """Re-verify every stored claim against an updated catalog; demote failures to retracted."""
+    """Re-verify every stored claim against an updated catalog; auto-retract broken
+    verified claims and flag broken human-signed claims for immediate escalation."""
     results: list[dict[str, Any]] = []
     for cl in claims:
         rep = evaluate_seven_gates(cl, catalog=catalog)
@@ -337,5 +433,7 @@ def reverify_claims(
             "failed_gate": rep["failed_gate"],
             "failure_code": rep["failure_code"],
             "retraction_reason": cl.retraction_reason,
+            "human_escalation_required": cl.human_escalation_required,
+            "escalation_code": cl.escalation_code,
         })
     return results

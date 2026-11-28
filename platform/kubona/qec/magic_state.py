@@ -64,3 +64,36 @@ def hamming_15_1_3_parity_matrix() -> np.ndarray:
     """Canonical 4x15 binary parity-check matrix for the 15-to-1 ([[15,1,3]]) factory."""
     cols = [[(i >> b) & 1 for b in range(4)] for i in range(1, 16)]
     return np.array(cols, dtype=np.uint8).T
+
+
+def search_magic_state_parity_matrix(
+    n: int,
+    r: int,
+    *,
+    seed: int = 7,
+) -> dict[str, Any]:
+    """Phase Q5: Construct & verify a full-rank r x n binary parity-check matrix
+    satisfying the exact S5 distinct-nonzero-syndrome criterion (d >= 3) whenever
+    n <= 2^r - 1, computing its distillation yield exponent gamma = log(n/k)/log(3).
+    """
+    n_int, r_int = int(n), int(r)
+    if r_int < 2 or n_int <= r_int or n_int > (1 << r_int) - 1:
+        raise ValueError(f"require r >= 2 and r < n <= 2^r - 1; got n={n_int}, r={r_int}")
+    rng = np.random.default_rng(seed)
+    # Start with the r identity columns (guarantees full row rank r) + distinct nonzero columns.
+    id_cols = [1 << b for b in range(r_int)]
+    pool = [v for v in range(1, 1 << r_int) if v not in id_cols]
+    rng.shuffle(pool)
+    chosen = id_cols + pool[: n_int - r_int]
+    H = np.array([[(val >> b) & 1 for val in chosen] for b in range(r_int)], dtype=np.uint8)
+    ver = verify_magic_state_syndromes(H)
+    k = n_int - r_int
+    return {
+        "n": n_int,
+        "k": k,
+        "r": r_int,
+        "d_lower_bound": 3 if ver["distance_ge_3"] else 1,
+        "gamma": compute_gamma(n_int, k, 3),
+        "verified": ver["distance_ge_3"],
+        "H": H,
+    }

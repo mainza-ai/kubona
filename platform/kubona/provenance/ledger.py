@@ -426,3 +426,61 @@ def derive_label(input_labels: list[str], ctx_tenant: str) -> str:
     if not labels or all(l == "public" for l in labels):
         return "public"
     return f"tenant/{ctx_tenant}"
+
+
+def emit_to_kubonad_or_spool(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    session_id: str = "",
+    spool_path: str | os.PathLike | None = None,
+    core_url: str | None = None,
+    api_token: str | None = None,
+    timeout_s: float = 3.0,
+) -> dict[str, Any]:
+    """Two-Path Authoritative Ledger Ingestion (M1 / Doc 2 Gap #7):
+
+    1. Online path: when ``KUBONA_CORE_URL`` (or ``core_url``) and a token are
+       configured and reachable, append directly into Go ``ledger_events`` via
+       ``POST /api/ledger/append``.
+    2. Air-gapped / offline path (``network_mode="none"`` qec-worker, HPC batch,
+       local CLI): write into a hash-chained JSONL run-bundle spool whose chain
+       Go cryptographically verifies and anchors via ``IngestPythonSpool``.
+    """
+    import urllib.request
+
+    url = (core_url or os.environ.get("KUBONA_CORE_URL") or "").strip().rstrip("/")
+    token = (api_token or os.environ.get("KUBONA_API_TOKEN") or "").strip()
+    if url and token and spool_path is None:
+        body = json.dumps({
+            "session_id": session_id,
+            "event_type": kind,
+            "payload": payload,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{url}/api/ledger/append",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                if 200 <= resp.status < 300:
+                    return {"mode": "kubonad_live", "status": resp.status}
+        except Exception:
+            pass  # Fall through to durable hash-chained spool
+
+    target = Path(spool_path) if spool_path is not None else Path(
+        os.environ.get("KUBONA_STATE_DIR") or (Path.home() / ".kubona" / "state")
+    ) / "python_spool.jsonl"
+    spool = Ledger(path=target)
+    rec = spool.append(kind, payload)
+    return {
+        "mode": "airgapped_spool",
+        "spool_path": str(target),
+        "record_id": rec.record_id,
+        "record_hash": rec.record_hash,
+    }
