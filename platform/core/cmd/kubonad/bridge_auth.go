@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/mainza-ai/kubona/core/pkg/tracing"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
@@ -50,6 +51,10 @@ func bridgeSessionAssertionInterceptor(token string) grpc.UnaryClientInterceptor
 		}
 		if assertion != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "x-kubona-session-assertion", assertion)
+		}
+		// M4: propagate W3C traceparent end-to-end from Go HTTP/agent spans to Python bridge.
+		if span, ok := tracing.FromContext(ctx); ok {
+			ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", span.Traceparent())
 		}
 		return invoker(ctx, method, req, reply, cc, opts...)
 	}

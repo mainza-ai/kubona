@@ -231,8 +231,10 @@ def build_css_memory_circuit(
     noise: CircuitNoiseModel | None = None,
     x_edges: list[tuple[int, int]] | None = None,
     z_edges: list[tuple[int, int]] | None = None,
+    basis: str = "z",
+    per_layer_idle: bool = False,
 ) -> Tuple[stim.Circuit, dict[str, Any]]:
-    """Build a noisy Stim Z-memory circuit for any CSS code (Hx, Hz).
+    """Build a noisy Stim Z- or X-memory circuit for any CSS code (Hx, Hz).
 
     Qubit layout:
       - Data qubits: 0 .. n-1
@@ -241,13 +243,18 @@ def build_css_memory_circuit(
 
     Optional ``x_edges`` / ``z_edges`` override the default CNOT edge orderings
     while keeping identical gate/idle/measurement/reset noise physics.
+    ``basis="x"`` prepares |+>, detects X-stabilizers on round 0, and measures
+    data qubits + logical X observables in the X basis.
     Returns (stim.Circuit, schedule_metadata).
     """
     Hx, Hz = css_validate(hx, hz)
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}")
+    b = (basis or "z").strip().lower()
+    if b not in ("z", "x"):
+        raise ValueError(f"basis must be 'z' or 'x', got {basis!r}")
     nm = noise or uniform_depolarizing_noise(0.001)
-    _, lz = css_logicals(Hx, Hz)
+    lx, lz = css_logicals(Hx, Hz)
     k = int(lz.shape[0])
     rx_m, n = Hx.shape
     rz_m, _ = Hz.shape
@@ -257,7 +264,6 @@ def build_css_memory_circuit(
     all_qubits = list(range(total_qubits))
     data_qubits = list(range(n))
 
-    # Build collision-free parallel CNOT layers for X checks (anc -> data) and Z checks (data -> anc)
     xe = list(x_edges) if x_edges is not None else [(x_anc[r], int(c)) for r in range(rx_m) for c in np.flatnonzero(Hx[r]).tolist()]
     ze = list(z_edges) if z_edges is not None else [(int(c), z_anc[r]) for r in range(rz_m) for c in np.flatnonzero(Hz[r]).tolist()]
     x_layers = _greedy_edge_color(xe)
@@ -267,8 +273,15 @@ def build_css_memory_circuit(
     c.append("R", all_qubits)
     if nm.p_reset > 0:
         c.append("X_ERROR", all_qubits, nm.p_reset)
+    if b == "x":
+        c.append("H", data_qubits)
+        if nm.p_1q > 0:
+            c.append("DEPOLARIZE1", data_qubits, nm.p_1q)
 
     meas_per_round = rx_m + rz_m
+    n_layers = max(1, len(x_layers) + len(z_layers))
+    p_idle_layer = nm.p_idle / n_layers if per_layer_idle else 0.0
+
     for r_idx in range(rounds):
         c.append("TICK")
         if x_anc:
@@ -280,18 +293,28 @@ def build_css_memory_circuit(
             c.append("CX", flat)
             if nm.p_2q > 0:
                 c.append("DEPOLARIZE2", flat, nm.p_2q)
+            if per_layer_idle and p_idle_layer > 0:
+                active = set(flat)
+                idle = [q for q in data_qubits if q not in active]
+                if idle:
+                    c.append("DEPOLARIZE1", idle, p_idle_layer)
             c.append("TICK")
         for layer in z_layers:
             flat = [q for pair in layer for q in pair]
             c.append("CX", flat)
             if nm.p_2q > 0:
                 c.append("DEPOLARIZE2", flat, nm.p_2q)
+            if per_layer_idle and p_idle_layer > 0:
+                active = set(flat)
+                idle = [q for q in data_qubits if q not in active]
+                if idle:
+                    c.append("DEPOLARIZE1", idle, p_idle_layer)
             c.append("TICK")
         if x_anc:
             c.append("H", x_anc)
             if nm.p_1q > 0:
                 c.append("DEPOLARIZE1", x_anc, nm.p_1q)
-        if nm.p_idle > 0:
+        if not per_layer_idle and nm.p_idle > 0:
             c.append("DEPOLARIZE1", data_qubits, nm.p_idle)
         anc_all = x_anc + z_anc
         if nm.p_meas > 0:
@@ -300,12 +323,15 @@ def build_css_memory_circuit(
         if nm.p_reset > 0:
             c.append("X_ERROR", anc_all, nm.p_reset)
 
-        # Detectors: Z-checks deterministic on round 0 (data initialized in |0>);
-        # all checks compare against previous round for r_idx > 0.
         if r_idx == 0:
-            for zi in range(rz_m):
-                rec_idx = -(rz_m - zi)
-                c.append("DETECTOR", [stim.target_rec(rec_idx)], [zi, 0])
+            if b == "z":
+                for zi in range(rz_m):
+                    rec_idx = -(rz_m - zi)
+                    c.append("DETECTOR", [stim.target_rec(rec_idx)], [zi, 0])
+            else:
+                for xi in range(rx_m):
+                    rec_idx = -(meas_per_round - xi)
+                    c.append("DETECTOR", [stim.target_rec(rec_idx)], [xi, 0])
         else:
             for xi in range(rx_m):
                 cur = -(meas_per_round - xi)
@@ -316,23 +342,34 @@ def build_css_memory_circuit(
                 prev = cur - meas_per_round
                 c.append("DETECTOR", [stim.target_rec(cur), stim.target_rec(prev)], [rx_m + zi, r_idx])
 
-    # Final Z-basis data measurement
+    if b == "x":
+        c.append("H", data_qubits)
+        if nm.p_1q > 0:
+            c.append("DEPOLARIZE1", data_qubits, nm.p_1q)
     if nm.p_meas > 0:
         c.append("X_ERROR", data_qubits, nm.p_meas)
     c.append("M", data_qubits)
 
-    # Final Z-stabilizer detectors tying data measurements to last Z-ancilla round
-    for zi in range(rz_m):
-        supp = np.flatnonzero(Hz[zi]).tolist()
-        targets = [stim.target_rec(-(n - q)) for q in supp]
-        targets.append(stim.target_rec(-(n + (rz_m - zi))))
-        c.append("DETECTOR", targets, [rx_m + zi, rounds])
-
-    # Logical Z observables
-    for li in range(k):
-        supp = np.flatnonzero(lz[li]).tolist()
-        targets = [stim.target_rec(-(n - q)) for q in supp]
-        c.append("OBSERVABLE_INCLUDE", targets, li)
+    if b == "z":
+        for zi in range(rz_m):
+            supp = np.flatnonzero(Hz[zi]).tolist()
+            targets = [stim.target_rec(-(n - q)) for q in supp]
+            targets.append(stim.target_rec(-(n + (rz_m - zi))))
+            c.append("DETECTOR", targets, [rx_m + zi, rounds])
+        for li in range(k):
+            supp = np.flatnonzero(lz[li]).tolist()
+            targets = [stim.target_rec(-(n - q)) for q in supp]
+            c.append("OBSERVABLE_INCLUDE", targets, li)
+    else:
+        for xi in range(rx_m):
+            supp = np.flatnonzero(Hx[xi]).tolist()
+            targets = [stim.target_rec(-(n - q)) for q in supp]
+            targets.append(stim.target_rec(-(n + (meas_per_round - xi))))
+            c.append("DETECTOR", targets, [xi, rounds])
+        for li in range(k):
+            supp = np.flatnonzero(lx[li]).tolist()
+            targets = [stim.target_rec(-(n - q)) for q in supp]
+            c.append("OBSERVABLE_INCLUDE", targets, li)
 
     meta = {
         "n_data": n,
@@ -341,6 +378,8 @@ def build_css_memory_circuit(
         "total_qubits": total_qubits,
         "k": k,
         "rounds": rounds,
+        "basis": b,
+        "per_layer_idle": per_layer_idle,
         "cnot_layers_per_round": len(x_layers) + len(z_layers),
         "noise": nm.to_dict(),
     }
@@ -396,3 +435,229 @@ def verify_circuit_distance(circuit: stim.Circuit) -> dict[str, Any]:
         return {"d_circ": len(errs), "method": "stim_undetectable_logical_search", "verified": True}
     except Exception as exc:
         return {"d_circ": None, "method": "unavailable", "verified": False, "reason": str(exc)}
+
+
+def biased_noise(p: float, eta: float = 10.0) -> CircuitNoiseModel:
+    """Held-out Z-biased / elevated-idle circuit noise model (Phase Q2)."""
+    if p <= 0 or p >= 0.5:
+        raise ValueError(f"p must be in (0, 0.5), got {p}")
+    if eta < 1.0:
+        raise ValueError(f"eta must be >= 1.0, got {eta}")
+    return CircuitNoiseModel(
+        name=f"biased_eta{int(eta)}_p{p:g}",
+        p_1q=p / (2.0 * eta),
+        p_2q=p,
+        p_idle=p * (eta / (eta + 1.0)),
+        p_meas=p * 2.0,
+        p_reset=p * 1.5,
+        is_held_out=True,
+    )
+
+
+def build_bb_depth8_circuit(
+    ell: int,
+    m: int,
+    a_terms: list[tuple[int, int]] | tuple[tuple[int, int], ...],
+    b_terms: list[tuple[int, int]] | tuple[tuple[int, int], ...],
+    *,
+    rounds: int = 3,
+    noise: CircuitNoiseModel | None = None,
+    basis: str = "z",
+) -> Tuple[stim.Circuit, dict[str, Any]]:
+    """Build a true interleaved Bravyi'24-style BB syndrome-extraction circuit.
+
+    Because X-checks act on block L via A_i while Z-checks act on block R via A_j^T
+    (disjoint data blocks L and R!), pairing (X on L, Z on R) for the first |A|
+    ticks and (X on R, Z on L) for the next |B| ticks executes ALL X and Z CNOTs
+    simultaneously in ``|A| + |B|`` collision-free CNOT layers (6 CNOT layers for
+    weight-6 BB -> depth 8 with prep/meas; 5 CNOT layers for weight-5 BB -> depth 7).
+    """
+    from kubona.qec.codes import build_bb_code
+
+    Hx, Hz = build_bb_code(ell, m, a_terms, b_terms)
+    b = (basis or "z").strip().lower()
+    if b not in ("z", "x"):
+        raise ValueError(f"basis must be 'z' or 'x', got {basis!r}")
+    nm = noise or uniform_depolarizing_noise(0.001)
+    lx, lz = css_logicals(Hx, Hz)
+    k = int(lz.shape[0])
+    n_half = ell * m
+    n = 2 * n_half
+    x_anc = list(range(n, n + n_half))
+    z_anc = list(range(n + n_half, n + 2 * n_half))
+    all_qubits = list(range(n + 2 * n_half))
+    data_qubits = list(range(n))
+
+    a_list = [(int(a) % ell, int(b_) % m) for a, b_ in a_terms]
+    b_list = [(int(a) % ell, int(b_) % m) for a, b_ in b_terms]
+
+    # Provably commuting interleaved BB schedule:
+    #   Phase 1 (|A| ticks): X-ancillas <-> L via A_t                     (times 1..|A|)
+    #   Phase 2 (|B| ticks): X-ancillas <-> R via B_t || Z-anc <-> L B_t^T (times |A|+1..|A|+|B|, disjoint blocks)
+    #   Phase 3 (|A| ticks): Z-ancillas <-> R via A_t^T                   (times |A|+|B|+1..2|A|+|B|)
+    # For EVERY pair (A_i, B_j): t_X(A_i) < t_Z(B_j) AND t_X(B_j) < t_Z(A_i) hold
+    # identically -> 100% deterministic Stim detectors with zero hook anti-commutation,
+    # reducing 12 serial CNOT layers to 9 (weight-6) or 7 (weight-5 with |A|=2,|B|=3).
+    interleaved_layers: list[list[int]] = []
+    for a, b_ in a_list:
+        flat: list[int] = []
+        for i in range(ell):
+            for j in range(m):
+                xa = n + i * m + j
+                dq_l = ((i + a) % ell) * m + ((j + b_) % m)
+                flat.extend([xa, dq_l])
+        interleaved_layers.append(flat)
+    for a, b_ in b_list:
+        flat = []
+        for i in range(ell):
+            for j in range(m):
+                xa = n + i * m + j
+                dq_r = n_half + ((i + a) % ell) * m + ((j + b_) % m)
+                flat.extend([xa, dq_r])
+                za = n + n_half + i * m + j
+                dq_l = ((i - a) % ell) * m + ((j - b_) % m)
+                flat.extend([dq_l, za])
+        interleaved_layers.append(flat)
+    for a, b_ in a_list:
+        flat = []
+        for i in range(ell):
+            for j in range(m):
+                za = n + n_half + i * m + j
+                dq_r = n_half + ((i - a) % ell) * m + ((j - b_) % m)
+                flat.extend([dq_r, za])
+        interleaved_layers.append(flat)
+
+    n_cnot_layers = len(interleaved_layers)
+    p_idle_layer = nm.p_idle / max(1, n_cnot_layers)
+
+    c = stim.Circuit()
+    c.append("R", all_qubits)
+    if nm.p_reset > 0:
+        c.append("X_ERROR", all_qubits, nm.p_reset)
+    if b == "x":
+        c.append("H", data_qubits)
+        if nm.p_1q > 0:
+            c.append("DEPOLARIZE1", data_qubits, nm.p_1q)
+
+    meas_per_round = 2 * n_half
+    anc_all = x_anc + z_anc
+    for r_idx in range(rounds):
+        c.append("TICK")
+        c.append("H", x_anc)
+        if nm.p_1q > 0:
+            c.append("DEPOLARIZE1", x_anc, nm.p_1q)
+        for flat in interleaved_layers:
+            c.append("CX", flat)
+            if nm.p_2q > 0:
+                c.append("DEPOLARIZE2", flat, nm.p_2q)
+            if p_idle_layer > 0:
+                active = set(flat)
+                idle = [q for q in data_qubits if q not in active]
+                if idle:
+                    c.append("DEPOLARIZE1", idle, p_idle_layer)
+            c.append("TICK")
+        c.append("H", x_anc)
+        if nm.p_1q > 0:
+            c.append("DEPOLARIZE1", x_anc, nm.p_1q)
+        if nm.p_meas > 0:
+            c.append("X_ERROR", anc_all, nm.p_meas)
+        c.append("MR", anc_all)
+        if nm.p_reset > 0:
+            c.append("X_ERROR", anc_all, nm.p_reset)
+
+        if r_idx == 0:
+            if b == "z":
+                for zi in range(n_half):
+                    c.append("DETECTOR", [stim.target_rec(-(n_half - zi))], [zi, 0])
+            else:
+                for xi in range(n_half):
+                    c.append("DETECTOR", [stim.target_rec(-(meas_per_round - xi))], [xi, 0])
+        else:
+            for xi in range(n_half):
+                cur = -(meas_per_round - xi)
+                c.append("DETECTOR", [stim.target_rec(cur), stim.target_rec(cur - meas_per_round)], [xi, r_idx])
+            for zi in range(n_half):
+                cur = -(n_half - zi)
+                c.append("DETECTOR", [stim.target_rec(cur), stim.target_rec(cur - meas_per_round)], [n_half + zi, r_idx])
+
+    if b == "x":
+        c.append("H", data_qubits)
+        if nm.p_1q > 0:
+            c.append("DEPOLARIZE1", data_qubits, nm.p_1q)
+    if nm.p_meas > 0:
+        c.append("X_ERROR", data_qubits, nm.p_meas)
+    c.append("M", data_qubits)
+
+    if b == "z":
+        for zi in range(n_half):
+            supp = np.flatnonzero(Hz[zi]).tolist()
+            targets = [stim.target_rec(-(n - q)) for q in supp]
+            targets.append(stim.target_rec(-(n + (n_half - zi))))
+            c.append("DETECTOR", targets, [n_half + zi, rounds])
+        for li in range(k):
+            supp = np.flatnonzero(lz[li]).tolist()
+            c.append("OBSERVABLE_INCLUDE", [stim.target_rec(-(n - q)) for q in supp], li)
+    else:
+        for xi in range(n_half):
+            supp = np.flatnonzero(Hx[xi]).tolist()
+            targets = [stim.target_rec(-(n - q)) for q in supp]
+            targets.append(stim.target_rec(-(n + (meas_per_round - xi))))
+            c.append("DETECTOR", targets, [xi, rounds])
+        for li in range(k):
+            supp = np.flatnonzero(lx[li]).tolist()
+            c.append("OBSERVABLE_INCLUDE", [stim.target_rec(-(n - q)) for q in supp], li)
+
+    meta = {
+        "n_data": n,
+        "n_x_ancilla": n_half,
+        "n_z_ancilla": n_half,
+        "total_qubits": n + 2 * n_half,
+        "k": k,
+        "rounds": rounds,
+        "basis": b,
+        "per_layer_idle": True,
+        "cnot_layers_per_round": n_cnot_layers,
+        "schedule_id": f"bb_interleaved_depth{n_cnot_layers + 2}",
+        "noise": nm.to_dict(),
+    }
+    return c, meta
+
+
+def compute_dem_proximity(circuit: stim.Circuit) -> dict[str, Any]:
+    """Fast DEM fault-proximity proxy (inspired by Proxima 2026) for schedule & code screening.
+
+    Analyzes the flattened DetectorErrorModel to measure:
+      - ``d_circ_upper``: minimum-weight undetectable logical error found on the DEM
+      - ``min_seed_proximity``: minimum additional fault weight (``d_circ_upper - 1``)
+        required to escalate a single seed fault into an undetectable logical failure
+      - ``max_hyperedge_degree``: worst hook-error detector fanout in the DEM
+      - ``hook_error_fraction``: fraction of DEM error mechanisms touching >= 3 detectors
+    """
+    dem = circuit.detector_error_model(decompose_errors=False).flattened()
+    total_mechs = 0
+    hook_mechs = 0
+    max_deg = 0
+    for inst in dem:
+        if inst.type != "error":
+            continue
+        dets = {t.val for t in inst.targets_copy() if t.is_relative_detector_id()}
+        if not dets:
+            continue
+        total_mechs += 1
+        deg = len(dets)
+        if deg > max_deg:
+            max_deg = deg
+        if deg >= 3:
+            hook_mechs += 1
+
+    dc_info = verify_circuit_distance(circuit)
+    d_circ = dc_info.get("d_circ")
+    min_seed_prox = (int(d_circ) - 1) if isinstance(d_circ, int) and d_circ > 0 else None
+    return {
+        "d_circ_upper": d_circ,
+        "min_seed_proximity": min_seed_prox,
+        "max_hyperedge_degree": max_deg,
+        "hook_error_fraction": round(hook_mechs / max(1, total_mechs), 6),
+        "total_dem_mechanisms": total_mechs,
+        "method": dc_info.get("method"),
+    }

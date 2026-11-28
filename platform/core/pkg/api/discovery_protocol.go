@@ -12,6 +12,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -236,7 +237,55 @@ func normalizeDiscoveryStepSpec(goal string, step *discoveryStep) {
 	}
 }
 
-func planDiscoveryWithLLM(ctx context.Context, cli *llm.Client, goal string) ([]discoveryStep, string, string, error) {
+// buildDiscoveryLabContext summarizes recent session runs, QEC outcomes, and
+// failures so the discovery planner reasons from actual lab history instead of
+// a blind goal-only prompt (M2 / Doc 2 #5).
+func (s *Server) buildDiscoveryLabContext(sessionID string) string {
+	if s == nil || s.ledger == nil || strings.TrimSpace(sessionID) == "" {
+		return ""
+	}
+	var b strings.Builder
+	if runs, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 8}); err == nil && len(runs) > 0 {
+		b.WriteString("Recent QEC runs in this session (do not repeat identical failed/executed keys):\n")
+		for _, r := range runs {
+			fmt.Fprintf(&b, "- run_id=%s code=%s n=%d k=%d d=%d p=%.4g shots=%d decoder=%s exec=%s meas=%s outcome=%s",
+				r.RunID, r.CodeFamily, r.N, r.K, r.DProved, r.PPhysical, r.Shots, r.Decoder, r.ExecutionStatus, r.MeasurementStatus, r.ScientificOutcome)
+			if r.LogicalErrorRate > 0 {
+				fmt.Fprintf(&b, " ler=%.4e", r.LogicalErrorRate)
+			}
+			b.WriteString("\n")
+		}
+	}
+	if events, err := s.ledger.GetRecentEvents(sessionID, 25); err == nil && len(events) > 0 {
+		failures := 0
+		for _, ev := range events {
+			payloadStr := string(ev.Payload)
+			if ev.EventType == "discovery_protocol_failed" || ev.EventType == "job_failed" || ev.EventType == "discovery_step" {
+				if strings.Contains(payloadStr, `"failed"`) || strings.Contains(payloadStr, `"refused"`) || strings.Contains(payloadStr, `"timeout"`) {
+					if failures == 0 {
+						b.WriteString("Recent failed/refused steps (avoid repeating the same failure mode):\n")
+					}
+					snippet := payloadStr
+					if len(snippet) > 180 {
+						snippet = snippet[:180] + "…"
+					}
+					fmt.Fprintf(&b, "- [%s] %s\n", ev.EventType, snippet)
+					failures++
+					if failures >= 5 {
+						break
+					}
+				}
+			}
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if len(out) > 3000 {
+		out = out[:3000] + "…"
+	}
+	return out
+}
+
+func planDiscoveryWithLLM(ctx context.Context, cli *llm.Client, goal string, labContext string) ([]discoveryStep, string, string, error) {
 	if strings.TrimSpace(goal) == "" {
 		return nil, "", "", fmt.Errorf("goal is required")
 	}
@@ -246,13 +295,18 @@ func planDiscoveryWithLLM(ctx context.Context, cli *llm.Client, goal string) ([]
 	}
 	callCtx, cancel := context.WithTimeout(ctx, discoveryLLMTimeout())
 	defer cancel()
-	content, _, _, err := cli.CompleteCapped(callCtx, "copilot", []llm.ChatMessage{
-		{
-			Role:    "system",
-			Content: "You are Kubona's scientific discovery planner. Output ONLY valid JSON: {\"reason\":\"...\",\"steps\":[{\"kind\":\"" + strings.Join(discoveryPlannerKinds, "|") + "\",\"spec\":{...},\"budget_usd\":0}]}. Max 5 steps. Use flat Kubona spec fields: for vqe/vqe_repeats/excited_state/geometry_optimization/reaction include \"molecule\" (e.g. \"H2\",\"LiH\",\"H2O\"), \"bond_distance\" (number), \"layers\" (int), \"shots\" (int), \"max_iterations\" (int); for pes include \"molecule\",\"r_min\",\"r_max\",\"steps\",\"layers\",\"shots\",\"max_iterations\"; for spin_chain/lattice_dynamics/thermodynamic_limit include \"num_qubits\",\"layers\",\"shots\",\"max_iterations\".",
+	stableSys := "You are Kubona's scientific discovery planner. Output ONLY valid JSON: {\"reason\":\"...\",\"steps\":[{\"kind\":\"" + strings.Join(discoveryPlannerKinds, "|") + "\",\"spec\":{...},\"budget_usd\":0}]}. Max 5 steps. Use flat Kubona spec fields: for vqe/vqe_repeats/excited_state/geometry_optimization/reaction include \"molecule\" (e.g. \"H2\",\"LiH\",\"H2O\"), \"bond_distance\" (number), \"layers\" (int), \"shots\" (int), \"max_iterations\" (int); for pes include \"molecule\",\"r_min\",\"r_max\",\"steps\",\"layers\",\"shots\",\"max_iterations\"; for spin_chain/lattice_dynamics/thermodynamic_limit include \"num_qubits\",\"layers\",\"shots\",\"max_iterations\"."
+	msgs := llm.AssemblePromptLayout(
+		stableSys,
+		[]string{
+			"Only emit supported Kubona experiment kinds.",
+			"Never repeat a previously failed identical experiment without changing a parameter.",
 		},
-		{Role: "user", Content: goal},
-	}, 1024)
+		"",
+		labContext,
+		[]llm.ChatMessage{{Role: "user", Content: goal}},
+	)
+	content, _, _, err := cli.CompleteCapped(callCtx, "copilot", msgs, 1024)
 	fallbackReason := ""
 	if err != nil {
 		fallbackReason = "llm error: " + err.Error()
@@ -392,7 +446,7 @@ func (s *Server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		planned, reason, _, perr := planDiscoveryWithLLM(r.Context(), s.llmClient, req.Goal)
+		planned, reason, _, perr := planDiscoveryWithLLM(r.Context(), s.llmClient, req.Goal, s.buildDiscoveryLabContext(sid))
 		if perr != nil {
 			WriteAPIError(w, "bad_request", perr.Error(), nil)
 			return
@@ -617,13 +671,14 @@ func (s *Server) handleDiscoveryPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Goal string `json:"goal"`
+		SessionID string `json:"session_id,omitempty"`
+		Goal      string `json:"goal"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid plan request: %v", err), nil)
 		return
 	}
-	steps, reason, fallbackReason, err := planDiscoveryWithLLM(r.Context(), s.llmClient, req.Goal)
+	steps, reason, fallbackReason, err := planDiscoveryWithLLM(r.Context(), s.llmClient, req.Goal, s.buildDiscoveryLabContext(req.SessionID))
 	if err != nil {
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
