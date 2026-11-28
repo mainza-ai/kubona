@@ -14,6 +14,12 @@ import pytest
 
 
 def test_codesign_durable_state_outside_tmp_and_atomic_roundtrip(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+
+    platform_root = str(Path(__file__).resolve().parents[1])
+    if platform_root not in sys.path:
+        sys.path.insert(0, platform_root)
     from bridge.codesign_ops import _durable_state_root, run_op
 
     monkeypatch.delenv("KUBONA_STATE_DIR", raising=False)

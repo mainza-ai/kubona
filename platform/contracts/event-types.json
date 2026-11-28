@@ -243,6 +243,17 @@
         "loop_id"
       ]
     },
+    "blackboard_message": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Typed, schema-validated multi-agent Blackboard envelope (proposal, blinded review, objection, verdict, digest, escalation, halt).",
+      "required": [
+        "message_id",
+        "type",
+        "author"
+      ]
+    },
     "campaign_replanned": {
       "emitters": [
         "go"
@@ -353,6 +364,17 @@
         "ok"
       ]
     },
+    "context_checkpoint_saved": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Validated staged-compaction context checkpoint persisted with verbatim constraints and ledger-checked run IDs.",
+      "required": [
+        "checkpoint_id",
+        "session_id",
+        "stage"
+      ]
+    },
     "custom_agent_deleted": {
       "emitters": [
         "go"
@@ -453,6 +475,27 @@
       "payload": "Disk guard entered WARN.",
       "required": [
         "bytes_available"
+      ]
+    },
+    "dispute_opened": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Scientific contradiction detected between two lab_claims under overlapping conditions; discriminating experiment queued.",
+      "required": [
+        "dispute_id",
+        "claim_a_id",
+        "claim_b_id"
+      ]
+    },
+    "dispute_resolved": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Scientific dispute resolved with winning claim and losing claim superseded.",
+      "required": [
+        "dispute_id",
+        "resolved_by"
       ]
     },
     "experiment": {
@@ -694,6 +737,37 @@
       "payload": "Ledger job started by a worker.",
       "required": [
         "job_id"
+      ]
+    },
+    "lab_claim_recorded": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Bitemporal structured scientific claim recorded with write-time relation classification.",
+      "required": [
+        "claim_id",
+        "relation",
+        "subject"
+      ]
+    },
+    "lab_claim_retracted": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Structured scientific claim retracted and excluded from active retrieval.",
+      "required": [
+        "claim_id",
+        "reason"
+      ]
+    },
+    "lab_claim_superseded": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Structured scientific claim superseded by higher-precision or newer measurement.",
+      "required": [
+        "old_claim_id",
+        "new_claim_id"
       ]
     },
     "lease_issued": {
@@ -973,6 +1047,17 @@
         "obligation_id",
         "subject_kind",
         "subject_id"
+      ]
+    },
+    "notebook_entry_appended": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Typed append-only campaign notebook entry recorded.",
+      "required": [
+        "entry_id",
+        "campaign_id",
+        "entry_type"
       ]
     },
     "obligation_closed": {
@@ -1290,6 +1375,28 @@
       "required": [
         "proposal_id",
         "job_id"
+      ]
+    },
+    "python_spool_anchored": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Verified air-gapped Python JSONL provenance spool anchored into Go ledger_events.",
+      "required": [
+        "spool_sha256",
+        "head_record_hash",
+        "record_count"
+      ]
+    },
+    "qec_run_recorded": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Structured QEC experiment attempt recorded in qec_runs.",
+      "required": [
+        "run_id",
+        "experiment_key",
+        "execution_status"
       ]
     },
     "session_created": {

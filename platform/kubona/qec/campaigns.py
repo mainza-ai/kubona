@@ -1,5 +1,6 @@
-"""Phase 5 Frontier Campaigns: Campaign A (Heron-r2 Held-Out Catalog Benchmark)
-and Campaign B (Verifier-in-the-Loop Syndrome-Extraction Schedule Optimization).
+"""Phase 5 & Q5 Frontier Campaigns:
+- Campaign A (Heron-r2 Held-Out Catalog Benchmark + Joint Weight-5 OpenEvolve Code+Schedule Search)
+- Campaign B (Verifier-in-the-Loop Syndrome-Extraction Schedule Optimization + Weight-5 BB DEM-Proximity)
 """
 
 from __future__ import annotations
@@ -7,24 +8,32 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import time
+from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
 import stim
 
+from kubona.qec.canon import canonical_fingerprint
 from kubona.qec.circuits import (
     CircuitNoiseModel,
+    build_bb_depth8_circuit,
     build_css_memory_circuit,
     build_surface_code_memory_circuit,
+    compute_dem_proximity,
     heron_calibration_noise,
     load_heron_calibration_from_ledger,
     si1000_noise,
     verify_circuit_distance,
 )
 from kubona.qec.codes import KNOWN_BB_SPECS, build_bb_code
-from kubona.qec.gf2 import css_logicals, css_validate
+from kubona.qec.distance import prove_distance_milp
+from kubona.qec.evolve import OpenEvolveQecSearch
+from kubona.qec.gf2 import css_logicals, css_parameters, css_validate
+from kubona.qec.records import ArtifactStore, RunManifest, compute_experiment_key
 from kubona.qec.search import verifier_in_loop_refine
-from kubona.qec.sim import simulate_memory_circuit
+from kubona.qec.sim import benchmark_css_vs_surface, simulate_memory_circuit
 
 # Exact frozen IBM Heron r2 calibration snapshot from Kubona's ledger record
 # for `cal_8f65e57d6f49` (ibm_kingston, 2026-11-24).
@@ -188,9 +197,6 @@ def run_campaign_b_schedule_search(
 
     best: dict[str, Any] | None = None
     history: list[dict[str, Any]] = []
-
-    # P2-9: Verifier-in-the-loop schedule search — track structured verifier feedback
-    # (hook-error d_circ drop / excessive CNOT depth) and feed it into each proposal step.
     feedback: list[str] = []
     best_x = list(base_x)
     best_z = list(base_z)
@@ -200,10 +206,8 @@ def run_campaign_b_schedule_search(
         z_ord = list(best_z)
         if t > 0:
             if feedback and "hook_error" in feedback[-1]:
-                # Perturb Z-check ordering preferentially when d_circ dropped
                 rng.shuffle(z_ord)
             elif feedback and "depth" in feedback[-1]:
-                # Interleave X/Z ordering to reduce greedy edge-coloring chromatic layers
                 rng.shuffle(x_ord)
                 rng.shuffle(z_ord)
             else:
@@ -215,7 +219,6 @@ def run_campaign_b_schedule_search(
         rec = {"trial": t, "cnot_depth": depth, "d_circ": d_circ, "verified": bool(d_info.get("verified"))}
         history.append(rec)
 
-        # Rank lexicographically: maximize d_circ, then minimize cnot_depth
         if best is None or (d_circ, -depth) > (best["d_circ"], -best["cnot_depth"]):
             best = dict(rec)
             best["_circuit"] = circ
@@ -227,7 +230,6 @@ def run_campaign_b_schedule_search(
             elif depth > best["cnot_depth"]:
                 feedback.append(f"trial {t}: depth {depth} > {best['cnot_depth']}")
 
-    # Also expose verifier_in_loop_refine helper reference for code-level refinement
     _ = verifier_in_loop_refine
 
     assert best is not None
@@ -250,4 +252,202 @@ def run_campaign_b_schedule_search(
         "baseline_depth": history[0]["cnot_depth"],
         "baseline_d_circ": history[0]["d_circ"],
         "history": history,
+    }
+
+
+def run_campaign_b_weight5_schedule_search(
+    ell: int,
+    m: int,
+    a_terms: Sequence[tuple[int, int]],
+    b_terms: Sequence[tuple[int, int]],
+    *,
+    p: float = 0.003,
+    rounds: int = 3,
+    shots: int = 2000,
+    decoder: str = "bplsd",
+    seed: int = 7,
+    artifact_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Phase Q5 Campaign B: compare serial vs provably commuting interleaved BB
+    schedule on weight-5 BB/PBB codes using Proxima-2026 DEM-proximity screening
+    and circuit-level BP-LSD/BP-OSD LER, emitting an M1 RunManifest when
+    ``artifact_root`` is supplied.
+    """
+    t0 = time.monotonic()
+    hx, hz = build_bb_code(ell, m, a_terms, b_terms)
+    params = css_parameters(hx, hz)
+    code_hash = canonical_fingerprint(hx, hz)
+    nm = si1000_noise(p)
+
+    serial_circ, serial_meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm)
+    inter_circ, inter_meta = build_bb_depth8_circuit(ell, m, a_terms, b_terms, rounds=rounds, noise=nm)
+    prox_serial = compute_dem_proximity(serial_circ)
+    prox_inter = compute_dem_proximity(inter_circ)
+
+    res_serial = simulate_memory_circuit(
+        serial_circ,
+        shots=shots,
+        rounds=rounds,
+        num_logicals=params["k"],
+        decoder=decoder,
+        seed=seed,
+        code_name="css_serial_v1",
+        noise_meta=serial_meta["noise"],
+    )
+    inter_sched_id = f"bb_interleaved_2a_plus_b_w{len(a_terms) + len(b_terms)}"
+    res_inter = simulate_memory_circuit(
+        inter_circ,
+        shots=shots,
+        rounds=rounds,
+        num_logicals=params["k"],
+        decoder=decoder,
+        seed=seed,
+        code_name=inter_sched_id,
+        noise_meta=inter_meta["noise"],
+    )
+    res_serial["schedule_id"] = "css_serial_v1"
+    res_inter["schedule_id"] = inter_sched_id
+    res_serial["experiment_key"] = compute_experiment_key(
+        code_canonical_hash=code_hash,
+        schedule_id="css_serial_v1",
+        noise_model=nm.name,
+        noise_params=serial_meta["noise"],
+        decoder=decoder,
+        decoder_params={},
+        p_physical=p,
+        rounds=rounds,
+        basis="z",
+    )
+    res_inter["experiment_key"] = compute_experiment_key(
+        code_canonical_hash=code_hash,
+        schedule_id=inter_sched_id,
+        noise_model=nm.name,
+        noise_params=inter_meta["noise"],
+        decoder=decoder,
+        decoder_params={},
+        p_physical=p,
+        rounds=rounds,
+        basis="z",
+    )
+
+    winner = res_inter if res_inter["ler"] <= res_serial["ler"] else res_serial
+    manifest_hash = ""
+    run_id = f"campB_{code_hash[:10]}_{seed}"
+    if artifact_root is not None:
+        store = ArtifactStore(artifact_root)
+        hx_dig = store.put_json(hx.tolist())
+        hz_dig = store.put_json(hz.tolist())
+        circ_dig = store.put_bytes(str(inter_circ).encode("utf-8"))
+        manifest = RunManifest(
+            run_id=run_id,
+            experiment_key=winner["experiment_key"],
+            code_canonical_hash=code_hash,
+            schedule_id=winner["schedule_id"],
+            noise_model=nm.name,
+            decoder=decoder,
+            p_physical=p,
+            rounds=rounds,
+            basis="z",
+            seeds=[seed],
+            blobs={"hx.json": hx_dig, "hz.json": hz_dig, "circuit.stim": circ_dig},
+            summary={
+                "campaign": "B",
+                "ell": ell,
+                "m": m,
+                "shots": shots,
+                "errors": int(winner["errors"]),
+                "logical_error_rate": float(winner["ler"]),
+            },
+        )
+        manifest_hash = store.write_manifest(manifest)
+
+    return {
+        "campaign": "B",
+        "run_id": run_id,
+        "code_canonical_hash": code_hash,
+        "n": params["n"],
+        "k": params["k"],
+        "dem_proximity_serial": prox_serial,
+        "dem_proximity_interleaved": prox_inter,
+        "serial_result": res_serial,
+        "interleaved_result": res_inter,
+        "best_schedule": winner["schedule_id"],
+        "manifest_hash": manifest_hash,
+        "runtime_s": round(time.monotonic() - t0, 4),
+    }
+
+
+def run_campaign_a_joint_code_schedule_search(
+    ell: int,
+    m: int,
+    *,
+    weight_a: int = 3,
+    weight_b: int = 2,
+    generations: int = 2,
+    num_islands: int = 2,
+    p: float = 0.003,
+    rounds: int = 2,
+    shots: int = 1000,
+    seed: int = 7,
+    checkpoint_db: str | Path | None = None,
+    campaign_id: str = "campA_weight5_bb",
+) -> dict[str, Any]:
+    """Phase Q5 Campaign A: joint weight-5 BB code + schedule evolutionary search
+    via OpenEvolve, promoting the top frontier candidate to exact full-group MILP
+    distance and matched-budget rotated surface comparison.
+    """
+    t0 = time.monotonic()
+    eng = OpenEvolveQecSearch(
+        ell=ell,
+        m=m,
+        num_islands=num_islands,
+        weight_a=weight_a,
+        weight_b=weight_b,
+        seed=seed,
+    )
+    ver = 0
+    for g in range(max(1, int(generations))):
+        eng.step_with_proposer(generation=g)
+        if checkpoint_db is not None:
+            ver = eng.save_checkpoint(
+                checkpoint_db,
+                campaign_id,
+                session_id="campaign-a",
+                generation=g + 1,
+                expected_version=ver,
+            )
+
+    top = eng.top_k(3)
+    promoted: dict[str, Any] | None = None
+    if top:
+        best = top[0]
+        hx, hz = build_bb_code(best.ell, best.m, best.a_terms, best.b_terms)
+        exact = prove_distance_milp(hx, hz, time_limit_s=10.0)
+        bench = benchmark_css_vs_surface(
+            hx,
+            hz,
+            noise=si1000_noise(p),
+            rounds=rounds,
+            shots=shots,
+            decoder="bplsd",
+            seed=seed,
+        )
+        promoted = {
+            "program_hash": best.program_hash,
+            "n": best.n,
+            "k": best.k,
+            "d_exact": exact.get("value"),
+            "d_kind": exact.get("kind"),
+            "dem_proximity": best.dem_proximity,
+            "benchmark_vs_surface": bench,
+        }
+
+    return {
+        "campaign": "A",
+        "campaign_id": campaign_id,
+        "evaluations": eng.evaluations,
+        "archive_size": len(eng.archive),
+        "checkpoint_version": ver,
+        "promoted": promoted,
+        "runtime_s": round(time.monotonic() - t0, 4),
     }

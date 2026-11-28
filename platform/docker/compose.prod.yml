@@ -97,8 +97,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '2.0'
-          memory: 4G
+          cpus: '${KUBONA_BRIDGE_CPUS:-2.0}'
+          memory: ${KUBONA_BRIDGE_MEMORY:-4G}
     healthcheck:
       test: ["CMD", "python", "-c", "import grpc; grpc.channel_ready_future(grpc.insecure_channel('unix:///run/kubona/bridge.sock')).result(timeout=4)"]
       interval: 15s
@@ -455,8 +455,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '2.0'
-          memory: 4G
+          cpus: '${KUBONA_QEC_WORKER_CPUS:-2.0}'
+          memory: ${KUBONA_QEC_WORKER_MEMORY:-4G}
 
 volumes:
   kubona-state:

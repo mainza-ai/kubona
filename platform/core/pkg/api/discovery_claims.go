@@ -710,6 +710,33 @@ func (s *Server) deriveServerSideDiscoveryClaim(
 			baseLo = bLo
 			hasBaseLo = true
 		}
+		// Phase Q2: actively wire pkg/qec/claim.go ValidateFixedBudgetCodeClaim
+		// whenever decoder_latency_us and cycle_time_us are reported on the sim job.
+		if g4 && okSimQ && okBaseQ {
+			decLat, okLat := asFloatField(simRes, "decoder_latency_us")
+			cycUs, okCyc := asFloatField(simRes, "cycle_time_us")
+			dCircVal, _ := asFloatField(simRes, "d_circ")
+			if okLat && okCyc {
+				fbClaim := qec.FixedBudgetCodeClaim{
+					N:                   int(nVal),
+					K:                   int(kVal),
+					D:                   int(dVal),
+					DKind:               dKind,
+					DCirc:               int(dCircVal),
+					TotalQubits:         int(simQ),
+					BaselineTotalQubits: int(baseQ),
+					CodeLERUpper95:      simHi,
+					BaselineLERLower95:  bLo,
+					HeldOutSurvived:     true,
+					DecoderLatencyUs:    decLat,
+					CycleTimeUs:         cycUs,
+				}
+				if ferr := qec.ValidateFixedBudgetCodeClaim(fbClaim); ferr != nil {
+					g4 = false
+					g4Reason = "fixed_budget_claim_refused: " + ferr.Error()
+				}
+			}
+		}
 	}
 
 	// N9 Gate 5: held-out sim bound to evalCodeName, matching held-out snapshot, non-overlapping CI vs held-out baseline

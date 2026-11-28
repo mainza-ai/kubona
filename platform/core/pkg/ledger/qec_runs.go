@@ -1,0 +1,959 @@
+package ledger
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Schema 20 (M1): authoritative QEC experiment attempt store (qec_runs),
+// durable optimistic-versioned search checkpoints (qec_search_checkpoints),
+// and append-only typed campaign notebook (campaign_notebook).
+// Strict standard SQL behind ExperimentStore so a future pgx/PostgreSQL
+// implementation requires zero business-logic rewrite.
+const qecRunsSchema = `
+	CREATE TABLE IF NOT EXISTS qec_runs (
+		run_id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL DEFAULT '',
+		plan_id TEXT NOT NULL DEFAULT '',
+		hypothesis_id TEXT NOT NULL DEFAULT '',
+		campaign_id TEXT NOT NULL DEFAULT '',
+		parent_run_id TEXT NOT NULL DEFAULT '',
+		retry_of_run_id TEXT NOT NULL DEFAULT '',
+		requested_by TEXT NOT NULL DEFAULT '',
+		code_canonical_hash TEXT NOT NULL DEFAULT '',
+		code_family TEXT NOT NULL DEFAULT '',
+		n INTEGER NOT NULL DEFAULT 0,
+		k INTEGER NOT NULL DEFAULT 0,
+		d_proved INTEGER NOT NULL DEFAULT 0,
+		generator_program_hash TEXT NOT NULL DEFAULT '',
+		schedule_id TEXT NOT NULL DEFAULT '',
+		noise_model TEXT NOT NULL DEFAULT '',
+		noise_params_json TEXT NOT NULL DEFAULT '{}',
+		decoder TEXT NOT NULL DEFAULT '',
+		decoder_params_json TEXT NOT NULL DEFAULT '{}',
+		p_physical REAL NOT NULL DEFAULT 0,
+		rounds INTEGER NOT NULL DEFAULT 0,
+		basis TEXT NOT NULL DEFAULT 'z',
+		git_sha TEXT NOT NULL DEFAULT '',
+		dirty_diff_hash TEXT NOT NULL DEFAULT '',
+		env_lock_hash TEXT NOT NULL DEFAULT '',
+		container_digest TEXT NOT NULL DEFAULT '',
+		seeds_json TEXT NOT NULL DEFAULT '[]',
+		host TEXT NOT NULL DEFAULT '',
+		cores INTEGER NOT NULL DEFAULT 0,
+		shots INTEGER NOT NULL DEFAULT 0,
+		errors INTEGER NOT NULL DEFAULT 0,
+		logical_error_rate REAL NOT NULL DEFAULT 0,
+		ci_low REAL NOT NULL DEFAULT 0,
+		ci_high REAL NOT NULL DEFAULT 0,
+		ci_level REAL NOT NULL DEFAULT 0.99,
+		runtime_s REAL NOT NULL DEFAULT 0,
+		cost_usd REAL NOT NULL DEFAULT 0,
+		artifact_manifest_hash TEXT NOT NULL DEFAULT '',
+		execution_status TEXT NOT NULL DEFAULT 'planned',
+		measurement_status TEXT NOT NULL DEFAULT 'invalid',
+		scientific_outcome TEXT NOT NULL DEFAULT 'not-assessed',
+		notes TEXT NOT NULL DEFAULT '',
+		experiment_key TEXT NOT NULL DEFAULT '',
+		version INTEGER NOT NULL DEFAULT 1,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_qec_runs_exp_key ON qec_runs(experiment_key, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_qec_runs_code_hash ON qec_runs(code_canonical_hash, p_physical);
+	CREATE INDEX IF NOT EXISTS idx_qec_runs_campaign ON qec_runs(campaign_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_qec_runs_session ON qec_runs(session_id, created_at DESC);
+
+	CREATE TABLE IF NOT EXISTS qec_search_checkpoints (
+		campaign_id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL DEFAULT '',
+		version INTEGER NOT NULL DEFAULT 1,
+		generation INTEGER NOT NULL DEFAULT 0,
+		state_json TEXT NOT NULL,
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE TABLE IF NOT EXISTS campaign_notebook (
+		entry_id TEXT PRIMARY KEY,
+		campaign_id TEXT NOT NULL,
+		session_id TEXT NOT NULL DEFAULT '',
+		entry_type TEXT NOT NULL,
+		author TEXT NOT NULL DEFAULT '',
+		body TEXT NOT NULL,
+		evidence_run_ids_json TEXT NOT NULL DEFAULT '[]',
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_campaign_notebook_campaign ON campaign_notebook(campaign_id, created_at ASC);
+`
+
+// ErrVersionConflict is returned when an optimistic-concurrency write targets a stale version.
+var ErrVersionConflict = errors.New("optimistic concurrency version conflict")
+
+// ErrRunNotFound is returned when a requested qec_run does not exist.
+var ErrRunNotFound = errors.New("qec run not found")
+
+var validExecutionStatuses = map[string]bool{
+	"planned": true, "running": true, "completed": true,
+	"interrupted": true, "failed-to-execute": true,
+}
+
+var validMeasurementStatuses = map[string]bool{
+	"valid": true, "invalid": true, "insufficient-shots": true,
+}
+
+var validScientificOutcomes = map[string]bool{
+	"supports": true, "contradicts": true, "inconclusive": true, "not-assessed": true,
+}
+
+var validNotebookTypes = map[string]bool{
+	"decision": true, "observation": true, "question": true, "lesson-candidate": true,
+}
+
+// QecRunRecord is the authoritative Layer-1 experiment attempt record.
+type QecRunRecord struct {
+	RunID                string  `json:"run_id"`
+	SessionID            string  `json:"session_id"`
+	PlanID               string  `json:"plan_id,omitempty"`
+	HypothesisID         string  `json:"hypothesis_id,omitempty"`
+	CampaignID           string  `json:"campaign_id,omitempty"`
+	ParentRunID          string  `json:"parent_run_id,omitempty"`
+	RetryOfRunID         string  `json:"retry_of_run_id,omitempty"`
+	RequestedBy          string  `json:"requested_by,omitempty"`
+	CodeCanonicalHash    string  `json:"code_canonical_hash"`
+	CodeFamily           string  `json:"code_family"`
+	N                    int     `json:"n"`
+	K                    int     `json:"k"`
+	DProved              int     `json:"d_proved"`
+	GeneratorProgramHash string  `json:"generator_program_hash,omitempty"`
+	ScheduleID           string  `json:"schedule_id"`
+	NoiseModel           string  `json:"noise_model"`
+	NoiseParamsJSON      string  `json:"noise_params_json"`
+	Decoder              string  `json:"decoder"`
+	DecoderParamsJSON    string  `json:"decoder_params_json"`
+	PPhysical            float64 `json:"p_physical"`
+	Rounds               int     `json:"rounds"`
+	Basis                string  `json:"basis"`
+	GitSHA               string  `json:"git_sha,omitempty"`
+	DirtyDiffHash        string  `json:"dirty_diff_hash,omitempty"`
+	EnvLockHash          string  `json:"env_lock_hash,omitempty"`
+	ContainerDigest      string  `json:"container_digest,omitempty"`
+	Seeds                []int   `json:"seeds"`
+	Host                 string  `json:"host,omitempty"`
+	Cores                int     `json:"cores,omitempty"`
+	Shots                int64   `json:"shots"`
+	Errors               int64   `json:"errors"`
+	LogicalErrorRate     float64 `json:"logical_error_rate"`
+	CILow                float64 `json:"ci_low"`
+	CIHigh               float64 `json:"ci_high"`
+	CILevel              float64 `json:"ci_level"`
+	RuntimeS             float64 `json:"runtime_s"`
+	CostUSD              float64 `json:"cost_usd"`
+	ArtifactManifestHash string  `json:"artifact_manifest_hash,omitempty"`
+	ExecutionStatus      string  `json:"execution_status"`
+	MeasurementStatus    string  `json:"measurement_status"`
+	ScientificOutcome    string  `json:"scientific_outcome"`
+	Notes                string  `json:"notes,omitempty"`
+	ExperimentKey        string  `json:"experiment_key"`
+	Version              int     `json:"version"`
+	CreatedAt            string  `json:"created_at,omitempty"`
+	UpdatedAt            string  `json:"updated_at,omitempty"`
+}
+
+// QecRunFilter bounds structured queries against qec_runs.
+type QecRunFilter struct {
+	SessionID         string  `json:"session_id,omitempty"`
+	CampaignID        string  `json:"campaign_id,omitempty"`
+	CodeCanonicalHash string  `json:"code_canonical_hash,omitempty"`
+	CodeFamily        string  `json:"code_family,omitempty"`
+	ScheduleID        string  `json:"schedule_id,omitempty"`
+	NoiseModel        string  `json:"noise_model,omitempty"`
+	Decoder           string  `json:"decoder,omitempty"`
+	ExecutionStatus   string  `json:"execution_status,omitempty"`
+	MeasurementStatus string  `json:"measurement_status,omitempty"`
+	ScientificOutcome string  `json:"scientific_outcome,omitempty"`
+	ExperimentKey     string  `json:"experiment_key,omitempty"`
+	TextQuery         string  `json:"text_query,omitempty"`
+	Limit             int     `json:"limit,omitempty"`
+	PMin              float64 `json:"p_min,omitempty"`
+	PMax              float64 `json:"p_max,omitempty"`
+}
+
+// HaveWeTriedQuery is the structured spec checked before launching an experiment.
+type HaveWeTriedQuery struct {
+	SessionID         string  `json:"session_id,omitempty"`
+	CampaignID        string  `json:"campaign_id,omitempty"`
+	CodeCanonicalHash string  `json:"code_canonical_hash"`
+	CodeFamily        string  `json:"code_family,omitempty"`
+	ScheduleID        string  `json:"schedule_id"`
+	NoiseModel        string  `json:"noise_model"`
+	NoiseParamsJSON   string  `json:"noise_params_json,omitempty"`
+	Decoder           string  `json:"decoder"`
+	DecoderParamsJSON string  `json:"decoder_params_json,omitempty"`
+	PPhysical         float64 `json:"p_physical"`
+	Rounds            int     `json:"rounds"`
+	Basis             string  `json:"basis,omitempty"`
+	TextQuery         string  `json:"text_query,omitempty"`
+	Limit             int     `json:"limit,omitempty"`
+}
+
+// NearMatchRun pairs a similar prior attempt with the exact fields that differ.
+type NearMatchRun struct {
+	Run         QecRunRecord `json:"run"`
+	Differences []string     `json:"differences"`
+}
+
+// HaveWeTriedResult answers "have we tried this?" across exact, near, and text stages.
+// A text-only hit never sets AlreadyTriedExact=true.
+type HaveWeTriedResult struct {
+	ExperimentKey     string          `json:"experiment_key"`
+	AlreadyTriedExact bool            `json:"already_tried_exact"`
+	ExactMatches      []QecRunRecord  `json:"exact_matches"`
+	NearMatches       []NearMatchRun  `json:"near_matches"`
+	TextMatches       []QecRunRecord  `json:"text_matches"`
+	SearchedScopes    []string        `json:"searched_scopes"`
+}
+
+// NotebookEntry is an append-only typed campaign notebook item.
+type NotebookEntry struct {
+	EntryID        string   `json:"entry_id"`
+	CampaignID     string   `json:"campaign_id"`
+	SessionID      string   `json:"session_id,omitempty"`
+	EntryType      string   `json:"entry_type"`
+	Author         string   `json:"author,omitempty"`
+	Body           string   `json:"body"`
+	EvidenceRunIDs []string `json:"evidence_run_ids"`
+	CreatedAt      string   `json:"created_at,omitempty"`
+}
+
+// QecSearchCheckpoint persists MAP-Elites / IslandSearchPool state with CAS versioning.
+type QecSearchCheckpoint struct {
+	CampaignID string `json:"campaign_id"`
+	SessionID  string `json:"session_id"`
+	Version    int    `json:"version"`
+	Generation int    `json:"generation"`
+	StateJSON  string `json:"state_json"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
+}
+
+// SpoolIngestReceipt summarizes verified ingestion of an air-gapped Python JSONL ledger spool.
+type SpoolIngestReceipt struct {
+	RunID          string   `json:"run_id"`
+	SpoolSHA256    string   `json:"spool_sha256"`
+	HeadRecordHash string   `json:"head_record_hash"`
+	RecordCount    int      `json:"record_count"`
+	EventKinds     []string `json:"event_kinds"`
+}
+
+// ExperimentStore is the portable repository interface for Layer-1 experiment
+// attempts, durable search checkpoints, notebook entries, and spool anchoring.
+type ExperimentStore interface {
+	RecordQecRun(rec QecRunRecord) (*QecRunRecord, error)
+	GetQecRun(runID string) (*QecRunRecord, error)
+	QueryQecRuns(filter QecRunFilter) ([]QecRunRecord, error)
+	HaveWeTried(q HaveWeTriedQuery) (*HaveWeTriedResult, error)
+	SaveQecSearchCheckpoint(cp QecSearchCheckpoint, expectedVersion int) (*QecSearchCheckpoint, error)
+	LoadQecSearchCheckpoint(campaignID string) (*QecSearchCheckpoint, error)
+	AppendNotebookEntry(entry NotebookEntry) (*NotebookEntry, error)
+	ListNotebookEntries(campaignID string, limit int) ([]NotebookEntry, error)
+	IngestPythonSpool(sessionID, runID, spoolPath string) (*SpoolIngestReceipt, error)
+}
+
+var _ ExperimentStore = (*Ledger)(nil)
+
+func canonicalJSONString(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "{}"
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return trimmed
+	}
+	out, err := json.Marshal(parsed)
+	if err != nil {
+		return trimmed
+	}
+	return string(out)
+}
+
+// ComputeExperimentKey hashes the canonical 8-tuple identifying a QEC experiment:
+// (code_canonical_hash, schedule_id, noise_model, canon(noise_params), decoder,
+// canon(decoder_params), p_physical, rounds, basis).
+// Matches Python kubona.qec.records.compute_experiment_key byte-for-byte.
+func ComputeExperimentKey(
+	codeHash, scheduleID, noiseModel, noiseParamsJSON, decoder, decoderParamsJSON string,
+	pPhysical float64,
+	rounds int,
+	basis string,
+) string {
+	b := strings.ToLower(strings.TrimSpace(basis))
+	if b == "" {
+		b = "z"
+	}
+	pStr := strconv.FormatFloat(pPhysical, 'g', 12, 64)
+	payload := strings.Join([]string{
+		strings.TrimSpace(codeHash),
+		strings.TrimSpace(scheduleID),
+		strings.ToLower(strings.TrimSpace(noiseModel)),
+		canonicalJSONString(noiseParamsJSON),
+		strings.ToLower(strings.TrimSpace(decoder)),
+		canonicalJSONString(decoderParamsJSON),
+		pStr,
+		strconv.Itoa(rounds),
+		b,
+	}, "|")
+	sum := sha256.Sum256([]byte("kubona:expkey:v1|" + payload))
+	return hex.EncodeToString(sum[:])
+}
+
+// RecordQecRun inserts an immutable experiment attempt (retries must use a new run_id).
+func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	rec.RunID = strings.TrimSpace(rec.RunID)
+	if rec.RunID == "" {
+		return nil, errors.New("run_id is required")
+	}
+	if len(rec.Seeds) == 0 {
+		return nil, errors.New("seeds is required and must be non-empty (M1 reproducibility invariant)")
+	}
+	if rec.Basis == "" {
+		rec.Basis = "z"
+	}
+	if rec.CILevel <= 0 {
+		rec.CILevel = 0.99
+	}
+	if rec.ExecutionStatus == "" {
+		rec.ExecutionStatus = "completed"
+	}
+	if !validExecutionStatuses[rec.ExecutionStatus] {
+		return nil, fmt.Errorf("invalid execution_status %q", rec.ExecutionStatus)
+	}
+	if rec.MeasurementStatus == "" {
+		if rec.ExecutionStatus == "completed" {
+			rec.MeasurementStatus = "valid"
+		} else {
+			rec.MeasurementStatus = "invalid"
+		}
+	}
+	if !validMeasurementStatuses[rec.MeasurementStatus] {
+		return nil, fmt.Errorf("invalid measurement_status %q", rec.MeasurementStatus)
+	}
+	if rec.ScientificOutcome == "" {
+		rec.ScientificOutcome = "not-assessed"
+	}
+	if !validScientificOutcomes[rec.ScientificOutcome] {
+		return nil, fmt.Errorf("invalid scientific_outcome %q", rec.ScientificOutcome)
+	}
+	rec.NoiseParamsJSON = canonicalJSONString(rec.NoiseParamsJSON)
+	rec.DecoderParamsJSON = canonicalJSONString(rec.DecoderParamsJSON)
+	rec.ExperimentKey = ComputeExperimentKey(
+		rec.CodeCanonicalHash, rec.ScheduleID, rec.NoiseModel, rec.NoiseParamsJSON,
+		rec.Decoder, rec.DecoderParamsJSON, rec.PPhysical, rec.Rounds, rec.Basis,
+	)
+	seedsRaw, err := json.Marshal(rec.Seeds)
+	if err != nil {
+		return nil, fmt.Errorf("marshal seeds: %w", err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	rec.Version = 1
+	rec.CreatedAt = now
+	rec.UpdatedAt = now
+
+	_, err = l.db.Exec(`
+		INSERT INTO qec_runs (
+			run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
+			code_canonical_hash, code_family, n, k, d_proved, generator_program_hash, schedule_id,
+			noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
+			git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
+			shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
+			artifact_manifest_hash, execution_status, measurement_status, scientific_outcome,
+			notes, experiment_key, version, created_at, updated_at
+		) VALUES (
+			?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?,
+			?, ?, ?, ?, ?
+		)
+	`,
+		rec.RunID, rec.SessionID, rec.PlanID, rec.HypothesisID, rec.CampaignID, rec.ParentRunID, rec.RetryOfRunID, rec.RequestedBy,
+		rec.CodeCanonicalHash, rec.CodeFamily, rec.N, rec.K, rec.DProved, rec.GeneratorProgramHash, rec.ScheduleID,
+		rec.NoiseModel, rec.NoiseParamsJSON, rec.Decoder, rec.DecoderParamsJSON, rec.PPhysical, rec.Rounds, rec.Basis,
+		rec.GitSHA, rec.DirtyDiffHash, rec.EnvLockHash, rec.ContainerDigest, string(seedsRaw), rec.Host, rec.Cores,
+		rec.Shots, rec.Errors, rec.LogicalErrorRate, rec.CILow, rec.CIHigh, rec.CILevel, rec.RuntimeS, rec.CostUSD,
+		rec.ArtifactManifestHash, rec.ExecutionStatus, rec.MeasurementStatus, rec.ScientificOutcome,
+		rec.Notes, rec.ExperimentKey, rec.Version, rec.CreatedAt, rec.UpdatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("insert qec_run %q: %w", rec.RunID, err)
+	}
+	if rec.SessionID != "" {
+		if aerr := l.AppendEvent(rec.SessionID, "qec_run_recorded", map[string]any{
+			"run_id":                 rec.RunID,
+			"experiment_key":         rec.ExperimentKey,
+			"code_canonical_hash":    rec.CodeCanonicalHash,
+			"execution_status":       rec.ExecutionStatus,
+			"measurement_status":     rec.MeasurementStatus,
+			"scientific_outcome":     rec.ScientificOutcome,
+			"artifact_manifest_hash": rec.ArtifactManifestHash,
+		}); aerr != nil {
+			return nil, fmt.Errorf("append qec_run_recorded event: %w", aerr)
+		}
+	}
+	return &rec, nil
+}
+
+func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, error) {
+	var r QecRunRecord
+	var seedsRaw string
+	err := scanner.Scan(
+		&r.RunID, &r.SessionID, &r.PlanID, &r.HypothesisID, &r.CampaignID, &r.ParentRunID, &r.RetryOfRunID, &r.RequestedBy,
+		&r.CodeCanonicalHash, &r.CodeFamily, &r.N, &r.K, &r.DProved, &r.GeneratorProgramHash, &r.ScheduleID,
+		&r.NoiseModel, &r.NoiseParamsJSON, &r.Decoder, &r.DecoderParamsJSON, &r.PPhysical, &r.Rounds, &r.Basis,
+		&r.GitSHA, &r.DirtyDiffHash, &r.EnvLockHash, &r.ContainerDigest, &seedsRaw, &r.Host, &r.Cores,
+		&r.Shots, &r.Errors, &r.LogicalErrorRate, &r.CILow, &r.CIHigh, &r.CILevel, &r.RuntimeS, &r.CostUSD,
+		&r.ArtifactManifestHash, &r.ExecutionStatus, &r.MeasurementStatus, &r.ScientificOutcome,
+		&r.Notes, &r.ExperimentKey, &r.Version, &r.CreatedAt, &r.UpdatedAt,
+	)
+	if err != nil {
+		return QecRunRecord{}, err
+	}
+	_ = json.Unmarshal([]byte(seedsRaw), &r.Seeds)
+	return r, nil
+}
+
+const qecRunSelectCols = `
+	run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
+	code_canonical_hash, code_family, n, k, d_proved, generator_program_hash, schedule_id,
+	noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
+	git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
+	shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
+	artifact_manifest_hash, execution_status, measurement_status, scientific_outcome,
+	notes, experiment_key, version, created_at, updated_at
+`
+
+// GetQecRun fetches a single experiment attempt by run_id.
+func (l *Ledger) GetQecRun(runID string) (*QecRunRecord, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	row := l.db.QueryRow(`SELECT `+qecRunSelectCols+` FROM qec_runs WHERE run_id = ?`, strings.TrimSpace(runID))
+	rec, err := scanQecRunRow(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: %q", ErrRunNotFound, runID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// QueryQecRuns runs structured filters (plus optional text filter) over qec_runs.
+func (l *Ledger) QueryQecRuns(f QecRunFilter) ([]QecRunRecord, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	var where []string
+	var args []any
+	addEq := func(col, val string) {
+		if v := strings.TrimSpace(val); v != "" {
+			where = append(where, col+" = ?")
+			args = append(args, v)
+		}
+	}
+	addEq("session_id", f.SessionID)
+	addEq("campaign_id", f.CampaignID)
+	addEq("code_canonical_hash", f.CodeCanonicalHash)
+	addEq("code_family", f.CodeFamily)
+	addEq("schedule_id", f.ScheduleID)
+	addEq("noise_model", strings.ToLower(strings.TrimSpace(f.NoiseModel)))
+	addEq("decoder", strings.ToLower(strings.TrimSpace(f.Decoder)))
+	addEq("execution_status", f.ExecutionStatus)
+	addEq("measurement_status", f.MeasurementStatus)
+	addEq("scientific_outcome", f.ScientificOutcome)
+	addEq("experiment_key", f.ExperimentKey)
+	if f.PMin > 0 {
+		where = append(where, "p_physical >= ?")
+		args = append(args, f.PMin)
+	}
+	if f.PMax > 0 {
+		where = append(where, "p_physical <= ?")
+		args = append(args, f.PMax)
+	}
+	if q := strings.TrimSpace(f.TextQuery); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		where = append(where, "(LOWER(notes) LIKE ? OR LOWER(code_family) LIKE ? OR LOWER(schedule_id) LIKE ? OR LOWER(decoder) LIKE ? OR LOWER(noise_model) LIKE ?)")
+		args = append(args, like, like, like, like, like)
+	}
+	query := `SELECT ` + qecRunSelectCols + ` FROM qec_runs`
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	query += fmt.Sprintf(" ORDER BY created_at DESC LIMIT %d", limit)
+
+	rows, err := l.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]QecRunRecord, 0)
+	for rows.Next() {
+		rec, err := scanQecRunRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// HaveWeTried performs staged experiment deduplication & memory lookup:
+// Stage 1: Exact experiment_key match (includes failed & negative runs).
+// Stage 2: Structured near-match filters on code_canonical_hash with explicit diff annotations.
+// Stage 3: Full-text search over notes/metadata (never promotes to AlreadyTriedExact).
+func (l *Ledger) HaveWeTried(q HaveWeTriedQuery) (*HaveWeTriedResult, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	basis := strings.ToLower(strings.TrimSpace(q.Basis))
+	if basis == "" {
+		basis = "z"
+	}
+	expKey := ComputeExperimentKey(
+		q.CodeCanonicalHash, q.ScheduleID, q.NoiseModel, q.NoiseParamsJSON,
+		q.Decoder, q.DecoderParamsJSON, q.PPhysical, q.Rounds, basis,
+	)
+	limit := q.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 25
+	}
+	res := &HaveWeTriedResult{
+		ExperimentKey:  expKey,
+		ExactMatches:   []QecRunRecord{},
+		NearMatches:    []NearMatchRun{},
+		TextMatches:    []QecRunRecord{},
+		SearchedScopes: []string{"stage1:exact_experiment_key"},
+	}
+
+	// Stage 1: exact experiment_key
+	exact, err := l.QueryQecRuns(QecRunFilter{
+		SessionID:     q.SessionID,
+		CampaignID:    q.CampaignID,
+		ExperimentKey: expKey,
+		Limit:         limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res.ExactMatches = exact
+	res.AlreadyTriedExact = len(exact) > 0
+	exactIDs := make(map[string]bool, len(exact))
+	for _, r := range exact {
+		exactIDs[r.RunID] = true
+	}
+
+	// Stage 2: structured near matches (same code_canonical_hash)
+	if strings.TrimSpace(q.CodeCanonicalHash) != "" {
+		res.SearchedScopes = append(res.SearchedScopes, "stage2:structured_code_hash_neighbors")
+		sameCode, err := l.QueryQecRuns(QecRunFilter{
+			SessionID:         q.SessionID,
+			CampaignID:        q.CampaignID,
+			CodeCanonicalHash: q.CodeCanonicalHash,
+			Limit:             limit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range sameCode {
+			if exactIDs[r.RunID] {
+				continue
+			}
+			var diffs []string
+			if r.ScheduleID != q.ScheduleID {
+				diffs = append(diffs, fmt.Sprintf("schedule:%s!=%s", r.ScheduleID, q.ScheduleID))
+			}
+			if !strings.EqualFold(r.NoiseModel, q.NoiseModel) {
+				diffs = append(diffs, fmt.Sprintf("noise_model:%s!=%s", r.NoiseModel, q.NoiseModel))
+			}
+			if !strings.EqualFold(r.Decoder, q.Decoder) {
+				diffs = append(diffs, fmt.Sprintf("decoder:%s!=%s", r.Decoder, q.Decoder))
+			}
+			if math.Abs(r.PPhysical-q.PPhysical) > 1e-12 {
+				diffs = append(diffs, fmt.Sprintf("p_physical:%g!=%g", r.PPhysical, q.PPhysical))
+			}
+			if r.Rounds != q.Rounds {
+				diffs = append(diffs, fmt.Sprintf("rounds:%d!=%d", r.Rounds, q.Rounds))
+			}
+			if !strings.EqualFold(r.Basis, basis) {
+				diffs = append(diffs, fmt.Sprintf("basis:%s!=%s", r.Basis, basis))
+			}
+			if canonicalJSONString(r.NoiseParamsJSON) != canonicalJSONString(q.NoiseParamsJSON) {
+				diffs = append(diffs, "noise_params_differ")
+			}
+			if canonicalJSONString(r.DecoderParamsJSON) != canonicalJSONString(q.DecoderParamsJSON) {
+				diffs = append(diffs, "decoder_params_differ")
+			}
+			res.NearMatches = append(res.NearMatches, NearMatchRun{Run: r, Differences: diffs})
+		}
+	}
+
+	// Stage 3: text fallback search
+	if tq := strings.TrimSpace(q.TextQuery); tq != "" {
+		res.SearchedScopes = append(res.SearchedScopes, "stage3:text_notes_and_metadata")
+		textHits, err := l.QueryQecRuns(QecRunFilter{
+			SessionID:  q.SessionID,
+			CampaignID: q.CampaignID,
+			TextQuery:  tq,
+			Limit:      limit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range textHits {
+			if !exactIDs[r.RunID] {
+				res.TextMatches = append(res.TextMatches, r)
+			}
+		}
+	}
+	return res, nil
+}
+
+// SaveQecSearchCheckpoint saves durable MAP-Elites / IslandSearchPool state using optimistic CAS.
+// Pass expectedVersion == 0 for initial creation; any subsequent update must match stored version.
+func (l *Ledger) SaveQecSearchCheckpoint(cp QecSearchCheckpoint, expectedVersion int) (*QecSearchCheckpoint, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	cid := strings.TrimSpace(cp.CampaignID)
+	if cid == "" || strings.TrimSpace(cp.StateJSON) == "" {
+		return nil, errors.New("campaign_id and state_json are required")
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if expectedVersion == 0 {
+		cp.Version = 1
+		cp.UpdatedAt = now
+		_, err := l.db.Exec(`
+			INSERT INTO qec_search_checkpoints (campaign_id, session_id, version, generation, state_json, updated_at)
+			VALUES (?, ?, 1, ?, ?, ?)
+		`, cid, cp.SessionID, cp.Generation, cp.StateJSON, now)
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+				return nil, fmt.Errorf("%w: checkpoint %q already exists", ErrVersionConflict, cid)
+			}
+			return nil, err
+		}
+		return &cp, nil
+	}
+	nextVer := expectedVersion + 1
+	res, err := l.db.Exec(`
+		UPDATE qec_search_checkpoints
+		SET session_id = ?, version = ?, generation = ?, state_json = ?, updated_at = ?
+		WHERE campaign_id = ? AND version = ?
+	`, cp.SessionID, nextVer, cp.Generation, cp.StateJSON, now, cid, expectedVersion)
+	if err != nil {
+		return nil, err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if aff == 0 {
+		return nil, fmt.Errorf("%w: checkpoint %q expected version %d", ErrVersionConflict, cid, expectedVersion)
+	}
+	cp.Version = nextVer
+	cp.UpdatedAt = now
+	return &cp, nil
+}
+
+// LoadQecSearchCheckpoint retrieves the latest durable checkpoint for a campaign.
+func (l *Ledger) LoadQecSearchCheckpoint(campaignID string) (*QecSearchCheckpoint, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	var cp QecSearchCheckpoint
+	err := l.db.QueryRow(`
+		SELECT campaign_id, session_id, version, generation, state_json, updated_at
+		FROM qec_search_checkpoints
+		WHERE campaign_id = ?
+	`, strings.TrimSpace(campaignID)).Scan(
+		&cp.CampaignID, &cp.SessionID, &cp.Version, &cp.Generation, &cp.StateJSON, &cp.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &cp, nil
+}
+
+// AppendNotebookEntry records a typed, append-only campaign notebook entry.
+func (l *Ledger) AppendNotebookEntry(entry NotebookEntry) (*NotebookEntry, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	entry.CampaignID = strings.TrimSpace(entry.CampaignID)
+	entry.EntryType = strings.ToLower(strings.TrimSpace(entry.EntryType))
+	entry.Body = strings.TrimSpace(entry.Body)
+	if entry.CampaignID == "" || entry.Body == "" {
+		return nil, errors.New("campaign_id and body are required")
+	}
+	if !validNotebookTypes[entry.EntryType] {
+		return nil, fmt.Errorf("invalid notebook entry_type %q (allowed: decision, observation, question, lesson-candidate)", entry.EntryType)
+	}
+	if strings.TrimSpace(entry.EntryID) == "" {
+		entry.EntryID = fmt.Sprintf("nb-%d", time.Now().UTC().UnixNano())
+	}
+	if entry.EvidenceRunIDs == nil {
+		entry.EvidenceRunIDs = []string{}
+	}
+	evRaw, err := json.Marshal(entry.EvidenceRunIDs)
+	if err != nil {
+		return nil, err
+	}
+	entry.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+	_, err = l.db.Exec(`
+		INSERT INTO campaign_notebook (entry_id, campaign_id, session_id, entry_type, author, body, evidence_run_ids_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, entry.EntryID, entry.CampaignID, entry.SessionID, entry.EntryType, entry.Author, entry.Body, string(evRaw), entry.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if entry.SessionID != "" {
+		if aerr := l.AppendEvent(entry.SessionID, "notebook_entry_appended", map[string]any{
+			"entry_id":    entry.EntryID,
+			"campaign_id": entry.CampaignID,
+			"entry_type":  entry.EntryType,
+			"author":      entry.Author,
+		}); aerr != nil {
+			return nil, fmt.Errorf("append notebook_entry_appended event: %w", aerr)
+		}
+	}
+	return &entry, nil
+}
+
+// ListNotebookEntries returns chronological notebook entries for a campaign.
+func (l *Ledger) ListNotebookEntries(campaignID string, limit int) ([]NotebookEntry, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := l.db.Query(`
+		SELECT entry_id, campaign_id, session_id, entry_type, author, body, evidence_run_ids_json, created_at
+		FROM campaign_notebook
+		WHERE campaign_id = ?
+		ORDER BY created_at ASC
+		LIMIT ?
+	`, strings.TrimSpace(campaignID), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]NotebookEntry, 0)
+	for rows.Next() {
+		var e NotebookEntry
+		var evRaw string
+		if err := rows.Scan(&e.EntryID, &e.CampaignID, &e.SessionID, &e.EntryType, &e.Author, &e.Body, &evRaw, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(evRaw), &e.EvidenceRunIDs)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+type pythonLedgerRecord struct {
+	RecordID    string          `json:"record_id"`
+	PrevHash    string          `json:"prev_hash"`
+	ContentHash string          `json:"content_hash"`
+	RecordHash  string          `json:"record_hash"`
+	TS          float64         `json:"ts"`
+	Kind        string          `json:"kind"`
+	Payload     json.RawMessage `json:"payload"`
+	Label       string          `json:"label"`
+}
+
+func pythonCanonicalJSON(raw json.RawMessage) (string, error) {
+	var parsed any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", err
+	}
+	// Go's json.Marshal sorts map keys, matching Python json.dumps(..., sort_keys=True)
+	// except Python uses ", " and ": " separators by default. Verify against both compact
+	// and Python default spacing to handle stdlib json.dumps(payload, sort_keys=True).
+	out, err := json.Marshal(parsed)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+func pythonSpacedJSON(v any) (string, error) {
+	switch x := v.(type) {
+	case nil:
+		return "null", nil
+	case bool:
+		if x {
+			return "true", nil
+		}
+		return "false", nil
+	case float64:
+		b, err := json.Marshal(x)
+		return string(b), err
+	case string:
+		b, err := json.Marshal(x)
+		return string(b), err
+	case []any:
+		parts := make([]string, len(x))
+		for i, elem := range x {
+			s, err := pythonSpacedJSON(elem)
+			if err != nil {
+				return "", err
+			}
+			parts[i] = s
+		}
+		return "[" + strings.Join(parts, ", ") + "]", nil
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			kb, _ := json.Marshal(k)
+			vs, err := pythonSpacedJSON(x[k])
+			if err != nil {
+				return "", err
+			}
+			parts[i] = string(kb) + ": " + vs
+		}
+		return "{" + strings.Join(parts, ", ") + "}", nil
+	default:
+		b, err := json.Marshal(x)
+		return string(b), err
+	}
+}
+
+func verifyPythonRecordContentHash(rec pythonLedgerRecord) bool {
+	var parsed any
+	if err := json.Unmarshal(rec.Payload, &parsed); err != nil {
+		return false
+	}
+	spaced, err := pythonSpacedJSON(parsed)
+	if err != nil {
+		return false
+	}
+	candidates := []string{spaced}
+	if compact, err := pythonCanonicalJSON(rec.Payload); err == nil {
+		candidates = append(candidates, compact)
+	}
+	for _, body := range candidates {
+		input := body
+		if rec.Label != "" {
+			input = body + "\nlabel:" + rec.Label
+		}
+		sum := sha256.Sum256([]byte(input))
+		if hex.EncodeToString(sum[:]) == rec.ContentHash {
+			return true
+		}
+	}
+	return false
+}
+
+// IngestPythonSpool cryptographically verifies an air-gapped Python JSONL
+// provenance spool (e.g., from network_mode="none" qec-worker or HPC batch)
+// and anchors its verified head hash & file digest into Go ledger_events.
+// Fails closed on any broken hash link, tampered payload, or empty spool.
+func (l *Ledger) IngestPythonSpool(sessionID, runID, spoolPath string) (*SpoolIngestReceipt, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	rawBytes, err := os.ReadFile(spoolPath)
+	if err != nil {
+		return nil, fmt.Errorf("read python spool %q: %w", spoolPath, err)
+	}
+	fileSum := sha256.Sum256(rawBytes)
+	spoolSHA := hex.EncodeToString(fileSum[:])
+
+	prev := strings.Repeat("0", 64)
+	scanner := bufio.NewScanner(strings.NewReader(string(rawBytes)))
+	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	count := 0
+	kindSet := map[string]bool{}
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var rec pythonLedgerRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			return nil, fmt.Errorf("spool line %d invalid JSON: %w", count+1, err)
+		}
+		if rec.PrevHash != prev {
+			return nil, fmt.Errorf("spool chain broken at record %q (line %d): prev_hash mismatch", rec.RecordID, count+1)
+		}
+		if !verifyPythonRecordContentHash(rec) {
+			return nil, fmt.Errorf("spool content tampered at record %q (line %d): content_hash mismatch", rec.RecordID, count+1)
+		}
+		recSum := sha256.Sum256([]byte(rec.PrevHash + ":" + rec.ContentHash))
+		if hex.EncodeToString(recSum[:]) != rec.RecordHash {
+			return nil, fmt.Errorf("spool record_hash mismatch at record %q (line %d)", rec.RecordID, count+1)
+		}
+		prev = rec.RecordHash
+		count++
+		if rec.Kind != "" {
+			kindSet[rec.Kind] = true
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("scan spool: %w", err)
+	}
+	if count == 0 {
+		return nil, errors.New("python spool is empty: refusing to anchor")
+	}
+	kinds := make([]string, 0, len(kindSet))
+	for k := range kindSet {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+
+	receipt := &SpoolIngestReceipt{
+		RunID:          strings.TrimSpace(runID),
+		SpoolSHA256:    spoolSHA,
+		HeadRecordHash: prev,
+		RecordCount:    count,
+		EventKinds:     kinds,
+	}
+	if err := l.AppendEvent(sessionID, "python_spool_anchored", map[string]any{
+		"run_id":           receipt.RunID,
+		"spool_sha256":     receipt.SpoolSHA256,
+		"head_record_hash": receipt.HeadRecordHash,
+		"record_count":     receipt.RecordCount,
+		"event_kinds":      receipt.EventKinds,
+	}); err != nil {
+		return nil, fmt.Errorf("anchor python spool in ledger_events: %w", err)
+	}
+	return receipt, nil
+}

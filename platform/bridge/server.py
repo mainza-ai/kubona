@@ -119,6 +119,19 @@ def _session_assertion_mac(token: str, request) -> str:
                     hashlib.sha256).hexdigest()
 
 
+def _extract_traceparent(context) -> tuple[str, str]:
+    """M4: Extract W3C traceparent and 128-bit trace_id from incoming gRPC metadata."""
+    try:
+        meta = dict(context.invocation_metadata() or ())
+    except Exception:
+        return "", ""
+    tp = str(meta.get("traceparent", "") or "").strip()
+    parts = tp.split("-")
+    if len(parts) >= 4 and len(parts[1]) == 32 and len(parts[2]) == 16:
+        return tp, parts[1]
+    return tp, ""
+
+
 def _verify_session_assertion(request, context, token: str) -> None:
     """Refuse a session mirror whose money/tenant fields are not Go-signed."""
     if not getattr(request, "session_verified", False):

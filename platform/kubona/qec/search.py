@@ -319,6 +319,152 @@ class IslandSearchPool:
         top = self.archive.top_k(1)
         return top[0] if top else None
 
+    def snapshot(self) -> dict[str, Any]:
+        """Serialize full pool state (islands, MAP-Elites, seen keys, scratchpads, failures)."""
+        from dataclasses import asdict
+
+        return {
+            "ell": self.ell,
+            "m": self.m,
+            "migration_interval": self.migration_interval,
+            "use_scratchpads": self.use_scratchpads,
+            "evaluations": self.evaluations,
+            "islands": [
+                {
+                    "island_id": isl.island_id,
+                    "population": [asdict(c) for c in isl.population],
+                    "scratchpad": list(isl.scratchpad),
+                    "recent_failures": list(isl.recent_failures),
+                }
+                for isl in self.islands
+            ],
+            "archive_cells": {
+                f"{k[0]}:{k[1]}": asdict(v) for k, v in self.archive.cells.items()
+            },
+            "seen": [
+                [k[0], k[1], [list(p) for p in k[2]], [list(p) for p in k[3]]]
+                for k in self.seen
+            ],
+        }
+
+    @classmethod
+    def from_snapshot(cls, data: dict[str, Any], *, seed: int = 7) -> "IslandSearchPool":
+        def _cand(d: dict[str, Any]) -> QecCandidate:
+            return QecCandidate(
+                ell=int(d["ell"]),
+                m=int(d["m"]),
+                a_terms=tuple((int(a), int(b)) for a, b in d["a_terms"]),
+                b_terms=tuple((int(a), int(b)) for a, b in d["b_terms"]),
+                n=int(d.get("n", 0)),
+                k=int(d.get("k", 0)),
+                d=d.get("d"),
+                d_kind=str(d.get("d_kind", "upper_bound")),
+                fom=float(d.get("fom", 0.0)),
+                decomposable=bool(d.get("decomposable", False)),
+                valid=bool(d.get("valid", False)),
+                failure_reason=str(d.get("failure_reason", "")),
+                island_id=int(d.get("island_id", 0)),
+                generation=int(d.get("generation", 0)),
+            )
+
+        islands_raw = data.get("islands") or []
+        pool = cls(
+            ell=int(data["ell"]),
+            m=int(data["m"]),
+            num_islands=max(1, len(islands_raw)),
+            migration_interval=int(data.get("migration_interval", 4)),
+            use_scratchpads=bool(data.get("use_scratchpads", True)),
+            seed=seed,
+        )
+        pool.evaluations = int(data.get("evaluations", 0))
+        pool.islands = [
+            Island(
+                island_id=int(ir["island_id"]),
+                population=[_cand(c) for c in ir.get("population", [])],
+                scratchpad=list(ir.get("scratchpad", [])),
+                recent_failures=list(ir.get("recent_failures", [])),
+            )
+            for ir in islands_raw
+        ]
+        pool.archive.cells = {}
+        for k_str, c_dict in (data.get("archive_cells") or {}).items():
+            b0, b1 = k_str.split(":", 1)
+            pool.archive.cells[(int(b0), int(b1))] = _cand(c_dict)
+        pool.seen = {
+            (int(s[0]), int(s[1]), tuple((int(a), int(b)) for a, b in s[2]), tuple((int(a), int(b)) for a, b in s[3]))
+            for s in (data.get("seen") or [])
+        }
+        return pool
+
+    def save_checkpoint(
+        self,
+        db_path: str | Any,
+        campaign_id: str,
+        *,
+        session_id: str = "",
+        generation: int = 0,
+        expected_version: int = 0,
+    ) -> int:
+        """Persist pool state to SQLite ``qec_search_checkpoints`` with optimistic CAS."""
+        import json as _json
+        import sqlite3 as _sqlite3
+        from datetime import datetime, timezone
+
+        conn = _sqlite3.connect(str(db_path))
+        try:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS qec_search_checkpoints (
+                    campaign_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL DEFAULT '',
+                    version INTEGER NOT NULL DEFAULT 1,
+                    generation INTEGER NOT NULL DEFAULT 0,
+                    state_json TEXT NOT NULL,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )"""
+            )
+            now = datetime.now(timezone.utc).isoformat()
+            state_json = _json.dumps(self.snapshot(), sort_keys=True)
+            if expected_version == 0:
+                try:
+                    conn.execute(
+                        "INSERT INTO qec_search_checkpoints (campaign_id, session_id, version, generation, state_json, updated_at) VALUES (?, ?, 1, ?, ?, ?)",
+                        (campaign_id, session_id, int(generation), state_json, now),
+                    )
+                    conn.commit()
+                    return 1
+                except _sqlite3.IntegrityError as exc:
+                    raise RuntimeError(f"optimistic concurrency version conflict for campaign {campaign_id!r}") from exc
+            next_ver = int(expected_version) + 1
+            cur = conn.execute(
+                "UPDATE qec_search_checkpoints SET session_id = ?, version = ?, generation = ?, state_json = ?, updated_at = ? WHERE campaign_id = ? AND version = ?",
+                (session_id, next_ver, int(generation), state_json, now, campaign_id, int(expected_version)),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                raise RuntimeError(f"optimistic concurrency version conflict for campaign {campaign_id!r} (expected {expected_version})")
+            return next_ver
+        finally:
+            conn.close()
+
+    @classmethod
+    def load_checkpoint(cls, db_path: str | Any, campaign_id: str, *, seed: int = 7) -> tuple["IslandSearchPool", int, int]:
+        """Load persisted ``(pool, version, generation)`` from SQLite."""
+        import json as _json
+        import sqlite3 as _sqlite3
+
+        conn = _sqlite3.connect(str(db_path))
+        try:
+            row = conn.execute(
+                "SELECT version, generation, state_json FROM qec_search_checkpoints WHERE campaign_id = ?",
+                (campaign_id,),
+            ).fetchone()
+            if row is None:
+                raise FileNotFoundError(f"no search checkpoint found for campaign {campaign_id!r}")
+            version, generation, state_json = int(row[0]), int(row[1]), str(row[2])
+            return cls.from_snapshot(_json.loads(state_json), seed=seed), version, generation
+        finally:
+            conn.close()
+
 
 class DiscoveryController:
     """Closed-loop controller (fixes B8): selects next search action from frontier & failures."""

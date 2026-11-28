@@ -826,6 +826,22 @@ func (s *Server) registerRoutes() {
 	s.route("/api/discovery/plan", s.handleDiscoveryPlan)
 	s.route("/api/discovery/run", s.handleDiscoveryRun)
 
+	// M1: Authoritative QEC experiment attempts, staged have-we-tried, notebook, spool ingest & report lint.
+	s.route("/api/qec/runs", s.handleQecRuns)
+	s.route("/api/qec/runs/", s.handleQecRuns)
+	s.route("/api/qec/have-we-tried", s.handleQecHaveWeTried)
+	s.route("/api/qec/notebook", s.handleQecNotebook)
+	s.route("/api/qec/spool/ingest", s.requireBearer(s.handleQecSpoolIngest))
+	s.route("/api/qec/report-lint", s.handleQecReportLint)
+	// M3: Bitemporal structured claims & scientific dispute resolution.
+	s.route("/api/qec/claims", s.handleQecClaims)
+	s.route("/api/qec/disputes", s.handleQecDisputes)
+	s.route("/api/qec/disputes/", s.handleQecDisputes)
+	// M4: Typed Blackboard & durable leased task queue.
+	s.route("/api/lab/board", s.handleLabBoard)
+	s.route("/api/lab/tasks", s.handleLabTasks)
+	s.route("/api/lab/tasks/lease", s.handleLabTaskLease)
+
 	// Post-Quantum Cryptography Spend Mandates (ML-KEM-768 + AES-256-GCM)
 	s.route("/api/mandates/pqc-key", s.handlePQCPublicKey)
 	s.route("/api/mandates/pqc-verify", s.requireBearer(s.handlePQCVerify))

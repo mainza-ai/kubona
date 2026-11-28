@@ -304,3 +304,170 @@ def estimate_distance_bposd(
         out["witness_x"] = wx
         out["witness_z"] = wz
     return out
+
+
+def _exact_min_weight_gf2_enumeration(
+    parity_checks: np.ndarray,
+    logical_matrix: np.ndarray,
+    *,
+    max_weight: int | None = None,
+    time_limit_s: float = 10.0,
+) -> tuple[int | None, np.ndarray | None, bool, str]:
+    """Independent exact CSS distance solver using GF(2) syndrome-collision search.
+
+    Completely independent of HiGHS / MILP: enumerates exact weight shells
+    ``w = 1, 2, ...`` over the bit-packed syndrome table of ``H`` (using
+    meet-in-the-middle splitting ``w = w_left + w_right`` for ``w >= 2``) and
+    checks every vector in ``ker(H)`` against ``L_opp`` over the full ``2^k - 1``
+    logical group.
+
+    Returns ``(d, witness, proved, status)`` where ``proved == True`` ONLY if
+    every weight strictly below ``d`` was exhaustively refuted within budget.
+    """
+    import itertools
+
+    H = np.asarray(parity_checks, dtype=np.uint8) & 1
+    L = np.asarray(logical_matrix, dtype=np.uint8) & 1
+    m, n = H.shape
+    k = L.shape[0]
+    if k == 0:
+        return None, None, False, "empty_logical_group"
+
+    deadline = time.monotonic() + max(0.5, float(time_limit_s))
+
+    # Bit-pack each column of H and L into Python ints (exact arbitrary precision).
+    col_h = [0] * n
+    col_l = [0] * n
+    for j in range(n):
+        hv = 0
+        for i in range(m):
+            if H[i, j]:
+                hv |= 1 << i
+        col_h[j] = hv
+        lv = 0
+        for r in range(k):
+            if L[r, j]:
+                lv |= 1 << r
+        col_l[j] = lv
+
+    limit_w = n if max_weight is None else min(n, int(max_weight))
+
+    # Precompute small-weight combinations table for meet-in-the-middle half-shells.
+    half_cache: dict[int, dict[int, list[tuple[int, ...]]]] = {}
+
+    def _build_half(r_w: int) -> dict[int, list[tuple[int, ...]]] | None:
+        if r_w in half_cache:
+            return half_cache[r_w]
+        # Guard against combinatorial blowup beyond budget.
+        est = 1
+        for t in range(r_w):
+            est = (est * (n - t)) // (t + 1)
+            if est > 250_000:
+                return None
+        tbl: dict[int, list[tuple[int, ...]]] = {}
+        for comb in itertools.combinations(range(n), r_w):
+            if time.monotonic() > deadline:
+                return None
+            syn = 0
+            for j in comb:
+                syn ^= col_h[j]
+            tbl.setdefault(syn, []).append(comb)
+        half_cache[r_w] = tbl
+        return tbl
+
+    for w in range(1, limit_w + 1):
+        if time.monotonic() > deadline:
+            return None, None, False, f"timeout_at_weight_{w}"
+        if w == 1:
+            for j in range(n):
+                if col_h[j] == 0 and col_l[j] != 0:
+                    vec = np.zeros(n, dtype=np.uint8)
+                    vec[j] = 1
+                    ok, wt = _verify_logical_witness(H, L, vec)
+                    if ok and wt == 1:
+                        return 1, vec, True, "exact_gf2_shell_proved"
+            continue
+
+        # Meet-in-the-middle split: w = w1 + w2 with w1 = floor(w/2), w2 = ceil(w/2).
+        w1 = w // 2
+        w2 = w - w1
+        tbl_small = _build_half(w1)
+        if tbl_small is None:
+            return None, None, False, f"budget_exceeded_at_weight_{w}"
+
+        # Iterate over w2-combinations (only keep ordered merges comb1[-1] < comb2[0]
+        # to avoid duplicates and guarantee exact weight w1 + w2).
+        for comb2 in itertools.combinations(range(n), w2):
+            if time.monotonic() > deadline:
+                return None, None, False, f"timeout_at_weight_{w}"
+            syn2 = 0
+            l2 = 0
+            for j in comb2:
+                syn2 ^= col_h[j]
+                l2 ^= col_l[j]
+            matches = tbl_small.get(syn2)
+            if not matches:
+                continue
+            first2 = comb2[0]
+            for comb1 in matches:
+                if comb1[-1] >= first2:
+                    continue
+                l1 = 0
+                for j in comb1:
+                    l1 ^= col_l[j]
+                if (l1 ^ l2) != 0:
+                    vec = np.zeros(n, dtype=np.uint8)
+                    for j in comb1:
+                        vec[j] = 1
+                    for j in comb2:
+                        vec[j] = 1
+                    ok, wt = _verify_logical_witness(H, L, vec)
+                    if ok and wt == w:
+                        return w, vec, True, "exact_gf2_mitm_proved"
+
+    return None, None, False, "no_logical_within_limit"
+
+
+def prove_distance_independent(
+    hx: np.ndarray,
+    hz: np.ndarray,
+    *,
+    time_limit_s: float = 10.0,
+    max_weight: int | None = None,
+) -> dict[str, Any]:
+    """Second, completely independent exact CSS distance solver (Gate 6 cross-check).
+
+    Uses pure GF(2) bit-packed meet-in-the-middle weight-shell refutation with
+    zero shared code or solver library with HiGHS MILP.
+    """
+    Hx, Hz = css_validate(hx, hz)
+    lx, lz = css_logicals(Hx, Hz)
+    k = int(lx.shape[0])
+    if k == 0:
+        return {
+            "value": None,
+            "kind": "upper_bound",
+            "method": "independent_gf2_mitm_exact",
+            "reason": "k=0",
+        }
+    half = max(0.5, float(time_limit_s) / 2.0)
+    dx, wx, opt_x, st_x = _exact_min_weight_gf2_enumeration(Hz, lz, max_weight=max_weight, time_limit_s=half)
+    dz, wz, opt_z, st_z = _exact_min_weight_gf2_enumeration(Hx, lx, max_weight=max_weight, time_limit_s=half)
+    vals = [v for v in (dx, dz) if v is not None]
+    d_val = min(vals) if vals else None
+    all_proved = bool(opt_x and opt_z and d_val is not None)
+    return {
+        "value": d_val,
+        "dx": dx,
+        "dz": dz,
+        "kind": "proved" if all_proved else "upper_bound",
+        "method": "independent_gf2_mitm_exact",
+        "certificate": {
+            "solver": "gf2_mitm_exact",
+            "proof_scope": "full_logical_group" if all_proved else "incomplete",
+            "all_optimal": all_proved,
+            "statuses": [f"X:{st_x}", f"Z:{st_z}"],
+            "witness_x_support": np.flatnonzero(wx).tolist() if wx is not None else None,
+            "witness_z_support": np.flatnonzero(wz).tolist() if wz is not None else None,
+        },
+    }
