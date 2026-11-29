@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -195,6 +196,9 @@ def main() -> int:
 
     code, out = run("benchmark", {"seed": 7, "n": 3, "templates": ["solve {{draw}}"]})
     check("dynamic benchmark", code == 200 and len(out) == 3, str(out)[:200])
+    code, out = py(["benchmark-eval", "--n", "3"])
+    check("dynamic LLM benchmark eval", code == 0 and out.get("n") == 3
+          and 0 <= out.get("accuracy", -1) <= 1, str(out)[:250])
 
     code, out = run("resources", {"logical_qubits": 10, "logical_t_count": 100, "logical_clifford_count": 50,
                                   "code_distance": 5, "physical_error_rate": 0.001, "threshold": 0.01})
@@ -335,7 +339,7 @@ def main() -> int:
               and any(t.get("content") for t in trib.get("tribunal", {}).get("turns", [])),
               str(trib)[:400])
 
-        code, out = req("POST", "/api/memory/retain", {"session_id": sid, "content": f"PRA e2e tier memory {time.time_ns()}"})
+        code, out = req("POST", "/api/memory/retain", {"session_id": sid, "content": f"pra tier probe {uuid.uuid4().hex}"})
         check("memory retain", code in (200, 201), str(out)[:200])
         code, out = req("POST", "/api/memory/consolidate", {"session_id": sid, "episodic_age": "1ns", "semantic_age": "1ns"})
         check("memory tier consolidation", code == 200 and out.get("count", 0) >= 1, str(out)[:200])
