@@ -12,10 +12,12 @@ import { Separator } from '@/components/ui/Controls';
 export const StatusStrip = React.memo(function StatusStrip({ loops, error, streamLive, lastEventAt }: { loops: Loop[]; error?: string | null; streamLive?: boolean; lastEventAt?: string | null }) {
   const problem = useApiProblem();
   return (
-    <div className="flex min-h-8 min-w-0 items-center gap-2 overflow-hidden border-t border-border bg-chrome px-3 py-1">
-      <BackendStatusBar compact />
+    <div className="flex min-h-8 min-w-0 items-center gap-2 overflow-x-auto border-t border-border bg-chrome px-3 py-1">
+      <div className="shrink-0">
+        <BackendStatusBar compact />
+      </div>
       <Separator vertical />
-      <div className="min-w-0 flex-1 overflow-hidden">
+      <div className="min-w-0 flex-1 overflow-x-auto">
         <CheckInStrip loops={loops} compact />
       </div>
       <span className="hidden lg:inline shrink-0 font-mono text-[12px] text-muted">

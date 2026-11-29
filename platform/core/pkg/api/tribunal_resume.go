@@ -26,24 +26,18 @@ func (s *Server) tribunalTurnRecorder(sessionID string) func(agents.TribunalTurn
 	}
 }
 
-func (s *Server) finishTribunalRun(w http.ResponseWriter, r *http.Request, tribIdem *idemTicket, sessionID, prompt string, eventsBefore int64, res *agents.TribunalResult, runErr error) {
-	if runErr != nil {
-		s.idemFinishError(w, tribIdem, http.StatusInternalServerError, runErr.Error())
-		return
-	}
+func (s *Server) finalizeTribunalPayload(sessionID, prompt string, eventsBefore int64, res *agents.TribunalResult, requestID string) (map[string]any, error) {
 	// R2: the verdict lives in the obligation query, not in prose. The
 	// session owns the run obligation (exactly one owner); close reads
 	// cases, authorities, unknowns, dependencies. Unwired runs (no
 	// obligation) keep the collective's provisional verdict.
 	if res.ObligationID != "" {
 		if serr := s.ledger.SetObligationOwner(res.ObligationID, "session:"+sessionID); serr != nil {
-			s.idemFinishError(w, tribIdem, http.StatusInternalServerError, serr.Error())
-			return
+			return nil, serr
 		}
 		closed, reasons, cerr := agents.AttemptClose(s.ledger, res.ObligationID)
 		if cerr != nil {
-			s.idemFinishError(w, tribIdem, http.StatusInternalServerError, cerr.Error())
-			return
+			return nil, cerr
 		}
 		res.ConsensusPassed = closed
 		if !closed {
@@ -77,10 +71,6 @@ func (s *Server) finishTribunalRun(w http.ResponseWriter, r *http.Request, tribI
 		"has_proposal":  res.ProposalJSON != nil,
 		"obligation_id": res.ObligationID,
 	})
-	requestID := ""
-	if tribIdem != nil {
-		requestID = tribIdem.requestID
-	}
 	if rec, merr := s.ledger.MintClaimRecordForRequest(sessionID, "tribunal",
 		"Tribunal consensus: "+boundRunes(res.Synthesis, 400),
 		-1, -1, -1, tribVerdict, string(evBytes), requestID); merr == nil {
@@ -112,13 +102,30 @@ func (s *Server) finishTribunalRun(w http.ResponseWriter, r *http.Request, tribI
 	s.retainTurnExperience(sessionID, "tribunal", prompt, tribOutcome,
 		s.toolNamesSince(sessionID, eventsBefore), 0.7)
 
-	s.idemFinishJSON(w, tribIdem, http.StatusOK, map[string]any{
+	return map[string]any{
 		"tribunal":          res,
 		"assistant_message": assistantMsg,
 		"claim_record_id":   tribRecordID,
 		"obligation_id":     res.ObligationID,
 		"transcript_scores": transcriptScores,
-	})
+	}, nil
+}
+
+func (s *Server) finishTribunalRun(w http.ResponseWriter, r *http.Request, tribIdem *idemTicket, sessionID, prompt string, eventsBefore int64, res *agents.TribunalResult, runErr error) {
+	if runErr != nil {
+		s.idemFinishError(w, tribIdem, http.StatusInternalServerError, runErr.Error())
+		return
+	}
+	requestID := ""
+	if tribIdem != nil {
+		requestID = tribIdem.requestID
+	}
+	payload, err := s.finalizeTribunalPayload(sessionID, prompt, eventsBefore, res, requestID)
+	if err != nil {
+		s.idemFinishError(w, tribIdem, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.idemFinishJSON(w, tribIdem, http.StatusOK, payload)
 }
 
 // handleTribunalResume continues a tribunal from an exported turn bundle.

@@ -1416,11 +1416,30 @@ export function buildWorkbench(
     const root = group[0];
     const latest = group[group.length - 1];
     const cleanTitle = dedupHeadline(latest.job.job_type || 'Unnamed job', campaignHeadline) || 'Unnamed job';
+    const inferredSolver = (() => {
+      const jt = String(latest.job.job_type || '').toLowerCase();
+      if (jt === 'qec_code_eval' || jt === 'qec_distance') return 'HiGHS MILP / GF(2)';
+      if (jt === 'qec_memory_sim' || jt === 'qec_campaign_b') {
+        const dec = latest.result.decoder ?? latest.params.decoder;
+        return dec ? `Stim + ${String(dec).toUpperCase()}` : 'Stim + BP+LSD';
+      }
+      if (jt === 'qec_campaign_a') return 'OpenEvolve + MAP-Elites';
+      if (jt === 'qec_magic_state_search') return 'Exact Stabilizer Verifier';
+      if (jt === 'lattice_dynamics') return 'Exact ED (Krylov)';
+      if (jt === 'thermodynamic_limit') return 'MPS / DMRG';
+      if (jt === 'conjecture_run') return 'Exact Rational PSLQ';
+      if (jt === 'geometry_optimization' || jt === 'reaction_energy' || jt === 'excited_state') return 'PySCF + Aer';
+      return null;
+    })();
     const backend = value(
-      latest.params.requested_backend ?? latest.params.backend ?? latest.result.backend ?? latest.result.resolved_backend,
+      latest.params.requested_backend ?? latest.params.backend ?? latest.result.backend ?? latest.result.resolved_backend ?? latest.result.solver ?? inferredSolver,
       'not recorded',
     );
-    const shots = value(latest.params.shots ?? latest.result.shots, 'not recorded');
+    const isDeterministicExact = [
+      'qec_code_eval', 'qec_distance', 'qec_campaign_a', 'qec_magic_state_search',
+      'lattice_dynamics', 'thermodynamic_limit', 'conjecture_run',
+    ].includes(String(latest.job.job_type || '').toLowerCase());
+    const shots = value(latest.params.shots ?? latest.result.shots, isDeterministicExact ? 'exact (deterministic)' : 'not recorded');
     const latestStatus = jobStatusLabel(latest.job.status);
 
     if (group.length === 1) {

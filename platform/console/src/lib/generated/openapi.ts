@@ -1065,6 +1065,13 @@ export type ExperimentExport = {
 };
 };
 
+export type SessionRocrate = {
+  "session_id": string;
+  "ro_crate": Record<string, unknown>;
+  "prov_json": Record<string, unknown>;
+  "credit": Record<string, unknown>;
+};
+
 export type DiscoveryPlan = {
   "ok": boolean;
   "goal": string;
@@ -1652,6 +1659,7 @@ export type ApiOperationResponse = {
   fetchSessionAgentic: SessionAgentic;
   fetchSessionContext: SessionContext;
   fetchSessionDiscoveryClaims: DiscoveryClaimsList;
+  fetchSessionROCrate: SessionRocrate;
   fetchSessionReceipts: ReceiptsList;
   fetchSessionsResult: SessionsList;
   fetchSkills: Skills;
@@ -1759,6 +1767,7 @@ export type ApiOperationResponse = {
   stepAutoresearchLoop: AutoresearchStep;
   stopAutoresearchLoop: AutoresearchLoop;
   streamChatMessage: ChatStreamDone;
+  streamTribunal: TribunalRun;
   submitFormalVerification: FormalRecord;
   submitQuantumJob: QuantumSubmit;
   synthesizeCampaign: Campaign;
@@ -1898,6 +1907,7 @@ export const API_OPERATIONS = {
   fetchSessionAgentic: { method: "get", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic" },
   fetchSessionContext: { method: "get", path: "/api/sessions/context", response: "session.context" },
   fetchSessionDiscoveryClaims: { method: "get", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.list" },
+  fetchSessionROCrate: { method: "get", path: "/api/sessions/{sessionId}/rocrate", response: "session.rocrate" },
   fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },
   fetchSessionsResult: { method: "get", path: "/api/sessions", response: "sessions.list" },
   fetchSkills: { method: "get", path: "/api/skills", response: "skills" },
@@ -2005,6 +2015,7 @@ export const API_OPERATIONS = {
   stepAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/step", response: "autoresearch.step" },
   stopAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/stop", response: "autoresearch.loop" },
   streamChatMessage: { method: "post", path: "/api/chat/stream", response: "chat.stream.done" },
+  streamTribunal: { method: "post", path: "/api/chat/tribunal", response: "tribunal.run" },
   submitFormalVerification: { method: "post", path: "/api/sessions/{sessionId}/formal-verifications", response: "formal.record" },
   submitQuantumJob: { method: "post", path: "/api/quantum/jobs", response: "quantum.submit" },
   synthesizeCampaign: { method: "post", path: "/api/sessions/{id}/campaign/synthesize", response: "campaign" },

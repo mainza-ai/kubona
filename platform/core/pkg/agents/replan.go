@@ -138,11 +138,33 @@ func molTokenMatch(targetUpper, molNorm string) bool {
 	return false
 }
 
+// isMultiDomainCampaign returns true when the campaign is explicitly scoped to
+// QEC / Multi-Domain frontier exploration rather than a single molecule.
+func isMultiDomainCampaign(state *CampaignState) bool {
+	if state == nil {
+		return false
+	}
+	for _, raw := range []string{state.QuantumFactors.TargetMolecule, state.QuantumFactors.MolecularFormula} {
+		n := strings.ToUpper(strings.TrimSpace(raw))
+		if n == "QEC-MULTIDOMAIN" || n == "QEC" || n == "MULTI-DOMAIN" || n == "MULTIDOMAIN" {
+			return true
+		}
+	}
+	goal := strings.ToUpper(state.ResearchGoal)
+	if strings.Contains(goal, "MULTI-DOMAIN") || strings.Contains(goal, "MULTIDOMAIN") {
+		return true
+	}
+	return false
+}
+
 // matchesCampaignMolecule checks exact molecular formula equality or whole-token
 // target match (requiring >= 2 chars so "H" never matches arbitrary strings).
 func matchesCampaignMolecule(state *CampaignState, mol string) bool {
 	if state == nil {
 		return false
+	}
+	if isMultiDomainCampaign(state) {
+		return true
 	}
 	molNorm := strings.ToUpper(strings.TrimSpace(mol))
 	if len(molNorm) < 2 {
@@ -158,6 +180,9 @@ func matchesCampaignMolecule(state *CampaignState, mol string) bool {
 // checkMolecularScope rejects cross-molecule or FCI-anchor-incompatible results
 // before they pollute another campaign's trajectory, PES curve, or epistemics.
 func checkMolecularScope(state *CampaignState, mol string, fci float64, scope string) (string, bool) {
+	if isMultiDomainCampaign(state) {
+		return "", true
+	}
 	if strings.TrimSpace(mol) != "" && !matchesCampaignMolecule(state, mol) {
 		return scope + " molecule mismatch", false
 	}

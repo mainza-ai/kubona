@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { CampaignExperiment, CampaignResultRef, CampaignState, PesPoint, SystematicNotebook, Job } from '@/types';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
-import { fetchExperimentExport, fetchNotebooks, sendChatMessage } from '@/lib/api';
+import { fetchExperimentExport, fetchNotebooks, fetchSessionROCrate, sendChatMessage } from '@/lib/api';
 import { jobStatusLabel } from '@/lib/job-status';
 import { classifyJobTargetScope } from '@/lib/target-scope';
 import { numericClaimGuard } from '@/lib/resultNarrative';
@@ -529,6 +529,18 @@ ${proofVerified
     }
   };
 
+  const handleExportROCrate = async () => {
+    if (!sessionId) return;
+    setExportError(null);
+    try {
+      const bundle = await fetchSessionROCrate(sessionId);
+      downloadText(`kubona-rocrate-${sessionId.slice(0, 8)}.json`,
+        JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleExportResult = () => {
     const bundle = {
       schema_version: 1,
@@ -802,14 +814,28 @@ ${bibtex}
   if (!hasVerifiedData) {
     return (
       <div className="relative min-h-[520px] rounded-sheet overflow-hidden bg-page border border-border shadow-[var(--shadow-float)] p-6 space-y-5">
-        <div className="flex items-center space-x-3.5 border-b border-border pb-4">
-          <div className="w-10 h-10 rounded-card bg-fill border border-border flex items-center justify-center shadow-inner">
-            <BookOpen className="w-5 h-5 text-soft-lilac-ink" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-10 h-10 rounded-card bg-fill border border-border flex items-center justify-center shadow-inner">
+              <BookOpen className="w-5 h-5 text-soft-lilac-ink" />
+            </div>
+            <div>
+              <h2 className="text-body-large font-semibold text-text tracking-tight">Citable Results Studio &amp; Systematic Notebook</h2>
+              <p className="text-label text-muted mt-0.5">No citable result is recorded for this campaign.</p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-body-large font-semibold text-text tracking-tight">Citable Results Studio &amp; Systematic Notebook</h2>
-            <p className="text-label text-muted mt-0.5">No citable result is recorded for this campaign.</p>
-          </div>
+          {sessionId && (
+            <Button
+              size="compact"
+              variant="secondary"
+              data-testid="export-rocrate-btn"
+              onClick={() => void handleExportROCrate()}
+              title="Download RO-Crate 1.1 + W3C PROV-JSON + CRediT provenance bundle for this session"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export RO-Crate (PROV-JSON)</span>
+            </Button>
+          )}
         </div>
         <MeasuredOutputs sessionId={sessionId ?? null} targetScope={targetScope} />
         {(campaign?.pes_points?.length ?? 0) > 0 && (
@@ -996,6 +1022,18 @@ ${bibtex}
             <Download className="w-3.5 h-3.5" />
             <span>Signed export</span>
           </button>
+
+          <Button
+            size="compact"
+            variant="secondary"
+            data-testid="export-rocrate-btn"
+            disabled={!sessionId}
+            onClick={() => void handleExportROCrate()}
+            title="Download RO-Crate 1.1 + W3C PROV-JSON + CRediT provenance bundle for this session"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export RO-Crate (PROV-JSON)</span>
+          </Button>
 
           <button
             onClick={handleExport}

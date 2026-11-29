@@ -122,8 +122,8 @@ func ValidateBlackboardEnvelope(env BlackboardEnvelope) error {
 		if strings.TrimSpace(env.TargetID) == "" {
 			return fmt.Errorf("objection requires target_id")
 		}
-		if len(env.EvidenceArtifactIDs) == 0 && strings.TrimSpace(env.Reason) == "" {
-			return fmt.Errorf("objection requires evidence_artifact_ids or non-empty reason")
+		if len(env.EvidenceArtifactIDs) == 0 {
+			return fmt.Errorf("objection requires non-empty evidence_artifact_ids (no ungrounded objections)")
 		}
 	case "review":
 		if strings.TrimSpace(env.TargetID) == "" {

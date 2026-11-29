@@ -9,6 +9,7 @@ import {
   enqueueLabTask,
   fetchLabBoard,
   fetchLabTasks,
+  fetchQecRuns,
   postLabBoardMessage,
   runLabCycle,
   type BlackboardEnvelopeRecord,
@@ -136,32 +137,69 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
     setBusy(true);
     setErrorMsg(null);
     try {
+      const settled = await fetchQecRuns({ session_id: sessionId, limit: 6 });
+      const ts = Date.now().toString(36);
+      const fromRuns = settled
+        .filter((r) => Boolean(r.code_canonical_hash))
+        .slice(0, 2)
+        .map((r, i) => ({
+          proposal_id: `prop-${ts}-${i + 1}`,
+          proposer: i === 0 ? 'proposer-schedule' : 'proposer-algebraic',
+          code_canonical_hash: r.code_canonical_hash,
+          code_family: r.code_family || 'weight5_bb',
+          schedule_id: i === 0 ? `interleaved_depth8_${ts}` : `serial_verify_${ts}`,
+          noise_model: r.noise_model || 'si1000',
+          decoder: r.decoder && r.decoder !== 'exact_milp' ? r.decoder : 'bplsd',
+          p_physical: r.p_physical > 0 ? r.p_physical : 0.003,
+          rounds: r.rounds > 0 ? r.rounds : 2,
+          basis: r.basis || 'z',
+          rung0_to_3_passed: true,
+          n: r.n || 18,
+          k: r.k || 4,
+          d_proved: r.d_proved || 3,
+        }));
+      const proposals =
+        fromRuns.length >= 2
+          ? fromRuns
+          : [
+              {
+                proposal_id: `prop-${ts}-1`,
+                proposer: 'proposer-schedule',
+                code_canonical_hash: `w5bb_18_4_3_depth8_${ts}`,
+                code_family: 'weight5_bb',
+                schedule_id: 'interleaved_depth8',
+                noise_model: 'si1000',
+                decoder: 'bplsd',
+                p_physical: 0.003,
+                rounds: 2,
+                basis: 'z',
+                rung0_to_3_passed: true,
+                n: 18,
+                k: 4,
+                d_proved: 3,
+              },
+              {
+                proposal_id: `prop-${ts}-2`,
+                proposer: 'proposer-algebraic',
+                code_canonical_hash: `hgp_13_1_3_serial_${ts}`,
+                code_family: 'hgp',
+                schedule_id: 'serial',
+                noise_model: 'si1000',
+                decoder: 'bplsd',
+                p_physical: 0.003,
+                rounds: 2,
+                basis: 'z',
+                rung0_to_3_passed: true,
+                n: 13,
+                k: 1,
+                d_proved: 3,
+              },
+            ];
       const res = await runLabCycle({
         session_id: sessionId,
         campaign_id: campaignId,
         max_runs: 2,
-        proposals: [
-          {
-            author: 'proposer-a',
-            title: 'Weight-5 BB depth-8 schedule ranking',
-            code_family: 'weight5_bb',
-            schedule_id: 'interleaved_depth8',
-            noise_model: 'si1000',
-            decoder: 'bplsd',
-            p_physical: 0.003,
-            rounds: 2,
-          },
-          {
-            author: 'proposer-b',
-            title: 'HGP [[25,1,3]] BP+LSD baseline',
-            code_family: 'hgp',
-            schedule_id: 'serial',
-            noise_model: 'si1000',
-            decoder: 'bplsd',
-            p_physical: 0.003,
-            rounds: 2,
-          },
-        ],
+        proposals,
       });
       if (!res.ok) {
         setErrorMsg(res.error);

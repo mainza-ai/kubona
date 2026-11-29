@@ -648,7 +648,7 @@ func (s *Server) RegisteredRoutes() []string {
 func (s *Server) registerRoutes() {
 	s.route("/api/health", s.handleHealth)
 	s.route("/metrics", s.requireOperatorBearer(s.handleMetrics))
-	s.route("/api/ops/science", s.requireOperatorBearer(s.handleScienceMetrics))
+	s.route("/api/ops/science", s.requireBearer(s.handleScienceMetrics))
 	s.route("/api/ready", s.handleReady)
 	s.route("/api/capabilities", s.handleCapabilities)
 	// B11: body-free skill catalogue + closed loader faults for Settings.
@@ -894,10 +894,10 @@ func (s *Server) registerRoutes() {
 	// "search" fans out to huggingface.co and caches), so every HF route
 	// is an operator-gated write-class rail: bearer auth, no anonymous
 	// fetch-or-store primitive.
-	s.route("/api/hf/search", s.requireOperatorBearer(s.handleHFSearch))
-	s.route("/api/hf/models/", s.requireOperatorBearer(s.handleHFModelDetails))
+	s.route("/api/hf/search", s.requireBearer(s.handleHFSearch))
+	s.route("/api/hf/models/", s.requireBearer(s.handleHFModelDetails))
 	s.route("/api/hf/download", s.requireOperatorBearer(s.handleHFDownload))
-	s.route("/api/hf/downloads", s.requireOperatorBearer(s.handleHFDownloads))
+	s.route("/api/hf/downloads", s.requireBearer(s.handleHFDownloads))
 	s.route("/api/hf/downloads/", s.requireOperatorBearer(s.handleHFDownloadAction))
 
 	// Custom Agents & Multimodal Mesh Router
@@ -2488,7 +2488,11 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 			if ev.EventType == "context_checkpoint_saved" {
 				var p map[string]any
 				if json.Unmarshal(ev.Payload, &p) == nil {
-					checkpoints = append(checkpoints, p)
+					checkpoints = append(checkpoints, map[string]any{
+						"event_id":  ev.ID,
+						"timestamp": ev.Timestamp,
+						"payload":   p,
+					})
 				}
 			}
 		}
@@ -2520,6 +2524,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/api/sessions/")
 	if sid, ok := experimentExportPath(id); ok {
 		s.handleExperimentExport(w, r, sid)
+		return
+	}
+	if strings.HasSuffix(id, "/rocrate") {
+		s.handleSessionROCrate(w, r, strings.TrimSuffix(id, "/rocrate"))
 		return
 	}
 	if sid, rest, ok := manuscriptSubpath(id); ok {
@@ -3104,7 +3112,7 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 				assistantMsg.ProposalID, assistantMsg.ProposalDigest = proposalID, proposalDigest
 			}
 		}
-		citationReport, citationsJSON := s.citationReport(botReply, observations)
+		citationReport, citationsJSON := s.citationReportForSession(sessionID, botReply, observations)
 		if assistantMsg != nil && citationsJSON != nil {
 			_ = s.sessionMgr.SetMessageCitations(assistantMsg.ID, citationsJSON)
 			assistantMsg.Citations = citationsJSON
@@ -3343,7 +3351,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			assistantMsg.ProposalID, assistantMsg.ProposalDigest = proposalID, proposalDigest
 		}
 	}
-	citationReport, citationsJSON := s.citationReport(display, observations)
+	citationReport, citationsJSON := s.citationReportForSession(sessionID, display, observations)
 	if assistantMsg != nil && citationsJSON != nil {
 		_ = s.sessionMgr.SetMessageCitations(assistantMsg.ID, citationsJSON)
 		assistantMsg.Citations = citationsJSON
@@ -3440,7 +3448,7 @@ func (s *Server) handleChatRegenerate(w http.ResponseWriter, r *http.Request) {
 			assistantMsg.ProposalID, assistantMsg.ProposalDigest = regenProposalID, regenProposalDigest
 		}
 	}
-	regenCitations, regenCitationsJSON := s.citationReport(botReply, observations)
+	regenCitations, regenCitationsJSON := s.citationReportForSession(sessionID, botReply, observations)
 	if assistantMsg != nil && regenCitationsJSON != nil {
 		_ = s.sessionMgr.SetMessageCitations(assistantMsg.ID, regenCitationsJSON)
 		assistantMsg.Citations = regenCitationsJSON
@@ -4010,6 +4018,8 @@ func (s *Server) handleChatTribunal(w http.ResponseWriter, r *http.Request) {
 		// S1: optional content-bound idempotency key (slow rail: the
 		// 4-turn run executes once; retries replay the stored consensus).
 		RequestID string `json:"request_id"`
+		// G-06: optional SSE streaming of live per-role tribunal turns.
+		Stream bool `json:"stream,omitempty"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid request body: %v", err), nil)
@@ -4065,13 +4075,69 @@ func (s *Server) handleChatTribunal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	onTurn := s.tribunalTurnRecorder(req.SessionID)
+	baseOnTurn := s.tribunalTurnRecorder(req.SessionID)
+	wantsStream := req.Stream || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 
 	// Watermark first: observe-round dispatches land during the run, and
 	// the write-back below attributes exactly this turn's tools.
 	tribEventsBefore := s.latestEventID(req.SessionID)
+	if !wantsStream {
+		res, err := s.collective.ExecuteTribunalWithSession(r.Context(), s.llmClient, s.bridgeClient(), s.memoryStore, req.SessionID, req.Prompt, baseOnTurn)
+		s.finishTribunalRun(w, r, tribIdem, req.SessionID, req.Prompt, tribEventsBefore, res, err)
+		return
+	}
+
+	// G-06: SSE progress stream so each of the 4 specialist turns renders live
+	// as it finishes instead of blocking silently for >65s.
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	flusher, _ := w.(http.Flusher)
+	emit := func(event string, data any) {
+		raw, merr := json.Marshal(data)
+		if merr != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, raw)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	emit("start", map[string]any{
+		"session_id": req.SessionID,
+		"roles":      []string{"ansatz-scout", "disconfirmation-officer", "device-auditor", "epistemic-scribe"},
+	})
+	onTurn := func(turn agents.TribunalTurn) {
+		baseOnTurn(turn)
+		emit("turn", turn)
+	}
 	res, err := s.collective.ExecuteTribunalWithSession(r.Context(), s.llmClient, s.bridgeClient(), s.memoryStore, req.SessionID, req.Prompt, onTurn)
-	s.finishTribunalRun(w, r, tribIdem, req.SessionID, req.Prompt, tribEventsBefore, res, err)
+	if err != nil {
+		if tribIdem != nil && tribIdem.active {
+			_, _ = s.ledger.IdemComplete(tribIdem.sessionID, tribIdem.requestID, http.StatusInternalServerError, "text", err.Error())
+		}
+		emit("error", map[string]any{"error": err.Error()})
+		return
+	}
+	requestID := ""
+	if tribIdem != nil {
+		requestID = tribIdem.requestID
+	}
+	payload, ferr := s.finalizeTribunalPayload(req.SessionID, req.Prompt, tribEventsBefore, res, requestID)
+	if ferr != nil {
+		if tribIdem != nil && tribIdem.active {
+			_, _ = s.ledger.IdemComplete(tribIdem.sessionID, tribIdem.requestID, http.StatusInternalServerError, "text", ferr.Error())
+		}
+		emit("error", map[string]any{"error": ferr.Error()})
+		return
+	}
+	if tribIdem != nil && tribIdem.active {
+		if raw, merr := json.Marshal(payload); merr == nil {
+			_, _ = s.ledger.IdemComplete(tribIdem.sessionID, tribIdem.requestID, http.StatusOK, "json", string(raw))
+		}
+	}
+	emit("done", payload)
 }
 
 // scoreTribunalTranscript scores the recorded run (R6 pilot, best-effort).

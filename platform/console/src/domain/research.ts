@@ -50,4 +50,5 @@ export type {
   QecRunRecord,
   ResearchGraphPayload,
 } from '@/lib/api';
+export { signDiscoveryClaimWithCustody } from '@/lib/mandates';
 export type { Job } from '@/types';

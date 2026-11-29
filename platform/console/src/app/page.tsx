@@ -1524,7 +1524,7 @@ export default function Home() {
           role="dialog"
           aria-label="Campaigns"
           data-testid="campaign-menu"
-          className="absolute left-14 lg:left-20 bottom-6 z-50 w-[min(20rem,calc(100vw-3rem))] max-w-[calc(100vw-3rem)] rounded-card bg-surface-elev border border-border-strong shadow-[var(--shadow-float)] p-3 space-y-2"
+          className="fixed top-14 left-4 sm:left-16 lg:left-20 z-50 w-[min(20rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-card bg-surface-elev border border-border-strong shadow-[var(--shadow-float)] p-3 space-y-2"
         >
           <div className="flex items-center justify-between gap-2 px-1">
             <span className="text-[12px] font-code uppercase tracking-wider text-muted">

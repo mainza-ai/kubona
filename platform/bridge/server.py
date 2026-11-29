@@ -1087,8 +1087,6 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     spin=int(spec.get("spin", 0)),
                     ncas=spec.get("ncas"),
                     nelecas=spec.get("nelecas"),
-                    ansatz_family=str(spec.get("ansatz_family") or "hardware_efficient"),
-                    mapper_mode=str(spec.get("mapper_mode") or "jordan_wigner"),
                 )
             elif kind == "vqe_repeats":
                 from experiments import run_repeated_vqe
@@ -1383,7 +1381,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 if family == "pbb":
                     ell, m = int(spec.get("ell", 3)), int(spec.get("m", 3))
                     a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [[0, 0], [1, 0], [0, 1]])]
-                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [[0, 0], [0, 2]])]
+                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [[0, 0], [1, 1]])]
                     c_terms = [tuple(int(x) for x in pair) for pair in (spec.get("c_terms") or [[0, 0]])]
                     pbb = build_pbb_code(ell, m, a_terms, b_terms, c_terms)
                     result = {
@@ -1435,7 +1433,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     lift = int(spec.get("lift_size", 3))
                     a_proto = spec.get("a_proto") or [[0, 1], [1, 2]]
                     b_proto = spec.get("b_proto") or [[0, 1], [2, 0]]
-                    hx_mat, hz_mat = build_lifted_product_code(a_proto, b_proto, lift)
+                    hx_mat, hz_mat = build_lifted_product_code(lift, a_proto, b_proto)
                     result = evaluate_css_code(
                         hx_mat, hz_mat,
                         name=str(spec.get("code_name") or f"LP(L={lift})"),
@@ -1538,7 +1536,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 )
 
                 noise_kind = str(spec.get("noise_model") or "si1000").lower()
-                p_err = float(spec.get("physical_error_rate", 0.003))
+                p_err = float(spec.get("physical_error_rate", spec.get("p_physical", 0.003)))
                 if noise_kind == "heron_calibration":
                     cal_block = spec.get("calibration")
                     if not isinstance(cal_block, dict):
@@ -1589,7 +1587,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     lift = int(spec.get("lift_size", 3))
                     a_proto = spec.get("a_proto") or [[0, 1], [1, 2]]
                     b_proto = spec.get("b_proto") or [[0, 1], [2, 0]]
-                    hx, hz = build_lifted_product_code(a_proto, b_proto, lift)
+                    hx, hz = build_lifted_product_code(lift, a_proto, b_proto)
                     circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
                     code_name = str(spec.get("code_name") or f"LP(L={lift})")
                     code_hash = canonical_fingerprint(hx, hz)
@@ -1637,12 +1635,13 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 m = int(spec.get("m", 3))
                 a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [[0, 0], [1, 0], [0, 1]])]
                 b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [[0, 0], [1, 1]])]
+                camp_b_p = float(spec.get("physical_error_rate", spec.get("p_physical", 0.005)))
                 out = run_campaign_b_weight5_schedule_search(
                     ell=ell,
                     m=m,
                     a_terms=a_terms,
                     b_terms=b_terms,
-                    p=float(spec.get("physical_error_rate", 0.005)),
+                    p=camp_b_p,
                     rounds=int(spec.get("rounds", 2)),
                     shots=int(spec.get("shots", 500)),
                     decoder=str(spec.get("decoder") or "bplsd"),
@@ -1668,8 +1667,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     "shots": best_res["shots"],
                     "errors": best_res["errors"],
                     "decoder": best_res["decoder"],
+                    "noise_model": str(spec.get("noise_model") or "si1000"),
                     "rounds": int(spec.get("rounds", 2)),
-                    "p_physical": float(spec.get("physical_error_rate", 0.005)),
+                    "p_physical": camp_b_p,
                     "seed": int(spec.get("seed", 7)),
                     "dem_proximity_serial": out["dem_proximity_serial"],
                     "dem_proximity_interleaved": out["dem_proximity_interleaved"],

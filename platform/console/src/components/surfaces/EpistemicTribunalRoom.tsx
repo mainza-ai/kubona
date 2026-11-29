@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AgentPersona, CampaignState, TribunalTurn } from '@/types';
-import { runTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages } from '@/lib/api';
+import { streamTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages } from '@/lib/api';
 import { classifyTribunalVerdict } from '@/lib/verdict';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 
@@ -205,13 +205,32 @@ export function EpistemicTribunalRoom({
     setIsSimulating(true);
     setDelibError(null);
     setCommittedReceipt(null);
+    setTurns([]);
+    setQuorumPercent(null);
+    setCurrentPhase(1);
     try {
-      // Real deliberation: one backend call, four live turns. Minutes on
-      // local models — the button shows honest waiting, not fake phases.
-      // runTribunal returns null on transport failure (distinct from an
-      // empty-turns success), so the chamber can separate the two.
-      const res = await runTribunal(sessionId, topic.trim() || `${effectiveTarget} ground state`);
+      // G-06: stream live per-role turns via SSE so each specialist seat
+      // updates progressively as it completes (never a blind 65s hang).
+      const liveTurns: TribunalTurn[] = [];
+      const res = await streamTribunal(
+        sessionId,
+        topic.trim() || `${effectiveTarget} ground state`,
+        {
+          onStart: () => {
+            setCurrentPhase(1);
+          },
+          onTurn: (turn) => {
+            liveTurns.push(turn);
+            setTurns([...liveTurns]);
+            setCurrentPhase(Math.min(4, liveTurns.length + 1));
+          },
+        },
+      );
       if (res == null) {
+        if (liveTurns.length === 0) {
+          setTurns(null);
+          setCurrentPhase(0);
+        }
         setDelibError('Tribunal unreachable (transport failure) — nothing deliberated, nothing recorded.');
       } else if (res?.tribunal?.turns?.length) {
         setTurns(res.tribunal.turns);
@@ -220,7 +239,15 @@ export function EpistemicTribunalRoom({
         ).length;
         setQuorumPercent((corroborated / res.tribunal.turns.length) * 100);
         setCurrentPhase(5);
+      } else if (liveTurns.length > 0) {
+        const corroborated = liveTurns.filter((t) =>
+          classifyTribunalVerdict(t.verdict) === 'corroborated'
+        ).length;
+        setQuorumPercent((corroborated / liveTurns.length) * 100);
+        setCurrentPhase(5);
       } else {
+        setTurns(null);
+        setCurrentPhase(0);
         setDelibError('Tribunal returned no turns — nothing deliberated, nothing recorded.');
       }
     } catch (err) {
