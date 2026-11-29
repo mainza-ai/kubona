@@ -164,6 +164,7 @@ def test_p1_6_qec_manuscript_table_renders_metrics_not_dashes():
     assert "[[72,12,6]]" in tex
     assert "FOM 6.00" in tex
     assert "PROVED" in tex
-    assert "LER 0.0046 [0.0037,0.0056]" in tex
-    assert "d\\_circ=3" in tex
-    assert "pymatching (12.4 us)" in tex
+    assert "LER 0.0046 [0.0037, 0.0056]" in tex
+    assert "$d_{\\mathrm{circ}}=3$" in tex
+    assert "12.4 $\\mu$s/shot" in tex
+    assert "pymatching, $d_{\\mathrm{circ}}=3$" in tex
