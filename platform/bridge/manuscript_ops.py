@@ -90,6 +90,36 @@ def _latex_escape(text: str) -> str:
     return _escape_latex(text)
 
 
+def _breakable_cell(text: object) -> str:
+    """Escape a short identifier for a narrow tabularx cell and add explicit
+    break points. TeX neither hyphenates nor wraps \\texttt text, so a long
+    unbroken name (MagicState, OpenEvolve-, weight5_bb) otherwise overruns the
+    margin in the scriptsize QEC table. Alphanumeric runs longer than the
+    column split every six characters; ``[[n,k,d]]`` groups stay atomic unless
+    they cannot fit; every other separator admits a break."""
+    raw = str(text)
+    out: List[str] = []
+    for part in re.findall(r"\[\[[^\]]*\]\]|[A-Za-z0-9]+|[^A-Za-z0-9\[]+", raw):
+        if part.startswith("[[") and part.endswith("]]"):
+            out.append(r"\allowbreak{}")
+            if len(part) > 14:
+                out.append(_latex_escape(part[:7]))
+                out.append(r"\allowbreak{}")
+                out.append(_latex_escape(part[7:]))
+            else:
+                out.append(_latex_escape(part))
+        elif re.fullmatch(r"[A-Za-z0-9]+", part):
+            while len(part) > 12:
+                out.append(_latex_escape(part[:10]))
+                out.append(r"\allowbreak{}")
+                part = part[10:]
+            out.append(_latex_escape(part))
+        else:
+            out.append(_latex_escape(part))
+            out.append(r"\allowbreak{}")
+    return "".join(out)
+
+
 def _fmt(value: Optional[float], digits: int = 6) -> str:
     if value is None:
         return "--"
@@ -412,7 +442,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
         t = [
             r"\begin{table}[tbp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}Xllll@{}}",
+            r"\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}Xl>{\raggedright\arraybackslash}Xl@{}}",
             r"\toprule",
             r"Job & QEC Protocol & Code / Schedule & Primary Metric & Verification / Detail & Solver \\",
             r"\midrule",
@@ -461,9 +491,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
                 g_v = row.get("gamma")
                 v_s = "verified" if row.get("verified") else "checked"
                 detail_s = f"$\\gamma={float(g_v):.3f}$ ({v_s})" if g_v is not None else v_s
-            code_cell = _latex_escape(code_lbl[:32])
-            for token in ("[[", ",", "]]", "\\textgreater{}"):
-                code_cell = code_cell.replace(token, token + "\\allowbreak{}")
+            code_cell = _breakable_cell(code_lbl[:32])
             t.append(
                 f"\\texttt{{{_latex_escape(short_job_id(str(row.get('job_id') or '--')))}}} & "
                 f"{_latex_escape(kind_s)} & {code_cell} & "
