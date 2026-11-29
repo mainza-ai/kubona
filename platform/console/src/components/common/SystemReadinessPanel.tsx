@@ -43,7 +43,8 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
   }, []);
 
   useEffect(() => {
-    void loadContext();
+    const timer = setTimeout(() => { void loadContext(); }, 0);
+    return () => clearTimeout(timer);
   }, [loadContext]);
 
   const assess = async () => {

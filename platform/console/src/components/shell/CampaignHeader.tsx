@@ -18,7 +18,10 @@ export const CampaignHeader = React.memo(function CampaignHeader({
   onOpenCampaigns: () => void;
 }) {
   const title = session?.title || 'No campaign selected';
-  const target = campaign?.target_system || campaign?.quantum_factors?.target_molecule || 'no target';
+  const rawTarget = campaign?.target_system || campaign?.quantum_factors?.target_molecule || 'no target';
+  const target = rawTarget.trim().toLowerCase() === title.trim().toLowerCase()
+    ? (campaign?.quantum_factors?.target_molecule || 'Multi-Domain')
+    : rawTarget;
   const spend = typeof session?.current_spend_usd === 'number' ? session.current_spend_usd : 0;
   const cap = typeof session?.spend_limit_usd === 'number' ? session.spend_limit_usd : null;
   return (

@@ -395,6 +395,20 @@ test.describe('Kubona console against the real local stack', () => {
     expect(planned.status, JSON.stringify(planned.body)).toBe(200);
     expect(planned.body.steps?.[0]?.kind).toBe('spin_chain');
 
+    // The discovery rail runs in approve mode by default (M0 approval-bypass
+    // fix). This test exercises the Go execution rail, so put execute in act
+    // mode first; the approval gate itself is covered by the Go unit tests.
+    const autonomy = await page.evaluate(async ({ base, sid, token }) => {
+      const res = await fetch(`${base}/api/sessions/${sid}/autonomy`, {
+        method: 'PUT',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ stages: { execute: 'act' } }),
+      });
+      return { status: res.status, body: await res.json() };
+    }, { base: apiUrl, sid: sessionId, token: process.env.E2E_OPERATOR_TOKEN });
+    expect(autonomy.status, JSON.stringify(autonomy.body)).toBe(200);
+
     const protocol = await page.evaluate(async ({ base, sid }) => {
       const res = await fetch(`${base}/api/discovery/run`, {
         method: 'POST',

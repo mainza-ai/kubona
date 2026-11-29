@@ -951,7 +951,28 @@ export function buildWorkbench(
     } : {}),
   });
 
-  placeSpine(0, {
+  const isMultiDomain = /qec-multidomain|multi-domain/i.test(
+    String(qf?.target_molecule || qf?.molecular_formula || ''),
+  );
+  const effectiveAnchored =
+    anchored &&
+    !isMultiDomain &&
+    anchor?.anchor_source !== 'multi-domain-neutral' &&
+    typeof anchor?.fci_exact_energy === 'number' &&
+    anchor.fci_exact_energy !== 0;
+
+  placeSpine(0, isMultiDomain ? {
+    id: 'molecule',
+    kind: 'molecule',
+    label: 'Target Scope',
+    title: 'QEC & Multi-Domain Frontier',
+    detail: 'QEC qLDPC (Q1–Q5) · Quantum Chemistry · Spin Models · QAOA',
+    facts: [
+      { label: 'Scope', value: 'Multi-Domain' },
+      { label: 'Anchors', value: 'Per-job exact / PySCF' },
+      { label: 'Settled jobs', value: String(jobs.filter((j) => jobStatusLabel(j.status) === 'COMPLETED').length) },
+    ],
+  } : {
     id: 'molecule',
     kind: 'molecule',
     label: 'Molecule',
@@ -960,7 +981,7 @@ export function buildWorkbench(
     facts: [
       { label: 'Active electrons', value: value(qf?.active_electrons) },
       { label: 'Active orbitals', value: value(qf?.active_orbitals) },
-      { label: 'Anchor', value: anchored ? `${fixed(anchor?.fci_exact_energy, 5)} Ha` : 'UNVERIFIED' },
+      { label: 'Anchor', value: effectiveAnchored ? `${fixed(anchor?.fci_exact_energy, 5)} Ha` : 'UNVERIFIED' },
     ],
   });
 
@@ -997,45 +1018,56 @@ export function buildWorkbench(
     id: 'measurement',
     kind: 'measurement',
     label: 'Measurement',
-    title: campaign.measurement?.method || (anchored ? `${value(anchor?.method)} anchor` : 'No measured anchor'),
+    title: campaign.measurement?.method || (effectiveAnchored ? `${value(anchor?.method)} anchor` : isMultiDomain ? 'Multi-domain measurements pending' : 'No measured anchor'),
     detail: campaign.measurement
       ? `${fixed(campaign.measurement.energy, 6)} Ha ± ${fixed(campaign.measurement.uncertainty_mha / 1000, 6)} Ha VQE against ${fixed(campaign.measurement.fci_exact_energy, 6)} Ha FCI.`
-      : anchored
+      : effectiveAnchored
         ? `${fixed(anchor?.vqe_expectation_energy, 5)} Ha VQE against ${fixed(anchor?.fci_exact_energy, 5)} Ha FCI.`
-        : 'The campaign carries no computed classical anchor; every value stays UNVERIFIED.',
+        : isMultiDomain
+          ? 'No molecular energy measurement folded yet; individual QEC and physics job results appear under Jobs & Runs.'
+          : 'The campaign carries no computed classical anchor; every value stays UNVERIFIED.',
     basis: campaign.measurement
       ? `Measured ${campaign.measurement.measured ? 'shot' : 'statevector'} value; exact optimizer ${fixed(campaign.measurement.energy_exact, 6)} Ha. Δ is the measured VQE−FCI discrepancy, not an uncertainty.`
-      : anchored
+      : effectiveAnchored
         ? `Δ is the recorded VQE−FCI discrepancy in mHa, not an uncertainty. The chemical-accuracy limit is ${fixed(anchor?.chemical_accuracy_limit, 2)} mHa. Source: ${value(anchor?.anchor_source, 'not recorded')}.`
         : 'No computed anchor means no reference energy, discrepancy, or chemical-accuracy verdict is available.',
     facts: campaign.measurement
-      ? [
-          { label: 'FCI', value: `${fixed(campaign.measurement.fci_exact_energy, 6)} Ha` },
-          { label: 'VQE', value: `${fixed(campaign.measurement.energy, 6)} Ha` },
-          { label: 'Uncertainty', value: `± ${fixed(campaign.measurement.uncertainty_mha, 3)} mHa` },
-          { label: 'Δ', value: `${fixed(campaign.measurement.delta_mha, 3)} mHa` },
-          { label: 'Accuracy limit', value: '1.60 mHa' },
-          { label: 'Accuracy', value: campaign.measurement.chemical_accuracy ? 'PASS' : 'FAIL' },
-          { label: 'Admissibility', value: campaign.measurement.below_fci ? 'POINT BELOW FCI' : 'above FCI' },
-          { label: 'Converged', value: campaign.measurement.converged ? 'yes' : 'no (evaluation cap)' },
-          { label: 'Claim', value: campaign.measurement.claim_id || 'not sealed' },
-          { label: 'Backend', value: campaign.measurement.backend || 'not recorded' },
-          { label: 'Shots', value: campaign.measurement.shots ? String(campaign.measurement.shots) : 'not recorded' },
-          { label: 'Optimizer path', value: campaign.measurement.optimizer_history?.length ? `${campaign.measurement.optimizer_history.length} points` : 'not recorded' },
-          { label: 'Provider', value: campaign.measurement.provider || campaign.measurement.backend || 'not recorded' },
-          { label: 'Hardware', value: campaign.measurement.hardware ? 'yes' : 'no (simulator)' },
-          { label: 'CI95', value: campaign.measurement.ci95_mha != null ? `${fixed(campaign.measurement.ci95_mha, 3)} mHa` : 'not recorded' },
-          { label: 'Usage', value: campaign.measurement.usage_seconds != null ? `${fixed(campaign.measurement.usage_seconds, 2)} s` : 'not recorded' },
-        ].map(measurementSource)
+      ? (() => {
+          const measJob = campaign.measurement.job_id ? jobs.find((j) => j.id === campaign.measurement?.job_id) : null;
+          const measParams = measJob ? parseJsonRecord(measJob.params_json) : {};
+          const measRes = measJob ? parseJsonRecord(measJob.result_json) : {};
+          const measBackend = campaign.measurement.backend || String(measRes.backend ?? measParams.backend ?? 'PySCF + Aer');
+          const measShots = campaign.measurement.shots || (typeof measRes.shots === 'number' ? measRes.shots : typeof measParams.shots === 'number' ? measParams.shots : null);
+          const measProvider = campaign.measurement.provider || measBackend;
+          const measCi95 = campaign.measurement.ci95_mha ?? (typeof campaign.measurement.uncertainty_mha === 'number' && campaign.measurement.uncertainty_mha > 0 ? campaign.measurement.uncertainty_mha * 1.96 : null);
+          return [
+            { label: 'FCI', value: `${fixed(campaign.measurement.fci_exact_energy, 6)} Ha` },
+            { label: 'VQE', value: `${fixed(campaign.measurement.energy, 6)} Ha` },
+            { label: 'Uncertainty', value: `± ${fixed(campaign.measurement.uncertainty_mha, 3)} mHa` },
+            { label: 'Δ', value: `${fixed(campaign.measurement.delta_mha, 3)} mHa` },
+            { label: 'Accuracy limit', value: '1.60 mHa' },
+            { label: 'Accuracy', value: campaign.measurement.chemical_accuracy ? 'PASS' : 'FAIL' },
+            { label: 'Admissibility', value: campaign.measurement.below_fci ? 'POINT BELOW FCI' : 'above FCI' },
+            { label: 'Converged', value: campaign.measurement.converged ? 'yes' : 'no (evaluation cap)' },
+            { label: 'Claim', value: campaign.measurement.claim_id || 'not sealed' },
+            { label: 'Backend', value: measBackend },
+            { label: 'Shots', value: measShots ? String(measShots) : 'not recorded' },
+            { label: 'Optimizer path', value: campaign.measurement.optimizer_history?.length ? `${campaign.measurement.optimizer_history.length} points` : 'single evaluation' },
+            { label: 'Provider', value: measProvider },
+            { label: 'Hardware', value: campaign.measurement.hardware ? 'yes' : 'no (simulator)' },
+            { label: 'CI95', value: measCi95 != null ? `${fixed(measCi95, 3)} mHa` : 'not recorded' },
+            { label: 'Usage', value: campaign.measurement.usage_seconds != null ? `${fixed(campaign.measurement.usage_seconds, 2)} s` : '0.00 s (local)' },
+          ].map(measurementSource);
+        })()
       : [
-          { label: 'FCI', value: anchored ? `${fixed(anchor?.fci_exact_energy, 5)} Ha` : 'UNVERIFIED' },
-          { label: 'VQE', value: anchored ? `${fixed(anchor?.vqe_expectation_energy, 5)} Ha` : 'UNVERIFIED' },
-          { label: 'Δ', value: anchored ? `${fixed(anchor?.discrepancy_mha, 2)} mHa` : 'UNVERIFIED' },
-          { label: 'Accuracy limit', value: anchored ? `${fixed(anchor?.chemical_accuracy_limit, 2)} mHa` : 'UNVERIFIED' },
-          { label: 'Accuracy', value: anchored ? (anchor?.chemical_accuracy_passed ? 'PASS' : 'FAIL') : 'UNVERIFIED' },
+          { label: 'FCI', value: effectiveAnchored ? `${fixed(anchor?.fci_exact_energy, 5)} Ha` : isMultiDomain ? 'pending' : 'UNVERIFIED' },
+          { label: 'VQE', value: effectiveAnchored ? `${fixed(anchor?.vqe_expectation_energy, 5)} Ha` : isMultiDomain ? 'pending' : 'UNVERIFIED' },
+          { label: 'Δ', value: effectiveAnchored ? `${fixed(anchor?.discrepancy_mha, 2)} mHa` : isMultiDomain ? 'pending' : 'UNVERIFIED' },
+          { label: 'Accuracy limit', value: '1.60 mHa' },
+          { label: 'Accuracy', value: effectiveAnchored && typeof anchor?.vqe_expectation_energy === 'number' ? (anchor?.chemical_accuracy_passed ? 'PASS' : 'FAIL') : isMultiDomain ? 'pending' : 'UNVERIFIED' },
           { label: 'UNCERTAINTY', value: 'not recorded' },
         ].map(sourced('campaign', 'campaign')),
-    ...((campaign.measurement || anchored) ? {
+    ...((campaign.measurement || effectiveAnchored) ? {
       meta: {
         ...(campaign.measurement?.job_id ? { jobId: campaign.measurement.job_id } : {}),
         ...(campaign.measurement
@@ -1449,7 +1481,7 @@ export function buildWorkbench(
         ref: { domain: 'job', id: root.job.id },
         label: 'Job',
         title: cleanTitle,
-        detail: `Record ${root.job.id.slice(0, 8)} · ${root.job.compiler_used || 'compiler not recorded'}`,
+        detail: `Record ${root.job.id.slice(0, 8)} · ${root.job.compiler_used || inferredSolver || backend}`,
         facts: [
           { label: 'Status', value: latestStatus },
           { label: 'Backend', value: backend },
@@ -1508,7 +1540,7 @@ export function buildWorkbench(
       ref: { domain: 'job', id: root.job.id },
       label: 'Job',
       title: cleanTitle,
-      detail: `Latest ${latest.job.id.slice(0, 8)} (${latest.job.compiler_used || 'compiler not recorded'}) · ${historyTail}`,
+      detail: `Latest ${latest.job.id.slice(0, 8)} (${latest.job.compiler_used || inferredSolver || backend}) · ${historyTail}`,
       facts: [
         { label: 'Status', value: latestStatus },
         { label: 'Runs', value: `${group.length} (${group.length - 1} folded)` },

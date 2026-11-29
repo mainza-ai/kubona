@@ -742,12 +742,26 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		WriteAPIError(w, "method_not_allowed", "signoff is POST-only", nil)
 		return
 	}
+	// F-02: permit either the operator bearer (server reviewer key) OR an
+	// authenticated lab admin of the manuscript's owning tenant signing with
+	// their registered WebCrypto Ed25519 custody key bound to content_hash.
 	tenant, _, code := s.checkAuth(r)
-	if code != http.StatusOK || tenant != "" {
-		WriteAPIError(w, "forbidden", "manuscript signoff requires the operator bearer", nil)
+	if code != http.StatusOK {
+		WriteAPIError(w, "forbidden", "manuscript signoff requires authentication (operator bearer or signed-in lab admin)", nil)
 		return
 	}
-	if !s.reviewerKeyConfigured && !ephemeralAllowed() {
+	isOperator := tenant == ""
+	var sessTenant string
+	if !isOperator {
+		sess, ok := s.authorizeKnownSession(w, r, sessionID)
+		if !ok {
+			return
+		}
+		if sess != nil {
+			sessTenant = sess.TenantID
+		}
+	}
+	if isOperator && !s.reviewerKeyConfigured && !ephemeralAllowed() {
 		WriteAPIError(w, "reviewer_key_unconfigured", "no commissioned reviewer key is configured", nil)
 		return
 	}
@@ -755,6 +769,8 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		ContentHash           string `json:"content_hash"`
 		Expiry                string `json:"expiry"`
 		AcknowledgeUnverified bool   `json:"acknowledge_unverified"`
+		SignerPubkeyHex       string `json:"signer_pubkey_hex,omitempty"`
+		SignatureHex          string `json:"signature_hex,omitempty"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid signoff request: %v", err), nil)
@@ -822,12 +838,47 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
-	payload := []byte("manuscript-signoff:" + id + ":" + ms.ContentHash + ":" + expiry)
-	sig := ed25519.Sign(s.signerPrivKey, payload)
-	pub := hex.EncodeToString(s.signerPubKey)
+	var pub, sigHex string
+	if isOperator && strings.TrimSpace(body.SignatureHex) == "" {
+		payload := []byte("manuscript-signoff:" + id + ":" + ms.ContentHash + ":" + expiry)
+		sig := ed25519.Sign(s.signerPrivKey, payload)
+		pub = hex.EncodeToString(s.signerPubKey)
+		sigHex = hex.EncodeToString(sig)
+	} else {
+		pubHex := strings.ToLower(strings.TrimSpace(body.SignerPubkeyHex))
+		sigStr := strings.ToLower(strings.TrimSpace(body.SignatureHex))
+		if pubHex == "" || sigStr == "" {
+			WriteAPIError(w, "bad_request", "lab-admin manuscript signoff requires signer_pubkey_hex and signature_hex over kubona:manuscript_signoff:v1:<session_id>:<manuscript_id>:<content_hash>:<expiry>", nil)
+			return
+		}
+		if !isOperator {
+			tid := sessTenant
+			if tid == "" {
+				tid = tenant
+			}
+			tRec, terr := s.tenantMgr.GetTenant(tid)
+			if terr != nil || tRec == nil || !strings.EqualFold(strings.TrimSpace(tRec.AdminPubkeyHex), pubHex) {
+				WriteAPIError(w, "forbidden", "signer_pubkey_hex does not match the owning lab's registered admin key", nil)
+				return
+			}
+		}
+		pubBytes, perr := hex.DecodeString(pubHex)
+		sigBytes, serr := hex.DecodeString(sigStr)
+		if perr != nil || len(pubBytes) != ed25519.PublicKeySize || serr != nil || len(sigBytes) != ed25519.SignatureSize {
+			WriteAPIError(w, "bad_request", "invalid Ed25519 signer_pubkey_hex or signature_hex length", nil)
+			return
+		}
+		canonical := []byte("kubona:manuscript_signoff:v1:" + sessionID + ":" + id + ":" + ms.ContentHash + ":" + expiry)
+		if !ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) {
+			WriteAPIError(w, "forbidden", "Ed25519 manuscript signoff signature verification failed", nil)
+			return
+		}
+		pub = pubHex
+		sigHex = sigStr
+	}
 	if err := s.ledger.SetManuscriptSignoff(sessionID, id, ledger.ManuscriptSignoff{
 		SignerPubKey: pub,
-		Signature:    hex.EncodeToString(sig),
+		Signature:    sigHex,
 		ContentHash:  ms.ContentHash,
 		Expiry:       expiry,
 	}); err != nil {
@@ -836,6 +887,7 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 	}
 	if _, err := s.ledger.AppendSignedEvent(sessionID, "manuscript_signed", map[string]any{
 		"manuscript_id": id, "content_hash": ms.ContentHash, "signer_pubkey_hex": pub,
+		"signer_role":             map[bool]string{true: "operator", false: "lab_admin"}[isOperator],
 		"verification":            report.Summary.Status,
 		"acknowledged_unverified": body.AcknowledgeUnverified && report.Summary.Status == "unverified",
 	}, s.signerPrivKey); err != nil {
@@ -857,9 +909,14 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	tenant, _, code := s.checkAuth(r)
-	if code != http.StatusOK || tenant != "" {
-		WriteAPIError(w, "forbidden", "deposit staging requires the operator bearer", nil)
+	if code != http.StatusOK {
+		WriteAPIError(w, "forbidden", "deposit staging requires authentication (operator bearer or signed-in lab admin)", nil)
 		return
+	}
+	if tenant != "" {
+		if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
+			return
+		}
 	}
 	ms, err := s.ledger.GetManuscript(sessionID, id)
 	if errors.Is(err, ledger.ErrManuscriptNotFound) {
@@ -1250,6 +1307,11 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 		"backend", "requested_backend", "model",
 		"hardware_job_id", "vendor_ref",
 		"calibration", "calibration_fresh", "calibration_checked_at", "calibration_snapshot_id",
+		// F-05: QEC & magic-state provenance and measured metrics.
+		"n", "k", "d", "d_kind", "fom", "ler", "ci_low", "ci_high", "d_circ",
+		"decoder", "decoder_latency_us", "code_name", "code_family",
+		"best_schedule", "p_physical", "physical_error_rate", "noise_model",
+		"gamma", "verified", "evaluations", "archive_size", "decomposable", "catalog_known",
 	}
 	for _, j := range allJobs {
 		if j == nil || j.Status != pb.JobStatus_JOB_STATUS_COMPLETED || len(j.ResultJSON) == 0 {
@@ -1293,6 +1355,9 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 			kindLower == "qec_code_eval" ||
 			kindLower == "qec_distance" ||
 			kindLower == "qec_memory_sim" ||
+			kindLower == "qec_campaign_b" ||
+			kindLower == "qec_campaign_a" ||
+			kindLower == "qec_magic_state_search" ||
 			kindLower == "codesign_run" ||
 			strings.Contains(kindLower, "conjecture") ||
 			strings.Contains(jobTypeLower, "conjecture")

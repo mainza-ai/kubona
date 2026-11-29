@@ -83,7 +83,8 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   }, [campaignId, sessionId, typeFilter]);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const handlePostEnvelope = async () => {

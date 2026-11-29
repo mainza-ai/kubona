@@ -29,6 +29,7 @@ import {
   type ManuscriptVerificationReport,
 } from '@/domain/publication';
 import type { LiteratureRecord } from '@/types';
+import { signManuscriptWithCustody } from '@/lib/mandates';
 
 interface PublicationPanelProps {
   sessionId: string | null;
@@ -95,7 +96,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const load = useCallback(async (preferId?: string) => {
+  const load = useCallback(async (preferId?: string | null) => {
     if (!sessionId) {
       setItems([]);
       setSelected(null);
@@ -108,7 +109,9 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       return;
     }
     setItems(listed.data.manuscripts);
-    const id = preferId ?? selected?.manuscript.id ?? listed.data.manuscripts[0]?.id;
+    const id = preferId === null
+      ? listed.data.manuscripts[0]?.id
+      : (preferId ?? selected?.manuscript.id ?? listed.data.manuscripts[0]?.id);
     if (!id) {
       setSelected(null);
       return;
@@ -339,6 +342,34 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
           <Field label="Funding" value={funding} onChange={(e) => setFunding(e.target.value)} placeholder="Grant / infrastructure" />
           <Field label="License" value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0 / Apache-2.0" />
         </div>
+        {selected && (selected.manuscript.state === 'draft' || selected.manuscript.state === 'reviewed') && (
+          <div className="mt-2 flex items-center gap-2">
+            <Button
+              size="compact"
+              variant="secondary"
+              pending={busy === 'save-metadata'}
+              onClick={() => void run('save-metadata', async () => {
+                const scholarly: Record<string, string> = {};
+                if (affiliation.trim()) scholarly.affiliation = affiliation.trim();
+                if (correspondingAuthor.trim()) scholarly.corresponding_author = correspondingAuthor.trim();
+                if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
+                if (funding.trim()) scholarly.funding = funding.trim();
+                if (license.trim()) scholarly.license = license.trim();
+                if (Object.keys(scholarly).length === 0) {
+                  return { ok: false as const, error: 'Enter at least one scholarly metadata field before saving.' };
+                }
+                const res = await updateManuscriptDraft(sessionId, selected.manuscript.id, {
+                  title: selected.manuscript.title,
+                  abstract: selected.manuscript.abstract,
+                  scholarly,
+                });
+                return res.ok ? res : { ok: false as const, error: res.error };
+              }, 'Scholarly metadata saved to manuscript.')}
+            >
+              Save metadata
+            </Button>
+          </div>
+        )}
       </details>
 
       {error && (
@@ -487,7 +518,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                       setVerification(null);
                       setDepositManifest(null);
                       setNotice('Draft deleted.');
-                      await load();
+                      await load(null);
                     }
                     setBusy(null);
                   })()}
@@ -496,16 +527,70 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 </Button>
               </>
             )}
+            {selected.manuscript.state !== 'draft' && (
+              <Button
+                size="compact"
+                variant="ghost"
+                pending={busy === 'new-revision'}
+                title="Built and signed manuscripts stay immutable for provenance; clone a fresh editable draft to revise text or citations."
+                onClick={() => void run('new-revision', async () => {
+                  const scholarly: Record<string, string> = {};
+                  if (affiliation.trim()) scholarly.affiliation = affiliation.trim();
+                  if (correspondingAuthor.trim()) scholarly.corresponding_author = correspondingAuthor.trim();
+                  if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
+                  if (funding.trim()) scholarly.funding = funding.trim();
+                  if (license.trim()) scholarly.license = license.trim();
+                  const created = await createManuscript(sessionId, {
+                    request_id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+                      ? crypto.randomUUID()
+                      : `ms-rev-${Date.now()}`,
+                    document_type: documentType,
+                    auto_figures: true,
+                    ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
+                  });
+                  return created.ok ? created : { ok: false as const, error: created.error };
+                }, 'Created fresh editable revision draft (prior built artifact preserved).')}
+              >
+                New editable revision
+              </Button>
+            )}
             <Button
               size="compact"
               pending={busy === 'sign'}
               disabled={selected.open_annotations > 0}
               onClick={() => void run('sign', async () => {
-                const res = await signoffManuscript(sessionId, selected.manuscript.id, selected.manuscript.content_hash);
+                // F-02: sign with browser WebCrypto Ed25519 custody key when available
+                // (enables lab-admin signoff without raw operator tokens), falling back
+                // to server operator-bearer signing if custody is unavailable.
+                const expiry = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+                let signedExpiry = expiry;
+                let custodySig: { signer_pubkey_hex: string; signature_hex: string } | undefined;
+                try {
+                  const signed = await signManuscriptWithCustody(
+                    sessionId,
+                    selected.manuscript.id,
+                    selected.manuscript.content_hash,
+                    expiry,
+                  );
+                  signedExpiry = signed.expiry;
+                  custodySig = {
+                    signer_pubkey_hex: signed.signer_pubkey_hex,
+                    signature_hex: signed.signature_hex,
+                  };
+                } catch {
+                  custodySig = undefined;
+                }
+                const res = await signoffManuscript(
+                  sessionId,
+                  selected.manuscript.id,
+                  selected.manuscript.content_hash,
+                  custodySig ? signedExpiry : undefined,
+                  custodySig,
+                );
                 return res.ok ? res : { ok: false as const, error: res.error };
-              }, 'Signed off by the operator over the content hash.')}
+              }, 'Signed off cryptographically over the content hash.')}
             >
-              Sign off (operator)
+              Sign off (Ed25519)
             </Button>
             <Button
               size="compact"

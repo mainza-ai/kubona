@@ -484,6 +484,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
             {kind === 'qec_memory_sim' && (
               <>
                 <Select
+                  className="col-span-2"
                   label="Noise model"
                   value={qecNoiseModel}
                   onChange={(e) => setQecNoiseModel(e.target.value as typeof qecNoiseModel)}
@@ -549,7 +550,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               onChange={(e) => setQecPreset(e.target.value as QecPreset)}
               options={[
                 { value: 'weight5_bb', label: 'Weight-5 BB [[18,4,3]]' },
-                { value: 'hgp', label: 'Hypergraph Product [[25,1,3]]' },
+                { value: 'hgp', label: 'Hypergraph Product [[13,1,3]]' },
                 { value: 'color_code_666', label: '6.6.6 Color Code d=3' },
                 { value: 'bb_72', label: 'Bravyi BB [[72,12,6]]' },
               ]}
@@ -690,10 +691,12 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               <input aria-label="Holdout terms" value={holdout} onChange={(e) => setHoldout(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
             </label>
           </>
+        ) : kind === 'qaoa' ? (
+          <p className="col-span-2 text-[11px] text-muted">4-node MaxCut benchmark graph (exact classical optimum = 10).</p>
         ) : (
           <>
             <label className="space-y-1">Molecule
-              <select aria-label="Experiment molecule" value={molecule} onChange={(e) => { const next = e.target.value; setMolecule(next); if (next === 'H2') setFullSpace(false); if (next === 'H2') { setRMin('0.6'); setRMax('0.9'); } else if (next === 'H2O') { setRMin('0.8'); setRMax('1.2'); } else { setRMin('1.2'); setRMax('2.0'); } }} disabled={kind === 'qaoa'} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text disabled:opacity-40">
+              <select aria-label="Experiment molecule" value={molecule} onChange={(e) => { const next = e.target.value; setMolecule(next); if (next === 'H2') setFullSpace(false); if (next === 'H2') { setRMin('0.6'); setRMax('0.9'); } else if (next === 'H2O') { setRMin('0.8'); setRMax('1.2'); } else { setRMin('1.2'); setRMax('2.0'); } }} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text">
                 <option value="H2">H2</option><option value="LiH">LiH</option><option value="BeH2">BeH2</option><option value="H2O">H2O</option>
                 {(kind === 'vqe' || kind === 'geometry_optimization') && (
                   <option value="custom">Custom PySCF geometry</option>
@@ -702,7 +705,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
             </label>
             {molecule !== 'custom' && (
               <label className="space-y-1">Bond distance (Å)
-                <input aria-label="Bond distance" value={bond} onChange={(e) => setBond(e.target.value)} disabled={kind === 'qaoa'} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text disabled:opacity-40" />
+                <input aria-label="Bond distance" value={bond} onChange={(e) => setBond(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
               </label>
             )}
             {molecule === 'custom' && (kind === 'vqe' || kind === 'geometry_optimization') && (
@@ -906,11 +909,13 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
             </div>
           )}
           {statusLabel === 'COMPLETED' && jobKind === 'qec_campaign_b' && result != null && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span>Campaign B · {String(result.best_schedule ?? 'ranked')}</span>
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+              <span className="break-all">Campaign B · {String(result.best_schedule ?? 'ranked')}</span>
               {typeof result.ler === 'number' && <span>· best LER {result.ler.toFixed(4)}</span>}
               {result.dem_proximity_interleaved != null && (
-                <Badge tone="info">DEM prox {formatDemProximity(result.dem_proximity_interleaved)}</Badge>
+                <span className="inline-block max-w-full rounded-chip border border-info-edge bg-info-wash px-2 py-0.5 text-caption text-info-ink whitespace-normal break-words leading-snug">
+                  DEM prox {formatDemProximity(result.dem_proximity_interleaved)}
+                </span>
               )}
             </div>
           )}

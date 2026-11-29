@@ -106,8 +106,41 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
   const fallbackGraph = useMemo(() => {
     const rawNodes = (campaign?.quantum_factors?.dag_nodes ?? []) as unknown[];
     const rawEdges = (campaign?.quantum_factors?.dag_edges ?? []) as unknown[];
-    return buildFallbackDagLayout(rawNodes, rawEdges, wireCuts);
-  }, [campaign?.quantum_factors?.dag_nodes, campaign?.quantum_factors?.dag_edges, wireCuts]);
+    if (rawNodes.length > 0) {
+      return buildFallbackDagLayout(rawNodes, rawEdges, wireCuts);
+    }
+    // F-12: when a multi-domain/QEC campaign has no synthesized single-circuit
+    // QASM DAG but holds settled experiments, render the real measured
+    // experiment provenance DAG (never template gates).
+    const exps = campaign?.experiments ?? [];
+    if (exps.length === 0) {
+      return buildFallbackDagLayout([], [], wireCuts);
+    }
+    const provNodes: unknown[] = [
+      {
+        id: 'campaign-root',
+        position: { x: 40, y: 120 },
+        data: {
+          type: 'Campaign Scope',
+          label: campaign?.quantum_factors?.target_molecule || campaign?.target_system || 'Campaign',
+        },
+      },
+      ...exps.slice(0, 20).map((exp, idx) => ({
+        id: `exp-${exp.job_id}`,
+        position: { x: 280 + (idx % 3) * 210, y: 40 + Math.floor(idx / 3) * 86 },
+        data: {
+          type: exp.backend || exp.kind,
+          label: `${exp.kind} · ${exp.model || exp.molecule || exp.job_id.slice(0, 8)}`,
+        },
+      })),
+    ];
+    const provEdges: unknown[] = exps.slice(0, 20).map((exp) => ({
+      id: `e-root-${exp.job_id}`,
+      source: 'campaign-root',
+      target: `exp-${exp.job_id}`,
+    }));
+    return buildFallbackDagLayout(provNodes, provEdges, wireCuts);
+  }, [campaign?.quantum_factors?.dag_nodes, campaign?.quantum_factors?.dag_edges, campaign?.experiments, campaign?.quantum_factors?.target_molecule, campaign?.target_system, wireCuts]);
 
   const layoutKey = useMemo(
     () => `${fallbackGraph.nodes.map((n) => n.id).join(',')}|${fallbackGraph.edges.map((e) => `${e.source}->${e.target}`).join(',')}|${wireCuts.length}`,

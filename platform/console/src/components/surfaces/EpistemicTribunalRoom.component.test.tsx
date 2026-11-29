@@ -24,12 +24,12 @@ const TURNS = [
 type Call = { method: string; path: string; body: unknown };
 
 function json(body: unknown) {
-  return { ok: true, status: 200, json: async () => body };
+  return { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body };
 }
 
 function refusal(status: number, message: string) {
   const body = JSON.stringify({ error: message });
-  return { ok: false, status, text: async () => body, json: async () => ({ error: message }) };
+  return { ok: false, status, headers: new Headers({ 'content-type': 'application/json' }), text: async () => body, json: async () => ({ error: message }) };
 }
 
 function campaignBody(sessionId: string, targetSystem: string) {

@@ -1715,30 +1715,59 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     "hardware": False,
                 }
             elif kind == "qec_magic_state_search":
-                from kubona.qec.magic_state import search_magic_state_parity_matrix
-
-                ms = search_magic_state_parity_matrix(
-                    n=int(spec.get("n", 15)),
-                    r=int(spec.get("r", 4)),
-                    seed=int(spec.get("seed", 7)),
+                from kubona.qec.magic_state import (
+                    reed_muller_15_1_3_factory,
+                    search_magic_state_parity_matrix,
                 )
-                result = {
-                    "result_version": "experiment-result-v1",
-                    "success": True,
-                    "kind": "qec_magic_state_search",
-                    "code_family": "magic_state_factory",
-                    "code_name": f"MagicState[[{ms['n']},{ms['k']},>={ms['d_lower_bound']}]]",
-                    "n": ms["n"],
-                    "k": ms["k"],
-                    "r": ms["r"],
-                    "d": ms["d_lower_bound"],
-                    "d_lower_bound": ms["d_lower_bound"],
-                    "gamma": ms["gamma"],
-                    "verified": ms["verified"],
-                    "seed": int(spec.get("seed", 7)),
-                    "measured": True,
-                    "hardware": False,
-                }
+
+                req_code = str(spec.get("code_name") or "").strip().lower()
+                if req_code in ("reed_muller_15_1_3", "rm_15_1_3", "15_1_3", "15-to-1"):
+                    ms = reed_muller_15_1_3_factory()
+                    result = {
+                        "result_version": "experiment-result-v1",
+                        "success": True,
+                        "kind": "qec_magic_state_search",
+                        "code_family": "reed_muller_magic_state",
+                        "code_name": ms["code_name"],
+                        "backend": "Exact Stabilizer Verifier",
+                        "n": ms["n"],
+                        "k": ms["k"],
+                        "r": ms["r"],
+                        "d": ms["d_lower_bound"],
+                        "d_lower_bound": ms["d_lower_bound"],
+                        "d_x": ms["d_x"],
+                        "d_z": ms["d_z"],
+                        "css_orthogonal": ms["css_orthogonal"],
+                        "gamma": ms["gamma"],
+                        "verified": ms["verified"],
+                        "seed": int(spec.get("seed", 7)),
+                        "measured": True,
+                        "hardware": False,
+                    }
+                else:
+                    ms = search_magic_state_parity_matrix(
+                        n=int(spec.get("n", 15)),
+                        r=int(spec.get("r", 4)),
+                        seed=int(spec.get("seed", 7)),
+                    )
+                    result = {
+                        "result_version": "experiment-result-v1",
+                        "success": True,
+                        "kind": "qec_magic_state_search",
+                        "code_family": "magic_state_factory",
+                        "code_name": f"MagicState[[{ms['n']},{ms['k']},>={ms['d_lower_bound']}]]",
+                        "backend": "Exact Stabilizer Verifier",
+                        "n": ms["n"],
+                        "k": ms["k"],
+                        "r": ms["r"],
+                        "d": ms["d_lower_bound"],
+                        "d_lower_bound": ms["d_lower_bound"],
+                        "gamma": ms["gamma"],
+                        "verified": ms["verified"],
+                        "seed": int(spec.get("seed", 7)),
+                        "measured": True,
+                        "hardware": False,
+                    }
             else:
                 reset_vendor_pin(pin_token)
                 return kubona_pb2.ExperimentResponse(

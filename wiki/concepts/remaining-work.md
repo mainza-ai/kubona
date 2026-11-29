@@ -2,7 +2,7 @@
 type: concept
 name: Remaining work queue
 date: 2026-10-17
-updated: 2026-11-26
+updated: 2026-11-28
 tags: [plan, queue, production]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026]
 status: tracked
@@ -16,6 +16,28 @@ status: tracked
 > questions live in [[questions]] — this page tracks execution leftovers
 > only. Screened-out items name their reason; nothing rots silently.
 >
+> ⚑ **State update (2026-11-28, QEC/lab rail + Frontier QEM):** M1–M4 and
+> Q1–Q5 are landed (ledger schema **22**): authoritative `qec_runs` with
+> deterministic `experiment_key`, staged `have_we_tried`, notebook, CAS search
+> checkpoints, content-addressed artifacts, `kubonad replay`, air-gapped spool
+> anchoring; BPE-calibrated context budgets, cache-safe prompt assembly,
+> three-stage compaction, 10-checkpoint restart drill; bitemporal
+> `lab_claims`/`lab_disputes` with write-time contradiction detection and
+> feedback-gated lesson promotion/retirement; durable leased `lab_tasks` and
+> typed Blackboard envelopes with blinded coordinator cycles. Console:
+> **Blackboard Lab**, **QEC Discovery Studio**, **Lab Claims Studio**, typed
+> **Research Pipeline** graph, lab-admin WebCrypto manuscript signoff. The
+> 2026-11-27 live sweep closed 18 W1–W4 findings.
+> QEM: ZNE remains invalid; four CDR runs solved model adequacy and raw
+> separation (`χ²_red = 0.426–1.232`, `6.4–12.8σ`), `C1`/`C3` passed 40/40, and
+> strict single-job `≤ 1.6 mHa` reproduction is `0.193 mHa` open.
+> **0.384519 RU / 19 s remain; no further QPU spend this period.** Residuals:
+> next-cycle Givens 1-CZ + ISA-RZ CDR hardware run, live validation of
+> PEC/VD/EV/SQD/QSE, manual VoiceOver/NVDA sign-off, general-chemistry
+> expansion, and paid-tier settlement. See
+> [[autonomous-qec-discovery-and-lab-infrastructure]] and
+> [[hardware-validation-r2-2026-11-25]].
+
 > ⚑ **State update (2026-11-25, R2 ZNE audit; `96a3ca2f` / `a2640825`):**
 > R2 is **not achieved**. Phase-4B reported 2.743 mHa (±11.037) against raw
 > 9.999 mHa (±6.803); the difference CI (±12.965) overlaps, so the improvement

@@ -4718,6 +4718,7 @@ export async function signoffManuscript(
   id: string,
   contentHash: string,
   expiry?: string,
+  custodySig?: { signer_pubkey_hex: string; signature_hex: string },
 ): Promise<ManuscriptResult<ManuscriptDetail>> {
   try {
     const res = await apiFetch(
@@ -4726,7 +4727,11 @@ export async function signoffManuscript(
         method: 'POST',
         cache: 'no-store',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ content_hash: contentHash, ...(expiry ? { expiry } : {}) }),
+        body: JSON.stringify({
+          content_hash: contentHash,
+          ...(expiry ? { expiry } : {}),
+          ...(custodySig ? { signer_pubkey_hex: custodySig.signer_pubkey_hex, signature_hex: custodySig.signature_hex } : {}),
+        }),
       },
     );
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;

@@ -1,7 +1,7 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-11-26
+updated: 2026-11-28
 tags: [kubona, plan]
 sources: [source-gap-analysis-plan, source-openai-math-corpus]
 status: living
@@ -117,9 +117,9 @@ layer** (maintainer synthesis).
 > Post-audit modern leg: the classical-anchor half is now live PySCF (Q-55; [[production-readiness-audit-2026-10-26]] P0-8) and real-QPU Bell execution with budget settlement is proven (P1 row); a VQE-vs-FCI Ring-1 claim-collapse run is not recorded. CI is green under branch protection (runs `40455512876`, `40467016495`, `40803947946` in [[log]] and the audit execution record).
 >
 > ⚑ Gate-status update (2026-11-10, `119749e` / `de3428c`):
-> - **P1 (QPU execution + budget + provenance):** Upgraded evidence — `docs/live-qpu-2026-11-09.md` records completed governed `ibm_fez` runs for **4-iteration SPSA hardware-in-the-loop VQE** (`da0b1703`, 9 QPU batches, `-1.1254 Ha`, `11.9 mHa` delta), **ZNE VQE** (`5f0064eb`), **active-space LiH** (`1b6bb0ec`), **HILO QAOA** (`7014cd0c`), and **`spin_chain_hardware`** (`1ad0e5fb`, TFIM `n=3`, `-2.278125` vs `-3.00902212`). Budget holds, live calibration freshness, and signed receipts executed end-to-end on Open Plan (`$0.00`); `claimable:false` holds honestly because shot/hardware noise exceeds the 1.6 mHa chemical-accuracy gate. `hardware_pes` is implemented and tested, awaiting its first live QPU run. Still `PARTIAL` pending chemical-accuracy QPU acceptance (and paid-tier invoice if desired). **2026-11-25 R2 audit:** the Phase-4B ZNE interval tightened to ±11 mHa but the point stayed 2.743 mHa and the raw/ZNE difference CI overlapped; the scale axis mixed global and local folding. The prototype now enforces a single all-gate axis, per-scale retention, and fail-closed adequacy/difference gates ([[hardware-validation-r2-2026-11-25]]). The prior 1.4 RU window was consumed; the corrected axis then ran on hardware (2026-11-26, 3.799795 RU): axis valid, but ZNE points were 7.365 / 0.483 / 5.595 mHa, the model was inadequate, the paired difference CIs overlapped, and two identical `ibm_fez` runs differed by 5.112 mHa. R2 remains `PARTIAL`/not achieved; 6.200205 RU remain for a non-unital noise-model/PEC or CDR pilot, not more ZNE shots.
+> - **P1 (QPU execution + budget + provenance):** Upgraded evidence — `docs/live-qpu-2026-11-09.md` records completed governed `ibm_fez` runs for **4-iteration SPSA hardware-in-the-loop VQE** (`da0b1703`, 9 QPU batches, `-1.1254 Ha`, `11.9 mHa` delta), **ZNE VQE** (`5f0064eb`), **active-space LiH** (`1b6bb0ec`), **HILO QAOA** (`7014cd0c`), and **`spin_chain_hardware`** (`1ad0e5fb`, TFIM `n=3`, `-2.278125` vs `-3.00902212`). Budget holds, live calibration freshness, and signed receipts executed end-to-end on Open Plan (`$0.00`); `claimable:false` holds honestly because shot/hardware noise exceeds the 1.6 mHa chemical-accuracy gate. `hardware_pes` is implemented and tested, awaiting its first live QPU run. Still `PARTIAL` pending chemical-accuracy QPU acceptance (and paid-tier invoice if desired). **2026-11-25 R2 audit:** the Phase-4B ZNE interval tightened to ±11 mHa but the point stayed 2.743 mHa and the raw/ZNE difference CI overlapped; the scale axis mixed global and local folding. The prototype now enforces a single all-gate axis, per-scale retention, and fail-closed adequacy/difference gates ([[hardware-validation-r2-2026-11-25]]). The prior 1.4 RU window was consumed; the corrected axis then ran on hardware (2026-11-26, 3.799795 RU): axis valid, but ZNE points were 7.365 / 0.483 / 5.595 mHa, the model was inadequate, the paired difference CIs overlapped, and two identical `ibm_fez` runs differed by 5.112 mHa. R2 remains `PARTIAL`/not achieved by ZNE. A same-batch **QWC + live 4×4 readout + `Z2` + ODR CDR** pilot then ran four times on `ibm_fez` (`C1`–`C4`): model adequacy (`χ²_red = 0.426–1.232`) and raw separation (`6.4–12.8σ`) are solved and reproduced, `C1`/`C3` passed 40/40, and `C3+C4` pool to `|Δ| = 1.515 ± 2.280 mHa`; strict consecutive single-job `≤ 1.6 mHa` reproduction remains `0.193 mHa` open. **0.384519 RU / 19 s remain**; no further QPU spend this period. The Frontier QEM suite (Givens/LUCJ, ISA-RZ CDR/vnCDR, VD/EV+M3, M3+CVaR, NoiseLearnerV3 PEA/PEC, SQD/QSE, 1/2-RDM purification, Power Gate/AUTO) is landed and offline-validated (18/20 Heron seeds; VD 11.6× deep-error suppression).
 > - **P2 / Human Console surface:** Expanded through the **Experiment & Discovery Lab** modal (`Cmd+E` / `Ctrl+E`), `HardwareLaunchPanel`, `DiscoveryProtocolPanel`, `ResultsStudio` SVG series `<Chart>` plots and pre-claim reports, native `<dialog>` dismissal, `startViewTransition`, IME guards, and SSE invalidation across **142 modeled / 14 client-only / 0 unmodeled** contracts (`121` schemas, `130` OpenAPI paths).
-> - **P6 (Science Discovery & Collaboration):** All **19** `experiment-result-v1` kinds decode and fold into campaign state (`pkg/experimentresult`, `replan.go`), adding multidimensional RHF/STO-3G BFGS `geometry_optimization`, `vqe_repeats`, `LiH`/`BeH2`/`H2O` active-space `excited_state` & atomization `reaction`, `quimb` `thermodynamic_limit` DMRG (verified through `N=16`), 2D TFIM quench `lattice_dynamics`, opt-in OpenAlex external novelty check (`external_novelty`), Ed25519 `/api/sessions/{id}/experiment-export`, and multi-step `DiscoveryProtocol` (`then` / `->` / `;`). Remains `PARTIAL` until general chemistry (SMILES/open-shell/reaction networks), live QPU accuracy, and manual VoiceOver/NVDA sign-off close.
+> - **P6 (Science Discovery & Collaboration):** All **25** `experiment-result-v1` kinds decode and fold into campaign state (`pkg/experimentresult`, `replan.go`), including multidimensional RHF/STO-3G BFGS `geometry_optimization`, `vqe_repeats`, `LiH`/`BeH2`/`H2O` active-space `excited_state` & atomization `reaction`, `quimb` `thermodynamic_limit` DMRG (verified through `N=16`), 2D TFIM quench `lattice_dynamics`, the six QEC kinds (`qec_code_eval`, `qec_distance`, `qec_memory_sim`, `qec_campaign_a/b`, `qec_magic_state_search`), opt-in OpenAlex external novelty check (`external_novelty`), Ed25519 `/api/sessions/{id}/experiment-export`, and multi-step `DiscoveryProtocol` (`then` / `->` / `;`). The M1–M4 lab rail adds authoritative `qec_runs`, `have_we_tried`, notebook, claims/disputes, Blackboard/leased tasks, and `kubonad replay` ([[autonomous-qec-discovery-and-lab-infrastructure]]). Remains `PARTIAL` until general chemistry (SMILES/open-shell/reaction networks), live QPU accuracy, and manual VoiceOver/NVDA sign-off close.
 > - **P3 (`OPEN`), P4 (`PARTIAL`), P5 (`OPEN`):** Unchanged — still require external third-party security review, a merged third-party provider sidecar, and a live monetization rail respectively. Current counts live in `docs/repo-counts.md` (`140` HTTP routes, `37` Go pkgs / `862` Go tests, `183` Python test files, `120` console files / `610` cases, `32` Rust tests, `6` MCP servers / `38` tools, `156` wiki pages).
 
 > ⚑ Gate-status update (2026-11-18):
@@ -140,6 +140,29 @@ layer** (maintainer synthesis).
 > - **Still open:** P3 third-party review, P4 merged outside provider, P5 live
 >   monetization, and the P6 general-chemistry/hardware-accuracy residuals from
 >   the table above. The 2026-11-10 counts in this section are historical.
+
+> ⚑ Gate-status update (2026-11-28, `develop` working tree):
+> - **Counts & contracts:** `docs/repo-counts.md` records **179** HTTP route
+>   patterns, **206** OpenAPI paths (**243** operations), **48** Go packages
+>   (**1222** Go test functions), **212** Python test files, **161** console test
+>   files (**859** cases), **34** Rust tests, **7** MCP servers (**54** tools),
+>   and **170** wiki pages. Ledger schema is **22** (M1 `qec_runs`, M2 context
+>   checkpoints, M3 `lab_claims`/`lab_disputes`, M4 `lab_tasks`/Blackboard).
+> - **QEC/lab rail:** authoritative `qec_runs` with deterministic `experiment_key`,
+>   staged `have_we_tried`, notebook, CAS search checkpoints, content-addressed
+>   artifacts, `kubonad replay`, air-gapped spool anchoring; bitemporal
+>   claims/disputes with write-time contradiction detection; durable leased
+>   `lab_tasks` and typed Blackboard envelopes with blinded coordinator cycles.
+>   Console: **Blackboard Lab**, **QEC Discovery Studio**, **Lab Claims Studio**,
+>   typed **Research Pipeline** graph, lab-admin WebCrypto manuscript signoff.
+> - **QEM:** ZNE remains invalid on this hardware. Four CDR runs solved model
+>   adequacy and raw separation (`χ²_red = 0.426–1.232`, `6.4–12.8σ`), `C1`/`C3`
+>   passed 40/40; strict single-job `≤ 1.6 mHa` reproduction is `0.193 mHa` open.
+>   **0.384519 RU / 19 s remain.** The Frontier QEM suite is landed and
+>   offline-validated (18/20 Heron seeds; VD 11.6×).
+> - **Still open:** P3 third-party review, P4 merged outside provider, P5 live
+>   monetization, general-chemistry residuals, live hardware validation of
+>   PEC/VD/EV/SQD/QSE, and manual VoiceOver/NVDA sign-off.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

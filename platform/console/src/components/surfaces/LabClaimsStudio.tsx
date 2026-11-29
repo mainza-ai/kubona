@@ -74,7 +74,8 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   }, [includeHistorical, includeProposed, sessionId]);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const handleRecordClaim = async () => {
@@ -315,7 +316,11 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                       {JSON.stringify(c.conditions)}
                     </td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      <div>×{c.corroboration_count} independent</div>
+                      <div>
+                        {c.corroboration_count >= 2
+                          ? `×${c.corroboration_count} independent`
+                          : '1 lineage (uncorroborated)'}
+                      </div>
                       <div className="text-muted">lineage {c.lineage_hash.slice(0, 10)}…</div>
                     </td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">

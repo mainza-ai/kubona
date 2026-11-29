@@ -103,7 +103,7 @@ function PesTable({ points }: { points: PesPoint[] }) {
             {
               name: 'Measured VQE',
               points: sorted.map((p) => ({
-                x: p.bond_distance,
+                x: Number(p.bond_distance.toFixed(4)),
                 y: p.energy,
                 display: `R=${p.bond_distance.toFixed(3)} Å · VQE=${p.energy.toFixed(6)} Ha (Δ=${p.delta_mha.toFixed(3)} mHa)`,
               })),
@@ -111,7 +111,7 @@ function PesTable({ points }: { points: PesPoint[] }) {
             {
               name: 'FCI Exact',
               points: sorted.map((p) => ({
-                x: p.bond_distance,
+                x: Number(p.bond_distance.toFixed(4)),
                 y: p.fci_exact_energy,
                 display: `R=${p.bond_distance.toFixed(3)} Å · FCI=${p.fci_exact_energy.toFixed(6)} Ha`,
               })),
@@ -812,6 +812,9 @@ ${bibtex}
   };
 
   if (!hasVerifiedData) {
+    const receiptCount = campaign?.result_receipts?.length ?? 0;
+    const claimableCount = (campaign?.experiments ?? []).filter((e) => e.claimable).length;
+    const hasMeasuredEvidence = receiptCount > 0 || (campaign?.experiments?.length ?? 0) > 0 || (campaign?.pes_points?.length ?? 0) > 0;
     return (
       <div className="relative min-h-[520px] rounded-sheet overflow-hidden bg-page border border-border shadow-[var(--shadow-float)] p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
@@ -821,7 +824,11 @@ ${bibtex}
             </div>
             <div>
               <h2 className="text-body-large font-semibold text-text tracking-tight">Citable Results Studio &amp; Systematic Notebook</h2>
-              <p className="text-label text-muted mt-0.5">No citable result is recorded for this campaign.</p>
+              <p className="text-label text-muted mt-0.5">
+                {hasMeasuredEvidence
+                  ? `${receiptCount} signed result receipt(s) recorded${claimableCount > 0 ? ` · ${claimableCount} claimable` : ''} — draft, verify, sign off, and export publications below.`
+                  : 'No citable result is recorded for this campaign yet.'}
+              </p>
             </div>
           </div>
           {sessionId && (
@@ -874,13 +881,15 @@ ${bibtex}
           </>
         )}
         {exportError && <p role="alert" className="text-[12px] text-danger-ink">{exportError}</p>}
-        <div className="rounded-card border border-border bg-surface p-6 text-center space-y-2">
-          <p className="text-body-strong font-medium text-text">No manuscript, citation, or proof receipt yet.</p>
-          <p className="text-[13px] leading-relaxed text-muted">
-            A citable studio appears only after an evaluated claim and a ledger-backed notebook exist.
-            Projected corridors and template values are not shown here as results.
-          </p>
-        </div>
+        {!hasMeasuredEvidence && (
+          <div className="rounded-card border border-border bg-surface p-6 text-center space-y-2">
+            <p className="text-body-strong font-medium text-text">No manuscript, citation, or proof receipt yet.</p>
+            <p className="text-[13px] leading-relaxed text-muted">
+              A citable studio appears once measured jobs settle or a publication draft is created below.
+              Projected corridors and template values are not shown here as results.
+            </p>
+          </div>
+        )}
         {sessionId && (
           <div className="space-y-3">
             <details

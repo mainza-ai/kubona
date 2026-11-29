@@ -3,7 +3,7 @@ name: Agentic Memory and Observability
 type: concept
 tags: [frontier, memory, observability, multi-agent, transparency, hindsight]
 date: 2026-09-27
-updated: 2026-10-26
+updated: 2026-11-28
 status: adopted
 sources: [source-frontier-repo-audit-2026]
 ---
@@ -144,3 +144,17 @@ recall path is the SQLite hindsight store in the same package. Labelled dormant 
 Activation needs an operator-provisioned PG + pgvector instance, a driver dependency, and
 recall-path wiring. Pinned by `TestPostgresStoreDormantContract`: unset `KUBONA_PG_DSN`
 means unconfigured, and every method refuses a nil DB fail-closed.
+
+
+## M2/M3 context and lesson lifecycle (2026-11-28)
+
+The context rail is now BPE-calibrated and cache-safe: recalled memory is placed
+before the trailing user turn so the stable prefix survives provider caching,
+`CONSTRAINTS` are protected verbatim, and three-stage compaction writes
+ledger-validated checkpoints. `POST /api/sessions/context/restart-drill` proves a
+campaign can resume from a clean context. Lessons are promoted or retired only
+through the feedback-gated `POST /api/memory/lessons/reconcile` path; bitemporal
+claims and disputes live in `lab_claims`/`lab_disputes` and default retrieval
+excludes superseded/retracted rows. See
+[[autonomous-qec-discovery-and-lab-infrastructure]] and
+[`docs/lab-and-qec-discovery.md`](../../docs/lab-and-qec-discovery.md).

@@ -162,11 +162,13 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
     ]
 
     # Summarize computational protocols observed in settled rows
+    from manuscript_ops import _infer_row_backend
     kinds = sorted({str(r.get("kind") or "unknown") for r in rows})
-    backends = sorted({str(r.get("backend") or r.get("model") or "unrecorded") for r in rows})
+    backends = sorted({_infer_row_backend(r) for r in rows})
     shots_set = sorted({int(r["shots"]) for r in rows if r.get("shots") is not None})
     layers_set = sorted({int(r["layers"]) for r in rows if r.get("layers") is not None})
-    bases = sorted({str(r["basis"]) for r in rows if r.get("basis")})
+    # Exclude single-letter QEC Pauli bases ('x'/'z') from Quantum Chemistry basis sets
+    bases = sorted({str(r["basis"]) for r in rows if r.get("basis") and str(r["basis"]).lower() not in ("x", "z", "y", "xz", "zx")})
     has_zne = any(bool(r.get("mitigated")) for r in rows)
     has_hw = any(bool(r.get("hardware")) for r in rows)
 
@@ -471,11 +473,12 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
             r"Short ID & Full Ledger Job UUID & Vendor Ref & Req. Backend & Actual Backend & Calib. Snapshot & Shots \\",
             r"\midrule",
         ]
+        from manuscript_ops import _infer_row_backend
         for r in chunk:
             jid = str(r.get("job_id") or "--")
             vref = str(r.get("vendor_ref") or r.get("hardware_job_id") or "--")
-            req_b = str(r.get("requested_backend") or r.get("backend") or r.get("model") or "--")
-            act_b = str(r.get("backend") or r.get("model") or "--")
+            act_b = _infer_row_backend(r)
+            req_b = str(r.get("requested_backend") or act_b)
             snap = str(r.get("calibration_snapshot_id") or "--")
             shots = str(int(r["shots"])) if r.get("shots") is not None else "--"
             lines.append(

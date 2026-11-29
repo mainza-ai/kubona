@@ -167,7 +167,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if _, err := s.requireToolSession("list_jobs", a.SessionID); err != nil {
 				return nil, err
 			}
-			list, err := s.jobRunner.ListJobs(a.SessionID, 5)
+			list, err := s.jobRunner.ListJobs(a.SessionID, 30)
 			if err != nil {
 				return nil, err
 			}
@@ -212,6 +212,23 @@ func (s *Server) registerAgentTools() *tools.Registry {
 				return nil, err
 			}
 			j, err := s.jobRunner.GetJob(a.JobID)
+			if err != nil && len(strings.TrimSpace(a.JobID)) >= 8 {
+				// Allow unique prefix lookup strictly scoped to the authorized session.
+				prefix := strings.TrimSpace(a.JobID)
+				if list, lerr := s.jobRunner.ListJobs(a.SessionID, 100); lerr == nil {
+					var match *jobs.Job
+					matches := 0
+					for _, cand := range list {
+						if cand != nil && strings.HasPrefix(cand.ID, prefix) {
+							match = cand
+							matches++
+						}
+					}
+					if matches == 1 && match != nil {
+						j, err = match, nil
+					}
+				}
+			}
 			if err != nil {
 				return nil, fmt.Errorf("job not found")
 			}
