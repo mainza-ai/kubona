@@ -79,11 +79,19 @@ lexical-hash 384-d), and the offline smoke test has not been run.
 
 ## Evidence
 
+> ⚑ **Hybrid amendment (2026-11-29):** the operator opted into cloud reasoning
+> (`KUBONA_LLM_CLOUD=1`). The deployment now runs **NVIDIA as the primary LLM
+> for all nine roles with oMLX as a per-role local fallback**, while local
+> Ollama `nomic-embed-text-v2-moe` (768-d) now serves embeddings. The R1a
+> local-only state below is historical; it remains the offline/air-gap profile.
+
 | Probe | Result |
 |---|---|
 | `/api/llm/settings` (audit start) | active `nvidia/nemotron-3.5-super-vl-120b-a12b`; local providers enabled; **0/9 roles local**; `cloud_llm_opt_in=true` |
-| `/api/llm/settings` (after R1a) | active `omlx/Inkling-2-Mini-MLX-8bit`; base `http://host.docker.internal:8787/v1`; **9/9 roles local** |
-| `/api/llm/test` (after R1a) | `success:true`, `reply:"kubona-inkling-8bit-ok"`, `cost_usd:0`, 2.3 s, 41.49 tok/s |
+| `/api/llm/settings` (after R1a) | active `omlx/Inkling-2-Mini-MLX-8bit`; base `http://host.docker.internal:8787/v1`; **9/9 roles local** (historical; hybrid amendment below) |
+| `/api/llm/test` (after R1a) | `success:true`, `reply:"kubona-inkling-8bit-ok"`, `cost_usd:0`, 2.3 s, 41.49 tok/s (historical) |
+| `/api/llm/settings` (hybrid) | active `nvidia/nemotron-3.5-super-vl-120b-a12b`; all roles cloud primary + oMLX `Inkling-2-Mini-MLX-8bit` fallback; air-gap off |
+| Local embeddings (hybrid) | Ollama `nomic-embed-text-v2-moe`, **768-d**, reached from the container |
 | `/api/llm/discover` | oMLX `:8787` (`Inkling-2-Mini`, Llama 3.2 3B, Qwen3.8 27B variants), Ollama `:11434`, Strata `:47831` |
 | Host | Apple M3 Max, 128 GB unified; Docker VM 16 CPU / ~10 GB; no GPU in container |
 | Local runtimes | Ollama, `llama-server`, `mlx_lm`, MLX core; models Qwen3.6 23 GB, Granite 3B, Llama 3.2 3B, nomic-embed-v2 |
@@ -169,20 +177,22 @@ Full 24-row map: [[ml-capability-map]]. Summary by subsystem:
 - `OMLX_BASE_URL` / `OLLAMA_BASE_URL` / `LMSTUDIO_BASE_URL` overrides; compose
   defaults to `host.docker.internal` (Docker Desktop) or `host-gateway` (Linux).
 - Live proof: active oMLX/Inkling-2-Mini-MLX-8bit, **9/9 roles local**, Kubona
-  `/api/llm/test` `success:true` at **0 USD**, 2.3 s, 41.49 tok/s.
+  `/api/llm/test` `success:true` at **0 USD**, 2.3 s, 41.49 tok/s (R1a,
+  historical). **Hybrid amendment:** cloud NVIDIA is now the nine-role primary
+  with oMLX fallback; local embeddings are live at 768-d.
 - Model policy: Inkling-2 Mini 8-bit (1M context) is the default; oQ4e
   (43.89 tok/s) and Ternary-Bonsai (15.9 tok/s) are measured fallbacks.
 - Files: `pkg/llm/config.go`, `pkg/llm/local_default_internal_test.go`,
   `pkg/llm/env_defaults_test.go`, `platform/docker/compose.prod.yml`,
   `.env.example`.
 
-**R1b embeddings — still open.**
+**R1b embeddings — landed (2026-11-29).**
 
-- Add a local embedding service (Ollama `/api/embed` or MLX) with
-  prefix-aware query/document encoding; reindex on model change; lexical
-  fallback remains for failure.
-- Measure: embedding recall vs lexical, latency, offline pass.
-- Files: `pkg/memory/vector.go`, compose ML profile, console settings copy.
+- Local Ollama `nomic-embed-text-v2-moe` serves `/api/embeddings` at **768-d**;
+  `KUBONA_EMBEDDING_URL` / `KUBONA_EMBEDDING_MODEL` are wired through compose.
+- The lexical-hash fallback remains for endpoint failure/offline.
+- Recall-vs-lexical measurement and reindex-on-model-change remain follow-ups.
+- Files: `pkg/memory/vector.go`, compose env, `.env.example`.
 
 ### R2 — Dataset/eval/registry spine (P0, ~2 weeks)
 

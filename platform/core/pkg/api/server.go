@@ -660,6 +660,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/evals/llm", s.handleEvalLLM)
 	s.route("/api/research/capabilities", s.handleResearchCapabilities)
 	s.route("/api/research/run", s.requireBearer(s.handleResearchRun))
+	s.route("/api/research/lacuna", s.requireBearer(s.handleLiteratureSearch))
 	s.route("/api/access", s.handleAccess)
 	s.route("/api/sessions", s.handleSessions)
 	s.route("/api/sessions/refund", s.requireBearer(s.handleSessionRefund))
@@ -707,6 +708,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/memory/recall", s.requireBearer(s.handleMemoryRecall))
 	s.route("/api/memory/retain", s.requireBearer(s.handleMemoryRetain))
 	s.route("/api/memory/retract", s.requireBearer(s.handleMemoryRetract))
+	s.route("/api/memory/consolidate", s.requireBearer(s.handleMemoryConsolidate))
 
 	// New Observatory control plane endpoints
 	s.route("/api/agents", s.handleAgents)
@@ -758,6 +760,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/llm/models", s.handleLLMModels)
 	s.route("/api/llm/discover", s.handleLLMDiscover)
 	s.route("/api/llm/test", s.requireOperatorBearer(s.handleLLMTest))
+	s.route("/api/llm/route", s.requireBearer(s.handleLLMRoute))
 	s.route("/api/llm/providers/", s.requireOperatorBearer(s.handleLLMProviderAction))
 	// Quantum provider settings (human selection surface; secrets stay
 	// in env/Bao and are never accepted here). Same mixed posture as LLM

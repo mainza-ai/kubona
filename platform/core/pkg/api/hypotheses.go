@@ -215,6 +215,13 @@ func (s *Server) handleHypothesisGenerate(w http.ResponseWriter, r *http.Request
 			c.NoveltyStatus, c.NoveltyMethod, c.NoveltyDistance = "unmeasured", "", nil
 		}
 	}
+	gated, gateRejected := hypotheses.GateCandidates(candidates, priorArt)
+	candidates = gated
+	if len(candidates) == 0 {
+		WriteAPIError(w, "bad_request", "every candidate failed the novelty/feasibility/falsifiability gate", map[string]any{"rejected": gateRejected})
+		return
+	}
+
 	// Dedupe across generations: a repeat call must not accumulate identical
 	// diagnostic rows (the live Strata retries exposed this). Model proposals
 	// with distinct statements still land.
@@ -281,6 +288,7 @@ func (s *Server) handleHypothesisGenerate(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"hypotheses": stored, "llm": llmInfo, "deduplicated": duplicates,
+		"gate_rejected": len(gateRejected), "gate_reasons": gateRejected,
 	})
 }
 

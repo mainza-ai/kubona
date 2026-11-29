@@ -72,6 +72,14 @@ measurement, artifact reproduction, and anchored ML surrogates. All are closed
 in the table below; the full register and phased plan are in
 [[kubona-platform-research-audit-2026-11-29]].
 
+## K · Hybrid inference posture (opened and answered 2026-11-29)
+
+Q-101 closes the operator's cloud-vs-local question: use NVIDIA cloud as the
+primary reasoning provider when explicitly opted in, and keep the local stack
+for embeddings, ML features, offline/air-gap work, and per-role fallback.
+Evidence: [[kubona-platform-research-audit-2026-11-29]] and
+[[kubona-ml-self-reliance-audit-2026-11-29]].
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |
@@ -83,6 +91,7 @@ in the table below; the full register and phased plan are in
 | **Q-96** | 2026-11-29 | Require **blind, order-swapped judge calibration**; never a single LLM judge as a gate. | [[kubona-platform-research-audit-2026-11-29]] §PRA-02 |
 | **Q-95** | 2026-11-29 | Make **negative results first-class atoms** in the ledger, sampler, and datasets. | [[kubona-platform-research-audit-2026-11-29]] §PRA-08 |
 | **Q-94** | 2026-11-29 | Add **BO/active selection in shadow mode**; promote only on measured uplift over random/golden-section. | [[kubona-platform-research-audit-2026-11-29]] §PRA-04 |
+| **Q-101** | 2026-11-29 | **Hybrid inference:** NVIDIA cloud is the primary reasoning provider when `KUBONA_LLM_CLOUD=1`; oMLX/Ollama remain per-role fallback, local embeddings/ML, and the offline/air-gap profile. | [[kubona-platform-research-audit-2026-11-29]] §Hybrid |
 | **Q-93** | 2026-11-29 | Adopt **conformal/calibrated intervals as first-class evidence**; no claim without an interval and coverage card. | [[kubona-platform-research-audit-2026-11-29]] §PRA-01 |
 | **Q-58** | 2026-11-12 | Console palette re-derived from Kubona-owned parameters (no relicensing): generator + WCAG/CVD gate, drift-checked in CI; reference project no longer named in code. | [[runtime-honesty-and-commit-policy]] §1 |
 | **Q-59** | 2026-11-12 | Jobs with unknown vendor outcome get `OUTCOME_UNKNOWN`: non-terminal, non-live, reservation kept, never auto-retried, blocks deletion; exits only on vendor evidence or a signed evidence-stating operator resolution. | [[runtime-honesty-and-commit-policy]] §2 |

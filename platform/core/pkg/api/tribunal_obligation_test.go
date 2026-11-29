@@ -178,4 +178,12 @@ func TestTribunalProposalEventAndScores(t *testing.T) {
 			t.Fatalf("score row must carry a score: %v", m)
 		}
 	}
+	proc, _ := out["process_eval"].(map[string]any)
+	if proc == nil || proc["steps"] == nil || proc["eligible"] == nil {
+		t.Fatalf("response must carry the PRA-06 process evaluation: %v", out["process_eval"])
+	}
+	consensus, _ := out["tribunal_consensus"].(map[string]any)
+	if consensus == nil || consensus["stopped"] == nil {
+		t.Fatalf("response must carry the PRA-12 consensus summary: %v", out["tribunal_consensus"])
+	}
 }

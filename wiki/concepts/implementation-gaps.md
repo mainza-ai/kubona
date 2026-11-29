@@ -91,12 +91,16 @@ Phase A (2–4 weeks) is the evidence-validity slice; Phase B closes the researc
 loops; Phase C is strategic scientific ML.
 
 > ⚑ Implementation update (2026-11-29): the PRA program is now a working
-> evidence kernel, not a backlog. Go `pkg/research` serves 19 operations through
-> `/api/research/{capabilities,run}`; Python `kubona.research` covers the five
-> numerical operations (Lacuna client, QEC decoder lab, barren plateau, MLIP
-> screening, symbolic regression). Named residuals: live LLM routing wiring,
-> Hindsight/twin persistence, Docker reproduction executor, and console
-> literature surfaces. Evidence:
+> evidence kernel, not a backlog. Go `pkg/research` serves the operations
+> through `/api/research/{capabilities,run}`; Python `kubona.research` covers
+> the five numerical operations. Production wiring includes eval-card role
+> routing (`/api/llm/route`), failed-job negative atoms, the Go Lacuna sidecar
+> (`/api/research/lacuna`), Hindsight tier consolidation
+> (`/api/memory/consolidate`), persistent twin state, and the sandboxed Docker
+> reproduction executor. `scripts/research_e2e.py` passes **53/53** live checks; the live Playwright
+> research suite passes and full Playwright is 35 passed / 2 skipped. Remaining
+> limits are scoped extensions: PRA-04 shadow promotion, PRA-06 console
+> redesign, and PRA-15 eval-runner wiring. Evidence:
 > [[kubona-platform-research-audit-2026-11-29]] §Implementation record.
 
 ## Critical (structural)` table below for current verified status.

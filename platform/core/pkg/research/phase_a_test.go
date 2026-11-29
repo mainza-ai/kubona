@@ -95,6 +95,22 @@ func TestSelectorFindsQuadraticMinimum(t *testing.T) {
 	}
 }
 
+func TestSelectorBacktestPromotesOnClearQuadratic(t *testing.T) {
+	order := []int{0, 10, 3, 13, 1, 8, 5, 15, 2, 11, 4, 14, 6, 9, 7, 12}
+	obs := make([]Observation, 0, 16)
+	for _, i := range order {
+		x := float64(i)/4 - 1.5
+		obs = append(obs, Observation{X: []float64{x}, Y: (x - 0.3) * (x - 0.3)})
+	}
+	rep, err := BacktestSelector(obs, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Promoted || rep.SelectorMean >= rep.BaselineMean {
+		t.Fatalf("report = %+v", rep)
+	}
+}
+
 func TestRouteRoleUsesMeasuredThresholds(t *testing.T) {
 	req := RouteRequest{Role: "critic", MinScore: 0.7, Models: []ModelCard{
 		{Model: "local", Scores: map[string]float64{"critic": 0.8}, Local: true},

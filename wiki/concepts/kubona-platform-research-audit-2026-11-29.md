@@ -39,14 +39,27 @@ into calibrated, reproducible, causally attributed research.
   servers / 54 tools, ledger schema 22, 846 jobs (798 completed / 47 failed),
   288 claim records, 111 hypotheses, 52 plans, 91 QEC runs, 149 manuscripts,
   9,702 events.
-- **Live inference:** oMLX `Inkling-2-Mini-MLX-8bit`, 1M context, 9/9 roles
-  local, `/api/llm/test` **success, $0, 2.3 s, 41.49 tok/s**.
+- **Live inference:** **hybrid** — NVIDIA `nemotron-3.5-super-vl-120b-a12b`
+  primary for all nine roles (explicit cloud opt-in), oMLX
+  `Inkling-2-Mini-MLX-8bit` as the per-role local fallback; local Ollama
+  `nomic-embed-text-v2-moe` serves **768-d** embeddings. Cloud and local tests
+  both pass; local remains $0.
 - **Weakest research layer:** no conformal/calibrated intervals on predictions
   or resource estimates; no Bayesian/active experiment selection; no causal
   experiment graph; no negative-result atom registry; no process-level
   evaluation; no decoder-latency lab; no end-to-end logical-resource estimator;
   no MLIP/GNN surrogate rail; no digital twin; no artefact-reproduction runner;
   judge and long-context behaviour are not measured.
+
+## Hybrid inference posture (2026-11-29)
+
+The operator chose the split the stack was designed for: **cloud NVIDIA for
+high-throughput reasoning, local for ML/embeddings/offline**. `KUBONA_LLM_CLOUD=1`
+plus the NVIDIA key makes cloud the default; every role carries an oMLX
+`Inkling-2-Mini-MLX-8bit` fallback; local Ollama `nomic-embed-text-v2-moe`
+serves 768-d embeddings. This is not "cloud everywhere": the local-only
+profile remains the air-gap/offline mode, and local ML features keep running
+when the reasoning model is cloud.
 
 ## Evidence base
 
@@ -279,50 +292,84 @@ worker lives in `platform/kubona/research` with CLI
 | **01** | Split-conformal quantile/coverage + prediction intervals | `research/conformal.go`; `phase_a_test.go` |
 | **02** | Position/label bias, human agreement, fail-closed reliability | `research/judge.go`; `phase_a_test.go` |
 | **03** | Variance-targeted shot allocation with budget cap | `research/precision.go`; `phase_a_test.go` |
-| **04** | GP-RBF expected-improvement selector with cost penalty | `research/selector.go`; `phase_a_test.go` |
-| **05** | Measured role thresholds, local preference, fallbacks | `research/routing.go`; `phase_a_test.go` |
-| **06** | Step-verified process score + verifier-ranked best-of-N | `research/process.go`; `phase_a_test.go` |
+| **04** | GP-RBF expected-improvement selector + forward shadow backtest/promotion gate (`selector_backtest`) | `research/selector.go`, `selector_backtest.go`; tests + live E2E |
+| **05** | Measured role thresholds + live `/api/llm/route` from persisted eval cards | `research/routing.go`, `api/llm_route.go`; `llm_route_test.go` |
+| **06** | Step-verified process + best-of-N, wired into tribunal responses | `research/process.go`, `api/tribunal_resume.go`; tests |
 | **07** | Head/middle/tail layout + positional recall | `research/context.go`; `phase_a_test.go` |
-| **08** | Typed append-only negative-result registry (JSONL) | `research/negatives.go`; `phase_bc_test.go` |
-| **09** | DAG validation, topological order, intervention candidates | `research/causal.go`; `phase_bc_test.go` |
-| **10** | Lacuna MCP client with cache, session, air-gap refusal | `kubona/research/lacuna.py`; `test_research_worker.py` |
-| **11** | Novelty/feasibility/falsifiability gate + value-drop | `research/hypothesis.go`; `phase_bc_test.go` |
-| **12** | Consensus/debate rounds with stop reasons | `research/debate.go`; `phase_bc_test.go` |
-| **13** | Tiered consolidation + compounding-error math | `research/memory.go`; `phase_bc_test.go` |
-| **14** | SHA-256 manifest verification + executor-required execution | `research/reproduce.go`; `phase_bc_test.go` |
+| **08** | Typed append-only negative-result registry, wired to failed scientific jobs | `research/negatives.go`, `api/memory_writeback.go`; `replan_hook_test.go` |
+| **09** | DAG validation + persistent causal store (`causal_save/get/list`) | `research/causal.go`, `research/causal_store.go`; tests + live E2E |
+| **10** | Lacuna MCP client (Go + Python), `/api/research/lacuna`, cache/session/air-gap refusal | `pkg/literature/lacuna.go`, `api/literature_http.go`, `kubona/research/lacuna.py`; both test suites |
+| **11** | Gate wired into hypothesis generation, rejecting unrunnable/non-falsifiable probes | `research/hypothesis.go`, `hypotheses/gate.go`, `api/hypotheses.go`; tests |
+| **12** | Consensus/debate with stop reasons, wired into tribunal consensus summary | `research/debate.go`, `api/tribunal_resume.go`; tests |
+| **13** | Persistent Hindsight `tier` + `ConsolidateTiers` + `/api/memory/consolidate` | `memory/hindsight.go`, `api/memory_writeback.go`; lifecycle/API tests |
+| **14** | SHA-256 verification + Go Docker executor + Python host runner; live container execution | `research/docker_executor.go`, `kubona/research/reproduce.py`; tests + live E2E |
 | **15** | Deterministic generated instances + contamination report | `research/benchmark.go`; `phase_bc_test.go` |
 | **16** | Measured surface-code LER/latency via Stim/PyMatching | `kubona/research/qec_lab.py`; `test_research_worker.py` |
 | **17** | Logical→physical estimate with routing/distillation/decoder factors | `research/quantum.go`; `phase_bc_test.go` |
 | **18** | Coupling-map BFS SWAP/depth overhead | `research/quantum.go`; `phase_bc_test.go` |
 | **19** | Parameter-shift gradient-variance diagnostic | `kubona/research/barren_plateau.py`; `test_research_worker.py` |
 | **20** | Calibration-driven ZNE/CDR/VD/readout choice | `research/quantum.go`; `phase_bc_test.go` |
-| **21** | Kernel-ridge MLIP surrogate with distance uncertainty | `kubona/research/mlip.py`; `test_research_worker.py` |
-| **22** | Backend calibration state + drift | `research/twin.go`; `phase_bc_test.go` |
+| **21** | Random-feature GCN message-passing surrogate + kernel fallback; anchored flag | `kubona/research/gnn_mlip.py`, `mlip.py`; tests + live E2E |
+| **22** | Persistent backend twin with previous-snapshot drift (`twin_get`) | `research/twin.go`, `research/twin_store.go`; `phase_bc_test.go` |
 | **23** | Sparse symbolic regression with holdout | `kubona/research/symbolic_regression.py`; `test_research_worker.py` |
-| **24** | Tenant-scoped grant + hashed claim matching | `research/federated.go`; `phase_bc_test.go` |
+| **24** | Persistent tenant-scoped grant + hashed claim store, raw text never persisted | `research/federated.go`, `research/federated_store.go`; tests + live E2E |
 
 ### Honest residual limits
 
-These are working primitives, not full product integrations. The residuals are
-explicit so the plan does not overclaim:
+The plan is implemented end-to-end at the service/API level. The remaining
+limits are scoped extensions, not missing PRA mechanisms:
 
-- **PRA-04** is GP-EI, not a full TPE/BO service; promotion still requires
-  shadow-mode campaign comparison.
-- **PRA-05** routes from supplied cards; it is not yet wired into the LLM
-  settings plane as the live selector.
-- **PRA-06** provides the process/best-of-N primitives; the chat/tribunal
-  surface still calls its existing reviewer path.
-- **PRA-09** stores an in-memory DAG; persistence and campaign wiring remain.
-- **PRA-10** is a CLI/sidecar client; console/Go literature integration remains
-  the Track-A work from [[lacuna-alien-space-integration-audit-2026-11-29]].
-- **PRA-13** consolidates a supplied item set; Hindsight store integration
-  remains.
-- **PRA-14** verifies hashes and exposes an executor interface; a Docker/K8s
-  executor is not wired.
+- **PRA-06** process and consensus fields are live in the tribunal response;
+  the console has not yet been redesigned around them.
+- **PRA-15** generates dynamic instances and contamination reports; an optional
+  LLM eval-runner adapter remains.
 - **PRA-16** is simulator-only (Stim/PyMatching), never a hardware claim.
-- **PRA-21** is a kernel surrogate, not a trained GNN/MLIP; it is marked
-  `anchored:false` until reference energies are attached.
-- **PRA-22** and **PRA-24** are in-memory; durable stores are follow-ups.
+- **PRA-21** is a random-feature GCN, not an end-to-end trained potential; it
+  remains `anchored:false` until reference energies are attached.
+
+### Full Kubona pipeline test (no skipped stage)
+
+`scripts/kubona_pipeline_e2e.py` walks the real product path in order and
+passes **26/26** checks:
+
+session → measured H2 VQE job → campaign fold → LLM hypothesis generation →
+shortlist → synthesized plan → approval → execution → claim mint → job evidence
+→ claim review → provenance completeness → research graph → experiment export
+→ RO-Crate → manuscript build → number verification → completeness → automated
+peer review (ACCEPT) → Ed25519 signoff → deposit staging → `deposit_ready` →
+PDF artifact/hash download.
+
+### Real-life research scenario test (2026-11-29)
+
+`scripts/research_e2e.py` exercises the rebuilt live stack end to end:
+
+- **53/53 checks passed**, including all 24 PRA operations, persistent causal
+  save/get/list, persistent federated claim/grant/check, the Python worker
+  commands (including GNN-MLIP and containerized reproduction), a real measured
+  spin-chain job, **LLM hypothesis generation**, **LLM chat with tool
+  citations**, **LLM tribunal with process/consensus**, live role-route
+  refusal, session → retain → tier consolidation, persistent twin save/get,
+  negative-result add/list, Lacuna CLI + API search, artifact verification and
+  real container execution, cloud primary inference, and the $0 local
+  fallback.
+- **Full pipeline:** `scripts/kubona_pipeline_e2e.py` passes **26/26** with no
+  skipped stage (job → LLM hypotheses → plan → claim → manuscript → deposit).
+- **Playwright live suite:** `platform/console/e2e/research-live.spec.ts`
+  passes against the same stack; the full Playwright suite passes **37/37 with
+  zero skips** when `KUBONA_PERF=1` (including both 100/300-object performance
+  tests).
+- The test creates a real session, retains a memory, consolidates it through
+  Hindsight twice, and verifies persistence through the API.
+- Reproduction is verified against a file created inside the running
+  `kubonad` container; execution remains disabled unless
+  `KUBONA_RESEARCH_REPRO_ENABLE=1` and `KUBONA_RESEARCH_REPRO_IMAGE` are set.
+
+Run it with:
+
+```sh
+export KUBONA_API_TOKEN=$(grep '^KUBONA_API_TOKEN=' .env | cut -d= -f2-)
+python3 scripts/research_e2e.py
+```
 
 ## Verification performed
 

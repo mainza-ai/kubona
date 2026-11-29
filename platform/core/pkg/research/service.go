@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -51,6 +53,16 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return SelectExperiment(req.Observations, req.Candidates, req.CostWeight, req.Maximize)
+	case "selector_backtest":
+		var req struct {
+			Observations []Observation `json:"observations"`
+			CostWeight   float64       `json:"cost_weight"`
+			Maximize     bool          `json:"maximize"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		return BacktestSelector(req.Observations, req.CostWeight, req.Maximize)
 	case "routing":
 		var req RouteRequest
 		if err := json.Unmarshal(payload, &req); err != nil {
@@ -124,6 +136,75 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 			return g.TopologicalOrder()
 		}
 		return g.InterventionCandidates(req.Target)
+	case "causal_save":
+		var req struct {
+			ID    string      `json:"id"`
+			Nodes []string    `json:"nodes"`
+			Edges []CauseEdge `json:"edges"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		store, err := NewCausalStore(CausalStorePath())
+		if err != nil {
+			return nil, err
+		}
+		return store.Save(req.ID, req.Nodes, req.Edges)
+	case "causal_get":
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		store, err := NewCausalStore(CausalStorePath())
+		if err != nil {
+			return nil, err
+		}
+		return store.Get(req.ID)
+	case "causal_list":
+		store, err := NewCausalStore(CausalStorePath())
+		if err != nil {
+			return nil, err
+		}
+		return store.List()
+	case "federated_add_claim":
+		var req SiloClaim
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		store, err := NewFederatedStore(FederatedStorePath())
+		if err != nil {
+			return nil, err
+		}
+		return store.AddClaim(req)
+	case "federated_grant":
+		var req Grant
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		store, err := NewFederatedStore(FederatedStorePath())
+		if err != nil {
+			return nil, err
+		}
+		if err := store.Grant(req); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
+	case "federated_check":
+		var req struct {
+			Requester string `json:"requester"`
+			Scope     string `json:"scope"`
+			Hash      string `json:"hash"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		store, err := NewFederatedStore(FederatedStorePath())
+		if err != nil {
+			return nil, err
+		}
+		return store.Check(req.Requester, req.Scope, req.Hash)
 	case "hypothesis":
 		var req struct {
 			Evidence   HypothesisEvidence   `json:"evidence"`
@@ -187,6 +268,22 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return VerifyManifest(req.Manifest, req.Root)
+	case "reproduce_run":
+		var req struct {
+			Manifest ReproductionManifest `json:"manifest"`
+			Root     string               `json:"root"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		if !ReproductionEnabled() {
+			return nil, errors.New("reproduce: container execution is disabled; set KUBONA_RESEARCH_REPRO_ENABLE=1")
+		}
+		image := strings.TrimSpace(os.Getenv("KUBONA_RESEARCH_REPRO_IMAGE"))
+		if image == "" {
+			return nil, errors.New("reproduce: KUBONA_RESEARCH_REPRO_IMAGE is required")
+		}
+		return Reproduce(req.Manifest, req.Root, NewDockerExecutor(image))
 	case "benchmark":
 		var req struct {
 			Seed      int64    `json:"seed"`
@@ -225,15 +322,46 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		t := NewTwin()
-		if err := t.Update(req.State); err != nil {
+		if req.State.UpdatedAt.IsZero() {
+			req.State.UpdatedAt = time.Now().UTC()
+		}
+		store, err := NewTwinStore(TwinStorePath())
+		if err != nil {
 			return nil, err
 		}
-		state := req.State
-		if state.UpdatedAt.IsZero() {
-			state.UpdatedAt = time.Now().UTC()
+		rec, err := store.Save(req.State)
+		if err != nil {
+			return nil, err
 		}
-		return map[string]any{"tracked": true, "state": state}, nil
+		drift, driftErr := rec.Drift()
+		out := map[string]any{"tracked": true, "state": rec.Current}
+		if driftErr == nil {
+			out["drift"] = drift
+		}
+		return out, nil
+	case "twin_get":
+		var req struct {
+			Backend string `json:"backend"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		store, err := NewTwinStore(TwinStorePath())
+		if err != nil {
+			return nil, err
+		}
+		rec, err := store.Get(req.Backend)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"tracked": true, "state": rec.Current}
+		if drift, driftErr := rec.Drift(); driftErr == nil {
+			out["drift"] = drift
+		}
+		if rec.Previous != nil {
+			out["previous"] = rec.Previous
+		}
+		return out, nil
 	case "federated":
 		var req struct {
 			Claims    []SiloClaim `json:"claims"`

@@ -251,7 +251,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[local-ai-self-reliance]] | Seven-layer local AI strategy: inference, embeddings, tabular ML, adapters, RLVR, data flywheel, registry; scorecard and R0–R7 (`adopted`) |
 | [[ml-capability-map]] | 24-row ML/AI capability map: current, target, gap, priority (`tracked`) |
 | [[kubona-ml-self-reliance-audit-2026-11-29]] | Measured ML/AI self-reliance audit: 0/9 local roles, lexical embeddings, no training rail, M-01…M-24, R0–R7, Q-83…Q-92 (`tracked`) |
-| [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit + implementation: PRA-01…PRA-24 primitives in Go/Python, API/CLI, residual limits, scorecard, Q-93…Q-100 (`tracked`) |
+| [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit + implementation: PRA-01…PRA-24 implemented end-to-end, live API/CLI + 53/53 scenario test + Playwright, residual limits, Q-93…Q-100 (`tracked`) |
 | [[performance-engineering-2026-11-18]] | Measured performance audit: HTTP edge, transport, SQLite, bridge, console; PERF-01…PERF-15 plan (`tracked`) |
 | [[memory-management-2026-11-18]] | Measured memory audit: agentic Hindsight, Go/Python runtime, simulator peak RSS, retention; MEM-01…MEM-22 plan (`tracked`) |
 | [[publication-pipeline]] | Server-owned manuscripts: campaign-composed drafts, signed-receipt evidence, persisted review, byte-reproducible pdfTeX build, hash-bound signoff, staged deposit (`adopted`) |

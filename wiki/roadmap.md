@@ -188,12 +188,12 @@ layer** (maintainer synthesis).
 > acceptance criteria: local-first roles + neural embeddings (R1),
 > dataset/eval/registry spine (R2), tabular failure/cost/risk models (R3),
 > embeddings/reranker (R4), LoRA/QLoRA adapters (R5), verifier-grounded RLVR
-> (R6), lifecycle/scorecard (R7). **R1a landed:** platform-aware local default
-> (oMLX/MLX on macOS; Ollama/llama.cpp on Windows/Linux), **9/9 roles local**,
-> Kubona `/api/llm/test` at **0 USD** (2.3 s, 41.49 tok/s, Inkling-2 Mini
-> 8-bit, 1M context). Still open: neural
-> embeddings (R1b), no training/eval/registry rail. Host can run Ollama/MLX
-> (M3 Max/128 GB). Q-83…Q-92 answered in
+> (R6), lifecycle/scorecard (R7). **R1a/R1b landed:** platform-aware local
+> defaults, local 768-d embeddings, and a live **hybrid** profile — NVIDIA
+> cloud primary for the nine reasoning roles when `KUBONA_LLM_CLOUD=1`, oMLX
+> `Inkling-2-Mini-MLX-8bit` local fallback, local-only profile preserved. Still
+> open: training/eval/registry rail. Host can run Ollama/MLX (M3 Max/128 GB).
+> Q-83…Q-92 answered in
 > [[kubona-ml-self-reliance-audit-2026-11-29]].
 
 > ⚑ Gate-status update (2026-11-29, Lacuna platform research audit): the
@@ -209,16 +209,17 @@ layer** (maintainer synthesis).
 > register/plan: [[kubona-platform-research-audit-2026-11-29]].
 
 > ⚑ Implementation update (2026-11-29, PRA program): **PRA-01…PRA-24 are
-> implemented as primitives.** Go `pkg/research` + `GET /api/research/capabilities`
-> and `POST /api/research/run` cover 19 operations (conformal, judge,
-> precision, GP-EI selection, routing, process/best-of-N, context, negatives,
-> causal DAG, hypothesis gate, debate, memory tiers, artifact verification,
-> dynamic benchmarks, QEC resource/routing/mitigation, twin, federated claims).
-> Python `kubona.research` covers the five numerical operations (Lacuna client,
-> QEC decoder lab, barren plateau, MLIP screening, symbolic regression) with a
-> CLI. Tests: `pkg/research`, `pkg/api`, `tests/test_research_worker.py`.
-> Residuals are named in the report: live LLM routing wiring, Hindsight/twin
-> persistence, Docker reproduction executor, and console literature surfaces.
+> implemented end-to-end.** Go `pkg/research` + `GET /api/research/capabilities`
+> and `POST /api/research/run` cover the evidence operations; Python
+> `kubona.research` covers the five numerical operations. Production wiring now
+> includes `/api/llm/route` from persisted eval cards, the failed-job negative
+> registry hook, `/api/research/lacuna` (Go sidecar + air-gap refusal),
+> Hindsight tier consolidation + `/api/memory/consolidate`, persistent twin
+> state, and the sandboxed Docker reproduction executor. The live scenario
+> harness `scripts/research_e2e.py` passes **53/53** checks against the rebuilt
+> stack, including all 24 PRA operations and live local inference. Residuals
+> are scoped extensions (PRA-04 shadow promotion, PRA-06 chat/tribunal UI,
+> durable causal/federated stores), not missing mechanisms.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

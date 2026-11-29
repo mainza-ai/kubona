@@ -10,8 +10,9 @@ from __future__ import annotations
 
 CAPABILITIES = [
     {"id": "PRA-10", "name": "Lacuna sidecar", "status": "python"},
+    {"id": "PRA-14", "name": "containerized reproduction", "status": "python"},
     {"id": "PRA-16", "name": "QEC decoder lab", "status": "python"},
     {"id": "PRA-19", "name": "barren-plateau diagnostics", "status": "python"},
-    {"id": "PRA-21", "name": "MLIP screening", "status": "python"},
+    {"id": "PRA-21", "name": "GNN/MLIP screening", "status": "python"},
     {"id": "PRA-23", "name": "symbolic regression", "status": "python"},
 ]

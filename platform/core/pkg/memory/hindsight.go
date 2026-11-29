@@ -25,16 +25,19 @@ const (
 )
 
 type MemoryItem struct {
-	ID             string     `json:"id"`
-	TenantID       string     `json:"tenant_id"`
-	Readership     string     `json:"readership"` // "public" or comma-separated principal IDs
-	Bank           MemoryBank `json:"bank"`
-	Content        string     `json:"content"`
-	TokensEstimate int        `json:"tokens_estimate"`
-	Importance     float64    `json:"importance"` // 0.0 to 1.0
-	EffectiveScore float64    `json:"effective_score"`
-	CreatedAt      time.Time  `json:"created_at"`
-	LastAccessedAt time.Time  `json:"last_accessed_at"`
+	ID         string     `json:"id"`
+	TenantID   string     `json:"tenant_id"`
+	Readership string     `json:"readership"` // "public" or comma-separated principal IDs
+	Bank       MemoryBank `json:"bank"`
+	// Tier is the PRA-13 consolidation level: episodic -> semantic ->
+	// strategic. Old rows default to episodic on migration.
+	Tier           string    `json:"tier"`
+	Content        string    `json:"content"`
+	TokensEstimate int       `json:"tokens_estimate"`
+	Importance     float64   `json:"importance"` // 0.0 to 1.0
+	EffectiveScore float64   `json:"effective_score"`
+	CreatedAt      time.Time `json:"created_at"`
+	LastAccessedAt time.Time `json:"last_accessed_at"`
 	// B10: a retracted memory is a tombstone. Its content is cleared and the
 	// embedding removed; recall never returns it.
 	RetractedAt   *time.Time `json:"retracted_at,omitempty"`
@@ -233,6 +236,7 @@ func (s *HindsightStore) initTable() {
 			tenant_id TEXT NOT NULL DEFAULT 'default',
 			readership TEXT NOT NULL DEFAULT 'public',
 			bank TEXT NOT NULL,
+			tier TEXT NOT NULL DEFAULT 'episodic',
 			content TEXT NOT NULL,
 			tokens_estimate INTEGER NOT NULL,
 			importance REAL NOT NULL,
@@ -276,6 +280,7 @@ func (s *HindsightStore) initTable() {
 	_, _ = s.db.Exec(`ALTER TABLE hindsight_memories ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE hindsight_memories ADD COLUMN helpful_count INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE hindsight_memories ADD COLUMN harmful_count INTEGER NOT NULL DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE hindsight_memories ADD COLUMN tier TEXT NOT NULL DEFAULT 'episodic'`)
 	_, _ = s.db.Exec(`ALTER TABLE hindsight_memories ADD COLUMN embedding_int8 BLOB`)
 	_, _ = s.db.Exec(`ALTER TABLE hindsight_memories ADD COLUMN embedding_scale REAL NOT NULL DEFAULT 0`)
 }
@@ -289,7 +294,7 @@ func (s *HindsightStore) loadFromDB() {
 		limit = 1000
 	}
 	// Single LEFT JOIN guarantees loaded memories and vectors match one snapshot.
-	rows, err := s.db.Query(`SELECT m.id, m.tenant_id, m.readership, m.bank, m.content,
+	rows, err := s.db.Query(`SELECT m.id, m.tenant_id, m.readership, m.bank, m.tier, m.content,
 		m.tokens_estimate, m.importance, m.effective_score, m.created_at, m.last_accessed_at,
 		m.retracted_at, m.retract_reason, m.valid_from, m.valid_to, m.superseded_by,
 		m.helpful_count, m.harmful_count,
@@ -307,17 +312,18 @@ func (s *HindsightStore) loadFromDB() {
 		var toBackfill []backfill
 		for rows.Next() {
 			var item MemoryItem
-			var bankStr, model string
+			var bankStr, tier, model string
 			var retracted, validFrom, validTo sql.NullTime
 			var superseded sql.NullString
 			var f32blob, i8blob []byte
 			var scale float64
-			if err := rows.Scan(&item.ID, &item.TenantID, &item.Readership, &bankStr, &item.Content,
+			if err := rows.Scan(&item.ID, &item.TenantID, &item.Readership, &bankStr, &tier, &item.Content,
 				&item.TokensEstimate, &item.Importance, &item.EffectiveScore, &item.CreatedAt, &item.LastAccessedAt,
 				&retracted, &item.RetractReason, &validFrom, &validTo, &superseded,
 				&item.HelpfulCount, &item.HarmfulCount,
 				&f32blob, &i8blob, &scale, &model); err == nil {
 				item.Bank = MemoryBank(bankStr)
+				item.Tier = tier
 				if retracted.Valid {
 					t := retracted.Time
 					item.RetractedAt = &t
@@ -436,6 +442,7 @@ func (s *HindsightStore) RetainScoped(
 		TenantID:       tenantID,
 		Readership:     readership,
 		Bank:           bank,
+		Tier:           "episodic",
 		Content:        content,
 		TokensEstimate: tokens,
 		Importance:     importance,
@@ -453,9 +460,9 @@ func (s *HindsightStore) RetainScoped(
 
 	if s.db != nil {
 		_, _ = s.db.Exec(`
-			INSERT INTO hindsight_memories (id, tenant_id, readership, bank, content, tokens_estimate, importance, effective_score, created_at, last_accessed_at, valid_from)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, item.ID, item.TenantID, item.Readership, string(item.Bank), item.Content, item.TokensEstimate, item.Importance, item.EffectiveScore, item.CreatedAt, item.LastAccessedAt, item.ValidFrom)
+			INSERT INTO hindsight_memories (id, tenant_id, readership, bank, tier, content, tokens_estimate, importance, effective_score, created_at, last_accessed_at, valid_from)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, item.ID, item.TenantID, item.Readership, string(item.Bank), item.Tier, item.Content, item.TokensEstimate, item.Importance, item.EffectiveScore, item.CreatedAt, item.LastAccessedAt, item.ValidFrom)
 
 		encodedBlob := EncodeEmbedding(emb)
 		_, _ = s.db.Exec(`
@@ -663,6 +670,47 @@ func (s *HindsightStore) Recall(bank MemoryBank, query string, maxTokens int) []
 // want "what is in memory" use this, callers that want "what matches"
 // use recall. Listing does not touch LastAccessedAt: inventory is not use,
 // and must not protect rows from LRU eviction.
+// ConsolidateTiers moves tenant-scoped memories from episodic to semantic
+// and from semantic to strategic by age. Content and provenance are preserved;
+// only the tier label changes. It returns the moved IDs.
+func (s *HindsightStore) ConsolidateTiers(tenant string, now time.Time, episodicAge, semanticAge time.Duration) ([]string, error) {
+	if episodicAge <= 0 || semanticAge <= 0 {
+		return nil, errors.New("hindsight: consolidation ages must be positive")
+	}
+	if tenant == "" {
+		tenant = "default"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var moved []string
+	for _, item := range s.items {
+		if item.TenantID != tenant || item.RetractedAt != nil || item.ValidTo != nil {
+			continue
+		}
+		tier := item.Tier
+		if tier == "" {
+			tier = "episodic"
+		}
+		age := now.Sub(item.CreatedAt)
+		next := tier
+		if tier == "episodic" && age >= episodicAge {
+			next = "semantic"
+		} else if tier == "semantic" && age >= semanticAge {
+			next = "strategic"
+		}
+		if next == tier {
+			continue
+		}
+		item.Tier = next
+		moved = append(moved, item.ID)
+		if s.db != nil {
+			_, _ = s.db.Exec(`UPDATE hindsight_memories SET tier = ? WHERE id = ?`, next, item.ID)
+		}
+	}
+	sort.Strings(moved)
+	return moved, nil
+}
+
 func (s *HindsightStore) ListRecent(bank MemoryBank, tenant string, maxTokens int) []*MemoryItem {
 	s.mu.Lock()
 	defer s.mu.Unlock()

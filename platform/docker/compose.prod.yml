@@ -260,6 +260,10 @@ services:
       # llama.cpp (GGUF). The host URL is not the container loopback.
       OMLX_MODEL: ${OMLX_MODEL:-}
       OMLX_BASE_URL: ${OMLX_BASE_URL:-http://host.docker.internal:8787/v1}
+      # Local neural embeddings (R1b): Ollama /api/embeddings. Local-first,
+      # no cloud egress; lexical fallback stays if the endpoint is down.
+      KUBONA_EMBEDDING_URL: ${KUBONA_EMBEDDING_URL:-}
+      KUBONA_EMBEDDING_MODEL: ${KUBONA_EMBEDDING_MODEL:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
       # Plain HTTP inside the compose network only: kubonad itself

@@ -156,6 +156,35 @@ func TestDynamicBenchmarkIsDeterministicAndContaminationAware(t *testing.T) {
 	}
 }
 
+func TestTwinStorePersistsAndReportsDrift(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "twins.json")
+	store, err := NewTwinStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := TwinState{Backend: "ibm", Metrics: map[string]float64{"t1": 100}}
+	if _, err := store.Save(first); err != nil {
+		t.Fatal(err)
+	}
+	second := TwinState{Backend: "ibm", Metrics: map[string]float64{"t1": 80}}
+	rec, err := store.Save(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drift, err := rec.Drift()
+	if err != nil || drift < .19 || drift > .21 {
+		t.Fatalf("drift=%v err=%v", drift, err)
+	}
+	reloaded, err := NewTwinStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reloaded.Get("ibm")
+	if err != nil || got.Current.Metrics["t1"] != 80 || got.Previous == nil {
+		t.Fatalf("reloaded=%+v err=%v", got, err)
+	}
+}
+
 func TestBenchmarkRefusesUnboundedGeneration(t *testing.T) {
 	if _, err := GenerateBenchmark(1, 10001, []string{"x"}, time.Unix(1, 0)); err == nil {
 		t.Fatal("unbounded benchmark generation must refuse")
@@ -216,6 +245,7 @@ func TestFederatedClaimCheckRequiresGrant(t *testing.T) {
 }
 
 func TestServiceTwinReturnsSerializableState(t *testing.T) {
+	t.Setenv("KUBONA_STATE_DIR", t.TempDir())
 	payload, _ := json.Marshal(map[string]any{"state": map[string]any{
 		"backend": "ibm", "metrics": map[string]float64{"t1": 100},
 	}})
@@ -232,10 +262,25 @@ func TestServiceTwinReturnsSerializableState(t *testing.T) {
 	}
 }
 
+func TestDockerReproArgsAreRestricted(t *testing.T) {
+	d := NewDockerExecutor("kubona-repro:1")
+	args := dockerReproArgs(d, "/tmp/work", []string{"python", "run.py"})
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--network none", "--read-only", "/tmp/work:/workspace:ro", "--pids-limit 128", "no-new-privileges", "kubona-repro:1 python run.py"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+}
+
 func TestServiceDispatchAndExternalWorker(t *testing.T) {
 	payload, _ := json.Marshal(ConformalRequest{Residuals: []float64{1, 2, 3}, Alpha: 0.1})
 	if _, err := Run("conformal", payload); err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_RESEARCH_REPRO_ENABLE", "")
+	if _, err := Run("reproduce_run", json.RawMessage(`{"manifest":{"files":{"x":"y"}},"root":"/tmp"}`)); err == nil {
+		t.Fatal("reproduction execution must be disabled by default")
 	}
 	if _, err := Run("qec_lab", json.RawMessage(`{}`)); err == nil {
 		t.Fatal("python worker kind must fail closed in Go")
@@ -244,5 +289,52 @@ func TestServiceDispatchAndExternalWorker(t *testing.T) {
 	}
 	if _, err := Run("nope", nil); err == nil {
 		t.Fatal("unknown kind must refuse")
+	}
+}
+
+func TestCausalStorePersistsAcrossInstances(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "causal.json")
+	store, err := NewCausalStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Save("drift", []string{"noise", "readout"}, []CauseEdge{{From: "noise", To: "readout"}}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, _ := NewCausalStore(path)
+	got, err := reloaded.Get("drift")
+	if err != nil || len(got.Edges) != 1 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	ids, err := reloaded.List()
+	if err != nil || len(ids) != 1 || ids[0] != "drift" {
+		t.Fatalf("ids=%v err=%v", ids, err)
+	}
+}
+
+func TestFederatedStorePersistsRedactedClaims(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fed.json")
+	store, err := NewFederatedStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := store.AddClaim(SiloClaim{Tenant: "lab-a", ClaimID: "c1", Text: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim.Text != "" {
+		t.Fatal("raw claim text must not persist")
+	}
+	if err := store.Grant(Grant{From: "lab-a", To: "lab-b", Scope: "read"}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, _ := NewFederatedStore(path)
+	got, err := reloaded.Check("lab-b", "read", claim.Hash)
+	if err != nil || len(got) != 1 || got[0].Text != "" {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	none, _ := reloaded.Check("lab-c", "read", claim.Hash)
+	if len(none) != 0 {
+		t.Fatalf("ungranted silo leaked: %+v", none)
 	}
 }

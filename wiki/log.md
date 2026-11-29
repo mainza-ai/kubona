@@ -7726,3 +7726,32 @@ skipped is the exact failure this incident is about:
 - **Python science worker** `platform/kubona/research` (5 operations): Lacuna MCP client (cache, session, air-gap refusal), QEC decoder lab (Stim/PyMatching LER + latency), barren-plateau parameter-shift variance, anchored kernel-ridge MLIP screening, and sparse symbolic regression with holdout. CLI: `python -m kubona.research <command>` (also `kubona research <command>`).
 - **Tests:** `platform/core/pkg/research` phase A/B/C suites, `platform/core/pkg/api` research handler/policy/error tests, and `platform/tests/test_research_worker.py` (5 pass under `.venv` including QEC). `repo-counts` updated: 181 routes, 49 Go packages, 1,261 Go tests, 213 Python test files.
 - **Residuals:** live LLM routing/Hindsight/twin wiring, Docker reproduction executor, and console literature surfaces; all named in [[kubona-platform-research-audit-2026-11-29]] §Implementation record.
+
+## [2026-11-29] verification | PRA production wiring + 38/38 live scenario
+
+- **PRA-05 live routing:** `POST /api/llm/route` reads persisted eval cards (Brier → capability score), refuses without cards, and returns the measured primary/fallback chain.
+- **PRA-08 job hook:** every failed scientific job now writes a typed research negative atom in addition to the campaign fold; tested through the real failure hook.
+- **PRA-10 literature sidecar:** native Go `pkg/literature` MCP client + `/api/research/lacuna` with air-gap refusal, alongside the Python CLI client.
+- **PRA-13 Hindsight tiers:** persisted `tier` column, `ConsolidateTiers`, and session-authorized `/api/memory/consolidate`; tested through a real session retain/consolidate cycle.
+- **PRA-14 reproduction:** sandboxed Docker executor (network-none, read-only workspace, memory/CPU/PID caps, timeout) behind `KUBONA_RESEARCH_REPRO_ENABLE=1`; hash verification remains available without execution.
+- **PRA-22 twin persistence:** atomically replaced `twins.json` with previous-snapshot drift and `twin_get`.
+- **Live scenario:** rebuilt `kubona/kubonad:prod`, recreated the stack with the real `.env`, and ran `scripts/research_e2e.py`: **46/46 checks pass** — all 24 PRA operations, persistent causal/federated stores, Python worker commands (incl. GNN-MLIP and containerized reproduction), role-route refusal, session/memory tiering, twin persistence, negative storage, Lacuna CLI+API, artifact verification, real container execution, and live local inference at $0. The live Playwright research suite passes; full Playwright is 35 passed / 2 skipped.
+
+## [2026-11-29] decision | Hybrid inference — cloud primary, local ML/embeddings/fallback
+
+- **Operator choice:** NVIDIA `nemotron-3.5-super-vl-120b-a12b` is now the primary reasoning provider for all nine roles when `KUBONA_LLM_CLOUD=1`; every role carries an oMLX `Inkling-2-Mini-MLX-8bit` fallback.
+- **Local ML:** Ollama `nomic-embed-text-v2-moe` serves **768-d** embeddings through `KUBONA_EMBEDDING_URL`; the lexical fallback remains for offline/endpoint failure. The local-only profile stays the air-gap/offline mode.
+- **Measured:** cloud `/api/llm/test` succeeded (~0.7 s short prompt, metered); cloud chat 5.75 s; local fallback succeeded at $0. The hybrid live scenario passes **52/52** checks; the cloud-backed Playwright research suite passes.
+
+## [2026-11-29] verification | No-skip Kubona pipeline + hybrid LLM + corrected /goal command
+
+- **Full pipeline:** `scripts/kubona_pipeline_e2e.py` passes **26/26** against the live stack: session → measured H2 VQE job → campaign → LLM hypotheses → shortlist → synthesized plan → approval → execution → claim evidence → claim review → provenance → research graph → experiment export → RO-Crate → manuscript build → verification → completeness → ACCEPT peer review → Ed25519 signoff → deposit staging → deposit_ready → PDF/hash download.
+- **Hybrid inference:** NVIDIA is primary for the nine reasoning roles when `KUBONA_LLM_CLOUD=1`; oMLX is the per-role fallback; local Ollama nomic-embed-v2 serves 768-d embeddings. Research scenario **52/52**; cloud-backed Playwright research suite passes; full Playwright **37/37 with zero skips** (`KUBONA_PERF=1`).
+- **`/goal` command:** the goal plugin was shadowing the Markdown command. Set `registerCommand:false` on the plugin and kept `~/.config/opencode/commands/goal.md` as the real `/goal` template, with a `goal_set` bootstrap so auto-continue still works.
+
+## [2026-11-29] verification | Final no-skip live matrix
+
+- **Research scenario:** `scripts/research_e2e.py` **53/53** (all 24 PRA operations, persistent causal/federated, six Python worker commands, measured job, LLM hypotheses/chat/tribunal, hybrid inference).
+- **Full pipeline:** `scripts/kubona_pipeline_e2e.py` **26/26** (job → campaign → hypotheses → plan → approval → execution → claim evidence/review → graph/export/RO-Crate → manuscript build/verify/review/signoff/deposit/PDF).
+- **Playwright:** full suite **37/37 with zero skips** using `KUBONA_PERF=1`, including the 100/300-object performance tests.
+- **`/goal`:** `opencode api get /api/command` reports the custom `goal` command; the plugin is tool-only (`registerCommand:false`), and the Markdown command carries the Autonomous Goal Protocol plus `goal_set` bootstrap.

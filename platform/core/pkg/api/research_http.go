@@ -22,7 +22,7 @@ func (s *Server) handleResearchCapabilities(w http.ResponseWriter, r *http.Reque
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"go":     research.Capabilities(),
-		"python": []string{"PRA-10", "PRA-16", "PRA-19", "PRA-21", "PRA-23"},
+		"python": []string{"PRA-10", "PRA-14", "PRA-16", "PRA-19", "PRA-21", "PRA-23"},
 	})
 }
 

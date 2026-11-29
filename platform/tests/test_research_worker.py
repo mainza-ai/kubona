@@ -91,3 +91,17 @@ def test_lacuna_client_rpc_cache_and_airgap(tmp_path):
     with pytest.raises(LacunaRefused):
         refused.initialize()
     refused.close()
+
+def test_graph_neural_mlip_screens_and_stays_unanchored():
+    from kubona.research.gnn_mlip import screen_graphs
+
+    train = [
+        {"coords": [[0, 0, 0], [1.0 + i * 0.1, 0, 0]], "charges": [1, 1]}
+        for i in range(8)
+    ]
+    out = screen_graphs(train, [float(i) for i in range(8)],
+                        [{"coords": [[0, 0, 0], [1.2, 0, 0]], "charges": [1, 1]}])
+    assert out["kind"] == "gnn_mlip_screening"
+    assert out["anchored"] is False
+    assert len(out["ranked"]) == 1
+    assert out["ranked"][0]["uncertainty"] >= 0

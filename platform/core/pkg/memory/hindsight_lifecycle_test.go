@@ -157,3 +157,24 @@ func TestFeedbackCalibratesImportanceAndTemporalGraph(t *testing.T) {
 		t.Fatalf("temporal graph=%+v", graph)
 	}
 }
+
+func TestConsolidateTiersPersistsSemanticAndStrategic(t *testing.T) {
+	cfg := DefaultStoreConfig()
+	s, db := testStore(t, cfg)
+	item := s.RetainScoped("lab-a", "lab-a", BankExperiences, "long-horizon lesson", 0.8, nil)
+	now := time.Now().UTC()
+	item.CreatedAt = now.Add(-48 * time.Hour)
+	moved, err := s.ConsolidateTiers("lab-a", now, 24*time.Hour, 36*time.Hour)
+	if err != nil || len(moved) != 1 || item.Tier != "semantic" {
+		t.Fatalf("moved=%v tier=%q err=%v", moved, item.Tier, err)
+	}
+	reloaded := NewPersistentHindsightStoreWithConfig(db, cfg)
+	got := reloaded.items[item.ID]
+	if got == nil || got.Tier != "semantic" {
+		t.Fatalf("persisted tier = %+v", got)
+	}
+	moved, err = reloaded.ConsolidateTiers("lab-a", now.Add(48*time.Hour), 24*time.Hour, 36*time.Hour)
+	if err != nil || len(moved) != 1 || got.Tier != "strategic" {
+		t.Fatalf("second consolidation moved=%v tier=%q err=%v", moved, got.Tier, err)
+	}
+}

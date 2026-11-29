@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mainza-ai/kubona/core/pkg/llm"
 )
 
 func TestResearchRunDispatchesGoEvidenceKernel(t *testing.T) {
@@ -71,5 +73,15 @@ func TestResearchCapabilitiesAndMethodGuard(t *testing.T) {
 	s.handleResearchRun(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestLiteratureSearchAirGapRefusesBeforeNetwork(t *testing.T) {
+	s := &Server{llmSettings: llm.DefaultSettings()}
+	req := httptest.NewRequest(http.MethodPost, "/api/research/lacuna", strings.NewReader(`{"query":"surface code"}`))
+	rec := httptest.NewRecorder()
+	s.handleLiteratureSearch(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
