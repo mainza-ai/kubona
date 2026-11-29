@@ -216,10 +216,19 @@ layer** (maintainer synthesis).
 > registry hook, `/api/research/lacuna` (Go sidecar + air-gap refusal),
 > Hindsight tier consolidation + `/api/memory/consolidate`, persistent twin
 > state, and the sandboxed Docker reproduction executor. The live scenario
-> harness `scripts/research_e2e.py` passes **53/53** checks against the rebuilt
+> harness `scripts/research_e2e.py` passes **54/54** checks against the rebuilt
 > stack, including all 24 PRA operations and live local inference. Residuals
 > are scoped extensions (PRA-04 shadow promotion, PRA-06 chat/tribunal UI,
 > durable causal/federated stores), not missing mechanisms.
+
+> ⚑ Gate-status update (2026-11-29, red-team audit): **RT-01…RT-12** recorded in
+> [[red-team-audit-2026-11-29]]. Critical/high findings fixed: `/goal` command
+> collision, arbitrary negative-registry path write, reproduction output/cap
+> verification. Medium fixes: nondeterministic causal order, non-finite twin
+> metrics, uncovered dispatch branches, PRA-04 shadow promotion, PRA-15 eval
+> runner. **Phase D hardening** remains: dead-code cleanup, proof/payment
+> stub labeling, vendor placeholder truth, ≥75% research coverage, optional-SDK
+> suites, and a read-only Research Evidence console panel.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

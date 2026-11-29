@@ -1,6 +1,9 @@
 package research
 
-import "errors"
+import (
+	"errors"
+	"sort"
+)
 
 // CauseEdge is one directed causal hypothesis.
 type CauseEdge struct {
@@ -83,9 +86,14 @@ func (g CausalGraph) TopologicalOrder() ([]string, error) {
 		indeg[e.To]++
 	}
 	var out []string
+	nodes := make([]string, 0, len(g.Nodes))
+	for n := range g.Nodes {
+		nodes = append(nodes, n)
+	}
+	sort.Strings(nodes)
 	for len(out) < len(g.Nodes) {
 		progress := false
-		for n := range g.Nodes {
+		for _, n := range nodes {
 			if indeg[n] == 0 {
 				out = append(out, n)
 				indeg[n] = -1

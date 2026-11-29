@@ -36,6 +36,11 @@ project evolves.
 | **In-house sampler overfits a small/biased ledger and leaks cross-tenant results** | Per-lab execution by default; all outcomes (failed/contested/retracted) as typed atoms; temporal holdout; explicit tenant grants for cross-lab; no proposal bypasses risk/budget/ledger gates ([[kubona-alien-sampler]]) | Active design |
 | **Entity-resolution or retrieval-precision errors misattribute availability/authors/venues** | Resolve authors from paper author lists against OpenAlex/ORCID/OpenReview (never name search); venue keys from paper records; precision@k fixtures for domain queries ([[lacuna-quantum-coverage-2026-11-29]]) | Active design |
 | **Low-availability (“alien”) directions surface avoided or dual-use research** | Reuse the persisted risk classifier, add a direction-level ethics screen, keep proposals as hypotheses, and screen before execution ([[availability-adjusted-discovery-value]]) | Active design |
+| **Command/plugin name collision hides a safety prompt** | Plugin set tool-only; Markdown `/goal` is authoritative; registry verified ([[red-team-audit-2026-11-29]] RT-01) | Fixed |
+| **Bearer-token path writes** | Server-owned state paths only; hostile-path regression test (RT-02) | Fixed |
+| **Reproduction claims without output verification** | Expected-output check + cap-drop + read-only/no-network executor (RT-03) | Fixed |
+| **Non-finite calibration/twin metrics** | Finite validation at every persistence boundary (RT-04) | Fixed |
+| **Placeholder vendor/Lean/payment capabilities cited as real** | Status labels and Phase D tracking; no claim from schema rows (RT-12) | Active design |
 | **Uncalibrated predictions become decisions** | Conformal/calibrated intervals, coverage cards by slice, refusal when coverage is unvalidated ([[kubona-platform-research-audit-2026-11-29]]) | Active design |
 | **LLM judge bias silently gates claims** | Blind/order-swapped calibration, adversarial probes, inter-judge agreement, no single-judge gate | Active design |
 | **Bayesian/active selector overfits a small campaign set** | Shadow mode first, held-out campaign comparison, cost-aware acquisition, promote only on measured uplift | Active design |

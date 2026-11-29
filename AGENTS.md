@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 15 source pages (see `wiki/log.md`), **189** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 120 concepts (Sections A–G
+**Contents:** 15 source pages (see `wiki/log.md`), **190** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 121 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
@@ -527,14 +527,14 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > Hindsight tiers + `/api/memory/consolidate`, persistent twin state with drift,
 > and a sandboxed Docker reproduction executor behind
 > `KUBONA_RESEARCH_REPRO_ENABLE=1`. Rebuilt the local `kubonad` image and ran
-> `scripts/research_e2e.py` against it: **46/46 checks pass**, including all 24
+> `scripts/research_e2e.py` against it: **54/54 checks pass**, including all 24
 > PRA operations, persistent causal/federated stores, six Python worker
 > commands (incl. GNN-MLIP and containerized reproduction), session→retain→tier
 > consolidation, twin save/get, negative add/list, Lacuna CLI+API, artifact
 > verification + real container execution, and live local inference at $0. The
-> live Playwright research suite passes; full Playwright is 35 passed / 2
-> skipped. Remaining limits are scoped: PRA-04 shadow promotion, PRA-06 console
-> redesign, and PRA-15 eval-runner wiring.
+> live Playwright research suite passes; full Playwright is 37/37 with zero
+> skips. PRA-04 shadow promotion and PRA-15 eval-runner wiring are now closed;
+> the only scoped PRA-06 item is a read-only Research Evidence console panel.
 
 > ⚑ State update (2026-11-29, hybrid inference): the operator opted into cloud
 > reasoning. NVIDIA `nemotron-3.5-super-vl-120b-a12b` is the primary for all
@@ -556,3 +556,13 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > The goal plugin now runs tool-only (`registerCommand:false`) so the Markdown
 > `~/.config/opencode/commands/goal.md` is the real `/goal` prompt, with a
 > `goal_set` bootstrap for auto-continue.
+
+> ⚑ State update (2026-11-29, red-team audit): full-tree audit opened
+> **RT-01…RT-12** and closed **Q-102**. Fixed: `/goal` command shadowing
+> (plugin tool-only + Markdown command), caller-controlled negative-registry
+> path, reproduction output/cap verification, nondeterministic causal order,
+> non-finite twin metrics, and uncovered research dispatch/persistence branches.
+> Coverage of the new kernel rose 62%→70%. Remaining Phase D: dead-code
+> cleanup, Lean/payment/vendor stub truth, ≥75% research coverage, optional-SDK
+> suites, and a read-only Research Evidence console panel. Evidence:
+> [[red-team-audit-2026-11-29]]. No push.

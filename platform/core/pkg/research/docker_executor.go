@@ -78,6 +78,7 @@ func dockerReproArgs(d *DockerExecutor, root string, command []string) []string 
 		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
 		"--memory", mem, "--cpus", cpus,
 		"--pids-limit", "128",
+		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"-v", root + ":/workspace:ro",
 		"-w", "/workspace",

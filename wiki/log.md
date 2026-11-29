@@ -7755,3 +7755,9 @@ skipped is the exact failure this incident is about:
 - **Full pipeline:** `scripts/kubona_pipeline_e2e.py` **26/26** (job → campaign → hypotheses → plan → approval → execution → claim evidence/review → graph/export/RO-Crate → manuscript build/verify/review/signoff/deposit/PDF).
 - **Playwright:** full suite **37/37 with zero skips** using `KUBONA_PERF=1`, including the 100/300-object performance tests.
 - **`/goal`:** `opencode api get /api/command` reports the custom `goal` command; the plugin is tool-only (`registerCommand:false`), and the Markdown command carries the Autonomous Goal Protocol plus `goal_set` bootstrap.
+
+## [2026-11-29] verification | Full-tree red-team audit — RT-01…RT-12
+
+- Ran `go vet ./...`, `go test -race` on research/literature/memory/hypotheses/api, full `go test ./...`, full Python suite (**1,436 passed / 39 environment-gated skips**), Playwright **37/37 with zero skips**, research **54/54**, pipeline **26/26**.
+- Found and fixed: `/goal` command shadowing by the plugin; bearer-controlled negative-registry path; reproduction without output verification and missing `--cap-drop ALL`; nondeterministic causal topological order; non-finite twin metrics; uncovered dispatch/persistence branches (research coverage 62%→70%).
+- Remaining Phase D: dead-code cleanup, Lean/payment/vendor placeholder truth, ≥75% research coverage, optional-SDK suite execution, and a read-only Research Evidence console panel. No push.

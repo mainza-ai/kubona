@@ -97,8 +97,8 @@ loops; Phase C is strategic scientific ML.
 > routing (`/api/llm/route`), failed-job negative atoms, the Go Lacuna sidecar
 > (`/api/research/lacuna`), Hindsight tier consolidation
 > (`/api/memory/consolidate`), persistent twin state, and the sandboxed Docker
-> reproduction executor. `scripts/research_e2e.py` passes **53/53** live checks; the live Playwright
-> research suite passes and full Playwright is 35 passed / 2 skipped. Remaining
+> reproduction executor. `scripts/research_e2e.py` passes **54/54** live checks; the live Playwright
+> research suite passes and full Playwright is 37/37 with zero skips. Remaining
 > limits are scoped extensions: PRA-04 shadow promotion, PRA-06 console
 > redesign, and PRA-15 eval-runner wiring. Evidence:
 > [[kubona-platform-research-audit-2026-11-29]] §Implementation record.
@@ -275,3 +275,14 @@ accumulate instead of rot.
 - "OAuth-shaped token issuance" → issuer existed but was **not wired**; now the production default with aud/nbf.
 - "9 providers" → 2 execute; the rest are capability entries.
 - "QIR (Rust core)" in Platform P1 → Rust core exists but was **off the compiler path**; integration is an open gap.
+
+## Red-team audit (2026-11-29)
+
+The full-tree red-team audit opened **RT-01…RT-12**. Critical/high fixes:
+`/goal` command shadowing, caller-controlled negative-registry path,
+reproduction output/cap verification. Medium fixes: deterministic causal
+ordering, finite twin metrics, research coverage/dispatch, PRA-04 shadow
+promotion, PRA-15 eval runner. Remaining Phase D items are dead-code cleanup,
+stub labeling for Lean/payment/vendor placeholders, ≥75% research coverage,
+optional-SDK suite execution, and a read-only Research Evidence console panel.
+Evidence: [[red-team-audit-2026-11-29]].
