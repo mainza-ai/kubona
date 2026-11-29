@@ -5,11 +5,44 @@ import { Play, Search } from 'lucide-react';
 import { fetchEventsResult, planDiscovery, runDiscoveryProtocol, type DiscoveryPlan, type DiscoveryProtocolResult } from '@/lib/api';
 import { publishInvalidation } from '@/domain/invalidation';
 
+const cachedPlansBySession = new Map<string, DiscoveryPlan>();
+
+function loadCachedPlan(sessionId: string | null): DiscoveryPlan | null {
+  if (!sessionId) return null;
+  const mem = cachedPlansBySession.get(sessionId);
+  if (mem) return mem;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(`kubona:discovery_plan:${sessionId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as DiscoveryPlan;
+        cachedPlansBySession.set(sessionId, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage read errors in restricted contexts.
+  }
+  return null;
+}
+
+function saveCachedPlan(sessionId: string | null, plan: DiscoveryPlan) {
+  if (!sessionId) return;
+  cachedPlansBySession.set(sessionId, plan);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(`kubona:discovery_plan:${sessionId}`, JSON.stringify(plan));
+    }
+  } catch {
+    // Ignore quota / privacy mode errors.
+  }
+}
+
 /** Human entry point for the measured discovery protocol. The planning
  * response is deterministic; the run executes real jobs through the Go rail. */
 export function DiscoveryProtocolPanel({ sessionId }: { sessionId: string | null }) {
   const [goal, setGoal] = useState('transverse-field Ising spin chain');
-  const [plan, setPlan] = useState<DiscoveryPlan | null>(null);
+  const [plan, setPlan] = useState<DiscoveryPlan | null>(() => loadCachedPlan(sessionId));
   const [result, setResult] = useState<DiscoveryProtocolResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,6 +53,7 @@ export function DiscoveryProtocolPanel({ sessionId }: { sessionId: string | null
   if (prevSessionId !== sessionId) {
     setPrevSessionId(sessionId);
     setHistory([]);
+    setPlan(loadCachedPlan(sessionId));
   }
 
   const parseHistory = (events: Awaited<ReturnType<typeof fetchEventsResult>>) => {
@@ -48,7 +82,9 @@ export function DiscoveryProtocolPanel({ sessionId }: { sessionId: string | null
   const makePlan = async () => {
     setBusy(true); setError(null); setResult(null);
     try {
-      setPlan(await planDiscovery(goal));
+      const nextPlan = await planDiscovery(goal);
+      saveCachedPlan(sessionId, nextPlan);
+      setPlan(nextPlan);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

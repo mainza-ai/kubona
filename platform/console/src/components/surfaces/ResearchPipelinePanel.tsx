@@ -427,6 +427,15 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                 <span>Nodes: {graph.nodes?.length ?? 0}</span>
                 <span>Edges: {graph.edges?.length ?? 0}</span>
               </div>
+              {Array.isArray(graph.nodes) && graph.nodes.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {graph.nodes.slice(0, 18).map((n: { id?: string; kind?: string; label?: string; status?: string }, idx: number) => (
+                    <Badge key={n.id || idx} tone={n.kind === 'manuscript' || n.kind === 'claim' ? 'success' : n.kind === 'hypothesis' ? 'info' : 'neutral'}>
+                      {n.kind}: {String(n.label || n.id || '').slice(0, 28)}
+                    </Badge>
+                  ))}
+                </div>
+              )}
               <pre className="max-h-72 overflow-auto rounded-row border border-border bg-field p-3 font-code text-caption text-label-secondary">
                 {JSON.stringify(graph, null, 2)}
               </pre>

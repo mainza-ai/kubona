@@ -35,7 +35,8 @@ released, and verified — not the history of how it got there.
 | [`rate-cards.md`](rate-cards.md) | Vendor-derived runtime rate card, stale-card refusal, `kubonad rates-audit`, reconciliation checklist |
 | [`llm-proposer.md`](llm-proposer.md) | Circuit proposer providers (local Strata / BYOK NVIDIA), gate adapter, air-gap and billing posture |
 | [`provenance-spool.md`](provenance-spool.md) | Receipt spool for irreversible side effects, replay semantics, operator backup notes |
-| [`error-mitigation.md`](error-mitigation.md) | ZNE axis invariants, per-scale retention, adequacy/difference gates, offline verification |
+| [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
+| [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
 
 ## Engineering hygiene
 

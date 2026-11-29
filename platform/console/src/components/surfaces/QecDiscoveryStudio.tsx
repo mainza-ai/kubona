@@ -248,7 +248,8 @@ export function QecDiscoveryStudio({
   }, [campaignId, runFilterFamily, runFilterQuery, sessionId]);
 
   useEffect(() => {
-    void loadAuthoritative();
+    const timer = setTimeout(() => { void loadAuthoritative(); }, 0);
+    return () => clearTimeout(timer);
   }, [loadAuthoritative]);
 
   const qecJobs = useMemo(
@@ -692,7 +693,7 @@ export function QecDiscoveryStudio({
           </Button>
           <Button
             size="compact"
-            variant="ghost"
+            variant="secondary"
             pending={busyPreset === 'heron_d3'}
             disabled={busyPreset !== null || !sessionId}
             onClick={() =>
@@ -963,19 +964,19 @@ export function QecDiscoveryStudio({
                   <tbody>
                     {qecRuns.map((run) => (
                       <tr key={run.run_id} className="hover:bg-fill-hover text-text">
-                        <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
+                        <th scope="row" className="px-2 py-2 border-b border-border font-medium whitespace-nowrap">
                           <div>{run.run_id.slice(0, 12)}</div>
                           <div className="text-muted" title={run.experiment_key}>key {run.experiment_key.slice(0, 10)}…</div>
                         </th>
-                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                        <td className="px-2 py-2 border-b border-border whitespace-nowrap">
                           <div>{run.code_family || 'css'}</div>
                           <div className="text-muted">[[{run.n}, {run.k}, {run.d_proved || '?'}]]</div>
                         </td>
-                        <td className="px-3 py-2 border-b border-border whitespace-nowrap text-muted">
+                        <td className="px-2 py-2 border-b border-border whitespace-normal break-words text-muted max-w-[240px]">
                           <div>{run.schedule_id} · {run.decoder}</div>
                           <div>{run.noise_model} (p={run.p_physical}, r={run.rounds}, {run.basis})</div>
                         </td>
-                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                        <td className="px-2 py-2 border-b border-border whitespace-nowrap">
                           {run.shots > 0 ? (
                             <>
                               <div>{run.logical_error_rate.toFixed(4)} ({run.errors}/{run.shots})</div>
@@ -987,15 +988,15 @@ export function QecDiscoveryStudio({
                             <span className="text-muted">distance proof</span>
                           )}
                         </td>
-                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                        <td className="px-2 py-2 border-b border-border whitespace-normal">
                           <div className="flex flex-wrap gap-1">
                             <Badge tone={statusTone(run.execution_status)}>{run.execution_status}</Badge>
                             <Badge tone={statusTone(run.measurement_status)}>{run.measurement_status}</Badge>
                             <Badge tone={statusTone(run.scientific_outcome)}>{run.scientific_outcome}</Badge>
                           </div>
                         </td>
-                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                          <Button size="compact" variant="ghost" onClick={() => void handleCopyReplay(run.run_id)}>
+                        <td className="px-2 py-2 border-b border-border whitespace-nowrap pr-3 text-right">
+                          <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleCopyReplay(run.run_id)}>
                             {copiedRunId === run.run_id ? 'Copied' : 'Copy replay'}
                           </Button>
                         </td>
@@ -1078,7 +1079,23 @@ export function QecDiscoveryStudio({
             </div>
           )}
 
-          {selected && (
+          {selected && (() => {
+            // F-04: scope G4 Circuit LER and G5 Held-Out Calibration strictly to
+            // the currently selected code (never borrow another code's LER!).
+            const normCode = (v?: string | null) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+            const selNorm = normCode(selected.codeName);
+            const matchesSelectedCode = (p: ParsedQecJob) =>
+              p.job.id === selected.job.id ||
+              (selNorm !== '' && normCode(p.codeName) === selNorm);
+            const selectedSim = selected.ler != null
+              ? selected
+              : simJobs.find(matchesSelectedCode) ?? null;
+            const selectedRunLer = selectedSim?.ler ??
+              qecRuns.find((r) => r.shots > 0 && selNorm !== '' && (normCode(r.code_family) === selNorm || (selected.n != null && r.n === selected.n && r.k === selected.k && r.d_proved === selected.d)))?.logical_error_rate ??
+              null;
+            const selectedHeron = simJobs.find((p) => p.calibrationSnapshotId != null && matchesSelectedCode(p)) ?? null;
+            const selectedClaim = discoveryClaims.find((c) => selNorm !== '' && normCode(String(c.code_name ?? c.title ?? '')) === selNorm) ?? null;
+            return (
             <div className="rounded-row border border-border bg-surface p-3 space-y-2.5" data-testid="qec-certificate-inspector">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1108,18 +1125,19 @@ export function QecDiscoveryStudio({
                 <Badge tone={selected.catalogKnown === false ? 'success' : selected.catalogKnown === true ? 'warning' : 'neutral'}>
                   G3 Catalog: {selected.catalogKnown ? `known (${selected.catalogMatch ?? 'catalog'})` : selected.catalogKnown === false ? 'novel' : 'unchecked'}
                 </Badge>
-                <Badge tone={bestRunLer != null ? 'info' : 'neutral'}>
-                  G4 Circuit LER: {bestRunLer != null ? bestRunLer.toFixed(4) : 'pending'}
+                <Badge tone={selectedRunLer != null ? 'info' : 'neutral'}>
+                  G4 Circuit LER: {selectedRunLer != null ? selectedRunLer.toFixed(4) : 'none for this code'}
                 </Badge>
-                <Badge tone={heronJob?.calibrationSnapshotId ? 'info' : 'neutral'}>
-                  G5 Held-Out Cal: {heronJob?.calibrationSnapshotId ?? 'cal_8f65e57d6f49'}
+                <Badge tone={selectedHeron?.calibrationSnapshotId ? 'info' : 'neutral'}>
+                  G5 Held-Out Cal: {selectedHeron?.calibrationSnapshotId ?? 'pending for this code'}
                 </Badge>
-                <Badge tone={discoveryClaims.some((c) => c.status === 'claimed') ? 'success' : 'neutral'}>
-                  G7 Ed25519 Signoff: {discoveryClaims.some((c) => c.status === 'claimed') ? 'CLAIMED' : 'key required'}
+                <Badge tone={selectedClaim?.status === 'claimed' ? 'success' : 'neutral'}>
+                  G7 Ed25519 Signoff: {selectedClaim?.status === 'claimed' ? 'CLAIMED' : 'requires G0–G6 verified'}
                 </Badge>
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -1282,9 +1300,19 @@ export function QecDiscoveryStudio({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-caption font-code text-muted">{cid.slice(0, 14)}</span>
                           {st === 'candidate' && (
-                            <Button size="compact" variant="secondary" pending={gate7Busy} onClick={() => void handlePromoteVerified(cid)}>
-                              Promote → Verified
-                            </Button>
+                            <>
+                              <Button size="compact" variant="secondary" pending={gate7Busy} onClick={() => void handlePromoteVerified(cid)}>
+                                Promote → Verified
+                              </Button>
+                              <Button
+                                size="compact"
+                                variant="ghost"
+                                disabled
+                                title="Pass deterministic Gates 0–6 (novel code, circuit LER, held-out calibration, independent reproduction) and promote to Verified before signing with Browser Ed25519 Key."
+                              >
+                                Sign with Browser Ed25519 Key (needs G0–G6)
+                              </Button>
+                            </>
                           )}
                           {st === 'verified' && (
                             <Button size="compact" variant="primary" pending={gate7Busy} onClick={() => void handleBrowserKeySignClaim(c)}>

@@ -81,9 +81,13 @@ mandate that covers the full folded batch.
 
 The corrected all-gate axis was exercised on hardware on 2026-11-26: three 5-scale,
 8192-shot jobs on `ibm_kingston` (layout `[149, 150]`) and `ibm_fez` (layout
-`[142, 143]`) consumed **3.799795 RU** and left **6.200205 RU / 369 s**. R2 is
-**not achieved**: ZNE points were 7.365, 0.483, and 5.595 mHa; every run failed
-model adequacy or the paired difference CI.
+`[142, 143]`) consumed **3.799795 RU** and left 6.200205 RU. R2 was **not achieved**
+by ZNE: points were 7.365, 0.483, and 5.595 mHa; every run failed model adequacy or
+the paired difference CI. Four same-batch **QWC + live 4×4 readout + `Z2` + ODR CDR**
+jobs then consumed the remaining budget and left **0.384519 RU / 19 s**. CDR solved
+model adequacy and raw separation on all four runs (`χ²_red = 0.426–1.232`,
+`6.4–12.8σ`), with `C1` and `C3` at 40/40; strict consecutive single-job `≤ 1.6 mHa`
+reproduction remains `0.193 mHa` open (`C4 = −1.793 ± 3.086 mHa`).
 
 > ⚑ Correction (2026-11-26 raw-count audit): the post-run audit confirmed that
 > (1) `_fold_local_all` tail-slicing caused `logical_2q` to jump `2 → 4` at `s = 1.5`

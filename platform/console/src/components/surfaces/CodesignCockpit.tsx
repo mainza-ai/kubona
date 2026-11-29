@@ -893,7 +893,11 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           <div className="mt-2 text-label text-text font-mono">
             <ul className="space-y-0.5">
               {budget.rows.map((r, i) => (
-                <li key={i}>{r.source}: {r.per_use_rate} × {r.uses} = {r.contribution.toExponential(3)}</li>
+                <li key={i}>
+                  {r.per_use_rate != null && r.uses != null
+                    ? `${r.source}: ${r.per_use_rate} × ${r.uses} = ${r.contribution.toExponential(3)}`
+                    : `${r.source}: ${r.contribution.toExponential(3)}`}
+                </li>
               ))}
             </ul>
             <div className="mt-1">union ≤ {budget.union_bound.toExponential(3)} (server-sealed)</div>

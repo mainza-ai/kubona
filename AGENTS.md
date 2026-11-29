@@ -232,6 +232,32 @@ development — re-verify the gate on the exact commit before citing
 > stress passed 18/20 (90%) with Givens 1-CZ + ISA-RZ CDR (`mean |Δ| = 0.818 mHa` vs
 > `14.294 mHa` raw) and `VD + M3` suppressed deep 13-CX error 11.6× (`+38.6 → +3.33 mHa`).
 
+> ⚑ State update (2026-11-28, autonomous QEC/lab rail + live hardening): the M1–M4
+> lab infrastructure and Q1–Q5 console surfaces are landed on ledger schema **22**.
+> **M1** authoritative `qec_runs` with deterministic `experiment_key`, staged
+> `have_we_tried`, append-only notebook, CAS search checkpoints, content-addressed
+> artifacts/`RunManifest`, read-only `kubonad replay`, and air-gapped JSONL spool
+> anchoring. **M2** BPE-calibrated token estimation, per-model context windows,
+> cache-safe prompt assembly, verbatim `CONSTRAINTS`, three-stage compaction with
+> ledger-validated checkpoints, and a 10-checkpoint restart drill. **M3** bitemporal
+> `lab_claims`/`lab_disputes` with write-time contradiction classification,
+> status-filtered retrieval, and feedback-gated Hindsight lesson
+> promotion/retirement. **M4** durable leased `lab_tasks`, typed Blackboard
+> envelopes, blinded coordinator cycles, Scribe digest, and W3C `traceparent`
+> propagation. Console: **Blackboard Lab**, **QEC Discovery Studio**, **Lab Claims
+> Studio**, typed **Research Pipeline** graph, lab-admin WebCrypto manuscript
+> signoff, immutable signed manuscripts with editable drafts, and a copilot
+> settled-jobs context summary. The 2026-11-27 live sweep closed 18 W1–W4 findings.
+> Current generated counts: **179** HTTP route patterns, **206** OpenAPI paths
+> (**243** operations), **48** Go packages / **1222** Go test functions, **212**
+> Python test files, **161** console test files / **859** cases, **34** Rust tests,
+> **7** MCP servers / **54** tools, **170** wiki pages. QEM: ZNE remains invalid;
+> four CDR runs solved model adequacy and raw separation, `C1`/`C3` passed 40/40,
+> strict single-job `≤ 1.6 mHa` reproduction is 0.193 mHa open, and
+> **0.384519 RU / 19 s remain** (no further QPU spend this period). Full records:
+> [[autonomous-qec-discovery-and-lab-infrastructure]],
+> [[hardware-validation-r2-2026-11-25]], `docs/lab-and-qec-discovery.md`.
+
 ## Three layers
 
 - `dev-docs/` — local working copies of source documents. **Never committed to git, never pushed —

@@ -519,7 +519,7 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
               <div className="space-y-1.5 pt-2 border-t border-border text-[12px] font-mono">
                 <div className="flex items-center justify-between text-muted">
                   <span>Model:</span>
-                  <span className="text-info-ink truncate max-w-[200px]">{agent.preferred_model}</span>
+                  <span className="text-info-ink truncate max-w-[200px]">{agent.preferred_model || 'active role default'}</span>
                 </div>
                 <div className="flex items-center justify-between text-muted">
                   <span>Modalities:</span>
