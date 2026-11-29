@@ -99,12 +99,13 @@ Kubona v1 is the production agent-native platform for **Quantum Circuit Co-Desig
 > [[autonomous-qec-discovery-and-lab-infrastructure]] and
 > [[hardware-validation-r2-2026-11-25]].
 
-> ⚑ ML/AI self-reliance (2026-11-29): the inference router supports local
-> providers but the audited deployment runs **0/9 roles local**, defaults to
-> lexical-hash embeddings, and has no training/dataset/registry/eval rail; GQE
-> is an n-gram stand-in. The host can run Ollama/MLX (M3 Max/128 GB; 768-d
-> embeddings; 3B answer 9.2 s). R0–R7 build local default + neural embeddings,
-> tabular models, LoRA/QLoRA adapters, RLVR, and lifecycle/scorecard
+> ⚑ ML/AI self-reliance (2026-11-29): at audit start the deployment ran
+> **0/9 roles local**, lexical-hash embeddings, and no training/dataset/
+> registry/eval rail; GQE is an n-gram stand-in. **R1a landed:** the default is
+> oMLX/MLX on macOS, Ollama/llama.cpp on Windows/Linux (Strata fallback,
+> explicit env wins), and the live deployment runs **9/9 roles on oMLX/Inkling-2 Mini** (1M context)
+> at **0 USD**. Neural embeddings (R1b), tabular models, LoRA/QLoRA adapters,
+> RLVR, and lifecycle/scorecard remain
 > ([[kubona-ml-self-reliance-audit-2026-11-29]], [[local-ai-self-reliance]]).
 
 > ⚑ Literature & availability (2026-11-29): [[lacuna]] is adopted as a

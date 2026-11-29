@@ -93,7 +93,7 @@ BGE-M3 for multilingual/hybrid.
 | Embedding probe | `nomic-embed-text-v2-moe` returned **768-dim** vectors for two QEC/VQE texts |
 | Chat probe | `granite4.1:3b` answered a surface-code question correctly in **9.2 s** (20 prompt + 30 completion tokens) |
 | Python ML deps | **no torch, no scikit-learn** in the system interpreter; MLX available via `/opt/miniconda3`; `uvx` present |
-| Kubona settings | active provider **NVIDIA cloud**; local providers (ollama, omlx, strata, lmstudio) enabled but no default model; **0/9 roles local**; `cloud_llm_opt_in` true |
+| Kubona settings (audit start) | active provider **NVIDIA cloud**; local providers (ollama, omlx, strata, lmstudio) enabled but no default model; **0/9 roles local**; `cloud_llm_opt_in` true. **R1a update:** oMLX is now the live 9/9 default with a platform-aware matcher; see [[kubona-ml-self-reliance-audit-2026-11-29]] |
 | Embeddings in Kubona | optional `KUBONA_EMBEDDING_URL`; default is the lexical-hash 384-dim fallback; no embedding server configured |
 | Model hub | GGUF download catalog (Qwen/DeepSeek/Llama) exists; no Kubona-managed serving or training lifecycle |
 
