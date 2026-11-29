@@ -61,8 +61,8 @@ error vs loading states distinguished, then the surface-specific battery:
 - **Proofs tabs (Manuscripts/Tribunal/Preview Gallery/Circuit Codesign):**
   manuscript/LaTeX/Lean tabs render; tribunal convene without LLM (honest
   template path) and with Strata (4/4 authored, consensus closes);
-  gallery items (**gap: no E2E/axe coverage yet — §G-15 in
-  [[preview-gallery-audit-2026-11-29]]**); **Codesign cockpit: all six actions** (Score, Score
+  gallery items (**covered 2026-11-29** — axe + populated `VQE PES` deep link in
+  [[preview-gallery-audit-2026-11-29]]); **Codesign cockpit: all six actions** (Score, Score
   frontier, Run evaluation, Run families, Sweep κ, Seal) on the venv
   rail — valid + invalid + refusal states.
 - **Mesh tabs (Cognitive/Guardrails/ModelHub/Laboratories/Settings):**

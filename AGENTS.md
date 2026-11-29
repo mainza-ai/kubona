@@ -250,7 +250,7 @@ development — re-verify the gate on the exact commit before citing
 > settled-jobs context summary. The 2026-11-27 live sweep closed 18 W1–W4 findings.
 > Current generated counts: **179** HTTP route patterns, **208** OpenAPI paths
 > (**245** operations), **48** Go packages / **1237** Go test functions, **212**
-> Python test files, **162** console test files / **864** cases, **34** Rust tests,
+> Python test files, **168** console test files / **900** cases, **34** Rust tests,
 > **7** MCP servers / **54** tools, **171** wiki pages. QEM: ZNE remains invalid;
 > four CDR runs solved model adequacy and raw separation, `C1`/`C3` passed 40/40,
 > strict single-job `≤ 1.6 mHa` reproduction is 0.193 mHa open, and
@@ -441,3 +441,13 @@ first green in the pipeline's history, by collapsing the duplicated gate rule in
 The same investigation found CI triggering only on `main`, which this repo advances by
 fast-forwarding develop onto it — so no commit was ever gated as it landed, and `develop` +
 `workflow_dispatch` were added as triggers. See [[implementation-gaps]].
+
+> ⚑ State update (2026-11-29, Preview Gallery): the audit's M0–M4 plan landed.
+> The gallery is a read-only receipt catalog (measured claim + signed receipt,
+> per-job rows incl. six QEC kinds, authoritative `qec_runs`, recorded OpenQASM,
+> comparator receipts) with a spend card that routes to the Action Gate instead
+> of signing. Views are URL-addressable (`?widget=`) with `aria-pressed`, the
+> mobile header is 238 px at 390×844, and Q-62…Q-68 are answered. Counts:
+> **168** console test files / **900** cases; E2E 17/17; axe 0. Residuals:
+> shadow/manifold stay honest empty states (Q-65); manual Quantum Dispatch keeps
+> its explicit signer (Q-68). Re-verify the gate on the pushed commit.

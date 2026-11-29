@@ -5,17 +5,17 @@ date: 2026-11-29
 updated: 2026-11-29
 tags: [audit, console, ui, gallery, a11y, plan, surface-9]
 sources: [source-gap-analysis-plan, source-architecture-paper]
-status: tracked
+status: adopted
 ---
 
 # Preview Gallery UI audit & implementation plan (2026-11-29)
 
 > **What this page is.** A code-plus-runtime audit of the console's **Preview
 > Gallery** surface (`Proofs → Preview Gallery`, `proofsTab='gallery'`,
-> component `GenerativeUIStudio`) at `de82c37c` on `develop`, with a
-> dependency-ordered implementation plan. It is `tracked`, not `settled`:
-> the findings are verified, the fixes are not landed. No product code was
-> changed by this audit.
+> component `GenerativeUIStudio`) at `de82c37c`, followed by the executed
+> M0–M4 implementation (landed 2026-11-29). The findings are kept as the
+> baseline; the resolution table and the decisions record what shipped and
+> how it was verified.
 
 > **Register.** Everything below distinguishes *design intent* (the AX-triad
 > Surface 9 specification) from *prototype fact* (what the shipped console
@@ -23,25 +23,47 @@ status: tracked
 > honesty pass to show absence instead of illustrative demos; this audit
 > measures what that rewrite left behind.
 
+> **Implementation update (2026-11-29).** M0–M4 landed and verified. The
+> gallery now renders a measured claim bound to its job and signed receipt,
+> per-job measured rows (including all six QEC kinds), authoritative QEC
+> evidence, a recorded OpenQASM circuit, comparator receipts, and a read-only
+> spend card that routes to the Action Gate. The manifold stays geometry-only
+> and shadow tomography stays an honest empty state — neither has a
+> production data path (Q-65). The filter group is
+> URL-addressable (`?widget=`), exposes `aria-pressed`, and the mobile header
+> shrank from 478 px to ~238 px at 390×844 so the claim card is above the
+> fold. Live verification on a fresh `$0.00` simulator campaign: claim
+> `-1.096226 Ha` vs anchor `-1.137270 Ha` (Δ `41.045 mHa`), signed receipt
+> `ed25519`, per-job `vqe_run` row, all six views selectable, axe 0 at
+> 1440×900 and 390×844, no horizontal overflow, E2E **17/17**. Residuals:
+> shadow/manifold endpoints remain deferred by Q-65; the floating Inspector
+> still overlays card bodies mid-scroll (a platform-wide fixed control, no
+> longer over a heading).
+
 ## Verdict
 
-The gallery is **honest but low-yield**. It never fabricates a number, and the
-honesty rewrite (no fake Bloch spheres, no illustrative circuits, no reference
-speeds) is correct and must be preserved. But on the repository's own flagship
-campaign it renders **seven "not recorded" paragraphs and zero measured
-receipts**, its only populated interactive surfaces are a proposal editor whose
-changes go nowhere and a spend card whose enabled button is guaranteed to be
-refused, and four of six widgets have no production data path at all.
+**At audit time** the gallery was **honest but low-yield**: it never fabricated
+a number, but on the repository's own flagship campaign it rendered seven
+"not recorded" paragraphs and zero measured receipts, its only populated
+interactive surfaces were a proposal editor whose changes went nowhere and a
+spend card whose enabled button was guaranteed to be refused, and four of six
+widgets had no production data path.
 
-| Dimension | Verdict |
-|---|---|
-| Truthfulness | **Good** — every empty state names what is absent; no template values (verified by fixture render and existing tests). |
-| Information yield | **Poor** — flagship campaign: 6/6 widgets empty or proposal-only; 14 recorded experiments (12 kinds) and 16 signed receipts are ignored. |
-| Governance | **Broken invariant** — the gallery signs spend mandates outside the single Action Gate and enables the action when `authorizeSpend` will refuse. |
-| Interaction | **Partial** — filters work; sliders, downgrade, abort are dead or local-only; no per-widget link. |
-| Accessibility | **Automated-clean, semantically incomplete** — axe 0 violations, but the filter group exposes no selected state. |
-| Responsive | **Weak** — at 390×844 the header + pills consume 85% of the first viewport, and the Inspector FAB covers the first widget heading. |
-| Coverage | **Thin** — 3 surface tests, no Lean 4 widget test, no E2E/a11y entry despite the test plan naming "gallery items". |
+**After the M0–M4 program** the same campaign renders its measured claim,
+16 signed receipts, per-job rows and QEC evidence where the ledger holds them;
+the spend card is read-only and routes to the Action Gate; filters are
+URL-addressable and announced; and the surface is covered by component, axe,
+and live E2E tests.
+
+| Dimension | At audit | After implementation |
+|---|---|---|
+| Truthfulness | Good — absence named, no template values | **Preserved** — every card is measured/proposed/recorded and names its job/receipt; no value is synthesized |
+| Information yield | Poor — flagship showed nothing measured | **Receipt-backed** — claim, per-job rows (incl. QEC), QEC runs, circuit, formal receipts; empty states name the missing source |
+| Governance | Broken — in-gallery signing + doomed enabled action | **Fixed** — read-only card, gate route, missing-binding reasons; manual dispatch decision recorded (Q-68) |
+| Interaction | Partial — dead sliders/actions, no link | **Fixed** — preview + copy/reset, real CTAs, URL view state, no dead controls |
+| Accessibility | Axe-clean, semantically incomplete | **Fixed** — `aria-pressed` group, shell sub-toggles too, recorded provenance, live axe 0 |
+| Responsive | 85% header chrome, FAB over heading | **Improved** — ~238 px mobile header, one-row scrollable filters, heading above fold; FAB body overlap remains platform-wide |
+| Coverage | 3 tests, no Lean 4/E2E/axe | **Covered** — 57 Node files / 320 tests, 111 browser files / 580 tests, Lean 4/claim/QEC/circuit suites, gallery in E2E + axe |
 
 ## Method & evidence
 
@@ -114,6 +136,7 @@ Severity: **P0** governance/truthfulness, **P1** missing core value,
 | G-13 | P2 | Design-system drift: raw `<button>` sites (6 JSX sites; 11 raw controls render on the audited populated gallery: 7 filters + authorize + downgrade + abort), bespoke empty cards instead of `EmptyState`, 32 `text-[12px]` literals, and a rose→amber gradient action button. | `rg '<button'`/`text-\[12px\]` over `components/widgets` + `GenerativeUIStudio`; `CryptographicMandateCardWidget.tsx:145`. |
 | G-14 | P2 | Mobile density and overlap: 85% of the first viewport is header chrome, pills wrap to six rows, and the floating Inspector pill overlaps the first widget heading at 390×844. | measured geometry above; screenshot taken during the live run. |
 | G-15 | P2 | Test coverage misses the surface's purpose: no E2E or axe entry, no Lean 4 widget test, no populated Lean 4/circuit test, no test of the mandate gate mismatch or the slider promise. | `GenerativeUIStudio.component.test.tsx` (3 cases); `components/widgets/*.component.test.tsx` (5 of 6 widgets); `e2e/*.spec.ts` has no gallery; [[full-system-test-plan]] line 61 says "gallery items". |
+| G-17 | P1 | Discovered during execution: manual **Quantum Dispatch** is a second in-form mandate signer, separate from the Action Gate. | `QuantumDispatch.tsx:383`; `CryptographicMandateCardWidget.tsx` signing mode; resolved as Q-68 (explicit human-priced form, shared predicates). |
 | G-16 | P2 | Truthfulness risk inside the Lean 4 widget: the footer hardcodes the axiom whitelist and "Lean v4.34.1", and derives `ρ = 1.000000` solely from `sorryAx === 0` even if a different receipt is supplied. | `Lean4GoalTreeInspectorWidget.tsx:75-83,148-151`. |
 
 ### Why G-01 matters beyond UX
@@ -148,6 +171,28 @@ the gallery simply does not join them.
 | AP2 Spend Card | goal, cost, backend, tenant, qasm | campaign proposal | **proposal only**; authorize doomed |
 | QEC / magic-state / QAOA / DMRG | — | `/api/qec/runs`, job `result_json` | **absent** |
 | Measured receipt summary | — | `campaign.measurement`, `result_receipts`, `/api/jobs` | **absent** |
+
+## Resolution
+
+| ID | Status | Landed evidence |
+|---|---|---|
+| G-01 | **Fixed** | Gallery card is read-only; `Review at Action Gate` routes to the gate; missing cost/program/tenant/session names the blocker. `CryptographicMandateCardWidget` signing mode exists only for manual dispatch (Q-68). |
+| G-02 | **Fixed** | Sliders drive a local CASSCF preview with copy + reset and explicit "no run submitted" copy; no persistence claim. |
+| G-03 | **Fixed** | Measured claim + signed receipt, per-job rows, QEC evidence, circuit, and formal receipts render from the ledger; headline no longer promises what the surface lacks. |
+| G-04 | **Fixed** | `MeasuredOutputsList` shares the per-job summarizer; QEC kinds added; claim card binds job + receipt. |
+| G-05 | **Fixed** | `/formal-verifications` feeds a receipt-only Lean 4 mode; tactic ladder renders only when a trace is actually supplied. |
+| G-06 | **Fixed** | Recorded `ansatz_qasm`/`circuit_qasm` renders as "Compiled Quantum Circuit (OpenQASM)" with QASM-derived T-count; QIR labelled only when served. |
+| G-07 | **Deferred by decision** | Q-65: no production shadow/manifold route; empty states carry CTAs to the Experiment Lab and manifold surface. |
+| G-08 | **Fixed** | QEC widget over `/api/qec/runs`; measured rows now cover `qec_*`, QAOA, DMRG, quench, and conjecture through the shared summarizer. |
+| G-09 | **Fixed** | Every empty card carries a concrete next action (Results Studio, QEC Frontier, Tribunal, Experiment Lab, Manifold, gate). |
+| G-10 | **Fixed** | `?widget=` round-trips through `shell-params`; the view is controlled by the shell, restored on load/back-forward, and scrolls to top on change. |
+| G-11 | **Fixed** | One name: "Preview Gallery"; "Surface 9"/"Agent-to-User" removed from the UI. |
+| G-12 | **Fixed** | `role="group"` + `aria-pressed` on the gallery and on the shell sub-toggles; provenance gains a `recorded` kind with a keyboard/touch tooltip and detail string. |
+| G-13 | **Mostly fixed** | 6 raw button sites → `Button` (baseline 365→362); `text-[12px]` replaced with `text-caption` across the gallery; gradient action replaced by a semantic button. Remaining raw range inputs are the platform's form primitive. |
+| G-14 | **Fixed (heading)** | 390×844 header 478→238 px; filters one scrollable row; claim heading at 514 px, FAB no longer overlaps it. FAB-over-body mid-scroll is a platform-wide fixed control (documented residual). |
+| G-15 | **Fixed** | New Lean 4/claim/QEC/circuit/studio tests, gallery in `e2e/a11y.spec.ts` and `console.spec.ts`; 57 Node files / 320 tests, 111 browser files / 580 tests, E2E 17/17. |
+| G-16 | **Fixed** | Hardcoded Lean version/whitelist and the derived ρ claim removed; receipt mode shows recorded axioms only. |
+| G-17 | **Decided** | Q-68: manual dispatch keeps its explicit priced signer with the same fail-closed predicates; automatic pulses and the gallery use the gate. |
 
 ## Implementation plan
 
@@ -267,26 +312,28 @@ viewports; gallery covered by E2E; all ratchets unchanged or improved.
   session, with the existing SSE invalidation; do not poll all six widgets
   independently.
 
-## Decisions required (filed as open questions)
+## Decisions (answered 2026-11-29)
 
-| Question | Choice |
+| Question | Answer and rationale |
 |---|---|
-| **Q-62** | Should the Preview Gallery be read-only for spend (authorization only at the Action Gate), or may it sign with the same fail-closed predicates? |
-| **Q-63** | Receipt hydration: client-side join over existing session/job/formal endpoints, or one server-side `/gallery` projection? |
-| **Q-64** | Is "post-QIR" a served artifact, or should the circuit widget be renamed to "Compiled circuit (OpenQASM)" until QIR emission exists? |
-| **Q-65** | Shadow tomography and manifold geometry: add production endpoints, or keep honest empty states with CTAs? |
-| **Q-66** | Is the gallery campaign-scoped only, or should it list recent lab-wide receipts? |
-| **Q-67** | Final user-facing name and IA for the surface (nav, H2, palette, shortcut ⌘8). |
+| **Q-62** | **Read-only for spend.** The gallery reports the proposal, the binding completeness, and the recorded gate decision, and routes to the Action Gate. Rationale: the gate's threat argument (single high-stakes friction point for automatic pulses) must not be undercut by a catalog; the card cannot mint a mandate it does not verify in context. |
+| **Q-63** | **Client-side join.** `useGalleryReceipts` reads `/api/jobs`, `/formal-verifications`, and `/api/qec/runs` (all session-scoped), refreshes visible tabs every 15 s, and degrades to empty on refusal. Rationale: no new contract surface; the data already exists and the join is deterministic and testable. |
+| **Q-64** | **OpenQASM label.** No QIR endpoint exists; the recorded `ansatz_qasm`/`circuit_qasm` is a compiled ansatz, so the widget is titled "Compiled Quantum Circuit (OpenQASM)", derives T-count from gate statements, and keeps a QIR branch for a future served payload. Rationale: never label an input as a post-QIR artifact. |
+| **Q-65** | **No invented endpoints.** Shadow tomography and manifold geometry keep honest empty states plus CTAs. The Python `console_api` shadows route remains unserved; adding a Go route without a measured backend would create a display-only fiction. |
+| **Q-66** | **Campaign/session scope.** The gallery is a campaign surface; lab-wide receipt lists would cross campaign evidence boundaries and complicate tenant reads. |
+| **Q-67** | **One name.** "Preview Gallery" for nav, H2, palette, and ⌘8; internal "Surface 9" removed from the UI and retained only as design history in the wiki. |
+| **Q-68** | **Manual dispatch stays explicit.** `QuantumDispatch` is a human-priced form with an arbitrary program, and keeps its in-form AP2 signer with the same fail-closed predicates (`priced && program && tenant && session`). The gallery and automatic pulses use the gate. Unify only if a priced dispatch intent can be handed to the gate without fabricating a campaign. |
 
-## Verification checklist for the plan
+## Verification checklist (evidence)
 
-- [ ] Flagship campaign: ≥6 receipt-backed entities; every value names its job/receipt.
-- [ ] No enabled control is a no-op; the spend path has one friction point.
-- [ ] `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test`, `pnpm test:browser`, `pnpm build` green.
-- [ ] Gallery in `e2e/console.spec.ts` (deep link + populated campaign) and `e2e/a11y.spec.ts`.
-- [ ] `scripts/console-contract-inventory.py --check`, `scripts/console-openapi.mjs --check`, button/form/test-renderer ratchets unchanged or improved.
-- [ ] axe 0 at 1440×900 and 390×844; keyboard state announced; no horizontal overflow; FAB does not cover content.
-- [ ] No fabricated scientific values; empty states remain truthful when data is absent.
+- [x] Flagship + fresh simulator campaign: measured claim, 1 signed receipt (flagship: 16), per-job rows, circuit, formal/QEC where present; every value names its job/receipt.
+- [x] No enabled control is a no-op; the spend path has one friction point (gallery read-only, gate route; manual dispatch decided in Q-68).
+- [x] `tsc --noEmit`, `eslint`, `pnpm test` (57 files / 320 tests), `pnpm test:browser` (111 files / 580 tests), `next build` green.
+- [x] Gallery in `e2e/a11y.spec.ts` (axe 0) and `console.spec.ts` (deep link + populated `VQE PES` row); full E2E **17/17** on the final container.
+- [x] Contract/ratchet gates: 247 modeled / 18 client-only / 0 unmodeled, 208 paths / 217 schemas; button 362, form 195, renderer 0, coupling 51, token 0, theme/bundle pass.
+- [x] Live geometry: 1440×900 header 172 px; 390×844 header 238 px, claim heading at 514 px, no FAB heading overlap, no horizontal overflow, axe 0.
+- [x] No fabricated scientific values; empty states remain truthful when data is absent.
+- [x] Live run used a local simulator (`$0.00`), no QPU spend.
 
 ## Non-goals
 

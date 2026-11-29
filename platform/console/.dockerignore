@@ -13,3 +13,7 @@ state
 # Host tsc and vitest still typecheck them; the production image does not.
 **/*.test.ts
 **/*.test.tsx
+# Playwright specs are a dev harness, not image content; their TS must not
+# gate the production build (and they import test-only deps).
+e2e
+.vitest
