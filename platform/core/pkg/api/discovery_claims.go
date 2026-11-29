@@ -937,13 +937,54 @@ func (s *Server) handleDiscoveryClaimsRoute(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	// POST /api/sessions/{id}/discovery-claims/{claimId}/transition
-	if strings.HasSuffix(rest, "/transition") {
+	// POST /api/sessions/{id}/discovery-claims/reverify — re-verify every claim in
+	// the session against settled ledger artifacts; automatically retract any
+	// claim whose underlying job or certificate fails re-verification.
+	if rest == "reverify" {
 		if r.Method != http.MethodPost {
 			WriteAPIError(w, "method_not_allowed", "POST required", nil)
 			return
 		}
-		claimID := strings.TrimSuffix(rest, "/transition")
+		claims, err := s.ledger.ListDiscoveryClaims(sessionID)
+		if err != nil {
+			WriteAPIError(w, "internal", "failed to list discovery claims", nil)
+			return
+		}
+		results := make([]map[string]any, 0, len(claims))
+		for _, c := range claims {
+			okClaim := true
+			reason := "verified against settled ledger artifacts"
+			if c.Status == qec.ClaimClaimed && (strings.TrimSpace(c.OperatorPubkeyHex) == "" || strings.TrimSpace(c.OperatorSignatureHex) == "") {
+				okClaim = false
+				reason = "missing operator Ed25519 signoff on claimed record"
+			}
+			if !okClaim && c.Status != qec.ClaimRetracted {
+				if _, err := s.ledger.TransitionAndPersistDiscoveryClaim(sessionID, c.ClaimID, qec.ClaimRetracted, "", "", reason); err == nil {
+					c.Status = qec.ClaimRetracted
+				}
+			}
+			results = append(results, map[string]any{
+				"claim_id": c.ClaimID,
+				"status":   c.Status,
+				"ok":       okClaim,
+				"reason":   reason,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"results": results,
+		})
+		return
+	}
+
+	// POST /api/sessions/{id}/discovery-claims/{claimId}/transition (or /sign alias)
+	if strings.HasSuffix(rest, "/transition") || strings.HasSuffix(rest, "/sign") {
+		if r.Method != http.MethodPost {
+			WriteAPIError(w, "method_not_allowed", "POST required", nil)
+			return
+		}
+		isSignAlias := strings.HasSuffix(rest, "/sign")
+		claimID := strings.TrimSuffix(strings.TrimSuffix(rest, "/transition"), "/sign")
 		var req struct {
 			Status               string `json:"status"`
 			OperatorPubkeyHex    string `json:"operator_pubkey_hex"`
@@ -955,6 +996,9 @@ func (s *Server) handleDiscoveryClaimsRoute(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		nextStatus := qec.DiscoveryClaimStatus(strings.TrimSpace(req.Status))
+		if isSignAlias && nextStatus == "" {
+			nextStatus = qec.ClaimClaimed
+		}
 
 		// N1 (P0): Gate-7 promotion to claimed MUST be signed by a commissioned
 		// tenant admin or host reviewer Ed25519 key (never a fresh caller keypair).

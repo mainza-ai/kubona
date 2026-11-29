@@ -34,8 +34,8 @@ COPY core/ .
 # Shared contracts are runtime data (fidelity-devices.json, event types).
 # Copying them into the image is what makes the production boot real.
 COPY contracts ./contracts
-# Trimpath for reproducible builds; CGO required (sqlite).
-RUN CGO_ENABLED=1 go build -trimpath \
+# Trimpath for reproducible builds; CGO required (sqlite + FTS5 for M1 qec_runs_fts).
+RUN CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath \
     -ldflags "-X github.com/mainza-ai/kubona/core/pkg/version.Version=${VERSION} -X github.com/mainza-ai/kubona/core/pkg/version.Commit=${COMMIT}" \
     -o /kubonad ./cmd/kubonad
 

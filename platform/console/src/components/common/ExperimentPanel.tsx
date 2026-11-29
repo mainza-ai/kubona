@@ -4,14 +4,56 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
 import { publishInvalidation } from '@/domain/invalidation';
-import { Field, Select } from '@/components/ui/Forms';
+import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
 import type { Job } from '@/types';
 import { HardwareLaunchPanel } from './HardwareLaunchPanel';
 
 const PROMOTABLE_HARDWARE_JOB_TYPES = ['spin_chain', 'vqe_run', 'qaoa_run', 'vqe_pes'];
 
-type Kind = 'vqe' | 'geometry_optimization' | 'vqe_repeats' | 'pes' | 'qaoa' | 'excited_state' | 'reaction' | 'spin_chain' | 'thermodynamic_limit' | 'lattice_dynamics' | 'conjecture' | 'qec_code_eval' | 'qec_distance' | 'qec_memory_sim';
+type Kind =
+  | 'vqe'
+  | 'geometry_optimization'
+  | 'vqe_repeats'
+  | 'pes'
+  | 'qaoa'
+  | 'excited_state'
+  | 'reaction'
+  | 'spin_chain'
+  | 'thermodynamic_limit'
+  | 'lattice_dynamics'
+  | 'conjecture'
+  | 'qec_code_eval'
+  | 'qec_distance'
+  | 'qec_memory_sim'
+  | 'qec_campaign_b'
+  | 'qec_campaign_a'
+  | 'qec_magic_state_search';
+
+type QecPreset =
+  | 'bb_72'
+  | 'gross_144'
+  | 'weight5_bb'
+  | 'pbb'
+  | 'hgp'
+  | 'lifted_product'
+  | 'color_code_666'
+  | 'surface_d3'
+  | 'surface_d5'
+  | 'surface_d7'
+  | 'custom_bb';
+
+const NON_VARIATIONAL_KINDS: ReadonlySet<Kind> = new Set<Kind>([
+  'conjecture',
+  'thermodynamic_limit',
+  'lattice_dynamics',
+  'qec_code_eval',
+  'qec_distance',
+  'qec_memory_sim',
+  'qec_campaign_b',
+  'qec_campaign_a',
+  'qec_magic_state_search',
+]);
 
 const QEC_HERON_R2_CAL = {
   backend: 'ibm_kingston',
@@ -79,17 +121,28 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
   const [initialField, setInitialField] = useState('1');
   const [quenchField, setQuenchField] = useState('0.2');
   const [latticeTimes, setLatticeTimes] = useState('0, 0.5, 1');
-  const [qecPreset, setQecPreset] = useState<'bb_72' | 'gross_144' | 'surface_d3' | 'surface_d5' | 'custom_bb'>('bb_72');
+  const [qecPreset, setQecPreset] = useState<QecPreset>('bb_72');
   const [qecEll, setQecEll] = useState('6');
   const [qecM, setQecM] = useState('6');
   const [qecATerms, setQecATerms] = useState('3,0; 0,1; 0,2');
   const [qecBTerms, setQecBTerms] = useState('0,3; 1,0; 2,0');
   const [qecProveDistance, setQecProveDistance] = useState<'proved' | 'upper_bound'>('proved');
-  const [qecNoiseModel, setQecNoiseModel] = useState<'si1000' | 'uniform_depolarizing' | 'heron_calibration'>('heron_calibration');
+  const [qecIndependentCheck, setQecIndependentCheck] = useState(true);
+  const [qecExportDrat, setQecExportDrat] = useState(false);
+  const [qecNoiseModel, setQecNoiseModel] = useState<'si1000' | 'uniform_depolarizing' | 'heron_calibration' | 'biased'>('heron_calibration');
   const [qecPhysicalError, setQecPhysicalError] = useState('0.003');
+  const [qecBiasEta, setQecBiasEta] = useState('100');
   const [qecRounds, setQecRounds] = useState('3');
   const [qecShots, setQecShots] = useState('1000');
-  const [qecDecoder, setQecDecoder] = useState<'auto' | 'pymatching' | 'bposd' | 'ebposd'>('auto');
+  const [qecDecoder, setQecDecoder] = useState<'auto' | 'pymatching' | 'bposd' | 'bplsd' | 'ebposd'>('auto');
+  const [qecSchedule, setQecSchedule] = useState<'serial' | 'interleaved_depth8'>('serial');
+  const [qecBasis, setQecBasis] = useState<'z' | 'x'>('z');
+  const [qecPerLayerIdle, setQecPerLayerIdle] = useState(true);
+  const [qecCampBNumSchedules, setQecCampBNumSchedules] = useState('4');
+  const [qecCampAGenerations, setQecCampAGenerations] = useState('2');
+  const [qecCampAPopulation, setQecCampAPopulation] = useState('4');
+  const [qecCampAMaxWeight, setQecCampAMaxWeight] = useState('5');
+  const [qecMagicCode, setQecMagicCode] = useState<'reed_muller_15_1_3' | 'triorthogonal_15_1_3' | 'color_d3'>('reed_muller_15_1_3');
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [existingJobs, setExistingJobs] = useState<Job[]>([]);
@@ -196,33 +249,74 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
       spec.max_order = 6;
       spec.max_degree = 6;
     } else if (kind === 'qec_code_eval' || kind === 'qec_distance') {
-      spec.ell = Number(qecEll);
-      spec.m = Number(qecM);
-      spec.a_terms = parseTermPairs(qecATerms);
-      spec.b_terms = parseTermPairs(qecBTerms);
-      spec.code_name = qecPreset === 'bb_72' ? 'bravyi2024_bb_72_12_6' : qecPreset === 'gross_144' ? 'bravyi2024_gross_144_12_12' : `BB(${qecEll},${qecM})`;
-      spec.prove_distance = kind === 'qec_distance' || qecProveDistance === 'proved';
-      spec.time_limit_s = 30;
-    } else if (kind === 'qec_memory_sim') {
-      spec.noise_model = qecNoiseModel;
-      spec.physical_error_rate = Number(qecPhysicalError);
-      if (qecNoiseModel === 'heron_calibration') {
-        spec.calibration = QEC_HERON_R2_CAL;
-      }
-      spec.rounds = Number(qecRounds);
-      spec.shots = Number(qecShots);
-      spec.decoder = qecDecoder;
-      if (qecPreset === 'surface_d3' || qecPreset === 'surface_d5') {
-        spec.family = 'surface';
-        spec.distance = qecPreset === 'surface_d5' ? 5 : 3;
+      if (qecPreset === 'surface_d3' || qecPreset === 'surface_d5' || qecPreset === 'surface_d7') {
+        spec.family = 'rotated_surface';
+        spec.distance = qecPreset === 'surface_d7' ? 7 : qecPreset === 'surface_d5' ? 5 : 3;
+        spec.code_name = qecPreset;
+      } else if (qecPreset === 'weight5_bb' || qecPreset === 'pbb' || qecPreset === 'hgp' || qecPreset === 'lifted_product' || qecPreset === 'color_code_666') {
+        spec.family = qecPreset;
         spec.code_name = qecPreset;
       } else {
+        spec.family = 'bb';
         spec.ell = Number(qecEll);
         spec.m = Number(qecM);
         spec.a_terms = parseTermPairs(qecATerms);
         spec.b_terms = parseTermPairs(qecBTerms);
         spec.code_name = qecPreset === 'bb_72' ? 'bravyi2024_bb_72_12_6' : qecPreset === 'gross_144' ? 'bravyi2024_gross_144_12_12' : `BB(${qecEll},${qecM})`;
       }
+      spec.prove_distance = kind === 'qec_distance' || qecProveDistance === 'proved';
+      spec.independent_crosscheck = qecIndependentCheck;
+      spec.export_drat = qecExportDrat;
+      spec.time_limit_s = 30;
+    } else if (kind === 'qec_memory_sim') {
+      spec.noise_model = qecNoiseModel;
+      spec.physical_error_rate = Number(qecPhysicalError);
+      if (qecNoiseModel === 'heron_calibration') {
+        spec.calibration = QEC_HERON_R2_CAL;
+      } else if (qecNoiseModel === 'biased') {
+        spec.eta = Number(qecBiasEta);
+      }
+      spec.rounds = Number(qecRounds);
+      spec.shots = Number(qecShots);
+      spec.decoder = qecDecoder;
+      spec.schedule = qecSchedule;
+      spec.basis = qecBasis;
+      spec.per_layer_idle = qecPerLayerIdle;
+      if (qecPreset === 'surface_d3' || qecPreset === 'surface_d5' || qecPreset === 'surface_d7') {
+        spec.family = 'rotated_surface';
+        spec.distance = qecPreset === 'surface_d7' ? 7 : qecPreset === 'surface_d5' ? 5 : 3;
+        spec.code_name = qecPreset;
+      } else if (qecPreset === 'weight5_bb' || qecPreset === 'pbb' || qecPreset === 'hgp' || qecPreset === 'lifted_product' || qecPreset === 'color_code_666') {
+        spec.family = qecPreset;
+        spec.code_name = qecPreset;
+      } else {
+        spec.family = 'bb';
+        spec.ell = Number(qecEll);
+        spec.m = Number(qecM);
+        spec.a_terms = parseTermPairs(qecATerms);
+        spec.b_terms = parseTermPairs(qecBTerms);
+        spec.code_name = qecPreset === 'bb_72' ? 'bravyi2024_bb_72_12_6' : qecPreset === 'gross_144' ? 'bravyi2024_gross_144_12_12' : `BB(${qecEll},${qecM})`;
+      }
+    } else if (kind === 'qec_campaign_b') {
+      spec.family = qecPreset === 'bb_72' || qecPreset === 'gross_144' || qecPreset === 'custom_bb' ? 'bb' : qecPreset;
+      spec.rounds = Number(qecRounds);
+      spec.shots = Number(qecShots);
+      spec.p_physical = Number(qecPhysicalError);
+      spec.decoder = qecDecoder === 'auto' ? 'bplsd' : qecDecoder;
+      spec.n_schedules = Number(qecCampBNumSchedules);
+      spec.noise_model = qecNoiseModel;
+      if (qecNoiseModel === 'biased') spec.eta = Number(qecBiasEta);
+    } else if (kind === 'qec_campaign_a') {
+      spec.ell = Number(qecEll) || 3;
+      spec.m = Number(qecM) || 3;
+      spec.generations = Number(qecCampAGenerations);
+      spec.population = Number(qecCampAPopulation);
+      spec.max_weight = Number(qecCampAMaxWeight);
+      spec.seed = 42;
+    } else if (kind === 'qec_magic_state_search') {
+      spec.code_name = qecMagicCode;
+      spec.p_physical = Number(qecPhysicalError);
+      spec.rounds = Number(qecRounds);
     } else if (molecule === 'custom') {
       if (kind !== 'vqe') {
         setError('custom geometry is supported for VQE and geometry optimization only');
@@ -313,9 +407,12 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
             <option value="excited_state">Excited state (H2/LiH/BeH2/H2O)</option>
             <option value="reaction">Reaction energy (H2/LiH/BeH2/H2O)</option>
             <option value="spin_chain">Spin chain</option><option value="thermodynamic_limit">DMRG / thermodynamic limit</option><option value="conjecture">Math conjecture</option>
-            <option value="qec_code_eval">QEC code eval (BB / CSS)</option>
-            <option value="qec_distance">QEC exact distance (HiGHS MILP)</option>
-            <option value="qec_memory_sim">QEC memory simulation (Stim / Heron-r2)</option>
+            <option value="qec_code_eval">QEC code eval (BB / CSS / Q1 families)</option>
+            <option value="qec_distance">QEC exact distance (HiGHS MILP + DRAT)</option>
+            <option value="qec_memory_sim">QEC memory simulation (Stim / Heron-r2 / Biased)</option>
+            <option value="qec_campaign_b">QEC Campaign B · Schedule &amp; Decoder Search</option>
+            <option value="qec_campaign_a">QEC Campaign A · OpenEvolve Code Search</option>
+            <option value="qec_magic_state_search">QEC Magic-State / Transversal Search</option>
           </select>
         </label>
         {kind === 'qec_code_eval' || kind === 'qec_distance' || kind === 'qec_memory_sim' ? (
@@ -324,27 +421,31 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               label="QEC preset"
               value={qecPreset}
               onChange={(e) => {
-                const v = e.target.value as typeof qecPreset;
+                const v = e.target.value as QecPreset;
                 setQecPreset(v);
                 if (v === 'bb_72') {
                   setQecEll('6'); setQecM('6'); setQecATerms('3,0; 0,1; 0,2'); setQecBTerms('0,3; 1,0; 2,0');
                 } else if (v === 'gross_144') {
                   setQecEll('12'); setQecM('6'); setQecATerms('3,0; 0,1; 0,2'); setQecBTerms('0,3; 1,0; 2,0');
+                } else if (v === 'weight5_bb') {
+                  setQecEll('3'); setQecM('3'); setQecATerms('0,0; 1,0; 0,1'); setQecBTerms('0,0; 2,0');
                 }
               }}
               options={[
                 { value: 'bb_72', label: 'Bravyi 2024 BB [[72,12,6]]' },
                 { value: 'gross_144', label: 'Gross BB [[144,12,12]]' },
-                ...(kind === 'qec_memory_sim'
-                  ? [
-                      { value: 'surface_d3', label: 'Rotated Surface d=3 (baseline)' },
-                      { value: 'surface_d5', label: 'Rotated Surface d=5 (baseline)' },
-                    ]
-                  : []),
+                { value: 'weight5_bb', label: 'Weight-5 BB [[18,4,3]] (Q1)' },
+                { value: 'pbb', label: 'PBB Planar BB [[18,4,3]] (Q1)' },
+                { value: 'hgp', label: 'Hypergraph Product [[25,1,3]] (Q1)' },
+                { value: 'lifted_product', label: 'Lifted Product [[18,2,3]] (Q1)' },
+                { value: 'color_code_666', label: '6.6.6 Color Code d=3 (Q1)' },
+                { value: 'surface_d3', label: 'Rotated Surface d=3 (baseline)' },
+                { value: 'surface_d5', label: 'Rotated Surface d=5 (baseline)' },
+                { value: 'surface_d7', label: 'Rotated Surface d=7 (baseline)' },
                 { value: 'custom_bb', label: 'Custom BB(ell, m)' },
               ]}
             />
-            {qecPreset !== 'surface_d3' && qecPreset !== 'surface_d5' && (
+            {(qecPreset === 'bb_72' || qecPreset === 'gross_144' || qecPreset === 'custom_bb') && (
               <>
                 <Field label="ell" value={qecEll} onChange={(e) => setQecEll(e.target.value)} />
                 <Field label="m" value={qecM} onChange={(e) => setQecM(e.target.value)} />
@@ -352,16 +453,32 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
                 <Field label="B terms (a,b; ...)" value={qecBTerms} onChange={(e) => setQecBTerms(e.target.value)} />
               </>
             )}
-            {kind === 'qec_code_eval' && (
-              <Select
-                label="Distance mode"
-                value={qecProveDistance}
-                onChange={(e) => setQecProveDistance(e.target.value as 'proved' | 'upper_bound')}
-                options={[
-                  { value: 'proved', label: 'Exact HiGHS MILP (proved)' },
-                  { value: 'upper_bound', label: 'Fast BP-OSD (upper_bound)' },
-                ]}
-              />
+            {(kind === 'qec_code_eval' || kind === 'qec_distance') && (
+              <>
+                {kind === 'qec_code_eval' && (
+                  <Select
+                    label="Distance mode"
+                    value={qecProveDistance}
+                    onChange={(e) => setQecProveDistance(e.target.value as 'proved' | 'upper_bound')}
+                    options={[
+                      { value: 'proved', label: 'Exact HiGHS MILP (proved)' },
+                      { value: 'upper_bound', label: 'Fast BP-OSD (upper_bound)' },
+                    ]}
+                  />
+                )}
+                <Checkbox
+                  className="col-span-2"
+                  label="Independent GF(2) distance cross-check & CodeTables bound"
+                  checked={qecIndependentCheck}
+                  onChange={(e) => setQecIndependentCheck(e.target.checked)}
+                />
+                <Checkbox
+                  className="col-span-2"
+                  label="Export DRAT/SAT distance certificate"
+                  checked={qecExportDrat}
+                  onChange={(e) => setQecExportDrat(e.target.checked)}
+                />
+              </>
             )}
             {kind === 'qec_memory_sim' && (
               <>
@@ -372,11 +489,15 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
                   options={[
                     { value: 'heron_calibration', label: 'IBM Heron r2 (cal_8f65e57d6f49 · Held-Out)' },
                     { value: 'si1000', label: 'SI1000 superconducting' },
+                    { value: 'biased', label: 'Biased Z-dominant (eta)' },
                     { value: 'uniform_depolarizing', label: 'Uniform depolarizing' },
                   ]}
                 />
                 {qecNoiseModel !== 'heron_calibration' && (
                   <Field label="Physical error p" value={qecPhysicalError} onChange={(e) => setQecPhysicalError(e.target.value)} />
+                )}
+                {qecNoiseModel === 'biased' && (
+                  <Field label="Bias eta (pZ / pX)" value={qecBiasEta} onChange={(e) => setQecBiasEta(e.target.value)} />
                 )}
                 <Field label="Rounds" value={qecRounds} onChange={(e) => setQecRounds(e.target.value)} />
                 <Field label="QEC shots" value={qecShots} onChange={(e) => setQecShots(e.target.value)} />
@@ -388,11 +509,87 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
                     { value: 'auto', label: 'Auto (PyMatching / BP-OSD)' },
                     { value: 'pymatching', label: 'PyMatching (MWPM)' },
                     { value: 'bposd', label: 'BP-OSD (32 iter)' },
+                    { value: 'bplsd', label: 'BP+LSD (localized statistics)' },
                     { value: 'ebposd', label: 'EBP+OSD (5 iter)' },
                   ]}
                 />
+                <Select
+                  label="Schedule"
+                  value={qecSchedule}
+                  onChange={(e) => setQecSchedule(e.target.value as 'serial' | 'interleaved_depth8')}
+                  options={[
+                    { value: 'serial', label: 'Serial CSS extraction' },
+                    { value: 'interleaved_depth8', label: 'Interleaved depth-8 schedule' },
+                  ]}
+                />
+                <Select
+                  label="Basis"
+                  value={qecBasis}
+                  onChange={(e) => setQecBasis(e.target.value as 'z' | 'x')}
+                  options={[
+                    { value: 'z', label: 'Z memory basis' },
+                    { value: 'x', label: 'X memory basis' },
+                  ]}
+                />
+                <Checkbox
+                  className="col-span-2"
+                  label="Per-layer idle T1/T2 depolarization"
+                  checked={qecPerLayerIdle}
+                  onChange={(e) => setQecPerLayerIdle(e.target.checked)}
+                />
               </>
             )}
+          </>
+        ) : kind === 'qec_campaign_b' ? (
+          <>
+            <Select
+              label="Code family"
+              value={qecPreset}
+              onChange={(e) => setQecPreset(e.target.value as QecPreset)}
+              options={[
+                { value: 'weight5_bb', label: 'Weight-5 BB [[18,4,3]]' },
+                { value: 'hgp', label: 'Hypergraph Product [[25,1,3]]' },
+                { value: 'color_code_666', label: '6.6.6 Color Code d=3' },
+                { value: 'bb_72', label: 'Bravyi BB [[72,12,6]]' },
+              ]}
+            />
+            <Field label="Schedules to rank" value={qecCampBNumSchedules} onChange={(e) => setQecCampBNumSchedules(e.target.value)} />
+            <Field label="Physical error p" value={qecPhysicalError} onChange={(e) => setQecPhysicalError(e.target.value)} />
+            <Field label="Rounds" value={qecRounds} onChange={(e) => setQecRounds(e.target.value)} />
+            <Field label="Shots / schedule" value={qecShots} onChange={(e) => setQecShots(e.target.value)} />
+            <Select
+              label="Decoder"
+              value={qecDecoder}
+              onChange={(e) => setQecDecoder(e.target.value as typeof qecDecoder)}
+              options={[
+                { value: 'bplsd', label: 'BP+LSD' },
+                { value: 'bposd', label: 'BP-OSD' },
+                { value: 'pymatching', label: 'PyMatching' },
+              ]}
+            />
+          </>
+        ) : kind === 'qec_campaign_a' ? (
+          <>
+            <Field label="BB ell" value={qecEll} onChange={(e) => setQecEll(e.target.value)} />
+            <Field label="BB m" value={qecM} onChange={(e) => setQecM(e.target.value)} />
+            <Field label="Generations" value={qecCampAGenerations} onChange={(e) => setQecCampAGenerations(e.target.value)} />
+            <Field label="Population" value={qecCampAPopulation} onChange={(e) => setQecCampAPopulation(e.target.value)} />
+            <Field label="Max check weight" value={qecCampAMaxWeight} onChange={(e) => setQecCampAMaxWeight(e.target.value)} />
+          </>
+        ) : kind === 'qec_magic_state_search' ? (
+          <>
+            <Select
+              label="Triorthogonal / transversal code"
+              value={qecMagicCode}
+              onChange={(e) => setQecMagicCode(e.target.value as typeof qecMagicCode)}
+              options={[
+                { value: 'reed_muller_15_1_3', label: 'Reed-Muller [[15,1,3]] (15-to-1 T)' },
+                { value: 'triorthogonal_15_1_3', label: 'Triorthogonal [[15,1,3]]' },
+                { value: 'color_d3', label: 'Steane / Color d=3 (transversal Clifford)' },
+              ]}
+            />
+            <Field label="Physical error p" value={qecPhysicalError} onChange={(e) => setQecPhysicalError(e.target.value)} />
+            <Field label="Rounds" value={qecRounds} onChange={(e) => setQecRounds(e.target.value)} />
           </>
         ) : kind === 'spin_chain' ? (
           <>
@@ -546,15 +743,19 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
             )}
           </>
         )}
-        <label className="space-y-1">Shots
-          <input aria-label="Shots" value={shots} onChange={(e) => setShots(e.target.value)} disabled={kind === 'conjecture' || kind === 'thermodynamic_limit' || kind === 'lattice_dynamics' || kind === 'qec_code_eval' || kind === 'qec_distance' || kind === 'qec_memory_sim'} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text disabled:opacity-40" />
-        </label>
-        <label className="space-y-1">Layers
-          <input aria-label="Layers" value={layers} onChange={(e) => setLayers(e.target.value)} disabled={kind === 'conjecture' || kind === 'thermodynamic_limit' || kind === 'lattice_dynamics' || kind === 'qec_code_eval' || kind === 'qec_distance' || kind === 'qec_memory_sim'} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text disabled:opacity-40" />
-        </label>
-        <label className="space-y-1">Max iterations
-          <input aria-label="Max iterations" value={iterations} onChange={(e) => setIterations(e.target.value)} disabled={kind === 'conjecture' || kind === 'thermodynamic_limit' || kind === 'lattice_dynamics' || kind === 'qec_code_eval' || kind === 'qec_distance' || kind === 'qec_memory_sim'} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text disabled:opacity-40" />
-        </label>
+        {!NON_VARIATIONAL_KINDS.has(kind) && (
+          <>
+            <label className="space-y-1">Shots
+              <input aria-label="Shots" value={shots} onChange={(e) => setShots(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+            </label>
+            <label className="space-y-1">Layers
+              <input aria-label="Layers" value={layers} onChange={(e) => setLayers(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+            </label>
+            <label className="space-y-1">Max iterations
+              <input aria-label="Max iterations" value={iterations} onChange={(e) => setIterations(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+            </label>
+          </>
+        )}
         {kind === 'vqe_repeats' && (
           <label className="space-y-1">Repeats
             <input aria-label="VQE repeats" value={repeats} onChange={(e) => setRepeats(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
@@ -572,9 +773,14 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
         )}
       </div>
       {error && <p role="alert" className="text-[12px] text-danger-ink">{error}</p>}
-      <button type="button" onClick={() => void submit()} disabled={busy || !sessionId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-info-wash hover:bg-fill-hover border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
-        <Play className="w-3.5 h-3.5" /> {busy ? 'Running…' : 'Run experiment'}
-      </button>
+      <div className="sticky bottom-0 z-10 -mx-4 px-4 pt-2.5 pb-1 bg-surface/95 border-t border-border flex items-center justify-between gap-2">
+        <button type="button" onClick={() => void submit()} disabled={busy || !sessionId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-info-wash hover:bg-fill-hover border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
+          <Play className="w-3.5 h-3.5" /> {busy ? 'Running…' : 'Run experiment'}
+        </button>
+        {NON_VARIATIONAL_KINDS.has(kind) && (
+          <span className="text-[11px] font-code text-muted">Zero QPU spend · local verifier</span>
+        )}
+      </div>
       {(() => {
         const justCompletedPromotable =
           job && statusLabel === 'COMPLETED' && PROMOTABLE_HARDWARE_JOB_TYPES.includes(job.job_type)
@@ -670,7 +876,30 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               <Badge tone="neutral">{String(result.decoder ?? 'auto')}</Badge>
             </div>
           )}
-          {statusLabel === 'COMPLETED' && kind !== 'spin_chain' && kind !== 'excited_state' && kind !== 'reaction' && kind !== 'conjecture' && kind !== 'geometry_optimization' && kind !== 'vqe_repeats' && kind !== 'lattice_dynamics' && kind !== 'qec_code_eval' && kind !== 'qec_distance' && kind !== 'qec_memory_sim' && energy != null && <div>{kind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
+          {statusLabel === 'COMPLETED' && kind === 'qec_campaign_b' && result != null && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>Campaign B · {String(result.best_schedule ?? 'ranked')}</span>
+              {typeof result.ler === 'number' && <span>· best LER {result.ler.toFixed(4)}</span>}
+              {result.dem_proximity_interleaved != null && <Badge tone="info">DEM prox {String(result.dem_proximity_interleaved)}</Badge>}
+            </div>
+          )}
+          {statusLabel === 'COMPLETED' && kind === 'qec_campaign_a' && result != null && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>Campaign A · {String(result.code_name ?? 'evolved')}</span>
+              {result.n != null && <span>· [[{String(result.n)},{String(result.k ?? '?')},{String(result.d ?? '?')}]]</span>}
+              {typeof result.evaluations === 'number' && <Badge tone="info">{result.evaluations} evals · archive {String(result.archive_size ?? '?')}</Badge>}
+            </div>
+          )}
+          {statusLabel === 'COMPLETED' && kind === 'qec_magic_state_search' && result != null && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>Magic-State · {String(result.code_name ?? qecMagicCode)}</span>
+              <Badge tone={result.verified ? 'success' : 'neutral'}>
+                {result.verified ? 'Verified' : 'Checked'}
+              </Badge>
+              {typeof result.gamma === 'number' && <span>· γ={result.gamma.toFixed(2)}</span>}
+            </div>
+          )}
+          {statusLabel === 'COMPLETED' && !['spin_chain', 'excited_state', 'reaction', 'conjecture', 'geometry_optimization', 'vqe_repeats', 'lattice_dynamics', 'qec_code_eval', 'qec_distance', 'qec_memory_sim', 'qec_campaign_b', 'qec_campaign_a', 'qec_magic_state_search'].includes(kind) && energy != null && <div>{kind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
           {statusLabel === 'COMPLETED' && cut != null && <div>classical optimum {cut}</div>}
           {statusLabel === 'FAILED' && <div className="text-danger-ink">failed — see job record</div>}
         </div>

@@ -1358,37 +1358,162 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             elif kind in ("qec_code_eval", "qec_distance"):
                 import numpy as _np
                 from kubona.qec import evaluate_bb_code, evaluate_css_code
+                from kubona.qec.canon import bb_canonical_polynomials, canonical_fingerprint
+                from kubona.qec.catalog import check_codetables_bound
+                from kubona.qec.codes import (
+                    build_bb_code,
+                    build_color_code_666,
+                    build_hgp_code,
+                    build_lifted_product_code,
+                    build_pbb_code,
+                    build_rotated_surface_code,
+                    build_weight5_bb_code,
+                )
+                from kubona.qec.distance import prove_distance_independent
+                from kubona.qec.formal import export_drat_distance_certificate
 
                 prove_dist = True if kind == "qec_distance" else bool(spec.get("prove_distance", True))
                 time_limit_s = float(spec.get("time_limit_s", 20.0))
                 bposd_trials = int(spec.get("bposd_trials", 32))
                 check_catalog = bool(spec.get("check_catalog", True))
-                if "ell" in spec and "m" in spec:
-                    a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [])]
-                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [])]
-                    result = evaluate_bb_code(
-                        int(spec["ell"]),
-                        int(spec["m"]),
-                        a_terms,
-                        b_terms,
-                        name=str(spec.get("code_name") or f"BB({spec['ell']},{spec['m']})"),
+                family = str(spec.get("family") or "").strip().lower()
+                hx_mat = None
+                hz_mat = None
+
+                if family == "pbb":
+                    ell, m = int(spec.get("ell", 3)), int(spec.get("m", 3))
+                    a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [[0, 0], [1, 0], [0, 1]])]
+                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [[0, 0], [0, 2]])]
+                    c_terms = [tuple(int(x) for x in pair) for pair in (spec.get("c_terms") or [[0, 0]])]
+                    pbb = build_pbb_code(ell, m, a_terms, b_terms, c_terms)
+                    result = {
+                        "result_version": "experiment-result-v1",
+                        "success": True,
+                        "kind": kind,
+                        "code_family": "pbb",
+                        "code_name": str(spec.get("code_name") or f"PBB({ell},{m})"),
+                        "n": int(pbb["n"]),
+                        "k": int(pbb["k"]),
+                        "d": None,
+                        "d_kind": "upper_bound",
+                        "is_css": bool(pbb["is_css"]),
+                        "symplectic_valid": bool(pbb["symplectic_valid"]),
+                        "canonical_hash": str(pbb.get("symplectic_fingerprint") or ""),
+                        "code_canonical_hash": str(pbb.get("symplectic_fingerprint") or ""),
+                        "measured": True,
+                        "hardware": False,
+                    }
+                elif family == "weight5_bb":
+                    ell, m = int(spec.get("ell", 3)), int(spec.get("m", 3))
+                    a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [[0, 0], [1, 0], [0, 1]])]
+                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [[0, 0], [1, 1]])]
+                    hx_mat, hz_mat = build_weight5_bb_code(ell, m, a_terms, b_terms)
+                    result = evaluate_css_code(
+                        hx_mat, hz_mat,
+                        name=str(spec.get("code_name") or f"W5-BB({ell},{m})"),
                         prove_distance=prove_dist,
                         time_limit_s=time_limit_s,
                         bposd_trials=bposd_trials,
                         check_catalog=check_catalog,
                     )
-                elif "hx" in spec and "hz" in spec:
+                    result["code_family"] = "weight5_bb"
+                    result["bb_canonical"] = bb_canonical_polynomials(ell, m, a_terms, b_terms)
+                elif family == "hgp":
+                    h1 = _np.asarray(spec.get("h1") or [[1, 1, 0], [0, 1, 1]], dtype=_np.uint8)
+                    h2 = _np.asarray(spec.get("h2") or [[1, 1, 0], [0, 1, 1]], dtype=_np.uint8)
+                    hx_mat, hz_mat = build_hgp_code(h1, h2)
                     result = evaluate_css_code(
-                        _np.asarray(spec["hx"], dtype=_np.uint8),
-                        _np.asarray(spec["hz"], dtype=_np.uint8),
+                        hx_mat, hz_mat,
+                        name=str(spec.get("code_name") or f"HGP({hx_mat.shape[1]})"),
+                        prove_distance=prove_dist,
+                        time_limit_s=time_limit_s,
+                        bposd_trials=bposd_trials,
+                        check_catalog=check_catalog,
+                    )
+                    result["code_family"] = "hgp"
+                elif family == "lifted_product":
+                    lift = int(spec.get("lift_size", 3))
+                    a_proto = spec.get("a_proto") or [[0, 1], [1, 2]]
+                    b_proto = spec.get("b_proto") or [[0, 1], [2, 0]]
+                    hx_mat, hz_mat = build_lifted_product_code(a_proto, b_proto, lift)
+                    result = evaluate_css_code(
+                        hx_mat, hz_mat,
+                        name=str(spec.get("code_name") or f"LP(L={lift})"),
+                        prove_distance=prove_dist,
+                        time_limit_s=time_limit_s,
+                        bposd_trials=bposd_trials,
+                        check_catalog=check_catalog,
+                    )
+                    result["code_family"] = "lifted_product"
+                elif family in ("surface", "rotated_surface"):
+                    dist = int(spec.get("distance", 3))
+                    hx_mat, hz_mat = build_rotated_surface_code(dist)
+                    result = evaluate_css_code(
+                        hx_mat, hz_mat,
+                        name=str(spec.get("code_name") or f"surface_d{dist}"),
+                        prove_distance=prove_dist,
+                        time_limit_s=time_limit_s,
+                        bposd_trials=bposd_trials,
+                        check_catalog=check_catalog,
+                    )
+                    result["code_family"] = "rotated_surface"
+                elif family in ("color", "color_code_666"):
+                    dist = int(spec.get("distance", 3))
+                    hx_mat, hz_mat = build_color_code_666(dist)
+                    result = evaluate_css_code(
+                        hx_mat, hz_mat,
+                        name=str(spec.get("code_name") or f"color_666_d{dist}"),
+                        prove_distance=prove_dist,
+                        time_limit_s=time_limit_s,
+                        bposd_trials=bposd_trials,
+                        check_catalog=check_catalog,
+                    )
+                    result["code_family"] = "color_code_666"
+                elif "ell" in spec and "m" in spec:
+                    ell, m = int(spec["ell"]), int(spec["m"])
+                    a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [])]
+                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [])]
+                    hx_mat, hz_mat = build_bb_code(ell, m, a_terms, b_terms)
+                    result = evaluate_bb_code(
+                        ell,
+                        m,
+                        a_terms,
+                        b_terms,
+                        name=str(spec.get("code_name") or f"BB({ell},{m})"),
+                        prove_distance=prove_dist,
+                        time_limit_s=time_limit_s,
+                        bposd_trials=bposd_trials,
+                        check_catalog=check_catalog,
+                    )
+                    result["code_family"] = "bb"
+                    result["bb_canonical"] = bb_canonical_polynomials(ell, m, a_terms, b_terms)
+                elif "hx" in spec and "hz" in spec:
+                    hx_mat = _np.asarray(spec["hx"], dtype=_np.uint8)
+                    hz_mat = _np.asarray(spec["hz"], dtype=_np.uint8)
+                    result = evaluate_css_code(
+                        hx_mat,
+                        hz_mat,
                         name=str(spec.get("code_name") or "custom_css"),
                         prove_distance=prove_dist,
                         time_limit_s=time_limit_s,
                         bposd_trials=bposd_trials,
                         check_catalog=check_catalog,
                     )
+                    result["code_family"] = "custom_css"
                 else:
-                    raise ValueError(f"{kind} requires either (ell, m, a_terms, b_terms) or (hx, hz)")
+                    raise ValueError(f"{kind} requires family, (ell, m, a_terms, b_terms), or (hx, hz)")
+
+                if hx_mat is not None and hz_mat is not None:
+                    result["code_canonical_hash"] = result.get("canonical_hash") or canonical_fingerprint(hx_mat, hz_mat)
+                    if result.get("n") and result.get("k") and result.get("d"):
+                        result["codetables_bound"] = check_codetables_bound(int(result["n"]), int(result["k"]), int(result["d"]))
+                    if bool(spec.get("independent_crosscheck")) or (prove_dist and int(hx_mat.shape[1]) <= 24):
+                        indep = prove_distance_independent(hx_mat, hz_mat, time_limit_s=min(5.0, time_limit_s))
+                        result["independent_distance"] = indep
+                    if bool(spec.get("export_drat")) and result.get("d") and result.get("d_kind") == "proved":
+                        result["drat_certificate"] = export_drat_distance_certificate(
+                            hx_mat, hz_mat, int(result["d"]), claim_id=str(spec.get("code_name") or "")
+                        )
                 result["kind"] = kind
             elif kind == "qec_memory_sim":
                 import numpy as _np
@@ -1402,6 +1527,15 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     simulate_memory_circuit,
                     uniform_depolarizing_noise,
                 )
+                from kubona.qec.canon import canonical_fingerprint
+                from kubona.qec.circuits import biased_noise, build_bb_depth8_circuit
+                from kubona.qec.codes import (
+                    build_color_code_666,
+                    build_hgp_code,
+                    build_lifted_product_code,
+                    build_rotated_surface_code,
+                    build_weight5_bb_code,
+                )
 
                 noise_kind = str(spec.get("noise_model") or "si1000").lower()
                 p_err = float(spec.get("physical_error_rate", 0.003))
@@ -1414,6 +1548,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     nm = heron_calibration_noise(cal_block, cycle_us=float(spec.get("cycle_us", 1.0)))
                 elif noise_kind == "uniform_depolarizing":
                     nm = uniform_depolarizing_noise(p_err)
+                elif noise_kind in ("biased", "biased_noise"):
+                    eta = float(spec.get("eta", 10.0))
+                    nm = biased_noise(p_err, eta=eta)
                 else:
                     nm = si1000_noise(p_err)
 
@@ -1421,23 +1558,63 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 shots = int(spec.get("shots", 1000))
                 seed = int(spec.get("seed", 7))
                 decoder = str(spec.get("decoder") or "auto")
-                if str(spec.get("family") or "").lower() == "surface":
+                basis = str(spec.get("basis") or "z").lower()
+                schedule = str(spec.get("schedule") or "serial").lower()
+                per_layer_idle = bool(spec.get("per_layer_idle", False))
+                family = str(spec.get("family") or "").lower()
+                code_hash = ""
+                schedule_id = "css_serial_v1"
+
+                if family in ("surface", "rotated_surface"):
                     dist = int(spec.get("distance", 3))
                     circ, meta = build_surface_code_memory_circuit(dist, rounds=rounds, noise=nm)
                     code_name = str(spec.get("code_name") or f"surface_d{dist}")
-                elif "ell" in spec and "m" in spec:
-                    a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [])]
-                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [])]
-                    hx, hz = build_bb_code(int(spec["ell"]), int(spec["m"]), a_terms, b_terms)
-                    circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm)
-                    code_name = str(spec.get("code_name") or f"BB({spec['ell']},{spec['m']})")
+                    hx_s, hz_s = build_rotated_surface_code(dist)
+                    code_hash = canonical_fingerprint(hx_s, hz_s)
+                    schedule_id = f"surface_d{dist}_memory"
+                elif family in ("color", "color_code_666"):
+                    dist = int(spec.get("distance", 3))
+                    hx, hz = build_color_code_666(dist)
+                    circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
+                    code_name = str(spec.get("code_name") or f"color_666_d{dist}")
+                    code_hash = canonical_fingerprint(hx, hz)
+                elif family == "hgp":
+                    h1 = _np.asarray(spec.get("h1") or [[1, 1, 0], [0, 1, 1]], dtype=_np.uint8)
+                    h2 = _np.asarray(spec.get("h2") or [[1, 1, 0], [0, 1, 1]], dtype=_np.uint8)
+                    hx, hz = build_hgp_code(h1, h2)
+                    circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
+                    code_name = str(spec.get("code_name") or f"HGP({hx.shape[1]})")
+                    code_hash = canonical_fingerprint(hx, hz)
+                elif family == "lifted_product":
+                    lift = int(spec.get("lift_size", 3))
+                    a_proto = spec.get("a_proto") or [[0, 1], [1, 2]]
+                    b_proto = spec.get("b_proto") or [[0, 1], [2, 0]]
+                    hx, hz = build_lifted_product_code(a_proto, b_proto, lift)
+                    circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
+                    code_name = str(spec.get("code_name") or f"LP(L={lift})")
+                    code_hash = canonical_fingerprint(hx, hz)
+                elif family == "weight5_bb" or ("ell" in spec and "m" in spec):
+                    ell, m = int(spec.get("ell", 3)), int(spec.get("m", 3))
+                    default_a = [[0, 0], [1, 0], [0, 1]]
+                    default_b = [[0, 0], [1, 1]] if family == "weight5_bb" else [[0, 0], [2, 0], [0, 2]]
+                    a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or default_a)]
+                    b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or default_b)]
+                    hx, hz = build_weight5_bb_code(ell, m, a_terms, b_terms) if family == "weight5_bb" else build_bb_code(ell, m, a_terms, b_terms)
+                    code_hash = canonical_fingerprint(hx, hz)
+                    if schedule in ("interleaved", "interleaved_depth8", "depth8"):
+                        circ, meta = build_bb_depth8_circuit(ell, m, a_terms, b_terms, rounds=rounds, noise=nm, basis=basis)
+                        schedule_id = str(meta.get("schedule_id") or "bb_interleaved")
+                    else:
+                        circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
+                    code_name = str(spec.get("code_name") or f"{'W5-' if family == 'weight5_bb' else ''}BB({ell},{m})")
                 elif "hx" in spec and "hz" in spec:
                     hx = _np.asarray(spec["hx"], dtype=_np.uint8)
                     hz = _np.asarray(spec["hz"], dtype=_np.uint8)
-                    circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm)
+                    circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
                     code_name = str(spec.get("code_name") or "custom_css")
+                    code_hash = canonical_fingerprint(hx, hz)
                 else:
-                    raise ValueError("qec_memory_sim requires family='surface', (ell,m,a_terms,b_terms), or (hx,hz)")
+                    raise ValueError("qec_memory_sim requires family, (ell,m,a_terms,b_terms), or (hx,hz)")
                 result = simulate_memory_circuit(
                     circ,
                     shots=shots,
@@ -1448,6 +1625,120 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     code_name=code_name,
                     noise_meta=meta["noise"],
                 )
+                result["code_canonical_hash"] = code_hash
+                result["code_family"] = family or "bb"
+                result["schedule_id"] = schedule_id
+                result["basis"] = basis
+                result["p_physical"] = p_err
+            elif kind == "qec_campaign_b":
+                from kubona.qec.campaigns import run_campaign_b_weight5_schedule_search
+
+                ell = int(spec.get("ell", 3))
+                m = int(spec.get("m", 3))
+                a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or [[0, 0], [1, 0], [0, 1]])]
+                b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or [[0, 0], [1, 1]])]
+                out = run_campaign_b_weight5_schedule_search(
+                    ell=ell,
+                    m=m,
+                    a_terms=a_terms,
+                    b_terms=b_terms,
+                    p=float(spec.get("physical_error_rate", 0.005)),
+                    rounds=int(spec.get("rounds", 2)),
+                    shots=int(spec.get("shots", 500)),
+                    decoder=str(spec.get("decoder") or "bplsd"),
+                    seed=int(spec.get("seed", 7)),
+                )
+                best_res = out["interleaved_result"] if out["best_schedule"] != "css_serial_v1" else out["serial_result"]
+                result = {
+                    "result_version": "experiment-result-v1",
+                    "success": True,
+                    "kind": "qec_campaign_b",
+                    "code_family": "weight5_bb",
+                    "code_name": str(spec.get("code_name") or f"W5-BB({ell},{m})"),
+                    "code_canonical_hash": out["code_canonical_hash"],
+                    "n": out["n"],
+                    "k": out["k"],
+                    "best_schedule": out["best_schedule"],
+                    "schedule_id": out["best_schedule"],
+                    "ler": best_res["ler"],
+                    "ci_low": best_res["ci_low"],
+                    "ci_high": best_res["ci_high"],
+                    "ci99_low": best_res["ci99_low"],
+                    "ci99_high": best_res["ci99_high"],
+                    "shots": best_res["shots"],
+                    "errors": best_res["errors"],
+                    "decoder": best_res["decoder"],
+                    "rounds": int(spec.get("rounds", 2)),
+                    "p_physical": float(spec.get("physical_error_rate", 0.005)),
+                    "seed": int(spec.get("seed", 7)),
+                    "dem_proximity_serial": out["dem_proximity_serial"],
+                    "dem_proximity_interleaved": out["dem_proximity_interleaved"],
+                    "serial_result": out["serial_result"],
+                    "interleaved_result": out["interleaved_result"],
+                    "runtime_s": out["runtime_s"],
+                    "measured": True,
+                    "hardware": False,
+                }
+            elif kind == "qec_campaign_a":
+                from kubona.qec.campaigns import run_campaign_a_joint_code_schedule_search
+
+                out = run_campaign_a_joint_code_schedule_search(
+                    ell=int(spec.get("ell", 3)),
+                    m=int(spec.get("m", 3)),
+                    weight_a=int(spec.get("weight_a", 3)),
+                    weight_b=int(spec.get("weight_b", 2)),
+                    generations=min(4, max(1, int(spec.get("generations", 2)))),
+                    num_islands=min(4, max(1, int(spec.get("num_islands", 2)))),
+                    p=float(spec.get("physical_error_rate", 0.005)),
+                    rounds=int(spec.get("rounds", 2)),
+                    shots=int(spec.get("shots", 300)),
+                    seed=int(spec.get("seed", 7)),
+                )
+                prom = out.get("promoted") or {}
+                result = {
+                    "result_version": "experiment-result-v1",
+                    "success": True,
+                    "kind": "qec_campaign_a",
+                    "code_family": "weight5_bb_evolve",
+                    "code_name": f"OpenEvolve-W5-BB({spec.get('ell', 3)},{spec.get('m', 3)})",
+                    "code_canonical_hash": str(prom.get("program_hash") or f"campA_{spec.get('ell', 3)}_{spec.get('m', 3)}"),
+                    "n": int(prom.get("n") or 0),
+                    "k": int(prom.get("k") or 0),
+                    "d": prom.get("d_exact"),
+                    "d_kind": str(prom.get("d_kind") or "upper_bound"),
+                    "evaluations": out["evaluations"],
+                    "archive_size": out["archive_size"],
+                    "promoted": prom,
+                    "seed": int(spec.get("seed", 7)),
+                    "runtime_s": out["runtime_s"],
+                    "measured": True,
+                    "hardware": False,
+                }
+            elif kind == "qec_magic_state_search":
+                from kubona.qec.magic_state import search_magic_state_parity_matrix
+
+                ms = search_magic_state_parity_matrix(
+                    n=int(spec.get("n", 15)),
+                    r=int(spec.get("r", 4)),
+                    seed=int(spec.get("seed", 7)),
+                )
+                result = {
+                    "result_version": "experiment-result-v1",
+                    "success": True,
+                    "kind": "qec_magic_state_search",
+                    "code_family": "magic_state_factory",
+                    "code_name": f"MagicState[[{ms['n']},{ms['k']},>={ms['d_lower_bound']}]]",
+                    "n": ms["n"],
+                    "k": ms["k"],
+                    "r": ms["r"],
+                    "d": ms["d_lower_bound"],
+                    "d_lower_bound": ms["d_lower_bound"],
+                    "gamma": ms["gamma"],
+                    "verified": ms["verified"],
+                    "seed": int(spec.get("seed", 7)),
+                    "measured": True,
+                    "hardware": False,
+                }
             else:
                 reset_vendor_pin(pin_token)
                 return kubona_pb2.ExperimentResponse(

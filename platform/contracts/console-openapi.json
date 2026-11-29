@@ -26,6 +26,44 @@
         }
       }
     },
+    "/api/qec/notebook": {
+      "post": {
+        "operationId": "appendQecNotebook",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.notebook.append",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.notebook.append"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchQecNotebook",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.notebook.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.notebook.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/metasearch/apply": {
       "post": {
         "operationId": "applyMetasearchProposal",
@@ -391,6 +429,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/quantum.cancel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/have-we-tried": {
+      "post": {
+        "operationId": "checkHaveWeTried",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.have_we_tried",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.have_we_tried"
                 }
               }
             }
@@ -903,6 +961,64 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/discovery-claims": {
+      "post": {
+        "operationId": "createSessionDiscoveryClaim",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: discovery_claims.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/discovery_claims.create"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchSessionDiscoveryClaims",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: discovery_claims.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/discovery_claims.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "post": {
         "operationId": "createTask",
@@ -1298,6 +1414,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/abort"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lab/tasks": {
+      "post": {
+        "operationId": "enqueueLabTask",
+        "tags": [
+          "lab"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab.tasks.enqueue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab.tasks.enqueue"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchLabTasks",
+        "tags": [
+          "lab"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab.tasks.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab.tasks.list"
                 }
               }
             }
@@ -2485,6 +2639,102 @@
         }
       }
     },
+    "/api/lab/board": {
+      "get": {
+        "operationId": "fetchLabBoard",
+        "tags": [
+          "lab"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab.board.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab.board.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postLabBoardMessage",
+        "tags": [
+          "lab"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab.board.post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab.board.post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/claims": {
+      "get": {
+        "operationId": "fetchLabClaims",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.claims.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.claims.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "recordLabClaim",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.claims.record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.claims.record"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/disputes": {
+      "get": {
+        "operationId": "fetchLabDisputes",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.disputes.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.disputes.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/lab-knowledge{qs}": {
       "get": {
         "operationId": "fetchLabKnowledge",
@@ -2908,6 +3158,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/proposal.mint"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/runs": {
+      "get": {
+        "operationId": "fetchQecRuns",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.runs.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.runs.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "recordQecRun",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.run.record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.run.record"
                 }
               }
             }
@@ -3661,6 +3949,46 @@
         }
       }
     },
+    "/api/lab/tasks/lease": {
+      "post": {
+        "operationId": "leaseLabTask",
+        "tags": [
+          "lab"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab.tasks.lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab.tasks.lease"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/report-lint": {
+      "post": {
+        "operationId": "lintQecReport",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.report_lint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.report_lint"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hf/downloads": {
       "get": {
         "operationId": "listHFDownloads",
@@ -3880,6 +4208,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/hardware.prepare"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/memory/lessons/reconcile": {
+      "post": {
+        "operationId": "reconcileMemoryLessons",
+        "tags": [
+          "memory"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: memory.lessons_reconcile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/memory.lessons_reconcile"
                 }
               }
             }
@@ -4143,6 +4491,36 @@
         }
       }
     },
+    "/api/qec/disputes/{disputeId}": {
+      "post": {
+        "operationId": "resolveLabDispute",
+        "tags": [
+          "qec"
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.disputes.resolve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.disputes.resolve"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/observatory/lens/resolve": {
       "post": {
         "operationId": "resolveObservatoryLens",
@@ -4274,6 +4652,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/memory.retract"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/discovery-claims/reverify": {
+      "post": {
+        "operationId": "reverifySessionDiscoveryClaims",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: discovery_claims.reverify",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/discovery_claims.reverify"
                 }
               }
             }
@@ -4517,6 +4925,26 @@
         }
       }
     },
+    "/api/sessions/context/restart-drill": {
+      "post": {
+        "operationId": "runContextRestartDrill",
+        "tags": [
+          "sessions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: context.restart_drill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/context.restart_drill"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/discovery/run": {
       "post": {
         "operationId": "runDiscoveryProtocol",
@@ -4668,6 +5096,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/hypotheses.tournament"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lab/cycle": {
+      "post": {
+        "operationId": "runLabCycle",
+        "tags": [
+          "lab"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab.cycle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab.cycle"
                 }
               }
             }
@@ -5040,6 +5488,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/loops.settle"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/discovery-claims/{claimId}/sign": {
+      "post": {
+        "operationId": "signSessionDiscoveryClaim",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: discovery_claims.sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/discovery_claims.sign"
                 }
               }
             }
@@ -10207,6 +10693,340 @@
           },
           "session_id": {
             "type": "string"
+          }
+        }
+      },
+      "qec.runs.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "count",
+          "runs"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "runs": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "qec.run.record": {
+        "type": "object",
+        "required": [
+          "ok",
+          "run"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "run": {}
+        }
+      },
+      "qec.have_we_tried": {
+        "type": "object",
+        "required": [
+          "ok",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {}
+        }
+      },
+      "qec.notebook.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "campaign_id",
+          "entries"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "campaign_id": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "qec.notebook.append": {
+        "type": "object",
+        "required": [
+          "ok",
+          "entry"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entry": {}
+        }
+      },
+      "qec.report_lint": {
+        "type": "object",
+        "required": [
+          "ok",
+          "claims_checked",
+          "violation_count"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "claims_checked": {
+            "type": "number"
+          },
+          "violation_count": {
+            "type": "number"
+          },
+          "violations": {}
+        }
+      },
+      "context.restart_drill": {
+        "type": "object",
+        "required": [
+          "ok",
+          "report"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "report": {}
+        }
+      },
+      "qec.claims.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "count",
+          "claims"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "claims": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "qec.claims.record": {
+        "type": "object",
+        "required": [
+          "ok",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {}
+        }
+      },
+      "qec.disputes.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "count",
+          "disputes"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "disputes": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "qec.disputes.resolve": {
+        "type": "object",
+        "required": [
+          "ok",
+          "dispute_id",
+          "status"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "dispute_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "memory.lessons_reconcile": {
+        "type": "object",
+        "required": [
+          "ok",
+          "tenant"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tenant": {
+            "type": "string"
+          },
+          "retired": {},
+          "promoted": {}
+        }
+      },
+      "lab.board.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "count",
+          "messages"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "messages": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "lab.board.post": {
+        "type": "object",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {}
+        }
+      },
+      "lab.tasks.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "count",
+          "tasks"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "lab.tasks.enqueue": {
+        "type": "object",
+        "required": [
+          "ok",
+          "task"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "task": {}
+        }
+      },
+      "lab.tasks.lease": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "task": {}
+        }
+      },
+      "lab.cycle": {
+        "type": "object",
+        "required": [
+          "ok",
+          "report"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "report": {}
+        }
+      },
+      "discovery_claims.list": {
+        "type": "object",
+        "required": [
+          "claims"
+        ],
+        "properties": {
+          "claims": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "discovery_claims.create": {
+        "type": "object",
+        "required": [
+          "claim"
+        ],
+        "properties": {
+          "claim": {}
+        }
+      },
+      "discovery_claims.sign": {
+        "type": "object",
+        "required": [
+          "claim"
+        ],
+        "properties": {
+          "claim": {}
+        }
+      },
+      "discovery_claims.reverify": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {}
           }
         }
       }

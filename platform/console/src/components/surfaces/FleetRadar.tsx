@@ -213,12 +213,12 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
       </div>
 
       {queueSpec && (
-        <div className="rounded-card border border-border bg-surface p-4">
+        <div className={`rounded-card border border-border bg-surface p-4 ${queued.length <= 2 ? 'max-w-xl' : ''}`}>
           <Chart spec={queueSpec} />
         </div>
       )}
       {spendSpec && (
-        <div className="rounded-card border border-border bg-surface p-4">
+        <div className={`rounded-card border border-border bg-surface p-4 ${spendEntries.length <= 2 ? 'max-w-xl' : ''}`}>
           <Chart spec={spendSpec} />
         </div>
       )}

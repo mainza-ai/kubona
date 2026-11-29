@@ -1,12 +1,30 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { fetchJob, runExperiment, type Job } from '@/domain/research';
+import { Field, SearchField, Select, TextArea } from '@/components/ui/Forms';
+import {
+  appendQecNotebook,
+  checkHaveWeTried,
+  createSessionDiscoveryClaim,
+  fetchJob,
+  fetchQecNotebook,
+  fetchQecRuns,
+  fetchSessionDiscoveryClaims,
+  lintQecReport,
+  reverifySessionDiscoveryClaims,
+  runExperiment,
+  signSessionDiscoveryClaim,
+  type HaveWeTriedResult,
+  type Job,
+  type QecNotebookEntry,
+  type QecRunRecord,
+} from '@/domain/research';
 
 type PlotMode = 'code_space' | 'noise_space';
+type StudioSection = 'frontier' | 'preflight' | 'gate7' | 'notebook';
 
 interface ParsedQecJob {
   job: Job;
@@ -24,6 +42,9 @@ interface ParsedQecJob {
   catalogMatch: string | null;
   canonicalHash: string | null;
   witnessSha: string | null;
+  dratSha: string | null;
+  codetablesStatus: string | null;
+  independentChecked: boolean;
   witnessXSupport: number[] | null;
   witnessZSupport: number[] | null;
   logicalGroupSize: number | null;
@@ -47,6 +68,15 @@ const REFERENCE_ANCHORS = [
   { label: 'Bravyi Gross [[144,12,12]]', n: 144, fom: 12.0 },
 ];
 
+const QEC_JOB_TYPES = new Set([
+  'qec_code_eval',
+  'qec_distance',
+  'qec_memory_sim',
+  'qec_campaign_b',
+  'qec_campaign_a',
+  'qec_magic_state_search',
+]);
+
 function asObj(raw: unknown): Record<string, unknown> {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
   if (typeof raw === 'string' && raw.trim()) {
@@ -67,19 +97,21 @@ function asNum(v: unknown): number | null {
 function parseQecJob(job: Job): ParsedQecJob {
   const r = asObj(job.result_json);
   const cert = asObj(r.certificate ?? r.distance_certificate);
+  const drat = asObj(r.drat_certificate);
+  const ct = asObj(r.codetables_bound);
   const noise = asObj(r.noise);
-  const isMemory = job.job_type === 'qec_memory_sim';
+  const isMemory = job.job_type === 'qec_memory_sim' || job.job_type === 'qec_campaign_b';
   const n = asNum(r.n);
   const k = asNum(r.k);
   const d = asNum(r.d);
-  const fom = asNum(r.fom) ?? (n && k && d ? (k * d * d) / n : null);
+  const fom = asNum(r.fom) ?? asNum(r.best_fom) ?? (n && k && d ? (k * d * d) / n : null);
   const totalQubits = asNum(r.total_qubits) ?? (n != null ? n * 2 : null);
 
   return {
     job,
     result: r,
     isMemory,
-    codeName: String(r.code_name ?? r.name ?? job.job_type),
+    codeName: String(r.code_name ?? r.best_code_name ?? r.name ?? job.job_type),
     n,
     k,
     d,
@@ -91,10 +123,13 @@ function parseQecJob(job: Job): ParsedQecJob {
     catalogMatch: r.catalog_match ? String(r.catalog_match) : null,
     canonicalHash: r.canonical_hash ? String(r.canonical_hash) : null,
     witnessSha: cert.witness_sha256 ? String(cert.witness_sha256) : null,
+    dratSha: drat.proof_sha256 ? String(drat.proof_sha256) : null,
+    codetablesStatus: ct.status ? String(ct.status) : null,
+    independentChecked: Boolean(r.independent_distance || r.independent_distance_check),
     witnessXSupport: Array.isArray(cert.witness_x_support) ? (cert.witness_x_support as number[]) : null,
     witnessZSupport: Array.isArray(cert.witness_z_support) ? (cert.witness_z_support as number[]) : null,
     logicalGroupSize: asNum(cert.logical_group_size),
-    ler: asNum(r.ler),
+    ler: asNum(r.ler) ?? asNum(r.best_ler),
     ciLow: asNum(r.ci_low),
     ciHigh: asNum(r.ci_high),
     dCirc: asNum(r.d_circ),
@@ -109,22 +144,113 @@ function parseQecJob(job: Job): ParsedQecJob {
   };
 }
 
+function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
+  const s = status.toLowerCase();
+  if (s === 'completed' || s === 'valid' || s === 'supported' || s === 'claimed' || s === 'verified' || s === 'promising') return 'success';
+  if (s === 'failed' || s === 'invalid' || s === 'retracted' || s === 'refuted' || s === 'timeout') return 'danger';
+  if (s === 'provisional' || s === 'inconclusive' || s === 'underpowered' || s === 'degraded') return 'warning';
+  if (s === 'running' || s === 'queued') return 'info';
+  return 'neutral';
+}
+
 export function QecDiscoveryStudio({
   sessionId,
-  jobs,
+  jobs = [],
   onRefresh,
 }: {
-  sessionId: string;
-  jobs: Job[];
-  onRefresh: () => Promise<void>;
+  sessionId: string | null;
+  jobs?: Job[];
+  onRefresh?: () => Promise<void>;
 }) {
+  const [section, setSection] = useState<StudioSection>('frontier');
   const [plotMode, setPlotMode] = useState<PlotMode>('code_space');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyPreset, setBusyPreset] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const parsed = useMemo(() => jobs.map(parseQecJob), [jobs]);
+  // Authoritative M1 qec_runs + Gate-7 Discovery Claims + Notebook state
+  const [qecRuns, setQecRuns] = useState<QecRunRecord[]>([]);
+  const [runFilterQuery, setRunFilterQuery] = useState('');
+  const [runFilterFamily, setRunFilterFamily] = useState('');
+  const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
+  const [discoveryClaims, setDiscoveryClaims] = useState<Array<Record<string, unknown>>>([]);
+  const [notebookEntries, setNotebookEntries] = useState<QecNotebookEntry[]>([]);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+
+  // Pre-flight have_we_tried state
+  const [hwtHash, setHwtHash] = useState('weight5_bb_18_4_3');
+  const [hwtSchedule, setHwtSchedule] = useState('interleaved_depth8');
+  const [hwtNoise, setHwtNoise] = useState('si1000');
+  const [hwtDecoder, setHwtDecoder] = useState('bplsd');
+  const [hwtP, setHwtP] = useState('0.003');
+  const [hwtRounds, setHwtRounds] = useState('2');
+  const [hwtBasis, setHwtBasis] = useState('z');
+  const [hwtText, setHwtText] = useState('');
+  const [hwtResult, setHwtResult] = useState<HaveWeTriedResult | null>(null);
+  const [hwtBusy, setHwtBusy] = useState(false);
+
+  // Report linter state
+  const [reportText, setReportText] = useState(
+    'Weight-5 BB [[18,4,3]] achieved LER=0.012 [0.008, 0.018] (99% Wilson CI) under SI1000 p=0.003.',
+  );
+  const [lintResult, setLintResult] = useState<{
+    ok: boolean;
+    claims_checked: number;
+    violation_count: number;
+    violations: Array<{ line: number; reason: string; text: string }>;
+    error?: string;
+  } | null>(null);
+  const [lintBusy, setLintBusy] = useState(false);
+
+  // Gate-7 claim creation & signing state
+  const [claimTitle, setClaimTitle] = useState('');
+  const [claimSummary, setClaimSummary] = useState('');
+  const [claimRunId, setClaimRunId] = useState('');
+  const [signClaimId, setSignClaimId] = useState<string | null>(null);
+  const [signPubkey, setSignPubkey] = useState('');
+  const [signSig, setSignSig] = useState('');
+  const [gate7Busy, setGate7Busy] = useState(false);
+
+  // Notebook append state
+  const [nbType, setNbType] = useState<'decision' | 'observation' | 'question' | 'lesson-candidate'>('observation');
+  const [nbAuthor, setNbAuthor] = useState('researcher');
+  const [nbBody, setNbBody] = useState('');
+  const [nbRunIds, setNbRunIds] = useState('');
+  const [nbBusy, setNbBusy] = useState(false);
+
+  const campaignId = sessionId || 'default-qec-campaign';
+
+  const loadAuthoritative = useCallback(async () => {
+    setLoadingLedger(true);
+    try {
+      const [runs, notebook, claims] = await Promise.all([
+        fetchQecRuns({
+          session_id: sessionId || undefined,
+          code_family: runFilterFamily || undefined,
+          q: runFilterQuery.trim() || undefined,
+          limit: 100,
+        }),
+        fetchQecNotebook(campaignId, 100),
+        sessionId ? fetchSessionDiscoveryClaims(sessionId) : Promise.resolve([]),
+      ]);
+      setQecRuns(runs);
+      setNotebookEntries(notebook);
+      setDiscoveryClaims(claims);
+    } finally {
+      setLoadingLedger(false);
+    }
+  }, [campaignId, runFilterFamily, runFilterQuery, sessionId]);
+
+  useEffect(() => {
+    void loadAuthoritative();
+  }, [loadAuthoritative]);
+
+  const qecJobs = useMemo(
+    () => jobs.filter((j) => QEC_JOB_TYPES.has(j.job_type)),
+    [jobs],
+  );
+  const parsed = useMemo(() => qecJobs.map(parseQecJob), [qecJobs]);
   const codeJobs = useMemo(() => parsed.filter((p) => !p.isMemory && p.n != null && p.fom != null), [parsed]);
   const simJobs = useMemo(() => parsed.filter((p) => p.isMemory && p.ler != null), [parsed]);
 
@@ -133,13 +259,30 @@ export function QecDiscoveryStudio({
     [parsed, selectedId],
   );
 
-  // Real summary KPIs (never invented; derived strictly from settled jobs)
+  // Real summary KPIs (derived strictly from settled jobs + authoritative qec_runs)
   const provedCount = codeJobs.filter((p) => p.dKind === 'proved' && p.proofScope === 'full_logical_group').length;
-  const bestFom = codeJobs.reduce<number | null>((acc, p) => (p.fom != null && (acc == null || p.fom > acc) ? p.fom : acc), null);
-  const bestSim = simJobs.reduce<ParsedQecJob | null>((acc, p) => (p.ler != null && (acc == null || (acc.ler != null && p.ler < acc.ler)) ? p : acc), null);
+  const bestFom = codeJobs.reduce<number | null>(
+    (acc, p) => (p.fom != null && (acc == null || p.fom > acc) ? p.fom : acc),
+    qecRuns.reduce<number | null>((acc, r) => {
+      const f = r.n > 0 && r.k > 0 && r.d_proved > 0 ? (r.k * r.d_proved * r.d_proved) / r.n : null;
+      return f != null && (acc == null || f > acc) ? f : acc;
+    }, null),
+  );
+  const bestSim = simJobs.reduce<ParsedQecJob | null>(
+    (acc, p) => (p.ler != null && (acc == null || (acc.ler != null && p.ler < acc.ler)) ? p : acc),
+    null,
+  );
+  const bestRunLer = qecRuns.reduce<number | null>(
+    (acc, r) => (r.shots > 0 && (acc == null || r.logical_error_rate < acc) ? r.logical_error_rate : acc),
+    bestSim?.ler ?? null,
+  );
   const heronJob = simJobs.find((p) => p.calibrationSnapshotId != null) ?? null;
 
   const runPreset = async (presetKey: string, label: string, specs: Array<Record<string, unknown>>) => {
+    if (!sessionId) {
+      setErrorMsg('Select or create a campaign session first before dispatching experiments.');
+      return;
+    }
     setBusyPreset(presetKey);
     setErrorMsg(null);
     setStatusMsg(`Dispatching ${label}…`);
@@ -166,12 +309,171 @@ export function QecDiscoveryStudio({
           await new Promise((r) => setTimeout(r, 500));
         }
       }
-      await onRefresh();
-      setStatusMsg(`${label} settled and folded into the frontier.`);
+      if (onRefresh) await onRefresh();
+      await loadAuthoritative();
+      setStatusMsg(`${label} settled and persisted into qec_runs.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyPreset(null);
+    }
+  };
+
+  const handleCopyReplay = async (runId: string) => {
+    const cmd = `kubonad replay ${runId}`;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(cmd);
+      }
+      setCopiedRunId(runId);
+      setTimeout(() => setCopiedRunId((cur) => (cur === runId ? null : cur)), 2000);
+    } catch {
+      setStatusMsg(`Replay command: ${cmd}`);
+    }
+  };
+
+  const handleHaveWeTried = async () => {
+    setHwtBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await checkHaveWeTried({
+        session_id: sessionId || undefined,
+        campaign_id: campaignId,
+        code_canonical_hash: hwtHash.trim(),
+        schedule_id: hwtSchedule.trim(),
+        noise_model: hwtNoise.trim(),
+        decoder: hwtDecoder.trim(),
+        p_physical: Number(hwtP) || 0.003,
+        rounds: Number(hwtRounds) || 2,
+        basis: hwtBasis,
+        text_query: hwtText.trim() || undefined,
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setHwtResult(res.result);
+      }
+    } finally {
+      setHwtBusy(false);
+    }
+  };
+
+  const handleLintReport = async () => {
+    setLintBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await lintQecReport(reportText);
+      setLintResult(res);
+      if (res.error) setErrorMsg(res.error);
+    } finally {
+      setLintBusy(false);
+    }
+  };
+
+  const handleCreateDiscoveryClaim = async () => {
+    if (!sessionId) {
+      setErrorMsg('Select a session first to create a Gate-7 discovery claim.');
+      return;
+    }
+    const evalJobId = claimRunId.trim() || codeJobs[0]?.job.id || selected?.job.id || '';
+    if (!evalJobId) {
+      setErrorMsg('Run or specify a settled qec_code_eval job ID first (server derives all 7 gates from the settled job).');
+      return;
+    }
+    setGate7Busy(true);
+    setErrorMsg(null);
+    try {
+      const claimId = `claim-${Date.now().toString(36)}`;
+      const res = await createSessionDiscoveryClaim(sessionId, {
+        claim_id: claimId,
+        kind: 'qec_code',
+        code_name: claimTitle.trim() || codeJobs[0]?.codeName || 'steane_7_1_3',
+        eval_job_id: evalJobId,
+        ...(simJobs[0]?.job.id ? { sim_job_id: simJobs[0].job.id } : {}),
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setClaimTitle('');
+        setClaimSummary('');
+        setStatusMsg(`Discovery claim ${claimId} derived server-side in two-speed Gate-7 workflow.`);
+        await loadAuthoritative();
+      }
+    } finally {
+      setGate7Busy(false);
+    }
+  };
+
+  const handleSignClaim = async () => {
+    if (!sessionId || !signClaimId) return;
+    setGate7Busy(true);
+    setErrorMsg(null);
+    try {
+      const res = await signSessionDiscoveryClaim(sessionId, signClaimId, {
+        operator_pubkey_hex: signPubkey.trim(),
+        operator_signature_hex: signSig.trim(),
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setSignClaimId(null);
+        setSignPubkey('');
+        setSignSig('');
+        setStatusMsg('Ed25519 signature verified — claim promoted to CLAIMED.');
+        await loadAuthoritative();
+      }
+    } finally {
+      setGate7Busy(false);
+    }
+  };
+
+  const handleReverifyClaims = async () => {
+    if (!sessionId) return;
+    setGate7Busy(true);
+    setErrorMsg(null);
+    try {
+      const res = await reverifySessionDiscoveryClaims(sessionId);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setStatusMsg(`Re-verified ${res.results.length} discovery claim(s) against ledger artifacts.`);
+        await loadAuthoritative();
+      }
+    } finally {
+      setGate7Busy(false);
+    }
+  };
+
+  const handleAppendNotebook = async () => {
+    if (!nbBody.trim()) {
+      setErrorMsg('Enter notebook entry text before appending.');
+      return;
+    }
+    setNbBusy(true);
+    setErrorMsg(null);
+    try {
+      const runIds = nbRunIds
+        .split(/[,\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await appendQecNotebook({
+        campaign_id: campaignId,
+        session_id: sessionId || undefined,
+        entry_type: nbType,
+        author: nbAuthor.trim() || 'researcher',
+        body: nbBody.trim(),
+        evidence_run_ids: runIds,
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setNbBody('');
+        setNbRunIds('');
+        setStatusMsg('Appended immutable entry to campaign notebook.');
+        await loadAuthoritative();
+      }
+    } finally {
+      setNbBusy(false);
     }
   };
 
@@ -200,9 +502,9 @@ export function QecDiscoveryStudio({
       {/* Live Telemetry KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <div className="rounded-row border border-border bg-card p-3">
-          <div className="text-caption text-muted">Full-Group Proved Codes</div>
+          <div className="text-caption text-muted">Authoritative qec_runs</div>
           <div className="text-title font-code font-semibold text-text mt-0.5">
-            {provedCount} <span className="text-caption font-normal text-muted">/ {codeJobs.length} evaluated</span>
+            {qecRuns.length} <span className="text-caption font-normal text-muted">· {provedCount} proved</span>
           </div>
         </div>
         <div className="rounded-row border border-border bg-card p-3">
@@ -214,19 +516,17 @@ export function QecDiscoveryStudio({
         <div className="rounded-row border border-border bg-card p-3">
           <div className="text-caption text-muted">Lowest Measured LER</div>
           <div className="text-title font-code font-semibold text-text mt-0.5">
-            {bestSim?.ler != null ? bestSim.ler.toFixed(4) : '—'}
+            {bestRunLer != null ? bestRunLer.toFixed(4) : '—'}
             {bestSim?.dCirc != null && <span className="text-caption font-normal text-muted"> · d_circ {bestSim.dCirc}</span>}
           </div>
         </div>
         <div className="rounded-row border border-border bg-card p-3">
-          <div className="text-caption text-muted">Held-Out Calibration</div>
+          <div className="text-caption text-muted">Gate-7 Claims · Held-Out Cal</div>
           <div className="text-label font-code font-semibold text-text mt-0.5 truncate">
-            {heronJob?.calibrationSnapshotId ?? 'cal_8f65e57d6f49'}
+            {discoveryClaims.length} claim{discoveryClaims.length === 1 ? '' : 's'} · {heronJob?.calibrationSnapshotId ?? 'cal_8f65e57d6f49'}
           </div>
           <div className="text-caption font-code text-muted">
-            {heronJob?.p2q != null
-              ? `live ledger · 2Q ${(heronJob.p2q * 1e3).toFixed(2)}e-3`
-              : 'ibm_kingston · ledger-backed'}
+            Zero QPU spend · local Stim + HiGHS
           </div>
         </div>
       </div>
@@ -235,69 +535,115 @@ export function QecDiscoveryStudio({
       <div className="rounded-row border border-border bg-card p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-label font-semibold text-text">Frontier QEC Benchmark Rail</div>
+            <div className="text-label font-semibold text-text">Frontier QEC Discovery Rail (Q1–Q5)</div>
             <p className="text-caption text-muted">
-              Dispatch full-group HiGHS MILP distance proofs or live ledger-calibrated Heron-r2 Stim simulations.
+              Dispatch zero-QPU full-group HiGHS MILP + DRAT proofs, Campaign B schedule ranking, Campaign A OpenEvolve, or Magic-State search.
             </p>
           </div>
-          <Badge tone="info">Full-Group MILP · Live Ledger Cal</Badge>
+          <div className="flex items-center gap-1.5">
+            <Badge tone="info">Full-Group MILP · DRAT · BPLSD</Badge>
+            <Button size="compact" variant="ghost" onClick={() => void loadAuthoritative()} disabled={loadingLedger}>
+              {loadingLedger ? 'Syncing…' : 'Refresh'}
+            </Button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Button
             size="compact"
             variant="primary"
-            pending={busyPreset === 'steane'}
-            disabled={busyPreset !== null}
+            pending={busyPreset === 'steane_drat'}
+            disabled={busyPreset !== null || !sessionId}
             onClick={() =>
-              void runPreset('steane', 'Steane [[7,1,3]] full-group MILP', [
+              void runPreset('steane_drat', 'Steane [[7,1,3]] + Indep GF(2) + DRAT', [
                 {
                   kind: 'qec_code_eval',
                   code_name: 'steane_7_1_3',
                   hx: [[1, 0, 1, 0, 1, 0, 1], [0, 1, 1, 0, 0, 1, 1], [0, 0, 0, 1, 1, 1, 1]],
                   hz: [[1, 0, 1, 0, 1, 0, 1], [0, 1, 1, 0, 0, 1, 1], [0, 0, 0, 1, 1, 1, 1]],
                   prove_distance: true,
+                  independent_crosscheck: true,
+                  export_drat: true,
                   time_limit_s: 15,
                 },
               ])
             }
           >
-            Prove Steane [[7,1,3]]
+            Steane [[7,1,3]] + Indep GF(2) + DRAT
           </Button>
           <Button
             size="compact"
             variant="secondary"
-            pending={busyPreset === 'bb72'}
-            disabled={busyPreset !== null}
+            pending={busyPreset === 'camp_b'}
+            disabled={busyPreset !== null || !sessionId}
             onClick={() =>
-              void runPreset('bb72', 'BB(6,6) [[72,12,6]] full-group MILP', [
+              void runPreset('camp_b', 'Weight-5 BB [[18,4,3]] Campaign B', [
                 {
-                  kind: 'qec_code_eval',
-                  ell: 6,
-                  m: 6,
-                  a_terms: [[3, 0], [0, 1], [0, 2]],
-                  b_terms: [[0, 3], [1, 0], [2, 0]],
-                  code_name: 'bravyi2024_bb_72_12_6',
-                  prove_distance: true,
-                  time_limit_s: 30,
+                  kind: 'qec_campaign_b',
+                  family: 'weight5_bb',
+                  decoder: 'bplsd',
+                  noise_model: 'si1000',
+                  p_physical: 0.003,
+                  rounds: 2,
+                  shots: 256,
+                  n_schedules: 3,
                 },
               ])
             }
           >
-            Prove BB(6,6) [[72,12,6]]
+            Weight-5 BB Campaign B
           </Button>
           <Button
             size="compact"
             variant="secondary"
+            pending={busyPreset === 'camp_a'}
+            disabled={busyPreset !== null || !sessionId}
+            onClick={() =>
+              void runPreset('camp_a', 'Campaign A OpenEvolve (2-gen)', [
+                {
+                  kind: 'qec_campaign_a',
+                  ell: 3,
+                  m: 3,
+                  generations: 2,
+                  population: 4,
+                  max_weight: 5,
+                  seed: 42,
+                },
+              ])
+            }
+          >
+            Campaign A OpenEvolve (2-gen)
+          </Button>
+          <Button
+            size="compact"
+            variant="secondary"
+            pending={busyPreset === 'magic'}
+            disabled={busyPreset !== null || !sessionId}
+            onClick={() =>
+              void runPreset('magic', 'Magic-State [[15,1,3]]', [
+                {
+                  kind: 'qec_magic_state_search',
+                  code_name: 'reed_muller_15_1_3',
+                  p_physical: 0.001,
+                  rounds: 2,
+                },
+              ])
+            }
+          >
+            Magic-State [[15,1,3]]
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost"
             pending={busyPreset === 'heron_d3'}
-            disabled={busyPreset !== null}
+            disabled={busyPreset !== null || !sessionId}
             onClick={() =>
               void runPreset('heron_d3', 'Heron-r2 cal_8f65e57d6f49 Surface d=3', [
                 {
                   kind: 'qec_memory_sim',
-                  family: 'surface',
+                  family: 'rotated_surface',
                   distance: 3,
                   rounds: 2,
-                  shots: 5000,
+                  shots: 2000,
                   decoder: 'pymatching',
                   noise_model: 'heron_calibration',
                   calibration_snapshot_id: 'cal_8f65e57d6f49',
@@ -306,363 +652,688 @@ export function QecDiscoveryStudio({
               ])
             }
           >
-            Heron-r2 Surface d=3 (5k)
-          </Button>
-          <Button
-            size="compact"
-            variant="ghost"
-            pending={busyPreset === 'si_suppress'}
-            disabled={busyPreset !== null}
-            onClick={() =>
-              void runPreset('si_suppress', 'SI1000 d=3 vs d=5 Suppression (10k)', [
-                {
-                  kind: 'qec_memory_sim',
-                  family: 'surface',
-                  distance: 3,
-                  rounds: 2,
-                  shots: 10000,
-                  decoder: 'pymatching',
-                  noise_model: 'si1000',
-                  physical_error_rate: 0.003,
-                  seed: 7,
-                },
-                {
-                  kind: 'qec_memory_sim',
-                  family: 'surface',
-                  distance: 5,
-                  rounds: 2,
-                  shots: 10000,
-                  decoder: 'pymatching',
-                  noise_model: 'si1000',
-                  physical_error_rate: 0.003,
-                  seed: 7,
-                },
-              ])
-            }
-          >
-            SI1000 d=3 vs d=5 (10k)
+            Heron-r2 Surface d=3 (zero QPU)
           </Button>
         </div>
+        {!sessionId && (
+          <p className="text-caption text-warning-ink">
+            Select or create a campaign session to enable preset dispatch. Historical ledger tables remain readable below.
+          </p>
+        )}
         {statusMsg && <p role="status" className="text-caption font-code text-muted">{statusMsg}</p>}
         {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
       </div>
 
-      {/* Interactive SVG Frontier Plot with Accessible Tablist */}
-      <div className="rounded-row border border-border bg-card p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-label font-semibold text-text">QEC Discovery Frontier Plot</div>
-          <div role="tablist" aria-label="QEC Frontier Plot Views" className="flex gap-1 overflow-x-auto">
-            <Button
-              role="tab"
-              id="qec-plot-tab-code"
-              aria-selected={plotMode === 'code_space'}
-              size="compact"
-              variant="ghost"
-              className={plotMode === 'code_space' ? 'border-b-2 border-info-ink rounded-none text-text' : 'border-b-2 border-transparent rounded-none text-muted'}
-              onClick={() => setPlotMode('code_space')}
-            >
-              Code Space (FOM vs n)
-            </Button>
-            <Button
-              role="tab"
-              id="qec-plot-tab-noise"
-              aria-selected={plotMode === 'noise_space'}
-              size="compact"
-              variant="ghost"
-              className={plotMode === 'noise_space' ? 'border-b-2 border-info-ink rounded-none text-text' : 'border-b-2 border-transparent rounded-none text-muted'}
-              onClick={() => setPlotMode('noise_space')}
-            >
-              Noise Space (LER ± 95% CI)
-            </Button>
-          </div>
-        </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby={plotMode === 'code_space' ? 'qec-plot-tab-code' : 'qec-plot-tab-noise'}
-          className="w-full overflow-x-auto"
-        >
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            className="w-full max-w-[640px] h-auto"
-            role="img"
-            aria-label={plotMode === 'code_space' ? 'QEC Code Space Frontier Plot: FOM versus physical qubits n' : 'QEC Noise Space Plot: Logical Error Rate with 95 percent Wilson CI error bars'}
+      {/* Studio Sub-Navigation (Accessible Tablist) */}
+      <div role="tablist" aria-label="QEC Discovery Studio Sections" className="flex flex-wrap gap-1 border-b border-border pb-1">
+        {([
+          ['frontier', `Frontier & qec_runs (${qecRuns.length})`],
+          ['preflight', 'Pre-Flight & Report Linter'],
+          ['gate7', `Two-Speed Gate-7 (${discoveryClaims.length})`],
+          ['notebook', `Campaign Notebook (${notebookEntries.length})`],
+        ] as const).map(([id, label]) => (
+          <Button
+            key={id}
+            role="tab"
+            id={`qec-studio-tab-${id}`}
+            aria-selected={section === id}
+            size="compact"
+            variant="ghost"
+            className={section === id ? 'border-b-2 border-info-ink rounded-none text-text' : 'border-b-2 border-transparent rounded-none text-muted'}
+            onClick={() => setSection(id)}
           >
-            {/* Axes */}
-            <line x1={PAD_L} y1={PAD_T} x2={PAD_L} y2={PAD_T + plotH} stroke="var(--color-border)" strokeWidth="1" />
-            <line x1={PAD_L} y1={PAD_T + plotH} x2={PAD_L + plotW} y2={PAD_T + plotH} stroke="var(--color-border)" strokeWidth="1" />
-
-            {plotMode === 'code_space' ? (
-              <>
-                {[0, 0.5, 1].map((frac) => {
-                  const yVal = frac * maxFom;
-                  const yPos = yFom(yVal);
-                  return (
-                    <g key={frac}>
-                      <line x1={PAD_L} y1={yPos} x2={PAD_L + plotW} y2={yPos} stroke="var(--color-border)" strokeDasharray="2 3" strokeOpacity="0.6" />
-                      <text x={PAD_L - 6} y={yPos + 3} textAnchor="end" fontSize="9" fill="var(--color-muted)">
-                        {yVal.toFixed(0)}
-                      </text>
-                    </g>
-                  );
-                })}
-                <text x={PAD_L + plotW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--color-muted)">
-                  Physical Data Qubits (n) · Bravyi 2024 anchors (dashed)
-                </text>
-
-                {/* Reference Bravyi 2024 catalog anchors */}
-                {REFERENCE_ANCHORS.map((ref) => (
-                  <g key={ref.label}>
-                    <circle
-                      cx={xCode(ref.n)}
-                      cy={yFom(ref.fom)}
-                      r="4"
-                      fill="none"
-                      stroke="var(--color-muted)"
-                      strokeWidth="1.2"
-                      strokeDasharray="2 1"
-                    />
-                    <text x={xCode(ref.n) + 6} y={yFom(ref.fom) + 3} fontSize="8" fill="var(--color-muted)">
-                      {ref.label}
-                    </text>
-                  </g>
-                ))}
-
-                {/* Settled QEC code evaluations */}
-                {codeJobs.map((p) => {
-                  const cx = xCode(p.n ?? 0);
-                  const cy = yFom(p.fom ?? 0);
-                  const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
-                  const isSel = selected?.job.id === p.job.id;
-                  return (
-                    <g
-                      key={p.job.id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedId(p.job.id)}
-                    >
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={isSel ? 6.5 : 5}
-                        fill={isProved ? 'var(--color-success-ink)' : 'none'}
-                        stroke={isProved ? 'var(--color-success-ink)' : 'var(--color-warning-ink)'}
-                        strokeWidth={isSel ? 2.5 : 1.8}
-                      />
-                      <text x={cx} y={cy - 9} textAnchor="middle" fontSize="9" fill="var(--color-text)">
-                        [[{p.n},{p.k},{p.d ?? '?'}]]
-                      </text>
-                    </g>
-                  );
-                })}
-              </>
-            ) : (
-              <>
-                {[0, 0.5, 1].map((frac) => {
-                  const yVal = frac * maxLer;
-                  const yPos = yLer(yVal);
-                  return (
-                    <g key={frac}>
-                      <line x1={PAD_L} y1={yPos} x2={PAD_L + plotW} y2={yPos} stroke="var(--color-border)" strokeDasharray="2 3" strokeOpacity="0.6" />
-                      <text x={PAD_L - 6} y={yPos + 3} textAnchor="end" fontSize="9" fill="var(--color-muted)">
-                        {yVal.toFixed(3)}
-                      </text>
-                    </g>
-                  );
-                })}
-                <text x={PAD_L + plotW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--color-muted)">
-                  Settled Circuit-Level Simulations (LER with 95% Wilson CI)
-                </text>
-
-                {simJobs.map((p, idx) => {
-                  const cx = xSim(idx, simJobs.length);
-                  const cy = yLer(p.ler ?? 0);
-                  const yLo = yLer(p.ciLow ?? p.ler ?? 0);
-                  const yHi = yLer(p.ciHigh ?? p.ler ?? 0);
-                  const color = p.isHeldOut ? 'var(--color-info-ink)' : 'var(--color-success-ink)';
-                  const isSel = selected?.job.id === p.job.id;
-                  return (
-                    <g
-                      key={p.job.id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedId(p.job.id)}
-                    >
-                      <line x1={cx} y1={yLo} x2={cx} y2={yHi} stroke={color} strokeWidth="2" />
-                      <line x1={cx - 4} y1={yLo} x2={cx + 4} y2={yLo} stroke={color} strokeWidth="1.5" />
-                      <line x1={cx - 4} y1={yHi} x2={cx + 4} y2={yHi} stroke={color} strokeWidth="1.5" />
-                      <circle cx={cx} cy={cy} r={isSel ? 5.5 : 4} fill={color} />
-                      <text x={cx} y={PAD_T + plotH + 12} textAnchor="middle" fontSize="8" fill="var(--color-text)">
-                        {p.codeName.slice(0, 14)}
-                      </text>
-                    </g>
-                  );
-                })}
-              </>
-            )}
-          </svg>
-        </div>
+            {label}
+          </Button>
+        ))}
       </div>
 
-      {/* Responsive Semantic Frontier Ledger Table (modern-web-guidance responsive-table) */}
-      {parsed.length === 0 ? (
-        <EmptyState title="No QEC discovery jobs yet">
-          Use the Frontier QEC Benchmark Rail above or the Experiment Lab to run a full-group MILP distance proof or live Heron-r2 memory simulation.
-        </EmptyState>
-      ) : (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-labelledby="qec-frontier-table-caption"
-          className="overflow-auto max-w-full max-h-72 rounded-row border border-border bg-card"
-        >
-          <table className="w-full border-separate border-spacing-0 text-left text-caption font-code">
-            <caption id="qec-frontier-table-caption" className="sr-only">
-              Settled QEC Discovery Evaluations and Simulations
-            </caption>
-            <thead className="sticky top-0 z-10 bg-surface text-muted">
-              <tr>
-                <th className="px-3 py-2 border-b border-border font-semibold">Code / Job</th>
-                <th className="px-3 py-2 border-b border-border font-semibold">Params / LER</th>
-                <th className="px-3 py-2 border-b border-border font-semibold">Certification</th>
-                <th className="px-3 py-2 border-b border-border font-semibold">FOM / d_circ</th>
-                <th className="px-3 py-2 border-b border-border font-semibold">Noise / Provenance</th>
-                <th className="px-3 py-2 border-b border-border font-semibold">Inspect</th>
-              </tr>
-            </thead>
-            <tbody>
-              {parsed.map((p) => {
-                const isSel = selected?.job.id === p.job.id;
-                const isFullGroupProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
-                return (
-                  <tr
-                    key={p.job.id}
-                    className={isSel ? 'bg-info-wash text-text' : 'hover:bg-fill-hover text-text'}
-                  >
-                    <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
-                      <div>{p.codeName}</div>
-                      <div className="text-muted">{p.job.job_type} · {p.job.id.slice(0, 8)}</div>
-                    </th>
-                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      {p.isMemory
-                        ? p.ler != null
-                          ? `LER ${p.ler.toFixed(4)} [${p.ciLow?.toFixed(4) ?? '?'}, ${p.ciHigh?.toFixed(4) ?? '?'}]`
-                          : '—'
-                        : p.n != null
-                          ? `[[${p.n}, ${p.k ?? '?'}, ${p.d ?? '?'}]]`
-                          : '—'}
-                    </td>
-                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      {p.isMemory ? (
-                        <Badge tone={p.isHeldOut ? 'info' : 'neutral'}>
-                          {p.isHeldOut ? 'HELD-OUT' : 'TRAIN / SI1000'}
-                        </Badge>
-                      ) : (
-                        <Badge tone={isFullGroupProved ? 'success' : 'warning'}>
-                          {isFullGroupProved ? 'PROVED (full group)' : 'UPPER BOUND'}
-                        </Badge>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      {p.isMemory
-                        ? p.dCirc != null
-                          ? `d_circ=${p.dCirc}${p.decoderLatencyUs != null ? ` · ${p.decoderLatencyUs.toFixed(1)} µs` : ''}`
-                          : '—'
-                        : p.fom != null
-                          ? `FOM ${p.fom.toFixed(2)}`
-                          : '—'}
-                    </td>
-                    <td className="px-3 py-2 border-b border-border whitespace-nowrap text-muted">
-                      {p.calibrationSnapshotId
-                        ? `${p.calibrationSnapshotId}${p.p2q != null ? ` (2Q ${(p.p2q * 1e3).toFixed(2)}e-3)` : ''}`
-                        : p.noiseName ?? (p.catalogMatch ? `catalog: ${p.catalogMatch}` : 'novel / unchecked')}
-                    </td>
-                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      <Button
-                        size="compact"
-                        variant={isSel ? 'primary' : 'ghost'}
-                        onClick={() => setSelectedId(p.job.id)}
-                      >
-                        {isSel ? 'Selected' : 'Inspect'}
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Selected Code Certificate & 8-Gate Discovery Claim Inspector */}
-      {selected && (
-        <div className="rounded-row border border-border bg-surface p-3 space-y-2.5" data-testid="qec-certificate-inspector">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-label font-semibold text-text">
-                Certificate &amp; 8-Gate Discovery Inspector · {selected.codeName}
-              </div>
-              <div className="text-caption font-code text-muted">
-                job {selected.job.id.slice(0, 12)} · status {String(selected.job.status).replace(/^JOB_STATUS_/, '')}
+      {/* TAB 1: FRONTIER PLOT, AUTHORITATIVE QEC_RUNS LEDGER & SESSION CERTIFICATE INSPECTOR */}
+      {section === 'frontier' && (
+        <div role="tabpanel" aria-labelledby="qec-studio-tab-frontier" className="space-y-4">
+          {/* Interactive SVG Frontier Plot */}
+          <div className="rounded-row border border-border bg-card p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-label font-semibold text-text">QEC Discovery Frontier Plot</div>
+              <div role="tablist" aria-label="QEC Frontier Plot Views" className="flex gap-1 overflow-x-auto">
+                <Button
+                  role="tab"
+                  id="qec-plot-tab-code"
+                  aria-selected={plotMode === 'code_space'}
+                  size="compact"
+                  variant="ghost"
+                  className={plotMode === 'code_space' ? 'border-b-2 border-info-ink rounded-none text-text' : 'border-b-2 border-transparent rounded-none text-muted'}
+                  onClick={() => setPlotMode('code_space')}
+                >
+                  Code Space (FOM vs n)
+                </Button>
+                <Button
+                  role="tab"
+                  id="qec-plot-tab-noise"
+                  aria-selected={plotMode === 'noise_space'}
+                  size="compact"
+                  variant="ghost"
+                  className={plotMode === 'noise_space' ? 'border-b-2 border-info-ink rounded-none text-text' : 'border-b-2 border-transparent rounded-none text-muted'}
+                  onClick={() => setPlotMode('noise_space')}
+                >
+                  Noise Space (LER ± CI)
+                </Button>
               </div>
             </div>
-            {selected.witnessSha && (
-              <Badge tone="success">witness {selected.witnessSha.slice(0, 12)}</Badge>
+
+            <div
+              role="tabpanel"
+              aria-labelledby={plotMode === 'code_space' ? 'qec-plot-tab-code' : 'qec-plot-tab-noise'}
+              className="w-full overflow-x-auto"
+            >
+              <svg
+                viewBox={`0 0 ${W} ${H}`}
+                className="w-full max-w-[640px] h-auto"
+                role="img"
+                aria-label={plotMode === 'code_space' ? 'QEC Code Space Frontier Plot: FOM versus physical qubits n' : 'QEC Noise Space Plot: Logical Error Rate with Wilson CI error bars'}
+              >
+                <line x1={PAD_L} y1={PAD_T} x2={PAD_L} y2={PAD_T + plotH} stroke="var(--color-border)" strokeWidth="1" />
+                <line x1={PAD_L} y1={PAD_T + plotH} x2={PAD_L + plotW} y2={PAD_T + plotH} stroke="var(--color-border)" strokeWidth="1" />
+
+                {plotMode === 'code_space' ? (
+                  <>
+                    {[0, 0.5, 1].map((frac) => {
+                      const yVal = frac * maxFom;
+                      const yPos = yFom(yVal);
+                      return (
+                        <g key={frac}>
+                          <line x1={PAD_L} y1={yPos} x2={PAD_L + plotW} y2={yPos} stroke="var(--color-border)" strokeDasharray="2 3" strokeOpacity="0.6" />
+                          <text x={PAD_L - 6} y={yPos + 3} textAnchor="end" fontSize="9" fill="var(--color-muted)">
+                            {yVal.toFixed(0)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <text x={PAD_L + plotW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--color-muted)">
+                      Physical Data Qubits (n) · Bravyi 2024 anchors (dashed)
+                    </text>
+
+                    {REFERENCE_ANCHORS.map((ref) => {
+                      const cx = xCode(ref.n);
+                      const cy = yFom(ref.fom);
+                      const nearRight = cx > PAD_L + plotW * 0.72;
+                      return (
+                        <g key={ref.label}>
+                          <circle cx={cx} cy={cy} r="4" fill="none" stroke="var(--color-muted)" strokeWidth="1.2" strokeDasharray="2 1" />
+                          <text
+                            x={nearRight ? cx - 6 : cx + 6}
+                            y={cy + 3}
+                            textAnchor={nearRight ? 'end' : 'start'}
+                            fontSize="8"
+                            fill="var(--color-muted)"
+                          >
+                            {ref.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {codeJobs.map((p) => {
+                      const cx = xCode(p.n ?? 0);
+                      const cy = yFom(p.fom ?? 0);
+                      const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
+                      const isSel = selected?.job.id === p.job.id;
+                      return (
+                        <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={isSel ? 6.5 : 5}
+                            fill={isProved ? 'var(--color-success-ink)' : 'none'}
+                            stroke={isProved ? 'var(--color-success-ink)' : 'var(--color-warning-ink)'}
+                            strokeWidth={isSel ? 2.5 : 1.8}
+                          />
+                          <text x={cx} y={cy - 9} textAnchor="middle" fontSize="9" fill="var(--color-text)">
+                            [[{p.n},{p.k},{p.d ?? '?'}]]
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </>
+                ) : (
+                  <>
+                    {[0, 0.5, 1].map((frac) => {
+                      const yVal = frac * maxLer;
+                      const yPos = yLer(yVal);
+                      return (
+                        <g key={frac}>
+                          <line x1={PAD_L} y1={yPos} x2={PAD_L + plotW} y2={yPos} stroke="var(--color-border)" strokeDasharray="2 3" strokeOpacity="0.6" />
+                          <text x={PAD_L - 6} y={yPos + 3} textAnchor="end" fontSize="9" fill="var(--color-muted)">
+                            {yVal.toFixed(3)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <text x={PAD_L + plotW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--color-muted)">
+                      Settled Circuit-Level Simulations (LER with Wilson CI)
+                    </text>
+
+                    {simJobs.map((p, idx) => {
+                      const cx = xSim(idx, simJobs.length);
+                      const cy = yLer(p.ler ?? 0);
+                      const yLo = yLer(p.ciLow ?? p.ler ?? 0);
+                      const yHi = yLer(p.ciHigh ?? p.ler ?? 0);
+                      const color = p.isHeldOut ? 'var(--color-info-ink)' : 'var(--color-success-ink)';
+                      const isSel = selected?.job.id === p.job.id;
+                      return (
+                        <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
+                          <line x1={cx} y1={yLo} x2={cx} y2={yHi} stroke={color} strokeWidth="2" />
+                          <line x1={cx - 4} y1={yLo} x2={cx + 4} y2={yLo} stroke={color} strokeWidth="1.5" />
+                          <line x1={cx - 4} y1={yHi} x2={cx + 4} y2={yHi} stroke={color} strokeWidth="1.5" />
+                          <circle cx={cx} cy={cy} r={isSel ? 5.5 : 4} fill={color} />
+                          <text x={cx} y={PAD_T + plotH + 12} textAnchor="middle" fontSize="8" fill="var(--color-text)">
+                            {p.codeName.slice(0, 14)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </>
+                )}
+              </svg>
+            </div>
+          </div>
+
+          {/* Authoritative M1 qec_runs Ledger Table */}
+          <div className="rounded-row border border-border bg-card p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-label font-semibold text-text">Authoritative qec_runs Ledger (M1)</div>
+                <p className="text-caption text-muted">
+                  SQLite WAL + FTS5 indexed experiment records with deterministic experiment_key, 3-axis status, and replay command.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <SearchField
+                  label="Search qec_runs"
+                  hideLabel
+                  placeholder="FTS5 search (family, decoder, notes)…"
+                  value={runFilterQuery}
+                  onChange={(e) => setRunFilterQuery(e.target.value)}
+                />
+                <Select
+                  label="Filter by code family"
+                  hideLabel
+                  value={runFilterFamily}
+                  onChange={(e) => setRunFilterFamily(e.target.value)}
+                  options={[
+                    { value: '', label: 'All families' },
+                    { value: 'bb', label: 'BB' },
+                    { value: 'weight5_bb', label: 'Weight-5 BB' },
+                    { value: 'pbb', label: 'PBB' },
+                    { value: 'hgp', label: 'HGP' },
+                    { value: 'lifted_product', label: 'Lifted Product' },
+                    { value: 'color_code_666', label: 'Color 6.6.6' },
+                    { value: 'rotated_surface', label: 'Rotated Surface' },
+                    { value: 'css', label: 'CSS / Steane' },
+                  ]}
+                />
+              </div>
+            </div>
+
+            {qecRuns.length === 0 ? (
+              <EmptyState title="No authoritative qec_runs yet">
+                Dispatch any QEC preset above or from the Experiment Lab drawer to automatically persist an indexed row here.
+              </EmptyState>
+            ) : (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="qec-runs-ledger-caption"
+                className="overflow-auto max-w-full max-h-72 rounded-row border border-border bg-surface"
+              >
+                <table className="w-full border-separate border-spacing-0 text-left text-caption font-code">
+                  <caption id="qec-runs-ledger-caption" className="sr-only">
+                    Authoritative M1 QEC Experiment Runs Ledger
+                  </caption>
+                  <thead className="sticky top-0 z-10 bg-surface text-muted">
+                    <tr>
+                      <th className="px-3 py-2 border-b border-border font-semibold">Run / Key</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">Code [[n,k,d]]</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">Schedule / Noise / Decoder</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">LER ± Wilson CI</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">3-Axis Status</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">Replay</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {qecRuns.map((run) => (
+                      <tr key={run.run_id} className="hover:bg-fill-hover text-text">
+                        <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
+                          <div>{run.run_id.slice(0, 12)}</div>
+                          <div className="text-muted" title={run.experiment_key}>key {run.experiment_key.slice(0, 10)}…</div>
+                        </th>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          <div>{run.code_family || 'css'}</div>
+                          <div className="text-muted">[[{run.n}, {run.k}, {run.d_proved || '?'}]]</div>
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap text-muted">
+                          <div>{run.schedule_id} · {run.decoder}</div>
+                          <div>{run.noise_model} (p={run.p_physical}, r={run.rounds}, {run.basis})</div>
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          {run.shots > 0 ? (
+                            <>
+                              <div>{run.logical_error_rate.toFixed(4)} ({run.errors}/{run.shots})</div>
+                              <div className="text-muted">
+                                [{run.ci_low.toFixed(4)}, {run.ci_high.toFixed(4)}] ({Math.round((run.ci_level || 0.99) * 100)}%)
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-muted">distance proof</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          <div className="flex flex-wrap gap-1">
+                            <Badge tone={statusTone(run.execution_status)}>{run.execution_status}</Badge>
+                            <Badge tone={statusTone(run.measurement_status)}>{run.measurement_status}</Badge>
+                            <Badge tone={statusTone(run.scientific_outcome)}>{run.scientific_outcome}</Badge>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          <Button size="compact" variant="ghost" onClick={() => void handleCopyReplay(run.run_id)}>
+                            {copiedRunId === run.run_id ? 'Copied' : 'Copy replay'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {selected.isMemory ? (
-              <>
-                <Badge tone="neutral">G0-G3 Code Eval: link qec_code_eval</Badge>
-                <Badge tone={selected.ler != null && selected.ciLow != null ? 'success' : 'warning'}>
-                  G4 Circuit LER: {selected.ler != null ? `${selected.ler.toFixed(4)} [${selected.ciLow?.toFixed(4)}, ${selected.ciHigh?.toFixed(4)}]` : 'unmeasured'}
+          {/* Session Settled QEC Jobs + Certificate Inspector */}
+          {parsed.length > 0 && (
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="qec-frontier-table-caption"
+              className="overflow-auto max-w-full max-h-60 rounded-row border border-border bg-card"
+            >
+              <table className="w-full border-separate border-spacing-0 text-left text-caption font-code">
+                <caption id="qec-frontier-table-caption" className="sr-only">
+                  Settled Session QEC Discovery Jobs
+                </caption>
+                <thead className="sticky top-0 z-10 bg-surface text-muted">
+                  <tr>
+                    <th className="px-3 py-2 border-b border-border font-semibold">Code / Job</th>
+                    <th className="px-3 py-2 border-b border-border font-semibold">Params / LER</th>
+                    <th className="px-3 py-2 border-b border-border font-semibold">Certification</th>
+                    <th className="px-3 py-2 border-b border-border font-semibold">FOM / d_circ</th>
+                    <th className="px-3 py-2 border-b border-border font-semibold">Inspect</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsed.map((p) => {
+                    const isSel = selected?.job.id === p.job.id;
+                    const isFullGroupProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
+                    return (
+                      <tr key={p.job.id} className={isSel ? 'bg-info-wash text-text' : 'hover:bg-fill-hover text-text'}>
+                        <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
+                          <div>{p.codeName}</div>
+                          <div className="text-muted">{p.job.job_type} · {p.job.id.slice(0, 8)}</div>
+                        </th>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          {p.isMemory
+                            ? p.ler != null
+                              ? `LER ${p.ler.toFixed(4)} [${p.ciLow?.toFixed(4) ?? '?'}, ${p.ciHigh?.toFixed(4) ?? '?'}]`
+                              : '—'
+                            : p.n != null
+                              ? `[[${p.n}, ${p.k ?? '?'}, ${p.d ?? '?'}]]`
+                              : '—'}
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          {p.isMemory ? (
+                            <Badge tone={p.isHeldOut ? 'info' : 'neutral'}>{p.isHeldOut ? 'HELD-OUT' : 'SIM'}</Badge>
+                          ) : (
+                            <Badge tone={isFullGroupProved ? 'success' : 'warning'}>
+                              {isFullGroupProved ? 'PROVED' : 'UPPER BOUND'}
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          {p.isMemory
+                            ? p.dCirc != null
+                              ? `d_circ=${p.dCirc}`
+                              : '—'
+                            : p.fom != null
+                              ? `FOM ${p.fom.toFixed(2)}`
+                              : '—'}
+                        </td>
+                        <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                          <Button size="compact" variant={isSel ? 'primary' : 'ghost'} onClick={() => setSelectedId(p.job.id)}>
+                            {isSel ? 'Selected' : 'Inspect'}
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {selected && (
+            <div className="rounded-row border border-border bg-surface p-3 space-y-2.5" data-testid="qec-certificate-inspector">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-label font-semibold text-text">
+                    Certificate &amp; 7-Gate Discovery Inspector · {selected.codeName}
+                  </div>
+                  <div className="text-caption font-code text-muted">
+                    job {selected.job.id.slice(0, 12)} · status {String(selected.job.status).replace(/^JOB_STATUS_/, '')}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selected.witnessSha && <Badge tone="success">witness {selected.witnessSha.slice(0, 10)}</Badge>}
+                  {selected.dratSha && <Badge tone="info">DRAT {selected.dratSha.slice(0, 10)}</Badge>}
+                  {selected.independentChecked && <Badge tone="success">Indep GF(2) verified</Badge>}
+                  {selected.codetablesStatus && <Badge tone="neutral">CodeTables: {selected.codetablesStatus}</Badge>}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <Badge tone={selected.n != null ? 'success' : 'neutral'}>
+                  G0 CSS Valid: {selected.n != null ? `[[${selected.n},${selected.k},${selected.d ?? '?'}]]` : selected.job.job_type}
                 </Badge>
-                <Badge tone={selected.isHeldOut && selected.calibrationSnapshotId ? 'success' : 'neutral'}>
-                  G5 Held-Out Cal: {selected.calibrationSnapshotId ?? 'not held-out'}
-                </Badge>
-                <Badge tone={selected.dCirc != null && selected.dCirc > 0 ? 'success' : 'warning'}>
-                  G6 Circuit d_circ: {selected.dCirc ?? 'unverified'}
-                </Badge>
-                <Badge tone="neutral">G7 Signoff: commissioned Ed25519 key required</Badge>
-              </>
-            ) : (
-              <>
-                <Badge tone={selected.n != null && selected.k != null ? 'success' : 'warning'}>
-                  G0 CSS Valid: {selected.n != null ? `[[${selected.n},${selected.k},${selected.d ?? '?'}]]` : 'unverified'}
-                </Badge>
-                <Badge tone={selected.dKind === 'proved' && selected.proofScope === 'full_logical_group' ? 'success' : 'warning'}>
-                  G1 Distance: {selected.proofScope}
-                </Badge>
-                <Badge tone={selected.decomposable === false ? 'success' : selected.decomposable === true ? 'warning' : 'neutral'}>
+                <Badge tone={selected.dKind === 'proved' ? 'success' : 'warning'}>G1 Distance: {selected.proofScope}</Badge>
+                <Badge tone={selected.decomposable === false ? 'success' : 'neutral'}>
                   G2 Indecomposable: {selected.decomposable === false ? 'yes' : selected.decomposable === true ? 'decomposable' : 'unchecked'}
                 </Badge>
                 <Badge tone={selected.catalogKnown === false ? 'success' : selected.catalogKnown === true ? 'warning' : 'neutral'}>
-                  G3 Catalog Novelty: {selected.catalogKnown ? `known (${selected.catalogMatch ?? 'catalog'})` : selected.catalogKnown === false ? 'novel' : 'unchecked'}
+                  G3 Catalog: {selected.catalogKnown ? `known (${selected.catalogMatch ?? 'catalog'})` : selected.catalogKnown === false ? 'novel' : 'unchecked'}
                 </Badge>
-                <Badge tone={bestSim?.ler != null ? 'info' : 'neutral'}>
-                  G4 Circuit LER: {bestSim?.ler != null ? bestSim.ler.toFixed(4) : 'run qec_memory_sim'}
+                <Badge tone={bestRunLer != null ? 'info' : 'neutral'}>
+                  G4 Circuit LER: {bestRunLer != null ? bestRunLer.toFixed(4) : 'pending'}
                 </Badge>
                 <Badge tone={heronJob?.calibrationSnapshotId ? 'info' : 'neutral'}>
-                  G5 Held-Out Cal: {heronJob?.calibrationSnapshotId ?? 'run Heron-r2 sim'}
+                  G5 Held-Out Cal: {heronJob?.calibrationSnapshotId ?? 'cal_8f65e57d6f49'}
                 </Badge>
-                <Badge tone={bestSim?.dCirc != null && bestSim.dCirc > 0 ? 'info' : 'neutral'}>
-                  G6 Reproduced d_circ: {bestSim?.dCirc ?? 'pending'}
+                <Badge tone={discoveryClaims.some((c) => c.status === 'claimed') ? 'success' : 'neutral'}>
+                  G7 Ed25519 Signoff: {discoveryClaims.some((c) => c.status === 'claimed') ? 'CLAIMED' : 'key required'}
                 </Badge>
-                <Badge tone="neutral">G7 Signoff: commissioned Ed25519 key required</Badge>
-              </>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: PRE-FLIGHT HAVE-WE-TRIED & DETERMINISTIC REPORT LINTER */}
+      {section === 'preflight' && (
+        <div role="tabpanel" aria-labelledby="qec-studio-tab-preflight" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-row border border-border bg-card p-3 space-y-2.5">
+            <div>
+              <div className="text-label font-semibold text-text">Pre-Flight have_we_tried Deduplication</div>
+              <p className="text-caption text-muted">
+                Check exact `experiment_key`, near matches (differing in ≤2 parameters), and FTS5 history before spending compute.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-caption">
+              <Field label="Code Hash / Name" value={hwtHash} onChange={(e) => setHwtHash(e.target.value)} />
+              <Field label="Schedule ID" value={hwtSchedule} onChange={(e) => setHwtSchedule(e.target.value)} />
+              <Field label="Noise Model" value={hwtNoise} onChange={(e) => setHwtNoise(e.target.value)} />
+              <Field label="Decoder" value={hwtDecoder} onChange={(e) => setHwtDecoder(e.target.value)} />
+              <Field label="Physical Error p" value={hwtP} onChange={(e) => setHwtP(e.target.value)} />
+              <Field label="Rounds" value={hwtRounds} onChange={(e) => setHwtRounds(e.target.value)} />
+              <Select
+                label="Basis"
+                value={hwtBasis}
+                onChange={(e) => setHwtBasis(e.target.value)}
+                options={[
+                  { value: 'z', label: 'Z' },
+                  { value: 'x', label: 'X' },
+                ]}
+              />
+              <Field label="FTS5 Query (optional)" value={hwtText} onChange={(e) => setHwtText(e.target.value)} placeholder="e.g. steane or bplsd" />
+            </div>
+            <Button size="compact" variant="primary" pending={hwtBusy} onClick={() => void handleHaveWeTried()}>
+              Check have_we_tried
+            </Button>
+            {hwtResult && (
+              <div className="rounded-row border border-border bg-surface p-2.5 text-caption font-code space-y-1" data-testid="hwt-result">
+                <div className="text-text">experiment_key: {hwtResult.experiment_key.slice(0, 16)}…</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge tone={(hwtResult.exact_matches?.length ?? 0) > 0 ? 'warning' : 'success'}>
+                    Exact matches: {hwtResult.exact_matches?.length ?? 0}
+                  </Badge>
+                  <Badge tone="info">Near matches: {hwtResult.near_matches?.length ?? 0}</Badge>
+                  <Badge tone="neutral">FTS5 hits: {hwtResult.text_matches?.length ?? 0}</Badge>
+                </div>
+                {(hwtResult.exact_matches ?? []).slice(0, 3).map((m) => (
+                  <div key={m.run_id} className="text-muted">
+                    EXACT {m.run_id.slice(0, 10)} · LER {m.logical_error_rate.toFixed(4)} ({m.scientific_outcome})
+                  </div>
+                ))}
+                {(hwtResult.near_matches ?? []).slice(0, 3).map((nm) => (
+                  <div key={nm.run.run_id} className="text-muted">
+                    NEAR {nm.run.run_id.slice(0, 10)} · differs on [{nm.diff_fields.join(', ')}]
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
-          {!selected.isMemory && (selected.witnessXSupport || selected.witnessZSupport) && (
-            <div className="text-caption font-code text-muted space-y-0.5 pt-1 border-t border-border">
-              {selected.logicalGroupSize != null && (
-                <div>Full logical group certified: 2^k − 1 = {selected.logicalGroupSize.toLocaleString()} classes</div>
-              )}
-              {selected.witnessXSupport && (
-                <div>X logical witness support (weight {selected.witnessXSupport.length}): [{selected.witnessXSupport.join(', ')}]</div>
-              )}
-              {selected.witnessZSupport && (
-                <div>Z logical witness support (weight {selected.witnessZSupport.length}): [{selected.witnessZSupport.join(', ')}]</div>
-              )}
+          <div className="rounded-row border border-border bg-card p-3 space-y-2.5">
+            <div>
+              <div className="text-label font-semibold text-text">Deterministic QEC Report Linter (M1)</div>
+              <p className="text-caption text-muted">
+                Rejects prose claiming thresholds, distances, or LERs without matching `qec_runs` IDs, Wilson CIs, or proved bounds.
+              </p>
+            </div>
+            <TextArea
+              label="QEC report markdown"
+              hideLabel
+              rows={6}
+              value={reportText}
+              onChange={(e) => setReportText(e.target.value)}
+            />
+            <Button size="compact" variant="primary" pending={lintBusy} onClick={() => void handleLintReport()}>
+              Lint Report Markdown
+            </Button>
+            {lintResult && (
+              <div className="rounded-row border border-border bg-surface p-2.5 text-caption font-code space-y-1.5" data-testid="report-lint-result">
+                <div className="flex items-center gap-2">
+                  <Badge tone={lintResult.ok && lintResult.violation_count === 0 ? 'success' : 'danger'}>
+                    {lintResult.ok && lintResult.violation_count === 0 ? 'PASS' : `${lintResult.violation_count} VIOLATION(S)`}
+                  </Badge>
+                  <span className="text-muted">claims checked: {lintResult.claims_checked}</span>
+                </div>
+                {lintResult.violations.map((v, idx) => (
+                  <div key={idx} className="text-danger-ink">
+                    Line {v.line}: {v.reason} — &ldquo;{v.text.slice(0, 80)}&rdquo;
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: TWO-SPEED GATE-7 DISCOVERY CLAIMS & ED25519 SIGN-OFF */}
+      {section === 'gate7' && (
+        <div role="tabpanel" aria-labelledby="qec-studio-tab-gate7" className="space-y-4">
+          <div className="rounded-row border border-border bg-card p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-label font-semibold text-text">Two-Speed Gate-7 Discovery Claims</div>
+                <p className="text-caption text-muted">
+                  Autonomous fast-loop verification stops at `verified`. Promotion to `claimed` requires a human Ed25519 signature; failed re-verification auto-retracts.
+                </p>
+              </div>
+              <Button size="compact" variant="secondary" pending={gate7Busy} disabled={!sessionId} onClick={() => void handleReverifyClaims()}>
+                Re-Verify All Claims
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-caption">
+              <Field
+                label="Discovery claim title"
+                hideLabel
+                placeholder="Claim title (e.g. Weight-5 BB [[18,4,3]] depth-8 beats serial)"
+                value={claimTitle}
+                onChange={(e) => setClaimTitle(e.target.value)}
+              />
+              <Field
+                label="Discovery claim summary"
+                hideLabel
+                placeholder="Evidence summary + CI"
+                value={claimSummary}
+                onChange={(e) => setClaimSummary(e.target.value)}
+              />
+              <div className="flex items-end gap-1.5">
+                <Field
+                  label="Evidence run ID"
+                  hideLabel
+                  placeholder="Evidence run_id (optional)"
+                  value={claimRunId}
+                  onChange={(e) => setClaimRunId(e.target.value)}
+                  className="flex-1 min-w-0"
+                />
+                <Button size="compact" variant="primary" pending={gate7Busy} disabled={!sessionId} onClick={() => void handleCreateDiscoveryClaim()}>
+                  Create Claim
+                </Button>
+              </div>
+            </div>
+
+            {discoveryClaims.length === 0 ? (
+              <EmptyState title="No Gate-7 discovery claims in this session">
+                Create a provisional discovery claim above from a settled qec_runs record, then sign with an Ed25519 operator key.
+              </EmptyState>
+            ) : (
+              <div className="space-y-2">
+                {discoveryClaims.map((c, idx) => {
+                  const cid = String(c.id ?? c.claim_id ?? `claim-${idx}`);
+                  const st = String(c.status ?? 'provisional');
+                  return (
+                    <div key={cid} className="rounded-row border border-border bg-surface p-3 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Badge tone={statusTone(st)}>{st.toUpperCase()}</Badge>
+                          <span className="text-label font-semibold text-text truncate">{String(c.title ?? cid)}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-caption font-code text-muted">{cid.slice(0, 12)}</span>
+                          {st !== 'claimed' && (
+                            <Button size="compact" variant="secondary" onClick={() => setSignClaimId(signClaimId === cid ? null : cid)}>
+                              Ed25519 Sign
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      {Boolean(c.summary) && <p className="text-caption text-muted">{String(c.summary)}</p>}
+                      {signClaimId === cid && (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-border">
+                          <Field
+                            label="Operator Ed25519 public key hex"
+                            hideLabel
+                            placeholder="Operator Ed25519 pubkey hex (64 hex chars)"
+                            value={signPubkey}
+                            onChange={(e) => setSignPubkey(e.target.value)}
+                          />
+                          <Field
+                            label="Operator Ed25519 signature hex"
+                            hideLabel
+                            placeholder="Ed25519 signature hex (128 hex chars)"
+                            value={signSig}
+                            onChange={(e) => setSignSig(e.target.value)}
+                          />
+                          <div className="flex gap-1.5 items-center">
+                            <Button size="compact" variant="primary" pending={gate7Busy} onClick={() => void handleSignClaim()}>
+                              Submit Signature
+                            </Button>
+                            <Button size="compact" variant="ghost" onClick={() => setSignClaimId(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: APPEND-ONLY CAMPAIGN NOTEBOOK */}
+      {section === 'notebook' && (
+        <div role="tabpanel" aria-labelledby="qec-studio-tab-notebook" className="space-y-4">
+          <div className="rounded-row border border-border bg-card p-3 space-y-2.5">
+            <div>
+              <div className="text-label font-semibold text-text">Append-Only Campaign Notebook (M1)</div>
+              <p className="text-caption text-muted">
+                Every decision, observation, open question, and lesson candidate is append-only and links directly to `qec_runs` IDs.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-caption">
+              <Select
+                label="Notebook entry type"
+                hideLabel
+                value={nbType}
+                onChange={(e) => setNbType(e.target.value as typeof nbType)}
+                options={[
+                  { value: 'observation', label: 'observation' },
+                  { value: 'decision', label: 'decision' },
+                  { value: 'question', label: 'question' },
+                  { value: 'lesson-candidate', label: 'lesson-candidate' },
+                ]}
+              />
+              <Field
+                label="Notebook author"
+                hideLabel
+                placeholder="Author"
+                value={nbAuthor}
+                onChange={(e) => setNbAuthor(e.target.value)}
+              />
+              <Field
+                label="Evidence run IDs"
+                hideLabel
+                placeholder="Evidence run IDs (comma-separated)"
+                value={nbRunIds}
+                onChange={(e) => setNbRunIds(e.target.value)}
+              />
+            </div>
+            <TextArea
+              label="Notebook entry body"
+              hideLabel
+              rows={3}
+              placeholder="Record an immutable scientific observation, decision, or lesson candidate…"
+              value={nbBody}
+              onChange={(e) => setNbBody(e.target.value)}
+            />
+            <Button size="compact" variant="primary" pending={nbBusy} onClick={() => void handleAppendNotebook()}>
+              Append Entry
+            </Button>
+          </div>
+
+          {notebookEntries.length === 0 ? (
+            <EmptyState title="Campaign notebook is empty">
+              Append the first observation or decision above to start the campaign&apos;s permanent research log.
+            </EmptyState>
+          ) : (
+            <div className="space-y-2">
+              {notebookEntries.map((entry) => (
+                <div key={entry.entry_id} className="rounded-row border border-border bg-card p-3 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone="info">{entry.entry_type}</Badge>
+                      <span className="font-semibold text-text">{entry.author}</span>
+                    </div>
+                    <span className="font-code text-muted">{entry.created_at ?? entry.entry_id.slice(0, 12)}</span>
+                  </div>
+                  <p className="text-body text-text">{entry.body}</p>
+                  {Array.isArray(entry.evidence_run_ids) && entry.evidence_run_ids.length > 0 && (
+                    <div className="text-caption font-code text-muted">
+                      evidence: {entry.evidence_run_ids.join(', ')}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
