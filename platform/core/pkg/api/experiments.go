@@ -159,7 +159,7 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	jobType, ok := experimentJobType(kind)
 	if !ok {
-		WriteAPIError(w, "bad_request", "unknown experiment kind: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, or conjecture", nil)
+		WriteAPIError(w, "bad_request", "unknown experiment kind: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_b, qec_campaign_a, or qec_magic_state_search", nil)
 		return
 	}
 	spec["kind"] = kind

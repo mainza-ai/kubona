@@ -856,6 +856,110 @@ export async function runTribunal(
   }
 }
 
+export async function streamTribunal(
+  sessionId: string,
+  prompt: string,
+  callbacks: {
+    onStart?: (roles: string[]) => void;
+    onTurn?: (turn: import('@/types').TribunalTurn) => void;
+  } = {},
+): Promise<{ tribunal: import('@/types').TribunalResult; assistant_message?: ChatMessage; campaign?: import('@/types').CampaignState } | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/chat/tribunal`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...authHeaders(),
+      },
+      body: JSON.stringify({ session_id: sessionId, prompt, stream: true }),
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(txt || `Tribunal failed (HTTP ${res.status})`);
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      const json = (await res.json()) as {
+        tribunal: import('@/types').TribunalResult;
+        assistant_message?: ChatMessage;
+        campaign?: import('@/types').CampaignState;
+      };
+      if (json?.tribunal?.turns) {
+        for (const t of json.tribunal.turns) callbacks.onTurn?.(t);
+      }
+      return json;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let donePayload: {
+      tribunal: import('@/types').TribunalResult;
+      assistant_message?: ChatMessage;
+      campaign?: import('@/types').CampaignState;
+    } | null = null;
+    let streamError: string | null = null;
+
+    const handleFrame = (frame: string) => {
+      let event = 'message';
+      const dataLines: string[] = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+      }
+      if (dataLines.length === 0) return;
+      const raw = dataLines.join('\n');
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (event === 'start' && Array.isArray(parsed.roles)) {
+        callbacks.onStart?.(parsed.roles.map(String));
+      } else if (event === 'turn') {
+        callbacks.onTurn?.(parsed as unknown as import('@/types').TribunalTurn);
+      } else if (event === 'done') {
+        donePayload = parsed as unknown as {
+          tribunal: import('@/types').TribunalResult;
+          assistant_message?: ChatMessage;
+          campaign?: import('@/types').CampaignState;
+        };
+      } else if (event === 'error') {
+        streamError = String(parsed.error || 'Tribunal stream error');
+      }
+    };
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: !done });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? '';
+        for (const frame of parts) {
+          if (frame.trim()) handleFrame(frame);
+        }
+      }
+      if (done) {
+        if (buffer.trim()) handleFrame(buffer);
+        break;
+      }
+    }
+    if (streamError) throw new Error(streamError);
+    return donePayload
+      ? (contract('tribunal.run', donePayload) as unknown as {
+          tribunal: import('@/types').TribunalResult;
+          assistant_message?: ChatMessage;
+          campaign?: import('@/types').CampaignState;
+        })
+      : null;
+  } catch (err) {
+    console.error('Failed to stream tribunal:', err);
+    throw err;
+  }
+}
+
 // T-16: resume a tribunal from an exported turn bundle (R4 flow). The
 // route exists with no surface yet — this client is the future console
 // flow's calling convention (session-scoped, bearer-or-cookie like
@@ -1340,6 +1444,18 @@ export async function fetchExperimentExport(sessionId: string): Promise<Experime
     throw new Error(String(body.message || body.error || `experiment export refused (HTTP ${res.status})`).slice(0, 280));
   }
   return contract('experiment.export', body) as unknown as ExperimentExportEnvelope;
+}
+
+export async function fetchSessionROCrate(sessionId: string): Promise<Record<string, unknown>> {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/rocrate`, {
+    cache: 'no-store',
+    headers: authHeaders(),
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(String(body.message || body.error || `RO-Crate export refused (HTTP ${res.status})`).slice(0, 280));
+  }
+  return contract('session.rocrate', body) as unknown as Record<string, unknown>;
 }
 
 export async function fetchCampaignResult(sessionId: string): Promise<ApiResult<import('@/types').CampaignState | null>> {
@@ -3626,10 +3742,16 @@ export function registerTenantAdminKey(
   }, operatorToken);
 }
 
-export async function createLab(id: string, displayName: string): Promise<{ ok: true; tenant: Lab } | { ok: false; error: string; unknown?: boolean }> {
+export async function createLab(
+  id: string,
+  displayName: string,
+  operatorToken?: string,
+): Promise<{ ok: true; tenant: Lab } | { ok: false; error: string; unknown?: boolean }> {
   try {
+    const trimmed = operatorToken?.trim();
     const tenant = (await requestOperation('createLab', {
       body: { id, display_name: displayName },
+      ...(trimmed ? { headers: { Authorization: `Bearer ${trimmed}` } } : {}),
     })) as unknown as Lab;
     return { ok: true, tenant };
   } catch (err) {
@@ -6085,7 +6207,7 @@ export async function createSessionDiscoveryClaim(
 export async function signSessionDiscoveryClaim(
   sessionId: string,
   claimId: string,
-  body: { operator_pubkey_hex: string; operator_signature_hex: string },
+  body: { status?: string; operator_pubkey_hex?: string; operator_signature_hex?: string },
 ): Promise<{ ok: true; claim: Record<string, unknown> } | { ok: false; error: string }> {
   try {
     const res = await apiFetch(

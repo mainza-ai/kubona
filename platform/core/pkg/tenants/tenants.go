@@ -300,6 +300,24 @@ func (m *Manager) SetAdminKey(tenantID, newPubkeyHex string, action *AdminAction
 	return m.GetTenant(tenantID)
 }
 
+// SetInitialCeiling applies a provisioning-time spend ceiling before an admin
+// key is bound (caller is responsible for checking operator authority when
+// ceilingUSD exceeds DefaultCeilingUSD).
+func (m *Manager) SetInitialCeiling(tenantID string, ceilingUSD float64) (*Tenant, error) {
+	if ceilingUSD <= 0 {
+		return nil, fmt.Errorf("ceiling must be positive")
+	}
+	ceilingMicro, cerr := money.FromUSD(ceilingUSD)
+	if cerr != nil {
+		return nil, fmt.Errorf("ceiling: %w", cerr)
+	}
+	if _, err := m.ledger.DB().Exec(`UPDATE tenants SET spend_ceiling_micro_usd = ? WHERE id = ?`, int64(ceilingMicro), tenantID); err != nil {
+		return nil, err
+	}
+	m.ledger.AppendEvent(tenantID, "tenant_ceiling_initialized", map[string]any{"tenant_id": tenantID, "spend_ceiling_usd": ceilingUSD})
+	return m.GetTenant(tenantID)
+}
+
 // SetCeiling changes the tenant spend ceiling (admin-signed).
 func (m *Manager) SetCeiling(action *AdminAction, ceilingUSD float64) (*Tenant, error) {
 	t, err := m.verifyAdmin(action)

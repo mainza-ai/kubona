@@ -10,6 +10,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
 // ToolObservation is one observation the model saw, addressable by [oN].
@@ -101,10 +104,30 @@ func observationNumbers(raw json.RawMessage) []float64 {
 	return out
 }
 
+func halfULP(raw string) float64 {
+	idx := strings.IndexByte(raw, '.')
+	if idx < 0 {
+		return 0.5
+	}
+	decimals := len(raw) - idx - 1
+	if decimals <= 0 || decimals > 12 {
+		return 0
+	}
+	return 0.5 * math.Pow10(-decimals)
+}
+
 func numberMatches(reply float64, candidates []float64) bool {
+	return numberMatchesRaw("", reply, candidates)
+}
+
+func numberMatchesRaw(raw string, reply float64, candidates []float64) bool {
+	ulp := 0.0
+	if raw != "" && strings.Contains(raw, ".") {
+		ulp = halfULP(raw) + 1e-9
+	}
 	for _, candidate := range candidates {
-		tolerance := 1e-6 + 0.001*math.Abs(candidate)
-		if math.Abs(reply-candidate) <= tolerance {
+		tol := math.Max(1e-6+0.001*math.Abs(candidate), ulp)
+		if math.Abs(reply-candidate) <= tol {
 			return true
 		}
 	}
@@ -113,14 +136,36 @@ func numberMatches(reply float64, candidates []float64) bool {
 
 // CheckCitations produces the persisted citation report for one reply.
 func CheckCitations(reply string, observations []ToolObservation) CitationReport {
+	return CheckCitationsWithEvidence(reply, observations, nil)
+}
+
+// CheckCitationsWithEvidence verifies explicit [oN] citations against tool
+// observations and additionally grounds uncited numbers against settled
+// session jobs and authoritative qec_runs (G-11) without relaxing strict
+// mismatch detection on explicit [oN] tags or fabricated numbers.
+func CheckCitationsWithEvidence(reply string, observations []ToolObservation, sessionEvidence []ToolObservation) CitationReport {
 	report := CitationReport{Claims: []CitationClaim{}}
 	numbersByID := make(map[string][]float64, len(observations))
+	seenObs := make(map[string]bool, len(observations))
 	for _, obs := range observations {
 		report.Observations = append(report.Observations, struct {
 			ID   string `json:"id"`
 			Tool string `json:"tool"`
 		}{ID: obs.ID, Tool: obs.Tool})
+		seenObs[obs.ID] = true
 		numbersByID[obs.ID] = observationNumbers(obs.Data)
+	}
+	type evEntry struct {
+		id   string
+		tool string
+		nums []float64
+	}
+	evList := make([]evEntry, 0, len(sessionEvidence))
+	for _, ev := range sessionEvidence {
+		nums := observationNumbers(ev.Data)
+		if len(nums) > 0 {
+			evList = append(evList, evEntry{id: ev.ID, tool: ev.Tool, nums: nums})
+		}
 	}
 	// Fenced code is machine text (QASM), not a numeric claim.
 	scanned := fenceRe.ReplaceAllString(reply, " ")
@@ -136,6 +181,7 @@ func CheckCitations(reply string, observations []ToolObservation) CitationReport
 		if !significantNumber(raw) {
 			continue
 		}
+		val := parseNumber(raw)
 		claim := CitationClaim{Number: raw, Status: "uncited"}
 		// The citation must follow the number (the rule the prompt states).
 		if id, ok := citationAt(scanned, loc[1]); ok {
@@ -144,10 +190,26 @@ func CheckCitations(reply string, observations []ToolObservation) CitationReport
 			switch {
 			case !known:
 				claim.Status = "unknown_observation"
-			case numberMatches(parseNumber(raw), candidates):
+			case numberMatchesRaw(raw, val, candidates):
 				claim.Status = "verified"
 			default:
 				claim.Status = "not_in_observation"
+			}
+		} else if len(evList) > 0 {
+			// G-11: ground uncited numbers against settled session jobs & qec_runs.
+			for _, ev := range evList {
+				if numberMatchesRaw(raw, val, ev.nums) {
+					claim.Citation = ev.id
+					claim.Status = "verified"
+					if !seenObs[ev.id] {
+						seenObs[ev.id] = true
+						report.Observations = append(report.Observations, struct {
+							ID   string `json:"id"`
+							Tool string `json:"tool"`
+						}{ID: ev.id, Tool: ev.tool})
+					}
+					break
+				}
 			}
 		}
 		if claim.Status == "verified" {
@@ -217,13 +279,121 @@ func incompleteCitation(tail string) bool {
 
 // citationReport checks one reply and returns the persistable JSON.
 func (s *Server) citationReport(reply string, observations []ToolObservation) (CitationReport, *json.RawMessage) {
-	report := CheckCitations(reply, observations)
+	return s.citationReportForSession("", reply, observations)
+}
+
+// citationReportForSession checks one reply against tool observations and,
+// when sessionID is provided, settled jobs and authoritative qec_runs in that
+// session (G-11).
+func (s *Server) citationReportForSession(sessionID, reply string, observations []ToolObservation) (CitationReport, *json.RawMessage) {
+	var sessionEvidence []ToolObservation
+	if sessionID != "" {
+		sessionEvidence = s.sessionEvidenceObservations(sessionID)
+	}
+	report := CheckCitationsWithEvidence(reply, observations, sessionEvidence)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return report, nil
 	}
 	msg := json.RawMessage(raw)
 	return report, &msg
+}
+
+func (s *Server) sessionEvidenceObservations(sessionID string) []ToolObservation {
+	var out []ToolObservation
+	if s.jobRunner != nil {
+		if jobsList, err := s.jobRunner.ListJobs(sessionID, 100); err == nil {
+			for _, j := range jobsList {
+				if j == nil || j.Status != pb.JobStatus_JOB_STATUS_COMPLETED || len(j.ResultJSON) == 0 {
+					continue
+				}
+				shortID := j.ID
+				if len(shortID) > 8 {
+					shortID = shortID[:8]
+				}
+				// Include raw job result numbers plus derived unit conversions
+				// (mHa delta, absolute magnitude, percentage LER).
+				var parsed map[string]any
+				derived := map[string]any{}
+				if json.Unmarshal([]byte(j.ResultJSON), &parsed) == nil {
+					if e, ok := parsed["energy"].(float64); ok {
+						if fci, ok2 := parsed["fci_exact_energy"].(float64); ok2 {
+							dmha := (e - fci) * 1000.0
+							derived["delta_mha_signed"] = dmha
+							derived["delta_mha_abs"] = math.Abs(dmha)
+						} else if ex, ok2 := parsed["energy_exact"].(float64); ok2 {
+							dmha := (e - ex) * 1000.0
+							derived["delta_mha_signed"] = dmha
+							derived["delta_mha_abs"] = math.Abs(dmha)
+						}
+					}
+					if dmha, ok := parsed["delta_mha"].(float64); ok {
+						derived["delta_mha_abs"] = math.Abs(dmha)
+						derived["delta_ha"] = dmha / 1000.0
+					}
+					if ler, ok := parsed["logical_error_rate"].(float64); ok {
+						derived["ler_pct"] = ler * 100.0
+					}
+					if len(derived) > 0 {
+						parsed["_derived_units"] = derived
+						if raw, merr := json.Marshal(parsed); merr == nil {
+							out = append(out, ToolObservation{
+								ID:   "job:" + shortID,
+								Tool: j.JobType,
+								Data: raw,
+							})
+							continue
+						}
+					}
+				}
+				out = append(out, ToolObservation{
+					ID:   "job:" + shortID,
+					Tool: j.JobType,
+					Data: json.RawMessage(j.ResultJSON),
+				})
+			}
+		}
+	}
+	if s.ledger != nil {
+		if runs, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 100}); err == nil {
+			for _, qr := range runs {
+				shortID := qr.RunID
+				if len(shortID) > 8 {
+					shortID = shortID[:8]
+				}
+				payload := map[string]any{
+					"n":                  qr.N,
+					"k":                  qr.K,
+					"d_proved":           qr.DProved,
+					"p_physical":         qr.PPhysical,
+					"p_physical_pct":     qr.PPhysical * 100.0,
+					"rounds":             qr.Rounds,
+					"shots":              qr.Shots,
+					"errors":             qr.Errors,
+					"logical_error_rate": qr.LogicalErrorRate,
+					"ler_pct":            qr.LogicalErrorRate * 100.0,
+					"ci_low":             qr.CILow,
+					"ci_low_pct":         qr.CILow * 100.0,
+					"ci_high":            qr.CIHigh,
+					"ci_high_pct":        qr.CIHigh * 100.0,
+					"ci_level":           qr.CILevel,
+					"ci_level_pct":       qr.CILevel * 100.0,
+					"runtime_s":          qr.RuntimeS,
+				}
+				if qr.N > 0 && qr.DProved > 0 {
+					payload["fom_kd2_over_n"] = float64(qr.K*qr.DProved*qr.DProved) / float64(qr.N)
+				}
+				if raw, merr := json.Marshal(payload); merr == nil {
+					out = append(out, ToolObservation{
+						ID:   "qec:" + shortID,
+						Tool: "qec_run",
+						Data: raw,
+					})
+				}
+			}
+		}
+	}
+	return out
 }
 
 // citationPromptRule is the fixed instruction appended to the copilot prompt.

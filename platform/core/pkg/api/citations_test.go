@@ -166,3 +166,29 @@ func TestCheckCitationsScansMathSource(t *testing.T) {
 		t.Fatalf("math source value was not scanned: %+v", report.Claims)
 	}
 }
+
+func TestCheckCitationsWithSessionEvidenceVerifiesSettledQECAndVQE(t *testing.T) {
+	sessionEv := []ToolObservation{
+		observation("job:vqe00001", "vqe_run", `{"energy":-1.123315,"fci_exact_energy":-1.13727,"_derived_units":{"delta_mha_abs":13.955}}`),
+		observation("qec:qec00001", "qec_run", `{"logical_error_rate":0.15625,"ler_pct":15.625,"ci_low":0.112,"ci_high":0.208,"shots":1024,"p_physical":0.003}`),
+	}
+	reply := "H2 VQE settled at -1.123315 Ha (delta +13.95 mHa vs FCI -1.13727 Ha). Weight-5 BB LER was 0.15625 (15.63% across 1024 shots at p=0.003). Fabricated number 42.999 must stay unverified."
+	report := CheckCitationsWithEvidence(reply, nil, sessionEv)
+
+	statusOf := map[string]CitationClaim{}
+	for _, c := range report.Claims {
+		statusOf[c.Number] = c
+	}
+	for _, wantVerified := range []string{"-1.123315", "13.95", "-1.13727", "0.15625", "15.63", "1024", "0.003"} {
+		c, ok := statusOf[wantVerified]
+		if !ok || c.Status != "verified" || c.Citation == "" {
+			t.Fatalf("expected %s verified against session evidence, got %+v (all=%+v)", wantVerified, c, report.Claims)
+		}
+	}
+	if fab := statusOf["42.999"]; fab.Status != "uncited" {
+		t.Fatalf("fabricated number 42.999 must remain uncited, got %+v", fab)
+	}
+	if report.Verified != 7 || report.Unverified != 1 {
+		t.Fatalf("expected 7 verified and 1 unverified, got verified=%d unverified=%d (%+v)", report.Verified, report.Unverified, report.Claims)
+	}
+}
