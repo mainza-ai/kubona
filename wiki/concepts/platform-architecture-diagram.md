@@ -35,7 +35,7 @@ sources: [source-frontier-repo-audit-2026]
 >   **Lab Claims Studio**, typed **Research Pipeline** graph, editable publication
 >   drafts with lab-admin WebCrypto Ed25519 signoff, immutable signed manuscripts,
 >   and a copilot settled-jobs context summary.
-> - **Counts:** **48** Go packages (**1222** Go tests), **212** Python test files,
+> - **Counts:** **48** Go packages (**1224** Go tests), **212** Python test files,
 >   **161** console test files (**859** cases), **34** Rust tests, **7** MCP servers
 >   (**54** tools), **170** wiki pages; `docs/repo-counts.md` is authoritative.
 > - **QEM:** CDR (same-batch QWC + live 4×4 readout + `Z2` + ODR) solved model
