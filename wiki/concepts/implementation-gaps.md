@@ -26,7 +26,23 @@ status: tracked
 > **Historical note (updated 2026-10-17):** The numbered findings below record the state of
 > the tree at the 2026-10-04 forensic baseline (see [[forensic-audit-2026]]) before Phases
 > 1–6, Waves 0–2, Cloudroom S1–S8, REA R0–R6, leanrea L1–L5, M0–M6, and A1–A4 landed. See
-> the `## Literature map & availability (2026-11-29)
+> the `## ML/AI self-reliance (2026-11-29)
+
+The ML self-reliance audit opened **M-01…M-24**; the full capability map,
+evidence, and R0–R7 plan are in
+[[kubona-ml-self-reliance-audit-2026-11-29]]. The load-bearing gaps:
+
+- **M-01/M-02/M-03** — cloud-first role routing (0/9 local), lexical-hash
+  embeddings by default, and no tabular ML despite 846 labeled jobs.
+- **M-08/M-10/M-11/M-12** — no adapter training, dataset builder/versioning,
+  model registry, or model eval harness.
+- **M-07/M-09** — GQE is an n-gram stand-in and no RLVR trainer exists.
+- **M-22/M-23** — no model-behavior safety eval or cross-tenant training policy.
+
+The R0–R7 program builds the learning layer on top of the existing inference
+router and ledger; see [[local-ai-self-reliance]] and [[ml-capability-map]].
+
+## Literature map & availability (2026-11-29)
 
 The Lacuna/Alien Space audit opened **A-01…A-28**; the full register, surface
 matrix, and plan are in

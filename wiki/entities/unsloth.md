@@ -17,6 +17,10 @@ full fine-tune, RL), GGUF export/deploy, OpenAI-compatible serving, MCP/agent to
 macOS (Apple Silicon) and multi-GPU — relevant because the Milimo/Mainza HAL is Apple
 Silicon/CUDA ([[mainza-milimo-foundation]]).
 
+> ⚑ Audit note (2026-11-29): the training rail does **not** exist yet; Unsloth
+> remains the planned substrate for R5 adapters. See
+> [[kubona-ml-self-reliance-audit-2026-11-29]].
+
 ## Why Kubona should care
 
 1. **The GQE flywheel (§13.3).** The meta-loop periodically retrains the GQE proposal
