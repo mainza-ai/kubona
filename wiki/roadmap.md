@@ -208,6 +208,18 @@ layer** (maintainer synthesis).
 > calibration twin, symbolic regression, and federated claim checking. Full
 > register/plan: [[kubona-platform-research-audit-2026-11-29]].
 
+> ⚑ Implementation update (2026-11-29, PRA program): **PRA-01…PRA-24 are
+> implemented as primitives.** Go `pkg/research` + `GET /api/research/capabilities`
+> and `POST /api/research/run` cover 19 operations (conformal, judge,
+> precision, GP-EI selection, routing, process/best-of-N, context, negatives,
+> causal DAG, hypothesis gate, debate, memory tiers, artifact verification,
+> dynamic benchmarks, QEC resource/routing/mitigation, twin, federated claims).
+> Python `kubona.research` covers the five numerical operations (Lacuna client,
+> QEC decoder lab, barren plateau, MLIP screening, symbolic regression) with a
+> CLI. Tests: `pkg/research`, `pkg/api`, `tests/test_research_worker.py`.
+> Residuals are named in the report: live LLM routing wiring, Hindsight/twin
+> persistence, Docker reproduction executor, and console literature surfaces.
+
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
 > **Status (2026-08-16):** skeleton committed under `platform/` — four MCP servers
