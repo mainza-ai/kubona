@@ -3497,6 +3497,36 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/rocrate": {
+      "get": {
+        "operationId": "fetchSessionROCrate",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: session.rocrate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/session.rocrate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/receipts": {
       "get": {
         "operationId": "fetchSessionReceipts",
@@ -9587,6 +9617,35 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "session.rocrate": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "ro_crate",
+          "prov_json",
+          "credit"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "ro_crate": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "prov_json": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "credit": {
+            "type": "object",
+            "required": [],
+            "properties": {}
           }
         }
       },

@@ -89,6 +89,15 @@ const PRESETS: MoleculePreset[] = [
     defaultTitle: '1D TFIM Quantum Phase Transition',
     description: '4-qubit Transverse-Field Ising Model for phase transition, finite-size scaling, and quench dynamics.',
   },
+  {
+    id: 'QEC-MultiDomain',
+    symbol: 'QEC',
+    name: 'QEC & Multi-Domain Frontier',
+    qubits: 18,
+    bondDist: 'CSS / Multi',
+    defaultTitle: 'QEC & Multi-Domain Frontier Discovery',
+    description: 'Multi-domain scope for qLDPC codes (Q1–Q5), chemistry VQE, spin chains, and QAOA without single-molecule filtering.',
+  },
 ];
 
 export function NewCampaignModal({ isOpen, onClose, onCreate }: NewCampaignModalProps) {

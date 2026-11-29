@@ -271,11 +271,10 @@ func ClassifyClaimRelation(existing, incoming LabClaim) (relation string, reason
 		return ClaimRelConditionDependent, "disjoint experimental conditions"
 	}
 
-	// Same lineage hash -> duplicate (never count as independent corroboration).
-	if existing.LineageHash != "" && incoming.LineageHash != "" && existing.LineageHash == incoming.LineageHash {
-		return ClaimRelDuplicate, fmt.Sprintf("identical evidence lineage %s", existing.LineageHash)
-	}
-
+	// Evaluate epistemic contradictions BEFORE lineage deduplication so a
+	// contradictory measurement (opposite polarity, disjoint CI, or >25% scalar
+	// divergence) is NEVER silently collapsed as a duplicate even when authored
+	// by the same researcher or without distinct evidence_run_ids.
 	polA := normalizePolarity(existing.Polarity)
 	polB := normalizePolarity(incoming.Polarity)
 	if polA != polB {
@@ -283,7 +282,7 @@ func ClassifyClaimRelation(existing, incoming LabClaim) (relation string, reason
 	}
 
 	// If both carry confidence intervals, disjoint CIs under identical conditions
-	// constitute a statistical contradiction regardless of shot count.
+	// constitute a statistical contradiction regardless of shot count or lineage.
 	if existing.HasCI && incoming.HasCI {
 		disjoint := incoming.CIHigh < existing.CILow || existing.CIHigh < incoming.CILow
 		if disjoint {
@@ -297,6 +296,11 @@ func ClassifyClaimRelation(existing, incoming LabClaim) (relation string, reason
 		if math.Abs(existing.Value-incoming.Value)/denom > 0.25 && incoming.ValidFrom <= existing.ValidFrom {
 			return ClaimRelContradicts, fmt.Sprintf("incompatible scalar measurements (%.4e vs %.4e) under matching conditions", existing.Value, incoming.Value)
 		}
+	}
+
+	// Same lineage hash with compatible measurements -> duplicate (never count as independent corroboration).
+	if existing.LineageHash != "" && incoming.LineageHash != "" && existing.LineageHash == incoming.LineageHash {
+		return ClaimRelDuplicate, fmt.Sprintf("identical evidence lineage %s", existing.LineageHash)
 	}
 
 	// Higher-precision measurement (strictly more shots) or explicit newer valid_from
@@ -325,6 +329,12 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 	}
 	if claim.EvidenceRunIDs == nil {
 		claim.EvidenceRunIDs = []string{}
+	}
+	if !claim.HasValue && claim.Value != 0 {
+		claim.HasValue = true
+	}
+	if !claim.HasCI && (claim.CILow != 0 || claim.CIHigh != 0) {
+		claim.HasCI = true
 	}
 	claim.Polarity = normalizePolarity(claim.Polarity)
 	if claim.Status == "" {

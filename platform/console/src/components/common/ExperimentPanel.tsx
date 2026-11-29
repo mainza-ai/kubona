@@ -302,6 +302,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
       spec.rounds = Number(qecRounds);
       spec.shots = Number(qecShots);
       spec.p_physical = Number(qecPhysicalError);
+      spec.physical_error_rate = Number(qecPhysicalError);
       spec.decoder = qecDecoder === 'auto' ? 'bplsd' : qecDecoder;
       spec.n_schedules = Number(qecCampBNumSchedules);
       spec.noise_model = qecNoiseModel;
@@ -436,7 +437,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
                 { value: 'gross_144', label: 'Gross BB [[144,12,12]]' },
                 { value: 'weight5_bb', label: 'Weight-5 BB [[18,4,3]] (Q1)' },
                 { value: 'pbb', label: 'PBB Planar BB [[18,4,3]] (Q1)' },
-                { value: 'hgp', label: 'Hypergraph Product [[25,1,3]] (Q1)' },
+                { value: 'hgp', label: 'Hypergraph Product [[13,1,3]] (Q1)' },
                 { value: 'lifted_product', label: 'Lifted Product [[18,2,3]] (Q1)' },
                 { value: 'color_code_666', label: '6.6.6 Color Code d=3 (Q1)' },
                 { value: 'surface_d3', label: 'Rotated Surface d=3 (baseline)' },
@@ -809,36 +810,64 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
           </div>
         );
       })()}
-      {job && (
+      {job && (() => {
+        const jobKind = (() => {
+          const jt = String(job.job_type || '').toLowerCase();
+          if (jt === 'conjecture_run') return 'conjecture';
+          if (jt === 'qaoa_run' || jt === 'qaoa_hardware') return 'qaoa';
+          if (jt === 'vqe_run' || jt === 'vqe_hardware') return 'vqe';
+          if (jt === 'pes_scan') return 'pes';
+          if (jt === 'reaction_energy') return 'reaction';
+          if (jt === 'spin_chain_hardware') return 'spin_chain';
+          return jt || kind;
+        })();
+        const formatDemProximity = (v: unknown): string => {
+          if (typeof v === 'number' && Number.isFinite(v)) return v.toFixed(4);
+          if (typeof v === 'string') return v;
+          if (v && typeof v === 'object') {
+            const obj = v as Record<string, unknown>;
+            for (const key of ['mean_proximity', 'proximity', 'score', 'ratio', 'overlap', 'mean', 'value']) {
+              const cand = obj[key];
+              if (typeof cand === 'number' && Number.isFinite(cand)) return cand.toFixed(4);
+            }
+            const pairs = Object.entries(obj)
+              .filter(([, val]) => typeof val === 'number' || typeof val === 'string' || typeof val === 'boolean')
+              .slice(0, 3)
+              .map(([k, val]) => `${k}=${typeof val === 'number' ? Number(val).toFixed(3) : String(val)}`);
+            if (pairs.length > 0) return pairs.join(', ');
+          }
+          return 'recorded';
+        };
+        return (
         <div className="rounded-row bg-card border border-border p-2 text-[12px] font-code text-text space-y-0.5">
-          <div>job {job.id.slice(0, 8)} · {job.status}</div>
-          {statusLabel === 'COMPLETED' && kind === 'reaction' && result?.reaction_energy != null && (() => {
+          <div>job {job.id.slice(0, 8)} · {job.job_type} · {job.status}</div>
+          {statusLabel === 'COMPLETED' && jobKind === 'reaction' && result?.reaction_energy != null && (() => {
             const rxn = typeof result.reaction_energy === 'number' ? result.reaction_energy : null;
             const exactRxn = typeof result.reaction_energy_exact === 'number' ? result.reaction_energy_exact : null;
             return <div>reaction ΔE {rxn?.toFixed(6)} Ha vs exact {exactRxn?.toFixed(6)} · {result.claimable === true ? 'claimable' : 'not claimable'}</div>;
           })()}
-          {statusLabel === 'COMPLETED' && kind === 'excited_state' && result?.ground_energy != null && (() => {
+          {statusLabel === 'COMPLETED' && jobKind === 'excited_state' && result?.ground_energy != null && (() => {
             const g = typeof result.ground_energy === 'number' ? result.ground_energy : null;
             const e = typeof result.excited_energy === 'number' ? result.excited_energy : null;
             const gap = typeof result.gap === 'number' ? result.gap : null;
             return <div>excited state: ground {g?.toFixed(6)} · excited {e?.toFixed(6)}{gap != null ? ` · gap ${gap.toFixed(5)}` : ''} · {result.claimable === true ? 'claimable' : 'not claimable'}</div>;
           })()}
-          {statusLabel === 'COMPLETED' && kind === 'spin_chain' && energy != null && exact != null && (
+          {statusLabel === 'COMPLETED' && jobKind === 'spin_chain' && energy != null && exact != null && (
             <div>spin E {energy.toFixed(6)} vs exact {exact.toFixed(6)}{uncertainty != null ? ` ± ${uncertainty.toFixed(6)}` : ''}{gap != null ? ` · gap ${gap.toFixed(4)}` : ''} · {claimable ? 'claimable' : 'not claimable'}{result?.state_mode === 'exact' ? ' · exact-state readout' : result?.ground_state_reached === false ? ' · VQE state not ground' : ''}</div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'thermodynamic_limit' && (() => {
+          {statusLabel === 'COMPLETED' && jobKind === 'thermodynamic_limit' && (() => {
             const finite = Array.isArray(result?.finite_size) ? result.finite_size as Array<Record<string, unknown>> : [];
             const limit = result?.thermodynamic_limit && typeof result.thermodynamic_limit === 'object' ? result.thermodynamic_limit as Record<string, unknown> : null;
             const limitEnergy = typeof limit?.energy_per_site === 'number' ? limit.energy_per_site : null;
             return <div>{finite.length} sizes · DMRG bond dim {String(result?.bond_dim ?? '?')} · {limitEnergy != null ? `exact limit ${limitEnergy.toFixed(6)} / site` : 'no exact limit'} · exact classical baseline, not a measurement</div>;
           })()}
-          {statusLabel === 'COMPLETED' && kind === 'conjecture' && candidateCount != null && (
+          {statusLabel === 'COMPLETED' && jobKind === 'conjecture' && candidateCount != null && (
             <div>
               {candidateCount} candidate(s) · {String(result?.novelty_status || 'unclassified')}; not a theorem/claim.
               {candidates.slice(0, 2).map((c, i) => <div key={i}>{c.law}{c.status ? ` [${c.status}]` : ''}</div>)}
             </div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'geometry_optimization' && (result?.optimized_bond_distance != null || Array.isArray(result?.optimized_geometry)) && (() => {
+          {statusLabel === 'COMPLETED' && jobKind === 'geometry_optimization' && (result?.optimized_bond_distance != null || Array.isArray(result?.optimized_geometry)) && (() => {
             const geometry = Array.isArray(result?.optimized_geometry) ? result.optimized_geometry : [];
             const relaxation = result?.relaxation && typeof result.relaxation === 'object' ? result.relaxation as Record<string, unknown> : null;
             const where = result.optimized_bond_distance != null
@@ -847,14 +876,14 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
             const steps = typeof relaxation?.iterations === 'number' ? ` · BFGS ${relaxation.iterations} steps` : '';
             return <div>{where}{steps} · VQE {typeof result.energy === 'number' ? result.energy.toFixed(6) : '—'} Ha vs FCI {typeof result.fci_exact_energy === 'number' ? result.fci_exact_energy.toFixed(6) : '—'} · {result.claimable === true ? 'claimable' : 'not claimable'}</div>;
           })()}
-          {statusLabel === 'COMPLETED' && kind === 'vqe_repeats' && result?.repeats != null && (
+          {statusLabel === 'COMPLETED' && jobKind === 'vqe_repeats' && result?.repeats != null && (
             <div>{String(result.repeats)} repeats · mean {typeof result.energy === 'number' ? result.energy.toFixed(6) : '—'} Ha · between-run SE {typeof result.between_run_standard_error === 'number' ? (result.between_run_standard_error * 1000).toFixed(3) : '—'} mHa · {result.claimable === true ? 'claimable' : 'not claimable'}</div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'lattice_dynamics' && Array.isArray(result?.times) && result.times.length > 0 && (() => {
+          {statusLabel === 'COMPLETED' && jobKind === 'lattice_dynamics' && Array.isArray(result?.times) && result.times.length > 0 && (() => {
             const last = result.times[result.times.length - 1] as Record<string, unknown>;
             return <div>2D quench · {String(result.rows)}×{String(result.cols)} · final total magnetization {typeof last.total_magnetization === 'number' ? last.total_magnetization.toFixed(4) : '—'} · exact, not claimable</div>;
           })()}
-          {statusLabel === 'COMPLETED' && (kind === 'qec_code_eval' || kind === 'qec_distance') && result?.n != null && (
+          {statusLabel === 'COMPLETED' && (jobKind === 'qec_code_eval' || jobKind === 'qec_distance') && result?.n != null && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>[[{String(result.n)}, {String(result.k)}, {String(result.d ?? '?')}]]</span>
               <Badge tone={result.d_kind === 'proved' ? 'success' : 'warning'}>
@@ -865,7 +894,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               {result.catalog_known === true && <span>· catalog: {String(result.catalog_match ?? 'known')}</span>}
             </div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'qec_memory_sim' && typeof result?.ler === 'number' && (
+          {statusLabel === 'COMPLETED' && jobKind === 'qec_memory_sim' && typeof result?.ler === 'number' && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>LER {result.ler.toFixed(4)}</span>
               {typeof result.ci_low === 'number' && typeof result.ci_high === 'number' && (
@@ -876,21 +905,23 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               <Badge tone="neutral">{String(result.decoder ?? 'auto')}</Badge>
             </div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'qec_campaign_b' && result != null && (
+          {statusLabel === 'COMPLETED' && jobKind === 'qec_campaign_b' && result != null && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>Campaign B · {String(result.best_schedule ?? 'ranked')}</span>
               {typeof result.ler === 'number' && <span>· best LER {result.ler.toFixed(4)}</span>}
-              {result.dem_proximity_interleaved != null && <Badge tone="info">DEM prox {String(result.dem_proximity_interleaved)}</Badge>}
+              {result.dem_proximity_interleaved != null && (
+                <Badge tone="info">DEM prox {formatDemProximity(result.dem_proximity_interleaved)}</Badge>
+              )}
             </div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'qec_campaign_a' && result != null && (
+          {statusLabel === 'COMPLETED' && jobKind === 'qec_campaign_a' && result != null && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>Campaign A · {String(result.code_name ?? 'evolved')}</span>
               {result.n != null && <span>· [[{String(result.n)},{String(result.k ?? '?')},{String(result.d ?? '?')}]]</span>}
               {typeof result.evaluations === 'number' && <Badge tone="info">{result.evaluations} evals · archive {String(result.archive_size ?? '?')}</Badge>}
             </div>
           )}
-          {statusLabel === 'COMPLETED' && kind === 'qec_magic_state_search' && result != null && (
+          {statusLabel === 'COMPLETED' && jobKind === 'qec_magic_state_search' && result != null && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>Magic-State · {String(result.code_name ?? qecMagicCode)}</span>
               <Badge tone={result.verified ? 'success' : 'neutral'}>
@@ -899,11 +930,12 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
               {typeof result.gamma === 'number' && <span>· γ={result.gamma.toFixed(2)}</span>}
             </div>
           )}
-          {statusLabel === 'COMPLETED' && !['spin_chain', 'excited_state', 'reaction', 'conjecture', 'geometry_optimization', 'vqe_repeats', 'lattice_dynamics', 'qec_code_eval', 'qec_distance', 'qec_memory_sim', 'qec_campaign_b', 'qec_campaign_a', 'qec_magic_state_search'].includes(kind) && energy != null && <div>{kind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
+          {statusLabel === 'COMPLETED' && !['spin_chain', 'excited_state', 'reaction', 'conjecture', 'geometry_optimization', 'vqe_repeats', 'lattice_dynamics', 'qec_code_eval', 'qec_distance', 'qec_memory_sim', 'qec_campaign_b', 'qec_campaign_a', 'qec_magic_state_search'].includes(jobKind) && energy != null && <div>{jobKind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
           {statusLabel === 'COMPLETED' && cut != null && <div>classical optimum {cut}</div>}
           {statusLabel === 'FAILED' && <div className="text-danger-ink">failed — see job record</div>}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

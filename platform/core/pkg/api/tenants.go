@@ -84,17 +84,49 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"display_name"`
+		ID               string  `json:"id"`
+		DisplayName      string  `json:"display_name"`
+		SpendCeilingUSD  float64 `json:"spend_ceiling_usd,omitempty"`
+		MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+	if err := decodeStrict(r, &req); err != nil {
+		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid request body: %v", err), nil)
 		return
+	}
+	ceiling := req.SpendCeilingUSD
+	if ceiling == 0 && req.MonthlyBudgetUSD > 0 {
+		ceiling = req.MonthlyBudgetUSD
+	}
+	if ceiling < 0 {
+		WriteAPIError(w, "bad_request", "spend_ceiling_usd / monthly_budget_usd must be >= 0", nil)
+		return
+	}
+	if ceiling > 0 {
+		isOperator := false
+		if !hasNoCredentials(r) {
+			if tenant, _, code := s.checkAuth(r); code == http.StatusOK && tenant == "" {
+				isOperator = true
+			}
+		}
+		if !isOperator && ceiling > tenants.DefaultCeilingUSD {
+			WriteAPIError(w, "forbidden", fmt.Sprintf("custom spend ceiling %.2f exceeds default %.2f; operator token required", ceiling, tenants.DefaultCeilingUSD), nil)
+			return
+		}
 	}
 	t, err := s.tenantMgr.CreateTenant(req.ID, req.DisplayName)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if ceiling > 0 && ceiling != t.SpendCeilingUSD {
+		updated, serr := s.tenantMgr.SetInitialCeiling(t.ID, ceiling)
+		if serr != nil {
+			http.Error(w, serr.Error(), http.StatusBadRequest)
+			return
+		}
+		if updated != nil {
+			t = updated
+		}
 	}
 	writeJSON(w, http.StatusCreated, t)
 }

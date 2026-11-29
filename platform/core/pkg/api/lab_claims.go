@@ -44,12 +44,31 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(claims), "claims": claims})
 
 	case http.MethodPost:
-		var claim ledger.LabClaim
+		rawBody := json.RawMessage{}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024))
 		dec.UseNumber()
-		if err := dec.Decode(&claim); err != nil {
+		if err := dec.Decode(&rawBody); err != nil {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid lab_claim JSON: %v", err), nil)
 			return
+		}
+		var claim ledger.LabClaim
+		if err := json.Unmarshal(rawBody, &claim); err != nil {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid lab_claim JSON: %v", err), nil)
+			return
+		}
+		// G-02: infer HasValue / HasCI from JSON key presence so HTTP callers
+		// passing value/ci_low/ci_high without redundant boolean flags still
+		// trigger disjoint-CI and scalar contradiction checks.
+		var rawFields map[string]json.RawMessage
+		if json.Unmarshal(rawBody, &rawFields) == nil {
+			if v, ok := rawFields["value"]; ok && string(v) != "null" {
+				claim.HasValue = true
+			}
+			if lo, ok1 := rawFields["ci_low"]; ok1 && string(lo) != "null" {
+				if hi, ok2 := rawFields["ci_high"]; ok2 && string(hi) != "null" {
+					claim.HasCI = true
+				}
+			}
 		}
 		if claim.SessionID != "" {
 			if _, ok := s.authorizeKnownSession(w, r, claim.SessionID); !ok {

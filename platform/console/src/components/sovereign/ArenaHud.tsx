@@ -82,20 +82,20 @@ export const ArenaHud = React.memo(function ArenaHud({
   const capFinite = typeof spendCapUsd === 'number' && Number.isFinite(spendCapUsd) && spendCapUsd > 0;
   const overCap = spendFinite && capFinite && (spendUsd as number) > (spendCapUsd as number);
   return (
-    <header className="k-arena-hud relative z-20 shrink-0 px-3 py-2 flex flex-wrap items-center gap-1.5 justify-between border-b border-border bg-chrome/95">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 max-w-full bg-surface border border-border rounded-card sm:rounded-capsule px-3 py-1 shadow-[var(--shadow-raised)]">
-        <span className="w-2 h-2 rounded-capsule" style={{ background: statusText ? 'var(--color-info)' : 'var(--color-success)' }} />
-        <span className="font-code text-label text-text font-medium tracking-wide truncate max-w-[11rem] xl:max-w-[14rem]">{targetLabel}</span>
+    <header className="k-arena-hud relative z-20 shrink-0 px-2.5 py-1.5 flex flex-wrap xl:flex-nowrap items-center gap-1.5 justify-between border-b border-border bg-chrome/95">
+      <div className="flex items-center gap-x-2 gap-y-1 min-w-0 max-w-full bg-surface border border-border rounded-card sm:rounded-capsule px-2.5 py-1 shadow-[var(--shadow-raised)]">
+        <span className="w-2 h-2 shrink-0 rounded-capsule" style={{ background: statusText ? 'var(--color-info)' : 'var(--color-success)' }} />
+        <span className="font-code text-label text-text font-medium tracking-wide truncate max-w-[8rem] xl:max-w-[10.5rem]">{targetLabel}</span>
         {onOpenCampaigns && (
           <>
-            <span className="text-border-strong">|</span>
+            <span className="text-border-strong shrink-0">|</span>
             <button
               type="button"
               data-popover-trigger="campaigns"
               onClick={onOpenCampaigns}
               aria-label="Switch campaign"
               title={campaignTitle ? `Campaign: ${campaignTitle}` : 'Switch campaign'}
-              className="flex items-center gap-1 min-h-[24px] px-1.5 rounded-[var(--radius-inset)] text-label font-medium text-label-secondary hover:text-text hover:bg-fill-hover transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none max-w-[9rem]"
+              className="flex items-center gap-1 min-h-[24px] px-1.5 rounded-[var(--radius-inset)] text-label font-medium text-label-secondary hover:text-text hover:bg-fill-hover transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none max-w-[7rem] xl:max-w-[8.5rem]"
             >
               <span className="truncate">{campaignTitle || 'Campaigns'}</span>
               <ChevronDown className="w-3.5 h-3.5 shrink-0" />
@@ -104,7 +104,7 @@ export const ArenaHud = React.memo(function ArenaHud({
         )}
         <span className="text-border-strong hidden 2xl:inline">|</span>
         {statusText ? (
-          <span data-testid="hud-status" aria-live="polite" aria-atomic="true" className="font-code text-[12px] text-info">{statusText}</span>
+          <span data-testid="hud-status" aria-live="polite" aria-atomic="true" className="font-code text-[12px] text-info truncate max-w-[8rem]">{statusText}</span>
         ) : (
           <span className="font-code text-[12px] text-muted hidden 2xl:inline">{swarmDetail}</span>
         )}
@@ -113,7 +113,7 @@ export const ArenaHud = React.memo(function ArenaHud({
       <div
         role="tablist"
         aria-label="Arena view mode"
-        className="bg-surface border border-border rounded-card sm:rounded-capsule p-0.5 flex items-center max-w-full overflow-x-auto shadow-[var(--shadow-raised)]"
+        className="bg-surface border border-border rounded-card sm:rounded-capsule p-0.5 flex items-center max-w-full overflow-x-auto scrollbar-none shrink-0 shadow-[var(--shadow-raised)]"
       >
         {VIEW_MODES.filter((m) => showWorkbench || m.id !== 'workbench').map((m) => {
           const Icon = m.icon;
@@ -125,26 +125,26 @@ export const ArenaHud = React.memo(function ArenaHud({
               aria-selected={isActive}
               data-testid={`arena-view-${m.id}`}
               onClick={() => onViewChange(m.id)}
-              className={`px-2.5 py-1 rounded-capsule text-label font-medium flex shrink-0 items-center gap-1.5 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none ${
+              className={`px-2 py-1 rounded-capsule text-label font-medium flex shrink-0 items-center gap-1 whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none ${
                 isActive ? 'bg-lit text-on-lit' : 'text-muted hover:text-text'
               }`}
             >
-              <Icon className="w-[15px] h-[15px]" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{m.label}</span>
             </button>
           );
         })}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0 max-w-full shrink-0">
         <div
-          className={`bg-surface border rounded-capsule px-3 py-1 flex flex-wrap items-center gap-2 max-w-full shadow-[var(--shadow-raised)] ${overCap ? 'border-danger' : 'border-border'}`}
+          className={`bg-surface border rounded-capsule px-2.5 py-1 flex items-center gap-1.5 max-w-full shadow-[var(--shadow-raised)] ${overCap ? 'border-danger' : 'border-border'}`}
           data-testid="hud-spend"
           data-breach={overCap ? 'true' : undefined}
         >
-          <div className="flex items-center gap-1.5" title={capFinite ? `$${fmt(spendUsd)} of $${fmt(spendCapUsd)} cap` : `$${fmt(spendUsd)} (no cap)`}>
-            <Zap className="w-4 h-4" style={{ color: overCap ? 'var(--color-danger)' : 'var(--color-warning)' }} />
-            <span className="font-code text-label font-medium" style={{ color: overCap ? 'var(--color-danger)' : 'var(--color-warning)', fontWeight: overCap ? 700 : 500 }}>
+          <div className="flex items-center gap-1" title={capFinite ? `$${fmt(spendUsd)} of $${fmt(spendCapUsd)} cap` : `$${fmt(spendUsd)} (no cap)`}>
+            <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: overCap ? 'var(--color-danger)' : 'var(--color-warning)' }} />
+            <span className="font-code text-label font-medium whitespace-nowrap" style={{ color: overCap ? 'var(--color-danger)' : 'var(--color-warning)', fontWeight: overCap ? 700 : 500 }}>
               ${fmt(spendUsd)}
             </span>
             {overCap && (
@@ -165,13 +165,13 @@ export const ArenaHud = React.memo(function ArenaHud({
             aria-expanded={experimentLabOpen}
             title="Open Experiment & Discovery Lab (⌘E)"
             aria-label="Open Experiment & Discovery Lab"
-            className={`h-8 px-3 rounded-capsule border text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-[var(--shadow-raised)] flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none ${
+            className={`h-8 px-2.5 rounded-capsule border text-label font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-[var(--shadow-raised)] flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none ${
               experimentLabOpen
                 ? 'bg-lit text-on-lit border-lit'
                 : 'bg-surface border-border hover:border-accent-edge hover:bg-fill-hover text-label-secondary hover:text-text'
             }`}
           >
-            <Zap className={`w-3.5 h-3.5 ${experimentLabOpen ? '' : 'text-accent-ink'}`} />
+            <Zap className={`w-3.5 h-3.5 shrink-0 ${experimentLabOpen ? '' : 'text-accent-ink'}`} />
             <span>Experiment Lab</span>
           </button>
         )}

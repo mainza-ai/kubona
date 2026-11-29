@@ -22,7 +22,31 @@ const NON_MOLECULAR_JOB_TYPES = new Set([
   'qaoa_run',
   'qaoa_hardware',
   'conjecture_run',
+  'qec_code_eval',
+  'qec_distance',
+  'qec_memory_sim',
+  'qec_campaign_b',
+  'qec_campaign_a',
+  'qec_magic_state_search',
 ]);
+
+function isMultiDomainScope(scope: CampaignTargetScope): boolean {
+  const joined = [
+    str(scope.targetMolecule),
+    str(scope.molecularFormula),
+    str(scope.targetSystem),
+    str(scope.researchGoal),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (!joined) return false;
+  if (/\b(qec[\s-]*multidomain|multi[\s-]*domain|multidomain)\b/i.test(joined)) {
+    return true;
+  }
+  const hasQec = /\b(qec|ldpc|bivariate|bicycle|weight-5\s*bb|surface\s*code|steane|magic[\s-]*state)\b/i.test(joined);
+  const hasOther = /\b(h2|lih|beh2|h2o|tfim|ising|qaoa|vqe)\b/i.test(joined);
+  return hasQec && hasOther;
+}
 
 function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -68,6 +92,9 @@ function goalAllowsNonMolecularType(jobType: string, goal: string): boolean {
   if (jobType === 'conjecture_run') {
     return /\b(conjecture|sequence|ramanujan|theorem|lean|math)\b/i.test(goal);
   }
+  if (jobType.startsWith('qec_')) {
+    return /\b(qec|ldpc|bivariate|bicycle|surface|steane|color|code|stabilizer|magic|distillation|frontier|multi[\s-]*domain)\b/i.test(goal);
+  }
   return false;
 }
 
@@ -96,6 +123,7 @@ function extractJobFciAnchor(params: Record<string, unknown>, result: Record<str
  */
 export function classifyJobTargetScope(job: Job, scope?: CampaignTargetScope): TargetScopeDecision {
   if (!scope) return { matches: true };
+  if (isMultiDomainScope(scope)) return { matches: true };
   const hasMoleculeScope = Boolean(str(scope.targetMolecule) || str(scope.molecularFormula));
   const hasAnchorScope = typeof scope.anchorFci === 'number' && Number.isFinite(scope.anchorFci) && scope.anchorFci !== 0;
   const goal = str(scope.researchGoal) || str(scope.targetSystem);

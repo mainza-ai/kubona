@@ -276,6 +276,52 @@ func BuildCampaignProposal(
 		upper = strings.ToUpper(targetMolecule) + " " + upper
 	}
 
+	// G-10: first-class QEC / Multi-Domain campaign target so mixed QEC +
+	// chemistry + spin campaigns never silently default to a single molecule
+	// (such as LiH) and exclude valid cross-domain jobs.
+	targetNorm := strings.ToUpper(strings.TrimSpace(targetMolecule))
+	isMultiDomain := targetNorm == "QEC-MULTIDOMAIN" || targetNorm == "QEC" || targetNorm == "MULTI-DOMAIN" || targetNorm == "MULTIDOMAIN"
+	if !isMultiDomain && targetNorm == "" {
+		hasQEC := strings.Contains(upper, "QEC") || strings.Contains(upper, "LDPC") || strings.Contains(upper, "BIVARIATE BICYCLE") || strings.Contains(upper, "WEIGHT-5 BB") || strings.Contains(upper, "MULTI-DOMAIN") || strings.Contains(upper, "MULTIDOMAIN")
+		hasOther := strings.Contains(upper, "TFIM") || strings.Contains(upper, "H2") || strings.Contains(upper, "LIH") || strings.Contains(upper, "QAOA") || strings.Contains(upper, "MULTI-DOMAIN") || strings.Contains(upper, "MULTIDOMAIN")
+		if hasQEC && hasOther {
+			isMultiDomain = true
+		}
+	}
+	if isMultiDomain {
+		title := strings.TrimSpace(prompt)
+		if title == "" {
+			title = "QEC & Multi-Domain Frontier"
+		}
+		state := &CampaignState{
+			SessionID:    sessionID,
+			ResearchGoal: prompt,
+			TargetSystem: title,
+			QuantumFactors: QuantumFactors{
+				TargetMolecule:     "QEC-MultiDomain",
+				MolecularFormula:   "QEC-MultiDomain",
+				QubitCount:         18,
+				AnsatzFamily:       "Multi-Domain (QEC qLDPC + Chemistry + Spin)",
+				RecommendedBackend: "local_simulator",
+				EstimatedSpendUSD:  0.0,
+				Synthesized:        true,
+				DagNodes:           []any{},
+				DagEdges:           []any{},
+				WireCuts:           []any{},
+			},
+			ClassicalAnchor: ClassicalAnchor{
+				Method:                "Multi-domain campaign (per-job exact QEC verifiers & classical anchors)",
+				ChemicalAccuracyLimit: 1.6,
+				AnchorComputed:        true,
+				AnchorSource:          "multi-domain-neutral",
+			},
+			Trajectory: []TrajectoryStep{},
+			Branches:   []any{},
+			UpdatedAt:  time.Now().UTC(),
+		}
+		return state, nil
+	}
+
 	// Canonical molecule row (W1.6): single physics source (molecule_table.go).
 	// The row supplies target geometry and proposed-circuit shape. Its RHF/FCI
 	// reference values are deliberately NOT copied into campaign state: they

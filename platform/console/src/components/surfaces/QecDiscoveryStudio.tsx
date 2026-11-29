@@ -16,6 +16,7 @@ import {
   lintQecReport,
   reverifySessionDiscoveryClaims,
   runExperiment,
+  signDiscoveryClaimWithCustody,
   signSessionDiscoveryClaim,
   type HaveWeTriedResult,
   type Job,
@@ -171,6 +172,7 @@ export function QecDiscoveryStudio({
 
   // Authoritative M1 qec_runs + Gate-7 Discovery Claims + Notebook state
   const [qecRuns, setQecRuns] = useState<QecRunRecord[]>([]);
+  const [totalRunsCount, setTotalRunsCount] = useState<number>(0);
   const [runFilterQuery, setRunFilterQuery] = useState('');
   const [runFilterFamily, setRunFilterFamily] = useState('');
   const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
@@ -235,6 +237,9 @@ export function QecDiscoveryStudio({
         sessionId ? fetchSessionDiscoveryClaims(sessionId) : Promise.resolve([]),
       ]);
       setQecRuns(runs);
+      if (!runFilterFamily && !runFilterQuery.trim()) {
+        setTotalRunsCount(runs.length);
+      }
       setNotebookEntries(notebook);
       setDiscoveryClaims(claims);
     } finally {
@@ -375,11 +380,13 @@ export function QecDiscoveryStudio({
       setErrorMsg('Select a session first to create a Gate-7 discovery claim.');
       return;
     }
-    const evalJobId = claimRunId.trim() || codeJobs[0]?.job.id || selected?.job.id || '';
+    const evalJob = codeJobs.find((p) => p.job.job_type === 'qec_code_eval' || p.job.job_type === 'qec_distance') ?? codeJobs[0];
+    const evalJobId = claimRunId.trim() || evalJob?.job.id || '';
     if (!evalJobId) {
       setErrorMsg('Run or specify a settled qec_code_eval job ID first (server derives all 7 gates from the settled job).');
       return;
     }
+    const memSimJob = simJobs.find((p) => p.job.job_type === 'qec_memory_sim');
     setGate7Busy(true);
     setErrorMsg(null);
     try {
@@ -387,9 +394,9 @@ export function QecDiscoveryStudio({
       const res = await createSessionDiscoveryClaim(sessionId, {
         claim_id: claimId,
         kind: 'qec_code',
-        code_name: claimTitle.trim() || codeJobs[0]?.codeName || 'steane_7_1_3',
+        code_name: claimTitle.trim() || evalJob?.codeName || 'steane_7_1_3',
         eval_job_id: evalJobId,
-        ...(simJobs[0]?.job.id ? { sim_job_id: simJobs[0].job.id } : {}),
+        ...(memSimJob?.job.id ? { sim_job_id: memSimJob.job.id } : {}),
       });
       if (!res.ok) {
         setErrorMsg(res.error);
@@ -399,6 +406,58 @@ export function QecDiscoveryStudio({
         setStatusMsg(`Discovery claim ${claimId} derived server-side in two-speed Gate-7 workflow.`);
         await loadAuthoritative();
       }
+    } finally {
+      setGate7Busy(false);
+    }
+  };
+
+  const handlePromoteVerified = async (claimId: string) => {
+    if (!sessionId) return;
+    setGate7Busy(true);
+    setErrorMsg(null);
+    try {
+      const res = await signSessionDiscoveryClaim(sessionId, claimId, { status: 'verified' });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setStatusMsg(`Claim ${claimId} promoted to VERIFIED (Gates 0–6 checked).`);
+        await loadAuthoritative();
+      }
+    } finally {
+      setGate7Busy(false);
+    }
+  };
+
+  const handleBrowserKeySignClaim = async (claim: Record<string, unknown>) => {
+    if (!sessionId) return;
+    const cid = String(claim.claim_id ?? claim.id ?? '');
+    const artifactSha = String(claim.artifact_sha256 ?? '');
+    const gatesDigest = String(claim.gates_digest ?? '');
+    if (!cid || !artifactSha || !gatesDigest) {
+      setErrorMsg('Claim is missing artifact_sha256 or gates_digest — cannot sign.');
+      return;
+    }
+    setGate7Busy(true);
+    setErrorMsg(null);
+    try {
+      const { operator_pubkey_hex, operator_signature_hex } = await signDiscoveryClaimWithCustody(
+        cid,
+        artifactSha,
+        gatesDigest,
+      );
+      const res = await signSessionDiscoveryClaim(sessionId, cid, {
+        status: 'claimed',
+        operator_pubkey_hex,
+        operator_signature_hex,
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setStatusMsg(`Ed25519 browser key signature verified — claim ${cid} promoted to CLAIMED.`);
+        await loadAuthoritative();
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setGate7Busy(false);
     }
@@ -498,13 +557,13 @@ export function QecDiscoveryStudio({
   const yLer = (v: number) => PAD_T + plotH - (Math.min(Math.max(0, v), maxLer) / maxLer) * plotH;
 
   return (
-    <div className="space-y-4" data-testid="qec-discovery-studio">
+    <div className="space-y-4 pb-12" data-testid="qec-discovery-studio">
       {/* Live Telemetry KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <div className="rounded-row border border-border bg-card p-3">
           <div className="text-caption text-muted">Authoritative qec_runs</div>
           <div className="text-title font-code font-semibold text-text mt-0.5">
-            {qecRuns.length} <span className="text-caption font-normal text-muted">· {provedCount} proved</span>
+            {totalRunsCount || qecRuns.length} <span className="text-caption font-normal text-muted">· {provedCount} proved</span>
           </div>
         </div>
         <div className="rounded-row border border-border bg-card p-3">
@@ -875,8 +934,10 @@ export function QecDiscoveryStudio({
             </div>
 
             {qecRuns.length === 0 ? (
-              <EmptyState title="No authoritative qec_runs yet">
-                Dispatch any QEC preset above or from the Experiment Lab drawer to automatically persist an indexed row here.
+              <EmptyState title={runFilterQuery.trim() || runFilterFamily ? 'No matching runs for active filter' : 'No authoritative qec_runs yet'}>
+                {runFilterQuery.trim() || runFilterFamily
+                  ? 'Clear the FTS5 search query or family filter to view all recorded runs.'
+                  : 'Dispatch any QEC preset above or from the Experiment Lab drawer to automatically persist an indexed row here.'}
               </EmptyState>
             ) : (
               <div
@@ -980,7 +1041,7 @@ export function QecDiscoveryStudio({
                         <td className="px-3 py-2 border-b border-border whitespace-nowrap">
                           {p.isMemory
                             ? p.ler != null
-                              ? `LER ${p.ler.toFixed(4)} [${p.ciLow?.toFixed(4) ?? '?'}, ${p.ciHigh?.toFixed(4) ?? '?'}]`
+                              ? `LER ${p.ler.toFixed(4)} [${p.ciLow?.toFixed(4) ?? '?'}, ${p.ciHigh?.toFixed(4) ?? '?'}] (95% CI)`
                               : '—'
                             : p.n != null
                               ? `[[${p.n}, ${p.k ?? '?'}, ${p.d ?? '?'}]]`
@@ -1169,6 +1230,9 @@ export function QecDiscoveryStudio({
               </Button>
             </div>
 
+            {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
+            {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-caption">
               <Field
                 label="Discovery claim title"
@@ -1206,20 +1270,30 @@ export function QecDiscoveryStudio({
             ) : (
               <div className="space-y-2">
                 {discoveryClaims.map((c, idx) => {
-                  const cid = String(c.id ?? c.claim_id ?? `claim-${idx}`);
-                  const st = String(c.status ?? 'provisional');
+                  const cid = String(c.claim_id ?? c.id ?? `claim-${idx}`);
+                  const st = String(c.status ?? 'candidate');
                   return (
                     <div key={cid} className="rounded-row border border-border bg-surface p-3 space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <Badge tone={statusTone(st)}>{st.toUpperCase()}</Badge>
-                          <span className="text-label font-semibold text-text truncate">{String(c.title ?? cid)}</span>
+                          <span className="text-label font-semibold text-text truncate">{String(c.code_name ?? c.title ?? cid)}</span>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-caption font-code text-muted">{cid.slice(0, 12)}</span>
-                          {st !== 'claimed' && (
-                            <Button size="compact" variant="secondary" onClick={() => setSignClaimId(signClaimId === cid ? null : cid)}>
-                              Ed25519 Sign
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-caption font-code text-muted">{cid.slice(0, 14)}</span>
+                          {st === 'candidate' && (
+                            <Button size="compact" variant="secondary" pending={gate7Busy} onClick={() => void handlePromoteVerified(cid)}>
+                              Promote → Verified
+                            </Button>
+                          )}
+                          {st === 'verified' && (
+                            <Button size="compact" variant="primary" pending={gate7Busy} onClick={() => void handleBrowserKeySignClaim(c)}>
+                              Sign with Browser Ed25519 Key
+                            </Button>
+                          )}
+                          {st !== 'claimed' && st !== 'retracted' && (
+                            <Button size="compact" variant="ghost" onClick={() => setSignClaimId(signClaimId === cid ? null : cid)}>
+                              Manual Hex Sign
                             </Button>
                           )}
                         </div>

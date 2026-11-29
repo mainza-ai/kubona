@@ -186,6 +186,7 @@
     "session.export",
     "session.import",
     "session.refund",
+    "session.rocrate",
     "sessions.list",
     "settings.update",
     "skills",
@@ -402,6 +403,7 @@
     "session.export",
     "session.import",
     "session.refund",
+    "session.rocrate",
     "sessions.list",
     "settings.update",
     "skills",
@@ -1154,6 +1156,12 @@
       "contract": "discovery_claims.list"
     },
     {
+      "function": "fetchSessionROCrate",
+      "path": "/api/sessions/:sessionId/rocrate",
+      "method": "GET",
+      "contract": "session.rocrate"
+    },
+    {
       "function": "fetchSessionReceipts",
       "path": "/api/sessions/:sessionId/receipts",
       "method": "GET",
@@ -1794,6 +1802,12 @@
       "path": "/api/chat/stream",
       "method": "POST",
       "contract": "chat.stream.done"
+    },
+    {
+      "function": "streamTribunal",
+      "path": "/api/chat/tribunal",
+      "method": "POST",
+      "contract": "tribunal.run"
     },
     {
       "function": "submitFormalVerification",

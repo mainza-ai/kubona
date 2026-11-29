@@ -27,7 +27,7 @@ export function CreateLabPanel({ onCreated }: { onCreated: () => void }) {
     setCreated(null);
     const requestId = settlement.begin('create lab + first admin');
     try {
-      const out = await createLab(labId, displayName.trim() || labId);
+      const out = await createLab(labId, displayName.trim() || labId, token);
       if (!out.ok) {
         settlement[out.unknown ? 'unknown' : 'refused'](requestId, out.error);
         setNotice(`create refused: ${out.error}`);

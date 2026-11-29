@@ -1945,8 +1945,8 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
                 <span className={`px-2 py-0.5 rounded-capsule border ${access ? 'border-success-edge bg-success-wash text-success' : 'border-border bg-fill text-muted'}`}>
                   {access ? 'backend connected' : 'checking backend'}
                 </span>
-                <span className={`px-2 py-0.5 rounded-capsule border ${access?.llm_local ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'border-warning-edge bg-warning-wash text-warning'}`}>
-                  {access ? (access.llm_local ? 'local LLM' : 'cloud LLM — sign-in required') : 'checking LLM'}
+                <span className={`px-2 py-0.5 rounded-capsule border ${access?.llm_local || authenticated ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'border-warning-edge bg-warning-wash text-warning'}`}>
+                  {access ? (access.llm_local ? 'local LLM' : authenticated ? 'cloud LLM · signed in' : 'cloud LLM — sign-in required') : 'checking LLM'}
                 </span>
                 <span className="px-2 py-0.5 rounded-capsule border border-border bg-fill text-muted">
                   {access?.role === 'lab_admin' ? 'lab admin' : access?.role === 'operator' ? 'operator' : 'researcher'}

@@ -15,6 +15,7 @@ import type { Lab } from '@/types';
 import { signLoginChallengeWithCustody } from '@/lib/mandates';
 import { peekSignerPubkeyHex } from '@/lib/custody';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { Button } from '@/components/ui/Button';
 
 // Relative session-expiry readout: a raw ISO timestamp tells the operator
 // nothing at a glance. Thresholds: seconds (<60s), minutes (<60m), hours
@@ -59,6 +60,7 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [browserKey, setBrowserKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
   const labSelectRef = useRef<HTMLSelectElement | null>(null);
   const [focusLabSelect, setFocusLabSelect] = useState(false);
   // Sticky expiry hint: UNAUTH_EVENT is emitted only when an authenticated
@@ -206,8 +208,11 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
       <div className="flex items-center justify-between">
         <span className="text-label font-semibold text-text">Lab session</span>
         {whoami?.authenticated ? (
-          <span className="text-[12px] font-mono px-2 py-0.5 rounded-capsule bg-success-wash text-success-ink border border-success-edge">
-            {whoami.tenant_id} · {whoami.pubkey_fp?.slice(0, 12)}…
+          <span
+            className="text-[12px] font-mono px-2 py-0.5 rounded-capsule bg-success-wash text-success-ink border border-success-edge"
+            title={browserKey ? `Pubkey: ${browserKey} · Fingerprint: ${whoami.pubkey_fp ?? ''}` : undefined}
+          >
+            {whoami.tenant_id} · {(browserKey ?? whoami.pubkey_fp ?? '').slice(0, 12)}…
           </span>
         ) : (
           <span className="text-[12px] font-mono px-2 py-0.5 rounded-capsule bg-fill text-muted border border-border">
@@ -262,7 +267,26 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
               This is a multi-lab deployment. Enter the lab ID you administer; only its registered browser key can sign in.
             </p>
           )}
-          {!browserKey && (
+          {browserKey ? (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted">
+              <span>Browser Ed25519 public key:</span>
+              <code data-testid="browser-pubkey-hex" className="select-all rounded-chip bg-field border border-border px-1.5 py-0.5 text-text break-all">
+                {browserKey}
+              </code>
+              <Button
+                type="button"
+                size="compact"
+                variant="ghost"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(browserKey);
+                  setCopiedKey(true);
+                  setTimeout(() => setCopiedKey(false), 1800);
+                }}
+              >
+                {copiedKey ? 'Copied' : 'Copy key'}
+              </Button>
+            </div>
+          ) : (
             <span className="text-[12px] text-faint">
               A browser key will be created for this browser when you sign in.
             </span>

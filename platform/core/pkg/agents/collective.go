@@ -603,7 +603,7 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		return it
 	}
 
-	llmTimeout := 90 * time.Second
+	llmTimeout := 35 * time.Second
 	envTo := os.Getenv("KUBONA_TRIBUNAL_LLM_TIMEOUT_SEC")
 	if envTo == "" {
 		envTo = os.Getenv("KUBONA_LLM_TIMEOUT_SECONDS")

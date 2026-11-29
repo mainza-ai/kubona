@@ -732,6 +732,12 @@ export const RESPONSE_SCHEMAS = {
       note: str,
     }),
   }),
+  'session.rocrate': obj({
+    session_id: str,
+    ro_crate: obj(),
+    prov_json: obj(),
+    credit: obj(),
+  }),
   'discovery.plan': obj({
     ok: bool,
     goal: str,

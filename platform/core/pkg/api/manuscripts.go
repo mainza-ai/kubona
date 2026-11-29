@@ -2174,3 +2174,167 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		"credit":          credit,
 	})
 }
+
+// handleSessionROCrate serves a session-level RO-Crate 1.1 + W3C PROV-JSON +
+// CRediT attribution bundle at GET /api/sessions/{id}/rocrate, covering the
+// session's settled jobs, authoritative qec_runs, claims, hypotheses, plans,
+// and latest manuscript (when present) without requiring a prior draft click.
+func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, sessionID string) {
+	if r.Method != http.MethodGet {
+		WriteAPIError(w, "method_not_allowed", "session RO-Crate export is GET-only", nil)
+		return
+	}
+	sess, ok := s.authorizeKnownSession(w, r, sessionID)
+	if !ok {
+		return
+	}
+	if sess == nil {
+		WriteAPIError(w, "not_found", "unknown session", nil)
+		return
+	}
+
+	title := strings.TrimSpace(sess.Title)
+	if title == "" {
+		title = "Kubona Session " + sessionID
+	}
+	bundle := prov.Bundle{
+		SessionID: sessionID,
+		Title:     title,
+		CreatedAt: sess.CreatedAt.UTC().Format(time.RFC3339),
+	}
+
+	var latestMS *ledger.Manuscript
+	if msList, err := s.ledger.ListManuscripts(sessionID); err == nil && len(msList) > 0 {
+		if full, gerr := s.ledger.GetManuscript(sessionID, msList[0].ID); gerr == nil && full != nil {
+			latestMS = full
+			bundle.ManuscriptID = full.ID
+			bundle.ContentHash = full.ContentHash
+			if strings.TrimSpace(full.Title) != "" {
+				bundle.Title = full.Title
+			}
+			if strings.TrimSpace(full.AuthorsJSON) != "" {
+				_ = json.Unmarshal([]byte(full.AuthorsJSON), &bundle.Authors)
+			}
+			if full.Signoff != nil {
+				bundle.Signoff = &prov.Signoff{
+					Signer:      full.Signoff.SignerPubKey,
+					SignedAt:    full.Signoff.SignedAt,
+					ContentHash: full.Signoff.ContentHash,
+				}
+			}
+		}
+	}
+
+	if claims, err := s.ledger.ListClaimRecords(sessionID, 200); err == nil {
+		for _, c := range claims {
+			var ref struct {
+				JobID string `json:"job_id"`
+			}
+			_ = json.Unmarshal([]byte(c.Evidence), &ref)
+			bundle.Claims = append(bundle.Claims, prov.Claim{
+				ID: c.ID, Statement: c.Statement, Verdict: c.Verdict,
+				CreatedAt: c.CreatedAt, JobID: ref.JobID,
+			})
+		}
+	}
+	if jobsList, err := s.ledger.ListJobRecords(sessionID, 200); err == nil {
+		for _, j := range jobsList {
+			bundle.Jobs = append(bundle.Jobs, prov.Job{
+				ID: j.ID, Type: j.JobType, Status: j.Status,
+				CreatedAt: j.CreatedAt, CompletedAt: j.CompletedAt,
+			})
+		}
+	}
+	if hyps, err := s.ledger.ListHypotheses(sessionID, 200); err == nil {
+		for _, h := range hyps {
+			bundle.Hypotheses = append(bundle.Hypotheses, prov.Hypothesis{
+				ID: h.ID, Statement: h.Statement, Status: h.Status,
+				Source: h.Source, ClaimID: h.ClaimID,
+			})
+		}
+	}
+	if plansList, err := s.ledger.ListPlans(sessionID, 200); err == nil {
+		for _, p := range plansList {
+			bundle.Plans = append(bundle.Plans, prov.Plan{
+				ID: p.ID, HypothesisID: p.HypothesisID, Status: p.Status, JobID: p.JobID,
+			})
+		}
+	}
+
+	qecRuns, _ := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 200})
+
+	provJSON := prov.BuildPROVJSON(bundle)
+	credit := map[string]any{
+		"version":      "credit-v1",
+		"contributors": prov.Contributors(bundle),
+	}
+
+	graph := []map[string]any{
+		{
+			"@id":        "ro-crate-metadata.json",
+			"@type":      "CreativeWork",
+			"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
+			"about":      map[string]any{"@id": "./"},
+		},
+		{
+			"@id":           "./",
+			"@type":         "Dataset",
+			"name":          bundle.Title,
+			"datePublished": bundle.CreatedAt,
+			"identifier":    sessionID,
+		},
+	}
+	if bundle.ContentHash != "" {
+		graph[1]["contentHash"] = bundle.ContentHash
+	}
+	hasPart := make([]map[string]any, 0, len(qecRuns)+1)
+	for _, qr := range qecRuns {
+		eid := "#qec-run-" + qr.RunID
+		hasPart = append(hasPart, map[string]any{"@id": eid})
+		graph = append(graph, map[string]any{
+			"@id":                eid,
+			"@type":              "Dataset",
+			"name":               fmt.Sprintf("QEC Run %s (%s [[%d,%d,%d]])", qr.RunID, qr.CodeFamily, qr.N, qr.K, qr.DProved),
+			"kubona:codeHash":    qr.CodeCanonicalHash,
+			"kubona:pPhysical":   qr.PPhysical,
+			"kubona:ler":         qr.LogicalErrorRate,
+			"kubona:ciLow":       qr.CILow,
+			"kubona:ciHigh":      qr.CIHigh,
+			"kubona:measurement": qr.MeasurementStatus,
+		})
+	}
+	if latestMS != nil && latestMS.Signoff != nil {
+		hasPart = append(hasPart, map[string]any{"@id": "#signoff"})
+		graph = append(graph, map[string]any{
+			"@id":           "#signoff",
+			"@type":         "EndorsementRating",
+			"signer":        latestMS.Signoff.SignerPubKey,
+			"signature":     latestMS.Signoff.Signature,
+			"contentHash":   latestMS.Signoff.ContentHash,
+			"datePublished": latestMS.Signoff.SignedAt,
+		})
+	}
+	if len(hasPart) > 0 {
+		graph[1]["hasPart"] = hasPart
+	}
+	graph = append(graph, prov.ProvOGraph(bundle)...)
+
+	roCrate := map[string]any{
+		"@context": []any{
+			"https://w3id.org/ro/crate/1.1/context",
+			map[string]any{"prov": "http://www.w3.org/ns/prov#", "kubona": "https://kubona.ai/ns#"},
+		},
+		"@graph": graph,
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session_id":     sessionID,
+		"manuscript_id":  bundle.ManuscriptID,
+		"content_hash":   bundle.ContentHash,
+		"jobs_count":     len(bundle.Jobs),
+		"qec_runs_count": len(qecRuns),
+		"ro_crate":       roCrate,
+		"prov_json":      provJSON,
+		"credit":         credit,
+	})
+}

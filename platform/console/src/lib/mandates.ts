@@ -157,6 +157,19 @@ export function createSignedSpendMandate(params: SpendMandateParams): SpendManda
 /**
  * Verifies that a signed spend mandate is authentic against its public key.
  */
+export async function signDiscoveryClaimWithCustody(
+  claimId: string,
+  artifactSha256: string,
+  gatesDigest: string,
+): Promise<{ operator_pubkey_hex: string; operator_signature_hex: string }> {
+  const msg = new TextEncoder().encode(`kubona:discovery_claim:v1:${claimId}:${artifactSha256}:${gatesDigest}`);
+  const { publicKeyHex, signature } = await signWithCustody(msg);
+  return {
+    operator_pubkey_hex: publicKeyHex,
+    operator_signature_hex: bytesToHex(signature),
+  };
+}
+
 export function verifySpendMandateLocally(mandate: SpendMandate): boolean {
   try {
     const payloadBytes = computeCanonicalPayload(

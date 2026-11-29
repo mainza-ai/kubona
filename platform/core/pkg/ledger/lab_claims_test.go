@@ -211,3 +211,38 @@ func TestM3SeededFortyPairContradictionSuite(t *testing.T) {
 		t.Fatalf("expected 7 open disputes after resolving 1, got %d", len(openAfter))
 	}
 }
+
+func TestSameAuthorDisjointCIContradictsNotDuplicate(t *testing.T) {
+	store, err := OpenLedger(filepath.Join(t.TempDir(), "claims_contradict.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer store.Close()
+
+	res1, err := store.ClassifyAndRecordClaim(LabClaim{
+		CampaignID: "c-same", Subject: "w5_bb", Predicate: "ler_p003",
+		Conditions: map[string]any{"noise": "si1000"},
+		Value: 0.015, HasValue: true, CILow: 0.010, CIHigh: 0.020, HasCI: true,
+		Author: "researcher", Status: "executed",
+	})
+	if err != nil || res1.Relation != ClaimRelNovel {
+		t.Fatalf("claim 1: rel=%v err=%v", res1, err)
+	}
+	res2, err := store.ClassifyAndRecordClaim(LabClaim{
+		CampaignID: "c-same", Subject: "w5_bb", Predicate: "ler_p003",
+		Conditions: map[string]any{"noise": "si1000"},
+		Value: 0.095, HasValue: true, CILow: 0.085, CIHigh: 0.105, HasCI: true,
+		Author: "researcher", Status: "executed",
+	})
+	if err != nil {
+		t.Fatalf("claim 2: %v", err)
+	}
+	if res2.Relation != ClaimRelContradicts || res2.Dispute == nil {
+		t.Fatalf("expected contradicts + open dispute for same-author disjoint CIs, got rel=%q dispute=%v", res2.Relation, res2.Dispute)
+	}
+	if err := ValidateBlackboardEnvelope(BlackboardEnvelope{
+		Type: "objection", Author: "rev", TargetID: "bb_1", Reason: "prose only",
+	}); err == nil {
+		t.Fatal("expected ungrounded objection without evidence_artifact_ids to fail closed")
+	}
+}
