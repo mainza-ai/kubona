@@ -266,6 +266,64 @@ state is a ledger event with a receipt.
 | **Q-99** | Gate computational claims/manuscripts on an **artifact-reproduction verdict** | A PDF and a log are not evidence; reproduction is the unit of computational trust |
 | **Q-100** | Treat MLIP/GNN as an **optional anchored screening worker**, never a replacement for exact chemistry | Surrogates accelerate search; they do not create chemical accuracy claims |
 
+## Implementation record (2026-11-29)
+
+The plan is now executable, not just proposed. The Go evidence kernel lives in
+`platform/core/pkg/research` and is served by
+`GET /api/research/capabilities` + `POST /api/research/run`; the numerical
+worker lives in `platform/kubona/research` with CLI
+`python -m kubona.research <command>` (also `kubona research <command>`).
+
+| PRA | Implementation | Evidence |
+|---|---|---|
+| **01** | Split-conformal quantile/coverage + prediction intervals | `research/conformal.go`; `phase_a_test.go` |
+| **02** | Position/label bias, human agreement, fail-closed reliability | `research/judge.go`; `phase_a_test.go` |
+| **03** | Variance-targeted shot allocation with budget cap | `research/precision.go`; `phase_a_test.go` |
+| **04** | GP-RBF expected-improvement selector with cost penalty | `research/selector.go`; `phase_a_test.go` |
+| **05** | Measured role thresholds, local preference, fallbacks | `research/routing.go`; `phase_a_test.go` |
+| **06** | Step-verified process score + verifier-ranked best-of-N | `research/process.go`; `phase_a_test.go` |
+| **07** | Head/middle/tail layout + positional recall | `research/context.go`; `phase_a_test.go` |
+| **08** | Typed append-only negative-result registry (JSONL) | `research/negatives.go`; `phase_bc_test.go` |
+| **09** | DAG validation, topological order, intervention candidates | `research/causal.go`; `phase_bc_test.go` |
+| **10** | Lacuna MCP client with cache, session, air-gap refusal | `kubona/research/lacuna.py`; `test_research_worker.py` |
+| **11** | Novelty/feasibility/falsifiability gate + value-drop | `research/hypothesis.go`; `phase_bc_test.go` |
+| **12** | Consensus/debate rounds with stop reasons | `research/debate.go`; `phase_bc_test.go` |
+| **13** | Tiered consolidation + compounding-error math | `research/memory.go`; `phase_bc_test.go` |
+| **14** | SHA-256 manifest verification + executor-required execution | `research/reproduce.go`; `phase_bc_test.go` |
+| **15** | Deterministic generated instances + contamination report | `research/benchmark.go`; `phase_bc_test.go` |
+| **16** | Measured surface-code LER/latency via Stim/PyMatching | `kubona/research/qec_lab.py`; `test_research_worker.py` |
+| **17** | Logical→physical estimate with routing/distillation/decoder factors | `research/quantum.go`; `phase_bc_test.go` |
+| **18** | Coupling-map BFS SWAP/depth overhead | `research/quantum.go`; `phase_bc_test.go` |
+| **19** | Parameter-shift gradient-variance diagnostic | `kubona/research/barren_plateau.py`; `test_research_worker.py` |
+| **20** | Calibration-driven ZNE/CDR/VD/readout choice | `research/quantum.go`; `phase_bc_test.go` |
+| **21** | Kernel-ridge MLIP surrogate with distance uncertainty | `kubona/research/mlip.py`; `test_research_worker.py` |
+| **22** | Backend calibration state + drift | `research/twin.go`; `phase_bc_test.go` |
+| **23** | Sparse symbolic regression with holdout | `kubona/research/symbolic_regression.py`; `test_research_worker.py` |
+| **24** | Tenant-scoped grant + hashed claim matching | `research/federated.go`; `phase_bc_test.go` |
+
+### Honest residual limits
+
+These are working primitives, not full product integrations. The residuals are
+explicit so the plan does not overclaim:
+
+- **PRA-04** is GP-EI, not a full TPE/BO service; promotion still requires
+  shadow-mode campaign comparison.
+- **PRA-05** routes from supplied cards; it is not yet wired into the LLM
+  settings plane as the live selector.
+- **PRA-06** provides the process/best-of-N primitives; the chat/tribunal
+  surface still calls its existing reviewer path.
+- **PRA-09** stores an in-memory DAG; persistence and campaign wiring remain.
+- **PRA-10** is a CLI/sidecar client; console/Go literature integration remains
+  the Track-A work from [[lacuna-alien-space-integration-audit-2026-11-29]].
+- **PRA-13** consolidates a supplied item set; Hindsight store integration
+  remains.
+- **PRA-14** verifies hashes and exposes an executor interface; a Docker/K8s
+  executor is not wired.
+- **PRA-16** is simulator-only (Stim/PyMatching), never a hardware claim.
+- **PRA-21** is a kernel surrogate, not a trained GNN/MLIP; it is marked
+  `anchored:false` until reference energies are attached.
+- **PRA-22** and **PRA-24** are in-memory; durable stores are follow-ups.
+
 ## Verification performed
 
 - Live oMLX catalogue contains `Inkling-2-Mini-MLX-8bit`; `/api/llm/test`

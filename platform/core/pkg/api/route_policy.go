@@ -84,6 +84,8 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/skills", Methods: "GET,POST", Class: RouteAuthBearerWrites, Rationale: "GET is the body-free skill catalogue; POST installs one validated user SKILL.md. Bodies are only reachable through the tool-gated load_skill rail."},
 	{Pattern: "/api/skills/", Methods: "PUT,DELETE", Class: RouteAuthBearer, Rationale: "Operator enable/disable or remove one installed skill; changes the advertised prompt/tool surface. Seed skills cannot be removed."},
 	{Pattern: "/api/evals/llm", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Recorded eval scores/status only; no prompts, outputs, or spend."},
+	{Pattern: "/api/research/capabilities", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Static research-evidence catalogue; no state, prompts, or spend."},
+	{Pattern: "/api/research/run", Methods: "POST", Class: RouteAuthBearer, Rationale: "Pure evidence-kernel computation (conformal, calibration, selection, gates); no ledger writes or spend."},
 	{Pattern: "/api/notifications", Methods: "GET,POST", Class: RouteAuthSessionScoped, Rationale: "Derived inbox read plus server-owned read/resolve state; caller bound to the session tenant before any row is touched."},
 	{Pattern: "/api/notifications/preferences", Methods: "GET,PUT", Class: RouteAuthSessionScoped, Rationale: "Server-synced notification delivery policy; caller bound to the session tenant."},
 	{Pattern: "/api/access", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Deployment mode/access posture only; no secrets, tenant rows, or writes."},
