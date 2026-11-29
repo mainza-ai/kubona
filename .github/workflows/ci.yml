@@ -152,8 +152,12 @@ jobs:
       - name: Manuscript build contract (pdfTeX, byte-reproducible)
         run: |
           sudo apt-get update
+          # Same TeX facilities as platform/docker/Dockerfile.bridge: the
+          # manuscript preamble uses placeins/seqsplit/authblk/doi
+          # (texlive-latex-extra) and lmodern for scalable T1 fonts.
           sudo apt-get install -y --no-install-recommends \
-            texlive-latex-base texlive-latex-recommended texlive-fonts-recommended
+            texlive-latex-base texlive-latex-recommended texlive-latex-extra \
+            texlive-fonts-recommended lmodern
           KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest bridge/test_manuscript_ops.py -q
       - name: doctor (state-root + fail-closed config check)
         run: |
