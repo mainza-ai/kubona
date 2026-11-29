@@ -8,7 +8,7 @@ status: living
 
 # Index
 
-Catalog of every page in the wiki (188 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (189 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -109,7 +109,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[source-alien-space-of-science-2026]] | *The Alien Space of Science* (NeurIPS 2026): coherence vs cognitive availability, idea atoms, alien sampling, temporal validation, collapse mode, limits | [[alien-space-of-science]], [[concept-atoms-and-direction-clustering]], [[availability-adjusted-discovery-value]] |
 | [[source-lacuna-research-map-2026]] | *Lacuna: A Research Map for Machine Learning*: paper→concept→direction→proposal map, build pipeline, source trails, deep research, benchmarks; **measured quantum coverage** | [[lacuna]], [[research-map-and-directions]], [[lacuna-quantum-coverage-2026-11-29]] |
 | [[source-lacuna-research-mcp-2026]] | Lacuna Research MCP: hosted Streamable HTTP, 18 read-only tools, measured latencies/sizes, scope/entity caveats | [[lacuna]], [[mcp-and-context-flooding]] |
-| [[source-local-ai-stack-2026]] | Local AI/ML stack 2026: llama.cpp/Ollama/MLX/vLLM, embeddings, LoRA/QLoRA, RLVR, host probe (M3 Max, 128 GB; 0/9 roles local) | [[local-ai-self-reliance]], [[kubona-ml-self-reliance-audit-2026-11-29]] |
+| [[source-local-ai-stack-2026]] | Local AI/ML stack 2026: llama.cpp/Ollama/MLX/vLLM, embeddings, LoRA/QLoRA, RLVR, host probe (M3 Max, 128 GB) | [[local-ai-self-reliance]], [[kubona-ml-self-reliance-audit-2026-11-29]] |
 | [[source-architecture-paper]] | *The Ultimate AI-Quantum Agentic Platform* — architectural design & integration strategy | MCP, QIR/MLIR, providers, mitigation, eval |
 | [[source-gap-analysis-plan]] | *Gap Analysis, Architectural Expansion, and Implementation Plan* — companion plan | Everything; the operational blueprint (+ §13 self-evolution) |
 | [[source-cloudflare-economy]] | *Cloudflare, x402, and the Agent Resource Economy* — podcast insights | [[agent-resource-economy]], [[x402]], startup patterns |
@@ -175,7 +175,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (119 total across this table, Overview & meta, and the layer map)
+## Concepts (120 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -251,6 +251,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[local-ai-self-reliance]] | Seven-layer local AI strategy: inference, embeddings, tabular ML, adapters, RLVR, data flywheel, registry; scorecard and R0–R7 (`adopted`) |
 | [[ml-capability-map]] | 24-row ML/AI capability map: current, target, gap, priority (`tracked`) |
 | [[kubona-ml-self-reliance-audit-2026-11-29]] | Measured ML/AI self-reliance audit: 0/9 local roles, lexical embeddings, no training rail, M-01…M-24, R0–R7, Q-83…Q-92 (`tracked`) |
+| [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit: 24 research-to-platform opportunities (PRA-01…PRA-24), missing loops/hooks, phased plan, scorecard, Q-93…Q-100 (`tracked`) |
 | [[performance-engineering-2026-11-18]] | Measured performance audit: HTTP edge, transport, SQLite, bridge, console; PERF-01…PERF-15 plan (`tracked`) |
 | [[memory-management-2026-11-18]] | Measured memory audit: agentic Hindsight, Go/Python runtime, simulator peak RSS, retention; MEM-01…MEM-22 plan (`tracked`) |
 | [[publication-pipeline]] | Server-owned manuscripts: campaign-composed drafts, signed-receipt evidence, persisted review, byte-reproducible pdfTeX build, hash-bound signoff, staged deposit (`adopted`) |

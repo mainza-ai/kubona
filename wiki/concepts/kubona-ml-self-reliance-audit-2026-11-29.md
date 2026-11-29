@@ -55,25 +55,24 @@ R1 landed and was verified live**:
   env variables; compose passes `OMLX_MODEL` and points local engines at
   `host.docker.internal` on Docker Desktop and `host-gateway` on Linux.
 - The live deployment was switched from NVIDIA to **oMLX
-  `Inkling-2-Mini-oQ4e-mtp`** on the host `:8787`; **9/9 roles are local**;
+  `Inkling-2-Mini-MLX-8bit`** on the host `:8787`; **9/9 roles are local**;
   Kubona's own `POST /api/llm/test` returned `success:true`,
-  `reply:"kubona-inkling-ok"`, `cost_usd:0`, **2.2 s**, **43.89 tok/s**.
+  `reply:"kubona-inkling-8bit-ok"`, `cost_usd:0`, **2.3 s**, **41.49 tok/s**.
 - Unit tests cover the macOS/Windows/Linux/fallback matrix and the base-URL
   overrides.
 
-**Model choice (measured, same host).** `Inkling-2-Mini-oQ4e-mtp` is the interim
-default: it is the fastest measured model and carries a **1M-token context**.
-`lmstudio-community/Inkling-2-Mini-MLX-8bit` is the preferred replacement once
-its download completes (the 8-bit build trades some speed for quality). The
-model is configuration, not code: switch with `OMLX_MODEL` / the LLM settings
-surface, no rebuild.
+**Model choice (measured, same host).** `Inkling-2-Mini-MLX-8bit` is the
+default: the 8-bit build preserves the **1M-token context** with better quality
+than the oQ4e build and still measures **41.49 tok/s**. The model is
+configuration, not code: switch with `OMLX_MODEL` / the LLM settings surface, no
+rebuild.
 
 | Model | Context | Measured generation | Note |
 |---|---|---|---|
-| `Inkling-2-Mini-oQ4e-mtp` | **1M** | 43.89 tok/s via Kubona (2.2 s) | **interim default** |
-| `Ternary-Bonsai-2.5-27B-mlx-2bit` | 262k | 15.9 tok/s (3.8 s) | measured fallback; 27B quality |
-| `Qwen3.8-27B-bf16` | 262k | 4.26 tok/s (12.3 s) | quality baseline, too slow for default |
-| `Inkling-2-Mini-MLX-8bit` | **1M** | download in progress | preferred when complete |
+| `Inkling-2-Mini-MLX-8bit` | **1M** | 41.49 tok/s via Kubona (2.3 s) | **active default** |
+| `Inkling-2-Mini-oQ4e-mtp` | **1M** | 43.89 tok/s (2.2 s) | measured fallback |
+| `Ternary-Bonsai-2.5-27B-mlx-2bit` | 262k | 15.9 tok/s (3.8 s) | measured 27B fallback |
+| `Qwen3.8-27B-bf16` | 262k | 4.26 tok/s (12.3 s) | too slow for default |
 
 **Still open in R1:** neural embeddings are not yet the default (memory remains
 lexical-hash 384-d), and the offline smoke test has not been run.
@@ -83,8 +82,8 @@ lexical-hash 384-d), and the offline smoke test has not been run.
 | Probe | Result |
 |---|---|
 | `/api/llm/settings` (audit start) | active `nvidia/nemotron-3.5-super-vl-120b-a12b`; local providers enabled; **0/9 roles local**; `cloud_llm_opt_in=true` |
-| `/api/llm/settings` (after R1a) | active `omlx/Inkling-2-Mini-oQ4e-mtp`; base `http://host.docker.internal:8787/v1`; **9/9 roles local** |
-| `/api/llm/test` (after R1a) | `success:true`, `reply:"kubona-inkling-ok"`, `cost_usd:0`, 2.2 s, 43.89 tok/s |
+| `/api/llm/settings` (after R1a) | active `omlx/Inkling-2-Mini-MLX-8bit`; base `http://host.docker.internal:8787/v1`; **9/9 roles local** |
+| `/api/llm/test` (after R1a) | `success:true`, `reply:"kubona-inkling-8bit-ok"`, `cost_usd:0`, 2.3 s, 41.49 tok/s |
 | `/api/llm/discover` | oMLX `:8787` (`Inkling-2-Mini`, Llama 3.2 3B, Qwen3.8 27B variants), Ollama `:11434`, Strata `:47831` |
 | Host | Apple M3 Max, 128 GB unified; Docker VM 16 CPU / ~10 GB; no GPU in container |
 | Local runtimes | Ollama, `llama-server`, `mlx_lm`, MLX core; models Qwen3.6 23 GB, Granite 3B, Llama 3.2 3B, nomic-embed-v2 |
@@ -169,11 +168,10 @@ Full 24-row map: [[ml-capability-map]]. Summary by subsystem:
   Strata fallback; explicit `KUBONA_LLM_PROVIDER` wins.
 - `OMLX_BASE_URL` / `OLLAMA_BASE_URL` / `LMSTUDIO_BASE_URL` overrides; compose
   defaults to `host.docker.internal` (Docker Desktop) or `host-gateway` (Linux).
-- Live proof: active oMLX/Inkling-2-Mini-oQ4e-mtp, **9/9 roles local**, Kubona
-  `/api/llm/test` `success:true` at **0 USD**, 2.2 s, 43.89 tok/s.
-- Model policy: interim Inkling-2 Mini oQ4e (1M context); the 8-bit build becomes
-  preferred when its download completes; switch is config-only. Ternary-Bonsai
-  (15.9 tok/s) remains the measured 27B fallback.
+- Live proof: active oMLX/Inkling-2-Mini-MLX-8bit, **9/9 roles local**, Kubona
+  `/api/llm/test` `success:true` at **0 USD**, 2.3 s, 41.49 tok/s.
+- Model policy: Inkling-2 Mini 8-bit (1M context) is the default; oQ4e
+  (43.89 tok/s) and Ternary-Bonsai (15.9 tok/s) are measured fallbacks.
 - Files: `pkg/llm/config.go`, `pkg/llm/local_default_internal_test.go`,
   `pkg/llm/env_defaults_test.go`, `platform/docker/compose.prod.yml`,
   `.env.example`.
@@ -298,8 +296,8 @@ audited host; R3 delivers the first measurable ML value; R5/R6 wait for R2.
   tests `TestDefaultActiveProviderByOS`,
   `TestDefaultActiveProviderFallsBackWhenModelUnset`,
   `TestLocalProviderBaseURLOverrides` pass.
-- Live R1a proof: settings switched to oMLX/Inkling-2-Mini-oQ4e-mtp, 9/9 roles
-  local, `/api/llm/test` `success:true` (`0 USD`, 2.2 s, 43.89 tok/s).
+- Live R1a proof: settings switched to oMLX/Inkling-2-Mini-MLX-8bit, 9/9 roles
+  local, `/api/llm/test` `success:true` (`0 USD`, 2.3 s, 41.49 tok/s).
 - `scripts/wiki-lint.py --strict` clean; `repo-counts --check` OK.
 
 ## Related
@@ -307,4 +305,5 @@ audited host; R3 delivers the first measurable ML value; R5/R6 wait for R2.
 [[local-ai-self-reliance]] · [[ml-capability-map]] ·
 [[source-local-ai-stack-2026]] · [[unsloth]] · [[karpathy-autoresearch]] ·
 [[evaluation-and-benchmarks]] · [[lacuna-alien-space-integration-audit-2026-11-29]] ·
-[[kubona-alien-sampler]] · [[memory-management-2026-11-18]] · [[questions]]
+[[kubona-alien-sampler]] · [[kubona-platform-research-audit-2026-11-29]] ·
+[[memory-management-2026-11-18]] · [[questions]]

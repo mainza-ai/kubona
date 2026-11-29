@@ -64,10 +64,26 @@ Q-83…Q-92 answered the local-first posture, model portfolio, data governance,
 fine-tuning, runtime, compute, evaluation, flywheel, scorecard, and licence
 choices. Evidence/plan: [[kubona-ml-self-reliance-audit-2026-11-29]].
 
+## J · Research-informed platform enhancements (opened and answered 2026-11-29)
+
+The platform-wide Lacuna audit opened Q-93…Q-100 on calibrated evidence,
+experiment selection, negative results, judge calibration, role routing, QEC
+measurement, artifact reproduction, and anchored ML surrogates. All are closed
+in the table below; the full register and phased plan are in
+[[kubona-platform-research-audit-2026-11-29]].
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |
 |---|---|---|---|
+| **Q-100** | 2026-11-29 | Treat **MLIP/GNN as an optional anchored screening worker**, never a replacement for exact chemistry. | [[kubona-platform-research-audit-2026-11-29]] §PRA-21 |
+| **Q-99** | 2026-11-29 | Gate computational claims/manuscripts on an **artifact-reproduction verdict** in a pinned environment. | [[kubona-platform-research-audit-2026-11-29]] §PRA-14 |
+| **Q-98** | 2026-11-29 | Build a **QEC decoder lab** and end-to-end resource estimator; no ML decoder without a measured win over PyMatching/BP-OSD. | [[kubona-platform-research-audit-2026-11-29]] §PRA-16/17 |
+| **Q-97** | 2026-11-29 | Adopt **role-specific capability routing** with eval cards and fallback chains; one model for all roles is not acceptable. | [[kubona-platform-research-audit-2026-11-29]] §PRA-05 |
+| **Q-96** | 2026-11-29 | Require **blind, order-swapped judge calibration**; never a single LLM judge as a gate. | [[kubona-platform-research-audit-2026-11-29]] §PRA-02 |
+| **Q-95** | 2026-11-29 | Make **negative results first-class atoms** in the ledger, sampler, and datasets. | [[kubona-platform-research-audit-2026-11-29]] §PRA-08 |
+| **Q-94** | 2026-11-29 | Add **BO/active selection in shadow mode**; promote only on measured uplift over random/golden-section. | [[kubona-platform-research-audit-2026-11-29]] §PRA-04 |
+| **Q-93** | 2026-11-29 | Adopt **conformal/calibrated intervals as first-class evidence**; no claim without an interval and coverage card. | [[kubona-platform-research-audit-2026-11-29]] §PRA-01 |
 | **Q-58** | 2026-11-12 | Console palette re-derived from Kubona-owned parameters (no relicensing): generator + WCAG/CVD gate, drift-checked in CI; reference project no longer named in code. | [[runtime-honesty-and-commit-policy]] §1 |
 | **Q-59** | 2026-11-12 | Jobs with unknown vendor outcome get `OUTCOME_UNKNOWN`: non-terminal, non-live, reservation kept, never auto-retried, blocks deletion; exits only on vendor evidence or a signed evidence-stating operator resolution. | [[runtime-honesty-and-commit-policy]] §2 |
 | **Q-60** | 2026-11-12 | Run-scoped allowances adopted (bounded, signed, expiring, auto-suspending; tainted turns excluded); implementation gated on review of the written threat argument. | [[runtime-honesty-and-commit-policy]] §3 |

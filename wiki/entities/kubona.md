@@ -103,10 +103,19 @@ Kubona v1 is the production agent-native platform for **Quantum Circuit Co-Desig
 > **0/9 roles local**, lexical-hash embeddings, and no training/dataset/
 > registry/eval rail; GQE is an n-gram stand-in. **R1a landed:** the default is
 > oMLX/MLX on macOS, Ollama/llama.cpp on Windows/Linux (Strata fallback,
-> explicit env wins), and the live deployment runs **9/9 roles on oMLX/Inkling-2 Mini** (1M context)
-> at **0 USD**. Neural embeddings (R1b), tabular models, LoRA/QLoRA adapters,
+> explicit env wins), and the live deployment runs **9/9 roles on oMLX/Inkling-2 Mini 8-bit** (1M
+> context) at **0 USD**. Neural embeddings (R1b), tabular models, LoRA/QLoRA adapters,
 > RLVR, and lifecycle/scorecard remain
 > ([[kubona-ml-self-reliance-audit-2026-11-29]], [[local-ai-self-reliance]]).
+
+> ⚑ Platform research audit (2026-11-29): a Lacuna-informed audit of the whole
+> platform opened **PRA-01…PRA-24**. Kubona is strong at measured execution,
+> signed receipts, spend/tenant governance, and live local inference
+> (Inkling-2 Mini 8-bit, 1M context, 9/9 roles). The missing layer is scientific
+> inference: conformal uncertainty, causal experiment graphs, Bayesian/active
+> selection, negative-result atoms, judge calibration, role capability routing,
+> artifact reproduction, and a QEC decoder/resource lab. Phase A is the
+> evidence-validity slice ([[kubona-platform-research-audit-2026-11-29]]).
 
 > ⚑ Literature & availability (2026-11-29): [[lacuna]] is adopted as a
 > **sidecar** map (hosted, read-only, MIT adapter/terms) for papers, concept

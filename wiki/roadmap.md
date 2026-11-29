@@ -190,12 +190,23 @@ layer** (maintainer synthesis).
 > embeddings/reranker (R4), LoRA/QLoRA adapters (R5), verifier-grounded RLVR
 > (R6), lifecycle/scorecard (R7). **R1a landed:** platform-aware local default
 > (oMLX/MLX on macOS; Ollama/llama.cpp on Windows/Linux), **9/9 roles local**,
-> Kubona `/api/llm/test` at **0 USD** (2.2 s, 43.89 tok/s, Inkling-2 Mini
-> oQ4e, 1M context); Inkling-2 Mini 8-bit is preferred when its download
-> completes. Still open: neural
+> Kubona `/api/llm/test` at **0 USD** (2.3 s, 41.49 tok/s, Inkling-2 Mini
+> 8-bit, 1M context). Still open: neural
 > embeddings (R1b), no training/eval/registry rail. Host can run Ollama/MLX
 > (M3 Max/128 GB). Q-83…Q-92 answered in
 > [[kubona-ml-self-reliance-audit-2026-11-29]].
+
+> ⚑ Gate-status update (2026-11-29, Lacuna platform research audit): the
+> platform-wide audit opened **PRA-01…PRA-24** and closed **Q-93…Q-100**.
+> Phase A acceptance (P0, 2–4 weeks): conformal intervals as first-class
+> evidence, blind/order-swapped judge calibration, adaptive shot allocation,
+> BO/active selection in shadow mode, role-specific capability cards, and
+> lost-in-the-middle context evals. Phase B adds negative-result atoms, causal
+> experiment graphs, the Lacuna sidecar/KG, novelty–feasibility–falsifiability
+> gates, tiered memory, artifact reproduction, dynamic benchmarks, and the QEC
+> decoder/resource lab. Phase C adds debate budgets, MLIP/GNN screening, a
+> calibration twin, symbolic regression, and federated claim checking. Full
+> register/plan: [[kubona-platform-research-audit-2026-11-29]].
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
