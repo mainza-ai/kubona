@@ -563,6 +563,6 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > path, reproduction output/cap verification, nondeterministic causal order,
 > non-finite twin metrics, and uncovered research dispatch/persistence branches.
 > Coverage of the new kernel rose 62%→70%. Remaining Phase D: dead-code
-> cleanup, Lean/payment/vendor stub truth, ≥75% research coverage, optional-SDK
-> suites, and a read-only Research Evidence console panel. Evidence:
+> cleanup, Lean/payment/vendor stub truth, ≥75% research coverage, 36 sandbox tests
+> executed (94 passed); only optional-SDK suites and the Research Evidence panel remain. Evidence:
 > [[red-team-audit-2026-11-29]]. No push.
