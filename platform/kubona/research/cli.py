@@ -17,9 +17,11 @@ from typing import Any
 
 from kubona.research import CAPABILITIES
 from kubona.research.barren_plateau import gradient_variance
+from kubona.research.gnn_mlip import screen_graphs
 from kubona.research.lacuna import LacunaClient
 from kubona.research.mlip import screen_candidates
 from kubona.research.qec_lab import run_decoder_lab
+from kubona.research.reproduce import default_image, run_reproduction
 from kubona.research.symbolic_regression import discover_law
 
 
@@ -46,6 +48,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--input")
     m = sub.add_parser("mlip")
     m.add_argument("--input")
+    g = sub.add_parser("graph-mlip")
+    g.add_argument("--input")
+    r = sub.add_parser("reproduce")
+    r.add_argument("--manifest", required=True)
+    r.add_argument("--root", required=True)
+    r.add_argument("--image", default="")
+    r.add_argument("--timeout", type=int, default=600)
     lac = sub.add_parser("lacuna-search")
     lac.add_argument("--query", required=True)
     lac.add_argument("--type", default="paper")
@@ -66,6 +75,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "mlip":
         data = _read_json(args.input)
         out = screen_candidates(data["train_descriptors"], data["train_energies"], data["candidates"])
+    elif args.cmd == "graph-mlip":
+        data = _read_json(args.input)
+        out = screen_graphs(data["train"], data["energies"], data["candidates"])
+    elif args.cmd == "reproduce":
+        manifest = _read_json(args.manifest)
+        out = run_reproduction(manifest, args.root, image=args.image or default_image(), timeout=args.timeout)
     elif args.cmd == "lacuna-search":
         client = LacunaClient(cache_path=args.cache)
         out = client.search(args.query, search_type=args.type, limit=args.limit)

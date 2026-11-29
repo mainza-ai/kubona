@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/memory"
+	"github.com/mainza-ai/kubona/core/pkg/research"
 	"github.com/mainza-ai/kubona/core/pkg/secret"
 )
 
@@ -362,6 +364,30 @@ func (s *Server) recordFailedJobResult(j *jobs.Job) {
 	_ = s.ledger.AppendEvent(j.SessionID, "campaign_negative_result", map[string]any{
 		"job": j.ID, "job_type": j.JobType, "note": note, "reason": reason,
 	})
+	// PRA-08: the same failure is a first-class research atom. This is
+	// best-effort and cannot change the job; a registry write failure is
+	// logged by omission, never converted into a fake success.
+	cause := research.CauseSimulation
+	if isHardwareJobType(j.JobType) {
+		cause = research.CauseHardware
+	}
+	if reg, err := research.NewNegativeRegistry(researchNegativesPath()); err == nil {
+		_, _ = reg.Add(research.NegativeResult{
+			SessionID: j.SessionID, JobID: j.ID, Cause: cause,
+			Summary: reason, Evidence: "job:" + j.JobType,
+		})
+	}
+}
+
+// isHardwareJobType names the job families whose failure is a hardware
+// negative, not a simulator negative.
+func isHardwareJobType(t string) bool {
+	switch t {
+	case "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware":
+		return true
+	default:
+		return false
+	}
 }
 
 func shortJob(jobID string) string {
@@ -739,6 +765,63 @@ func (s *Server) linkJobEvidence(sessionID, claimID string, job *jobs.Job) {
 		JobID:        job.ID,
 		ResultSHA256: ledger.ResultDigest(job.ResultJSON),
 	})
+}
+
+// handleMemoryConsolidate moves one session tenant's memories between
+// episodic/semantic/strategic tiers. It is an explicit operator action, not a
+// daemon: the caller names the ages, and every movement is ledger-sealed.
+func (s *Server) handleMemoryConsolidate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteAPIError(w, "method_not_allowed", "memory consolidation is POST-only", nil)
+		return
+	}
+	if s.memoryStore == nil {
+		WriteAPIError(w, "not_ready", "memory store unavailable", nil)
+		return
+	}
+	var req struct {
+		SessionID   string `json:"session_id"`
+		EpisodicAge string `json:"episodic_age"`
+		SemanticAge string `json:"semantic_age"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
+		return
+	}
+	req.SessionID = strings.TrimSpace(req.SessionID)
+	if req.SessionID == "" {
+		WriteAPIError(w, "bad_request", "session_id is required", nil)
+		return
+	}
+	if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
+		return
+	}
+	tenant, err := s.resolveMemoryTenant(req.SessionID)
+	if err != nil {
+		WriteAPIError(w, "ghost_session", "session not found", nil)
+		return
+	}
+	ep, err := time.ParseDuration(req.EpisodicAge)
+	if err != nil || ep <= 0 {
+		WriteAPIError(w, "bad_request", "episodic_age must be a positive duration", nil)
+		return
+	}
+	se, err := time.ParseDuration(req.SemanticAge)
+	if err != nil || se <= 0 {
+		WriteAPIError(w, "bad_request", "semantic_age must be a positive duration", nil)
+		return
+	}
+	moved, err := s.memoryStore.ConsolidateTiers(tenant, time.Now().UTC(), ep, se)
+	if err != nil {
+		WriteAPIError(w, "bad_request", err.Error(), nil)
+		return
+	}
+	if s.ledger != nil {
+		_ = s.ledger.AppendEvent(req.SessionID, "memory_tiers_consolidated", map[string]any{
+			"tenant": tenant, "moved": len(moved), "ids": moved,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"moved": moved, "count": len(moved)})
 }
 
 // handleMemoryRetract tombstones one memory: content cleared, embedding

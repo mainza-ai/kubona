@@ -223,8 +223,10 @@ ledger receipt, a cited anchor), never to an assertion.
     hypothesis gates, debate budgets, tiered memory, artifact verification,
     dynamic benchmarks, QEC decoder/resource/routing/mitigation, barren
     plateaus, MLIP screening, calibration twins, symbolic regression, and
-    federated claim checks. Remaining work is product wiring and persistence,
-    not missing mechanisms
+    federated claim checks. The production wiring is live too: eval-card role
+    routing, failed-job negative atoms, the Go Lacuna sidecar, Hindsight tier
+    consolidation, persistent twin state, and the sandboxed reproduction
+    executor. `scripts/research_e2e.py` passes **53/53** live checks
     ([[kubona-platform-research-audit-2026-11-29]]).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is

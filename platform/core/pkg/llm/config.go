@@ -621,7 +621,15 @@ func DefaultSettings() *Settings {
 
 	active := ProviderType(os.Getenv("KUBONA_LLM_PROVIDER"))
 	if active == "" {
-		active = defaultActiveProvider(runtime.GOOS, providers)
+		// Explicit cloud opt-in makes the configured NVIDIA cloud the
+		// default reasoning provider; local stays the fallback and the
+		// default when cloud is not opted in.
+		if strings.TrimSpace(os.Getenv("KUBONA_LLM_CLOUD")) == "1" &&
+			providers[ProviderNVIDIA].DefaultModel != "" {
+			active = ProviderNVIDIA
+		} else {
+			active = defaultActiveProvider(runtime.GOOS, providers)
+		}
 	}
 	activeModel := os.Getenv("KUBONA_LLM_MODEL")
 	if activeModel == "" {
@@ -642,6 +650,20 @@ func DefaultSettings() *Settings {
 			}
 		}
 		roles[role] = RoleModelAssignment{Role: role, Provider: p, Model: m}
+	}
+	// When the primary is cloud, expose the local engine as an explicit
+	// fallback hop. The primary still wins; an offline/air-gapped operator can
+	// fail over without re-editing every role.
+	if !providers[active].IsLocal {
+		localProv := defaultActiveProvider(runtime.GOOS, providers)
+		if lp, ok := providers[localProv]; ok && lp.IsLocal && strings.TrimSpace(lp.DefaultModel) != "" {
+			for role, a := range roles {
+				if a.Provider == active && a.Model == activeModel {
+					a.Fallback = []ModelTarget{{Provider: localProv, Model: lp.DefaultModel}}
+					roles[role] = a
+				}
+			}
+		}
 	}
 
 	sources := make(map[ProviderType]string, len(providers))
