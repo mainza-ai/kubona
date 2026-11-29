@@ -18,8 +18,8 @@ status: reference
 > (historical/other-program or external-platform context). Every page is listed
 > exactly once; this appendix is the only page not listed in its own table.
 >
-> Counts at audit: **187 pages** — High **54**, Medium
-> **62**, Low **71**. The wiki is **188**
+> Counts at audit: **188 pages** — High **55**, Medium
+> **62**, Low **71**. The wiki is **189**
 > pages with this appendix; `docs/repo-counts.md` is authoritative.
 
 ## Method
@@ -91,6 +91,7 @@ aid for the implementation sessions.
 | [[integration-topology-and-licence-discipline]] | concept | High | Record Lacuna as a sidecar (MIT adapter, hosted terms). |
 | [[kubona-alien-sampler]] | concept | High | In-house sampler on Kubona experiments/data; dual-track with Lacuna, MVP L3a. |
 | [[kubona-ml-self-reliance-audit-2026-11-29]] | concept | High | ML/AI self-reliance audit: 0/9 local roles, lexical embeddings, M-01…M-24, R0–R7. |
+| [[kubona-platform-research-audit-2026-11-29]] | concept | High | Platform-wide Lacuna audit: PRA-01…PRA-24, loops/hooks, Phase A–C plan, Q-93…Q-100. |
 | [[lacuna-alien-space-integration-audit-2026-11-29]] | concept | High | This audit. |
 | [[lacuna-quantum-coverage-2026-11-29]] | concept | High | Measured quantum coverage (318 directions, 2,961 QEC papers) and precision/entity caveats. |
 | [[leanrea-adoption-plan]] | concept | Low | Historical/other-program page; link only if the plan touches it. |
