@@ -142,12 +142,12 @@ type LabDispute struct {
 
 // ClaimIngestionResult reports the classified relation and any opened dispute.
 type ClaimIngestionResult struct {
-	Claim           LabClaim    `json:"claim"`
-	Relation        string      `json:"relation"`
-	RelatedClaimID  string      `json:"related_claim_id,omitempty"`
-	Dispute         *LabDispute `json:"dispute,omitempty"`
-	SupersededIDs   []string    `json:"superseded_ids,omitempty"`
-	CorroboratedID  string      `json:"corroborated_id,omitempty"`
+	Claim          LabClaim    `json:"claim"`
+	Relation       string      `json:"relation"`
+	RelatedClaimID string      `json:"related_claim_id,omitempty"`
+	Dispute        *LabDispute `json:"dispute,omitempty"`
+	SupersededIDs  []string    `json:"superseded_ids,omitempty"`
+	CorroboratedID string      `json:"corroborated_id,omitempty"`
 }
 
 // LabClaimFilter bounds claim retrieval. By default IncludeHistorical is false,
@@ -690,7 +690,7 @@ func (l *Ledger) GetLabClaim(claimID string) (*LabClaim, error) {
 }
 
 // ListActiveClaims returns status-filtered claims. By default it returns ONLY
-// accepted, reproduced, executed, and contested rows with valid_to == '' —
+// accepted, reproduced, executed, and contested rows with valid_to == ” —
 // guaranteeing 0 leakage of superseded or retracted claims into agent context.
 func (l *Ledger) ListActiveClaims(filter LabClaimFilter) ([]LabClaim, error) {
 	if l == nil || l.db == nil {

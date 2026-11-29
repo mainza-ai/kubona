@@ -216,12 +216,12 @@ type NearMatchRun struct {
 // HaveWeTriedResult answers "have we tried this?" across exact, near, and text stages.
 // A text-only hit never sets AlreadyTriedExact=true.
 type HaveWeTriedResult struct {
-	ExperimentKey     string          `json:"experiment_key"`
-	AlreadyTriedExact bool            `json:"already_tried_exact"`
-	ExactMatches      []QecRunRecord  `json:"exact_matches"`
-	NearMatches       []NearMatchRun  `json:"near_matches"`
-	TextMatches       []QecRunRecord  `json:"text_matches"`
-	SearchedScopes    []string        `json:"searched_scopes"`
+	ExperimentKey     string         `json:"experiment_key"`
+	AlreadyTriedExact bool           `json:"already_tried_exact"`
+	ExactMatches      []QecRunRecord `json:"exact_matches"`
+	NearMatches       []NearMatchRun `json:"near_matches"`
+	TextMatches       []QecRunRecord `json:"text_matches"`
+	SearchedScopes    []string       `json:"searched_scopes"`
 }
 
 // NotebookEntry is an append-only typed campaign notebook item.

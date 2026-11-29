@@ -222,7 +222,7 @@ func TestSameAuthorDisjointCIContradictsNotDuplicate(t *testing.T) {
 	res1, err := store.ClassifyAndRecordClaim(LabClaim{
 		CampaignID: "c-same", Subject: "w5_bb", Predicate: "ler_p003",
 		Conditions: map[string]any{"noise": "si1000"},
-		Value: 0.015, HasValue: true, CILow: 0.010, CIHigh: 0.020, HasCI: true,
+		Value:      0.015, HasValue: true, CILow: 0.010, CIHigh: 0.020, HasCI: true,
 		Author: "researcher", Status: "executed",
 	})
 	if err != nil || res1.Relation != ClaimRelNovel {
@@ -231,7 +231,7 @@ func TestSameAuthorDisjointCIContradictsNotDuplicate(t *testing.T) {
 	res2, err := store.ClassifyAndRecordClaim(LabClaim{
 		CampaignID: "c-same", Subject: "w5_bb", Predicate: "ler_p003",
 		Conditions: map[string]any{"noise": "si1000"},
-		Value: 0.095, HasValue: true, CILow: 0.085, CIHigh: 0.105, HasCI: true,
+		Value:      0.095, HasValue: true, CILow: 0.085, CIHigh: 0.105, HasCI: true,
 		Author: "researcher", Status: "executed",
 	})
 	if err != nil {
