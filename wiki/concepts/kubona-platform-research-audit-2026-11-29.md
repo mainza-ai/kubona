@@ -56,9 +56,11 @@ into calibrated, reproducible, causally attributed research.
   a research index, not as a source of truth about Kubona.
 - **Platform:** OpenAPI inventory (208 paths / 245 operations), `platform/core`
   package inventory (48 packages), bridge/MCP/console directory inventory, and
-  targeted code probes. The probes confirm **absence** of Bayes/BO, conformal,
-  causal, active-learning, reward-model, contamination, digital-twin,
-  GNN/MLIP, and test-time-compute code in the platform (not merely missing UI).
+  targeted code probes. Excluding vendored `.venv`/`node_modules`, the probes
+  confirm **no Kubona-owned** conformal, causal, active-learning, reward-model,
+  contamination, digital-twin, GNN/MLIP, or test-time-compute code.
+  `optuna`/`skopt` appear only as transitive dependency code inside `.venv`
+  (via `cotengra`); no platform path wires them into experiment selection.
 - **Live runtime:** `/api/llm/settings`, `/api/llm/test`, `/api/llm/discover`,
   and the local `:8787` model catalogue.
 - **Existing registers:** [[core-scientific-capability-gaps]],
@@ -115,7 +117,7 @@ weeks), L (3+ weeks).
 | **PRA-01** | Conformal prediction (21308); modality-aware conformal hypothesis ([7c5053…](https://lacuna.tiptreesystems.com/hypothesis/uncertainty-that-follows-the-chart-conformal-calibration-by-modality-7c5053195ebbab9f)) | Brier/ECE on decision fixtures; point estimates on energies/costs | Add **split/adaptive conformal intervals** to failure, cost, energy, resource, and claim predictions; report coverage by tenant/domain/modality; refuse claimability when coverage is unvalidated | M |
 | **PRA-02** | LLM judge bias (23894); judge calibration hypothesis ([ceb889…](https://lacuna.tiptreesystems.com/hypothesis/calibrating-llm-judges-the-way-smfret-calibrates-dark-states-ceb889f60add71b2)) | Deterministic evals and tribunal/manuscript review; no blind/order-swapped judge calibration | Build a **judge-calibration harness**: blind pairwise, randomized order, rubric anchoring, adversarial label injection, inter-judge agreement, position/sycophancy probes; no single LLM judge as a gate | M |
 | **PRA-03** | Adaptive measurement precision (6523) | Fixed shots per job; `target_shots` only for CDR training | Add a **sequential precision controller**: variance/CI target → next shot count, with budget cap and early stop; record every allocation decision | M |
-| **PRA-04** | Bayesian optimisation (27312), decision-aware design (1938) | Rule-based discovery planner and random/golden-section autoresearch | Add a **cost-aware BO/TPE selector** over recorded job parameters, in shadow mode first; promote only when it beats random/golden-section on held-out campaigns | L |
+| **PRA-04** | Bayesian optimisation (27312), decision-aware design (1938) | Rule-based discovery planner and random/golden-section autoresearch; `optuna`/`skopt` exist only as transitive `.venv` code | Add a **cost-aware BO/TPE selector** over recorded job parameters, in shadow mode first; promote only when it beats random/golden-section on held-out campaigns | L |
 | **PRA-05** | Base-model bottleneck (17587) | 9/9 roles on one local model; per-role overrides exist but are unmeasured | Add **capability-aware role routing**: per-role eval cards, model candidates, fallback chains, and a router that refuses a role-model pair below its threshold | M |
 | **PRA-06** | Process-oriented evaluation (25935), test-time compute (9405), verification bottleneck (539) | Outcome-only benchmark; no step-level scoring or candidate selection | Add **process traces + verifier-ranked best-of-N** for hypotheses/plans/code, with pass@k, cost, and rejection reasons; never reward self-reported scores | L |
 | **PRA-07** | Lost in the middle (27483) | 1M-token model; compaction and prompt layout exist; no positional recall eval | Add **context-placement policy + needle/recall evals**: evidence at edges, summary-first layout, position-aware retrieval; measure recall by position and context length | S |
