@@ -8,26 +8,21 @@ every generated paper 100% compliant with `verification-v1` (0 blockers).
 
 from __future__ import annotations
 
+import base64
 import html
 import math
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 def latex_escape(text: str) -> str:
-    replacements = {
-        "\\": r"\textbackslash{}",
-        "&": r"\&",
-        "%": r"\%",
-        "$": r"\$",
-        "#": r"\#",
-        "_": r"\_",
-        "{": r"\{",
-        "}": r"\}",
-        "~": r"\textasciitilde{}",
-        "^": r"\textasciicircum{}",
-    }
-    return "".join(replacements.get(ch, ch) for ch in str(text))
+    """Delegate to the single canonical ASCII + Unicode LaTeX escaper."""
+    from kubona.science.manuscript import _escape_latex
+    return _escape_latex(text)
+
+
+def _plural(n: int, singular: str, plural: Optional[str] = None) -> str:
+    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
 
 
 def short_job_id(job_id: str) -> str:
@@ -103,20 +98,35 @@ def infer_target_system(req: Dict[str, Any], campaign: Dict[str, Any], rows: Lis
 
 
 def build_keywords(target: str, rows: List[Dict[str, Any]], doc_type: str) -> List[str]:
-    kws: List[str] = ["Quantum Computing", "Kubona Verified Science"]
+    kws: List[str] = ["Quantum Computing"]
     kinds = {str(r.get("kind") or "").lower() for r in rows}
-    if any("vqe" in k or "excited" in k or "pes" in k for k in kinds):
+    if any(k.startswith("qec_") for k in kinds):
+        kws.append("Quantum Error Correction")
+        if any("magic_state" in k for k in kinds):
+            kws.append("Magic-State Distillation")
+        else:
+            kws.append("Quantum LDPC Codes")
+    if any(k in kind for kind in kinds for k in ("vqe", "excited", "pes", "geometry", "reaction")):
         kws.append("Variational Quantum Eigensolver")
     if any("qaoa" in k for k in kinds):
         kws.append("QAOA Combinatorial Optimization")
-    if any("lattice" in k or "spin" in k or "thermodynamic" in k for k in kinds):
-        kws.append("Quantum Many-Body Dynamics")
-    if any(bool(r.get("hardware")) for r in rows):
-        kws.append("IBM Heron r2 QPU")
-    if any(bool(r.get("mitigated")) for r in rows):
-        kws.append("Zero-Noise Extrapolation")
+    if any(k in kind for kind in kinds for k in ("lattice", "spin", "thermodynamic", "dmrg")):
+        kws.append("Quantum Many-Body Physics")
+    hw_backends = sorted({str(r.get("backend") or "").strip() for r in rows if bool(r.get("hardware")) and r.get("backend")})
+    if hw_backends:
+        kws.append(f"Quantum Hardware ({hw_backends[0]})")
+    mit_methods = sorted({
+        str(r.get("mitigation_method") or (r.get("mitigation", {}).get("method") if isinstance(r.get("mitigation"), dict) else "") or "").upper()
+        for r in rows if bool(r.get("mitigated"))
+    } - {""})
+    if mit_methods:
+        kws.append(f"Quantum Error Mitigation ({'/'.join(mit_methods[:2])})")
+    elif any(bool(r.get("mitigated")) for r in rows):
+        kws.append("Quantum Error Mitigation")
     if doc_type == "white_paper":
         kws.append("Technical White Paper")
+    elif doc_type == "discovery_dossier":
+        kws.append("Verification Dossier")
     return kws[:6]
 
 
@@ -125,77 +135,174 @@ def build_related_work_section(citations: List[Dict[str, Any]]) -> str:
         return (
             "No external literature citations were attached to this draft. "
             "All quantitative claims below are anchored exclusively to exact classical "
-            "solvers (PySCF FCI/CASCI, DMRG, exact diagonalization, or brute-force MaxCut) "
-            "recorded in the Kubona ledger."
+            "solvers (PySCF FCI/CASCI, DMRG, exact diagonalization, MILP stabilizer distance "
+            "provers, or exact MaxCut) recorded in the Kubona ledger."
         )
-    lines = [
-        r"\begin{sloppypar}",
-        "This study builds on established variational, error-mitigation, and many-body "
-        "benchmarking literature grounded through Kubona's citation verification rail "
-        "(\\texttt{verification-v1}). Each reference below is linked to its canonical identifier:",
-        r"\begin{itemize}",
-    ]
+    themes: Dict[str, List[Dict[str, Any]]] = {
+        "chemistry": [],
+        "qem": [],
+        "qec": [],
+        "manybody": [],
+        "qaoa": [],
+        "other": [],
+    }
     for c in citations:
-        key = c["key"]
-        title = latex_escape(str(c.get("title") or key))
-        authors = latex_escape(str(c.get("authors") or "Unknown"))
-        year = latex_escape(str(c.get("year") or "n.d."))
-        doi = str(c.get("doi") or "").strip()
-        doi_part = ""
-        if doi:
-            clean_doi = doi.replace("https://doi.org/", "").replace("http://doi.org/", "")
-            esc_doi = latex_escape(clean_doi).replace("/", "/\\allowbreak ").replace("-", "-\\allowbreak ")
-            doi_part = rf" (\href{{https://doi.org/{clean_doi}}}{{\texttt{{\footnotesize doi:\allowbreak {esc_doi}}}}})"
-        lines.append(rf"\item \textbf{{{authors} ({year})}} --- \textit{{{title}}}~\cite{{{key}}}{doi_part}.")
-    lines.append(r"\end{itemize}")
-    lines.append(r"\end{sloppypar}")
-    return "\n".join(lines)
+        k = str(c.get("key") or "").lower()
+        t = str(c.get("title") or "").lower()
+        if any(w in k or w in t for w in ("peruzzo", "omalley", "kandala2017", "pyscf", "qiskit", "molecular", "eigensolver", "chemistry")):
+            themes["chemistry"].append(c)
+        elif any(w in k or w in t for w in ("zne", "cdr", "vd", "pec", "m3", "qse", "sqd", "mitigat", "symmetry", "kandala2019", "distillation for quantum error mitigation")):
+            themes["qem"].append(c)
+        elif any(w in k or w in t for w in ("steane", "bravyi", "stim", "highs", "clifford", "error correcting", "fault-tolerant", "ancillas", "stabilizer")):
+            themes["qec"].append(c)
+        elif any(w in k or w in t for w in ("qaoa", "approximate optimization", "combinatorial")):
+            themes["qaoa"].append(c)
+        elif any(w in k or w in t for w in ("pfeuty", "ising", "dmrg", "white", "kim2023", "utility", "renormalization")):
+            themes["manybody"].append(c)
+        else:
+            themes["other"].append(c)
+
+    def _cite_group(items: List[Dict[str, Any]]) -> str:
+        return ", ".join(rf"{latex_escape(str(c.get('authors') or c['key']))} ({latex_escape(str(c.get('year') or 'n.d.'))})~\cite{{{c['key']}}}" for c in items)
+
+    paras: List[str] = [
+        "This investigation situates its ledger-grounded measurements within established "
+        "peer-reviewed literature across variational simulation, error mitigation, fault-tolerant "
+        "coding, and classical benchmarking, with every bibliographic identifier checked through "
+        "\\texttt{verification-v1}."
+    ]
+    if themes["chemistry"]:
+        paras.append(
+            "\\textbf{Variational Quantum Chemistry \\& Classical Reference Solvers.} "
+            "Variational quantum eigensolvers and hardware-efficient molecular simulations were "
+            f"pioneered and benchmarked against exact active-space references by {_cite_group(themes['chemistry'])}. "
+            "Following this standard, every molecular energy in the present study is evaluated directly "
+            "against an exact PySCF FCI/CASCI reference on the same basis and geometry."
+        )
+    if themes["qem"]:
+        paras.append(
+            "\\textbf{Quantum Error Mitigation \\& Readout Correction.} "
+            "Zero-noise extrapolation, Clifford data regression, symmetry verification, virtual "
+            "distillation, and scalable readout correction establish principled bias--variance trade-offs "
+            f"for near-term quantum processors ({_cite_group(themes['qem'])}). "
+            "Kubona preserves strict separation between raw unmitigated counts and mitigated estimators."
+        )
+    if themes["qec"]:
+        paras.append(
+            "\\textbf{Quantum Error Correction, qLDPC Codes \\& Magic-State Factories.} "
+            "Foundational stabilizer constructions, low-overhead bivariate-bicycle quantum memories, "
+            "magic-state distillation overhead bounds, fast Clifford circuit simulation, and exact MILP "
+            f"distance verification underpin our QEC benchmarks ({_cite_group(themes['qec'])})."
+        )
+    if themes["manybody"]:
+        paras.append(
+            "\\textbf{Quantum Many-Body Physics \\& Classical Tensor-Network Anchors.} "
+            "Transverse-field Ising criticality, density-matrix renormalization group (DMRG) "
+            "thermodynamic-limit extrapolation, and non-equilibrium quench dynamics provide rigorous "
+            f"strongly-correlated testbeds ({_cite_group(themes['manybody'])})."
+        )
+    if themes["qaoa"]:
+        paras.append(
+            "\\textbf{Quantum Approximate Optimization.} "
+            "Depth scaling, concentration properties, and hardware performance of QAOA on MaxCut "
+            f"instances are characterized in {_cite_group(themes['qaoa'])}."
+        )
+    if themes["other"]:
+        paras.append(
+            "\\textbf{Additional Grounded References.} "
+            f"Related domain literature incorporated in this study includes {_cite_group(themes['other'])}."
+        )
+    return "\n\n".join(paras)
 
 
 def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], doc_type: str) -> str:
-    parts = [
-        "All experiments were orchestrated through the Kubona compute bridge and settled by the "
-        "Go orchestrator ledger (\\texttt{kubonad}), which records an immutable, Ed25519-chained "
-        "result receipt, calibration metadata, and cost/usage settlement for every job. "
-        "The campaign projection and settled job ledger are the sole sources of numerical evidence; "
-        "no value is re-entered by hand or invented in prose."
-    ]
+    doc_l = (doc_type or "academic_preprint").strip().lower()
+    if doc_l == "white_paper":
+        lead = (
+            "To support reproducible engineering and decision-grade evaluation, every workload in "
+            "this white paper was executed through the Kubona compute bridge and sealed in the "
+            "Ed25519 hash-chained Go ledger (\\texttt{kubonad}). Each record binds inputs, solver "
+            "configuration, calibration state, and cost/usage accounting so all downstream metrics "
+            "are auditable without manual transcription."
+        )
+    elif doc_l == "discovery_dossier":
+        lead = (
+            "This verification dossier compiles the exact experimental protocols recorded in the "
+            "immutable Kubona ledger (\\texttt{kubonad}). Every quantitative entry is content-addressed "
+            "with an Ed25519 receipt and validated against exact classical anchors or algebraic provers."
+        )
+    else:
+        lead = (
+            "All experiments were orchestrated through the Kubona compute bridge and settled in the "
+            "immutable, Ed25519 hash-chained orchestrator ledger (\\texttt{kubonad}), which records "
+            "parameter hashes, exact classical anchors, calibration metadata, and statistical intervals "
+            "for every job. Every numerical value reported below is folded directly from settled ledger "
+            "records without manual re-entry."
+        )
+    parts = [lead]
 
-    # Summarize computational protocols observed in settled rows
     from manuscript_ops import _infer_row_backend
     kinds = sorted({str(r.get("kind") or "unknown") for r in rows})
     backends = sorted({_infer_row_backend(r) for r in rows})
-    shots_set = sorted({int(r["shots"]) for r in rows if r.get("shots") is not None})
+    chem_rows = [r for r in rows if str(r.get("kind") or "").lower() in ("vqe", "pes", "hardware_pes", "excited_state", "geometry_optimization", "reaction", "reaction_energy")]
+    qec_rows = [r for r in rows if str(r.get("kind") or "").lower().startswith("qec_")]
+    qaoa_rows = [r for r in rows if "qaoa" in str(r.get("kind") or "").lower()]
+    mb_rows = [r for r in rows if str(r.get("kind") or "").lower() in ("spin_chain", "lattice_dynamics", "thermodynamic_limit")]
+
+    bases = sorted({
+        str(r["basis"]) for r in chem_rows
+        if r.get("basis") and str(r["basis"]).lower() not in ("x", "z", "y", "xz", "zx")
+    })
+    mappings = sorted({str(r.get("mapping") or r.get("fermion_mapping") or "").strip() for r in chem_rows} - {""})
+    ansatzes = sorted({str(r.get("ansatz") or r.get("ansatz_family") or "").strip() for r in chem_rows} - {""})
+    optimizers = sorted({str(r.get("optimizer") or "").strip() for r in rows} - {""})
     layers_set = sorted({int(r["layers"]) for r in rows if r.get("layers") is not None})
-    # Exclude single-letter QEC Pauli bases ('x'/'z') from Quantum Chemistry basis sets
-    bases = sorted({str(r["basis"]) for r in rows if r.get("basis") and str(r["basis"]).lower() not in ("x", "z", "y", "xz", "zx")})
-    has_zne = any(bool(r.get("mitigated")) for r in rows)
+    shots_set = sorted({int(r["shots"]) for r in rows if r.get("shots") is not None})
+    mit_methods = sorted({
+        str(r.get("mitigation_method") or (r.get("mitigation", {}).get("method") if isinstance(r.get("mitigation"), dict) else "") or "").upper()
+        for r in rows if bool(r.get("mitigated"))
+    } - {""})
+    qec_decoders = sorted({str(r.get("decoder") or "").strip() for r in qec_rows} - {""})
+    qec_p = sorted({float(r["p_physical"]) for r in qec_rows if r.get("p_physical") is not None})
     has_hw = any(bool(r.get("hardware")) for r in rows)
 
     proto_items: List[str] = []
     if kinds:
-        proto_items.append(rf"\item \textbf{{Experiment Protocols:}} {latex_escape(', '.join(kinds))} ({len(rows)} settled scientific job(s)).")
+        nice_kinds = ", ".join(latex_escape(k.replace("_", " ")) for k in kinds)
+        proto_items.append(rf"\item \textbf{{Experiment Protocols:}} {nice_kinds} ({_plural(len(rows), 'settled scientific job')}).")
     if backends:
-        be_wrapped = ",\\allowbreak ".join(rf"\texttt{{{latex_escape(b)}}}" for b in backends)
-        proto_items.append(rf"\item \textbf{{Execution Backends:}} {be_wrapped}.")
-    if bases:
-        proto_items.append(rf"\item \textbf{{Quantum Chemistry Basis \& Mapping:}} {latex_escape(', '.join(bases))} with Jordan--Wigner fermion-to-qubit mapping and PySCF RHF/CASCI/FCI classical anchors.")
+        be_wrapped = ", ".join(rf"\texttt{{{latex_escape(b)}}}" for b in backends)
+        proto_items.append(rf"\item \textbf{{Execution Backends \& Solvers:}} {be_wrapped}.")
+    if bases or chem_rows:
+        map_s = latex_escape(", ".join(mappings)) if mappings else "fermion-to-qubit mapping recorded per job"
+        basis_s = latex_escape(", ".join(bases)) if bases else "molecular basis recorded per job"
+        proto_items.append(rf"\item \textbf{{Quantum Chemistry Protocol:}} Basis {basis_s} ({map_s}) anchored against exact PySCF RHF/CASCI/FCI reference energies.")
+    if qec_rows:
+        dec_s = latex_escape(", ".join(qec_decoders)) if qec_decoders else "exact MILP / stabilizer verification"
+        p_s = f" at physical error rate $p \\in \\{{{', '.join(f'{x:.4g}' for x in qec_p)}\\}}$" if qec_p else ""
+        proto_items.append(rf"\item \textbf{{Quantum Error Correction Protocol:}} Stabilizer code verification, GF(2)/HiGHS MILP distance proofs, Stim circuit-level memory sampling, and magic-state factory verification using {dec_s}{p_s}.")
+    if mb_rows:
+        proto_items.append(r"\item \textbf{Many-Body \& Spin Models:} Transverse-field Ising (TFIM) ground-state, Krylov non-equilibrium quench dynamics, and MPS/DMRG finite-size thermodynamic-limit extrapolation.")
+    if qaoa_rows:
+        proto_items.append(r"\item \textbf{Combinatorial Optimization (QAOA):} MaxCut expectation values evaluated against exact classical cuts with count-derived 95\% confidence intervals when histograms are retained.")
     if layers_set:
-        proto_items.append(rf"\item \textbf{{Ansatz Depth Configuration:}} UCCSD repetitions $L \in \{{{', '.join(str(x) for x in layers_set)}\}}$ optimized via COBYLA.")
+        ans_s = latex_escape(", ".join(ansatzes)) if ansatzes else "Parameterized circuit"
+        opt_s = f" optimized via {latex_escape(', '.join(optimizers))}" if optimizers else ""
+        proto_items.append(rf"\item \textbf{{Circuit Depth \& Optimization:}} {ans_s} depth $L \in \{{{', '.join(str(x) for x in layers_set)}\}}${opt_s}.")
     if shots_set:
-        proto_items.append(rf"\item \textbf{{Sampling Budget:}} {', '.join(str(s) for s in shots_set)} shots per Pauli measurement circuit.")
-    if has_zne:
-        proto_items.append(r"\item \textbf{Error Mitigation Protocol:} Zero-Noise Extrapolation (ZNE) via unitary folding; mitigated points are explicitly labeled \texttt{mitigated} (\texttt{measured: false}) to preserve epistemic separation from raw QPU counts.")
+        proto_items.append(rf"\item \textbf{{Sampling Budgets:}} {', '.join(str(s) for s in shots_set)} shots per circuit / Monte Carlo trial.")
+    if mit_methods or any(bool(r.get("mitigated")) for r in rows):
+        m_s = latex_escape(", ".join(mit_methods)) if mit_methods else "recorded quantum error mitigation"
+        proto_items.append(rf"\item \textbf{{Error Mitigation Protocol:}} {m_s}; mitigated points remain explicitly labeled (\texttt{{measured: false}}) to preserve epistemic separation from raw counts.")
 
     if proto_items:
         parts.append(
             r"\subsection*{Computational Protocol Summary}" + "\n"
-            + r"\begin{sloppypar}\begin{itemize}" + "\n"
+            + r"\begin{sloppypar}\raggedright\begin{itemize}" + "\n"
             + "\n".join(proto_items) + "\n"
             + r"\end{itemize}\end{sloppypar}"
         )
 
-    # Hardware Calibration Table (when real QPU calibration metadata exists)
     cal_by_backend: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         if bool(r.get("hardware")):
@@ -207,16 +314,15 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
                     "snap": str(r.get("calibration_snapshot_id") or cal.get("version") or "--"),
                     "calibrated_at": str(cal.get("calibrated_at") or r.get("calibration_checked_at") or "--")[:19],
                     "fresh": "yes" if r.get("calibration_fresh") is True else ("no" if r.get("calibration_fresh") is False else "--"),
-                    "two_q": cal.get("median_2q_error", cal.get("two_qubit_error")),
+                    "two_q": cal.get("median_two_qubit_error", cal.get("median_2q_error", cal.get("two_qubit_error"))),
                     "readout": cal.get("median_readout_error", cal.get("readout_error")),
                 }
     if has_hw and cal_by_backend:
         tlines = [
             r"\subsection*{Quantum Processor Calibration Profile}",
-            r"\begin{table}[H]",
-            r"\centering\small",
-            r"\resizebox{\textwidth}{!}{%",
-            r"\begin{tabular}{@{}llllrr@{}}",
+            r"\begin{table}[tbp]",
+            r"\centering\scriptsize",
+            r"\begin{tabularx}{\textwidth}{@{}lXlccc@{}}",
             r"\toprule",
             r"Processor & Snapshot / Version & Calibrated (UTC) & Fresh & 2Q Error & Readout Err. \\",
             r"\midrule",
@@ -229,8 +335,9 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
             )
         tlines += [
             r"\bottomrule",
-            r"\end{tabular}}",
+            r"\end{tabularx}",
             r"\caption{Live quantum hardware calibration metadata recorded at execution time.}",
+            r"\label{tab:methods-calibration}",
             r"\end{table}",
         ]
         parts.append("\n".join(tlines))
@@ -248,56 +355,124 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
     n_sim = n_total - n_hw
 
     paragraphs.append(
-        f"Across this campaign, {n_total} settled scientific job(s) were folded from the ledger "
-        f"({n_sim} classical/simulator and {n_hw} live quantum hardware execution(s), "
-        f"of which {n_mit} employed error mitigation)."
+        f"Across this campaign, {_plural(n_total, 'settled scientific job')} "
+        f"{'was' if n_total == 1 else 'were'} folded directly from the ledger "
+        f"({n_sim} classical/simulator and {_plural(n_hw, 'live quantum hardware execution')}, "
+        f"with {n_mit} employing quantum error mitigation)."
     )
 
-    # Energy discrepancy statistics
-    deltas: List[float] = []
+    # 1. Quantum Chemistry & Molecular Energies
+    chem_deltas: List[float] = []
+    pes_pts = 0
     for r in rows:
         kind_l = str(r.get("kind") or "").lower()
-        if "qaoa" in kind_l or kind_l in ("lattice_dynamics", "thermodynamic_limit", "conjecture", "hardware_pes"):
-            continue
-        d = r.get("delta_mha")
-        if d is not None:
-            deltas.append(abs(float(d)))
-    if deltas:
-        below_chem = sum(1 for d in deltas if d <= 1.6)
+        if kind_l in ("vqe", "geometry_optimization", "reaction", "reaction_energy", "excited_state"):
+            d = r.get("delta_mha")
+            if d is None and r.get("energy") is not None and extract_anchor_energy(r) is not None:
+                d = abs(float(r["energy"]) - float(extract_anchor_energy(r))) * 1000.0
+            if d is not None:
+                chem_deltas.append(abs(float(d)))
+        elif kind_l in ("pes", "hardware_pes") and isinstance(r.get("points"), list):
+            pes_pts += len(r["points"])
+    if chem_deltas:
+        below_chem = sum(1 for d in chem_deltas if d <= 1.6)
+        span = (
+            f"{chem_deltas[0]:.4f}~mHa"
+            if len(chem_deltas) == 1
+            else f"{min(chem_deltas):.4f}~mHa to {max(chem_deltas):.4f}~mHa"
+        )
+        pes_note = f" An additional {pes_pts}-point potential energy surface scan was recorded." if pes_pts else ""
         paragraphs.append(
-            f"Among {len(deltas)} energy-anchored run(s), absolute discrepancy against the exact "
-            f"classical anchor spans {min(deltas):.4f}~mHa to {max(deltas):.4f}~mHa, with "
-            f"{below_chem} of {len(deltas)} run(s) within the 1.6~mHa chemical-accuracy benchmark."
+            f"\\textbf{{Quantum Chemistry Benchmarks.}} Among {_plural(len(chem_deltas), 'energy-anchored molecular run')}, "
+            f"absolute discrepancy against the exact PySCF anchor spans {span}, with "
+            f"{below_chem} of {len(chem_deltas)} within the 1.6~mHa chemical-accuracy benchmark.{pes_note}"
         )
 
-    # Raw vs ZNE hardware breakdown
-    hw_raw = [float(r["delta_mha"]) for r in rows if bool(r.get("hardware")) and not bool(r.get("mitigated")) and r.get("delta_mha") is not None]
-    hw_zne = [float(r["delta_mha"]) for r in rows if bool(r.get("hardware")) and bool(r.get("mitigated")) and r.get("delta_mha") is not None]
-    if hw_raw and hw_zne:
+    # 2. Hardware Raw vs Mitigated
+    hw_raw = [abs(float(r["delta_mha"])) for r in rows if bool(r.get("hardware")) and not bool(r.get("mitigated")) and r.get("delta_mha") is not None]
+    hw_mit = [abs(float(r["delta_mha"])) for r in rows if bool(r.get("hardware")) and bool(r.get("mitigated")) and r.get("delta_mha") is not None]
+    if hw_raw and hw_mit:
         paragraphs.append(
-            f"On live hardware, raw unmitigated runs achieved discrepancies between {min(hw_raw):.4f}~mHa "
-            f"and {max(hw_raw):.4f}~mHa, whereas ZNE-mitigated runs spanned {min(hw_zne):.4f}~mHa to "
-            f"{max(hw_zne):.4f}~mHa. This directly quantifies the finite-shot bias--variance tradeoff: "
-            "extrapolation reduces coherent bias only when shot-noise amplification does not dominate."
+            f"\\textbf{{Hardware Error Mitigation.}} On live hardware, raw unmitigated runs achieved discrepancies "
+            f"between {min(hw_raw):.4f}~mHa and {max(hw_raw):.4f}~mHa, whereas mitigated runs spanned "
+            f"{min(hw_mit):.4f}~mHa to {max(hw_mit):.4f}~mHa, quantifying the finite-shot bias--variance trade-off."
         )
 
-    # QAOA breakdown
+    # 3. Quantum Error Correction (Codes, Distance, Memory Simulation, Magic-State Factories)
+    qec_codes = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_code_eval", "qec_distance", "qec_campaign_a") and r.get("n") is not None]
+    qec_mem = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_memory_sim", "qec_campaign_b") and r.get("ler") is not None]
+    qec_magic = [r for r in rows if str(r.get("kind") or "").lower() == "qec_magic_state_search"]
+    if qec_codes or qec_mem or qec_magic:
+        qbits: List[str] = []
+        if qec_codes:
+            proved = [r for r in qec_codes if str(r.get("d_kind") or "").upper() == "PROVED"]
+            best_fom = max((float(r["fom"]) for r in qec_codes if r.get("fom") is not None), default=None)
+            fom_s = f" (peak figure of merit $kd^2/n = {best_fom:.2f}$)" if best_fom is not None else ""
+            qbits.append(f"{_plural(len(qec_codes), 'stabilizer code evaluation')} ({len(proved)} exact MILP distance-proved{fom_s})")
+        if qec_mem:
+            lers = [float(r["ler"]) for r in qec_mem]
+            ler_s = f"{lers[0]:.4f}" if len(lers) == 1 else f"{min(lers):.4f} to {max(lers):.4f}"
+            qbits.append(f"{_plural(len(qec_mem), 'circuit-level memory benchmark')} with logical error rate spanning {ler_s}")
+        if qec_magic:
+            ver_m = [r for r in qec_magic if r.get("verified")]
+            gammas = [float(r["gamma"]) for r in qec_magic if r.get("gamma") is not None]
+            g_s = f" ($\\gamma \\in [{min(gammas):.3f}, {max(gammas):.3f}]$)" if len(gammas) > 1 else (f" ($\\gamma = {gammas[0]:.3f}$)" if gammas else "")
+            qbits.append(f"{_plural(len(qec_magic), 'magic-state distillation factory evaluation')} ({len(ver_m)} orthogonality-verified{g_s})")
+        paragraphs.append(
+            "\\textbf{Quantum Error Correction \\& Fault Tolerance.} The QEC suite completed "
+            + "; ".join(qbits) + "."
+        )
+
+    # 4. Many-Body Spin Chains, DMRG & Quench Dynamics
+    dmrg_rows = [r for r in rows if str(r.get("kind") or "").lower() == "thermodynamic_limit"]
+    quench_rows = [r for r in rows if str(r.get("kind") or "").lower() == "lattice_dynamics"]
+    spin_rows = [r for r in rows if str(r.get("kind") or "").lower() == "spin_chain"]
+    if dmrg_rows or quench_rows or spin_rows:
+        mb_bits: List[str] = []
+        if spin_rows:
+            sd = [abs(float(r["delta_mha"])) for r in spin_rows if r.get("delta_mha") is not None]
+            if sd:
+                mb_bits.append(f"variational TFIM spin-chain evaluation ($|\\Delta| = {sd[0]:.2f}$~mHa against exact diagonalization)")
+        if dmrg_rows:
+            tl_e = None
+            for r in dmrg_rows:
+                tl = r.get("thermodynamic_limit")
+                if isinstance(tl, dict) and tl.get("energy_per_site") is not None:
+                    tl_e = float(tl["energy_per_site"])
+                    break
+            if tl_e is not None:
+                mb_bits.append(f"MPS/DMRG finite-size extrapolation to thermodynamic limit $e_\\infty = {tl_e:.6f}$~Ha/site")
+        if quench_rows:
+            ml = quench_rows[0].get("min_loschmidt_echo")
+            if ml is not None:
+                mb_bits.append(f"exact Krylov quench dynamics (minimum Loschmidt echo $L_{{\\min}} = {float(ml):.3f}$)")
+        if mb_bits:
+            paragraphs.append(
+                "\\textbf{Quantum Many-Body Physics.} Strongly correlated lattice benchmarks comprised "
+                + "; ".join(mb_bits) + "."
+            )
+
+    # 5. QAOA Combinatorial Optimization
     qaoa_ratios = [float(r["approximation_ratio"]) for r in rows if "qaoa" in str(r.get("kind") or "").lower() and r.get("approximation_ratio") is not None]
     if qaoa_ratios:
+        r_span = (
+            f"an approximation ratio of {qaoa_ratios[0]:.4f}"
+            if len(qaoa_ratios) == 1
+            else f"approximation ratios from {min(qaoa_ratios):.4f} to {max(qaoa_ratios):.4f}"
+        )
         paragraphs.append(
-            f"Combinatorial QAOA evaluations ({len(qaoa_ratios)} run(s)) recorded approximation ratios "
-            f"from {min(qaoa_ratios):.4f} to {max(qaoa_ratios):.4f} relative to the exact classical cut."
+            f"\\textbf{{Combinatorial Optimization.}} QAOA MaxCut evaluation ({_plural(len(qaoa_ratios), 'run')}) "
+            f"recorded {r_span} relative to the exact classical cut."
         )
 
-    # ADMET / PAINS table if hydrated
+    # 6. ADMET / PAINS table if hydrated
     admet_rows = campaign.get("admet_results")
     if isinstance(admet_rows, list) and admet_rows:
         alines = [
             r"\subsection*{ADMET \& PAINS Candidate Triage}",
-            r"\begin{table}[H]",
-            r"\centering\small",
-            r"\resizebox{\textwidth}{!}{%",
-            r"\begin{tabular}{@{}lrrrrl@{}}",
+            r"\begin{table}[tbp]",
+            r"\centering\scriptsize",
+            r"\begin{tabularx}{\textwidth}{@{}Xrrrrl@{}}",
             r"\toprule",
             r"Scaffold & MW & cLogP & TPSA & QED & PAINS Alerts \\",
             r"\midrule",
@@ -314,7 +489,13 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
                 f"{fmt_num(a.get('tpsa'), 2)} & {fmt_num(a.get('qed'), 3)} & "
                 f"{latex_escape(str(pains))} \\\\"
             )
-        alines += [r"\bottomrule", r"\end{tabular}}", r"\caption{ADMET and PAINS screening prior to quantum resource allocation.}", r"\end{table}"]
+        alines += [
+            r"\bottomrule",
+            r"\end{tabularx}",
+            r"\caption{ADMET and PAINS screening prior to quantum resource allocation.}",
+            r"\label{tab:admet-pains}",
+            r"\end{table}",
+        ]
         paragraphs.append("\n".join(alines))
 
     return "\n\n".join(paragraphs)
@@ -328,10 +509,9 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(hyps, list) and hyps:
         hlines = [
             r"\subsection*{Hypothesis Registry \& Elo Tournament}",
-            r"\begin{table}[H]",
-            r"\centering\small",
-            r"\resizebox{\textwidth}{!}{%",
-            r"\begin{tabular}{@{}lp{7.2cm}lr@{}}",
+            r"\begin{table}[tbp]",
+            r"\centering\scriptsize",
+            r"\begin{tabularx}{\textwidth}{@{}lXlr@{}}",
             r"\toprule",
             r"ID & Hypothesis Statement & Status & Elo \\",
             r"\midrule",
@@ -344,7 +524,13 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
             st = latex_escape(str(h.get("status") or "active"))
             elo = fmt_num(h.get("elo_rating", h.get("elo")), 1)
             hlines.append(f"\\texttt{{{latex_escape(hid)}}} & {stmt} & {st} & {elo} \\\\")
-        hlines += [r"\bottomrule", r"\end{tabular}}", r"\caption{Persisted campaign hypotheses and evidence-gated Elo tournament outcomes.}", r"\end{table}"]
+        hlines += [
+            r"\bottomrule",
+            r"\end{tabularx}",
+            r"\caption{Persisted campaign hypotheses and evidence-gated Elo tournament outcomes.}",
+            r"\label{tab:hypotheses}",
+            r"\end{table}",
+        ]
         parts.append("\n".join(hlines))
 
     # Prediction Vault (Pre-Registration & Brier/ECE)
@@ -352,10 +538,9 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(preds, list) and preds:
         plines = [
             r"\subsection*{Pre-Registered Prediction Vault \& Calibration}",
-            r"\begin{table}[H]",
-            r"\centering\small",
-            r"\resizebox{\textwidth}{!}{%",
-            r"\begin{tabular}{@{}p{6.5cm}rrr@{}}",
+            r"\begin{table}[tbp]",
+            r"\centering\scriptsize",
+            r"\begin{tabularx}{\textwidth}{@{}Xrrr@{}}",
             r"\toprule",
             r"Pre-Registered Claim & Predicted & Observed & Status / $z$ \\",
             r"\midrule",
@@ -368,8 +553,28 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
             obs_v = fmt_num(p.get("observed_value", p.get("actual_value")), 4)
             z_v = fmt_num(p.get("z_score"), 2) if p.get("z_score") is not None else latex_escape(str(p.get("status") or "open"))
             plines.append(f"{claim} & {pred_v} & {obs_v} & {z_v} \\\\")
-        plines += [r"\bottomrule", r"\end{tabular}}", r"\caption{Pre-registered quantitative predictions evaluated against measured outcomes.}", r"\end{table}"]
+        plines += [
+            r"\bottomrule",
+            r"\end{tabularx}",
+            r"\caption{Pre-registered quantitative predictions evaluated against measured outcomes.}",
+            r"\label{tab:predictions}",
+            r"\end{table}",
+        ]
         parts.append("\n".join(plines))
+
+    # M3 Bitemporal Lab Claims & Disputes (if hydrated)
+    lab_claims = campaign.get("lab_claims")
+    lab_disputes = campaign.get("lab_disputes")
+    if isinstance(lab_claims, list) and lab_claims:
+        contested = sum(1 for c in lab_claims if isinstance(c, dict) and str(c.get("status") or "") == "contested")
+        corroborated = sum(1 for c in lab_claims if isinstance(c, dict) and int(c.get("corroboration_count") or 0) >= 2)
+        disp_n = len(lab_disputes) if isinstance(lab_disputes, list) else 0
+        parts.append(
+            r"\subsection*{Bitemporal Lab Claims \& Contradiction Ledger}" + "\n"
+            + f"This campaign indexes {_plural(len(lab_claims), 'bitemporal scientific claim')} "
+            + f"({corroborated} independently corroborated, {contested} contested across {_plural(disp_n, 'open dispute')}). "
+            + "Contradicting claims remain permanently visible rather than silently overwritten."
+        )
 
     # 4-Agent Tribunal
     tribunal = campaign.get("tribunal")
@@ -393,32 +598,99 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
 
 def build_discussion_section(rows: List[Dict[str, Any]], campaign: Dict[str, Any], doc_type: str) -> str:
     notes: List[str] = [
-        "Scientific rigor requires reporting negative and null results with the same prominence as "
-        "positive findings. All discrepancies reported in this paper are evaluated strictly against "
-        "exact classical anchors rather than relative hardware baselines."
+        "Scientific rigor requires reporting negative, null, and boundary results with the same "
+        "prominence as positive findings. Every quantitative claim in this study is evaluated "
+        "strictly against exact classical anchors, MILP distance proofs, or finite-shot confidence "
+        "intervals recorded in the Kubona ledger."
     ]
-    if any(bool(r.get("mitigated")) for r in rows):
-        notes.append(
-            "\\textbf{Error Mitigation Bias--Variance Boundary:} Zero-Noise Extrapolation (ZNE) "
-            "amplifies statistical shot variance even when reducing coherent gate bias. Wherever "
-            "mitigated hardware errors exceed raw hardware errors at fixed shot budgets, the result "
-            "is recorded as an empirical negative finding rather than post-selected out."
+    chem_rows = [r for r in rows if str(r.get("kind") or "").lower() in ("vqe", "geometry_optimization", "reaction", "reaction_energy")]
+    if chem_rows:
+        deltas = [abs(float(r["delta_mha"])) for r in chem_rows if r.get("delta_mha") is not None]
+        if deltas:
+            passed = sum(1 for d in deltas if d <= 1.6)
+            notes.append(
+                f"\\textbf{{Variational Accuracy \\& Classical Reference Gap.}} Across {_plural(len(deltas), 'molecular run')}, "
+                f"discrepancies ranged from {min(deltas):.2f}~mHa to {max(deltas):.2f}~mHa ({passed}/{len(deltas)} within 1.6~mHa). "
+                "Residual errors above chemical accuracy under shallow ansatz depths reflect finite-shot sampling "
+                "variance and ansatz expressibility bounds rather than uncalibrated reference drift."
+            )
+    qec_mem = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_memory_sim", "qec_campaign_b") and r.get("ler") is not None]
+    qec_codes = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_code_eval", "qec_distance", "qec_campaign_a") and r.get("n") is not None]
+    if qec_mem or qec_codes:
+        best_ler = min((float(r["ler"]) for r in qec_mem), default=None)
+        worst_ler = max((float(r["ler"]) for r in qec_mem), default=None)
+        ler_clause = (
+            f" Circuit-level decoding spanned logical error rates from {best_ler:.4f} to {worst_ler:.4f}, "
+            "highlighting sensitivity to syndrome-extraction schedule ordering and decoder degeneracy."
+            if best_ler is not None and worst_ler is not None and best_ler != worst_ler
+            else (f" Circuit-level decoding measured a logical error rate of {best_ler:.4f}." if best_ler is not None else "")
         )
-    if any(r.get("layers") is not None and int(r["layers"]) > 1 for r in rows):
         notes.append(
-            "\\textbf{Ansatz Expressibility vs. Optimization Landscape:} Increasing UCCSD repetition "
-            "depth expands parameter dimension and two-qubit gate depth. Under fixed derivative-free "
-            "COBYLA budgets, deeper ans\\\"atze can degrade variational convergence due to optimization "
-            "landscape ruggedness; reporting both energy error and circuit depth exposes this tradeoff."
+            "\\textbf{QEC Encoding Rate vs. Fault-Tolerant Decoding Trade-Offs.} "
+            "Combining exact MILP code-distance certification with circuit-level Stim decoding separates "
+            "algebraic code capacity from practical fault-tolerant suppression under circuit noise."
+            + ler_clause
+        )
+    if any(str(r.get("kind") or "").lower() in ("thermodynamic_limit", "spin_chain", "lattice_dynamics") for r in rows):
+        notes.append(
+            "\\textbf{Finite-Size Scaling \\& Variational Spin Gaps.} "
+            "Comparing variational spin-chain energies against exact diagonalization and MPS/DMRG "
+            "finite-size scaling exposes where shallow parameterized circuits under-capture long-range "
+            "correlations near criticality."
+        )
+    if any(bool(r.get("mitigated")) for r in rows):
+        mit_names = sorted({
+            str(r.get("mitigation_method") or (r.get("mitigation", {}).get("method") if isinstance(r.get("mitigation"), dict) else "") or "QEM").upper()
+            for r in rows if bool(r.get("mitigated"))
+        })
+        notes.append(
+            f"\\textbf{{Error Mitigation Bias--Variance Boundary ({latex_escape(', '.join(mit_names))}).}} "
+            "Mitigation reduces coherent noise bias at the cost of variance inflation. Whenever mitigated "
+            "intervals overlap raw baselines or fail adequacy tests, the run is preserved as a negative "
+            "result rather than post-selected out."
         )
     if any(bool(r.get("hardware")) for r in rows):
         notes.append(
-            "\\textbf{Hardware Noise Floor:} Live superconducting QPU executions remain subject to "
-            "two-qubit gate infidelity, readout error, and temporal calibration drift across processors. "
-            "Simulator results provide noiseless algorithmic upper bounds and are never conflated with "
-            "hardware evidence."
+            "\\textbf{Hardware Noise Floor.} Live quantum processor executions remain subject to "
+            "two-qubit gate infidelity, readout error, and temporal calibration drift. Simulator results "
+            "provide noiseless or synthetic noise baselines and are never conflated with hardware evidence."
+        )
+    doc_l = (doc_type or "academic_preprint").strip().lower()
+    if doc_l == "white_paper":
+        notes.append(
+            "\\textbf{Engineering \\& Resource Implications.} From an operational standpoint, pairing "
+            "classical exact anchors and deterministic simulation gates before QPU dispatch bounds "
+            "hardware spend while ensuring every deployed protocol meets pre-registered statistical power."
         )
     return "\n\n".join(notes)
+
+
+def build_conclusions_section(rows: List[Dict[str, Any]], campaign: Dict[str, Any], target: str, doc_type: str) -> str:
+    n_total = len(rows)
+    n_hw = sum(1 for r in rows if bool(r.get("hardware")))
+    domains: List[str] = []
+    kinds = {str(r.get("kind") or "").lower() for r in rows}
+    if any(k in kind for kind in kinds for k in ("vqe", "pes", "geometry", "reaction", "excited")):
+        domains.append("quantum chemistry")
+    if any(k.startswith("qec_") for k in kinds):
+        domains.append("quantum error correction")
+    if any(k in kind for kind in kinds for k in ("spin_chain", "lattice_dynamics", "thermodynamic_limit")):
+        domains.append("many-body spin physics")
+    if any("qaoa" in k for k in kinds):
+        domains.append("combinatorial optimization")
+    dom_str = ", ".join(domains) if domains else "quantum computational benchmarking"
+    outlook = (
+        "Future work should tighten statistical confidence intervals via larger shot budgets, "
+        "extend circuit-level QEC benchmarks across additional physical error rates to map full "
+        "threshold crossings, and validate simulator-screened protocols on calibrated quantum hardware."
+    )
+    return (
+        f"We presented a ledger-grounded, reproducible investigation of {latex_escape(target)} "
+        f"spanning {_plural(n_total, 'settled experiment')} ({n_hw} live hardware, {n_total - n_hw} simulator/classical) "
+        f"across {dom_str}. Every numerical value, statistical interval, and provenance digest is "
+        "mechanically verified through \\texttt{verification-v1} and archived in the accompanying "
+        "supplement and RO-Crate bundle.\n\n" + outlook
+    )
 
 
 def build_economics_governance_section(rows: List[Dict[str, Any]], evidence: Dict[str, Any]) -> str:
@@ -430,22 +702,22 @@ def build_economics_governance_section(rows: List[Dict[str, Any]], evidence: Dic
     lines = [
         "For enterprise, industrial, and funding-agency evaluation (e.g., DARPA QBI utility-scale V\\&V), "
         "scientific accuracy must be weighed alongside execution cost and governance integrity.",
-        r"\begin{table}[H]",
+        r"\begin{table}[tbp]",
         r"\centering\small",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{@{}ll@{}}",
+        r"\begin{tabularx}{\textwidth}{@{}lX@{}}",
         r"\toprule",
         r"Governance / Economic Dimension & Verified Campaign Measurement \\",
         r"\midrule",
-        f"Live QPU Executions / Total Hardware Shots & {len(hw_rows)} workload(s) / {total_shots} shots \\\\",
+        f"Live QPU Executions / Total Hardware Shots & {_plural(len(hw_rows), 'workload')} / {total_shots} shots \\\\",
         f"Settled Hardware Spend (Ledger) & \\${total_usd:.2f} USD \\\\",
         f"Cryptographic Receipt Resolution & {resolved_n} resolved, {unresolved_n} unresolved \\\\",
         r"Numeric \& Citation Verification & \texttt{verification-v1} (ledger-grounded) \\",
         r"Ledger Chain Integrity & Ed25519 hash-chained (\texttt{kubonad verify}) \\",
         r"Publication Signoff \& Archival & Ed25519 human signoff + RO-Crate 1.1 / W3C PROV-JSON / CRediT \\",
         r"\bottomrule",
-        r"\end{tabular}}",
+        r"\end{tabularx}",
         r"\caption{Utility-vs-cost accounting and sovereign governance certification matrix.}",
+        r"\label{tab:economics-governance}",
         r"\end{table}",
     ]
     return "\n".join(lines)
@@ -460,20 +732,19 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
         "backend, calibration snapshot ID, and settled shots."
     ]
     chunk_size = 35
+    from manuscript_ops import _infer_row_backend
     for chunk_idx in range(0, len(rows), chunk_size):
         chunk = rows[chunk_idx:chunk_idx + chunk_size]
         part_label = "" if len(rows) <= chunk_size else f" (Part {chunk_idx // chunk_size + 1})"
         lbl_tex = r"\label{tab:full-provenance}" if chunk_idx == 0 else ""
         lines = [
-            r"\begin{table}[H]",
+            r"\begin{table}[tbp]",
             r"\centering\scriptsize",
-            r"\resizebox{\textwidth}{!}{%",
-            r"\begin{tabular}{@{}llllllr@{}}",
+            r"\begin{tabularx}{\textwidth}{@{}lXllllr@{}}",
             r"\toprule",
             r"Short ID & Full Ledger Job UUID & Vendor Ref & Req. Backend & Actual Backend & Calib. Snapshot & Shots \\",
             r"\midrule",
         ]
-        from manuscript_ops import _infer_row_backend
         for r in chunk:
             jid = str(r.get("job_id") or "--")
             vref = str(r.get("vendor_ref") or r.get("hardware_job_id") or "--")
@@ -483,14 +754,14 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
             shots = str(int(r["shots"])) if r.get("shots") is not None else "--"
             lines.append(
                 f"\\texttt{{{latex_escape(short_job_id(jid))}}} & "
-                f"\\texttt{{{latex_escape(jid)}}} & "
+                f"\\texttt{{\\seqsplit{{{latex_escape(jid)}}}}} & "
                 f"\\texttt{{{latex_escape(vref)}}} & "
                 f"{latex_escape(req_b)} & {latex_escape(act_b)} & "
                 f"\\texttt{{{latex_escape(snap)}}} & {shots} \\\\"
             )
         lines += [
             r"\bottomrule",
-            r"\end{tabular}}",
+            r"\end{tabularx}",
             rf"\caption{{Complete ledger and hardware provenance manifest{part_label}.}}{lbl_tex}",
             r"\end{table}",
         ]
@@ -500,30 +771,82 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
 
 def _clean_cell_text(cell: str) -> str:
     c = cell.strip()
+    c = re.sub(r"\\seqsplit\{([^}]*)\}", r"\1", c)
+    c = re.sub(r"\\nolinkurl\{([^}]*)\}", r"\1", c)
     c = re.sub(r"\\texttt\{([^}]*)\}", r"\1", c)
     c = re.sub(r"\\textbf\{([^}]*)\}", r"\1", c)
     c = re.sub(r"\\textit\{([^}]*)\}", r"\1", c)
+    c = re.sub(r"\\ensuremath\{([^}]*)\}", r"\1", c)
     c = re.sub(r"\\footnotesize\s*|\\scriptsize\s*|\\small\s*|\\allowbreak\s*", "", c)
-    c = c.replace(r"\$\Delta\$", "Δ").replace(r"$\Delta$", "Δ").replace(r"$z$", "z")
+    c = re.sub(r"\\multicolumn\{\d+\}\{[^}]*\}\{(.*)\}", r"\1", c)
+    c = _clean_math_symbols(c)
     c = c.replace(r"\%", "%").replace(r"\_", "_").replace(r"\&", "&").replace(r"\$", "$").replace("~", " ")
+    c = c.replace(r"\textless{}", "<").replace(r"\textgreater{}", ">").replace(r"\AA{}", "Å")
     return re.sub(r"\s+", " ", c).strip()
 
 
-_TABULAR_RE = re.compile(r"\\begin\{tabular\}\{(?:[^{}]|\{[^}]*\})*\}(.*?)\\end\{tabular\}", flags=re.S)
+def _clean_math_symbols(s: str) -> str:
+    """Convert common LaTeX math tokens into clean Unicode for MD/HTML."""
+    repl = (
+        (r"$\Delta$", "Δ"), (r"\Delta", "Δ"),
+        (r"$\gamma$", "γ"), (r"\gamma", "γ"),
+        (r"$\mu$", "μ"), (r"\mu", "μ"),
+        (r"$\pm$", "±"), (r"\pm", "±"),
+        (r"$\le$", "≤"), (r"\le", "≤"), (r"\leq", "≤"),
+        (r"$\ge$", "≥"), (r"\ge", "≥"), (r"\geq", "≥"),
+        (r"$\to$", "→"), (r"\to", "→"),
+        (r"$\times$", "×"), (r"\times", "×"),
+        (r"$\in$", "∈"), (r"\in", "∈"),
+        (r"$\langle$", "⟨"), (r"\langle", "⟨"),
+        (r"$\rangle$", "⟩"), (r"\rangle", "⟩"),
+        (r"\infty", "∞"),
+        (r"\{", "{"), (r"\}", "}"),
+        (r"\"a", "ä"), (r"\ldots{}", "…"), (r"\ldots", "…"),
+    )
+    for k, v in repl:
+        s = s.replace(k, v)
+    # Unwrap simple inline $...$ spans cleanly
+    s = re.sub(r"\$([^$\n]{1,64})\$", lambda m: m.group(1).replace("_{", "_").replace("}", "").replace("{", ""), s)
+    return s
 
 
-def _latex_table_to_markdown(table_tex: str) -> str:
-    cap_m = re.search(r"\\caption\{([^}]*)\}", table_tex)
+def _split_table_cols(row: str) -> List[str]:
+    """Split a LaTeX table row on unescaped '&' (preserving '\\&')."""
+    return re.split(r"(?<!\\)&", row)
+
+
+_TABULAR_RE = re.compile(
+    r"\\begin\{tabularx?\}(?:\{[^}]*\})?\{(?:[^{}]|\{[^}]*\})*\}(.*?)\\end\{tabularx?\}",
+    flags=re.S,
+)
+
+
+def _extract_table_rows(table_tex: str) -> Tuple[str, List[List[str]], List[str]]:
+    cap_m = re.search(r"\\caption\{((?:[^{}]|\{[^{}]*\})*)\}", table_tex)
     caption = _clean_cell_text(cap_m.group(1)) if cap_m else ""
     body_m = _TABULAR_RE.search(table_tex)
     if not body_m:
-        return ""
+        return caption, [], []
     body = body_m.group(1)
     body = re.sub(r"\\(toprule|midrule|bottomrule|hline)", "", body)
-    raw_rows = [r.strip() for r in body.split(r"\\") if r.strip() and "&" in r]
-    if not raw_rows:
+    parsed: List[List[str]] = []
+    notes: List[str] = []
+    for raw in body.split(r"\\"):
+        r = raw.strip()
+        if not r:
+            continue
+        if r.startswith(r"\multicolumn"):
+            notes.append(_clean_cell_text(r))
+            continue
+        if re.search(r"(?<!\\)&", r):
+            parsed.append([_clean_cell_text(col) for col in _split_table_cols(r)])
+    return caption, parsed, notes
+
+
+def _latex_table_to_markdown(table_tex: str) -> str:
+    caption, parsed, notes = _extract_table_rows(table_tex)
+    if not parsed:
         return ""
-    parsed = [[_clean_cell_text(col) for col in row.split("&")] for row in raw_rows]
     ncols = max(len(r) for r in parsed)
     header = parsed[0] + [""] * (ncols - len(parsed[0]))
     md_lines = [
@@ -534,6 +857,8 @@ def _latex_table_to_markdown(table_tex: str) -> str:
     for r in parsed[1:]:
         padded = r + [""] * (ncols - len(r))
         md_lines.append("| " + " | ".join(padded) + " |")
+    for n in notes:
+        md_lines.append(f"\n*{n}*")
     if caption:
         md_lines.append(f"\n*{caption}*")
     md_lines.append("")
@@ -541,29 +866,34 @@ def _latex_table_to_markdown(table_tex: str) -> str:
 
 
 def _latex_table_to_html(table_tex: str) -> str:
-    cap_m = re.search(r"\\caption\{([^}]*)\}", table_tex)
-    caption = _clean_cell_text(cap_m.group(1)) if cap_m else ""
-    body_m = _TABULAR_RE.search(table_tex)
-    if not body_m:
+    caption, parsed, notes = _extract_table_rows(table_tex)
+    if not parsed:
         return ""
-    body = body_m.group(1)
-    body = re.sub(r"\\(toprule|midrule|bottomrule|hline)", "", body)
-    raw_rows = [r.strip() for r in body.split(r"\\") if r.strip() and "&" in r]
-    if not raw_rows:
-        return ""
-    parsed = [[_clean_cell_text(col) for col in row.split("&")] for row in raw_rows]
     th = "".join(f"<th>{html.escape(c)}</th>" for c in parsed[0])
     trs = "".join("<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in r) + "</tr>" for r in parsed[1:])
+    note_html = "".join(f'<p class="table-note"><em>{html.escape(n)}</em></p>' for n in notes)
     cap_html = f"<caption>{html.escape(caption)}</caption>" if caption else ""
-    return f'<div class="table-wrap"><table>{cap_html}<thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table></div>'
+    return f'<div class="table-wrap"><table>{cap_html}<thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table>{note_html}</div>'
 
 
 def _strip_latex_for_markdown(latex: str) -> str:
-    """Clean conversion of Kubona's structured LaTeX sections to full GitHub-Flavored Markdown (preserving all tables!)."""
+    """Clean conversion of Kubona's structured LaTeX sections to GFM Markdown (preserving tables & figures)."""
     s = latex
-    s = re.sub(r"\\begin\{table\}.*?\\end\{table\}", lambda m: _latex_table_to_markdown(m.group(0)), s, flags=re.S)
-    s = re.sub(r"\\begin\{sloppypar\}|\\end\{sloppypar\}|\\allowbreak\s*|\\footnotesize\s*", "", s)
+    s = re.sub(r"\\begin\{table\}(?:\[[^\]]*\])?.*?\\end\{table\}", lambda m: _latex_table_to_markdown(m.group(0)), s, flags=re.S)
+    s = re.sub(
+        r"\\begin\{figure\}(?:\[[^\]]*\])?.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{((?:[^{}]|\{[^{}]*\})*)\}.*?\\end\{figure\}",
+        lambda m: f"\n![{_clean_cell_text(m.group(2))}]({m.group(1)})\n*{_clean_cell_text(m.group(2))}*\n",
+        s,
+        flags=re.S,
+    )
+    s = re.sub(r"\\label\{[^}]*\}", "", s)
+    s = re.sub(r"Table~?\\ref\{[^}]*\}", "the corresponding table", s)
+    s = re.sub(r"Figure~?\\ref\{[^}]*\}", "the corresponding figure", s)
+    s = re.sub(r"\\ref\{[^}]*\}", "", s)
+    s = re.sub(r"\\begin\{sloppypar\}|\\end\{sloppypar\}|\\FloatBarrier|\\allowbreak\s*|\\footnotesize\s*|\\scriptsize\s*|\\small\s*", "", s)
     s = re.sub(r"\\subsection\*?\{([^}]*)\}", r"\n### \1\n", s)
+    s = re.sub(r"\\seqsplit\{([^}]*)\}", r"\1", s)
+    s = re.sub(r"\\nolinkurl\{([^}]*)\}", r"\1", s)
     s = re.sub(r"\\textbf\{([^}]*)\}", r"**\1**", s)
     s = re.sub(r"\\textit\{([^}]*)\}", r"*\1*", s)
     s = re.sub(r"\\texttt\{([^}]*)\}", r"`\1`", s)
@@ -571,31 +901,142 @@ def _strip_latex_for_markdown(latex: str) -> str:
     s = re.sub(r"\\cite\{([^}]*)\}", r"[\1]", s)
     s = re.sub(r"\\item\s+", "- ", s)
     s = re.sub(r"\\begin\{itemize\}|\\end\{itemize\}", "", s)
-    s = re.sub(r"\\begin\{figure\}.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{([^}]*)\}.*?\\end\{figure\}", r"\n![\2](\1)\n*\2*\n", s, flags=re.S)
+    s = _clean_math_symbols(s)
     s = s.replace(r"\%", "%").replace(r"\_", "_").replace(r"\&", "&").replace(r"\$", "$").replace("~", " ")
+    s = s.replace(r"\textless{}", "<").replace(r"\textgreater{}", ">").replace(r"\AA{}", "Å")
     return re.sub(r"\n{3,}", "\n\n", s).strip()
+
+
+def _inline_md_to_html(text: str) -> str:
+    """Convert inline Markdown formatting (links, code, bold, italic) to safe HTML5."""
+    s = html.escape(text)
+    s = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r'<a href="\2" target="_blank" rel="noopener">\1</a>', s)
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", s)
+    return s
+
+
+def _latex_section_to_html(latex: str, fig_data_uris: Dict[str, str]) -> str:
+    """Emit true semantic HTML5 for a LaTeX section (zero raw Markdown, embedded figures, clean tables)."""
+    blocks: List[str] = []
+
+    def _stash_table(m: re.Match[str]) -> str:
+        idx = len(blocks)
+        blocks.append(_latex_table_to_html(m.group(0)))
+        return f"\n\n__KUBONA_BLOCK_{idx}__\n\n"
+
+    def _stash_figure(m: re.Match[str]) -> str:
+        idx = len(blocks)
+        path = m.group(1).strip()
+        cap = _clean_cell_text(m.group(2))
+        fname = path.split("/")[-1]
+        uri = fig_data_uris.get(path) or fig_data_uris.get(fname)
+        if uri:
+            blocks.append(
+                f'<figure class="pub-figure"><img src="{uri}" alt="{html.escape(cap)}"/>'
+                f"<figcaption>{html.escape(cap)}</figcaption></figure>"
+            )
+        else:
+            blocks.append(f'<figure class="pub-figure"><figcaption>{html.escape(cap)} (<code>{html.escape(path)}</code>)</figcaption></figure>')
+        return f"\n\n__KUBONA_BLOCK_{idx}__\n\n"
+
+    working = re.sub(r"\\begin\{table\}(?:\[[^\]]*\])?.*?\\end\{table\}", _stash_table, latex, flags=re.S)
+    working = re.sub(
+        r"\\begin\{figure\}(?:\[[^\]]*\])?.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{((?:[^{}]|\{[^{}]*\})*)\}.*?\\end\{figure\}",
+        _stash_figure,
+        working,
+        flags=re.S,
+    )
+    cleaned = _strip_latex_for_markdown(working)
+
+    html_parts: List[str] = []
+    list_items: List[str] = []
+
+    def _flush_list() -> None:
+        if list_items:
+            html_parts.append("<ul>" + "".join(list_items) + "</ul>")
+            list_items.clear()
+
+    for para in re.split(r"\n{2,}", cleaned):
+        p = para.strip()
+        if not p:
+            continue
+        m_blk = re.fullmatch(r"__KUBONA_BLOCK_(\d+)__", p)
+        if m_blk:
+            _flush_list()
+            html_parts.append(blocks[int(m_blk.group(1))])
+            continue
+        lines = [ln.strip() for ln in p.splitlines() if ln.strip()]
+        if len(lines) == 1 and lines[0].startswith("### "):
+            _flush_list()
+            html_parts.append(f"<h3>{_inline_md_to_html(lines[0][4:].strip())}</h3>")
+            continue
+        if all(ln.startswith("- ") for ln in lines):
+            for ln in lines:
+                list_items.append(f"<li>{_inline_md_to_html(ln[2:].strip())}</li>")
+            _flush_list()
+            continue
+        # Mixed paragraph + inline list/headings
+        buf: List[str] = []
+        for ln in lines:
+            if ln.startswith("### "):
+                if buf:
+                    html_parts.append(f"<p>{_inline_md_to_html(' '.join(buf))}</p>")
+                    buf.clear()
+                _flush_list()
+                html_parts.append(f"<h3>{_inline_md_to_html(ln[4:].strip())}</h3>")
+            elif ln.startswith("- "):
+                if buf:
+                    html_parts.append(f"<p>{_inline_md_to_html(' '.join(buf))}</p>")
+                    buf.clear()
+                list_items.append(f"<li>{_inline_md_to_html(ln[2:].strip())}</li>")
+            elif re.fullmatch(r"__KUBONA_BLOCK_(\d+)__", ln):
+                if buf:
+                    html_parts.append(f"<p>{_inline_md_to_html(' '.join(buf))}</p>")
+                    buf.clear()
+                _flush_list()
+                html_parts.append(blocks[int(re.fullmatch(r"__KUBONA_BLOCK_(\d+)__", ln).group(1))])
+            else:
+                _flush_list()
+                buf.append(ln)
+        if buf:
+            html_parts.append(f"<p>{_inline_md_to_html(' '.join(buf))}</p>")
+        _flush_list()
+
+    return "\n".join(html_parts)
 
 
 def render_companion_markdown(
     *, title: str, authors: List[str], abstract: str, doc_type: str,
     sections: List[Any], citations: List[Dict[str, Any]],
     has_logo: bool = False,
+    subtitle: Optional[str] = None,
+    keywords: Optional[List[str]] = None,
 ) -> str:
     out = []
-    if has_logo:
+    if has_logo and doc_type in ("white_paper", "discovery_dossier"):
         out += ["![Milimo Kubona](milimo_kubona_logo.png)", ""]
+    out.append(f"# {title}")
+    if subtitle:
+        out.append(f"*{subtitle}*")
     out += [
-        f"# {title}",
         "",
         f"**Document Type:** `{doc_type}`  ",
         f"**Authors:** {', '.join(authors)}",
+    ]
+    if keywords:
+        out.append(f"**Keywords:** {', '.join(keywords)}")
+    out += [
         "",
         "## Abstract" if doc_type != "white_paper" else "## Executive Summary",
         "",
         abstract,
         "",
     ]
-    for sec in sections:
+    main_secs = [s for s in sections if not getattr(s, "is_appendix", False)]
+    app_secs = [s for s in sections if getattr(s, "is_appendix", False)]
+    for sec in main_secs:
         out.append(f"## {sec.title}")
         out.append("")
         out.append(_strip_latex_for_markdown(sec.latex_content))
@@ -607,6 +1048,12 @@ def render_companion_markdown(
             doi = str(c.get("doi") or "").strip()
             doi_s = f" https://doi.org/{doi}" if doi else ""
             out.append(f"{i}. {c.get('authors', 'Unknown')} ({c.get('year', 'n.d.')}). *{c.get('title', c['key'])}*.{doi_s}")
+        out.append("")
+    for sec in app_secs:
+        out.append(f"## {sec.title}")
+        out.append("")
+        out.append(_strip_latex_for_markdown(sec.latex_content))
+        out.append("")
     return "\n".join(out).strip() + "\n"
 
 
@@ -614,65 +1061,122 @@ def render_companion_html(
     *, title: str, authors: List[str], abstract: str, doc_type: str,
     sections: List[Any], citations: List[Dict[str, Any]],
     logo_b64: str = "",
+    figures: Optional[List[Tuple[str, bytes]]] = None,
+    subtitle: Optional[str] = None,
+    keywords: Optional[List[str]] = None,
 ) -> str:
-    md_sections = []
-    for sec in sections:
-        tables_html: List[str] = []
-        def _stash_table(m):
-            idx = len(tables_html)
-            tables_html.append(_latex_table_to_html(m.group(0)))
-            return f"__KUBONA_TABLE_{idx}__"
-        without_tables = re.sub(r"\\begin\{table\}.*?\\end\{table\}", _stash_table, sec.latex_content, flags=re.S)
-        body = html.escape(_strip_latex_for_markdown(without_tables)).replace("\n\n", "</p><p>").replace("\n", "<br/>")
-        for idx, thtml in enumerate(tables_html):
-            body = body.replace(f"__KUBONA_TABLE_{idx}__", thtml)
-        md_sections.append(f"<section><h2>{html.escape(sec.title)}</h2><p>{body}</p></section>")
+    """Render a publication-grade, print-ready semantic HTML5 manuscript with embedded figures."""
+    fig_data_uris: Dict[str, str] = {}
+    for fname, fbytes in (figures or []):
+        ext = fname.lower().rsplit(".", 1)[-1] if "." in fname else "png"
+        if ext in ("png", "jpg", "jpeg", "svg"):
+            mime = "image/svg+xml" if ext == "svg" else f"image/{'jpeg' if ext == 'jpg' else ext}"
+            uri = f"data:{mime};base64,{base64.b64encode(fbytes).decode('ascii')}"
+            fig_data_uris[fname] = uri
+            fig_data_uris[f"figures/{fname}"] = uri
+
+    main_secs = [s for s in sections if not getattr(s, "is_appendix", False)]
+    app_secs = [s for s in sections if getattr(s, "is_appendix", False)]
+
+    toc_links: List[str] = []
+    sec_blocks: List[str] = []
+
+    for sec in main_secs:
+        sid = html.escape(sec.slug)
+        toc_links.append(f'<li><a href="#{sid}">{html.escape(sec.title)}</a></li>')
+        body_html = _latex_section_to_html(sec.latex_content, fig_data_uris)
+        sec_blocks.append(f'<section id="{sid}"><h2>{html.escape(sec.title)}</h2>{body_html}</section>')
+
     cites_html = ""
     if citations:
+        toc_links.append('<li><a href="#references">References</a></li>')
         items = []
         for c in citations:
             doi = str(c.get("doi") or "").strip()
-            doi_a = f' <a href="https://doi.org/{html.escape(doi)}">doi:{html.escape(doi)}</a>' if doi else ""
+            doi_a = f' <a href="https://doi.org/{html.escape(doi)}" target="_blank" rel="noopener">doi:{html.escape(doi)}</a>' if doi else ""
             items.append(
                 f"<li>{html.escape(str(c.get('authors', 'Unknown')))} ({html.escape(str(c.get('year', 'n.d.')))}). "
                 f"<em>{html.escape(str(c.get('title', c['key'])))}</em>.{doi_a}</li>"
             )
-        cites_html = "<section><h2>References</h2><ol>" + "".join(items) + "</ol></section>"
+        cites_html = '<section id="references"><h2>References</h2><ol class="refs">' + "".join(items) + "</ol></section>"
+
+    app_blocks: List[str] = []
+    for sec in app_secs:
+        sid = html.escape(sec.slug)
+        toc_links.append(f'<li><a href="#{sid}">{html.escape(sec.title)}</a></li>')
+        body_html = _latex_section_to_html(sec.latex_content, fig_data_uris)
+        app_blocks.append(f'<section id="{sid}" class="appendix"><h2>{html.escape(sec.title)}</h2>{body_html}</section>')
+
+    is_branded = doc_type in ("white_paper", "discovery_dossier")
     badge = doc_type.replace("_", " ").upper()
     logo_html = (
         f'<img src="data:image/png;base64,{logo_b64}" alt="Milimo Kubona" '
-        'style="height:48px;vertical-align:middle;margin-right:12px;"/>'
-        if logo_b64 else ""
+        'style="height:40px;vertical-align:middle;margin-right:10px;"/>'
+        if (logo_b64 and is_branded) else ""
     )
+    subtitle_html = f'<p class="subtitle">{html.escape(subtitle)}</p>' if subtitle else ""
+    kw_html = (
+        '<div class="keywords"><strong>Keywords:</strong> '
+        + ", ".join(html.escape(k) for k in keywords if str(k).strip())
+        + "</div>"
+        if keywords else ""
+    )
+    toc_html = f'<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol>{"".join(toc_links)}</ol></nav>' if toc_links else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{html.escape(title)}</title>
 <style>
-  body {{ font-family: Georgia, "Times New Roman", serif; max-width: 820px; margin: 2.5rem auto; padding: 0 1.5rem; color: #0f172a; line-height: 1.65; }}
-  .brand {{ display: flex; align-items: center; gap: 12px; margin-bottom: 0.75rem; }}
-  .badge {{ display: inline-block; background: #14213d; color: #fff; font-family: system-ui, sans-serif; font-size: 0.72rem; letter-spacing: 0.08em; padding: 0.25rem 0.65rem; border-radius: 3px; }}
-  h1 {{ color: #14213d; margin: 0.75rem 0 0.25rem; line-height: 1.25; }}
-  .authors {{ color: #475569; font-style: italic; margin-bottom: 1.5rem; }}
-  .abstract {{ background: #f4f7fa; border-left: 4px solid #0e6b74; padding: 1rem 1.25rem; margin: 1.25rem 0 2rem; }}
-  h2 {{ color: #14213d; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.25rem; margin-top: 2rem; }}
-  code {{ background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.9em; }}
-  a {{ color: #0e6b74; }}
-  .table-wrap {{ overflow-x: auto; margin: 1.25rem 0; }}
-  table {{ width: 100%; border-collapse: collapse; font-family: system-ui, sans-serif; font-size: 0.82rem; }}
-  caption {{ caption-side: bottom; text-align: left; color: #475569; font-style: italic; margin-top: 0.4rem; }}
-  th, td {{ border-bottom: 1px solid #cbd5e1; padding: 0.4rem 0.55rem; text-align: left; }}
-  thead th {{ background: #f4f7fa; color: #14213d; border-top: 2px solid #14213d; border-bottom: 2px solid #14213d; }}
+  :root {{ --navy:#14213d; --teal:#0e6b74; --slate:#475569; --ink:#0f172a; --rule:#cbd5e1; --tint:#f4f7fa; }}
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: Georgia, "Times New Roman", serif; max-width: 880px; margin: 2rem auto; padding: 0 1.5rem 3rem; color: var(--ink); line-height: 1.65; background: #fff; }}
+  .brand {{ display: flex; align-items: center; gap: 10px; margin-bottom: 0.75rem; }}
+  .badge {{ display: inline-block; background: var(--navy); color: #fff; font-family: system-ui, sans-serif; font-size: 0.7rem; letter-spacing: 0.08em; padding: 0.25rem 0.65rem; border-radius: 3px; }}
+  h1 {{ color: var(--navy); margin: 0.5rem 0 0.25rem; line-height: 1.25; font-size: 1.75rem; }}
+  .subtitle {{ color: var(--slate); font-size: 1.05rem; margin: 0 0 0.5rem; }}
+  .authors {{ color: var(--slate); font-style: italic; margin-bottom: 1rem; }}
+  .abstract {{ background: var(--tint); border-left: 4px solid var(--teal); padding: 1rem 1.25rem; margin: 1.25rem 0; }}
+  .keywords {{ font-family: system-ui, sans-serif; font-size: 0.82rem; color: var(--slate); margin: 0.5rem 0 1.25rem; }}
+  .toc {{ background: #f8fafc; border: 1px solid var(--rule); border-radius: 6px; padding: 0.75rem 1.1rem; margin: 1.25rem 0 1.75rem; font-family: system-ui, sans-serif; font-size: 0.84rem; }}
+  .toc ol {{ margin: 0.4rem 0 0; padding-left: 1.25rem; columns: 2; column-gap: 1.5rem; }}
+  .toc li {{ margin: 0.15rem 0; }}
+  h2 {{ color: var(--navy); border-bottom: 1px solid var(--rule); padding-bottom: 0.25rem; margin-top: 2rem; font-size: 1.25rem; }}
+  h3 {{ color: var(--navy); margin: 1.25rem 0 0.5rem; font-size: 1.02rem; }}
+  code {{ background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.88em; word-break: break-word; }}
+  a {{ color: var(--teal); text-decoration: none; }}
+  a:hover {{ text-decoration: underline; }}
+  ul, ol {{ padding-left: 1.35rem; }}
+  .table-wrap {{ overflow-x: auto; margin: 1.15rem 0; break-inside: avoid; }}
+  table {{ width: 100%; border-collapse: collapse; font-family: system-ui, sans-serif; font-size: 0.8rem; }}
+  caption {{ caption-side: bottom; text-align: left; color: var(--slate); font-style: italic; margin-top: 0.45rem; font-size: 0.78rem; }}
+  th, td {{ border-bottom: 1px solid var(--rule); padding: 0.4rem 0.5rem; text-align: left; vertical-align: top; }}
+  thead th {{ background: var(--tint); color: var(--navy); border-top: 2px solid var(--navy); border-bottom: 2px solid var(--navy); }}
+  .table-note {{ font-size: 0.78rem; color: var(--slate); margin: 0.3rem 0 0; }}
+  .pub-figure {{ margin: 1.5rem 0; padding: 0.75rem; border: 1px solid var(--rule); border-radius: 6px; background: #fff; text-align: center; break-inside: avoid; }}
+  .pub-figure img {{ max-width: 100%; height: auto; display: block; margin: 0 auto; }}
+  .pub-figure figcaption {{ margin-top: 0.6rem; font-size: 0.84rem; color: var(--slate); text-align: left; }}
+  .refs li {{ margin-bottom: 0.45rem; font-size: 0.9rem; }}
+  @media print {{
+    body {{ max-width: none; margin: 0; padding: 0; font-size: 10pt; }}
+    .toc {{ display: none; }}
+    .pub-figure, .table-wrap {{ break-inside: avoid; page-break-inside: avoid; }}
+    h2, h3 {{ break-after: avoid; page-break-after: avoid; }}
+  }}
 </style>
 </head>
 <body>
-  <div class="brand">{logo_html}<div class="badge">KUBONA {html.escape(badge)}</div></div>
+  <div class="brand">{logo_html}<div class="badge">{html.escape(badge)}</div></div>
   <h1>{html.escape(title)}</h1>
+  {subtitle_html}
   <div class="authors">{html.escape(", ".join(authors))}</div>
   <div class="abstract"><strong>{"Executive Summary" if doc_type == "white_paper" else "Abstract"}:</strong> {html.escape(abstract)}</div>
-  {"".join(md_sections)}
+  {kw_html}
+  {toc_html}
+  {"".join(sec_blocks)}
   {cites_html}
+  {"".join(app_blocks)}
 </body>
 </html>
 """

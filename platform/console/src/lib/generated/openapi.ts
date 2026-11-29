@@ -1282,6 +1282,22 @@ export type ManuscriptsVerify = {
   "status": string;
 };
 
+export type ManuscriptsCompleteness = {
+  "manuscript_id": string;
+  "session_id": string;
+  "completeness": unknown;
+};
+
+export type ManuscriptsDiff = {
+  "manuscript_id": string;
+  "against_id": string;
+  "title_changed": boolean;
+  "abstract_changed": boolean;
+  "hash_changed": boolean;
+  "sections_changed": number;
+  "sections": unknown[];
+};
+
 export type ManuscriptsDelete = {
   "ok": boolean;
   "deleted"?: string;
@@ -1632,6 +1648,8 @@ export type ApiOperationResponse = {
   fetchLoopsResult: LoopsList;
   fetchManuscript: ManuscriptsDetail;
   fetchManuscriptAnnotations: ManuscriptsAnnotations;
+  fetchManuscriptCompleteness: ManuscriptsCompleteness;
+  fetchManuscriptDiff: ManuscriptsDiff;
   fetchManuscripts: ManuscriptsList;
   fetchMemoryRecall: MemoryRecall;
   fetchMessages: MessagesList;
@@ -1880,6 +1898,8 @@ export const API_OPERATIONS = {
   fetchLoopsResult: { method: "get", path: "/api/loops", response: "loops.list" },
   fetchManuscript: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.detail" },
   fetchManuscriptAnnotations: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations", response: "manuscripts.annotations" },
+  fetchManuscriptCompleteness: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/completeness", response: "manuscripts.completeness" },
+  fetchManuscriptDiff: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/diff{qs}", response: "manuscripts.diff" },
   fetchManuscripts: { method: "get", path: "/api/sessions/{sessionId}/manuscripts", response: "manuscripts.list" },
   fetchMemoryRecall: { method: "get", path: "/api/memory/recall", response: "memory.recall" },
   fetchMessages: { method: "get", path: "/api/sessions/{id}/messages", response: "messages.list" },

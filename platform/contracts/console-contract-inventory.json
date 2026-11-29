@@ -118,10 +118,12 @@
     "manuscripts.annotation",
     "manuscripts.annotations",
     "manuscripts.build",
+    "manuscripts.completeness",
     "manuscripts.create",
     "manuscripts.delete",
     "manuscripts.deposit",
     "manuscripts.detail",
+    "manuscripts.diff",
     "manuscripts.export",
     "manuscripts.list",
     "manuscripts.review",
@@ -335,10 +337,12 @@
     "manuscripts.annotation",
     "manuscripts.annotations",
     "manuscripts.build",
+    "manuscripts.completeness",
     "manuscripts.create",
     "manuscripts.delete",
     "manuscripts.deposit",
     "manuscripts.detail",
+    "manuscripts.diff",
     "manuscripts.export",
     "manuscripts.list",
     "manuscripts.review",
@@ -992,6 +996,18 @@
       "path": "/api/sessions/:sessionId/manuscripts/:id/annotations",
       "method": "GET",
       "contract": "manuscripts.annotations"
+    },
+    {
+      "function": "fetchManuscriptCompleteness",
+      "path": "/api/sessions/:sessionId/manuscripts/:id/completeness",
+      "method": "GET",
+      "contract": "manuscripts.completeness"
+    },
+    {
+      "function": "fetchManuscriptDiff",
+      "path": "/api/sessions/:sessionId/manuscripts/:id/diff:qs",
+      "method": "GET",
+      "contract": "manuscripts.diff"
     },
     {
       "function": "fetchManuscripts",
@@ -1920,6 +1936,10 @@
       "reason": "browser file helper"
     },
     {
+      "function": "downloadManuscriptArchive",
+      "reason": "browser archive download helper"
+    },
+    {
       "function": "downloadManuscriptArtifact",
       "reason": "browser blob download helper"
     },
@@ -1938,6 +1958,10 @@
     {
       "function": "fetchLoops",
       "reason": "delegates to fetchLoopsResult"
+    },
+    {
+      "function": "fetchManuscriptArtifactBlob",
+      "reason": "browser inline artifact blob helper"
     },
     {
       "function": "fetchSessions",

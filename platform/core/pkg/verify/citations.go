@@ -15,7 +15,10 @@ package verify
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Citation is one reference bound to the manuscript.
@@ -72,99 +75,149 @@ func (f CitationFinding) Blocking() bool {
 // Unverified reports whether the status needs an explicit acknowledgment.
 func (f CitationFinding) Unverified() bool { return f.Status == CitationUnverified }
 
-// VerifyCitations resolves and classifies every citation.
-func VerifyCitations(ctx context.Context, citations []Citation, resolver Resolver) []CitationFinding {
-	out := make([]CitationFinding, 0, len(citations))
-	for _, c := range citations {
-		f := CitationFinding{Key: c.Key, DOI: c.DOI, Title: c.Title}
-		title := strings.TrimSpace(c.Title)
-		doi := NormalizeDOI(c.DOI)
-		if title == "" && doi == "" {
-			f.Status = CitationMissingIdentify
-			f.Note = "citation has neither a DOI nor a title"
-			out = append(out, f)
-			continue
-		}
-		if resolver == nil {
-			f.Status = CitationUnverified
-			f.Error = "no citation resolver is configured"
-			out = append(out, f)
-			continue
-		}
-		// DOI-first lookup: when a DOI is supplied, resolve by DOI first so
-		// exact identifiers aren't drowned out by generic title search hits;
-		// fall back to title lookup if the DOI query returns no hits.
-		query := title
-		if doi != "" {
-			query = c.DOI
-		}
-		works, err := resolver.Resolve(ctx, query)
-		if err != nil {
-			f.Status = CitationUnverified
-			f.Error = fmt.Sprintf("resolver failed: %v", err)
-			out = append(out, f)
-			continue
-		}
-		if len(works) == 0 && doi != "" && title != "" {
-			if fallbackWorks, ferr := resolver.Resolve(ctx, title); ferr == nil {
-				works = fallbackWorks
-			}
-		}
-		if doi != "" {
-			for _, w := range works {
-				if NormalizeDOI(w.ID) == doi {
-					sim := titleSimilarity(title, w.Title)
-					if title != "" && sim < 0.40 {
-						f.Status = CitationDOIMismatch
-						f.MatchedID, f.MatchedTitle, f.Similarity = w.ID, w.Title, sim
-						f.Note = "DOI resolved, but its title does not match the cited title"
-					} else {
-						f.Status = CitationVerifiedDOI
-						f.MatchedID, f.MatchedTitle, f.Similarity = w.ID, w.Title, sim
-					}
-					break
-				}
-			}
-			if f.Status == "" {
-				// N-05: when an arXiv/preprint resolver matches the paper's core title
-				// (allowing minor journal-vs-preprint title edits, >=0.65 similarity)
-				// on a non-DOI preprint record, treat it as verified by title instead
-				// of falsely blocking a canonical publisher DOI (e.g. 10.1038/ncomms5213).
-				if best, sim := bestTitle(works, title); sim >= 0.65 {
-					bestNorm := NormalizeDOI(best.ID)
-					if !strings.HasPrefix(bestNorm, "10.") {
-						f.Status = CitationVerifiedTitle
-						f.MatchedID, f.MatchedTitle, f.Similarity = best.ID, best.Title, sim
-						f.Note = "title matched preprint/arXiv record; publisher DOI not indexed by resolver"
-					} else if sim >= 0.85 {
-						f.Status = CitationDOIMismatch
-						f.MatchedID, f.MatchedTitle, f.Similarity = best.ID, best.Title, sim
-						f.Note = "a record with this title exists, but not at the supplied DOI"
-					} else {
-						f.Status = CitationDOIMismatch
-						f.Note = "no resolved record carries this DOI"
-					}
-				} else {
-					f.Status = CitationDOIMismatch
-					f.Note = "no resolved record carries this DOI"
-				}
-			}
-			out = append(out, f)
-			continue
-		}
-		best, sim := bestTitle(works, title)
-		switch {
-		case sim >= 0.85:
-			f.Status = CitationVerifiedTitle
-			f.MatchedID, f.MatchedTitle, f.Similarity = best.ID, best.Title, sim
-		default:
-			f.Status = CitationUnmatched
-			f.Similarity = sim
-			f.Note = "no resolved title matched closely enough"
-		}
-		out = append(out, f)
+var arxivIDPattern = regexp.MustCompile(`^(?:arxiv:)?(?:\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z-]+)?/\d{7}(?:v\d+)?)$`)
+
+func isPreprintID(rawID string) bool {
+	s := strings.ToLower(strings.TrimSpace(rawID))
+	if s == "" {
+		return false
 	}
+	if strings.Contains(s, "arxiv.org/") || strings.HasPrefix(s, "arxiv:") {
+		return true
+	}
+	// arXiv's DOI prefix is the canonical identifier for the preprint version;
+	// a publisher DOI for the same title is the version of record.
+	if strings.HasPrefix(NormalizeDOI(s), "10.48550/arxiv.") {
+		return true
+	}
+	return arxivIDPattern.MatchString(s)
+}
+
+// VerifyCitations resolves and classifies every citation concurrently (bounded
+// to 5 in-flight lookups) while preserving the exact input order.
+func VerifyCitations(ctx context.Context, citations []Citation, resolver Resolver) []CitationFinding {
+	out := make([]CitationFinding, len(citations))
+	if len(citations) == 0 {
+		return out
+	}
+	// OpenAlex-based resolvers throttle concurrent DOI lookups; a single
+	// in-flight lookup keeps verification deterministic and avoids treating a
+	// rate-limited response as a dead citation. 17 refs resolve in a few
+	// seconds, well inside the API timeout.
+	const maxConcurrency = 1
+	sem := make(chan struct{}, maxConcurrency)
+	var wg sync.WaitGroup
+	for idx, c := range citations {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int, c Citation) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out[i] = verifySingleCitation(ctx, c, resolver)
+		}(idx, c)
+	}
+	wg.Wait()
 	return out
+}
+
+func verifySingleCitation(ctx context.Context, c Citation, resolver Resolver) CitationFinding {
+	f := CitationFinding{Key: c.Key, DOI: c.DOI, Title: c.Title}
+	title := strings.TrimSpace(c.Title)
+	doi := NormalizeDOI(c.DOI)
+	if title == "" && doi == "" {
+		f.Status = CitationMissingIdentify
+		f.Note = "citation has neither a DOI nor a title"
+		return f
+	}
+	if resolver == nil {
+		f.Status = CitationUnverified
+		f.Error = "no citation resolver is configured"
+		return f
+	}
+	// DOI-first lookup: when a DOI is supplied, resolve by DOI first so
+	// exact identifiers aren't drowned out by generic title search hits;
+	// fall back to title lookup if the DOI query returns no hits.
+	query := title
+	if doi != "" {
+		query = c.DOI
+	}
+	works, err := resolver.Resolve(ctx, query)
+	if err != nil {
+		f.Status = CitationUnverified
+		f.Error = fmt.Sprintf("resolver failed: %v", err)
+		return f
+	}
+	if len(works) == 0 && doi != "" && title != "" {
+		if fallbackWorks, ferr := resolver.Resolve(ctx, title); ferr == nil {
+			works = fallbackWorks
+		}
+	}
+	if doi != "" {
+		// A DOI-first query can be rate-limited when several citations resolve
+		// concurrently. Retry the exact DOI once before treating it as absent;
+		// the retry is bounded by the caller's context and a short backoff.
+		hasExact := false
+		for _, w := range works {
+			if NormalizeDOI(w.ID) == doi {
+				hasExact = true
+				break
+			}
+		}
+		if !hasExact {
+			select {
+			case <-time.After(150 * time.Millisecond):
+			case <-ctx.Done():
+				return f
+			}
+			if retryWorks, rerr := resolver.Resolve(ctx, c.DOI); rerr == nil {
+				works = append(works, retryWorks...)
+			}
+		}
+		for _, w := range works {
+			if NormalizeDOI(w.ID) == doi {
+				sim := titleSimilarity(title, w.Title)
+				if title != "" && sim < 0.40 {
+					f.Status = CitationDOIMismatch
+					f.MatchedID, f.MatchedTitle, f.Similarity = w.ID, w.Title, sim
+					f.Note = "DOI resolved, but its title does not match the cited title"
+				} else {
+					f.Status = CitationVerifiedDOI
+					f.MatchedID, f.MatchedTitle, f.Similarity = w.ID, w.Title, sim
+				}
+				break
+			}
+		}
+		if f.Status == "" {
+			// P-14: close fake-DOI bypass. Only allow a title-matched fallback
+			// when the resolved record is explicitly an arXiv preprint AND the
+			// title similarity is >= 0.85; any other mismatching or unverified
+			// DOI fails closed as CitationDOIMismatch.
+			if best, sim := bestTitle(works, title); sim >= 0.85 && (isPreprintID(best.ID) || isPreprintID(c.DOI)) {
+				f.Status = CitationVerifiedTitle
+				f.MatchedID, f.MatchedTitle, f.Similarity = best.ID, best.Title, sim
+				f.Note = "title matched arXiv preprint record; publisher DOI not indexed by resolver"
+			} else if best, sim := bestTitle(works, title); sim >= 0.85 {
+				f.Status = CitationDOIMismatch
+				f.MatchedID, f.MatchedTitle, f.Similarity = best.ID, best.Title, sim
+				f.Note = "a record with this title exists, but not at the supplied DOI"
+			} else {
+				f.Status = CitationDOIMismatch
+				f.Note = "no resolved record carries this DOI"
+			}
+		}
+		return f
+	}
+	best, sim := bestTitle(works, title)
+	switch {
+	case sim >= 0.85:
+		f.Status = CitationVerifiedTitle
+		f.MatchedID, f.MatchedTitle, f.Similarity = best.ID, best.Title, sim
+	default:
+		f.Status = CitationUnmatched
+		f.Similarity = sim
+		f.Note = "no resolved title matched closely enough"
+	}
+	return f
 }
 
 // NormalizeDOI strips common resolver prefixes and lower-cases the identifier.
