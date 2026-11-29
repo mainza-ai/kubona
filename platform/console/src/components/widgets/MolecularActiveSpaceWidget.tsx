@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Atom, Box, Sliders } from 'lucide-react';
+import { Atom, Box, Sliders, Copy, Check, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 
 interface MolecularActiveSpaceWidgetProps {
@@ -11,6 +12,7 @@ interface MolecularActiveSpaceWidgetProps {
   homoLumoGapHa?: number;
   onActiveSpaceChange?: (activeElectrons: number, activeOrbitals: number) => void;
   onOpenObservatory?: () => void;
+  onLaunchExperiment?: () => void;
 }
 
 /**
@@ -25,6 +27,7 @@ export function MolecularActiveSpaceWidget({
   homoLumoGapHa,
   onActiveSpaceChange,
   onOpenObservatory,
+  onLaunchExperiment,
 }: MolecularActiveSpaceWidgetProps) {
   const backed =
     typeof moleculeName === 'string' && moleculeName.trim() !== '' &&
@@ -36,11 +39,33 @@ export function MolecularActiveSpaceWidget({
   const [activeElectrons, setActiveElectrons] = useState(Math.min(10, totalE));
   const [activeOrbitals, setActiveOrbitals] = useState(Math.min(10, totalO));
   const [prevSpaceKey, setPrevSpaceKey] = useState(`${totalE}:${totalO}`);
+  const [copied, setCopied] = useState(false);
   if (prevSpaceKey !== `${totalE}:${totalO}`) {
     setPrevSpaceKey(`${totalE}:${totalO}`);
     setActiveElectrons(Math.min(10, totalE));
     setActiveOrbitals(Math.min(10, totalO));
+    setCopied(false);
   }
+
+  const recordedElectrons = Math.min(10, totalE);
+  const recordedOrbitals = Math.min(10, totalO);
+  const selection = `CASSCF(${activeElectrons}e, ${activeOrbitals}o) for ${moleculeName ?? 'molecule'}`;
+  const copySelection = () => {
+    const text = `${selection} — local preview only; no run submitted.`;
+    try {
+      const p = navigator.clipboard.writeText(text) as unknown as Promise<void> | undefined;
+      if (p && typeof p.then === 'function') p.catch(() => {});
+    } catch {
+      return;
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  const resetSpace = () => {
+    setActiveElectrons(recordedElectrons);
+    setActiveOrbitals(recordedOrbitals);
+    onActiveSpaceChange?.(recordedElectrons, recordedOrbitals);
+  };
 
   const gap = typeof homoLumoGapHa === 'number' && Number.isFinite(homoLumoGapHa) && homoLumoGapHa > 0
     ? homoLumoGapHa
@@ -72,7 +97,7 @@ export function MolecularActiveSpaceWidget({
         </div>
         <div className="rounded-row border border-border bg-card p-5 text-center space-y-1.5">
           <p className="text-label font-medium text-text">No active-space counts are recorded for this campaign.</p>
-          <p className="text-[12px] text-muted">
+          <p className="text-caption text-muted">
             The viewer appears when a campaign states its molecule, electron count, and orbital count; no molecule or gap default is substituted.
           </p>
         </div>
@@ -133,7 +158,7 @@ export function MolecularActiveSpaceWidget({
             <span>HOMO-LUMO gap</span>
             <span data-metric className="text-success-ink">{gap != null ? `${gap.toFixed(3)} Ha` : 'not recorded'}</span>
           </div>
-          <p className="text-[12px] text-muted font-sans leading-relaxed pt-1">
+          <p className="text-caption text-muted font-sans leading-relaxed pt-1">
             Per-orbital energies are not shown because the campaign records no orbital spectrum. Counts above are proposal fields, not a measurement.
           </p>
         </div>
@@ -177,9 +202,32 @@ export function MolecularActiveSpaceWidget({
               />
             </div>
           </div>
-          <p className="text-[12px] text-muted leading-relaxed">
-            Slider changes update the proposal only. They do not imply a CASSCF run or a measured active space.
-          </p>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="compact" variant="ghost" onClick={copySelection}>
+                {copied ? <Check className="w-3.5 h-3.5 text-success-ink" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Selection copied' : 'Copy selection'}
+              </Button>
+              <Button
+                size="compact"
+                variant="ghost"
+                onClick={resetSpace}
+                disabled={activeElectrons === recordedElectrons && activeOrbitals === recordedOrbitals}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset to recorded
+              </Button>
+              {onLaunchExperiment && (
+                <Button size="compact" variant="secondary" onClick={onLaunchExperiment}>
+                  Launch an experiment
+                </Button>
+              )}
+            </div>
+            <p className="text-caption text-muted leading-relaxed">
+              Local preview only: the sliders change this selection and copy text, but submit no
+              run and imply no CASSCF measurement. Use the Experiment Lab to execute.
+            </p>
+          </div>
         </div>
       </div>
     </div>

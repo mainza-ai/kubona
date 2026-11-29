@@ -37,7 +37,7 @@ sources: [source-frontier-repo-audit-2026]
 >   drafts with lab-admin WebCrypto Ed25519 signoff, immutable signed manuscripts,
 >   and a copilot settled-jobs context summary.
 > - **Counts:** **48** Go packages (**1237** Go tests), **212** Python test files,
->   **162** console test files (**864** cases), **34** Rust tests, **7** MCP servers
+>   **168** console test files (**900** cases), **34** Rust tests, **7** MCP servers
 >   (**54** tools), **171** wiki pages; `docs/repo-counts.md` is authoritative.
 > - **QEM:** CDR (same-batch QWC + live 4×4 readout + `Z2` + ODR) solved model
 >   adequacy and raw separation on 4/4 `ibm_fez` runs; **0.384519 RU / 19 s** remain.

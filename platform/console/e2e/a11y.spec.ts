@@ -31,6 +31,11 @@ test('WCAG 2 A/AA automated audit on core surfaces', async ({ page }) => {
   await audit(page, 'settings');
 
   await page.getByTestId('dock-proofs').click();
+  await page.getByRole('button', { name: 'Preview Gallery' }).click();
+  await expect(page.getByRole('heading', { name: 'Preview Gallery' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Gallery view' })).toBeVisible();
+  await audit(page, 'preview-gallery');
+
   await page.getByRole('button', { name: 'Circuit Codesign' }).click();
   await expect(page.getByText('Verified RS decoder', { exact: false })).toBeVisible();
   await audit(page, 'codesign');

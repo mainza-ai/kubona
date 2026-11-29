@@ -58,7 +58,7 @@ import { KeyHint } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Overlays';
 import { CampaignHeader } from '@/components/shell/CampaignHeader';
 import { runViewTransition } from '@/lib/appearance';
-import { buildShellSearch, parseShellParams, tabForSurface, type DockSurface, type MeshTab, type ProofsTab } from '@/lib/shell-params';
+import { buildShellSearch, parseShellParams, tabForSurface, type DockSurface, type GalleryView, type MeshTab, type ProofsTab } from '@/lib/shell-params';
 
 const FlightRecorder = dynamic(() => import('@/components/surfaces/FlightRecorder').then((mod) => ({ default: mod.FlightRecorder })), { ssr: false, loading: () => <SurfaceLoading label="flight recorder" /> });
 const EpistemicManifold = dynamic(() => import('@/components/surfaces/EpistemicManifold').then((mod) => ({ default: mod.EpistemicManifold })), { ssr: false, loading: () => <SurfaceLoading label="evidence" /> });
@@ -129,13 +129,14 @@ export default function Home() {
   const [workbenchEnabled, setWorkbenchEnabled] = useState(true);
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [proofsTab, setProofsTab] = useState<ProofsTab>('manuscripts');
+  const [galleryView, setGalleryView] = useState<GalleryView>('all');
   const [meshTab, setMeshTab] = useState<MeshTab>('mesh');
   const mainScrollRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
-  }, [surface, meshTab, proofsTab]);
+  }, [surface, meshTab, proofsTab, galleryView]);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('models');
   const [moleculeObjectViewOpen, setMoleculeObjectViewOpen] = useState(false);
   useEffect(() => {
@@ -1155,6 +1156,7 @@ export default function Home() {
     const parsed = parseShellParams(window.location?.search ?? '');
     setSurface(parsed.surface);
     setProofsTab(parsed.proofsTab);
+    setGalleryView(parsed.galleryView);
     setMeshTab(parsed.meshTab);
     setArenaView(parsed.arenaView);
   }, []);
@@ -1164,6 +1166,7 @@ export default function Home() {
       const parsed = parseShellParams(window.location?.search ?? '');
       setSurface(parsed.surface);
       setProofsTab(parsed.proofsTab);
+      setGalleryView(parsed.galleryView);
       setMeshTab(parsed.meshTab);
       setArenaView(parsed.arenaView);
     };
@@ -1174,11 +1177,11 @@ export default function Home() {
     if (typeof window === 'undefined' || !urlReady.current) return;
     if (!window.location?.search && surface === 'arena' && arenaView === 'workbench') return;
     const tab = tabForSurface(surface, { proofsTab, meshTab, arenaView });
-    const next = buildShellSearch(surface, tab);
+    const next = buildShellSearch(surface, tab, galleryView);
     if (window.location?.search !== next && typeof window.history?.replaceState === 'function') {
       window.history.replaceState(null, '', `${window.location.pathname}${next}${window.location.hash}`);
     }
-  }, [surface, proofsTab, meshTab, arenaView]);
+  }, [surface, proofsTab, galleryView, meshTab, arenaView]);
 
   const session = sessions.find((s) => s.id === currentSessionId) || null;
   const confirmGate = useMemo(() => (
@@ -1307,12 +1310,22 @@ export default function Home() {
     [handleSelectMode, openInspector],
   );
 
-  const subToggle = (options: Array<{ id: string; label: string }>, value: string, onChange: (id: string) => void) => (
+  const subToggle = (
+    options: Array<{ id: string; label: string }>,
+    value: string,
+    onChange: (id: string) => void,
+    label = 'Section',
+  ) => (
     <div className="flex items-center justify-center px-4 pt-4">
-      <div className="bg-float border border-border-strong rounded-card sm:rounded-capsule p-1 flex flex-wrap items-center justify-center max-w-full shadow-[var(--shadow-float)]">
+      <div
+        role="group"
+        aria-label={label}
+        className="bg-float border border-border-strong rounded-card sm:rounded-capsule p-1 flex flex-wrap items-center justify-center max-w-full shadow-[var(--shadow-float)]"
+      >
         {options.map((o) => (
           <button
             key={o.id}
+            aria-pressed={value === o.id}
             onClick={() => onChange(o.id)}
             className={`px-3.5 py-1.5 rounded-capsule text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
               value === o.id ? 'bg-fill-active text-text' : 'text-muted hover:text-text'
@@ -1859,7 +1872,8 @@ export default function Home() {
                 { id: 'circuits', label: 'Circuit Codesign' },
               ],
               proofsTab,
-              (id) => setProofsTab(id as ProofsTab)
+              (id) => setProofsTab(id as ProofsTab),
+              'Proofs sections'
             )}
             {surface === 'mesh' && subToggle(
               [
@@ -1912,9 +1926,38 @@ export default function Home() {
                 <GenerativeUIStudio
                   campaign={campaign}
                   tenantId={sessions.find((s) => s.id === currentSessionId)?.tenant_id}
+                  view={galleryView}
+                  onViewChange={setGalleryView}
+                  gateStatus={gateState[currentSessionId] as 'authorized' | 'denied' | 'downgraded' | undefined}
                   onOpenObservatory={() => {
                     setSurface('arena');
                     setMoleculeObjectViewOpen(true);
+                  }}
+                  onOpenResults={() => {
+                    setSurface('proofs');
+                    setProofsTab('manuscripts');
+                    setInspectorOpen(false);
+                  }}
+                  onOpenQec={() => {
+                    setSurface('proofs');
+                    setProofsTab('qec');
+                    setInspectorOpen(false);
+                  }}
+                  onOpenTribunal={() => {
+                    setSurface('proofs');
+                    setProofsTab('tribunal');
+                    setInspectorOpen(false);
+                  }}
+                  onOpenManifold={() => {
+                    setSurface('manifold');
+                    setInspectorOpen(false);
+                  }}
+                  onLaunchExperiment={() => toggleExperimentLab('open')}
+                  onReviewAtGate={() => {
+                    setSurface('arena');
+                    setArenaView('workbench');
+                    setMoleculeObjectViewOpen(false);
+                    setInspectorOpen(false);
                   }}
                 />
               )}
