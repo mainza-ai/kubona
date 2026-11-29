@@ -144,7 +144,7 @@ layer** (maintainer synthesis).
 > ⚑ Gate-status update (2026-11-28, `develop` working tree):
 > - **Counts & contracts:** `docs/repo-counts.md` records **179** HTTP route
 >   patterns, **208** OpenAPI paths (**245** operations), **48** Go packages
->   (**1232** Go test functions), **212** Python test files, **161** console test
+>   (**1237** Go test functions), **212** Python test files, **161** console test
 >   files (**864** cases), **34** Rust tests, **7** MCP servers (**54** tools),
 >   and **170** wiki pages. Ledger schema is **22** (M1 `qec_runs`, M2 context
 >   checkpoints, M3 `lab_claims`/`lab_disputes`, M4 `lab_tasks`/Blackboard).

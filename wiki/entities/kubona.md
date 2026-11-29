@@ -89,7 +89,7 @@ Kubona v1 is the production agent-native platform for **Quantum Circuit Co-Desig
 ## Architecture at a glance
 
 > ⚑ Prototype reality (2026-11-28, `develop` working tree): `platform/core`
-> (`kubonad`, **48** Go packages, **179** HTTP route patterns, **1232** Go tests,
+> (`kubonad`, **48** Go packages, **179** HTTP route patterns, **1237** Go tests,
 > ledger schema **22**, M1–M4 QEC/lab rail) + `platform/console` (Next.js 16 /
 > React 19, console inventory **217** contracts/schemas / **247** modeled
 > functions / **18** client-only / **0** unmodeled, **162** test files / **864**
