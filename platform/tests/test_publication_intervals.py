@@ -54,8 +54,10 @@ def test_r2_ratio_interval_is_rendered_only_when_recorded():
     assert "0.7500" in tex
     assert "point estimate" in tex
     assert "point est. (no counts)" in tex
-    # The invalid proportion-on-ratio estimator must not reappear.
-    assert "Wilson" not in tex
+    # The invalid proportion-on-ratio estimator must not reappear in the
+    # rendered rows (the caption legitimately names Wilson for QEC memory).
+    rows_tex = tex.split("\\midrule", 1)[1].split("\\bottomrule", 1)[0]
+    assert "Wilson" not in rows_tex
 
 
 def test_r2_uncertainty_table_prioritises_hardware_and_declares_truncation():

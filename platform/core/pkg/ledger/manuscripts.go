@@ -593,13 +593,17 @@ func boolInt(v bool) int {
 // ReplaceManuscriptArtifacts installs a build's artifacts atomically and
 // records the build hash. Old artifacts are replaced: an artifact set is one
 // build, not an append-only log of builds.
+// P-17: preserve 'signed' and 'deposit_ready' states on idempotent rebuilds
+// (only promote draft/reviewed -> built).
 func (l *Ledger) ReplaceManuscriptArtifacts(sessionID, id, buildHash string, artifacts map[string][]byte) error {
 	tx, err := l.DB().Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec(`UPDATE manuscripts SET build_hash = ?, state = ?, updated_at = ?
+	res, err := tx.Exec(`UPDATE manuscripts SET build_hash = ?,
+		state = CASE WHEN state IN ('signed', 'deposit_ready') THEN state ELSE ? END,
+		updated_at = ?
 		WHERE session_id = ? AND id = ?`, buildHash, ManuscriptStateBuilt, nowUTC(), sessionID, id)
 	if err != nil {
 		return err

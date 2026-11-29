@@ -1,9 +1,9 @@
 """Deterministic Publication-Grade Figure Synthesizer for Kubona Manuscripts.
 
 Renders crisp, anti-aliased, colorblind-safe (Okabe-Ito) 300-DPI publication
-PNG charts directly from settled Kubona campaign rows using Pillow (already
-pinned in uv.lock — zero extra dependencies, ~20 ms per figure, 100%
-byte-reproducible across builds).
+PNG charts directly from settled Kubona campaign rows using matplotlib (Agg
+backend with deterministic metadata and pinned DejaVu fonts for byte-exact
+reproducibility across builds), with Pillow retained for circuit schematics.
 
 Figures are synthesized ONLY from real settled numerical rows in the campaign
 projection; no placeholder or synthetic curve is ever invented.
@@ -12,8 +12,19 @@ projection; no placeholder or synthetic curve is ever invented.
 from __future__ import annotations
 
 import io
+import logging
 import math
 from typing import Any, Dict, List, Tuple
+
+_LOG = logging.getLogger(__name__)
+
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    HAS_MPL = True
+except Exception:  # pragma: no cover
+    HAS_MPL = False
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -34,6 +45,59 @@ GRID = (226, 232, 240)
 BG = (255, 255, 255)
 INK = (15, 23, 42)
 SERIES_COLORS = [NAVY, TEAL, ORANGE, PURPLE, GREEN, SKY, RED]
+
+HEX_NAVY = "#14213D"
+HEX_TEAL = "#0E6B74"
+HEX_ORANGE = "#D55E00"
+HEX_SKY = "#56B4E9"
+HEX_PURPLE = "#8048A8"
+HEX_GREEN = "#009E73"
+HEX_RED = "#C4302B"
+HEX_SLATE = "#4A5568"
+HEX_GRID = "#E2E8F0"
+HEX_INK = "#0F172A"
+HEX_SERIES = [HEX_NAVY, HEX_TEAL, HEX_ORANGE, HEX_PURPLE, HEX_GREEN, HEX_SKY, HEX_RED]
+
+
+def _mpl_style():
+    plt.rcParams.update({
+        "font.family": "DejaVu Sans",
+        "font.size": 9.5,
+        "axes.titlesize": 11,
+        "axes.titleweight": "bold",
+        "axes.labelsize": 9.5,
+        "axes.edgecolor": HEX_SLATE,
+        "axes.linewidth": 0.9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "xtick.labelsize": 8.5,
+        "ytick.labelsize": 8.5,
+        "xtick.color": HEX_SLATE,
+        "ytick.color": HEX_SLATE,
+        "legend.fontsize": 8.5,
+        "legend.framealpha": 0.92,
+        "legend.edgecolor": HEX_GRID,
+        "grid.color": HEX_GRID,
+        "grid.linewidth": 0.7,
+        "mathtext.fontset": "dejavusans",
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "savefig.facecolor": "white",
+    })
+
+
+def _fig_to_png(fig) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(
+        buf,
+        format="png",
+        dpi=300,
+        bbox_inches="tight",
+        pad_inches=0.14,
+        metadata={"Software": ""},
+    )
+    plt.close(fig)
+    return buf.getvalue()
 
 
 def _load_font(size: int):
@@ -61,49 +125,27 @@ def _new_canvas(w: int = 1600, h: int = 920):
     return img, draw
 
 
-def _draw_dashed_h(draw, x0: int, x1: int, y: int, color, dash: int = 12, gap: int = 8, width: int = 3):
-    x = x0
-    while x < x1:
-        draw.line([(x, y), (min(x + dash, x1), y)], fill=color, width=width)
-        x += dash + gap
-
-
 def _short_backend_label(raw: Any) -> str:
     s = str(raw or "sim").strip().lower()
     if "aer" in s or "sim" in s:
         return "aer"
+    if "pyscf" in s:
+        return "pyscf+aer"
     if s.startswith("ibm_"):
         return s[4:][:11]
     return s[:11]
 
 
-def _draw_axes(draw, box: Tuple[int, int, int, int], title: str, xlabel: str, ylabel: str,
-               y_min: float, y_max: float, n_yticks: int = 5, xlabel_offset: int = 80):
-    x0, y0, x1, y1 = box
-    font_title = _load_font(28)
-    font_axis = _load_font(22)
-    font_tick = _load_font(18)
-    draw.text((x0, 24), title, fill=INK, font=font_title)
-    draw.rectangle([x0, y0, x1, y1], outline=SLATE, width=2)
-    span = max(y_max - y_min, 1e-9)
-    for i in range(n_yticks + 1):
-        frac = i / n_yticks
-        val = y_min + frac * span
-        py = int(y1 - frac * (y1 - y0))
-        if 0 < i < n_yticks:
-            draw.line([(x0 + 2, py), (x1 - 2, py)], fill=GRID, width=1)
-        draw.line([(x0 - 8, py), (x0, py)], fill=SLATE, width=2)
-        lbl = f"{val:.3g}" if abs(val) < 1000 else f"{val:.0f}"
-        draw.text((max(12, x0 - 95), py - 10), lbl, fill=SLATE, font=font_tick)
-    draw.text((x0 + (x1 - x0) // 2 - len(xlabel) * 5, y1 + xlabel_offset), xlabel, fill=INK, font=font_axis)
-    draw.text((max(14, x0 - 95), y0 - 38), ylabel, fill=INK, font=font_axis)
-
-
 def _render_energy_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    if not HAS_MPL:
+        return None
     pts = []
     for r in rows:
         kind = str(r.get("kind") or "").lower()
-        if "qaoa" in kind or kind in ("lattice_dynamics", "thermodynamic_limit", "conjecture", "conjecture_run", "hardware_pes", "pes"):
+        if "qaoa" in kind or kind.startswith("qec_") or kind in (
+            "lattice_dynamics", "thermodynamic_limit", "conjecture", "conjecture_run",
+            "hardware_pes", "pes", "codesign_run", "circuit_claim",
+        ):
             continue
         delta = r.get("delta_mha")
         if delta is None:
@@ -116,278 +158,437 @@ def _render_energy_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, st
         ci = float(r.get("ci95_mha") or 0.0)
         jid = str(r.get("job_id") or "")[:6]
         be = _short_backend_label(r.get("backend"))
-        label = f"{jid}\n{be}"
-        color = TEAL if r.get("mitigated") else (ORANGE if r.get("hardware") else NAVY)
-        pts.append((label, float(delta), ci, color, bool(r.get("mitigated")), bool(r.get("hardware"))))
+        k_short = kind.replace("geometry_optimization", "geom-opt").replace("_", "-")
+        label = f"{jid}\n{k_short}\n({be})"
+        color = HEX_TEAL if r.get("mitigated") else (HEX_ORANGE if r.get("hardware") else HEX_NAVY)
+        pts.append((label, abs(float(delta)), max(0.0, ci), color, bool(r.get("mitigated")), bool(r.get("hardware"))))
     if len(pts) < 2:
         return None
     total_pts = len(pts)
-    pts = pts[:20]
-    img, draw = _new_canvas(1600, 920)
-    n = len(pts)
-    stagger = n > 12
-    box = (140, 110, 1520, 705 if stagger else 740)
-    y_max = max(max(p[1] + p[2] for p in pts) * 1.18, 2.5)
-    _draw_axes(draw, box, "Energy Discrepancy vs. Exact Classical Anchor (Settled Jobs)",
-               "Settled Job & Backend (Navy: Simulator, Orange: Raw QPU, Teal: ZNE Mitigated)",
-               "Error abs(E - E_anchor) (mHa)", 0.0, y_max, xlabel_offset=118 if stagger else 90)
-    x0, y0, x1, y1 = box
-    slot = (x1 - x0) / n
-    bar_w = max(16, min(68, int(slot * 0.54)))
-    font_lbl = _load_font(13 if n > 14 else 16)
-    font_val = _load_font(13 if n > 14 else 16)
+    pts = pts[:12]
 
-    for i, (label, val, ci, color, _, _) in enumerate(pts):
-        cx = int(x0 + (i + 0.5) * slot)
-        bh = int((val / y_max) * (y1 - y0))
-        top = max(y0, y1 - bh)
-        draw.rectangle([cx - bar_w // 2, top, cx + bar_w // 2, y1], fill=color, outline=INK, width=1)
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.6, 3.8))
+    xs = list(range(len(pts)))
+    vals = [p[1] for p in pts]
+    cis = [p[2] for p in pts]
+    colors = [p[3] for p in pts]
+    labels = [p[0] for p in pts]
+
+    pos_vals = [v for v in vals if v > 0]
+    use_log = bool(pos_vals) and (max(pos_vals) / max(min(pos_vals), 0.1) > 18.0)
+
+    ax.bar(xs, vals, width=0.52, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+    for x, v, ci in zip(xs, vals, cis):
         if ci > 0:
-            eh = int((ci / y_max) * (y1 - y0))
-            ey0, ey1 = max(y0, top - eh), min(y1, top + eh)
-            draw.line([(cx, ey0), (cx, ey1)], fill=INK, width=3)
-            draw.line([(cx - 8, ey0), (cx + 8, ey0)], fill=INK, width=3)
-            draw.line([(cx - 8, ey1), (cx + 8, ey1)], fill=INK, width=3)
-        draw.text((cx, max(y0 + 18, top - 6)), f"{val:.1f}", fill=INK, font=font_val, anchor="mb")
-        draw.line([(cx, y1), (cx, y1 + 6)], fill=SLATE, width=1)
-        y_off = 10 if (not stagger or i % 2 == 0) else 50
-        line_h = 16 if n > 14 else 18
-        for j, line in enumerate(label.split("\n")):
-            draw.text((cx, y1 + y_off + j * line_h), line, fill=SLATE, font=font_lbl, anchor="mt")
+            lower = min(ci, v * 0.92) if use_log else min(ci, v)
+            ax.errorbar(x, v, yerr=[[lower], [ci]], fmt="none", ecolor=HEX_INK, elinewidth=1.1, capsize=3.5, zorder=4)
+        top_y = (v + ci) * (1.22 if use_log else 1.0) + (0.0 if use_log else max(vals) * 0.03)
+        ax.text(x, top_y, f"{v:.1f}", ha="center", va="bottom", fontsize=8, fontweight="bold", color=HEX_INK)
 
-    if 1.6 < y_max:
-        cy = int(y1 - (1.6 / y_max) * (y1 - y0))
-        _draw_dashed_h(draw, x0, x1, cy, RED, width=3)
-        # Place chemical-accuracy callout cleanly in top-right legend area to avoid bar collisions
-        draw.rectangle([x1 - 320, y0 + 12, x1 - 14, y0 + 48], fill=BG, outline=RED, width=2)
-        _draw_dashed_h(draw, x1 - 308, x1 - 268, y0 + 30, RED, dash=8, gap=5, width=3)
-        draw.text((x1 - 258, y0 + 20), "Chemical accuracy (1.6 mHa)", fill=RED, font=_load_font(16))
+    ax.axhline(1.6, color=HEX_RED, linestyle="--", linewidth=1.2, label="Chemical accuracy (1.6 mHa)", zorder=2)
+    if use_log:
+        ax.set_yscale("log")
+        ax.set_ylim(max(0.2, min(min(pos_vals) * 0.4, 0.8)), max(v + c for v, c in zip(vals, cis)) * 2.6)
+    else:
+        ax.set_ylim(0.0, max(max(v + c for v, c in zip(vals, cis)) * 1.25, 3.0))
+
+    ax.set_xticks(xs)
+    ax.set_xticklabels(labels, fontsize=7.5)
+    ax.set_ylabel(r"$|E - E_{\mathrm{exact}}|$ (mHa)" + (" [log scale]" if use_log else ""))
+    ax.set_xlabel("Settled Job, Protocol & Backend (Navy: Simulator, Orange: Hardware, Teal: QEM)")
+    ax.set_title("Energy Discrepancy vs. Exact Classical Anchor")
+    ax.yaxis.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="upper right", frameon=True)
+    fig.tight_layout()
 
     shown_note = f"{len(pts)} of {total_pts}" if total_pts > len(pts) else f"{len(pts)}"
+    scale_note = " on a logarithmic error axis" if use_log else ""
     caption = (
-        f"Absolute energy discrepancy abs(E - E_anchor) (mHa) across {shown_note} settled jobs "
-        "(navy: simulator, orange: raw QPU, teal: ZNE mitigated; whiskers denote 95% CI when reported; "
-        "dashed red line marks 1.6 mHa chemical accuracy)."
+        f"Absolute energy discrepancy |E - E_exact| (mHa) across {shown_note} settled jobs{scale_note} "
+        "(navy: simulator, orange: raw hardware, teal: error-mitigated; whiskers denote 95% CI when "
+        "recorded; dashed red line marks the 1.6 mHa chemical-accuracy benchmark)."
     )
-    return "fig_energy_benchmark.png", _to_png_bytes(img), caption
+    return "fig_energy_benchmark.png", _fig_to_png(fig), caption
 
 
-def _render_pes_or_depth(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    # Priority 1: hardware_pes curve
+def _render_pes_curve(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    """Render Potential Energy Surface (supports BOTH simulator `pes` and `hardware_pes`)."""
+    if not HAS_MPL:
+        return None
+    pes_rows = [
+        r for r in rows
+        if str(r.get("kind") or "").lower() in ("hardware_pes", "pes")
+        and isinstance(r.get("points"), list) and len(r["points"]) >= 2
+    ]
+    if not pes_rows:
+        return None
+    pts = [p for p in pes_rows[0]["points"] if isinstance(p, dict) and p.get("bond_distance") is not None]
+    pts.sort(key=lambda p: float(p["bond_distance"]))
+    if len(pts) < 2:
+        return None
+    rs = [float(p["bond_distance"]) for p in pts]
+    es = [float(p["energy"]) for p in pts if p.get("energy") is not None]
+    ex = [float(p["fci_exact_energy"]) for p in pts if p.get("fci_exact_energy") is not None]
+    cis = [float(p.get("ci95_mha") or 0.0) / 1000.0 for p in pts]
+    if len(es) != len(rs):
+        return None
+
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.2, 3.6))
+    if len(ex) == len(rs):
+        ax.plot(rs, ex, color=HEX_NAVY, linewidth=1.8, linestyle="-", label="Exact FCI Reference", zorder=2)
+    is_hw = bool(pes_rows[0].get("hardware"))
+    lbl = "Hardware VQE" if is_hw else "Measured VQE"
+    clr = HEX_ORANGE if is_hw else HEX_TEAL
+    if any(c > 0 for c in cis):
+        ax.errorbar(rs, es, yerr=cis, color=clr, marker="o", markersize=5.5, linewidth=1.5, capsize=3, label=lbl, zorder=3)
+    else:
+        ax.plot(rs, es, color=clr, marker="o", markersize=5.5, linewidth=1.5, label=lbl, zorder=3)
+    ax.set_xlabel(r"Bond Distance $R$ ($\mathrm{\AA}$)")
+    ax.set_ylabel("Energy (Ha)")
+    mol = str(pes_rows[0].get("molecule") or "Molecular")
+    ax.set_title(f"{mol} Potential Energy Surface (VQE vs. Exact FCI)")
+    ax.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="best", frameon=True)
+    fig.tight_layout()
+    caption = (
+        f"Potential energy surface across {len(pts)} bond distances for {mol} "
+        f"(R = {min(rs):.3f} to {max(rs):.3f} Å), comparing measured VQE energies against exact FCI."
+    )
+    return "fig_pes_curve.png", _fig_to_png(fig), caption
+
+
+def _render_depth_scaling(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    if not HAS_MPL:
+        return None
+    by_layer: Dict[int, List[float]] = {}
     for r in rows:
-        if str(r.get("kind") or "").lower() == "hardware_pes" and isinstance(r.get("points"), list) and len(r["points"]) >= 2:
-            pts = sorted(
-                [p for p in r["points"] if isinstance(p, dict) and p.get("bond_distance") is not None and p.get("energy") is not None],
-                key=lambda p: float(p["bond_distance"]),
-            )
-            if len(pts) >= 2:
-                xs = [float(p["bond_distance"]) for p in pts]
-                ys = [float(p["energy"]) for p in pts]
-                ex = [float(p["fci_exact_energy"]) for p in pts if p.get("fci_exact_energy") is not None]
-                all_y = ys + ex
-                y_min, y_max = min(all_y) - 0.03, max(all_y) + 0.03
-                img, draw = _new_canvas(1600, 920)
-                box = (150, 110, 1520, 760)
-                _draw_axes(draw, box, f"Governed Hardware PES Curve ({r.get('backend', 'QPU')})",
-                           "Bond Distance R (Angstrom)", "Energy (Ha)", y_min, y_max)
-                x0, y0, x1, y1 = box
-                x_min, x_max = min(xs), max(xs)
-                x_span = max(x_max - x_min, 1e-6)
-                y_span = max(y_max - y_min, 1e-6)
+        if r.get("layers") is not None and r.get("delta_mha") is not None:
+            by_layer.setdefault(int(r["layers"]), []).append(abs(float(r["delta_mha"])))
+    if len(by_layer) < 2:
+        return None
+    ls = sorted(by_layer.keys())
+    means = [sum(by_layer[k]) / len(by_layer[k]) for k in ls]
+    stds = [
+        math.sqrt(sum((x - m) ** 2 for x in by_layer[k]) / max(1, len(by_layer[k]) - 1))
+        if len(by_layer[k]) > 1 else 0.0
+        for k, m in zip(ls, means)
+    ]
 
-                def _px(xv, yv):
-                    return (
-                        int(x0 + 60 + ((xv - x_min) / x_span) * (x1 - x0 - 120)),
-                        int(y1 - ((yv - y_min) / y_span) * (y1 - y0)),
-                    )
-
-                if len(ex) == len(xs):
-                    fci_pts = [_px(xv, yv) for xv, yv in zip(xs, ex)]
-                    draw.line(fci_pts, fill=NAVY, width=4)
-                    for px, py in fci_pts:
-                        draw.ellipse([px - 7, py - 7, px + 7, py + 7], fill=NAVY)
-                qpu_pts = [_px(xv, yv) for xv, yv in zip(xs, ys)]
-                draw.line(qpu_pts, fill=ORANGE, width=4)
-                font_lbl = _load_font(18)
-                for (px, py), xv in zip(qpu_pts, xs):
-                    draw.rectangle([px - 8, py - 8, px + 8, py + 8], fill=ORANGE, outline=INK, width=2)
-                    draw.text((px - 24, y1 + 14), f"{xv:.2f}", fill=SLATE, font=font_lbl)
-                draw.text((x1 - 360, y0 + 18), "Navy: Exact FCI | Orange: QPU PES", fill=INK, font=font_lbl)
-                caption = (
-                    f"Potential energy surface across {len(pts)} geometries on {r.get('backend', 'QPU')} "
-                    "(orange squares) compared against exact PySCF FCI anchors (navy circles)."
-                )
-                return "fig_pes_curve.png", _to_png_bytes(img), caption
-
-    # Priority 2: UCCSD depth scaling (layers 1..4)
-    layered = [r for r in rows if r.get("layers") is not None and r.get("delta_mha") is not None]
-    distinct_layers = sorted({int(r["layers"]) for r in layered})
-    if len(distinct_layers) >= 2:
-        by_layer: Dict[int, List[float]] = {L: [] for L in distinct_layers}
-        for r in layered:
-            by_layer[int(r["layers"])].append(float(r["delta_mha"]))
-        xs = distinct_layers
-        ys = [sum(by_layer[L]) / len(by_layer[L]) for L in xs]
-        y_max = max(ys) * 1.2 + 5.0
-        img, draw = _new_canvas(1600, 920)
-        box = (150, 110, 1520, 760)
-        _draw_axes(draw, box, "UCCSD Ansatz Depth Scaling (Mean Error vs. Layer Count)",
-                   "UCCSD Repetitions (layers)", "Mean |E - E_anchor| (mHa)", 0.0, y_max)
-        x0, y0, x1, y1 = box
-        x_span = max(xs[-1] - xs[0], 1)
-        pts_px = [
-            (
-                int(x0 + 80 + ((L - xs[0]) / x_span) * (x1 - x0 - 160)),
-                int(y1 - (yv / y_max) * (y1 - y0)),
-            )
-            for L, yv in zip(xs, ys)
-        ]
-        draw.line(pts_px, fill=PURPLE, width=5)
-        font_lbl = _load_font(20)
-        for (px, py), L, yv in zip(pts_px, xs, ys):
-            draw.ellipse([px - 10, py - 10, px + 10, py + 10], fill=PURPLE, outline=INK, width=2)
-            draw.text((px - 28, py - 34), f"{yv:.1f}", fill=INK, font=font_lbl)
-            draw.text((px - 16, y1 + 16), f"L={L}", fill=SLATE, font=font_lbl)
-        caption = (
-            f"Mean energy discrepancy (mHa) as a function of UCCSD repetition depth across "
-            f"L = {', '.join(str(L) for L in xs)}."
-        )
-        return "fig_uccsd_depth.png", _to_png_bytes(img), caption
-    return None
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(6.8, 3.4))
+    ax.errorbar(ls, means, yerr=stds, color=HEX_TEAL, marker="o", markersize=6, linewidth=1.8, capsize=3.5)
+    ax.axhline(1.6, color=HEX_RED, linestyle="--", linewidth=1.1, label="Chemical accuracy (1.6 mHa)")
+    ax.set_xticks(ls)
+    ax.set_xlabel(r"Ansatz Depth $L$")
+    ax.set_ylabel(r"Mean $|\Delta|$ (mHa)")
+    ax.set_title("Ansatz Depth vs. Energy Discrepancy")
+    ax.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="best", frameon=True)
+    fig.tight_layout()
+    caption = f"Mean energy discrepancy vs. ansatz repetition depth across L in {ls}."
+    return "fig_depth_scaling.png", _fig_to_png(fig), caption
 
 
 def _render_quench_dynamics(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    quenches = [
+    """Render 2D TFIM non-equilibrium quench dynamics with global time axis & signed correlators."""
+    if not HAS_MPL:
+        return None
+    dyn = [
         r for r in rows
         if str(r.get("kind") or "").lower() == "lattice_dynamics"
         and isinstance(r.get("times"), list) and len(r["times"]) >= 2
     ]
-    if not quenches:
+    if not dyn:
         return None
-    img, draw = _new_canvas(1600, 920)
-    left_box = (110, 115, 760, 745)
-    right_box = (900, 115, 1550, 745)
-    _draw_axes(draw, left_box, "2D TFIM Loschmidt Echo L(t)", "Time t", "L(t)", 0.0, 1.05, xlabel_offset=42)
-    _draw_axes(draw, right_box, "Mean Spatial Correlator <Z_i Z_j(t)>", "Time t", "<Z_i Z_j>", 0.0, 1.05, xlabel_offset=42)
-    font_leg = _load_font(17)
-    for idx, q in enumerate(quenches[:6]):
-        color = SERIES_COLORS[idx % len(SERIES_COLORS)]
-        ts = [t for t in q["times"] if isinstance(t, dict) and t.get("t") is not None]
-        if len(ts) < 2:
+
+    _mpl_style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.2, 3.5), sharex=True)
+    t_min, t_max = float("inf"), float("-inf")
+    zz_vals_all: List[float] = []
+
+    for idx, r in enumerate(dyn[:5]):
+        series = [p for p in r["times"] if isinstance(p, dict)]
+        ts = [float(p.get("t", i)) for i, p in enumerate(series)]
+        les = [float(p.get("loschmidt_echo", 0.0)) for p in series]
+        zzs = [float(p.get("zz_correlator_mean", 0.0)) for p in series]
+        if not ts:
             continue
-        t_vals = [float(t["t"]) for t in ts]
-        t_max = max(max(t_vals), 1e-6)
-        le_pts = []
-        zz_pts = []
-        for t in ts:
-            tv = float(t["t"])
-            if t.get("loschmidt_echo") is not None:
-                lx = int(left_box[0] + (tv / t_max) * (left_box[2] - left_box[0]))
-                ly = int(left_box[3] - min(1.05, max(0.0, float(t["loschmidt_echo"]))) / 1.05 * (left_box[3] - left_box[1]))
-                le_pts.append((lx, ly))
-            if t.get("zz_correlator_mean") is not None:
-                rx = int(right_box[0] + (tv / t_max) * (right_box[2] - right_box[0]))
-                ry = int(right_box[3] - min(1.05, max(0.0, float(t["zz_correlator_mean"]))) / 1.05 * (right_box[3] - right_box[1]))
-                zz_pts.append((rx, ry))
-        if len(le_pts) >= 2:
-            draw.line(le_pts, fill=color, width=4)
-        if len(zz_pts) >= 2:
-            draw.line(zz_pts, fill=color, width=4)
-        hq = q.get("quench_field", idx)
-        draw.rectangle([110 + idx * 230, 865, 132 + idx * 230, 885], fill=color)
-        draw.text((140 + idx * 230, 864), f"h_q={hq}", fill=INK, font=font_leg)
+        t_min = min(t_min, min(ts))
+        t_max = max(t_max, max(ts))
+        zz_vals_all.extend(zzs)
+        clr = HEX_SERIES[idx % len(HEX_SERIES)]
+        hq = r.get("quench_field", r.get("h_quench", idx))
+        lbl = f"$h_q={hq}$"
+        ax1.plot(ts, les, color=clr, marker="o", markersize=3.5, linewidth=1.7, label=lbl)
+        ax2.plot(ts, zzs, color=clr, marker="s", markersize=3.5, linewidth=1.7, label=lbl)
+
+    ax1.set_title(r"Loschmidt Echo $L(t)$")
+    ax1.set_xlabel(r"Time $t$")
+    ax1.set_ylabel(r"$L(t)$")
+    ax1.set_ylim(-0.02, 1.05)
+    ax1.grid(True, linestyle=":", zorder=0)
+    ax1.legend(loc="best", frameon=True)
+
+    ax2.set_title(r"Mean Spatial Correlator $\langle Z_i Z_j(t) \rangle$")
+    ax2.set_xlabel(r"Time $t$")
+    ax2.set_ylabel(r"$\langle Z_i Z_j(t) \rangle$")
+    if zz_vals_all:
+        lo = min(-0.05, min(zz_vals_all) - 0.1) if min(zz_vals_all) < 0 else max(-0.05, min(zz_vals_all) - 0.1)
+        hi = min(1.05, max(zz_vals_all) + 0.1)
+        ax2.set_ylim(lo, max(hi, lo + 0.2))
+    ax2.grid(True, linestyle=":", zorder=0)
+    if t_max > t_min:
+        ax1.set_xlim(t_min, t_max)
+    fig.tight_layout()
     caption = (
-        f"Exact finite-size 2D TFIM non-equilibrium quench dynamics across {len(quenches[:6])} quench field(s): "
-        "Loschmidt echo L(t) (left) and mean nearest-neighbor correlator <Z_i Z_j(t)> (right)."
+        f"Exact finite-size 2D TFIM non-equilibrium quench dynamics across {len(dyn[:5])} quench field(s): "
+        "Loschmidt echo L(t) (left) and signed mean nearest-neighbor correlator ⟨Z_i Z_j(t)⟩ (right)."
     )
-    return "fig_quench_dynamics.png", _to_png_bytes(img), caption
+    return "fig_quench_dynamics.png", _fig_to_png(fig), caption
 
 
-def _render_qaoa_or_dmrg(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    qaoas = [r for r in rows if "qaoa" in str(r.get("kind") or "").lower() and r.get("approximation_ratio") is not None]
-    if len(qaoas) >= 2:
-        qaoas = qaoas[:10]
-        img, draw = _new_canvas(1600, 920)
-        box = (140, 110, 1520, 740)
-        _draw_axes(draw, box, "QAOA Approximation Ratio Across Depth & Processors",
-                   "Settled QAOA Job & Backend", "Approx. Ratio r = C / C_opt", 0.0, 1.05)
-        x0, y0, x1, y1 = box
-        slot = (x1 - x0) / len(qaoas)
-        bar_w = max(24, min(80, int(slot * 0.55)))
-        font_lbl = _load_font(17)
-        for i, r in enumerate(qaoas):
-            val = float(r["approximation_ratio"])
-            cx = int(x0 + (i + 0.5) * slot)
-            top = int(y1 - (min(1.05, max(0.0, val)) / 1.05) * (y1 - y0))
-            color = ORANGE if r.get("hardware") else NAVY
-            draw.rectangle([cx - bar_w // 2, top, cx + bar_w // 2, y1], fill=color, outline=INK, width=1)
-            draw.text((cx, max(y0 + 20, top - 8)), f"{val:.3f}", fill=INK, font=font_lbl, anchor="mb")
-            be = _short_backend_label(r.get("backend"))
-            jid = str(r.get("job_id") or "")[:6]
-            draw.text((cx, y1 + 14), jid, fill=SLATE, font=font_lbl, anchor="mt")
-            draw.text((cx, y1 + 36), be, fill=SLATE, font=font_lbl, anchor="mt")
-        caption = (
-            f"QAOA MaxCut approximation ratio r across {len(qaoas)} settled simulator (navy) and QPU hardware (orange) runs."
-        )
-        return "fig_qaoa_utility.png", _to_png_bytes(img), caption
-    return None
+def _render_dmrg_scaling(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    """Render DMRG finite-size energy-per-site scaling vs 1/N and thermodynamic limit."""
+    if not HAS_MPL:
+        return None
+    dmrg_rows = [
+        r for r in rows
+        if str(r.get("kind") or "").lower() == "thermodynamic_limit"
+        and (isinstance(r.get("finite_size"), list) or isinstance(r.get("sizes"), list))
+    ]
+    if not dmrg_rows:
+        return None
+    r0 = dmrg_rows[0]
+    raw_pts = r0.get("finite_size") or r0.get("sizes") or []
+    pts = [
+        (int(p.get("n_sites", p.get("N", 0))), float(p["energy_per_site"]))
+        for p in raw_pts
+        if isinstance(p, dict) and p.get("energy_per_site") is not None and int(p.get("n_sites", p.get("N", 0))) > 0
+    ]
+    if len(pts) < 2:
+        return None
+    pts.sort(key=lambda x: x[0])
+    inv_n = [1.0 / n for n, _ in pts]
+    e_site = [e for _, e in pts]
+    tl = r0.get("thermodynamic_limit") if isinstance(r0.get("thermodynamic_limit"), dict) else {}
+    e_inf = tl.get("energy_per_site", r0.get("exact_energy_per_site"))
+
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(6.8, 3.5))
+    ax.plot(inv_n, e_site, color=HEX_NAVY, marker="o", markersize=6, linewidth=1.6, label=r"Finite-size DMRG $E(N)/N$")
+    for x, y, (n, _) in zip(inv_n, e_site, pts):
+        ax.annotate(f"N={n}", (x, y), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8, color=HEX_SLATE)
+    if e_inf is not None:
+        e_inf_f = float(e_inf)
+        ax.plot([0.0, max(inv_n)], [e_inf_f, e_site[0]], color=HEX_TEAL, linestyle="--", linewidth=1.3, label=f"Extrapolated $E_\\infty/N = {e_inf_f:.5f}$ Ha")
+        ax.scatter([0.0], [e_inf_f], color=HEX_ORANGE, s=60, marker="D", zorder=5, label=r"$N \to \infty$ limit")
+    ax.set_xlim(-0.008, max(inv_n) * 1.15)
+    ax.set_xlabel(r"Inverse System Size $1/N$")
+    ax.set_ylabel(r"Energy per Site $E/N$ (Ha)")
+    ax.set_title("DMRG Finite-Size Scaling & Thermodynamic-Limit Extrapolation")
+    ax.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="best", frameon=True)
+    fig.tight_layout()
+    caption = (
+        f"DMRG finite-size energy-per-site scaling across N = {', '.join(str(n) for n, _ in pts)} sites "
+        "extrapolated to the thermodynamic limit (1/N -> 0)."
+    )
+    return "fig_dmrg_scaling.png", _fig_to_png(fig), caption
+
+
+def _render_qaoa_utility(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    if not HAS_MPL:
+        return None
+    qaoa = [r for r in rows if "qaoa" in str(r.get("kind") or "").lower() and r.get("approximation_ratio") is not None]
+    if not qaoa:
+        return None
+    qaoa = qaoa[:10]
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(6.8, 3.4))
+    xs = list(range(len(qaoa)))
+    ratios = [float(r["approximation_ratio"]) for r in qaoa]
+    colors = [HEX_ORANGE if r.get("hardware") else HEX_TEAL for r in qaoa]
+    labels = [f"{str(r.get('job_id') or '')[:6]}\n{_short_backend_label(r.get('backend'))}" for r in qaoa]
+
+    ax.bar(xs, ratios, width=0.5, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+    for x, r, val in zip(xs, qaoa, ratios):
+        iv = r.get("ratio_ci95")
+        top = val
+        if isinstance(iv, (list, tuple)) and len(iv) == 2:
+            lo, hi = float(iv[0]), float(iv[1])
+            ax.errorbar(x, val, yerr=[[max(0.0, val - lo)], [max(0.0, hi - val)]], fmt="none", ecolor=HEX_INK, capsize=3.5, zorder=4)
+            top = hi
+        ax.text(x, min(1.04, top + 0.025), f"{val:.3f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=HEX_INK)
+
+    ax.axhline(1.0, color=HEX_NAVY, linestyle="--", linewidth=1.1, label="Exact Classical Cut (1.0)")
+    ax.set_ylim(0.0, 1.14)
+    ax.set_xticks(xs)
+    ax.set_xticklabels(labels)
+    ax.set_ylabel("Approximation Ratio")
+    ax.set_xlabel("Settled QAOA Job & Backend")
+    ax.set_title("QAOA MaxCut Approximation Ratio vs. Exact Classical Cut")
+    ax.yaxis.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="lower right", frameon=True)
+    fig.tight_layout()
+    caption = (
+        f"QAOA MaxCut approximation ratio across {len(qaoa)} settled run(s) relative to the exact "
+        "classical cut (dashed line = 1.0; whiskers denote count-derived 95% CI when retained)."
+    )
+    return "fig_qaoa_utility.png", _fig_to_png(fig), caption
 
 
 def _render_qec_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    """Render 300-DPI QEC circuit-level LER benchmark with 95% Wilson CI whiskers."""
-    qecs = [
+    """Render log-scale QEC Logical Error Rate benchmark with Wilson CI error bars."""
+    if not HAS_MPL:
+        return None
+    qec_sims = [
         r for r in rows
-        if str(r.get("kind") or "").lower() == "qec_memory_sim"
+        if str(r.get("kind") or "").lower() in ("qec_memory_sim", "qec_campaign_b")
         and r.get("ler") is not None
     ]
-    if len(qecs) < 2:
+    if not qec_sims:
         return None
-    qecs = qecs[:12]
-    img, draw = _new_canvas(1600, 920)
-    box = (150, 110, 1520, 725)
-    y_max = max(max(float(r.get("ci_high", r["ler"])) for r in qecs) * 1.2, 0.05)
-    _draw_axes(
-        draw,
-        box,
-        "QEC Circuit-Level Logical Error Rate (95% Wilson CI)",
-        "Code & Noise Model (Navy: Surface Baseline, Teal: qLDPC/BB Candidate)",
-        "Logical Error Rate (LER)",
-        0.0,
-        y_max,
-        xlabel_offset=96,
-    )
-    x0, y0, x1, y1 = box
-    slot = (x1 - x0) / len(qecs)
-    bar_w = max(22, min(72, int(slot * 0.54)))
-    font_lbl = _load_font(14 if len(qecs) > 8 else 16)
-    for i, r in enumerate(qecs):
-        ler = float(r["ler"])
-        ci_lo = float(r.get("ci_low", ler))
-        ci_hi = float(r.get("ci_high", ler))
-        cx = int(x0 + (i + 0.5) * slot)
-        top = int(y1 - min(1.0, ler / y_max) * (y1 - y0))
-        name = str(r.get("code_name") or "qec")
-        color = NAVY if "surface" in name.lower() else TEAL
-        draw.rectangle([cx - bar_w // 2, top, cx + bar_w // 2, y1], fill=color, outline=INK, width=1)
-        ey0 = int(y1 - min(1.0, ci_hi / y_max) * (y1 - y0))
-        ey1 = int(y1 - min(1.0, ci_lo / y_max) * (y1 - y0))
-        draw.line([(cx, ey0), (cx, ey1)], fill=INK, width=3)
-        draw.line([(cx - 8, ey0), (cx + 8, ey0)], fill=INK, width=3)
-        draw.line([(cx - 8, ey1), (cx + 8, ey1)], fill=INK, width=3)
-        draw.text((cx, max(y0 + 18, ey0 - 6)), f"{ler:.3f}", fill=INK, font=font_lbl, anchor="mb")
-        short = name.replace("bravyi2024_", "")[:12]
-        noise_tag = "heron" if (isinstance(r.get("noise"), dict) and r["noise"].get("is_held_out")) else "si1000"
-        draw.text((cx, y1 + 12), short, fill=SLATE, font=font_lbl, anchor="mt")
-        draw.text((cx, y1 + 32), noise_tag, fill=SLATE, font=font_lbl, anchor="mt")
+    qec_sims = qec_sims[:10]
+
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.6, 3.6))
+    xs = list(range(len(qec_sims)))
+    lers = [max(float(r["ler"]), 1e-6) for r in qec_sims]
+    labels = []
+    for r in qec_sims:
+        code = str(r.get("code_name") or r.get("best_schedule") or r.get("kind") or "code")[:16]
+        dec = str(r.get("decoder") or "dec")
+        jid = str(r.get("job_id") or "")[:6]
+        labels.append(f"{jid}\n{code}\n({dec})")
+
+    colors = [HEX_PURPLE if str(r.get("kind") or "").lower() == "qec_campaign_b" else HEX_TEAL for r in qec_sims]
+    ax.bar(xs, lers, width=0.52, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+    for x, r, val in zip(xs, qec_sims, lers):
+        lo = r.get("ci_low")
+        hi = r.get("ci_high")
+        top = val
+        if lo is not None and hi is not None:
+            lo_f = max(float(lo), 1e-6)
+            hi_f = max(float(hi), val)
+            ax.errorbar(x, val, yerr=[[max(0.0, val - lo_f)], [max(0.0, hi_f - val)]], fmt="none", ecolor=HEX_INK, capsize=3.5, zorder=4)
+            top = hi_f
+        ax.text(x, top * 1.18, f"{val:.4f}", ha="center", va="bottom", fontsize=8, fontweight="bold", color=HEX_INK)
+
+    ax.set_yscale("log")
+    ax.set_ylim(max(1e-5, min(lers) * 0.25), max(lers) * 3.0)
+    ax.set_xticks(xs)
+    ax.set_xticklabels(labels, fontsize=7.5)
+    ax.set_ylabel("Logical Error Rate (LER, log scale)")
+    ax.set_xlabel("QEC Memory / Schedule Optimization Runs")
+    ax.set_title("Circuit-Level QEC Logical Error Rates (Stim + Decoder)")
+    ax.yaxis.grid(True, which="both", linestyle=":", zorder=0)
+    fig.tight_layout()
     caption = (
-        f"Circuit-level logical error rate (LER) across {len(qecs)} QEC memory runs "
-        "(navy: rotated surface-code baseline, teal: qLDPC/BB code; whiskers show 95% Wilson CIs)."
+        f"Circuit-level logical error rates (log scale) across {len(qec_sims)} QEC memory and schedule "
+        "optimization runs with Wilson confidence intervals when shot counts are retained."
     )
-    return "fig_qec_benchmark.png", _to_png_bytes(img), caption
+    return "fig_qec_benchmark.png", _fig_to_png(fig), caption
+
+
+def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    """Render QEC code rate k/n vs relative distance d/n & magic-state overhead gamma."""
+    if not HAS_MPL:
+        return None
+    codes = [
+        r for r in rows
+        if str(r.get("kind") or "").lower() in ("qec_code_eval", "qec_distance", "qec_campaign_a", "qec_magic_state_search")
+        and r.get("n") and r.get("k") and r.get("d")
+    ]
+    if len(codes) < 2:
+        return None
+    uniq = []
+    seen = set()
+    for r in codes:
+        key = (str(r.get("code_name") or ""), int(r["n"]), int(r["k"]), int(r["d"]))
+        if key not in seen:
+            seen.add(key)
+            uniq.append(r)
+    if len(uniq) < 2:
+        return None
+
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.2, 3.6))
+    for i, r in enumerate(uniq[:10]):
+        n, k, d = int(r["n"]), int(r["k"]), int(r["d"])
+        rate = k / n
+        rel_d = d / n
+        fom = float(r.get("fom") or (k * d * d / n))
+        is_ms = str(r.get("kind") or "").lower() == "qec_magic_state_search"
+        clr = HEX_ORANGE if is_ms else HEX_NAVY
+        mk = "^" if is_ms else "o"
+        ax.scatter([rate], [rel_d], s=max(55, min(260, fom * 45)), color=clr, marker=mk, edgecolor=HEX_INK, alpha=0.88, zorder=4)
+        lbl = f"{str(r.get('code_name') or 'code')[:18]} [[{n},{k},{d}]]"
+        if r.get("gamma") is not None:
+            lbl += f" ($\\gamma$={float(r['gamma']):.2f})"
+        ax.annotate(lbl, (rate, rel_d), textcoords="offset points", xytext=(6, 4 if i % 2 == 0 else -10), fontsize=7.5, color=HEX_INK)
+
+    ax.set_xlabel(r"Encoding Rate $k / n$")
+    ax.set_ylabel(r"Relative Distance $d / n$")
+    ax.set_title(r"QEC Code Space: Rate ($k/n$) vs. Relative Distance ($d/n$)")
+    ax.grid(True, linestyle=":", zorder=0)
+    fig.tight_layout()
+    caption = (
+        f"Rate-distance profile across {len(uniq)} evaluated QEC codes and magic-state distillation "
+        "factories (circles: stabilizer/qLDPC codes sized by k d^2 / n; triangles: magic-state factories)."
+    )
+    return "fig_qec_code_pareto.png", _fig_to_png(fig), caption
+
+
+def _render_qem_ablation(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
+    """Render same-batch 4-layer QEM ablation (Raw -> Readout -> Z2 -> CDR)."""
+    if not HAS_MPL:
+        return None
+    ab_rows = [r for r in rows if isinstance(r.get("ablation_layers"), dict) and r["ablation_layers"]]
+    if not ab_rows:
+        return None
+    ab = ab_rows[0]["ablation_layers"]
+    order = [
+        ("raw_unmitigated", "Raw"),
+        ("live_readout_mitigated", "Readout"),
+        ("symmetry_verified", "Z2 Sym"),
+        ("cdr_mitigated", "ODR CDR"),
+    ]
+    labels, deltas, cis = [], [], []
+    for k, lbl in order:
+        entry = ab.get(k)
+        if isinstance(entry, dict) and entry.get("delta_mha") is not None:
+            labels.append(lbl)
+            deltas.append(abs(float(entry["delta_mha"])))
+            cis.append(float(entry.get("ci95_mha") or 0.0))
+    if len(labels) < 2:
+        return None
+
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(6.8, 3.4))
+    xs = list(range(len(labels)))
+    clrs = [HEX_SLATE, HEX_SKY, HEX_TEAL, HEX_GREEN][:len(labels)]
+    ax.bar(xs, deltas, width=0.52, color=clrs, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+    ax.errorbar(xs, deltas, yerr=cis, fmt="none", ecolor=HEX_INK, capsize=3.5, zorder=4)
+    for x, d, c in zip(xs, deltas, cis):
+        ax.text(x, d + c + max(deltas) * 0.04, f"{d:.2f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    ax.axhline(1.6, color=HEX_RED, linestyle="--", linewidth=1.2, label="Chemical accuracy (1.6 mHa)")
+    ax.set_xticks(xs)
+    ax.set_xticklabels(labels)
+    ax.set_ylabel(r"$|\Delta|$ vs. Exact Anchor (mHa)")
+    ax.set_title("Same-Batch Error-Mitigation Ablation Progression")
+    ax.yaxis.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="upper right", frameon=True)
+    fig.tight_layout()
+    caption = "Four-layer same-batch error-mitigation ablation from raw counts to ODR CDR with 95% CI whiskers."
+    return "fig_qem_ablation.png", _fig_to_png(fig), caption
 
 
 def _render_transpile_overhead(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
     """Phase 2: render two-qubit gate count and QASM gate-line summary for hardware jobs."""
+    if not HAS_MPL:
+        return None
     hw = [
         r for r in rows
         if (bool(r.get("hardware")) or r.get("circuit_sha256"))
@@ -396,46 +597,35 @@ def _render_transpile_overhead(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, 
     if not hw:
         return None
     hw = hw[:12]
-    img, draw = _new_canvas(1600, 920)
-    box = (150, 110, 1520, 725)
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.4, 3.4))
+    xs = list(range(len(hw)))
     vals = [float(r.get("two_qubit_gate_count") or r.get("qasm_gate_lines") or 0) for r in hw]
-    y_max = max(max(vals) * 1.2, 10.0)
-    _draw_axes(
-        draw,
-        box,
-        "Circuit Two-Qubit Gate & Transpilation Footprint",
-        "Settled Job & Backend (full OpenQASM archived in supplement/qasm/)",
-        "Two-Qubit Gates / Gate Lines",
-        0.0,
-        y_max,
-        xlabel_offset=96,
-    )
-    x0, y0, x1, y1 = box
-    slot = (x1 - x0) / len(hw)
-    bar_w = max(22, min(72, int(slot * 0.52)))
-    font_lbl = _load_font(14 if len(hw) > 8 else 16)
-    for i, r in enumerate(hw):
-        v = float(r.get("two_qubit_gate_count") or r.get("qasm_gate_lines") or 0)
-        cx = int(x0 + (i + 0.5) * slot)
-        top = int(y1 - min(1.0, v / y_max) * (y1 - y0))
-        color = ORANGE if bool(r.get("hardware")) else TEAL
-        draw.rectangle([cx - bar_w // 2, top, cx + bar_w // 2, y1], fill=color, outline=INK, width=1)
-        draw.text((cx, max(y0 + 18, top - 6)), f"{int(v)}", fill=INK, font=font_lbl, anchor="mb")
-        jid = str(r.get("job_id") or "")[:6]
-        be = _short_backend_label(r.get("backend"))
-        draw.text((cx, y1 + 12), jid, fill=SLATE, font=font_lbl, anchor="mt")
-        draw.text((cx, y1 + 32), be, fill=SLATE, font=font_lbl, anchor="mt")
+    clrs = [HEX_ORANGE if bool(r.get("hardware")) else HEX_TEAL for r in hw]
+    lbls = [f"{str(r.get('job_id') or '')[:6]}\n{_short_backend_label(r.get('backend'))}" for r in hw]
+    ax.bar(xs, vals, width=0.52, color=clrs, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+    for x, v in zip(xs, vals):
+        ax.text(x, v + max(vals) * 0.03, f"{int(v)}", ha="center", va="bottom", fontsize=8, fontweight="bold")
+    ax.set_xticks(xs)
+    ax.set_xticklabels(lbls, fontsize=7.8)
+    ax.set_ylabel("Two-Qubit Gates / Gate Lines")
+    ax.set_xlabel("Settled Job & Backend (full OpenQASM archived in supplement/qasm/)")
+    ax.set_title("Circuit Two-Qubit Gate & Transpilation Footprint")
+    ax.yaxis.grid(True, linestyle=":", zorder=0)
+    fig.tight_layout()
     hashes = [str(r.get("circuit_sha256") or "")[:8] for r in hw if r.get("circuit_sha256")]
     hash_note = f" (circuit SHA-256 prefixes: {', '.join(hashes[:4])})" if hashes else ""
     caption = (
         f"Circuit two-qubit gate / gate-line footprint across {len(hw)} settled circuit jobs"
         f"{hash_note}. Complete OpenQASM sources are archived in supplement/qasm/."
     )
-    return "fig_transpile_overhead.png", _to_png_bytes(img), caption
+    return "fig_transpile_overhead.png", _fig_to_png(fig), caption
 
 
 def _render_calibration_overview(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
     """Phase 2: render processor calibration metrics (median 2Q & readout error) across snapshots."""
+    if not HAS_MPL:
+        return None
     cals = []
     seen = set()
     for r in rows:
@@ -445,7 +635,7 @@ def _render_calibration_overview(rows: List[Dict[str, Any]]) -> Tuple[str, bytes
         snap = str(cal.get("snapshot_id") or r.get("calibration_snapshot_id") or r.get("backend") or "")
         if not snap or snap in seen:
             continue
-        e2q = cal.get("median_two_qubit_error", cal.get("two_qubit_error"))
+        e2q = cal.get("median_two_qubit_error", cal.get("median_2q_error", cal.get("two_qubit_error")))
         ero = cal.get("median_readout_error", cal.get("readout_error"))
         if e2q is None and ero is None:
             continue
@@ -454,38 +644,25 @@ def _render_calibration_overview(rows: List[Dict[str, Any]]) -> Tuple[str, bytes
     if not cals:
         return None
     cals = cals[:10]
-    img, draw = _new_canvas(1600, 920)
-    box = (150, 110, 1520, 725)
-    y_max = max(max(max(a, b) for _, _, a, b in cals) * 1.25, 0.5)
-    _draw_axes(
-        draw,
-        box,
-        "QPU Calibration Snapshot Error Rates (Navy: Median 2Q %, Teal: Readout %)",
-        "Backend & Calibration Snapshot",
-        "Error Rate (%)",
-        0.0,
-        y_max,
-        xlabel_offset=96,
-    )
-    x0, y0, x1, y1 = box
-    slot = (x1 - x0) / len(cals)
-    bw = max(14, min(42, int(slot * 0.28)))
-    font_lbl = _load_font(14)
-    for i, (be, snap, e2q, ero) in enumerate(cals):
-        cx = int(x0 + (i + 0.5) * slot)
-        top1 = int(y1 - min(1.0, e2q / y_max) * (y1 - y0))
-        top2 = int(y1 - min(1.0, ero / y_max) * (y1 - y0))
-        draw.rectangle([cx - bw - 3, top1, cx - 3, y1], fill=NAVY, outline=INK, width=1)
-        draw.rectangle([cx + 3, top2, cx + bw + 3, y1], fill=TEAL, outline=INK, width=1)
-        draw.text((cx - bw // 2 - 3, max(y0 + 18, top1 - 4)), f"{e2q:.2f}%", fill=INK, font=font_lbl, anchor="mb")
-        draw.text((cx + bw // 2 + 3, max(y0 + 18, top2 - 4)), f"{ero:.2f}%", fill=INK, font=font_lbl, anchor="mb")
-        draw.text((cx, y1 + 12), _short_backend_label(be), fill=SLATE, font=font_lbl, anchor="mt")
-        draw.text((cx, y1 + 32), snap, fill=SLATE, font=font_lbl, anchor="mt")
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.4, 3.4))
+    xs = list(range(len(cals)))
+    w = 0.34
+    ax.bar([x - w / 2 for x in xs], [c[2] for c in cals], width=w, color=HEX_NAVY, edgecolor=HEX_INK, linewidth=0.6, label="Median 2Q Error (%)", zorder=3)
+    ax.bar([x + w / 2 for x in xs], [c[3] for c in cals], width=w, color=HEX_TEAL, edgecolor=HEX_INK, linewidth=0.6, label="Median Readout Error (%)", zorder=3)
+    ax.set_xticks(xs)
+    ax.set_xticklabels([f"{_short_backend_label(c[0])}\n{c[1]}" for c in cals], fontsize=7.8)
+    ax.set_ylabel("Error Rate (%)")
+    ax.set_xlabel("Backend & Calibration Snapshot")
+    ax.set_title("QPU Calibration Snapshot Error Rates")
+    ax.yaxis.grid(True, linestyle=":", zorder=0)
+    ax.legend(loc="best", frameon=True)
+    fig.tight_layout()
     caption = (
         f"Hardware processor calibration error rates across {len(cals)} execution snapshot(s) "
         "(navy: median two-qubit gate error %, teal: median readout error %)."
     )
-    return "fig_calibration_overview.png", _to_png_bytes(img), caption
+    return "fig_calibration_overview.png", _fig_to_png(fig), caption
 
 
 def _parse_qasm_for_schematic(qasm: str) -> Tuple[int, List[Tuple[str, List[int]]], int, int]:
@@ -691,15 +868,19 @@ def generate_campaign_figures(
     circuit_samples: Dict[str, str] | None = None,
 ) -> List[Tuple[str, bytes, str]]:
     """Synthesize deterministic 300-DPI PNG figures from settled campaign rows."""
-    if not HAS_PIL or not rows:
+    if (not HAS_MPL and not HAS_PIL) or not rows:
         return []
     out: List[Tuple[str, bytes, str]] = []
     for fn in (
         _render_energy_benchmark,
-        _render_pes_or_depth,
+        _render_pes_curve,
+        _render_depth_scaling,
+        _render_qem_ablation,
         _render_quench_dynamics,
-        _render_qaoa_or_dmrg,
+        _render_dmrg_scaling,
+        _render_qaoa_utility,
         _render_qec_benchmark,
+        _render_qec_code_pareto,
         _render_transpile_overhead,
         _render_calibration_overview,
     ):
@@ -707,11 +888,12 @@ def generate_campaign_figures(
             res = fn(rows)
             if res is not None:
                 out.append(res)
-        except Exception:
+        except Exception as exc:
+            _LOG.warning("figure renderer %s skipped: %s", fn.__name__, exc)
             continue
-    if circuit_samples:
+    if circuit_samples and HAS_PIL:
         try:
             out.extend(_render_circuit_schematics(rows, circuit_samples))
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.warning("circuit schematic renderer skipped: %s", exc)
     return out

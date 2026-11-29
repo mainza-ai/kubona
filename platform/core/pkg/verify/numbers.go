@@ -59,11 +59,13 @@ const (
 	NumberUnverifiable = "unverifiable"
 )
 
-var unitNumber = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)\s*((?:mha|kcal/mol|angstroms?|seconds?|milliseconds?|qubits?|shots?|ha|ev|ms)\b|%|å)`)
+var unitNumber = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*((?:mha|hartrees?|kcal/mol|angstroms?|seconds?|milliseconds?|microseconds?|nanoseconds?|qubits?|shots?|ha|ev|ms|us|µs|μs|ns|mhz|ghz|mk|ru)\b|%|å)`)
 
 // The sign must be captured with the digits: a leading \b before an optional
 // sign would match "1.13" inside "-1.13" and silently drop the minus.
-var bareDecimal = regexp.MustCompile(`[-+]?\b\d+\.\d{3,}\b`)
+// Also captures scientific notation (e.g. 1.2e-4, 3e-5) so QEC logical error
+// rates are verified with full scientific precision.
+var bareDecimal = regexp.MustCompile(`[-+]?(?:\b\d+(?:\.\d+)?[eE][-+]?\d+\b|\b\d+\.\d{3,}\b)`)
 
 // nonMeasurementConfigKeys are parameter/metadata/internal keys that must not
 // accidentally validate an energy/measurement claim in manuscript prose (D-02).
@@ -80,6 +82,10 @@ var nonMeasurementConfigKeys = map[string]bool{
 	"iteration": true, "step": true, "index": true,
 	// Hardware calibration constants (separate domain from measured energies).
 	"calibration_max_age_hours": true, "chemical_accuracy_limit_mha": true,
+	// Raw bitstring / per-qubit maps must not consume the 50k leaf cap (P-13).
+	"counts": true, "bitstring_counts": true, "counts_by_term": true,
+	"counts_by_scale": true, "cdr_training_counts": true,
+	"readout_cal_counts": true, "vd_counts": true,
 }
 
 func unitCompatiblePath(unit, path string) bool {
@@ -88,26 +94,53 @@ func unitCompatiblePath(unit, path string) bool {
 	}
 	p := strings.ToLower(path)
 	switch unit {
-	case "ha", "mha", "kcal/mol", "ev":
+	case "ha", "hartree", "hartrees", "mha", "kcal/mol", "ev":
 		// Energy claims must not match shot counts, qubit counts, durations,
-		// variational angles, ratios, or bond lengths (D-02).
-		if strings.Contains(p, "shot") || strings.Contains(p, "qubit") ||
-			strings.Contains(p, "duration") || strings.Contains(p, "time_ms") ||
-			strings.Contains(p, "theta") || strings.Contains(p, "angle") ||
-			strings.Contains(p, "trajectory") || strings.Contains(p, "bond_distance") ||
-			strings.Contains(p, "ratio") || strings.Contains(p, "probability") {
-			return false
+		// variational angles, QEC metrics, USD costs, Elo ratings, or bond lengths (D-02 / P-13).
+		for _, bad := range []string{
+			"shot", "qubit", "duration", "time_ms", "theta", "angle",
+			"trajectory", "bond_distance", "ratio", "probability",
+			"ler", "logical_error", "p_physical", "physical_error",
+			"gamma", "fom", "actual_usd", "usage_seconds", "cost",
+			"elo", "r_squared", "chi2", "lack_of_fit", "p_value",
+			"ci_low", "ci_high", "d_circ", "d_proved", "n_sites",
+			"latency", "loschmidt", "correlator",
+		} {
+			if strings.Contains(p, bad) {
+				return false
+			}
 		}
 		return true
 	case "shots", "shot":
 		return strings.Contains(p, "shot")
 	case "qubits", "qubit":
-		return strings.Contains(p, "qubit") || strings.Contains(p, "n_sites")
-	case "ms", "millisecond", "milliseconds", "s", "second", "seconds":
-		return strings.Contains(p, "time") || strings.Contains(p, "duration") || strings.Contains(p, "latency") || strings.Contains(p, "sec") || strings.Contains(p, "ms")
+		return strings.Contains(p, "qubit") || strings.Contains(p, "n_sites") || p == "n" || strings.HasSuffix(p, ".n")
+	case "ms", "millisecond", "milliseconds", "s", "second", "seconds", "us", "µs", "μs", "microsecond", "microseconds", "ns", "nanosecond", "nanoseconds":
+		return strings.Contains(p, "time") || strings.Contains(p, "duration") || strings.Contains(p, "latency") || strings.Contains(p, "sec") || strings.Contains(p, "ms") || strings.Contains(p, "t1") || strings.Contains(p, "t2") || strings.Contains(p, "_us")
+	case "mhz", "ghz":
+		return strings.Contains(p, "freq") || strings.Contains(p, "hz")
+	case "mk":
+		return strings.Contains(p, "temp") || strings.Contains(p, "mk")
+	case "ru":
+		return strings.Contains(p, "ru") || strings.Contains(p, "usage")
 	default:
 		return true
 	}
+}
+
+// isStandardReferenceConstant identifies canonical domain constants (chemical
+// accuracy threshold, standard CI levels) that appear in methodology prose and
+// should not be flagged as fabricated experimental measurements (P-13).
+func isStandardReferenceConstant(n ExtractedNumber) bool {
+	switch n.Unit {
+	case "mha":
+		return math.Abs(n.Value-1.6) < 1e-6 || math.Abs(n.Value-1.594) < 1e-3
+	case "kcal/mol":
+		return math.Abs(n.Value-1.0) < 1e-6
+	case "%":
+		return math.Abs(n.Value-95.0) < 1e-6 || math.Abs(n.Value-99.0) < 1e-6 || math.Abs(n.Value-68.0) < 1e-6 || math.Abs(n.Value-68.3) < 1e-3 || math.Abs(n.Value-100.0) < 1e-6
+	}
+	return false
 }
 
 // ExtractedNumber is one candidate measurement in text.
@@ -124,7 +157,33 @@ type ExtractedNumber struct {
 // identifiers (e.g., 10.1038/s41586-023-06096-3) before numeric claim
 // extraction so DOI prefixes like "10.1038" are never flagged as unmatched
 // measurements (W4-04).
-var nonClaimIdentifier = regexp.MustCompile(`(?i)\\href\{[^}]*\}\{[^}]*\}|https?://[^\s}]+|doi:\s*10\.\d{4,9}/[^\s},)]+|\b10\.\d{4,9}/[^\s},)]+`)
+var nonClaimIdentifier = regexp.MustCompile(`(?i)\\href\{[^}]*\}\{[^}]*\}|https?://[^\s}]+|doi:\s*10\.\d{4,9}/[^\s},)]+|\b10\.\d{4,9}/[^\s},)]+|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+
+var (
+	latexTimesPow10 = regexp.MustCompile(`([-+]?\d+(?:\.\d+)?)\s*\\times\s*10\^\{\s*([-+]?\d+)\s*\}`)
+	latexTextCmd    = regexp.MustCompile(`\\(?:text|mathrm|operatorname)\{([^{}]+)\}`)
+)
+
+func normalizeLatexNumbers(text string) string {
+	s := latexTimesPow10.ReplaceAllString(text, "${1}e${2}")
+	s = latexTextCmd.ReplaceAllString(s, " $1 ")
+	replacer := strings.NewReplacer(
+		`\,`, " ",
+		`\;`, " ",
+		`\!`, "",
+		`~`, " ",
+		`\%`, "%",
+		`\pm`, " ",
+		`\leq`, " ",
+		`\le`, " ",
+		`\geq`, " ",
+		`\ge`, " ",
+		`\AA`, "Å",
+		`\mu`, "µ",
+		`$`, " ",
+	)
+	return replacer.Replace(s)
+}
 
 func scrubNonClaimIdentifiers(text string) string {
 	return nonClaimIdentifier.ReplaceAllStringFunc(text, func(m string) string {
@@ -133,10 +192,10 @@ func scrubNonClaimIdentifiers(text string) string {
 }
 
 // ExtractNumbers finds measurement-like numbers in text. Unit-bearing values
-// and decimals with at least three fractional digits qualify; years, small
-// enumerations, DOIs/URLs, and reference markers do not.
+// and decimals with at least three fractional digits (or scientific notation)
+// qualify; years, small enumerations, DOIs/URLs, and reference markers do not.
 func ExtractNumbers(text string) []ExtractedNumber {
-	cleaned := scrubNonClaimIdentifiers(text)
+	cleaned := normalizeLatexNumbers(scrubNonClaimIdentifiers(text))
 	out := []ExtractedNumber{}
 	seen := [][2]int{}
 	for _, m := range unitNumber.FindAllStringSubmatchIndex(cleaned, -1) {
@@ -146,11 +205,15 @@ func ExtractNumbers(text string) []ExtractedNumber {
 			continue
 		}
 		unit := strings.ToLower(strings.TrimSpace(cleaned[m[4]:m[5]]))
-		out = append(out, ExtractedNumber{
+		cand := ExtractedNumber{
 			Raw: raw, Value: v, Unit: unit, Decimals: decimals(raw),
-			Start: m[0], End: m[1],
-		})
-		seen = append(seen, [2]int{m[0], m[1]})
+			Start: m[2], End: m[5],
+		}
+		seen = append(seen, [2]int{m[2], m[5]})
+		if isStandardReferenceConstant(cand) {
+			continue
+		}
+		out = append(out, cand)
 	}
 	for _, m := range bareDecimal.FindAllStringIndex(cleaned, -1) {
 		if overlapsAny(m, seen) {
@@ -161,8 +224,6 @@ func ExtractNumbers(text string) []ExtractedNumber {
 		if err != nil {
 			continue
 		}
-		// A bare decimal still needs a non-trivial fractional part to be a
-		// measurement claim; the regex already enforces three digits.
 		out = append(out, ExtractedNumber{
 			Raw: raw, Value: v, Decimals: decimals(raw), Start: m[0], End: m[1],
 		})
@@ -180,30 +241,33 @@ func VerifyNumbers(text string, ev Evidence) []NumericFinding {
 	values := ev.Values()
 	findings := make([]NumericFinding, 0, len(extracted))
 	for _, n := range extracted {
+		tol := toleranceForRaw(n.Raw)
 		f := NumericFinding{
 			Text: n.Raw, Value: n.Value, Unit: n.Unit,
-			Tolerance: toleranceFor(n.Decimals),
+			Tolerance: tol,
 		}
 		if len(values) == 0 {
 			f.Status = NumberUnverifiable
 			findings = append(findings, f)
 			continue
 		}
-		best, bestDiff := EvidenceValue{}, math.Inf(1)
+		best, bestVal, bestDiff := EvidenceValue{}, 0.0, math.Inf(1)
 		for _, v := range values {
 			if !unitCompatiblePath(n.Unit, v.Path) {
 				continue
 			}
-			diff := math.Abs(v.Value - n.Value)
-			if diff < bestDiff {
-				best, bestDiff = v, diff
+			for _, cand := range scaledCandidates(n.Unit, v.Path, v.Value) {
+				diff := math.Abs(cand - n.Value)
+				if diff < bestDiff {
+					best, bestVal, bestDiff = v, cand, diff
+				}
 			}
 		}
-		limit := f.Tolerance + 1e-9*math.Abs(best.Value)
+		limit := f.Tolerance + 1e-9*math.Abs(bestVal)
 		if bestDiff <= limit {
 			f.Status = NumberMatched
 			f.MatchedPath, f.SourceID = best.Path, best.Source
-			matched := best.Value
+			matched := bestVal
 			f.MatchedValue = &matched
 		} else {
 			f.Status = NumberUnmatched
@@ -211,6 +275,26 @@ func VerifyNumbers(text string, ev Evidence) []NumericFinding {
 		findings = append(findings, f)
 	}
 	return findings
+}
+
+func scaledCandidates(unit, path string, val float64) []float64 {
+	cands := []float64{val}
+	p := strings.ToLower(path)
+	switch unit {
+	case "ha", "hartree", "hartrees":
+		if strings.Contains(p, "mha") {
+			cands = append(cands, val/1000.0)
+		}
+	case "mha":
+		if strings.Contains(p, "delta") && !strings.Contains(p, "mha") {
+			cands = append(cands, val*1000.0)
+		}
+	case "%":
+		if val >= 0 && val <= 1.0 && (strings.Contains(p, "rate") || strings.Contains(p, "ratio") || strings.Contains(p, "fidelity") || strings.Contains(p, "error") || strings.Contains(p, "ler") || strings.Contains(p, "fraction") || strings.Contains(p, "accuracy")) {
+			cands = append(cands, val*100.0)
+		}
+	}
+	return cands
 }
 
 // Values flattens every document into numeric leaves. Arrays use [i] paths so
@@ -373,9 +457,36 @@ func toleranceFor(decimals int) float64 {
 	return 0.5 * math.Pow(10, float64(-decimals))
 }
 
+// toleranceForRaw computes the rounding half-ULP tolerance directly from the
+// written numeric token, correctly handling scientific notation (e.g. 1.2e-4 ->
+// mantissa 1 decimal, exponent -4 -> 0.5 * 10^(-5) = 5e-6 instead of 0.5).
+func toleranceForRaw(raw string) float64 {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(lower, 'e'); idx >= 0 {
+		mant := lower[:idx]
+		exp, err := strconv.Atoi(lower[idx+1:])
+		if err == nil {
+			mantDec := 0
+			if dot := strings.IndexByte(mant, '.'); dot >= 0 {
+				mantDec = len(mant) - dot - 1
+			}
+			return 0.5 * math.Pow(10, float64(exp-mantDec))
+		}
+	}
+	return toleranceFor(decimals(raw))
+}
+
 func decimals(raw string) int {
-	if i := strings.Index(raw, "."); i >= 0 {
-		return len(raw) - i - 1
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(lower, 'e'); idx >= 0 {
+		mant := lower[:idx]
+		if dot := strings.IndexByte(mant, '.'); dot >= 0 {
+			return len(mant) - dot - 1
+		}
+		return 0
+	}
+	if i := strings.Index(lower, "."); i >= 0 {
+		return len(lower) - i - 1
 	}
 	return 0
 }

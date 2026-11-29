@@ -244,3 +244,66 @@ func TestVerifyNumbersScrubsDOIsAndIndexesBeyond5000Leaves(t *testing.T) {
 		t.Fatalf("W5-01 expected derived lattice min/mean matched, got %+v", latFindings)
 	}
 }
+
+func TestVerifyNumbersScientificNotationAndLatexNormalization(t *testing.T) {
+	// P-13: scientific notation QEC LERs, LaTeX \times 10^{-4}, standard
+	// constants (1.6 mHa, 95%), and strict unit-path exclusion for energy vs LER.
+	ev := Evidence{Documents: []Document{{
+		ID:   "qec-1",
+		JSON: `{"ler": 0.000123, "ci_low": 0.000095, "ci_high": 0.000158, "p_physical": 0.001, "counts": {"0000": 900, "1111": 100}}`,
+	}}}
+	prose := `Chemical accuracy is 1.6 mHa (95\% Wilson CI). Measured LER was 1.23 \times 10^{-4} (1.23e-4) at p = 1.0e-3; bogus 9.9e-4 and bogus 0.001 mHa.`
+	findings := VerifyNumbers(prose, ev)
+	// Standard constants 1.6 mHa and 95% must not be flagged.
+	// 1.23e-4 (x2) and 1.0e-3 must match; 9.9e-4 and 0.001 mHa (unit-incompatible with p_physical!) must be unmatched.
+	matched, unmatched := 0, 0
+	for _, f := range findings {
+		if f.Status == NumberMatched {
+			matched++
+		} else if f.Status == NumberUnmatched {
+			unmatched++
+		}
+	}
+	if matched != 3 || unmatched != 2 {
+		t.Fatalf("expected 3 matched and 2 unmatched, got matched=%d unmatched=%d: %+v", matched, unmatched, findings)
+	}
+}
+
+func TestExtractNumbersSkipsUUIDFragments(t *testing.T) {
+	// UUID fragments like -4e65 look like scientific notation if not scrubbed.
+	text := "Provenance job:32a37c45-276a-4e65-944e-a3f3d78d7b2a and d48a8d6c-5e94-4f89-8f67-a6442919370c; LER 0.0590."
+	nums := ExtractNumbers(text)
+	if len(nums) != 1 || nums[0].Raw != "0.0590" {
+		t.Fatalf("UUID fragments leaked into numeric claims: %+v", nums)
+	}
+}
+
+func TestVerifyCitationsClosesFakeDOIBypass(t *testing.T) {
+	// P-14: a fake DOI must NOT verify via an arbitrary non-arXiv ID (e.g. OpenAlex W123).
+	nonArxiv := stubResolver{works: []ResolvedWork{{ID: "W123456", Title: "Hardware-efficient ansatz for H2 ground states"}}}
+	got := VerifyCitations(context.Background(), []Citation{{
+		Key: "fake", Title: "Hardware-efficient ansatz for H2 ground states", DOI: "10.9999/fake",
+	}}, nonArxiv)
+	if len(got) != 1 || got[0].Status != CitationDOIMismatch {
+		t.Fatalf("fake DOI with non-arXiv fallback must be doi_mismatch, got %+v", got)
+	}
+	// Genuine arXiv preprint fallback with >= 0.85 title match still verifies.
+	arxiv := stubResolver{works: []ResolvedWork{{ID: "arXiv:2308.07915", Title: "High-threshold and low-overhead fault-tolerant quantum memory"}}}
+	got2 := VerifyCitations(context.Background(), []Citation{{
+		Key: "bravyi", Title: "High-threshold and low-overhead fault-tolerant quantum memory", DOI: "10.1038/s41586-024-07107-7",
+	}}, arxiv)
+	if len(got2) != 1 || got2[0].Status != CitationVerifiedTitle {
+		t.Fatalf("arXiv preprint fallback with exact title should verify, got %+v", got2)
+	}
+	// The reverse equivalence: an arXiv DOI may resolve to the publisher's
+	// version-of-record title. That is the same work, not a fake DOI.
+	publisher := stubResolver{works: []ResolvedWork{{
+		ID: "10.1103/PhysRevA.97.022304", Title: "A Quantum Approximate Optimization Algorithm",
+	}}}
+	got3 := VerifyCitations(context.Background(), []Citation{{
+		Key: "farhi", Title: "A Quantum Approximate Optimization Algorithm", DOI: "10.48550/arXiv.1411.4028",
+	}}, publisher)
+	if len(got3) != 1 || got3[0].Status != CitationVerifiedTitle {
+		t.Fatalf("arXiv DOI with publisher version-of-record should verify, got %+v", got3)
+	}
+}

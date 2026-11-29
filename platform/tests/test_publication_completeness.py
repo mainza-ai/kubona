@@ -58,10 +58,14 @@ def test_publication_completeness_datasheet_declarations_refs_and_figures():
     assert "CC-BY-4.0" in avail_tex
     assert "qasm/" in avail_tex
 
-    # Phase 4: ZNE & Uncertainty
+    # Phase 4: QEM & Uncertainty — the recorded mitigated point renders in the
+    # audited row (mode, energy, and delta), not merely somewhere in the table.
     zne_tex = manuscript_datasheet.build_zne_and_uncertainty_section(rows)
-    assert "ZNE mitigated" in zne_tex
-    assert "1.250 mHa" in zne_tex
+    assert "\\midrule" in zne_tex
+    zne_rows = zne_tex.split("\\midrule", 1)[1].split("\\bottomrule", 1)[0]
+    assert "mitigated" in zne_rows
+    assert "-1.131" in zne_rows
+    assert "1.250 mHa" in zne_rows
 
     # Phase 5: Scholarly declarations + >= 12 canonical BibTeX references
     decl_tex = manuscript_datasheet.build_scholarly_declarations_section({}, ["Mainza AI"])
@@ -97,7 +101,8 @@ def test_publication_completeness_datasheet_declarations_refs_and_figures():
     assert "uncertainty_zne" in slugs
     assert "caller's artifact" not in out["main_tex"]
     assert "Sun2018PySCF" in out["bibtex"]
-    assert "Bravyi2024" in out["bibtex"]
+    assert "Peruzzo2014" in out["bibtex"]
+    assert "Bravyi2024" not in out["bibtex"]
 
 
 def test_case_insensitive_citation_collision_merges_into_one_bibtex_entry():
@@ -130,15 +135,16 @@ def test_case_insensitive_citation_collision_merges_into_one_bibtex_entry():
     )
     assert out["ok"] is True
     bib = out["bibtex"]
-    # BibTeX keys are case-insensitive: every key must appear exactly once.
+    # BibTeX keys are case-insensitive: every cited key must appear exactly once (cited-only, P-05).
     lowered = [line[len("@misc{") :].rstrip(",").lower() for line in bib.splitlines() if line.startswith("@misc{")]
     lowered += [line[len("@article{") :].rstrip(",").lower() for line in bib.splitlines() if line.startswith("@article{")]
     assert len(lowered) == len(set(lowered)), f"duplicate BibTeX keys: {lowered}"
-    assert len(lowered) == len(manuscript_datasheet.CANONICAL_METHOD_REFERENCES)
+    assert set(lowered) == {"kandala2017", "peruzzo2014", "kim2023"}
     # The canonical entries win and the canonical key is cited in the intro.
     assert "Kandala2017" in bib and "kandala2017" not in bib
     intro = next(s["latex"] for s in out["sections"] if s["slug"] == "introduction")
     assert "\\cite{Kandala2017}" in intro
-    # Canonical references must actually print, not be silently dropped.
-    assert "\\nocite{*}" in out["main_tex"]
+    # Cited-only bibliography (P-05): never force uncited references via \nocite{*}.
+    assert "\\nocite{*}" not in out["main_tex"]
+    assert "\\bibliographystyle{unsrtnat}" in out["main_tex"]
 

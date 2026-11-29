@@ -21,8 +21,8 @@ sources: [source-frontier-repo-audit-2026]
 > adds/removes a service, port, store — a stale map is worse than none.
 >
 > ⚑ **Node delta (2026-11-28, `develop` working tree; ledger schema 22):**
-> - **Edge (`kubonad :8080`):** **179** HTTP route patterns (**206** OpenAPI
->   paths, **243** operations) — adds the QEC discovery rail
+> - **Edge (`kubonad :8080`):** **179** HTTP route patterns (**208** OpenAPI
+>   paths, **245** operations) — adds the QEC discovery rail
 >   (`/api/qec/runs`, `/have-we-tried`, `/notebook`, `/spool/ingest`,
 >   `/report-lint`, `/claims`, `/disputes`) and the multi-agent lab
 >   (`/api/lab/board`, `/api/lab/tasks`, `/api/lab/tasks/lease`,
@@ -36,8 +36,8 @@ sources: [source-frontier-repo-audit-2026]
 >   **Lab Claims Studio**, typed **Research Pipeline** graph, editable publication
 >   drafts with lab-admin WebCrypto Ed25519 signoff, immutable signed manuscripts,
 >   and a copilot settled-jobs context summary.
-> - **Counts:** **48** Go packages (**1224** Go tests), **212** Python test files,
->   **161** console test files (**859** cases), **34** Rust tests, **7** MCP servers
+> - **Counts:** **48** Go packages (**1232** Go tests), **212** Python test files,
+>   **162** console test files (**864** cases), **34** Rust tests, **7** MCP servers
 >   (**54** tools), **170** wiki pages; `docs/repo-counts.md` is authoritative.
 > - **QEM:** CDR (same-batch QWC + live 4×4 readout + `Z2` + ODR) solved model
 >   adequacy and raw separation on 4/4 `ibm_fez` runs; **0.384519 RU / 19 s** remain.

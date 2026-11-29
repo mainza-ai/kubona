@@ -2893,6 +2893,90 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/manuscripts/{id}/completeness": {
+      "get": {
+        "operationId": "fetchManuscriptCompleteness",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: manuscripts.completeness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/manuscripts.completeness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/manuscripts/{id}/diff{qs}": {
+      "get": {
+        "operationId": "fetchManuscriptDiff",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "qs",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: manuscripts.diff",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/manuscripts.diff"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/memory/recall": {
       "get": {
         "operationId": "fetchMemoryRecall",
@@ -10365,6 +10449,59 @@
           }
         }
       },
+      "manuscripts.completeness": {
+        "type": "object",
+        "required": [
+          "manuscript_id",
+          "session_id",
+          "completeness"
+        ],
+        "properties": {
+          "manuscript_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "completeness": {}
+        }
+      },
+      "manuscripts.diff": {
+        "type": "object",
+        "required": [
+          "manuscript_id",
+          "against_id",
+          "title_changed",
+          "abstract_changed",
+          "hash_changed",
+          "sections_changed",
+          "sections"
+        ],
+        "properties": {
+          "manuscript_id": {
+            "type": "string"
+          },
+          "against_id": {
+            "type": "string"
+          },
+          "title_changed": {
+            "type": "boolean"
+          },
+          "abstract_changed": {
+            "type": "boolean"
+          },
+          "hash_changed": {
+            "type": "boolean"
+          },
+          "sections_changed": {
+            "type": "number"
+          },
+          "sections": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
       "manuscripts.delete": {
         "type": "object",
         "required": [
@@ -11096,11 +11233,13 @@
     "apiFetch",
     "configureApiBase",
     "downloadFile",
+    "downloadManuscriptArchive",
     "downloadManuscriptArtifact",
     "fetchBackendStatus",
     "fetchCampaignState",
     "fetchJobs",
     "fetchLoops",
+    "fetchManuscriptArtifactBlob",
     "fetchSessions",
     "hasOperatorBearer",
     "lensImageProxyUrl",

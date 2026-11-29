@@ -290,6 +290,33 @@ describe('PublicationPanel artifacts and review', () => {
     await vi.waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path.endsWith('/artifacts/sections/results.tex'))).toBe(true));
   });
 
+  it('does not warn on citations the server verified by DOI or title', async () => {
+    // P6 regression: the console used to treat only status === 'verified' as
+    // clean, so verified_doi/verified_title citations produced false warnings.
+    installFetch({
+      list: [SUMMARY],
+      detail: detail({ state: 'signed', signoff: { signer_pubkey_hex: 'aa', signature_hex: 'bb', content_hash: 'abcdef1234567890', expiry: '2030-01-01T00:00:00Z', signed_at: '2026-11-18T00:00:00Z' } }),
+      verify: () => json({
+        report: {
+          summary: { status: 'verified', numbers_checked: 1, citations_checked: 2, blocking: 0 },
+          numbers: [{ text: '-1.137', status: 'matched' }],
+          citations: [
+            { key: 'K1', title: 'DOI-verified work', status: 'verified_doi' },
+            { key: 'K2', title: 'Title-verified work', status: 'verified_title' },
+          ],
+        },
+      }),
+    });
+    const screen = await render(<PublicationPanel sessionId="s1" />);
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Measured H2 results'));
+
+    Array.from(screen.container.querySelectorAll('button')).find((b) => b.textContent?.includes('Verify'))!.click();
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Numeric & citation verification'));
+    expect(screen.container.textContent).not.toContain('K1:');
+    expect(screen.container.textContent).not.toContain('verified_doi');
+    expect(screen.container.textContent).not.toContain('K2:');
+  });
+
   it('shows the review dimensions, including unmeasured values', async () => {
     installFetch({ list: [SUMMARY], detail: detail() });
     const screen = await render(<PublicationPanel sessionId="s1" />);

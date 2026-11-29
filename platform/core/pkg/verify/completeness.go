@@ -241,16 +241,37 @@ func CheckPublicationCompleteness(
 		})
 	}
 
+	// 5. QEC provenance summary (informational when QEC rows exist)
+	qecTotal := 0
+	qecWithCI := 0
+	for _, r := range exps {
+		k, _ := r["kind"].(string)
+		kl := strings.ToLower(strings.TrimSpace(k))
+		if strings.HasPrefix(kl, "qec_") || kl == "qec_code_eval" || kl == "qec_memory_sim" {
+			qecTotal++
+			if r["ci_low"] != nil && r["ci_high"] != nil {
+				qecWithCI++
+			}
+		}
+	}
+	if qecTotal > 0 {
+		rep.Checks = append(rep.Checks, CompletenessCheck{
+			ID: "qec_provenance", Passed: true, Severity: "warning",
+			Detail: fmt.Sprintf("%d QEC experiment row(s) recorded (%d with Wilson CIs)", qecTotal, qecWithCI),
+		})
+	}
+
 	return rep
 }
 
 // isSettledRow reports whether a campaign row reached a terminal state that
-// produced a result. Failed, cancelled, and rejected submissions are excluded
-// from circuit/seed completeness requirements.
+// produced a result. Queued, running, failed, cancelled, and rejected
+// submissions are excluded from circuit/seed completeness requirements.
 func isSettledRow(r map[string]any) bool {
 	st, _ := r["status"].(string)
 	switch strings.ToLower(strings.TrimSpace(st)) {
-	case "failed", "error", "cancelled", "canceled", "rejected", "aborted":
+	case "failed", "error", "cancelled", "canceled", "rejected", "aborted",
+		"queued", "running", "pending", "submitted", "in_progress":
 		return false
 	}
 	return true

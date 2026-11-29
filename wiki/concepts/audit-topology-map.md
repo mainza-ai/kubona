@@ -28,7 +28,7 @@ status: living
 > fixed; both wiki Mermaid blocks now render under `@mermaid-js/mermaid-cli` 12.2.0.
 
 > **Update (2026-11-28):** `kubonad` serves **179** route patterns (**206**
-> OpenAPI paths, **243** operations) on ledger schema **22**; the edge adds the
+> OpenAPI paths, **245** operations) on ledger schema **22**; the edge adds the
 > QEC discovery rail (`/api/qec/runs`, `/have-we-tried`, `/notebook`,
 > `/spool/ingest`, `/report-lint`, `/claims`, `/disputes`) and the multi-agent
 > lab (`/api/lab/board`, `/api/lab/tasks`, `/api/lab/tasks/lease`,
