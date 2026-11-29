@@ -249,9 +249,9 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":               len(violations) == 0,
-		"claims_checked":   checked,
-		"violation_count":  len(violations),
-		"violations":       violations,
+		"ok":              len(violations) == 0,
+		"claims_checked":  checked,
+		"violation_count": len(violations),
+		"violations":      violations,
 	})
 }

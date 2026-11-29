@@ -19,9 +19,10 @@ import (
 )
 
 // M4 Blackboard & Leased Task Queue HTTP handlers:
-//   GET/POST /api/lab/board       — read/post typed schema-validated blackboard envelopes
-//   GET/POST /api/lab/tasks       — list/enqueue durable leased lab tasks
-//   POST     /api/lab/tasks/lease — lease, heartbeat, or complete a lab task
+//
+//	GET/POST /api/lab/board       — read/post typed schema-validated blackboard envelopes
+//	GET/POST /api/lab/tasks       — list/enqueue durable leased lab tasks
+//	POST     /api/lab/tasks/lease — lease, heartbeat, or complete a lab task
 func (s *Server) handleLabBoard(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -109,13 +110,13 @@ func (s *Server) handleLabTaskLease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Action     string         `json:"action"` // lease | heartbeat | complete
-		Owner      string         `json:"owner"`
-		TaskID     string         `json:"task_id,omitempty"`
-		TaskTypes  []string       `json:"task_types,omitempty"`
-		LeaseSec   int            `json:"lease_seconds,omitempty"`
-		Status     string         `json:"status,omitempty"`
-		Result     map[string]any `json:"result,omitempty"`
+		Action    string         `json:"action"` // lease | heartbeat | complete
+		Owner     string         `json:"owner"`
+		TaskID    string         `json:"task_id,omitempty"`
+		TaskTypes []string       `json:"task_types,omitempty"`
+		LeaseSec  int            `json:"lease_seconds,omitempty"`
+		Status    string         `json:"status,omitempty"`
+		Result    map[string]any `json:"result,omitempty"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid lease request: %v", err), nil)

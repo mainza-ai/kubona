@@ -14,13 +14,13 @@ import (
 
 // LabRosterConfig defines the active roles and staffing for a discovery campaign.
 type LabRosterConfig struct {
-	PIAuthor                 string   `json:"pi_author"`
-	Proposers                []string `json:"proposers"`
-	BlindedReviewers         []string `json:"blinded_reviewers"` // e.g. ["theory_reviewer", "simulation_reviewer"]
-	ExecutorName             string   `json:"executor_name"`
-	ScribeName               string   `json:"scribe_name"`
-	RequireBlindedFirstPass  bool     `json:"require_blinded_first_pass"`
-	MaxRunsPerCycle          int      `json:"max_runs_per_cycle"`
+	PIAuthor                string   `json:"pi_author"`
+	Proposers               []string `json:"proposers"`
+	BlindedReviewers        []string `json:"blinded_reviewers"` // e.g. ["theory_reviewer", "simulation_reviewer"]
+	ExecutorName            string   `json:"executor_name"`
+	ScribeName              string   `json:"scribe_name"`
+	RequireBlindedFirstPass bool     `json:"require_blinded_first_pass"`
+	MaxRunsPerCycle         int      `json:"max_runs_per_cycle"`
 }
 
 // DefaultLeanLabRoster returns the approved M4 Phase-1 roster:
@@ -80,14 +80,14 @@ type ExecutorFunc func(prop CandidateProposal) (ledger.QecRunRecord, error)
 
 // LabCycleReport summarizes one coordinated Blackboard cycle.
 type LabCycleReport struct {
-	ProposalsSeen      int `json:"proposals_seen"`
-	DuplicatesSkipped  int `json:"duplicates_skipped"`
-	RungRejected       int `json:"rung_rejected"`
-	BlindedReviewsRun  int `json:"blinded_reviews_run"`
-	Disagreements      int `json:"disagreements"`
-	ExecutedRuns       int `json:"executed_runs"`
-	VerifiedResults    int `json:"verified_results"`
-	DigestMessageID    string `json:"digest_message_id"`
+	ProposalsSeen     int    `json:"proposals_seen"`
+	DuplicatesSkipped int    `json:"duplicates_skipped"`
+	RungRejected      int    `json:"rung_rejected"`
+	BlindedReviewsRun int    `json:"blinded_reviews_run"`
+	Disagreements     int    `json:"disagreements"`
+	ExecutedRuns      int    `json:"executed_runs"`
+	VerifiedResults   int    `json:"verified_results"`
+	DigestMessageID   string `json:"digest_message_id"`
 }
 
 // LabCoordinator orchestrates proposals, deduplication, blinded reviews,

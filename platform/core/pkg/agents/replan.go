@@ -1587,7 +1587,7 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 			shortID, codeName, n, k, d, evals, citeSuffix(cite)))
 		appendCampaignExperiment(&state, CampaignExperiment{
 			JobID: jobID, Kind: jobType, Model: codeName, NSites: n,
-			Backend: "OpenEvolve + MAP-Elites",
+			Backend:  "OpenEvolve + MAP-Elites",
 			Measured: true, Claimable: false, Status: "evolved",
 		}, jobID)
 		trimMeasurementLines(&state)

@@ -1,3 +1,11 @@
 {
-  "exceptions": []
+  "exceptions": [
+    {
+      "id": "PYSEC-2026-2447",
+      "ecosystem": "python",
+      "owner": "mainza-ai",
+      "expires": "2027-03-15",
+      "reason": "diskcache 5.6.3 is a transitive dependency of qldpc 0.4.1; no patched release exists. Exploitation requires write access to the local bridge cache directory, already inside the workload boundary, and no untrusted cache input is accepted. Re-check when a fixed release lands; tracked in wiki/concepts/risks.md."
+    }
+  ]
 }

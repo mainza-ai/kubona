@@ -21,19 +21,18 @@ if str(_DIR) not in sys.path:
 if str(_DIR / "proto") not in sys.path:
     sys.path.insert(0, str(_DIR / "proto"))
 
-from proto import kubona_pb2, kubona_pb2_grpc
-from chemistry import (
+from proto import kubona_pb2, kubona_pb2_grpc  # noqa: E402
+from chemistry import (  # noqa: E402
     evaluate_candidate_pipeline,
     evaluate_molecular_admet,
     solve_classical_anchor,
 )
-from epistemics import evaluate_claim_credibility
-from executor import execute_qasm, cut_circuit_qasm
+from epistemics import evaluate_claim_credibility  # noqa: E402
+from executor import execute_qasm, cut_circuit_qasm  # noqa: E402
 from simulator import trim_memory  # noqa: E402
-from literature import search_arxiv, search_openalex, to_records
-from fidelity import predict_fidelity, probe_clifford_fidelity
-from krylov import solve_quantum_krylov
-from mitigation import mitigate_circuit
+from literature import search_arxiv, search_openalex, to_records  # noqa: E402
+from krylov import solve_quantum_krylov  # noqa: E402
+from mitigation import mitigate_circuit  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("kubona-bridge")

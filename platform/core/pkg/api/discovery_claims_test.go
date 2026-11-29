@@ -64,27 +64,27 @@ func TestDiscoveryClaimsHTTPFlowAndEd25519Signoff(t *testing.T) {
 	simCand, _ := json.Marshal(map[string]any{
 		"code_name": "novel_bb_96", "total_qubits": 192, "rounds": 6, "basis": "z", "metric_kind": "ler_per_round",
 		"noise": map[string]any{"model": "si1000", "p_2q": 0.001},
-		"ler": 0.0020, "ci_low": 0.0014, "ci_high": 0.0028, "d_circ": 6, "seed": 7,
+		"ler":   0.0020, "ci_low": 0.0014, "ci_high": 0.0028, "d_circ": 6, "seed": 7,
 	})
 	simBase, _ := json.Marshal(map[string]any{
 		"code_name": "surface_d5", "total_qubits": 200, "rounds": 6, "basis": "z", "metric_kind": "ler_per_round",
 		"noise": map[string]any{"model": "si1000", "p_2q": 0.001},
-		"ler": 0.0080, "ci_low": 0.0065, "ci_high": 0.0098, "d_circ": 5, "seed": 7,
+		"ler":   0.0080, "ci_low": 0.0065, "ci_high": 0.0098, "d_circ": 5, "seed": 7,
 	})
 	simBaseWrongP, _ := json.Marshal(map[string]any{
 		"code_name": "surface_d5", "total_qubits": 200, "rounds": 6, "basis": "z", "metric_kind": "ler_per_round",
 		"noise": map[string]any{"model": "si1000", "p_2q": 0.005},
-		"ler": 0.0800, "ci_low": 0.0650, "ci_high": 0.0980, "d_circ": 5, "seed": 7,
+		"ler":   0.0800, "ci_low": 0.0650, "ci_high": 0.0980, "d_circ": 5, "seed": 7,
 	})
 	simRepro, _ := json.Marshal(map[string]any{
 		"code_name": "novel_bb_96", "total_qubits": 192, "rounds": 6, "basis": "z", "metric_kind": "ler_per_round",
 		"noise": map[string]any{"model": "si1000", "p_2q": 0.001},
-		"ler": 0.0022, "ci_low": 0.0015, "ci_high": 0.0030, "d_circ": 6, "seed": 11,
+		"ler":   0.0022, "ci_low": 0.0015, "ci_high": 0.0030, "d_circ": 6, "seed": 11,
 	})
 	simReproNoSeed, _ := json.Marshal(map[string]any{
 		"code_name": "novel_bb_96", "total_qubits": 192, "rounds": 6, "basis": "z", "metric_kind": "ler_per_round",
 		"noise": map[string]any{"model": "si1000", "p_2q": 0.001},
-		"ler": 0.0022, "ci_low": 0.0015, "ci_high": 0.0030, "d_circ": 6,
+		"ler":   0.0022, "ci_low": 0.0015, "ci_high": 0.0030, "d_circ": 6,
 	})
 	hoCand, _ := json.Marshal(map[string]any{
 		"code_name": "novel_bb_96", "total_qubits": 192, "rounds": 6,
