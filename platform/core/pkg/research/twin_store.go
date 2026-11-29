@@ -3,6 +3,7 @@ package research
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,11 @@ func (s *TwinStore) writeLocked(out map[string]TwinRecord) error {
 func (s *TwinStore) Save(state TwinState) (TwinRecord, error) {
 	if state.Backend == "" || len(state.Metrics) == 0 {
 		return TwinRecord{}, errors.New("twin store: backend and metrics are required")
+	}
+	for k, v := range state.Metrics {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return TwinRecord{}, errors.New("twin store: metric " + k + " is not finite")
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

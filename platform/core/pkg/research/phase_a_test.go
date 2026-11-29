@@ -169,3 +169,18 @@ func TestContextLayoutKeepsConstraintsAtHead(t *testing.T) {
 		t.Fatalf("recall = %+v", recall)
 	}
 }
+
+func TestCapabilitiesAndTieredRecall(t *testing.T) {
+	caps := Capabilities()
+	if len(caps) != 24 || caps[0].ID != "PRA-01" || caps[23].ID != "PRA-24" {
+		t.Fatalf("caps=%+v", caps)
+	}
+	items := []TieredMemoryItem{{ID: "a", Importance: 0.6, Tier: TierEpisodic}, {ID: "b", Importance: 0.9, Tier: TierSemantic}}
+	got, err := RecallTiered(items, 1)
+	if err != nil || len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("recall=%+v err=%v", got, err)
+	}
+	if abs, rel := (PostExecutionValue{Before: 6, After: 4}).Drop(); abs != 2 || rel <= 0.33 || rel >= 0.34 {
+		t.Fatalf("drop=%v/%v", abs, rel)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -336,5 +337,104 @@ func TestFederatedStorePersistsRedactedClaims(t *testing.T) {
 	none, _ := reloaded.Check("lab-c", "read", claim.Hash)
 	if len(none) != 0 {
 		t.Fatalf("ungranted silo leaked: %+v", none)
+	}
+}
+
+func TestCausalTopologicalOrderIsDeterministic(t *testing.T) {
+	g, err := NewCausalGraph([]string{"c", "a", "b"}, []CauseEdge{{From: "a", To: "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _ := g.TopologicalOrder()
+	second, _ := g.TopologicalOrder()
+	if len(first) != 3 || strings.Join(first, ",") != strings.Join(second, ",") {
+		t.Fatalf("nondeterministic order: %v vs %v", first, second)
+	}
+}
+
+func TestTwinStoreRefusesNonFiniteMetrics(t *testing.T) {
+	store, _ := NewTwinStore(filepath.Join(t.TempDir(), "t.json"))
+	if _, err := store.Save(TwinState{Backend: "b", Metrics: map[string]float64{"t1": math.NaN()}}); err == nil {
+		t.Fatal("NaN metric must refuse")
+	}
+}
+
+func TestDockerReproDropsCapabilities(t *testing.T) {
+	args := strings.Join(dockerReproArgs(NewDockerExecutor("img"), "/tmp", []string{"true"}), " ")
+	if !strings.Contains(args, "--cap-drop ALL") {
+		t.Fatalf("cap-drop missing: %s", args)
+	}
+}
+
+type fakeReproExecutor struct{ out string }
+
+func (f fakeReproExecutor) Execute(string, []string, string) (string, error) { return f.out, nil }
+
+func TestReproduceChecksExpectedOutput(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("x"))
+	m := ReproductionManifest{Files: map[string]string{"a": hex.EncodeToString(sum[:])},
+		Command: []string{"cat", "a"}, Image: "img", ExpectStdout: "expected"}
+	rep, err := Reproduce(m, dir, fakeReproExecutor{out: "wrong"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Match || rep.Refusal == "" {
+		t.Fatalf("expected mismatch: %+v", rep)
+	}
+}
+
+func TestTemporalSplitAndNegativeCounts(t *testing.T) {
+	now := time.Unix(100, 0).UTC()
+	inst := []BenchmarkInstance{{ID: "a", CreatedAt: now.Add(-time.Hour)}, {ID: "b", CreatedAt: now}}
+	train, hold, err := TemporalSplit(inst, now)
+	if err != nil || len(train) != 1 || len(hold) != 1 {
+		t.Fatalf("split=%v/%v err=%v", train, hold, err)
+	}
+	reg, _ := NewNegativeRegistry(filepath.Join(t.TempDir(), "n.jsonl"))
+	_, _ = reg.Add(NegativeResult{Cause: CauseOther, Summary: "x"})
+	if reg.Counts()[CauseOther] != 1 {
+		t.Fatalf("counts=%v", reg.Counts())
+	}
+}
+
+func TestServicePersistenceDispatch(t *testing.T) {
+	t.Setenv("KUBONA_STATE_DIR", t.TempDir())
+	if _, err := Run("capabilities", nil); err != nil {
+		t.Fatal(err)
+	}
+	bt, _ := json.Marshal(map[string]any{"observations": []map[string]any{
+		{"x": []float64{-1.0}, "y": 1.0}, {"x": []float64{0.0}, "y": 0.0}, {"x": []float64{1.0}, "y": 1.0},
+		{"x": []float64{2.0}, "y": 4.0}, {"x": []float64{3.0}, "y": 9.0}, {"x": []float64{4.0}, "y": 16.0},
+		{"x": []float64{5.0}, "y": 25.0}, {"x": []float64{6.0}, "y": 36.0},
+	}})
+	if _, err := Run("selector_backtest", bt); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := json.Marshal(map[string]any{"id": "g", "nodes": []string{"a", "b"}, "edges": []map[string]string{{"from": "a", "to": "b"}}})
+	if _, err := Run("causal_save", cs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run("causal_get", json.RawMessage(`{"id":"g"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run("causal_list", nil); err != nil {
+		t.Fatal(err)
+	}
+	fc, _ := json.Marshal(SiloClaim{Tenant: "a", ClaimID: "c", Text: "x"})
+	if _, err := Run("federated_add_claim", fc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run("federated_grant", json.RawMessage(`{"from":"a","to":"b","scope":"read"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run("twin", json.RawMessage(`{"state":{"backend":"b","metrics":{"t1":1}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run("twin_get", json.RawMessage(`{"backend":"b"}`)); err != nil {
+		t.Fatal(err)
 	}
 }

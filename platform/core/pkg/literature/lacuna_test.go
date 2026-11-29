@@ -33,3 +33,22 @@ func TestSearchParsesMCPContent(t *testing.T) {
 		t.Fatalf("calls=%d out=%s", calls, raw)
 	}
 }
+
+func TestInitializeAndEmptyQuery(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL)
+	if err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Initialize(context.Background()); err != nil || calls != 1 {
+		t.Fatalf("initialize not idempotent: calls=%d err=%v", calls, err)
+	}
+	if _, err := c.Search(context.Background(), "  ", "", 0); err == nil {
+		t.Fatal("empty query must refuse")
+	}
+}
