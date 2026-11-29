@@ -2,7 +2,7 @@
 type: concept
 name: Hardware Validation R2 — ZNE Axis Audit
 date: 2026-11-25
-updated: 2026-11-26
+updated: 2026-11-28
 tags: [hardware, zne, validation, error-mitigation, reproducibility]
 sources: [source-architecture-paper]
 status: tracked
@@ -191,25 +191,35 @@ Measured all-gate axis on the 2026-11-26 hardware runs (strictly increasing):
 
 ## What is not established
 
-- R2 is **not achieved**. The corrected axis has now run on hardware; the open item is
-  the estimator, not the folding scheme. The old 2.743 mHa result used an invalid axis
-  and remains historical.
-- The ZNE point is not reproducible at the target scale: two identical `ibm_fez` runs
-  differ by 5.112 mHa, and the paired difference CIs overlap in every run.
-- Per-term ZNE is a diagnostic, not the primary estimator; full Aer/Pauli-Lindblad
-  replay and PEC/CDR remain unbuilt.
-- Chemical accuracy is a **difference claim**: a future pass needs a monotonic measured
+- **R2 is not achieved.** ZNE is invalid on this hardware: the corrected axis is valid,
+  but the fixed-asymptote model is inadequate and the point is not reproducible (two
+  identical `ibm_fez` runs differ by 5.112 mHa).
+- **CDR solved the estimator and separation problem, but not strict reproduction.**
+  Four same-batch CDR runs passed model adequacy (`χ²_red = 0.426–1.232`) and raw
+  separation (`6.4–12.8σ`), with `C1` and `C3` at 40/40. `C3+C4` pool to
+  `|Δ| = 1.515 ± 2.280 mHa`, but `C4 = −1.793 ± 3.086 mHa` misses `≤ 1.6 mHa` by
+  **0.193 mHa**, and the 4-run pooled offset is `−1.869 ± 1.994 mHa` below FCI.
+- **The Frontier QEM suite is offline-validated, not hardware-validated** except for
+  CDR: Givens 1-CZ + ISA-RZ CDR passed 18/20 realistic Heron non-unital seeds and
+  `VD + M3` suppressed deep 13-CX error 11.6×, but `PEC`, `VD`, `EV`, `SQD`, and `QSE`
+  have not run on a QPU.
+- Chemical accuracy remains a **difference claim**: a pass needs a monotonic measured
   axis, `chi2_red ≤ 1.5`, a difference CI excluding zero, `|Δ| ≤ 1.6 mHa`, and a
   reproduced second job.
 
 ## Next experiment
 
-**Do not spend more QPU on ZNE shots.** The pre-registered decision rule is triggered:
-the model residual, not shot noise, is the floor. **6.200205 RU / 369 s remain** on the
-current account for a different mitigation. The next hardware experiment should be a
-calibrated non-unital noise-model/PEC or CDR pilot on the same 2-qubit ansatz, compared
-against the paired scale-1 baseline, with the same `|Δ| ≤ 1.6 mHa`, difference-CI, and
-reproduction gates.
+**No further QPU spend in this Open Plan period** (`0.384519 RU / 19 s` remain). The
+pre-registered next-cycle hardware command is:
+
+```bash
+python3 scripts/run_peer_reviewed_experiment.py --mode hardware   --mitigation cdr --ansatz givens   --target-shots 131072,98304 --shots 8192
+```
+
+Pass only if the same-batch Givens 1-CZ + live readout + `Z2` + ISA-RZ CDR run clears
+`|Δ| ≤ 1.6 mHa`, `χ²_red ≤ 1.5`, and the paired difference CI, and reproduces across
+two independent jobs. If it does not, the next mitigation is the calibrated
+non-unital `PEC`/`VD` rail, not more ZNE.
 
 ## 2026-11-26 Phase-6 CDR pilot and reproduction (`ibm_fez`)
 

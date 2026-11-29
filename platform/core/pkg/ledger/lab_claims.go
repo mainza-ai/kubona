@@ -460,14 +460,20 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 		} else {
 			targetShots *= 4
 		}
+		sameLineage := contradictTarget.LineageHash != "" && contradictTarget.LineageHash == claim.LineageHash
+		sameAuthor := strings.TrimSpace(contradictTarget.Author) != "" &&
+			strings.EqualFold(strings.TrimSpace(contradictTarget.Author), strings.TrimSpace(claim.Author))
+		disputedPairIndependent := !sameLineage && !sameAuthor && len(claim.EvidenceRunIDs) > 0 && len(contradictTarget.EvidenceRunIDs) > 0
 		discSpec := map[string]any{
-			"action":        "discriminating_reproduction",
-			"subject":       claim.Subject,
-			"predicate":     claim.Predicate,
-			"conditions":    claim.Conditions,
-			"shots":         targetShots,
-			"independent":   true,
-			"disputed_pair": []string{contradictTarget.ClaimID, claim.ClaimID},
+			"action":                       "discriminating_reproduction",
+			"subject":                      claim.Subject,
+			"predicate":                    claim.Predicate,
+			"conditions":                   claim.Conditions,
+			"shots":                        targetShots,
+			"independent":                  disputedPairIndependent,
+			"require_independent_run":      true,
+			"disputed_lineage_independent": disputedPairIndependent,
+			"disputed_pair":                []string{contradictTarget.ClaimID, claim.ClaimID},
 		}
 		dh := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s", contradictTarget.ClaimID, claim.ClaimID, now)))
 		disp := LabDispute{

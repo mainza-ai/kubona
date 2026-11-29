@@ -589,6 +589,16 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 				}
 			}
 		}
+		if backend == "" {
+			if jobType == "geometry_optimization" || jobType == "vqe_repeats" {
+				backend = "PySCF + Aer"
+			} else {
+				backend = "qiskit-aer-simulator"
+			}
+		}
+		if provider == "" {
+			provider = backend
+		}
 		state.Measurement = &MeasurementSummary{
 			JobID: jobID, ClaimID: cite, Method: method, Ansatz: ansatz,
 			Backend: backend, Energy: energy, EnergyExact: exact,
@@ -1480,6 +1490,7 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 			shortID, jobType, codeName, n, k, d, dKind, decomposable, catalogRel, catalogKnown, shortJobID(canonHash), citeSuffix(cite)))
 		appendCampaignExperiment(&state, CampaignExperiment{
 			JobID: jobID, Kind: jobType, Model: codeName, NSites: n,
+			Backend:  "HiGHS MILP / GF(2)",
 			Measured: true, Claimable: dKind == "proved" && !decomposable && !catalogKnown,
 			Status: dKind,
 		}, jobID)
@@ -1508,17 +1519,114 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 		if codeName == "" && totalQubits <= 0 {
 			return nil, false, "QEC memory simulation missing code metadata"
 		}
+		solverBackend := "Stim + BP+LSD"
+		if strings.TrimSpace(decoder) != "" {
+			solverBackend = "Stim + " + strings.ToUpper(strings.TrimSpace(decoder))
+		}
 		nb := ensureNotebook(&state)
 		nb.Sections = append(nb.Sections, fmt.Sprintf(
 			"Job %s (qec_memory_sim): %s (%d total qubits, decoder=%s, d_circ=%d) LER=%.6g [%.6g, %.6g].%s",
 			shortID, codeName, totalQubits, decoder, dCirc, ler, ciLow, ciHigh, citeSuffix(cite)))
 		appendCampaignExperiment(&state, CampaignExperiment{
 			JobID: jobID, Kind: jobType, Model: codeName, NSites: totalQubits,
-			Energy: floatPtr(ler), Uncertainty: floatPtr(ciHigh - ciLow),
+			Backend: solverBackend,
+			Energy:  floatPtr(ler), Uncertainty: floatPtr(ciHigh - ciLow),
 			Measured: true, Claimable: false, Status: "simulated",
 		}, jobID)
 		trimMeasurementLines(&state)
 		return marshalReplan(&state, true, "QEC memory simulation folded")
+
+	case "qec_campaign_b":
+		var codeName, decoder, bestSchedule string
+		var ler float64
+		var n int
+		for key, dst := range map[string]*string{"code_name": &codeName, "decoder": &decoder, "best_schedule": &bestSchedule} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		if raw, ok := present("ler"); ok {
+			_ = json.Unmarshal(raw, &ler)
+		}
+		if raw, ok := present("n"); ok {
+			_ = json.Unmarshal(raw, &n)
+		}
+		if codeName == "" {
+			codeName = bestSchedule
+		}
+		solverBackend := "Stim + BP+LSD"
+		if strings.TrimSpace(decoder) != "" {
+			solverBackend = "Stim + " + strings.ToUpper(strings.TrimSpace(decoder))
+		}
+		nb := ensureNotebook(&state)
+		nb.Sections = append(nb.Sections, fmt.Sprintf(
+			"Job %s (qec_campaign_b): %s best_schedule=%s decoder=%s LER=%.6g.%s",
+			shortID, codeName, bestSchedule, decoder, ler, citeSuffix(cite)))
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Model: codeName, NSites: n,
+			Backend: solverBackend, Energy: floatPtr(ler),
+			Measured: true, Claimable: false, Status: "ranked",
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "QEC Campaign B folded")
+
+	case "qec_campaign_a":
+		var codeName string
+		var n, k, d, evals int
+		if raw, ok := present("code_name"); ok {
+			_ = json.Unmarshal(raw, &codeName)
+		}
+		for key, dst := range map[string]*int{"n": &n, "k": &k, "d": &d, "evaluations": &evals} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		nb := ensureNotebook(&state)
+		nb.Sections = append(nb.Sections, fmt.Sprintf(
+			"Job %s (qec_campaign_a): %s [[%d,%d,%d]] (%d evaluations).%s",
+			shortID, codeName, n, k, d, evals, citeSuffix(cite)))
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Model: codeName, NSites: n,
+			Backend: "OpenEvolve + MAP-Elites",
+			Measured: true, Claimable: false, Status: "evolved",
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "QEC Campaign A folded")
+
+	case "qec_magic_state_search":
+		var codeName string
+		var n, k, d int
+		var gamma float64
+		var verified bool
+		if raw, ok := present("code_name"); ok {
+			_ = json.Unmarshal(raw, &codeName)
+		}
+		for key, dst := range map[string]*int{"n": &n, "k": &k, "d": &d} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		if raw, ok := present("gamma"); ok {
+			_ = json.Unmarshal(raw, &gamma)
+		}
+		if raw, ok := present("verified"); ok {
+			_ = json.Unmarshal(raw, &verified)
+		}
+		status := "checked"
+		if verified {
+			status = "verified"
+		}
+		nb := ensureNotebook(&state)
+		nb.Sections = append(nb.Sections, fmt.Sprintf(
+			"Job %s (qec_magic_state_search): %s [[%d,%d,%d]] gamma=%.4f verified=%v.%s",
+			shortID, codeName, n, k, d, gamma, verified, citeSuffix(cite)))
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Model: codeName, NSites: n,
+			Backend: "Exact Stabilizer Verifier", Energy: floatPtr(gamma),
+			Measured: true, Claimable: verified, Status: status,
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "QEC Magic-State verification folded")
 
 	default:
 		return nil, false, "unknown job type " + jobType

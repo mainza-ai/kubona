@@ -238,6 +238,31 @@ def _primary_point(campaign: Dict[str, Any]) -> Optional[Tuple[float, float, flo
     return None
 
 
+def _infer_row_backend(row: Dict[str, Any]) -> str:
+    b = str(row.get("backend") or row.get("requested_backend") or "").strip()
+    if b and b.lower() not in ("unrecorded", "--", "none"):
+        return b
+    kind_l = str(row.get("kind") or "").lower().strip()
+    if kind_l in ("qec_code_eval", "qec_distance"):
+        return "HiGHS MILP / GF(2)"
+    if kind_l in ("qec_memory_sim", "qec_campaign_b"):
+        dec = str(row.get("decoder") or "").strip()
+        return f"Stim + {dec.upper()}" if dec else "Stim + BP+LSD"
+    if kind_l == "qec_campaign_a":
+        return "OpenEvolve + MAP-Elites"
+    if kind_l == "qec_magic_state_search":
+        return "Exact Stabilizer Verifier"
+    if kind_l == "lattice_dynamics":
+        return "Exact ED (Krylov)"
+    if kind_l == "thermodynamic_limit":
+        return "MPS / DMRG"
+    if "conjecture" in kind_l:
+        return "Exact Rational PSLQ"
+    if kind_l in ("geometry_optimization", "reaction", "reaction_energy", "excited_state"):
+        return "PySCF + Aer"
+    return "qiskit-aer-simulator"
+
+
 def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, float]],
               target: str, claimable: int) -> str:
     measured = _measured_rows(campaign)
@@ -247,7 +272,7 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
             "so no energy, discrepancy, accuracy, or advantage claim is made. Sections below "
             "record the plan and the provenance requirements the run must satisfy."
         )
-    backends = sorted({str(r.get("backend") or r.get("model") or "unrecorded") for r in measured})
+    backends = sorted({_infer_row_backend(r) for r in measured})
     kinds = sorted({str(r.get("kind") or "unrecorded") for r in measured})
     parts = [
         f"This draft reports {len(measured)} measured result(s) for {target} "
@@ -383,6 +408,29 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
                 delta_str = _latex_escape(f"{dec_name} ({float(lat_us):.1f} us)")
             else:
                 delta_str = _latex_escape(dec_name)
+        elif kind_l == "qec_campaign_b":
+            ler_v = row.get("ler", row.get("energy"))
+            if ler_v is not None:
+                measured_str = f"LER {float(ler_v):.4f}"
+            sched = str(row.get("best_schedule") or row.get("model") or "ranked")
+            exact_str = _latex_escape(sched[:28])
+            dec_name = str(row.get("decoder") or "bplsd")
+            p_val = row.get("p_physical", row.get("physical_error_rate"))
+            delta_str = _latex_escape(f"{dec_name}, p={p_val}" if p_val is not None else dec_name)
+        elif kind_l == "qec_campaign_a":
+            n_q, k_q, d_q = row.get("n"), row.get("k"), row.get("d")
+            if n_q is not None and k_q is not None:
+                measured_str = f"[[{int(n_q)},{int(k_q)},{d_q if d_q is not None else '?'}]]"
+            ev_n = row.get("evaluations")
+            exact_str = f"{int(ev_n)} evals" if ev_n is not None else "evolved"
+            delta_str = _latex_escape(str(row.get("code_name") or row.get("model") or "OpenEvolve")[:28])
+        elif kind_l == "qec_magic_state_search":
+            n_q, k_q, d_q = row.get("n"), row.get("k"), row.get("d")
+            if n_q is not None and k_q is not None:
+                measured_str = f"[[{int(n_q)},{int(k_q)},{d_q if d_q is not None else '?'}]]"
+            g_v = row.get("gamma")
+            exact_str = f"$\\gamma={float(g_v):.3f}$" if g_v is not None else "--"
+            delta_str = "verified" if row.get("verified") else "checked"
         elif kind_l in ("codesign_run", "circuit_claim"):
             t_cnt = row.get("toffoli")
             q_cnt = row.get("peak_qubits")
@@ -428,7 +476,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             f"{_latex_escape(kind_s)} & "
             f"{_latex_escape(status_s)} & "
             f"{measured_str} & {exact_str} & {delta_str} & "
-            f"{_latex_escape(str(row.get('backend') or row.get('model') or '--'))} \\\\"
+            f"{_latex_escape(_infer_row_backend(row))} \\\\"
         )
     lines += [
         r"\bottomrule",

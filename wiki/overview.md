@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-11-26
+updated: 2026-11-28
 tags: [kubona, synthesis]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -382,6 +382,25 @@ with estimate→reserve→settle measured end to end (see [[ibm-quantum-platform
 > [[hardware-validation-r2-2026-11-25]]. The prior 1.4 RU window was consumed by
 > this subset. That axis has since run on hardware; see the 2026-11-26 update.
 > The old 2.743 mHa result remains historical, not a valid claim.
+
+> ⚑ Snapshot update (2026-11-28, autonomous QEC/lab + live hardening): the
+> M1–M4 lab infrastructure and Q1–Q5 console surfaces are landed (ledger schema
+> **22**): authoritative `qec_runs` with deterministic `experiment_key`, staged
+> `have_we_tried`, notebook, CAS search checkpoints, content-addressed artifacts,
+> `kubonad replay`, and spool anchoring (M1); BPE-calibrated context budgets,
+> cache-safe prompt assembly, three-stage compaction, and a 10-checkpoint restart
+> drill (M2); bitemporal `lab_claims`/`lab_disputes` with write-time contradiction
+> detection and feedback-gated lesson promotion/retirement (M3); durable leased
+> `lab_tasks` and typed Blackboard envelopes with blinded coordinator cycles (M4).
+> The console exposes **Blackboard Lab**, **QEC Discovery Studio**, **Lab Claims
+> Studio**, typed **Research Pipeline** nodes/edges, and lab-admin WebCrypto
+> manuscript signoff. The 2026-11-27 live sweep closed 18 W1–W4 findings across
+> bridge, ledger, API, and console. QEM state: ZNE remains invalid; four CDR runs
+> solved model adequacy and raw separation (`χ²_red 0.426–1.232`, `6.4–12.8σ`),
+> `C1`/`C3` passed 40/40, and strict single-job `≤ 1.6 mHa` reproduction is
+> **0.193 mHa** open. **0.384519 RU / 19 s remain**; no further QPU spend this
+> period. Full records: [[autonomous-qec-discovery-and-lab-infrastructure]],
+> [[hardware-validation-r2-2026-11-25]], `docs/lab-and-qec-discovery.md`.
 
 > ⚑ Snapshot update (2026-11-26, R2 corrected-axis hardware run; 3.799795 RU):
 > the all-gate axis is valid on `ibm_kingston` and `ibm_fez`, but **R2 is still

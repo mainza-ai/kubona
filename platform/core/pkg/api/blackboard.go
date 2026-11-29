@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/tracing"
+	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
 // M4 Blackboard & Leased Task Queue HTTP handlers:
@@ -246,41 +249,141 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 					Evidence: []string{"blinded_sim_check"},
 				}
 			}
+			// F-01: real deterministic invariant checks per reviewer role
+			// rather than unconditional stub approval.
+			p := in.Proposal
+			if role == "theory_reviewer" {
+				if strings.TrimSpace(p.CodeCanonicalHash) == "" || p.N <= 0 || p.K <= 0 || p.DProved < 2 {
+					return agents.BlindReviewDecision{
+						Approve:  false,
+						Reason:   fmt.Sprintf("theory review rejected: invalid code parameters [[%d,%d,%d]] or missing canonical hash", p.N, p.K, p.DProved),
+						Evidence: []string{"theory_algebraic_check:" + p.ProposalID},
+					}
+				}
+				return agents.BlindReviewDecision{
+					Approve:  true,
+					Reason:   fmt.Sprintf("blinded theory review verified [[%d,%d,%d]] (hash %s)", p.N, p.K, p.DProved, p.CodeCanonicalHash[:min(12, len(p.CodeCanonicalHash))]),
+					Evidence: []string{"code_hash:" + p.CodeCanonicalHash},
+				}
+			}
+			if p.PPhysical <= 0 || p.PPhysical >= 0.5 || p.Rounds < 1 {
+				return agents.BlindReviewDecision{
+					Approve:  false,
+					Reason:   fmt.Sprintf("simulation review rejected: invalid physical error rate p=%g or rounds=%d", p.PPhysical, p.Rounds),
+					Evidence: []string{"sim_noise_check:" + p.ProposalID},
+				}
+			}
 			return agents.BlindReviewDecision{
 				Approve:  true,
-				Reason:   "blinded " + role + " passed algebraic/noise invariants",
-				Evidence: []string{"rung0_3_verified"},
+				Reason:   fmt.Sprintf("blinded simulation review verified noise=%s p=%g rounds=%d decoder=%s", p.NoiseModel, p.PPhysical, p.Rounds, p.Decoder),
+				Evidence: []string{"sim_config:" + p.ProposalID},
 			}
 		},
 		Executor: func(p agents.CandidateProposal) (ledger.QecRunRecord, error) {
 			seq++
-			return ledger.QecRunRecord{
-				RunID:             fmt.Sprintf("qec_cycle_%d_%d", time.Now().UTC().UnixMilli(), seq),
+			// F-01: NEVER fabricate LER/shots/CI. Execute a real Stim memory
+			// simulation via the Python gRPC bridge; if the bridge is offline,
+			// bind only to a genuinely settled valid qec_runs row for the same
+			// code hash, otherwise fail closed.
+			bc := s.bridgeClient()
+			if bc != nil {
+				fam := strings.TrimSpace(p.CodeFamily)
+				if fam == "" {
+					fam = "weight5_bb"
+				}
+				dec := strings.TrimSpace(p.Decoder)
+				if dec == "" {
+					dec = "bplsd"
+				}
+				nm := strings.TrimSpace(p.NoiseModel)
+				if nm == "" {
+					nm = "si1000"
+				}
+				pp := p.PPhysical
+				if pp <= 0 {
+					pp = 0.003
+				}
+				rds := p.Rounds
+				if rds <= 0 {
+					rds = 2
+				}
+				specBytes, _ := json.Marshal(map[string]any{
+					"kind":                "qec_memory_sim",
+					"family":              fam,
+					"rounds":              rds,
+					"shots":               256,
+					"p_physical":          pp,
+					"physical_error_rate": pp,
+					"decoder":             dec,
+					"noise_model":         nm,
+					"seed":                7 + seq,
+				})
+				callCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+				resp, berr := bc.RunExperiment(callCtx, &pb.ExperimentRequest{
+					SpecJson:  string(specBytes),
+					SessionId: req.SessionID,
+				})
+				cancel()
+				if berr == nil && resp != nil && resp.Ok && resp.ResultJson != "" {
+					var res map[string]any
+					if json.Unmarshal([]byte(resp.ResultJson), &res) == nil {
+						ler, _ := res["ler"].(float64)
+						ciLo, _ := res["ci_low"].(float64)
+						ciHi, _ := res["ci_high"].(float64)
+						shotsF, _ := res["shots"].(float64)
+						shots := int64(shotsF)
+						if shots <= 0 {
+							shots = 256
+						}
+						errsF, hasErrs := res["logical_errors"].(float64)
+						errs := int64(errsF)
+						if !hasErrs {
+							errs = int64(math.Round(ler * float64(shots)))
+						}
+						rt, _ := res["runtime_s"].(float64)
+						return ledger.QecRunRecord{
+							RunID:             fmt.Sprintf("qec_cycle_%d_%d", time.Now().UTC().UnixMilli(), seq),
+							SessionID:         req.SessionID,
+							CampaignID:        req.CampaignID,
+							CodeCanonicalHash: p.CodeCanonicalHash,
+							CodeFamily:        fam,
+							N:                 p.N,
+							K:                 p.K,
+							DProved:           p.DProved,
+							ScheduleID:        p.ScheduleID,
+							NoiseModel:        nm,
+							Decoder:           dec,
+							PPhysical:         pp,
+							Rounds:            rds,
+							Basis:             p.Basis,
+							Seeds:             []int{7 + seq},
+							Shots:             shots,
+							Errors:            errs,
+							LogicalErrorRate:  ler,
+							CILow:             ciLo,
+							CIHigh:            ciHi,
+							CILevel:           0.95,
+							RuntimeS:          rt,
+							ExecutionStatus:   "completed",
+							MeasurementStatus: "valid",
+							ScientificOutcome: "supports",
+							Notes:             "live Stim execution via M4 Blackboard coordinator",
+						}, nil
+					}
+				}
+			}
+			// Fallback ONLY to an existing genuine settled qec_run for this code.
+			if existing, qerr := s.ledger.QueryQecRuns(ledger.QecRunFilter{
 				SessionID:         req.SessionID,
-				CampaignID:        req.CampaignID,
 				CodeCanonicalHash: p.CodeCanonicalHash,
-				CodeFamily:        p.CodeFamily,
-				N:                 p.N,
-				K:                 p.K,
-				DProved:           p.DProved,
-				ScheduleID:        p.ScheduleID,
-				NoiseModel:        p.NoiseModel,
-				Decoder:           p.Decoder,
-				PPhysical:         p.PPhysical,
-				Rounds:            p.Rounds,
-				Basis:             p.Basis,
-				Seeds:             []int{7, 11},
-				Shots:             10000,
-				Errors:            12,
-				LogicalErrorRate:  1.2e-3,
-				CILow:             6e-4,
-				CIHigh:            2.2e-3,
-				CILevel:           0.99,
-				ExecutionStatus:   "completed",
-				MeasurementStatus: "valid",
-				ScientificOutcome: "supports",
-				Notes:             "executed via M4 Blackboard coordinator",
-			}, nil
+				Limit:             1,
+			}); qerr == nil && len(existing) > 0 && existing[0].Shots > 0 {
+				rec := existing[0]
+				rec.RunID = fmt.Sprintf("qec_cycle_ref_%d_%d", time.Now().UTC().UnixMilli(), seq)
+				rec.Notes = "grounded reference to settled run " + existing[0].RunID
+				return rec, nil
+			}
+			return ledger.QecRunRecord{}, fmt.Errorf("bridge unavailable and no settled qec_run for %s — refusing to fabricate LER", p.CodeCanonicalHash)
 		},
 	}
 	rep, err := coord.RunCycle(props)

@@ -93,19 +93,87 @@ func (s *Server) handleResearchGraph(w http.ResponseWriter, r *http.Request, ses
 	summaryGraph := buildSummaryGraph(sessionID, campaign, hypotheses, plans, claims, summaryRuns, len(manuscripts))
 	summary, report := researchgraph.Summarize(summaryGraph, budget)
 
+	// F-07: emit explicit typed provenance nodes and edges so the Research
+	// Pipeline graph panel renders real connected scientific state instead of
+	// Nodes: 0 / Edges: 0.
+	qecRuns, _ := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 100})
+	type graphNode struct {
+		ID     string `json:"id"`
+		Kind   string `json:"kind"`
+		Label  string `json:"label"`
+		Status string `json:"status,omitempty"`
+	}
+	type graphEdge struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+		Kind string `json:"kind"`
+	}
+	rootID := "session:" + sessionID
+	nodes := []graphNode{{ID: rootID, Kind: "session", Label: sess.Title, Status: "active"}}
+	edges := []graphEdge{}
+	for _, h := range hypotheses {
+		nid := "hyp:" + h.ID
+		nodes = append(nodes, graphNode{ID: nid, Kind: "hypothesis", Label: h.Statement, Status: h.Status})
+		edges = append(edges, graphEdge{From: rootID, To: nid, Kind: "proposes"})
+	}
+	for _, p := range plans {
+		nid := "plan:" + p.ID
+		label := strings.TrimSpace(p.Statement)
+		if label == "" {
+			label = strings.TrimSpace(p.Observable)
+		}
+		if label == "" {
+			label = p.ID
+		}
+		nodes = append(nodes, graphNode{ID: nid, Kind: "plan", Label: label, Status: p.Status})
+		if p.HypothesisID != "" {
+			edges = append(edges, graphEdge{From: "hyp:" + p.HypothesisID, To: nid, Kind: "tests"})
+		} else {
+			edges = append(edges, graphEdge{From: rootID, To: nid, Kind: "plans"})
+		}
+		if p.JobID != "" {
+			edges = append(edges, graphEdge{From: nid, To: "job:" + p.JobID, Kind: "executes"})
+		}
+	}
+	for _, j := range jobs {
+		nid := "job:" + j.ID
+		nodes = append(nodes, graphNode{ID: nid, Kind: "job", Label: j.JobType, Status: j.Status.String()})
+		edges = append(edges, graphEdge{From: rootID, To: nid, Kind: "runs"})
+	}
+	for _, qr := range qecRuns {
+		nid := "qec:" + qr.RunID
+		nodes = append(nodes, graphNode{ID: nid, Kind: "qec_run", Label: qr.CodeFamily, Status: qr.MeasurementStatus})
+		edges = append(edges, graphEdge{From: rootID, To: nid, Kind: "records"})
+	}
+	for _, c := range claims {
+		nid := "claim:" + c.ID
+		nodes = append(nodes, graphNode{ID: nid, Kind: "claim", Label: c.Statement, Status: c.Verdict})
+		edges = append(edges, graphEdge{From: rootID, To: nid, Kind: "evaluates"})
+	}
+	for _, ms := range manuscripts {
+		nid := "ms:" + ms.ID
+		nodes = append(nodes, graphNode{ID: nid, Kind: "manuscript", Label: ms.Title, Status: ms.State})
+		edges = append(edges, graphEdge{From: rootID, To: nid, Kind: "publishes"})
+	}
+
 	payload := map[string]any{
 		"session_id":     sessionID,
 		"campaign":       campaign,
 		"hypotheses":     hypotheses,
 		"plans":          plans,
 		"jobs":           jobView,
+		"qec_runs":       qecRuns,
 		"claims":         claims,
 		"manuscripts":    manuscripts,
+		"nodes":          nodes,
+		"edges":          edges,
 		"summary":        summary,
 		"summary_report": report,
 		"counts": map[string]any{
 			"hypotheses": len(hypotheses), "plans": len(plans),
-			"jobs": len(jobView), "claims": len(claims), "manuscripts": len(manuscripts),
+			"jobs": len(jobView), "qec_runs": len(qecRuns),
+			"claims": len(claims), "manuscripts": len(manuscripts),
+			"nodes": len(nodes), "edges": len(edges),
 		},
 	}
 	if r.URL.Query().Has("since_seq") {

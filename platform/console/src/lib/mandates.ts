@@ -170,6 +170,25 @@ export async function signDiscoveryClaimWithCustody(
   };
 }
 
+export async function signManuscriptWithCustody(
+  sessionId: string,
+  manuscriptId: string,
+  contentHash: string,
+  expiry: string,
+): Promise<{ signer_pubkey_hex: string; signature_hex: string; expiry: string }> {
+  // Match Go's time.RFC3339 normalization (no fractional seconds) so server verification matches verbatim.
+  const normExpiry = expiry.trim().replace(/\.\d+Z$/, 'Z');
+  const msg = new TextEncoder().encode(
+    `kubona:manuscript_signoff:v1:${sessionId.trim()}:${manuscriptId.trim()}:${contentHash.trim()}:${normExpiry}`,
+  );
+  const { publicKeyHex, signature } = await signWithCustody(msg);
+  return {
+    signer_pubkey_hex: publicKeyHex,
+    signature_hex: bytesToHex(signature),
+    expiry: normExpiry,
+  };
+}
+
 export function verifySpendMandateLocally(mandate: SpendMandate): boolean {
   try {
     const payloadBytes = computeCanonicalPayload(

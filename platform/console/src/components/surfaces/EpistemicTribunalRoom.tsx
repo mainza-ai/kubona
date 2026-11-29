@@ -14,6 +14,7 @@ import { AgentPersona, CampaignState, TribunalTurn } from '@/types';
 import { streamTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages } from '@/lib/api';
 import { classifyTribunalVerdict } from '@/lib/verdict';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { MathText } from '@/components/common/MathText';
 
 interface TribunalRoomProps {
   hypothesisId?: string;
@@ -495,9 +496,12 @@ export function EpistemicTribunalRoom({
           <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-label-secondary">
             <div className="text-muted mb-1">Deliberation record ({turns.length} turns):</div>
             {turns.map((t, i) => (
-              <div key={i} className="py-1 border-t border-border first:border-0">
-                <span className="text-info-ink">[{t.role}]</span>{' '}
-                <span className="text-label-secondary">{t.content.slice(0, 220)}{t.content.length > 220 ? '…' : ''}</span>
+              <div key={i} className="py-1 border-t border-border first:border-0 space-y-0.5">
+                <span className="text-info-ink">[{t.role}]</span>
+                <MathText
+                  text={`${t.content.slice(0, 260)}${t.content.length > 260 ? '…' : ''}`}
+                  className="text-label-secondary font-sans"
+                />
               </div>
             ))}
           </div>
@@ -621,8 +625,12 @@ export function EpistemicTribunalRoom({
               </div>
 
               {/* Seat statement: live turn content, or an honest empty seat */}
-              <div className="p-2.5 rounded-control-compact bg-tile border border-border text-label text-label-secondary leading-relaxed my-2">
-                {item.statement ?? <span className="text-faint font-mono">— awaiting deliberation</span>}
+              <div className="p-2.5 rounded-control-compact bg-tile border border-border text-label text-label-secondary leading-relaxed my-2 overflow-x-auto">
+                {item.statement ? (
+                  <MathText text={item.statement} />
+                ) : (
+                  <span className="text-faint font-mono">— awaiting deliberation</span>
+                )}
               </div>
             </div>
 

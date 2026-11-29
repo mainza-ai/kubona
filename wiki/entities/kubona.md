@@ -2,7 +2,7 @@
 type: entity
 name: Kubona
 date: 2026-08-16
-updated: 2026-11-18
+updated: 2026-11-28
 tags: [kubona, platform]
 sources: [source-gap-analysis-plan]
 status: adopted
@@ -87,6 +87,17 @@ Kubona v1 is the production agent-native platform for **Quantum Circuit Co-Desig
   foundation underneath it must be genuinely open source.
 
 ## Architecture at a glance
+
+> ⚑ Prototype reality (2026-11-28, `develop` working tree): `platform/core`
+> (`kubonad`, **48** Go packages, **179** HTTP route patterns, **1222** Go tests,
+> ledger schema **22**, M1–M4 QEC/lab rail) + `platform/console` (Next.js 16 /
+> React 19, console inventory **215** contracts/schemas / **245** modeled
+> functions / **16** client-only / **0** unmodeled, **161** test files / **859**
+> cases) + `platform/bridge` &
+> `platform/kubona` (**7** MCP servers / **54** tools, **212** Python test files,
+> Frontier QEM suite) + Rust `qir-core` / `ifc-core` (**34** tests). See
+> [[autonomous-qec-discovery-and-lab-infrastructure]] and
+> [[hardware-validation-r2-2026-11-25]].
 
 > ⚑ Prototype reality (2026-11-18, `fe31d1af` + live Lean proof):
 > `platform/core` (`kubonad`, **48** Go packages, **156** HTTP route patterns,

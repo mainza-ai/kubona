@@ -152,9 +152,9 @@ describe('ModeRail in a real browser', () => {
       expect(element.getAttribute('aria-label'), id).toBeTruthy();
     }
 
-    const sentinels = screen.container.querySelectorAll('div[role="status"][aria-label^="Air-gap"]');
-    expect(sentinels).toHaveLength(1);
-    expect((sentinels[0] as HTMLElement).tabIndex).toBe(0);
+    const sentinel = screen.getByTestId('airgap-status-trigger').element();
+    expect(sentinel.getAttribute('aria-label')).toMatch(/^Air-gap:/);
+    expect((sentinel as HTMLElement).tabIndex).toBe(0);
   });
 });
 

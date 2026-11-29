@@ -65,19 +65,21 @@ describe('QecDiscoveryStudio in a real browser', () => {
     );
 
     const text = screen.container.textContent ?? '';
-    expect(text).toContain('Full-Group Proved Codes');
+    expect(text).toContain('Authoritative qec_runs');
+    expect(text).toContain('Best Frontier FOM');
+    expect(text).toContain('Lowest Measured LER');
     expect(text).toContain('6.00');
     expect(text).toContain('0.0166');
     expect(text).toContain('cal_8f65e57d6f49');
-    expect(text).toContain('PROVED (full group)');
-    expect(text).toContain('Full logical group certified');
-    expect(text).toContain('deadbeef1234');
+    expect(text).toContain('PROVED');
+    expect(text).toContain('full_logical_group');
+    expect(text).toContain('deadbeef12');
 
     // Switch SVG Frontier Plot to Noise Space tab and verify accessible aria-selected transition
     const noiseTab = screen.getByRole('tab', { name: /Noise Space/ });
     await noiseTab.click();
     expect(noiseTab.element().getAttribute('aria-selected')).toBe('true');
-    expect(screen.container.textContent ?? '').toContain('95% Wilson CI');
+    expect(screen.container.textContent ?? '').toContain('LER with Wilson CI');
   });
 
   it('dispatches a real Heron-r2 ledger-calibrated preset via /api/experiments', async () => {

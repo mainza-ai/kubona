@@ -15,7 +15,7 @@
   <a href="platform/core/"><img src="https://img.shields.io/badge/Go-Orchestrator-00ADD8?logo=go&logoColor=white" alt="Go" /></a>
   <a href="platform/crates/"><img src="https://img.shields.io/badge/Rust-QIR%20%26%20IFC-DEA584?logo=rust&logoColor=white" alt="Rust" /></a>
   <a href="platform/console/"><img src="https://img.shields.io/badge/Next.js-Sovereign%20Console-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-169%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
+  <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-170%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
   <a href="https://www.linkedin.com/in/mainza-kangombe-6214295"><img src="https://img.shields.io/badge/Author-Mainza%20Kangombe-0A66C2?logo=linkedin&logoColor=white" alt="Author" /></a>
 </p>
 
@@ -78,7 +78,9 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 ### 2. Autonomous Discovery, Research Pipeline & Epistemic Governance
 
 - **Closed-Loop Research Campaigns:** Plan, dispatch, evaluate, and automatically replan multi-step scientific campaigns from natural-language research goals (`then` / `->` / `;` pipelines via `/api/discovery/{plan,run}`).
-- **Hypotheses, Pre-Registered Plans & Knowledge Registry:** Generate evidence-grounded hypotheses, run Elo tournaments, shortlist candidates, author `$0`-capable pre-registered experimental plans, track causal lineage in a byte-budgeted Research Graph, and gate repeated negative results via the tenant-scoped Lab Knowledge registry.
+- **Hypotheses, Pre-Registered Plans & Knowledge Registry:** Generate evidence-grounded hypotheses, run Elo tournaments, shortlist candidates, author `$0`-capable pre-registered experimental plans, track causal lineage in a byte-budgeted Research Graph (typed session → hypothesis → plan → job → QEC run → claim → manuscript nodes/edges), and gate repeated negative results via the tenant-scoped Lab Knowledge registry.
+- **QEC Discovery & Multi-Agent Lab (M1–M4):** Authoritative `qec_runs` with deterministic `experiment_key`, staged `have_we_tried`, append-only notebook, CAS search checkpoints, content-addressed artifacts, `kubonad replay`, and air-gapped spool anchoring (M1); BPE-calibrated context budgets, cache-safe prompt assembly, verbatim `CONSTRAINTS`, three-stage compaction with ledger-validated checkpoints, and a 10-checkpoint clean-context restart drill (M2); bitemporal `lab_claims`/`lab_disputes` with write-time contradiction detection and feedback-gated lesson promotion/retirement (M3); durable leased `lab_tasks` plus typed schema-validated Blackboard envelopes with blinded coordinator cycles and W3C trace propagation (M4). See [`docs/lab-and-qec-discovery.md`](docs/lab-and-qec-discovery.md).
+- **Context-Engineered Long Campaigns:** Token budgets are model-aware, recalled memory sits before the trailing user turn for prefix-cache safety, and compaction preserves `CONSTRAINTS`; a checkpoint that drops a constraint or promotes an unevidenced claim is refused.
 - **Session Autonomy & Operator Oversight:** Per-session agentic mode (`agentic_enabled`) with stage autonomy policies (`suggest` / `approve` / `notify` / `act`), operator halt/unlock, policy history & rollback, action receipts with undo, per-tenant agentic defaults, and `/api/ops/science` telemetry.
 - **Machine-Enforced Claim Taxonomy:** Every experimental outcome is graded against its classical reference anchor (`verified`, `supported`, `plausible`, `speculative`, or `refuted`) under the Rayleigh-Ritz variational principle — never claiming quantum advantage from sub-FCI shot noise or by assertion.
 - **Persistent Scientific Memory:** Tenant-scoped associative memory with semantic + lexical recall, automatic pre-turn recall, decay/consolidation, temporal supersession, dedupe, live operator retraction (`POST /api/memory/retract`), and an operator-exportable temporal graph.
@@ -87,7 +89,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 ### 3. Cryptographic Provenance, Publication & Spend Settlement
 
 - **Signed, Hash-Chained Receipts:** Every run, peer review, and lifecycle action seals into an Ed25519-signed, SHA-256 hash-chained SQLite WAL ledger with SHA-256-prefixed claim/review IDs and fail-closed `AdminAction` replay protection.
-- **Server-Owned Branded Publications & RO-Crate Export:** Compose multi-format publications (`academic_preprint`, `white_paper`, `discovery_dossier`, `technical_report`) with the Milimo/Kubona logo, 9–12 evidence-hydrated sections, deterministic 300-DPI auto-generated PNG figures (`auto_figures: true`), real-table companion `paper.md` + `paper.html`, automated numeric & DOI-first Crossref citation verification (`POST /verify` with `verified: true` persistence), reproducible pdfTeX builds (`-no-shell-escape`), formal or empirical Zenodo deposit staging (`{"track": "empirical"}` after operator signoff), and complete **RO-Crate 1.1 + W3C PROV-JSON + CRediT** bundles (`GET /api/sessions/{id}/manuscripts/{mid}/export`).
+- **Server-Owned Branded Publications & RO-Crate Export:** Compose multi-format publications (`academic_preprint`, `white_paper`, `discovery_dossier`, `technical_report`) with the Milimo/Kubona logo, 9–12 evidence-hydrated sections, deterministic 300-DPI auto-generated PNG figures (`auto_figures: true`), real-table companion `paper.md` + `paper.html`, automated numeric & DOI-first Crossref citation verification (`POST /verify` with `verified: true` persistence), reproducible pdfTeX builds (`-no-shell-escape`), formal or empirical Zenodo deposit staging (`{"track": "empirical"}` after operator signoff), and complete **RO-Crate 1.1 + W3C PROV-JSON + CRediT** bundles (`GET /api/sessions/{id}/manuscripts/{mid}/export`). Drafts remain editable; built/signed manuscripts are immutable, and signoff/deposit accept an authenticated lab-admin WebCrypto Ed25519 signature as well as the operator bearer.
 - **Pre-Dispatch Fidelity & Calibration Gate:** Evaluates hardware `T₁`/`T₂`, two-qubit gate error, ZNE scale-folded circuit depth, closed-set known hardware backends, and calibration freshness (<24h) before admission, stamping deterministic `calibration_snapshot_id` (`cal_<sha256[:12]>`) and measured QPU `usage_seconds` onto every settled hardware workload.
 - **Governed Spend Ledger:** Enforces operator-signed WebCrypto Ed25519 mandates, pre-execution budget holds, and measured QPU runtime settlement for IBM Quantum, with credential-gated Quantinuum dispatch and local/simulator runtimes. IonQ, AWS Braket, Rigetti, and neutral-atom providers are catalogued capability rows that **fail closed** until a reviewed adapter lands.
 - **Machine-Checked Proofs:** 405 pre-registered Lean 4 challenges run inside a pinned, offline sandbox (Lean 4.34.1, comparator v4.34.0, `lean4export`, landrun). Only a kernel-accepted solution is attested as `live_kernel_proven`; signed attestations are verified against the configured comparator key. See [`docs/lean-comparator-runbook-2026-11-18.md`](docs/lean-comparator-runbook-2026-11-18.md).
@@ -100,7 +102,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 
 ### 5. The Sovereign Observatory Console
 
-- **Real-Time 3D Workbench & Full Oversight Surfaces:** Interactive Three.js molecular, orbital, proof-DAG, and hardware QPU visualizations paired with live Server-Sent Events (`SSE`) replay (`Last-Event-ID`), **Results Studio** (charts, **Research Pipeline**, and **Publication** workflow with numeric/citation verification and RO-Crate/PROV export), **Autonomy Cockpit** (stage policy, operator halt/rollback, action receipts/undo, science telemetry), **Experiment & Discovery Lab** (`Cmd+E` / `Ctrl+E`), keyless first-run lab bootstrap, restart-orphan loop settlement, dismissible floating shell popovers (click-away / `Escape` / close button), and an **Attention Director** presence dial (`Hands` / `Eyes` / `Ear` / `Away`) with ambient laboratory sound **muted by default**.
+- **Real-Time 3D Workbench & Full Oversight Surfaces:** Interactive Three.js molecular, orbital, proof-DAG, and hardware QPU visualizations paired with live Server-Sent Events (`SSE`) replay (`Last-Event-ID`), **Results Studio** (charts, QEC/multi-domain results, settled-job summaries, **Research Pipeline**, and **Publication** workflow with numeric/citation verification and RO-Crate/PROV export), **Blackboard Lab** (task leases, typed messages, coordinator cycles), **QEC Discovery Studio** (`qec_runs`, `have_we_tried`, notebook, claims, disputes, claim-scoped G4/G5 panels, G7 signoff), **Lab Claims Studio** (bitemporal claims/disputes/supersession), **Autonomy Cockpit** (stage policy, operator halt/rollback, action receipts/undo, science telemetry), **Experiment & Discovery Lab** (`Cmd+E` / `Ctrl+E`), keyless first-run lab bootstrap, restart-orphan loop settlement, dismissible floating shell popovers (click-away / `Escape` / close button), and an **Attention Director** presence dial (`Hands` / `Eyes` / `Ear` / `Away`) with ambient laboratory sound **muted by default**.
 
 ### 6. Performance & Memory Engineering
 
@@ -113,7 +115,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 
 ## Governed Experiment Matrix
 
-All 19 `experiment-result-v1` kinds execute through the governed Go job rail; the matrix below shows the principal capability families (14 rows, not one row per kind). Each result validates against [`platform/contracts/experiment-result-v1.schema.json`](platform/contracts/experiment-result-v1.schema.json), folds into campaign state, and renders in the Console's **Experiment & Discovery Lab** and **Results Studio**:
+All 25 `experiment-result-v1` kinds execute through the governed Go job rail; the matrix below shows the principal capability families (15 rows, not one row per kind). Each result validates against [`platform/contracts/experiment-result-v1.schema.json`](platform/contracts/experiment-result-v1.schema.json), folds into campaign state, and renders in the Console's **Experiment & Discovery Lab** and **Results Studio**:
 
 | Capability | Kind | Measurement | Classical Anchor |
 | --- | --- | --- | --- |
@@ -130,6 +132,7 @@ All 19 `experiment-result-v1` kinds execute through the governed Go job rail; th
 | **2D Quench Dynamics** | `lattice_dynamics` | Exact finite-size 2D TFIM $\langle Z \rangle(t)$ trajectory | Sparse Krylov `expm_multiply` time evolution |
 | **MaxCut QAOA** | `qaoa` (`qaoa_run`) | Shot-sampled cut value, approximation ratio, scalable `M3` readout mitigation & `CVaR` tail aggregation | Exact brute-force MaxCut |
 | **Math Conjecture** | `conjecture` | Exact symbolic/rational search + holdout verification | Finite-scope holdout certificate + known-law registry |
+| **QEC Code Discovery** | `qec_code_eval`, `qec_distance`, `qec_memory_sim`, `qec_campaign_a`, `qec_campaign_b`, `qec_magic_state_search` | qLDPC/stabilizer evaluation, exact MILP distance, Stim memory LER, MAP-Elites evolution, magic-state verification | GF(2)/MILP, BP+OSD/LSD, exact stabilizer verifier |
 | **Discovery Protocol** | `/api/discovery/{plan,run}` | 1–5 sequential governed jobs (`then` / `->` / `;` pipelines) | Deterministic planner + ledger-linked job summaries |
 
 ### Frontier Quantum Error Mitigation Suite (`platform/kubona/mitigation/`)
@@ -157,7 +160,7 @@ All 19 `experiment-result-v1` kinds execute through the governed Go job rail; th
 | [`platform/kubona/`](platform/kubona/) | **Python Runtime, QEM & MCP** | Frontier QEM engine (`mitigation/`: Givens/LUCJ/Z₂ tapering, ISA-RZ CDR/`vnCDR`, `VD`+`M3`, `EV`+`M3`, `M3`, `NoiseLearnerV3` `PEA`/`PEC`, `SQD`, `QSE`, 1/2-RDM purification, Power Gate), 7 MCP servers (54 tools; unified `stdio` + Streamable HTTP `/mcp` with profiles, Resources & Prompts: `execution`, `compiler`, `cost`, `provenance`, `control`, `science`, `world`), mixed-state autodiff, ansatz transfer priors, and register packing. |
 | [`platform/console/`](platform/console/) | **Sovereign Console (`:3000`)** | Next.js operator workbench with Spatial Canvas (3D Observatory), Results Studio, Experiment & Discovery Lab (`Cmd+E`), Epistemic Tribunal, Flight Recorder, and WebCrypto Ed25519 signing. |
 | [`platform/contracts/`](platform/contracts/) | **Shared Contracts** | JSON schemas (`experiment-result-v1`, OpenAPI, console contract inventory), error catalog, rate cards, and device calibration profiles. |
-| [`wiki/`](wiki/) | **Blueprint Wiki** | 169 cross-linked design, entity, and audit pages validated in CI by `scripts/wiki-lint.py --strict`. |
+| [`wiki/`](wiki/) | **Blueprint Wiki** | 170 cross-linked design, entity, and audit pages validated in CI by `scripts/wiki-lint.py --strict`. |
 
 ---
 
@@ -283,7 +286,7 @@ bash scripts/perf-gate.sh
 python3 scripts/wiki-lint.py --strict
 ```
 
-### Hardware evidence status (2026-11-26)
+### Hardware evidence status (2026-11-28)
 
 - **All-gate ZNE (`ibm_kingston` `[149, 150]`, `ibm_fez` `[142, 143]`; `3.799795 RU`):** Three 5-scale, 8192-shot jobs yielded ZNE deltas of **7.365 mHa (±6.924)**, **0.483 mHa (±9.111)**, and **5.595 mHa (±10.028)** — every run failed model adequacy or the paired difference CI. A post-run raw-count audit localized the `s = 1.5` kink to `_fold_local_all` tail-slicing (which jumped `logical_2q` `2 → 4` at `s = 1.5` and held `4` at `s = 2.0`), confirmed that 8192-shot `ibm_fez` scale-1 baselines agreed to `0.665 mHa` (`0.20σ`), and separated raw vs. diagonal-TREX baselines. The folder now uses stratified proportional 1Q/2Q folding with duplicate-2Q/divergence refusal; **no further ZNE shots** were dispatched.
 - **Phase-6 Same-Batch CDR (`ibm_fez` `[142, 143]`, Open Plan `$0.00`; `0.384519 RU / 19 s` remain):** Four full same-batch **QWC + live 4×4 readout + `Z2` symmetry + ODR CDR** runs completed:

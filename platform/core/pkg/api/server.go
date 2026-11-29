@@ -3258,7 +3258,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 
 	// History mirrors generateCopilotResponse (same system contract).
 	recentMsgs, _ := s.sessionMgr.GetMessages(sessionID)
-	history := []llm.ChatMessage{{Role: "system", Content: s.copilotSystemPrompt() + s.proposalDismissalContext(sessionID)}}
+	history := []llm.ChatMessage{{Role: "system", Content: s.copilotSystemPrompt() + s.proposalDismissalContext(sessionID) + s.settledJobsContextSummary(sessionID)}}
 	for _, m := range recentMsgs {
 		if m.Role == "user" || m.Role == "assistant" {
 			history = append(history, llm.ChatMessage{Role: m.Role, Content: m.Content})
@@ -3766,7 +3766,7 @@ func (s *Server) generateCopilotResponse(ctx context.Context, sessionID, content
 	recentMsgs, _ := s.sessionMgr.GetMessages(sessionID)
 	var history []llm.ChatMessage
 
-	sysPrompt := s.copilotSystemPrompt() + s.proposalDismissalContext(sessionID)
+	sysPrompt := s.copilotSystemPrompt() + s.proposalDismissalContext(sessionID) + s.settledJobsContextSummary(sessionID)
 	history = append(history, llm.ChatMessage{Role: "system", Content: sysPrompt})
 	for _, m := range recentMsgs {
 		if m.Role == "user" || m.Role == "assistant" {

@@ -2,7 +2,7 @@
 type: concept
 tags: [architecture, diagram, implementation, tripartite]
 date: 2026-10-12
-updated: 2026-11-20
+updated: 2026-11-28
 status: living
 sources: [source-frontier-repo-audit-2026]
 ---
@@ -19,6 +19,29 @@ sources: [source-frontier-repo-audit-2026]
 > prototype does today. **Refresh duty:** re-verify node-by-node after any slice that
 > adds/removes a service, port, store — a stale map is worse than none.
 >
+> ⚑ **Node delta (2026-11-28, `develop` working tree; ledger schema 22):**
+> - **Edge (`kubonad :8080`):** **179** HTTP route patterns (**206** OpenAPI
+>   paths, **243** operations) — adds the QEC discovery rail
+>   (`/api/qec/runs`, `/have-we-tried`, `/notebook`, `/spool/ingest`,
+>   `/report-lint`, `/claims`, `/disputes`) and the multi-agent lab
+>   (`/api/lab/board`, `/api/lab/tasks`, `/api/lab/tasks/lease`,
+>   `/api/lab/cycle`, `/api/sessions/context/restart-drill`,
+>   `/api/memory/lessons/reconcile`).
+> - **Stores:** schema **22** — M1 `qec_runs`/notebook/checkpoints, M3
+>   `lab_claims`/`lab_disputes`, M4 `lab_tasks`/typed Blackboard; content-addressed
+>   artifacts and `RunManifest`; `kubonad replay <run_id>` is read-only.
+> - **Console (`:3000`):** **Blackboard Lab**, **QEC Discovery Studio** (runs,
+>   have-we-tried, notebook, claims/disputes, claim-scoped G4/G5, G7 signoff),
+>   **Lab Claims Studio**, typed **Research Pipeline** graph, editable publication
+>   drafts with lab-admin WebCrypto Ed25519 signoff, immutable signed manuscripts,
+>   and a copilot settled-jobs context summary.
+> - **Counts:** **48** Go packages (**1222** Go tests), **212** Python test files,
+>   **161** console test files (**859** cases), **34** Rust tests, **7** MCP servers
+>   (**54** tools), **170** wiki pages; `docs/repo-counts.md` is authoritative.
+> - **QEM:** CDR (same-batch QWC + live 4×4 readout + `Z2` + ODR) solved model
+>   adequacy and raw separation on 4/4 `ibm_fez` runs; **0.384519 RU / 19 s** remain.
+>   Full evidence: [[hardware-validation-r2-2026-11-25]].
+
 > ⚑ **Node delta (2026-11-20, `0fdba803` / `853a476e`):**
 > - **Edge (`kubonad :8080`) & MCP (`:8123`):** `156` HTTP routes plus HTTP
 >   RO-Crate 1.1 / W3C PROV-JSON / CRediT manuscript export
@@ -129,7 +152,7 @@ flowchart TB
     end
 
     subgraph EDGE["kubonad edge :8080"]
-        API["pkg/api<br/>156 routes (docs/repo-counts.md)<br/>bearer + session edge auth, proposals, claims,<br/>skills, evals, allowances, approvals, notifications"]
+        API["pkg/api<br/>179 routes (docs/repo-counts.md, 2026-11-28)<br/>bearer + session edge auth, proposals, claims,<br/>skills, evals, allowances, approvals, notifications,<br/>QEC runs/claims, lab board/tasks"]
         RPC["POST /api/a2a/v1<br/>JSON-RPC: card, status, 402-gated submit<br/>self-signed delegation refused"]
         EV["events/stream SSE<br/>canvas layout persist"]
     end

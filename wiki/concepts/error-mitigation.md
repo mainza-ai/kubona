@@ -2,7 +2,7 @@
 type: concept
 name: Quantum Error Mitigation
 date: 2026-08-16
-updated: 2026-11-26
+updated: 2026-11-28
 tags: [error-mitigation, noise]
 sources: [source-architecture-paper, source-gap-analysis-plan]
 status: adopted
@@ -93,14 +93,47 @@ G6 fails closed on an invalid axis, inadequate model, overlapping difference CI,
 `|Δ| > 1.6 mHa`.
 
 The corrected axis was exercised on hardware on 2026-11-26 (three 5-scale, 8192-shot
-jobs on `ibm_kingston` and `ibm_fez`). The axis was valid in every run, but R2 is still
-not achieved: ZNE points were 7.365, 0.483, and 5.595 mHa; every run failed model
-adequacy (χ²_red 1.53–4.81) and the paired difference CI. Two identical `ibm_fez` runs
+jobs on `ibm_kingston` and `ibm_fez`). The axis was valid in every run, but ZNE is
+still not achieved: points were 7.365, 0.483, and 5.595 mHa; every run failed model
+adequacy (χ²_red 1.53–4.81) or the paired difference CI. Two identical `ibm_fez` runs
 on the same calibration differed by **5.112 mHa**. The fixed-asymptote model is the
 blocker: the non-identity expectations do not decay to zero (non-unital noise), and a
-free asymptote is unidentifiable over this noise range. More shots cannot fix it; the
-residual floor is ~2.5 mHa per scale. **6.200205 RU / 369 s remain**; no further ZNE
-shots are authorized. The next spend is a calibrated non-unital noise-model/PEC or CDR
-pilot with the same claim gates.
+free asymptote is unidentifiable over this noise range. More ZNE shots cannot fix it;
+the residual floor is ~2.5 mHa per scale.
+
+## Phase-6 CDR and the Frontier QEM suite (2026-11-26/28)
+
+Four same-batch **QWC + live 4×4 asymmetric readout + Bonet-Monroig `Z2` + ODR CDR**
+jobs ran on `ibm_fez` (`C1`–`C4`) and consumed the remaining budget, leaving
+**0.384519 RU / 19 s**:
+
+| Run | CDR signed Δ (mHa) | 95% CI | χ²_red (p) | Diff vs raw | G6 |
+|---|---:|---:|---:|---:|---|
+| C1 | **−0.195** | ±5.981 | 1.147 (0.322) | 6.4σ | 6/6, 40/40 |
+| C2 | **−5.554** | ±5.660 | 0.426 (0.935) | 7.9σ | 5/6, 38/40 |
+| C3 | **−1.182** | ±3.381 | 1.232 (0.264) | 12.1σ | 6/6, 40/40 |
+| C4 | **−1.793** | ±3.086 | 0.828 (0.602) | 12.8σ | 5/6, 38/40 |
+
+`C3+C4` pool to **`|Δ| = 1.515 ± 2.280 mHa`**, `C3`/`C4` agree to `0.610 mHa`
+(`0.26σ`), and all four runs show zero inter-run heterogeneity (`Cochran Q = 2.09`,
+`df = 3`). **Estimator adequacy, raw separation, and run-to-run consistency are
+solved and reproduced 4/4 times.** Strict consecutive single-job `≤ 1.6 mHa`
+reproduction remains **0.193 mHa** open (`C4`).
+
+The Frontier QEM suite landed in `4313fc66` (`platform/kubona/mitigation/`): 1-CZ
+Givens + `ParityMapper`/`Z2Symmetries` tapering + LUCJ; Compile-Once ISA Virtual-`RZ`
+CDR with CPTP contractive slope, `per_group`, and `vnCDR`; general `N`-qubit
+Transversal `VD + M3`; `EV + M3`; matrix-free `M3` + `CVaR` QAOA; `NoiseLearnerV3`
+SPL `PEA`/`PEC`; `SQD` (S-CORE), `QSE`, and McWeeny 1-RDM/2-RDM purification;
+universal QWC; and the Pre-Dispatch Power Gate with `mitigation="AUTO"`. Offline
+20-seed realistic Heron non-unital stress: Givens + ISA-RZ CDR cleared single-job
+chemical accuracy on **18/20 (90%)** seeds (`mean |Δ| = 0.818 mHa` vs `14.294 mHa`
+raw), and `VD + M3` suppressed deep 13-CX error **11.6×** (`+38.6 → +3.33 mHa`).
+
+**Current claim state:** R2 is not achieved. No further QPU spend is authorized in
+this Open Plan period. The pre-registered next-cycle command is
+`scripts/run_peer_reviewed_experiment.py --mode hardware --mitigation cdr --ansatz givens --target-shots 131072,98304 --shots 8192`.
+Full evidence: [[hardware-validation-r2-2026-11-25]] and
+[`docs/error-mitigation.md`](../../docs/error-mitigation.md).
 
 Related: [[mitiq]] · [[barren-plateau]] · [[circuit-cutting]] · [[nisq-and-hybrid-orchestration]] · [[hardware-validation-r2-2026-11-25]]

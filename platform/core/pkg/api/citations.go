@@ -396,5 +396,83 @@ func (s *Server) sessionEvidenceObservations(sessionID string) []ToolObservation
 	return out
 }
 
+// settledJobsContextSummary builds a compact, deterministic index of the latest
+// completed result per distinct job_type in this session (F-06) so Copilot
+// never falsely reports settled jobs (e.g. geometry_optimization, spin_chain,
+// thermodynamic_limit) as "not observed" when a campaign holds 10+ runs.
+func (s *Server) settledJobsContextSummary(sessionID string) string {
+	if sessionID == "" || s.jobRunner == nil {
+		return ""
+	}
+	jobsList, err := s.jobRunner.ListJobs(sessionID, 100)
+	if err != nil || len(jobsList) == 0 {
+		return ""
+	}
+	seenKind := map[string]bool{}
+	var lines []string
+	for _, j := range jobsList {
+		if j == nil || j.Status != pb.JobStatus_JOB_STATUS_COMPLETED || len(j.ResultJSON) == 0 {
+			continue
+		}
+		if seenKind[j.JobType] {
+			continue
+		}
+		seenKind[j.JobType] = true
+		var res map[string]any
+		if json.Unmarshal(j.ResultJSON, &res) != nil {
+			continue
+		}
+		var parts []string
+		for _, k := range []string{
+			"molecule", "code_name", "model", "n", "k", "d", "d_kind", "fom",
+			"energy", "energy_exact", "fci_exact_energy", "delta_mha",
+			"optimized_bond_distance", "reaction_energy", "reaction_energy_exact",
+			"gap", "optimal_cut", "ler", "ci_low", "ci_high", "d_circ",
+			"best_schedule", "p_physical", "decoder", "gamma", "verified",
+			"bond_dim", "shots", "claimable",
+		} {
+			if v, ok := res[k]; ok && v != nil {
+				parts = append(parts, k+"="+formatCompactScalar(v))
+			}
+		}
+		if tl, ok := res["thermodynamic_limit"].(map[string]any); ok {
+			if eps, ok2 := tl["energy_per_site"]; ok2 {
+				parts = append(parts, "limit_energy_per_site="+formatCompactScalar(eps))
+			}
+		}
+		if len(parts) > 0 {
+			lines = append(lines, "- "+j.JobType+" (job_id="+j.ID+"): "+strings.Join(parts, ", "))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\nSettled experiment index for active session " + sessionID + " (latest completed job per experiment kind — authoritative ledger measurements):\n" + strings.Join(lines, "\n") + "\n"
+}
+
+func formatCompactScalar(v any) string {
+	switch x := v.(type) {
+	case float64:
+		if math.Trunc(x) == x && math.Abs(x) < 1e9 {
+			return strconv.FormatInt(int64(x), 10)
+		}
+		return strconv.FormatFloat(x, 'f', 6, 64)
+	case bool:
+		return strconv.FormatBool(x)
+	case string:
+		if len(x) > 48 {
+			return x[:48]
+		}
+		return x
+	default:
+		b, _ := json.Marshal(x)
+		s := string(b)
+		if len(s) > 48 {
+			return s[:48]
+		}
+		return s
+	}
+}
+
 // citationPromptRule is the fixed instruction appended to the copilot prompt.
 const citationPromptRule = "When you state a numeric value that came from a tool observation, put its observation id in square brackets immediately after the number (for example -1.13727 [o2]). Never cite an id that was not shown in an observation. A significant number without a citation is treated as unverified by the console."

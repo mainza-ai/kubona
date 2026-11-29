@@ -2,7 +2,7 @@
 type: concept
 name: Audit Topology & Live Verification Map
 date: 2026-10-21
-updated: 2026-11-18
+updated: 2026-11-28
 tags: [architecture, diagram, deployment, verification, audit]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-llm-circuit-codesign-2026]
 status: living
@@ -21,6 +21,15 @@ status: living
 > rails (`--db /tmp/…`, host bridge + UDS socket), plus the 2026-10-29
 > governed live-QPU probe (estimate→reserve→cancel→settle, ledger-sealed).
 >
+> **Update (2026-11-28):** `kubonad` serves **179** route patterns (**206**
+> OpenAPI paths, **243** operations) on ledger schema **22**; the edge adds the
+> QEC discovery rail (`/api/qec/runs`, `/have-we-tried`, `/notebook`,
+> `/spool/ingest`, `/report-lint`, `/claims`, `/disputes`) and the multi-agent
+> lab (`/api/lab/board`, `/api/lab/tasks`, `/api/lab/tasks/lease`,
+> `/api/lab/cycle`, `/api/sessions/context/restart-drill`,
+> `/api/memory/lessons/reconcile`). No new ports or compose services; the
+> topology below remains the verified deployment wiring.
+
 > **Update (2026-11-18):** `kubonad` serves **156** route patterns; console
 > contracts are **191** modeled / **16** client-only / **0** unmodeled across
 > **166** OpenAPI paths / **165** schemas; raw-palette debt is **0** and the
@@ -85,7 +94,7 @@ flowchart TB
 
     subgraph DOCKER["compose.prod.yml (kubona-prod_*)"]
         CONSOLE["console :3000<br/>static bundle, no secrets baked"]
-        KUBONAD["kubonad :8080<br/>156 routes (docs/repo-counts.md, 2026-11-18)<br/>bearer|session edge auth, shared FidelityGate<br/>approvals, notifications, verification ingest"]
+        KUBONAD["kubonad :8080<br/>179 routes (docs/repo-counts.md, 2026-11-28)<br/>bearer|session edge auth, schema 22, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
         BRIDGE["bridge UDS unix:///run/kubona/bridge.sock<br/>shared bridge-sock volume, NO TCP in prod"]
         VOL["kubona-state volume<br/>kubona.db (SQLite, single writer)<br/>bridge-sock volume (UDS only)"]
     end

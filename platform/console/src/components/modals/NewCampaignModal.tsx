@@ -239,7 +239,7 @@ function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps,
               Initiate Discovery Exploration
             </h2>
             <p className="text-label text-muted mt-1 leading-relaxed">
-              Configure your molecular target, establish classical ground truth anchors, and set sovereign guardrails.
+              Configure your scientific target (molecular chemistry, spin models, or QEC multi-domain), establish classical ground-truth anchors, and set sovereign guardrails.
             </p>
           </div>
 
@@ -273,7 +273,7 @@ function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps,
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="block text-label font-semibold text-text">
-                Target Chemical System
+                Target Scientific System
               </label>
               <span className="text-[12px] text-muted font-mono">
                 PySCF ab-initio anchor available on run

@@ -1,5 +1,7 @@
 # Circuit Codesign Engine
 
+> Attempt records, claims, disputes, replay, and the multi-agent lab rail are documented in [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md).
+
 Kubona's Circuit Codesign subsystem implements evaluator-guided fault-tolerant circuit synthesis, durable evaluation receipting, multi-objective frontier search, seven-gate circuit claims (`C0`–`C7`), and cross-domain QEC logical-gate and magic-state factory verification.
 
 ## Architecture & Module Map

@@ -564,17 +564,28 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
 
         {messages.length === 0 && campaign && (() => {
           const starterTarget = campaign.quantum_factors?.target_molecule || campaign.target_system || '';
-          const starterSubject = starterTarget || 'target system';
+          const isMulti = /qec-multidomain|multi-domain/i.test(starterTarget);
+          const starterSubject = isMulti ? 'this multi-domain campaign' : (starterTarget || 'target system');
           return (
           <div className="pt-1 space-y-2 text-left">
             <button
-              onClick={() => void chat.send(`Map ${starterSubject} ground state potential energy surface across nuclear coordinates`)}
+              onClick={() =>
+                void chat.send(
+                  isMulti
+                    ? 'Summarize all settled QEC codes, LERs, and chemistry/spin benchmarks in this campaign'
+                    : `Map ${starterSubject} ground state potential energy surface across nuclear coordinates`,
+                )
+              }
               className="w-full p-3 rounded-card bg-surface hover:bg-raised border border-border hover:border-accent-edge text-label text-label-secondary hover:text-text transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] flex items-center justify-between group"
             >
               <div className="flex items-center space-x-2.5 min-w-0">
                 <span className="text-warning text-[12px] shrink-0">✦</span>
                 <span className="font-medium truncate">
-                  {starterTarget ? `${starterTarget} Potential Energy Surface` : 'Potential Energy Surface'}
+                  {isMulti
+                    ? 'Summarize QEC Frontier & Multi-Domain Results'
+                    : starterTarget
+                      ? `${starterTarget} Potential Energy Surface`
+                      : 'Potential Energy Surface'}
                 </span>
               </div>
               <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted group-hover:text-accent-ink group-hover:translate-x-0.5 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter]" />
