@@ -51,7 +51,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > `docs/local-deployment.md`; evidence and residual operator items:
 > [[remaining-work]] and [[audit-topology-map]].
 
-## The eleven sources ingested
+## The fourteen sources ingested
 
 | Source | What it provides |
 |---|---|
@@ -66,6 +66,9 @@ ledger receipt, a cited anchor), never to an assertion.
 | [[source-magic-state-cultivation-2026]] | Google Willow cultivation (Science Oct 2026, tracked): `~40×` cut, `99.99%` T-fidelity, d3-color→d5-surface graft; magic-state economics for costing |
 | [[source-agentic-science-frontier-2026]] | Agentic-science frontier research: benchmark design, autonomy ladders, oversight modes, and the AG-1…AG-24 program |
 | [[source-world-labs-atlas-2026]] | World Labs Atlas: image-to-3D/splat generation, posed-image cameras, and the offline asset rails |
+| [[source-alien-space-of-science-2026]] | Coherence vs cognitive availability; idea atoms; alien sampling; temporal recovery, portfolio diversity, collapse mode, limits | [[alien-space-of-science]], [[availability-adjusted-discovery-value]], [[kubona-alien-sampler]] |
+| [[source-lacuna-research-map-2026]] | Papers → concepts → directions → proposals, source trails, deep research, benchmarks; **318 quantum directions** measured | [[lacuna]], [[research-map-and-directions]], [[lacuna-quantum-coverage-2026-11-29]] |
+| [[source-lacuna-research-mcp-2026]] | Hosted read-only MCP (18 tools), measured latencies/sizes, scope/entity caveats | [[lacuna]], [[mcp-and-context-flooding]] |
 
 ## The synthesis (current best understanding)
 
@@ -179,6 +182,18 @@ ledger receipt, a cited anchor), never to an assertion.
     by an in-platform model explorer and direct streaming downloader via [[hugging-face-hub]]
     ([[multimodal-mission-control-and-custom-agents]]).
 
+13. **Literature maps and cognitive availability are the missing epistemic axis:**
+    Kubona can prove what it ran, but not whether a direction is *cognitively
+    available* to the field. The Alien Space decomposition (coherence vs
+    community-relative availability), Lacuna's source-linked paper→concept→
+    direction map (ML-first but with **318 quantum directions**), and a Kubona
+    in-house sampler on its own experiments/data form a dual-track program:
+    consume the external map (Track A) and build the measured, runnable,
+    lab-relative sampler (Track B) in parallel. Execution availability — can a
+    lab actually run it? — is the extension no current map measures
+    ([[alien-space-of-science]], [[research-map-and-directions]],
+    [[kubona-alien-sampler]], [[lacuna-quantum-coverage-2026-11-29]]).
+
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
   `~/.git-credentials` because `credential.helper=store` is set globally — an operator-machine
@@ -239,9 +254,10 @@ ledger receipt, a cited anchor), never to an assertion.
 
 ## Where the blueprint is unsettled
 
-The full ledger of undecided and under-understood items is [[questions]] — all
-sections settled, 0 open rows (mechanically enforced: any `status: open-question`
-page without a questions row fails `wiki-lint --strict`). Three tensions are worth naming here because they are strategic rather than technical:
+The full ledger of undecided and under-understood items is [[questions]] —
+Sections A–G are settled; **Section H opened 14 questions (Q-69…Q-82)** for the
+Lacuna/Alien Space program (mechanically enforced: any `status: open-question`
+page without a questions row fails `wiki-lint --strict`). Four tensions are worth naming here because they are strategic rather than technical:
 
 - **Open-source vs. qBraid's 34-device lead.** Kubona deliberately starts with 2–3
   providers and differentiates on the agentic governance layer. Is that enough? See

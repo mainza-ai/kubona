@@ -27,7 +27,10 @@ SOURCE_KEYS = {"source-architecture-paper", "source-gap-analysis-plan",
                "source-llm-circuit-codesign-2026",
                "source-magic-state-cultivation-2026",
                "source-world-labs-atlas-2026",
-               "source-agentic-science-frontier-2026"}
+               "source-agentic-science-frontier-2026",
+               "source-alien-space-of-science-2026",
+               "source-lacuna-research-map-2026",
+               "source-lacuna-research-mcp-2026"}
 META_PAGES = {"index", "log"}
 REQUIRED = ("type", "tags", "date", "updated", "status")
 WIKI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wiki")

@@ -144,9 +144,9 @@ layer** (maintainer synthesis).
 > ⚑ Gate-status update (2026-11-28, `develop` working tree):
 > - **Counts & contracts:** `docs/repo-counts.md` records **179** HTTP route
 >   patterns, **208** OpenAPI paths (**245** operations), **48** Go packages
->   (**1237** Go test functions), **212** Python test files, **161** console test
+>   (**1237** Go test functions), **212** Python test files, **168** console test
 >   files (**900** cases), **34** Rust tests, **7** MCP servers (**54** tools),
->   and **171** wiki pages. Ledger schema is **22** (M1 `qec_runs`, M2 context
+>   and **184** wiki pages. Ledger schema is **22** (M1 `qec_runs`, M2 context
 >   checkpoints, M3 `lab_claims`/`lab_disputes`, M4 `lab_tasks`/Blackboard).
 > - **QEC/lab rail:** authoritative `qec_runs` with deterministic `experiment_key`,
 >   staged `have_we_tried`, notebook, CAS search checkpoints, content-addressed
@@ -163,6 +163,25 @@ layer** (maintainer synthesis).
 > - **Still open:** P3 third-party review, P4 merged outside provider, P5 live
 >   monetization, general-chemistry residuals, live hardware validation of
 >   PEC/VD/EV/SQD/QSE, and manual VoiceOver/NVDA sign-off.
+
+> ⚑ Gate-status update (2026-11-29, literature map & availability program):
+> - **New work-list:** Section H opened **Q-69…Q-82** for the Lacuna Research
+>   MCP / Alien Space program; L0–L6 are the acceptance criteria. No product code
+>   has landed yet.
+> - **Track A (external map):** sidecar connector to Lacuna's public API with a
+>   Kubona `literature` MCP server, cache, air-gap refusal, source receipts, and
+>   domain filtering. Lacuna's live map has **318 quantum directions**, 2,961
+>   QEC papers, quantum concepts/proposals — ML-first but not ML-only — with
+>   uneven retrieval precision and author/venue resolution.
+> - **Track B (in-house sampler):** start an Alien-style sampler on Kubona's own
+>   measured data in parallel (846 jobs, 23 job types, 111 hypotheses, 52 plans,
+>   288 claims, 91 QEC runs), extending availability with **execution
+>   feasibility** (provider/budget/calibration). MVP = one domain (QEC), 10
+>   proposals, 3 runnable plans, shared evaluation with Lacuna.
+> - **Gate:** no literature-derived proposal may bypass measured-claim, budget,
+>   risk, or ledger gates; cross-tenant sampler data requires explicit grants.
+>   See [[lacuna-alien-space-integration-audit-2026-11-29]] and
+>   [[kubona-alien-sampler]].
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
