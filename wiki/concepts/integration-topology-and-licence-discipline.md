@@ -40,6 +40,7 @@ development ends, so the URL is the durable reference):
 | PennyLane | `github.com/PennyLaneAI/pennylane` | Apache-2.0 | Candidate; the differentiable engine itself; we ship against it, not a fork ([[differentiable-quantum-stack]]) |
 | QASM3 grammar | `github.com/openqasm/openqasm` | Apache-2.0 | Candidate; `source/grammar/qasm3{Lexer,Parser}.g4` is the parse contract we validate front-ends against |
 | LLVM/MLIR | `github.com/llvm/llvm-project` | Apache-2.0 + LLVM exception | **External binary**, not a submodule — the monorepo is never vendored |
+| Lacuna Research MCP / map | `github.com/tiptreesystems/lacuna-research-mcp` | MIT adapter; hosted service terms | **Sidecar** — read-only hosted map; cache/policy/air-gap; adapter code submodule-able but not required; no correctness dependency |
 
 Everything else in `dev-docs/submodules/` (`NVIDIA/Model-Optimizer`, `dream-num/univer`,
 `actions/runner-images`, `tt-a1i/archify`, …) is currently **reference-grade**: we read the pattern,

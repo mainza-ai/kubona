@@ -26,7 +26,30 @@ status: tracked
 > **Historical note (updated 2026-10-17):** The numbered findings below record the state of
 > the tree at the 2026-10-04 forensic baseline (see [[forensic-audit-2026]]) before Phases
 > 1–6, Waves 0–2, Cloudroom S1–S8, REA R0–R6, leanrea L1–L5, M0–M6, and A1–A4 landed. See
-> the `## Critical (structural)` table below for current verified status.
+> the `## Literature map & availability (2026-11-29)
+
+The Lacuna/Alien Space audit opened **A-01…A-28**; the full register, surface
+matrix, and plan are in
+[[lacuna-alien-space-integration-audit-2026-11-29]]. The load-bearing gaps:
+
+- **A-01/A-02/A-03** — no literature map/directions, no availability axis, no
+  concept/atom layer; literature is flat arXiv/OpenAlex keyword search and
+  novelty is lexical containment.
+- **A-04/A-05** — no external-retrieval policy/air-gap gate and no external MCP
+  federation; the gateway mounts only local servers.
+- **A-16/A-22/A-23** — Lacuna's quantum layer is substantial (318 directions,
+  2,961 QEC papers) but retrieval precision and author/venue/institution
+  resolution are unreliable; domain filtering/reranking is mandatory.
+- **A-25/A-26/A-27/A-28** — Kubona has no experiment-atom representation,
+  lab-relative/execution availability, cross-tenant sampler privacy policy, or
+  first-class negative-result atoms; its 846-job ledger is the sampler corpus.
+- **A-06/A-07/A-08/A-12** — no portfolio diversity/collapse monitoring, temporal
+  validation, page-level source trails, or map-grounded peer review.
+
+Track A (Lacuna sidecar) and Track B (in-house sampler, L3a) start in parallel;
+see [[kubona-alien-sampler]].
+
+## Critical (structural)` table below for current verified status.
 
 A systematic audit on 2026-10-04 revealed that over 90% of what was documented in the blueprint across the
 89 wiki pages, the 7 Observatory Surfaces, and 25 audited dev-docs repositories was at that time either

@@ -51,6 +51,29 @@ The Preview Gallery audit opened Q-62…Q-68; all were answered the same day
 during the implementation program. The answers are in the Closed table below
 and the evidence is on [[preview-gallery-audit-2026-11-29]].
 
+## H · Literature map & alien ideation (opened 2026-11-29)
+
+Opened by [[lacuna-alien-space-integration-audit-2026-11-29]]. These gate the
+L0–L6 plan; none is a task list — each is a design choice with a recommended
+answer in the audit.
+
+| # | Rank | Question | Blocks / where |
+|---|---|---|---|
+| **Q-69** | P0 | Integrate Lacuna via a Kubona **`literature` MCP server over its public API** (recommended), add generic **external-MCP federation**, or self-host/vendor the MIT MCP adapter? | A-05; L1; [[mcp-and-context-flooding]] |
+| **Q-70** | P0 | Should hosted retrieval be **default-off opt-in with air-gap refusal and query redaction** (recommended), or default-on for single-lab local deployments? | A-04; L0; [[security-and-pqc]] |
+| **Q-71** | P1 | Use **Lacuna's quantum layer** (**318** directions, 2,961 QEC papers, quantum concepts/proposals) as the seed corpus and navigation map, or build a quantum corpus first? | A-16/A-22/A-23; L1/L2; [[lacuna-quantum-coverage-2026-11-29]] |
+| **Q-72** | P1 | Consume Lacuna's **quantum-relevant proposals** (ML-calibrated), build Kubona's own **quantum Alien sampler**, or both with domain labels (recommended)? | A-02/A-16; L3; [[quantum-alien-space]] |
+| **Q-73** | P1 | Define availability as **cognitive only**, or cognitive **and execution/lab feasibility** (recommended)? | L3; [[availability-adjusted-discovery-value]] |
+| **Q-74** | P1 | Adopt **availability-adjusted discovery value + portfolio diversity** as official evaluation axes? | A-06/A-07; L4; [[evaluation-and-benchmarks]] |
+| **Q-75** | P2 | Where does the **Research Map** live: new proofs tab, a panel inside Results Studio, or both? | A-18; L5; [[ui-ux-vision]] |
+| **Q-76** | P1 | Dual-use screening for low-availability directions: reuse the **risk classifier**, add a **direction-level review**, or both? | A-20; L3; [[risks]] |
+| **Q-77** | P2 | Build the **quantum atom corpus** now for one subfield (QEC/VQE) or after L1/L2? | A-03; L3 |
+| **Q-78** | P2 | Temporal validation: **Lacuna cutoff replay**, Kubona corpus cutoff, or both? | A-07; L4 |
+| **Q-79** | P1 | What **precision/entity-resolution** tests gate Lacuna quantum retrieval (domain filter, author identity from paper lists, venue keys, benchmark/resource coverage)? | A-22/A-23/A-24; L1; [[lacuna-quantum-coverage-2026-11-29]] |
+| **Q-80** | P1 | Is the in-house sampler MVP corpus **completed jobs only**, or completed + failed + contested + retracted (recommended: all outcomes, typed)? | A-25/A-28; L3a; [[kubona-alien-sampler]] |
+| **Q-81** | P1 | Cross-tenant sampler: **per-lab only** (recommended for MVP), explicit grants for cross-lab, or a documented aggregate/federated boundary? | A-27; L3a |
+| **Q-82** | P2 | Should the **Lacuna-vs-Kubona-sampler** comparison be a standing, blinded benchmark task from the first MVP? | A-06; L3a/L4; [[evaluation-and-benchmarks]] |
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |

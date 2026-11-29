@@ -8,7 +8,7 @@ status: living
 
 # Index
 
-Catalog of every page in the wiki (171 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (184 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -101,11 +101,14 @@ mapping, author guidance) for no new expressiveness; claims live as concept
 sections backed by ledger records, and the falsifier lives in the linked tests.
 Revisit only with a concrete claim that fits nowhere.
 
-## Sources (11)
+## Sources (14)
 
 | Page | Source doc | Sources this touched |
 |---|---|---|
 | [[source-agentic-science-frontier-2026]] | 2025–2026 web research on autonomous science agents, benchmarks, self-driving labs, provenance | [[agentic-science-frontier-2026]] |
+| [[source-alien-space-of-science-2026]] | *The Alien Space of Science* (NeurIPS 2026): coherence vs cognitive availability, idea atoms, alien sampling, temporal validation, collapse mode, limits | [[alien-space-of-science]], [[concept-atoms-and-direction-clustering]], [[availability-adjusted-discovery-value]] |
+| [[source-lacuna-research-map-2026]] | *Lacuna: A Research Map for Machine Learning*: paper→concept→direction→proposal map, build pipeline, source trails, deep research, benchmarks; **measured quantum coverage** | [[lacuna]], [[research-map-and-directions]], [[lacuna-quantum-coverage-2026-11-29]] |
+| [[source-lacuna-research-mcp-2026]] | Lacuna Research MCP: hosted Streamable HTTP, 18 read-only tools, measured latencies/sizes, scope/entity caveats | [[lacuna]], [[mcp-and-context-flooding]] |
 | [[source-architecture-paper]] | *The Ultimate AI-Quantum Agentic Platform* — architectural design & integration strategy | MCP, QIR/MLIR, providers, mitigation, eval |
 | [[source-gap-analysis-plan]] | *Gap Analysis, Architectural Expansion, and Implementation Plan* — companion plan | Everything; the operational blueprint (+ §13 self-evolution) |
 | [[source-cloudflare-economy]] | *Cloudflare, x402, and the Agent Resource Economy* — podcast insights | [[agent-resource-economy]], [[x402]], startup patterns |
@@ -117,13 +120,14 @@ Revisit only with a concrete claim that fits nowhere.
 | [[source-magic-state-cultivation-2026]] | *Magic-state cultivation on Willow* — Google Quantum AI, Science Oct 2026 (tracked vendor result) | [[failure-budget-and-frontier]], [[fidelity-accounting]] |
 | [[source-world-labs-atlas-2026]] | *World Labs Atlas / Marble 2 beta docs* — full 23-page live-contract read, Oct 2026 (nothing cloned) | [[observatory-spatial-representation-layer]], [[observatory-lens-audit-2026-10-23]], [[world-labs-atlas]] |
 
-## Entities (48)
+## Entities (49)
 
 | Page | What it is |
 |---|---|
 | [[kubona]] | The platform itself — scope, posture, naming |
 | [[buzz]] | Block/Mainza open-source hive-mind workspace — identities, event log, workflow triggers (design reference) |
 | [[hindsight]] | vectorize-io memory sidecar: banks, retain/recall/reflect, budgeted recall over MCP |
+| [[lacuna]] | Tiptree research map: papers, concepts, directions, proposals, authors/venues; ML-first with **318 quantum directions**; sidecar integration class |
 | [[paperclip]] | paperclipai: four-plane MCP access governance, low-trust presets, task watchdog |
 | [[gods-eye-view]] | bilawalsidhu: per-layer policy modules with machine-checked import/package boundaries |
 | [[chickensoup]] | Maintainer's own credibility-wavefunction + real-Qiskit VQE repo — own WIP, mined for method and honest-degradation habit |
@@ -170,7 +174,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (104 total across this table, Overview & meta, and the layer map)
+## Concepts (116 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -235,6 +239,14 @@ Revisit only with a concrete claim that fits nowhere.
 | [[production-readiness-audit-2026-10-26-details]] | Round-2 audit appendix: P2/P3 register by domain, exact coverage and verification log (`tracked`) |
 | [[production-readiness-audit-2026-11-18]] | Local-private audit at `d9a0c1ab`: publication pipeline not deployed, single-lab posture contradicted by the ledger, unbuildable manuscripts, caller-attested review; R0–R7 plan (`tracked`) |
 | [[preview-gallery-audit-2026-11-29]] | Preview Gallery UI audit **and executed M0–M4 plan**: receipt hydration (claim/jobs/QEC/circuit/formal), read-only gate card, URL-addressable ARIA views, mobile/responsive and test coverage; Q-62…Q-68 answered (`adopted`) |
+| [[alien-space-of-science]] | Coherence vs cognitive availability; alien sampling, evidence, limits, ethics (`adopted`) |
+| [[concept-atoms-and-direction-clustering]] | Conceptual units → idea atoms/concept elements → directions; representation and provenance (`adopted`) |
+| [[research-map-and-directions]] | Served paper→concept→direction→proposal map; interfaces, source trails, deep research, failure modes (`adopted`) |
+| [[availability-adjusted-discovery-value]] | Portfolio diversity + temporal recovery + availability; Kubona scorecard and execution-availability extension (`candidate`) |
+| [[kubona-alien-sampler]] | In-house Alien sampler on Kubona experiments/data (846 jobs, 23 kinds, 111 hypotheses, 91 QEC runs); dual-track with Lacuna; MVP L3a (`candidate`) |
+| [[lacuna-alien-space-integration-audit-2026-11-29]] | Integration audit: sidecar vs nested MCP, quantum coverage correction, every surface/rail matrix, A-01…A-24, L0–L6 plan, Q-69…Q-79 (`tracked`) |
+| [[lacuna-quantum-coverage-2026-11-29]] | Measured Lacuna quantum coverage: 318 directions, papers/concepts/proposals, precision and entity-resolution caveats (`reference`) |
+| [[lacuna-alien-space-page-coverage-2026-11-29]] | Every wiki page with Lacuna/Alien relevance and enhancement note (182 pages listed) (`reference`) |
 | [[performance-engineering-2026-11-18]] | Measured performance audit: HTTP edge, transport, SQLite, bridge, console; PERF-01…PERF-15 plan (`tracked`) |
 | [[memory-management-2026-11-18]] | Measured memory audit: agentic Hindsight, Go/Python runtime, simulator peak RSS, retention; MEM-01…MEM-22 plan (`tracked`) |
 | [[publication-pipeline]] | Server-owned manuscripts: campaign-composed drafts, signed-receipt evidence, persisted review, byte-reproducible pdfTeX build, hash-bound signoff, staged deposit (`adopted`) |

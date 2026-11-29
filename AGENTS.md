@@ -402,9 +402,9 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 10 source pages (see `wiki/log.md`), 160 pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 48 entities, 96 concepts (0 open questions
-in `wiki/questions.md` Sections A–F). Historical audit baseline: the 2026-10-26 Round-2 audit
+**Contents:** 14 source pages (see `wiki/log.md`), **184** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 116 concepts (Sections A–G
+settled; Section H opened **Q-69…Q-82** for the Lacuna/Alien Space program). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
 Console, Contracts, Docker, and CI and found ten P0 blockers; the 2026-10-28 Round-3
 re-audit plus Phase-0/1/2 and deeds programs closed those blockers with evidence (tracked in
@@ -451,3 +451,14 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > **168** console test files / **900** cases; E2E 17/17; axe 0. Residuals:
 > shadow/manifold stay honest empty states (Q-65); manual Quantum Dispatch keeps
 > its explicit signer (Q-68). Re-verify the gate on the pushed commit.
+
+> ⚑ State update (2026-11-29, literature map & availability): Lacuna is adopted as
+> a **sidecar** map, not nested MCP. Track A adds a Kubona `literature` MCP
+> server/bridge client over Lacuna's public API (cache, air-gap refusal, source
+> receipts, domain filtering). Track B starts an in-house Alien sampler on
+> Kubona's measured data (846 jobs, 23 types, 111 hypotheses, 91 QEC runs).
+> Live Lacuna probes found **318 quantum directions**, 2,961 QEC papers, quantum
+> concepts and proposals — the ML-only framing was wrong and is corrected in
+> [[lacuna-quantum-coverage-2026-11-29]]. Plan/decisions:
+> [[lacuna-alien-space-integration-audit-2026-11-29]]; counts 184 pages / 14
+> sources / Q-69…Q-82 open. Re-verify the gate on the pushed commit.
