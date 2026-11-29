@@ -146,7 +146,7 @@ layer** (maintainer synthesis).
 >   patterns, **208** OpenAPI paths (**245** operations), **48** Go packages
 >   (**1237** Go test functions), **212** Python test files, **168** console test
 >   files (**900** cases), **34** Rust tests, **7** MCP servers (**54** tools),
->   and **184** wiki pages. Ledger schema is **22** (M1 `qec_runs`, M2 context
+>   and **188** wiki pages. Ledger schema is **22** (M1 `qec_runs`, M2 context
 >   checkpoints, M3 `lab_claims`/`lab_disputes`, M4 `lab_tasks`/Blackboard).
 > - **QEC/lab rail:** authoritative `qec_runs` with deterministic `experiment_key`,
 >   staged `have_we_tried`, notebook, CAS search checkpoints, content-addressed
@@ -182,6 +182,15 @@ layer** (maintainer synthesis).
 >   risk, or ledger gates; cross-tenant sampler data requires explicit grants.
 >   See [[lacuna-alien-space-integration-audit-2026-11-29]] and
 >   [[kubona-alien-sampler]].
+>
+> ⚑ Gate-status update (2026-11-29, ML/AI self-reliance): the platform has local
+> inference plumbing but no learning lifecycle. **R0–R7** are the acceptance
+> criteria: local-first roles + neural embeddings (R1), dataset/eval/registry
+> spine (R2), tabular failure/cost/risk models (R3), embeddings/reranker (R4),
+> LoRA/QLoRA adapters (R5), verifier-grounded RLVR (R6), lifecycle/scorecard
+> (R7). Measured baseline: **0/9 roles local**, lexical-hash embeddings, no
+> training rail; host can run Ollama/MLX (M3 Max/128 GB). No product code landed
+> yet; Q-83…Q-92 answered in [[kubona-ml-self-reliance-audit-2026-11-29]].
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

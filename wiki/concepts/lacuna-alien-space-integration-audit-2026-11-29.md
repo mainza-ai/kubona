@@ -448,24 +448,26 @@ after Track A would repeat the dependency mistake.
 - [ ] Contracts, MCP catalog, OpenAPI, cache, refusal, and E2E tests pass; no
       live third-party calls in unit tests.
 
-## Part H — Decisions required
+## Part H — Decisions (answered 2026-11-29)
 
-| Question | Fork |
-|---|---|
-| **Q-69** | Integrate via a Kubona `literature` MCP server over Lacuna's public API (recommended), generic external-MCP federation, or a vendored/self-hosted MCP server? |
-| **Q-70** | Default-off opt-in + air-gap refusal + query redaction (recommended), or default-on for local single-lab deployments? |
-| **Q-71** | Use Lacuna's **quantum layer** (318 directions, 2,961 QEC papers, concepts) as the seed corpus and navigation map, or build a quantum corpus first? |
-| **Q-72** | Consume Lacuna's quantum-relevant proposals (ML-calibrated), build Kubona's own quantum Alien sampler, or both with domain labels (recommended)? |
-| **Q-73** | Define availability as cognitive only, or cognitive **and** execution/lab feasibility (recommended)? |
-| **Q-74** | Adopt availability-adjusted discovery value + portfolio diversity as official evaluation axes? |
-| **Q-75** | Research Map as a new proofs tab, a panel inside Results Studio, or both? |
-| **Q-76** | Dual-use screening for low-availability directions: reuse the risk classifier, add a direction-level review, or both? |
-| **Q-77** | Build the quantum atom corpus now for one subfield (QEC/VQE) or after L1/L2? |
-| **Q-78** | Temporal validation: Lacuna cutoff replay, Kubona corpus cutoff, or both? |
-| **Q-79** | What precision/entity-resolution tests gate Lacuna quantum retrieval (domain filter, author identity from paper lists, venue keys, benchmark/resource coverage)? |
-| **Q-80** | Is the MVP sampler corpus **completed jobs only**, or completed + failed + contested + retracted (recommended: all outcomes, with type labels)? |
-| **Q-81** | Cross-tenant sampler: **per-lab only** (recommended for MVP), explicit grants for cross-lab, or a documented aggregate/federated boundary? |
-| **Q-82** | Should the Lacuna-vs-Kubona-sampler comparison be a standing benchmark task (same rubric, blinded) from the first MVP? |
+All Q-69…Q-82 are closed in [[questions]] §Closed. The decision and the reason:
+
+| Q | Decision | Why |
+|---|---|---|
+| **Q-69** | Kubona `literature` MCP server over Lacuna's public API, not nested MCP | The hosted MCP is a thin adapter; Kubona has no external federation; a client preserves scopes, cache, audit, air-gap and console/Go access |
+| **Q-70** | Default-off opt-in, air-gap refusal, query redaction | Queries can reveal research strategy; hosted data is public but the question is not |
+| **Q-71** | Seed from Lacuna's quantum layer + a Kubona corpus | 318 quantum directions/2,961 QEC papers are real; a perfect quantum map is not required to start |
+| **Q-72** | Both tracks: consume quantum-relevant proposals + build the in-house sampler | External breadth and measured/lab-relative directions are complementary; one alone leaves a blind spot |
+| **Q-73** | Cognitive **and** execution availability | “Nobody thought of it” and “nobody can run it” are different; Kubona can measure the second |
+| **Q-74** | Adopt availability-adjusted discovery value + portfolio diversity | Per-idea quality hides industrial production of familiar ideas; the source shows the gap |
+| **Q-75** | Research Map as a proofs tab + embedded context | Navigation needs a surface; decisions need context beside results/claims |
+| **Q-76** | Risk classifier + direction ethics review + pre-execution screen | Low availability is not a safety signal; dual-use needs a separate screen |
+| **Q-77** | Start with QEC + VQE seeds | Deepest corpus/data and existing rails; avoid boiling the ocean |
+| **Q-78** | Both temporal validations | Lacuna tests map recovery; Kubona tests whether its sampler predicts its own future work |
+| **Q-79** | Domain precision@k, paper-derived author identities, venue keys, coverage report; fail closed | Live probes found concept-overlap noise and name/venue mis-resolution |
+| **Q-80** | All outcomes, typed | 47 failed jobs and 243 contested claims are the distribution; success-only overfits |
+| **Q-81** | Per-lab default, explicit grants | 80 job tenants/10 hypothesis tenants; cross-lab training would leak unpublished results |
+| **Q-82** | Standing blinded Lacuna-vs-Kubona benchmark | A shared rubric prevents self-grading and makes the dual-track honest |
 
 ## Part I — Verification performed for this audit
 
@@ -504,7 +506,7 @@ after Track A would repeat the dependency mistake.
 [[lacuna-quantum-coverage-2026-11-29]] ·
 [[concept-atoms-and-direction-clustering]] ·
 [[availability-adjusted-discovery-value]] · [[quantum-alien-space]] ·
-[[kubona-alien-sampler]] ·
+[[kubona-alien-sampler]] · [[kubona-ml-self-reliance-audit-2026-11-29]] ·
 [[lacuna]] · [[source-lacuna-research-mcp-2026]] ·
 [[source-lacuna-research-map-2026]] · [[source-alien-space-of-science-2026]] ·
 [[integration-topology-and-licence-discipline]] · [[mcp-and-context-flooding]] ·

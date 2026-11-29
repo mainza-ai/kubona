@@ -51,7 +51,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > `docs/local-deployment.md`; evidence and residual operator items:
 > [[remaining-work]] and [[audit-topology-map]].
 
-## The fourteen sources ingested
+## The fifteen sources ingested
 
 | Source | What it provides |
 |---|---|
@@ -69,6 +69,7 @@ ledger receipt, a cited anchor), never to an assertion.
 | [[source-alien-space-of-science-2026]] | Coherence vs cognitive availability; idea atoms; alien sampling; temporal recovery, portfolio diversity, collapse mode, limits | [[alien-space-of-science]], [[availability-adjusted-discovery-value]], [[kubona-alien-sampler]] |
 | [[source-lacuna-research-map-2026]] | Papers → concepts → directions → proposals, source trails, deep research, benchmarks; **318 quantum directions** measured | [[lacuna]], [[research-map-and-directions]], [[lacuna-quantum-coverage-2026-11-29]] |
 | [[source-lacuna-research-mcp-2026]] | Hosted read-only MCP (18 tools), measured latencies/sizes, scope/entity caveats | [[lacuna]], [[mcp-and-context-flooding]] |
+| [[source-local-ai-stack-2026]] | Local inference/embeddings/fine-tuning/RLVR research + host probe; self-reliance feasibility | [[local-ai-self-reliance]], [[kubona-ml-self-reliance-audit-2026-11-29]] |
 
 ## The synthesis (current best understanding)
 
@@ -194,6 +195,17 @@ ledger receipt, a cited anchor), never to an assertion.
     ([[alien-space-of-science]], [[research-map-and-directions]],
     [[kubona-alien-sampler]], [[lacuna-quantum-coverage-2026-11-29]]).
 
+14. **Self-reliance requires a learning layer, not just local inference:**
+    Kubona routes LLMs, embeds memory, and runs autoresearch, but the audited
+    deployment has **0/9 roles local**, lexical-hash embeddings by default, no
+    training/dataset/registry/eval rail, and an n-gram GQE stand-in. The host
+    can run Ollama/MLX (M3 Max/128 GB; 768-d embeddings; 3B answer in 9.2 s).
+    The R0–R7 program builds the missing layer: local default + neural
+    embeddings, dataset/eval/registry, tabular failure/cost/risk models,
+    LoRA/QLoRA adapters, verifier-grounded RLVR, lifecycle/scorecard
+    ([[kubona-ml-self-reliance-audit-2026-11-29]],
+    [[local-ai-self-reliance]], [[ml-capability-map]]).
+
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
   `~/.git-credentials` because `credential.helper=store` is set globally — an operator-machine
@@ -255,9 +267,11 @@ ledger receipt, a cited anchor), never to an assertion.
 ## Where the blueprint is unsettled
 
 The full ledger of undecided and under-understood items is [[questions]] —
-Sections A–G are settled; **Section H opened 14 questions (Q-69…Q-82)** for the
-Lacuna/Alien Space program (mechanically enforced: any `status: open-question`
-page without a questions row fails `wiki-lint --strict`). Four tensions are worth naming here because they are strategic rather than technical:
+Sections A–G are settled; **Sections H/I answered 24 questions (Q-69…Q-92)**
+for the literature-map/Alien-Space and ML self-reliance programs (mechanically
+enforced: any `status: open-question` page without a questions row fails
+`wiki-lint --strict`). Four tensions are worth naming here because they are
+strategic rather than technical:
 
 - **Open-source vs. qBraid's 34-device lead.** Kubona deliberately starts with 2–3
   providers and differentiates on the agentic governance layer. Is that enough? See
@@ -267,6 +281,10 @@ page without a questions row fails `wiki-lint --strict`). Four tensions are wort
 - **Core vs. v2 for science discovery.** Roughly 40% of the concept pages describe the
   discovery platform; roughly one phase and no human surface does. That mismatch is
   [[questions]] Q-17 (closed 2026-10-10 as CORE, not v2; v1 scope boundary settled 2026-10-26 in [[kubona]]).
+- **Local self-reliance vs frontier capability.** Local-first inference/learning
+  protects sovereignty and offline science; cloud teachers give frontier quality.
+  The R0–R7 program keeps local as the default and cloud as an explicit teacher
+  ([[kubona-ml-self-reliance-audit-2026-11-29]]).
 
 ## Settled constraints (Q-02, closed 2026-10-10)
 

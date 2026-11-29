@@ -18,8 +18,8 @@ status: reference
 > (historical/other-program or external-platform context). Every page is listed
 > exactly once; this appendix is the only page not listed in its own table.
 >
-> Counts at audit: **183 pages** — High **51**, Medium
-> **61**, Low **71**. The wiki is **184**
+> Counts at audit: **187 pages** — High **54**, Medium
+> **62**, Low **71**. The wiki is **188**
 > pages with this appendix; `docs/repo-counts.md` is authoritative.
 
 ## Method
@@ -90,16 +90,19 @@ aid for the implementation sessions.
 | [[implementation-gaps]] | concept | High | Add the A-01…A-24 register; literature map and availability are now named gaps. |
 | [[integration-topology-and-licence-discipline]] | concept | High | Record Lacuna as a sidecar (MIT adapter, hosted terms). |
 | [[kubona-alien-sampler]] | concept | High | In-house sampler on Kubona experiments/data; dual-track with Lacuna, MVP L3a. |
+| [[kubona-ml-self-reliance-audit-2026-11-29]] | concept | High | ML/AI self-reliance audit: 0/9 local roles, lexical embeddings, M-01…M-24, R0–R7. |
 | [[lacuna-alien-space-integration-audit-2026-11-29]] | concept | High | This audit. |
 | [[lacuna-quantum-coverage-2026-11-29]] | concept | High | Measured quantum coverage (318 directions, 2,961 QEC papers) and precision/entity caveats. |
 | [[leanrea-adoption-plan]] | concept | Low | Historical/other-program page; link only if the plan touches it. |
 | [[leanrea-conflicts-and-remediation]] | concept | Low | Historical/other-program page; link only if the plan touches it. |
+| [[local-ai-self-reliance]] | concept | High | Seven-layer local AI strategy and self-reliance scorecard. |
 | [[local-simulation-test-scenarios]] | concept | Medium | Map context/source links where this rail touches literature; no structural change unless named in the audit. |
 | [[market-intelligence-capability]] | concept | Medium | Map context/source links where this rail touches literature; no structural change unless named in the audit. |
 | [[mathematical-physics-anchors]] | concept | Medium | Map context/source links where this rail touches literature; no structural change unless named in the audit. |
 | [[mcp-and-context-flooding]] | concept | High | Add the literature server, bounded views, caching, and context budgets. |
 | [[memory-management-2026-11-18]] | concept | Low | Historical/other-program page; link only if the plan touches it. |
 | [[meta-search-and-self-evolution]] | concept | High | Availability-aware search pressure; anti-collapse monitoring. |
+| [[ml-capability-map]] | concept | High | 24-row ML/AI capability map (current/target/gap/priority). |
 | [[multi-agent-research-collective]] | concept | High | Add literature-map retrieval and deep-research lens workers. |
 | [[multimodal-mission-control-and-custom-agents]] | concept | Medium | Map context/source links where this rail touches literature; no structural change unless named in the audit. |
 | [[nisq-and-hybrid-orchestration]] | concept | Medium | Map context/source links where this rail touches literature; no structural change unless named in the audit. |
@@ -213,6 +216,7 @@ aid for the implementation sessions.
 | [[source-lacuna-research-mcp-2026]] | source | High | MCP connection/tool contract (quantum scope corrected). |
 | [[source-leanrea-investigation-2026]] | source | Medium | Cross-reference the new audit; do not rewrite the source summary. |
 | [[source-llm-circuit-codesign-2026]] | source | Medium | Cross-reference the new audit; do not rewrite the source summary. |
+| [[source-local-ai-stack-2026]] | source | Medium | Local AI/ML stack research and host probe; cross-reference the ML audit. |
 | [[source-magic-state-cultivation-2026]] | source | Medium | Cross-reference the new audit; do not rewrite the source summary. |
 | [[source-openai-math-corpus]] | source | Medium | Cross-reference the new audit; do not rewrite the source summary. |
 | [[source-world-labs-atlas-2026]] | source | Medium | Cross-reference the new audit; do not rewrite the source summary. |

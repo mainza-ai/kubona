@@ -402,9 +402,10 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 14 source pages (see `wiki/log.md`), **184** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 116 concepts (Sections A–G
-settled; Section H opened **Q-69…Q-82** for the Lacuna/Alien Space program). Historical audit baseline: the 2026-10-26 Round-2 audit
+**Contents:** 15 source pages (see `wiki/log.md`), **188** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 119 concepts (Sections A–G
+settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
+programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
 Console, Contracts, Docker, and CI and found ten P0 blockers; the 2026-10-28 Round-3
 re-audit plus Phase-0/1/2 and deeds programs closed those blockers with evidence (tracked in
@@ -460,5 +461,16 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > Live Lacuna probes found **318 quantum directions**, 2,961 QEC papers, quantum
 > concepts and proposals — the ML-only framing was wrong and is corrected in
 > [[lacuna-quantum-coverage-2026-11-29]]. Plan/decisions:
-> [[lacuna-alien-space-integration-audit-2026-11-29]]; counts 184 pages / 14
-> sources / Q-69…Q-82 open. Re-verify the gate on the pushed commit.
+> [[lacuna-alien-space-integration-audit-2026-11-29]]; counts 188 pages / 15
+> sources / Q-69…Q-92 answered. Re-verify the gate on the pushed commit.
+
+> ⚑ State update (2026-11-29, ML/AI self-reliance): the audit found the
+> inference plumbing exists but the learning layer does not — 0/9 LLM roles
+> local in the deployment, lexical embeddings by default, no training/dataset/
+> registry/eval rail, GQE an n-gram stand-in, no torch/sklearn. Host probe:
+> M3 Max/128 GB, Ollama (Qwen3.6 23B, Granite 3B, Llama 3.2 3B, nomic-embed-v2),
+> MLX; local 3B answer 9.2 s, 768-d embeddings. Plan R0–R7 (R0 policy/data →
+> R1 local default ∥ R2 dataset/eval/registry → R3 tabular → R4 embeddings →
+> R5 adapters → R6 RLVR → R7 lifecycle); Q-83…Q-92 answered. See
+> [[kubona-ml-self-reliance-audit-2026-11-29]] and
+> [[local-ai-self-reliance]].
