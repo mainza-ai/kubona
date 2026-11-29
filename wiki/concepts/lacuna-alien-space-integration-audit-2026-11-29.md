@@ -492,6 +492,27 @@ All Q-69…Q-82 are closed in [[questions]] §Closed. The decision and the reaso
   green; no product code changed.
 - Full page-by-page coverage: [[lacuna-alien-space-page-coverage-2026-11-29]].
 
+## Part J — OpenCode client setup (2026-11-29)
+
+For planning and implementation in this repository, the hosted Lacuna MCP is
+mounted directly in **OpenCode** as a remote server, independent of the Kubona
+`literature` sidecar planned above:
+
+- Repository `opencode.json` → `mcp.servers.lacuna-research` =
+  `{type:"remote", url:"https://lacuna.tiptreesystems.com/api/mcp", oauth:false}`.
+- The global `~/.config/opencode/opencode.json` was repaired (its `plugins`
+  array mixed a package string with an `options` object, so the file failed to
+  parse) and also registers the server; the global config is valid JSON again.
+- `opencode mcp list` in the repo reports **`✓ lacuna-research connected`**, and
+  a live `search_lacuna` call returned surface-code papers. This gives the
+  planner/implementer the same 18 read-only tools without waiting for the
+  Kubona sidecar, while the product integration remains the policy/cache/audit
+  client described in Part H.
+
+This is a **developer-tool mount**, not the product integration; it does not
+change the Q-69 decision (Kubona still consumes Lacuna through its own
+`literature` MCP server over the public API).
+
 ## Non-goals
 
 - Making Lacuna a correctness dependency or a source of truth.

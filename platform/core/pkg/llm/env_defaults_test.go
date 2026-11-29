@@ -97,6 +97,30 @@ func TestStrataBaseURLOverride(t *testing.T) {
 	}
 }
 
+func TestLocalProviderBaseURLOverrides(t *testing.T) {
+	// Container deployments must be able to point local engines at the
+	// macOS/Windows host (host.docker.internal) or Linux host-gateway
+	// without rebuilding. Env wins over the loopback defaults.
+	t.Setenv("OMLX_BASE_URL", "http://host.docker.internal:8787/v1")
+	t.Setenv("OLLAMA_BASE_URL", "http://host.docker.internal:11434/v1")
+	t.Setenv("LMSTUDIO_BASE_URL", "http://host.docker.internal:1234/v1")
+	s := llm.DefaultSettings()
+	cases := map[llm.ProviderType]string{
+		llm.ProviderOMLX:     "http://host.docker.internal:8787/v1",
+		llm.ProviderOllama:   "http://host.docker.internal:11434/v1",
+		llm.ProviderLMStudio: "http://host.docker.internal:1234/v1",
+	}
+	for provider, want := range cases {
+		pc := s.Providers[provider]
+		if pc.BaseURL != want {
+			t.Fatalf("%s base URL = %q, want %q", provider, pc.BaseURL, want)
+		}
+		if !pc.IsLocal || !pc.Enabled {
+			t.Fatalf("%s must stay local and enabled", provider)
+		}
+	}
+}
+
 func TestNvidiaStillExplicitlySelectable(t *testing.T) {
 	t.Setenv("NVIDIA_API_KEY", "test-key")
 	t.Setenv("NVIDIA_MODEL", "nvidia/parked-model")

@@ -256,6 +256,10 @@ services:
       # 2026-10-21 (models list answers through it). Point STRATA_BASE_URL
       # elsewhere only if Strata itself moves.
       STRATA_BASE_URL: ${STRATA_BASE_URL:-http://host.docker.internal:47831/v1}
+      # macOS/Apple Silicon prefers oMLX (MLX); Windows/Linux use Ollama or
+      # llama.cpp (GGUF). The host URL is not the container loopback.
+      OMLX_MODEL: ${OMLX_MODEL:-}
+      OMLX_BASE_URL: ${OMLX_BASE_URL:-http://host.docker.internal:8787/v1}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
       # Plain HTTP inside the compose network only: kubonad itself

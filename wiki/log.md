@@ -7702,3 +7702,14 @@ skipped is the exact failure this incident is about:
 ## [2026-11-29] question | Q-69…Q-92 — literature map, quantum Alien sampler, and local ML self-reliance
 
 - Closed all 24 open questions: Q-69…Q-82 (Lacuna sidecar/MCP integration, quantum coverage, dual-track sampler, availability + execution feasibility, map UX, dual-use, temporal validation, precision/entity tests, sampler corpus/privacy, standing benchmark) and Q-83…Q-92 (local-first posture, tabular-first portfolio, tenant data governance, LoRA/QLoRA, local runtimes, separate ML worker, eval gate, ledger/autoresearch flywheel, self-reliance scorecard, Apache/MIT licence preference). Answers in [[questions]] §Closed; plans in [[lacuna-alien-space-integration-audit-2026-11-29]] and [[kubona-ml-self-reliance-audit-2026-11-29]].
+
+## [2026-11-29] decision | R1a local inference live — oMLX/MLX on macOS, Ollama on Windows/Linux
+
+- **Landed:** `pkg/llm/config.go` now chooses the default local engine by platform when `KUBONA_LLM_PROVIDER` is unset — **oMLX/MLX on macOS**, **Ollama/llama.cpp on Windows/Linux**, **Strata fallback** when the preferred engine has no `*_MODEL`; an explicit provider still wins. Added `OMLX_BASE_URL` / `OLLAMA_BASE_URL` / `LMSTUDIO_BASE_URL` overrides so containers can reach host engines via `host.docker.internal` (Docker Desktop) or `host-gateway` (Linux) without a rebuild.
+- **Live proof:** host oMLX `:8787`; Kubona `/api/llm/settings` switched to **oMLX/Inkling-2-Mini-oQ4e-mtp** (1M context) with **9/9 roles local**; `POST /api/llm/test` returned `success:true`, `reply:"kubona-inkling-ok"`, **`cost_usd:0`**, **2.2 s**, **43.89 tok/s**. Compose and `.env.example` now expose `OMLX_MODEL`/`OMLX_BASE_URL` and document the OS matrix. Measured alternatives: Ternary-Bonsai 15.9 tok/s (27B fallback), Qwen3.8-27B-bf16 4.26 tok/s (too slow); Inkling-2 Mini 8-bit download in progress and preferred when ready.
+- **Tests:** `TestDefaultActiveProviderByOS`, `TestDefaultActiveProviderFallsBackWhenModelUnset`, `TestDefaultActiveProviderUnknownOSFallsBack`, `TestLocalProviderBaseURLOverrides`.
+- **Still open:** R1b neural embeddings (memory remains lexical-hash 384-d) and the offline smoke test; R2–R7 unchanged.
+
+## [2026-11-29] decision | OpenCode Lacuna MCP mounted for planning and implementation
+
+- Added repository `opencode.json` with remote MCP `lacuna-research` (`https://lacuna.tiptreesystems.com/api/mcp`, OAuth off) and repaired the malformed global `~/.config/opencode/opencode.json` (`plugins` array mixed a string with an `options` object, so the file did not parse). Both configs are valid again; `opencode mcp list` reports **`✓ lacuna-research connected`** in the repo, and a live `search_lacuna` call returned surface-code papers. This is a developer-tool mount; the product integration remains the Kubona `literature` sidecar (Q-69).

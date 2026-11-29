@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -400,6 +401,27 @@ func (s *Settings) commitLocked(before settingsState, db *sql.DB) error {
 	return nil
 }
 
+// defaultActiveProvider picks the local engine a stock install should use
+// when KUBONA_LLM_PROVIDER is unset. Apple Silicon has MLX/oMLX; Windows and
+// Linux use Ollama/llama.cpp (GGUF). The choice only applies when the engine
+// has a model configured — an empty *_MODEL stays unconfigured and falls back
+// to Strata, so a missing model fails with the same explicit env hint as
+// before instead of silently selecting an unusable provider. An explicit
+// KUBONA_LLM_PROVIDER always wins over this default.
+func defaultActiveProvider(goos string, providers map[ProviderType]ProviderConfig) ProviderType {
+	preferred := ProviderStrata
+	switch goos {
+	case "darwin":
+		preferred = ProviderOMLX
+	case "windows", "linux":
+		preferred = ProviderOllama
+	}
+	if pc, ok := providers[preferred]; ok && strings.TrimSpace(pc.DefaultModel) != "" {
+		return preferred
+	}
+	return ProviderStrata
+}
+
 func DefaultSettings() *Settings {
 	// Model IDs come from configuration (env, DB, or UI) — never
 	// from code. A model rotation is an env/DB/UI edit, not a rebuild; see
@@ -412,9 +434,22 @@ func DefaultSettings() *Settings {
 	// KUBONA_LLM_CLOUD=1 anyway.
 	// Base URLs are the well-known local defaults; Strata's serving port
 	// comes from its Serving panel (observed http://127.0.0.1:47831/v1)
-	// and is overridable without a rebuild when it changes. No-env
-	// default active provider is the local Strata engine (dev-first,
-	// production-safe: local needs no KUBONA_LLM_CLOUD opt-in).
+	// and is overridable without a rebuild when it changes. The no-env
+	// default is platform-aware (see defaultActiveProvider): MLX/oMLX on
+	// macOS, Ollama/llama.cpp on Windows/Linux, Strata as the fallback.
+	// All three are local, so no KUBONA_LLM_CLOUD opt-in is required.
+	// Local engine base URLs: native defaults are loopback; container
+	// deployments override them with host.docker.internal (macOS/Windows
+	// Docker Desktop) or host-gateway (Linux). Env wins, no rebuild.
+	localBase := func(env, fallback string) string {
+		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	omlxBase := localBase("OMLX_BASE_URL", "http://127.0.0.1:8787/v1")
+	ollamaBase := localBase("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
+	lmstudioBase := localBase("LMSTUDIO_BASE_URL", "http://127.0.0.1:1234/v1")
 	strataBase := os.Getenv("STRATA_BASE_URL")
 	if strataBase == "" {
 		strataBase = "http://127.0.0.1:47831/v1"
@@ -434,7 +469,7 @@ func DefaultSettings() *Settings {
 		ProviderOMLX: {
 			Type:         ProviderOMLX,
 			Name:         "oMLX Local LLM Engine (Apple Silicon)",
-			BaseURL:      "http://127.0.0.1:8787/v1",
+			BaseURL:      omlxBase,
 			DefaultModel: os.Getenv("OMLX_MODEL"),
 			Wire:         WireChatCompletions,
 			Enabled:      true,
@@ -444,7 +479,7 @@ func DefaultSettings() *Settings {
 		ProviderOllama: {
 			Type:         ProviderOllama,
 			Name:         "Ollama Local Engine",
-			BaseURL:      "http://127.0.0.1:11434/v1",
+			BaseURL:      ollamaBase,
 			DefaultModel: os.Getenv("OLLAMA_MODEL"),
 			Wire:         WireOllamaNative,
 			Enabled:      true,
@@ -454,7 +489,7 @@ func DefaultSettings() *Settings {
 		ProviderLMStudio: {
 			Type:         ProviderLMStudio,
 			Name:         "LM Studio Local Engine",
-			BaseURL:      "http://127.0.0.1:1234/v1",
+			BaseURL:      lmstudioBase,
 			DefaultModel: os.Getenv("LMSTUDIO_MODEL"),
 			Wire:         WireChatCompletions,
 			Enabled:      true,
@@ -586,7 +621,7 @@ func DefaultSettings() *Settings {
 
 	active := ProviderType(os.Getenv("KUBONA_LLM_PROVIDER"))
 	if active == "" {
-		active = ProviderStrata
+		active = defaultActiveProvider(runtime.GOOS, providers)
 	}
 	activeModel := os.Getenv("KUBONA_LLM_MODEL")
 	if activeModel == "" {

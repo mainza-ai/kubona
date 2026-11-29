@@ -196,13 +196,17 @@ ledger receipt, a cited anchor), never to an assertion.
     [[kubona-alien-sampler]], [[lacuna-quantum-coverage-2026-11-29]]).
 
 14. **Self-reliance requires a learning layer, not just local inference:**
-    Kubona routes LLMs, embeds memory, and runs autoresearch, but the audited
-    deployment has **0/9 roles local**, lexical-hash embeddings by default, no
-    training/dataset/registry/eval rail, and an n-gram GQE stand-in. The host
-    can run Ollama/MLX (M3 Max/128 GB; 768-d embeddings; 3B answer in 9.2 s).
-    The R0–R7 program builds the missing layer: local default + neural
-    embeddings, dataset/eval/registry, tabular failure/cost/risk models,
-    LoRA/QLoRA adapters, verifier-grounded RLVR, lifecycle/scorecard
+    At audit start Kubona had **0/9 roles local**, lexical-hash embeddings, no
+    training/dataset/registry/eval rail, and an n-gram GQE stand-in. **R1a has
+    since landed:** oMLX/MLX is the macOS default (Ollama/llama.cpp on
+    Windows/Linux, explicit env wins), the deployment runs **9/9 roles on
+    oMLX/Inkling-2 Mini** (1M context, 43.89 tok/s) with `POST /api/llm/test`
+    at **0 USD**, and the host runs Ollama/MLX (M3 Max/128 GB; 768-d
+    embeddings). The Inkling-2 Mini 8-bit build is the preferred config-only
+    model once its download completes; Ternary-Bonsai (27B) is the measured
+    fallback. The remaining R0/R1b–R7 program builds
+    neural embeddings, dataset/eval/registry, tabular failure/cost/risk models,
+    LoRA/QLoRA adapters, verifier-grounded RLVR, and lifecycle/scorecard
     ([[kubona-ml-self-reliance-audit-2026-11-29]],
     [[local-ai-self-reliance]], [[ml-capability-map]]).
 

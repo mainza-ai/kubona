@@ -42,11 +42,50 @@ local 3B answered a surface-code question correctly in 9.2 s; a 768-d embedding
 returned locally. **The missing piece is orchestration and evaluation, not
 hardware.**
 
+## Execution update (2026-11-29, R1a inference slice)
+
+The audit baseline below is preserved. In the same pass, the **inference half of
+R1 landed and was verified live**:
+
+- `pkg/llm/config.go` now selects the default local engine by platform when
+  `KUBONA_LLM_PROVIDER` is unset: **oMLX/MLX on macOS**, **Ollama/llama.cpp on
+  Windows/Linux**, Strata as the fallback when the preferred engine has no
+  `*_MODEL`. An explicit provider still wins.
+- `OMLX_BASE_URL`, `OLLAMA_BASE_URL`, and `LMSTUDIO_BASE_URL` are overridable
+  env variables; compose passes `OMLX_MODEL` and points local engines at
+  `host.docker.internal` on Docker Desktop and `host-gateway` on Linux.
+- The live deployment was switched from NVIDIA to **oMLX
+  `Inkling-2-Mini-oQ4e-mtp`** on the host `:8787`; **9/9 roles are local**;
+  Kubona's own `POST /api/llm/test` returned `success:true`,
+  `reply:"kubona-inkling-ok"`, `cost_usd:0`, **2.2 s**, **43.89 tok/s**.
+- Unit tests cover the macOS/Windows/Linux/fallback matrix and the base-URL
+  overrides.
+
+**Model choice (measured, same host).** `Inkling-2-Mini-oQ4e-mtp` is the interim
+default: it is the fastest measured model and carries a **1M-token context**.
+`lmstudio-community/Inkling-2-Mini-MLX-8bit` is the preferred replacement once
+its download completes (the 8-bit build trades some speed for quality). The
+model is configuration, not code: switch with `OMLX_MODEL` / the LLM settings
+surface, no rebuild.
+
+| Model | Context | Measured generation | Note |
+|---|---|---|---|
+| `Inkling-2-Mini-oQ4e-mtp` | **1M** | 43.89 tok/s via Kubona (2.2 s) | **interim default** |
+| `Ternary-Bonsai-2.5-27B-mlx-2bit` | 262k | 15.9 tok/s (3.8 s) | measured fallback; 27B quality |
+| `Qwen3.8-27B-bf16` | 262k | 4.26 tok/s (12.3 s) | quality baseline, too slow for default |
+| `Inkling-2-Mini-MLX-8bit` | **1M** | download in progress | preferred when complete |
+
+**Still open in R1:** neural embeddings are not yet the default (memory remains
+lexical-hash 384-d), and the offline smoke test has not been run.
+
 ## Evidence
 
 | Probe | Result |
 |---|---|
-| `/api/llm/settings` | active `nvidia/nemotron-3.5-super-vl-120b-a12b`; local providers enabled; **0/9 roles local**; `cloud_llm_opt_in=true` |
+| `/api/llm/settings` (audit start) | active `nvidia/nemotron-3.5-super-vl-120b-a12b`; local providers enabled; **0/9 roles local**; `cloud_llm_opt_in=true` |
+| `/api/llm/settings` (after R1a) | active `omlx/Inkling-2-Mini-oQ4e-mtp`; base `http://host.docker.internal:8787/v1`; **9/9 roles local** |
+| `/api/llm/test` (after R1a) | `success:true`, `reply:"kubona-inkling-ok"`, `cost_usd:0`, 2.2 s, 43.89 tok/s |
+| `/api/llm/discover` | oMLX `:8787` (`Inkling-2-Mini`, Llama 3.2 3B, Qwen3.8 27B variants), Ollama `:11434`, Strata `:47831` |
 | Host | Apple M3 Max, 128 GB unified; Docker VM 16 CPU / ~10 GB; no GPU in container |
 | Local runtimes | Ollama, `llama-server`, `mlx_lm`, MLX core; models Qwen3.6 23 GB, Granite 3B, Llama 3.2 3B, nomic-embed-v2 |
 | Local inference | Granite 3B: correct surface-code answer, 9.2 s (20+30 tokens) |
@@ -82,7 +121,7 @@ Full 24-row map: [[ml-capability-map]]. Summary by subsystem:
 
 | ID | Sev | Gap | Evidence | Impact |
 |---|---|---|---|---|
-| M-01 | P0 | Cloud-first default posture | 0/9 roles local; active NVIDIA | Offline/air-gap loses the agent brain |
+| M-01 | P0 | Cloud-first default posture | 0/9 roles local; active NVIDIA at audit start; **R1a now 9/9 local (oMLX)** | Offline/air-gap loses the agent brain (R1a closed); embeddings still R1b |
 | M-02 | P0 | Lexical embeddings by default | `lexical-hash-v1` 384-d; no embedder configured | Recall misses semantic matches; memory/literature weak |
 | M-03 | P0 | No tabular ML | rules/heuristics only; no sklearn | Failure/cost/risk predictions unexploited despite 846 labels |
 | M-04 | P1 | No learned classifiers | rule risk taxonomy | Calibration/uncertainty missing |
@@ -124,14 +163,28 @@ Full 24-row map: [[ml-capability-map]]. Summary by subsystem:
 
 ### R1 — Local inference and embeddings default (P0, ~1 week)
 
-- Configure Ollama/OMLX/MLX as the default role provider for a "Sovereign Local"
-  profile; keep cloud as a named fallback.
+**R1a inference — landed and live (2026-11-29).**
+
+- Platform-aware default: oMLX/MLX on macOS, Ollama/llama.cpp on Windows/Linux,
+  Strata fallback; explicit `KUBONA_LLM_PROVIDER` wins.
+- `OMLX_BASE_URL` / `OLLAMA_BASE_URL` / `LMSTUDIO_BASE_URL` overrides; compose
+  defaults to `host.docker.internal` (Docker Desktop) or `host-gateway` (Linux).
+- Live proof: active oMLX/Inkling-2-Mini-oQ4e-mtp, **9/9 roles local**, Kubona
+  `/api/llm/test` `success:true` at **0 USD**, 2.2 s, 43.89 tok/s.
+- Model policy: interim Inkling-2 Mini oQ4e (1M context); the 8-bit build becomes
+  preferred when its download completes; switch is config-only. Ternary-Bonsai
+  (15.9 tok/s) remains the measured 27B fallback.
+- Files: `pkg/llm/config.go`, `pkg/llm/local_default_internal_test.go`,
+  `pkg/llm/env_defaults_test.go`, `platform/docker/compose.prod.yml`,
+  `.env.example`.
+
+**R1b embeddings — still open.**
+
 - Add a local embedding service (Ollama `/api/embed` or MLX) with
   prefix-aware query/document encoding; reindex on model change; lexical
   fallback remains for failure.
-- Measure: 9/9 roles local, embedding recall vs lexical, latency, offline pass.
-- Files: `pkg/llm/config.go` defaults, `pkg/memory/vector.go`, compose ML profile,
-  console settings copy.
+- Measure: embedding recall vs lexical, latency, offline pass.
+- Files: `pkg/memory/vector.go`, compose ML profile, console settings copy.
 
 ### R2 — Dataset/eval/registry spine (P0, ~2 weeks)
 
@@ -241,8 +294,13 @@ audited host; R3 delivers the first measurable ML value; R5/R6 wait for R2.
 - Code reads: `pkg/llm` providers/air-gap, `pkg/memory/vector.go` fallback,
   `pkg/autoresearch` harness/GQE, `pkg/hf` model catalog, `pkg/knowledge` lexical
   similarity, LLM settings UI.
-- `scripts/wiki-lint.py --strict` clean; `repo-counts --check` OK; no product
-  code changed.
+- R1a code change: platform-aware default provider + base-URL overrides; unit
+  tests `TestDefaultActiveProviderByOS`,
+  `TestDefaultActiveProviderFallsBackWhenModelUnset`,
+  `TestLocalProviderBaseURLOverrides` pass.
+- Live R1a proof: settings switched to oMLX/Inkling-2-Mini-oQ4e-mtp, 9/9 roles
+  local, `/api/llm/test` `success:true` (`0 USD`, 2.2 s, 43.89 tok/s).
+- `scripts/wiki-lint.py --strict` clean; `repo-counts --check` OK.
 
 ## Related
 
