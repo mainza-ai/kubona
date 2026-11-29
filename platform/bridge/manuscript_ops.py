@@ -437,11 +437,14 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
                 d_circ = row.get("d_circ")
                 lat_us = row.get("decoder_latency_us")
                 bits = []
+                decoder = str(row.get("decoder") or "").strip()
+                if decoder:
+                    bits.append(_latex_escape(decoder))
                 if d_circ is not None:
                     bits.append(f"$d_{{\\mathrm{{circ}}}}={int(d_circ)}$")
                 if lat_us is not None:
                     bits.append(f"{float(lat_us):.1f} $\\mu$s/shot")
-                detail_s = ", ".join(bits) if bits else _latex_escape(str(row.get("decoder") or "auto"))
+                detail_s = ", ".join(bits) if bits else "--"
             elif kind_l == "qec_campaign_b":
                 ler_v = row.get("ler", row.get("energy"))
                 metric_s = f"LER {float(ler_v):.4f}" if ler_v is not None else "--"
