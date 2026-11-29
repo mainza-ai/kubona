@@ -7758,6 +7758,6 @@ skipped is the exact failure this incident is about:
 
 ## [2026-11-29] verification | Full-tree red-team audit — RT-01…RT-12
 
-- Ran `go vet ./...`, `go test -race` on research/literature/memory/hypotheses/api, full `go test ./...`, full Python suite (**1,436 passed / 39 environment-gated skips**), Playwright **37/37 with zero skips**, research **54/54**, pipeline **26/26**.
+- Ran `go vet ./...`, `go test -race` on research/literature/memory/hypotheses/api, full `go test ./...`, full Python suite (**1,436 passed / 39 skips; 94 sandbox/codeexec tests then passed explicitly; 3 optional-SDK skips**), Playwright **37/37 with zero skips**, research **54/54**, pipeline **26/26**.
 - Found and fixed: `/goal` command shadowing by the plugin; bearer-controlled negative-registry path; reproduction without output verification and missing `--cap-drop ALL`; nondeterministic causal topological order; non-finite twin metrics; uncovered dispatch/persistence branches (research coverage 62%→70%).
 - Remaining Phase D: dead-code cleanup, Lean/payment/vendor placeholder truth, ≥75% research coverage, optional-SDK suite execution, and a read-only Research Evidence console panel. No push.
