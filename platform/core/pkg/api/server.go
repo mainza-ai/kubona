@@ -658,6 +658,8 @@ func (s *Server) registerRoutes() {
 	s.route("/api/skills/", s.requireOperatorBearer(s.handleSkillByID))
 	// B12: recorded decision-eval status for the model picker (scores only).
 	s.route("/api/evals/llm", s.handleEvalLLM)
+	s.route("/api/research/capabilities", s.handleResearchCapabilities)
+	s.route("/api/research/run", s.requireBearer(s.handleResearchRun))
 	s.route("/api/access", s.handleAccess)
 	s.route("/api/sessions", s.handleSessions)
 	s.route("/api/sessions/refund", s.requireBearer(s.handleSessionRefund))

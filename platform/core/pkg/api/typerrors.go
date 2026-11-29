@@ -67,6 +67,7 @@ var errorRegistry = map[string]errorSpec{
 	"spend_limit_exceeded":         {"budget", 402, false, "raise the Atlas account/project monthly limit or wait for reset, then retry the same idempotency key"},
 	"task_not_entitled":            {"upstream", 404, false, "enable the Atlas task on this account/project or request beta access"},
 	"internal":                     {"internal", 500, false, "report the incident id; do not blind-retry mutations (use idempotency keys)"},
+	"external_worker":              {"capability", 501, false, "run the Python research worker for this capability"},
 	"server_misconfigured":         {"internal", 503, false, "set the missing server configuration (see message) and restart"},
 	"proposal_stale":               {"state", 409, false, "the campaign or calibration moved since this plan was priced: re-read the campaign and authorize the fresh proposal"},
 	"proposal_not_offered":         {"state", 409, false, "this proposal was already launched, dismissed, or failed: mint a new one from the current plan"},

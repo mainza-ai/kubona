@@ -522,7 +522,10 @@ def _cli(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "mandate-check":
         return _mandate_check(argv[2:])
-    raise SystemExit(f"unknown command: {cmd} (expected: serve | doctor | mandate-check)")
+    if cmd == "research":
+        from kubona.research.cli import main as research_main
+        return research_main(argv[2:])
+    raise SystemExit(f"unknown command: {cmd} (expected: serve | doctor | mandate-check | research)")
 
 
 def _mandate_check(args: list[str]) -> int:

@@ -90,6 +90,15 @@ The Lacuna-informed platform audit opened **PRA-01…PRA-24** and closed
 Phase A (2–4 weeks) is the evidence-validity slice; Phase B closes the research
 loops; Phase C is strategic scientific ML.
 
+> ⚑ Implementation update (2026-11-29): the PRA program is now a working
+> evidence kernel, not a backlog. Go `pkg/research` serves 19 operations through
+> `/api/research/{capabilities,run}`; Python `kubona.research` covers the five
+> numerical operations (Lacuna client, QEC decoder lab, barren plateau, MLIP
+> screening, symbolic regression). Named residuals: live LLM routing wiring,
+> Hindsight/twin persistence, Docker reproduction executor, and console
+> literature surfaces. Evidence:
+> [[kubona-platform-research-audit-2026-11-29]] §Implementation record.
+
 ## Critical (structural)` table below for current verified status.
 
 A systematic audit on 2026-10-04 revealed that over 90% of what was documented in the blueprint across the

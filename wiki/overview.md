@@ -215,8 +215,16 @@ ledger receipt, a cited anchor), never to an assertion.
     decision-aware experiment selection, negative-result learning, judge
     calibration, artifact reproduction, and long-horizon reliability. The
     research frontier's bottleneck is the **ideation–execution gap** and
-    evaluation validity. The **PRA-01…PRA-24** register and Phase A–C plan make
-    the evidence layer the next build
+    evaluation validity. The **PRA-01…PRA-24** plan now has working primitives:
+    a Go evidence kernel (`pkg/research`, served at `/api/research/*`) and a
+    Python science worker (`kubona.research`) cover conformal intervals, judge
+    calibration, adaptive precision, GP-EI selection, role routing, process
+    evaluation, negative-result storage, causal graphs, the Lacuna client,
+    hypothesis gates, debate budgets, tiered memory, artifact verification,
+    dynamic benchmarks, QEC decoder/resource/routing/mitigation, barren
+    plateaus, MLIP screening, calibration twins, symbolic regression, and
+    federated claim checks. Remaining work is product wiring and persistence,
+    not missing mechanisms
     ([[kubona-platform-research-audit-2026-11-29]]).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is

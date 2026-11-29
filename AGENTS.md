@@ -505,3 +505,17 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > the evidence-validity slice. Full report:
 > [[kubona-platform-research-audit-2026-11-29]]. Live model remains
 > `Inkling-2-Mini-MLX-8bit` (1M context, 9/9 roles, 41.49 tok/s, $0).
+
+> ⚑ State update (2026-11-29, PRA execution): the platform-research plan is
+> implemented as working primitives. Go `pkg/research` (19 operations) is served
+> by `GET /api/research/capabilities` and `POST /api/research/run`; Python
+> `kubona.research` (5 numerical operations) has a CLI. Coverage: conformal
+> intervals, judge calibration, adaptive precision, GP-EI selection,
+> role-capability routing, process/best-of-N, context placement, negative-result
+> registry, causal DAG, hypothesis gate, debate budget, tiered memory, artifact
+> verification, dynamic benchmarks, QEC decoder lab, end-to-end resource
+> estimate, routing overhead, barren-plateau diagnostics, mitigation selection,
+> MLIP screening, calibration twin, symbolic regression, federated claim check,
+> and the Lacuna client. Residuals: live LLM-routing/Hindsight/twin wiring,
+> Docker reproduction executor, and console literature surfaces. Tests:
+> `pkg/research`, `pkg/api`, `tests/test_research_worker.py`.
