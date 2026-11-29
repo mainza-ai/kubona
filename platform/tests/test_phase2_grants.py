@@ -367,7 +367,7 @@ def test_gateway_grant_revoked_takes_effect_immediately(clean_registry, tmp_path
 
 def _go_db_with_grant(path, owner_pub, scopes=("read",), hours=1,
                       revoked=0, expiry_text=None, target="lab-guest",
-                      signer_priv=None, admin_pub=None):
+                      signer_priv=None, admin_pub=None, expiry=None):
     """Seed a Go-shaped registry DB. Returns (grant_id, canonical)."""
     from datetime import timezone as _tz
     con = sqlite3.connect(str(path))
@@ -380,7 +380,7 @@ def _go_db_with_grant(path, owner_pub, scopes=("read",), hours=1,
         created_at DATETIME)""")
     con.execute("INSERT INTO tenants (id, admin_pubkey_hex) VALUES (?, ?)",
                 ("lab-owner", admin_pub or owner_pub))
-    exp = datetime.now(_tz.utc) + timedelta(hours=hours)
+    exp = expiry if expiry is not None else datetime.now(_tz.utc) + timedelta(hours=hours)
     canon = grant_canonical_payload("lab-owner", target, scopes, exp)
     sig = _sign(signer_priv, canon) if signer_priv is not None else "00" * 64
     from kubona.security.tenant import grant_id_for as _gid
@@ -456,7 +456,7 @@ def test_go_registry_nanosecond_expiry_parses(tmp_path):
     db = tmp_path / "n.db"
     exp = datetime.now(timezone.utc) + timedelta(hours=1)
     nano = exp.strftime("%Y-%m-%d %H:%M:%S.123456789+00:00")
-    _go_db_with_grant(db, o_pub, signer_priv=o_priv, expiry_text=nano)
+    _go_db_with_grant(db, o_pub, signer_priv=o_priv, expiry_text=nano, expiry=exp)
     st.attach_go_registry(db)
     assert st.grant_allows("lab-owner", "lab-guest", "read") is True
 
