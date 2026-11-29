@@ -2,7 +2,7 @@
 type: concept
 tags: [architecture, diagram, implementation, tripartite]
 date: 2026-10-12
-updated: 2026-11-28
+updated: 2026-11-29
 status: living
 sources: [source-frontier-repo-audit-2026]
 ---
@@ -10,11 +10,12 @@ sources: [source-frontier-repo-audit-2026]
 # Platform Architecture Diagram
 
 > **Snapshot, not blueprint.** Latest verification: `mainza-ai/kubona` @
-> `fe31d1af` (`2026-11-18`, live Lean comparator proof + the `kubona-prod`
-> Docker stack; hosted CI status remains tied to the pushed commit). Earlier
-> snapshots: `1ca42121` (2026-11-14), `119749e` / `de3428c`
-> (2026-11-10), `d6fff39` (2026-10-29), `86afb3a` (2026-10-21) — retained below /
-> in [[log]].
+> `0e19192a` (`2026-11-29`, M1–M4 QEC/lab rail, ledger schema 22, 179 HTTP
+> routes; hosted CI runs `46231234293` / `46231236604` green). Earlier
+> snapshots: `fe31d1af` (2026-11-18), `1ca42121` (2026-11-14), `119749e` /
+> `de3428c` (2026-11-10), `d6fff39` (2026-10-29), `86afb3a` (2026-10-21) —
+> retained below / in [[log]]. The diagram was refreshed on 2026-11-29 to show
+> the M1–M4 QEC/lab stores and console surfaces.
 > Design intent lives on the linked concept pages; this page records only what the
 > prototype does today. **Refresh duty:** re-verify node-by-node after any slice that
 > adds/removes a service, port, store — a stale map is worse than none.
@@ -147,12 +148,12 @@ sources: [source-frontier-repo-audit-2026]
 ```mermaid
 flowchart TB
     subgraph HUMAN["Human surface"]
-        CONSOLE["platform/console :3000<br/>Next.js observatory, four dock modes / six routed surfaces<br/>+ proof/mesh panels, live predicates only"]
+        CONSOLE["platform/console :3000<br/>Next.js observatory + spatial workbench<br/>Blackboard Lab · QEC Discovery Studio · Lab Claims Studio<br/>Research Pipeline · Publication · Results Studio<br/>live predicates only"]
         SIGN["WebCrypto Ed25519<br/>mandate cards + non-extractable custody"]
     end
 
     subgraph EDGE["kubonad edge :8080"]
-        API["pkg/api<br/>179 routes (docs/repo-counts.md, 2026-11-28)<br/>bearer + session edge auth, proposals, claims,<br/>skills, evals, allowances, approvals, notifications,<br/>QEC runs/claims, lab board/tasks"]
+        API["pkg/api<br/>179 routes (docs/repo-counts.md, 2026-11-29)<br/>bearer + session edge auth, ledger schema 22<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
         RPC["POST /api/a2a/v1<br/>JSON-RPC: card, status, 402-gated submit<br/>self-signed delegation refused"]
         EV["events/stream SSE<br/>canvas layout persist"]
     end
@@ -177,8 +178,8 @@ flowchart TB
         IFCCORE["ifc-core<br/>reader-set IFC primitives"]
     end
 
-    subgraph MCP["MCP stdio servers (Python)"]
-        MSERV["compiler/execution/cost/provenance<br/>control/world — 38 tools, caller identity injected"]
+    subgraph MCP["MCP stdio servers (Python, 7 servers)"]
+        MSERV["compiler/execution/cost/provenance<br/>control/science/world — 54 tools, caller identity injected"]
         MGW["gateway + catalog<br/>single mount table, digest-pinned<br/>principal-bound tenant, cross-tenant grants"]
     end
 
@@ -192,8 +193,15 @@ flowchart TB
         NOTIF["Notifications<br/>derived inbox + read/resolve prefs<br/>SSE invalidation"]
     end
 
+    subgraph LAB["QEC discovery & multi-agent lab (M1–M4)"]
+        QECRUNS["M1 qec_runs + notebook + CAS checkpoints<br/>deterministic experiment_key, have_we_tried<br/>content-addressed artifacts, kubonad replay"]
+        CLAIMS["M3 lab_claims + lab_disputes<br/>bitemporal, write-time contradiction<br/>status-filtered retrieval, lesson reconcile"]
+        BOARD["M4 Blackboard + leased lab_tasks<br/>typed envelopes, blinded coordinator cycle<br/>Scribe digest, traceparent → bridge"]
+        COMPACT["M2 context compaction<br/>BPE budgets, cache-safe prompt, CONSTRAINTS<br/>3-stage checkpoints, 10-checkpoint restart"]
+    end
+
     subgraph TRUST["Trust — Go core"]
-        LEDGER["Ledger (schema 16)<br/>SQLite single-writer flock, sealed events<br/>per-tenant shards, union reads"]
+        LEDGER["Ledger (schema 22)<br/>SQLite single-writer flock, sealed events<br/>qec_runs · lab_claims/disputes · lab_tasks/Blackboard<br/>per-tenant shards, union reads, replay manifest"]
         TENANT["Tenants = labs<br/>suspend freeze, verifyAdmin choke<br/>reviewer key COMMISSIONED"]
         GRANTS["Grants + mandates<br/>tenant-grants HTTP lifecycle<br/>Go registry = single source of truth"]
         OBL["Obligations queue<br/>open list + close, owner/key auth<br/>bearer never sufficient"]
@@ -213,7 +221,7 @@ flowchart TB
     end
 
     subgraph BRIDGE["platform/bridge gRPC (UDS-exclusive in prod, no TCP)"]
-        BSRV["server.py<br/>mandate verified in QuantumSubmit<br/>status/cancel ownership, seccomp default-on"]
+        BSRV["server.py<br/>mandate verified in QuantumSubmit<br/>QEM: CDR/VD/EV/M3/PEC/SQD/QSE<br/>Stim QEC memory sim; status/cancel ownership"]
         CHEM["chemistry.py<br/>PySCF FCI classical anchor"]
         KRY["krylov + cutting + ZNE<br/>emulation labelled"]
         FID["fidelity.py<br/>predict + Clifford probe"]
@@ -245,6 +253,15 @@ flowchart TB
 
     CONSOLE -->|bearer token| API
     SIGN -->|signed approvals| API
+    API --> QECRUNS
+    API --> CLAIMS
+    API --> BOARD
+    API --> COMPACT
+    QECRUNS --> LEDGER
+    CLAIMS --> LEDGER
+    BOARD --> LEDGER
+    COMPACT -->|checkpoint events| LEDGER
+    BOARD -->|Stim memory sim| BSRV
     RPC -->|same executor + tenant rules| TRIB
     API --> TRIB
     API --> REPLAN
@@ -318,7 +335,10 @@ flowchart TB
   `:11434` Ollama, `:1234` LM Studio, `:47831` Strata (default; compose
   routes it via `host.docker.internal`, verified live 2026-10-21).
 - **State:** `~/.kubona/kubona.db` behind `<db>.lock` (second daemon refuses);
-  `campaign_versions` capped at 50; canvas layouts capped at 256KB.
+  schema 22 adds `qec_runs`, `campaign_notebook`, `qec_search_checkpoints`,
+  `lab_claims`/`lab_disputes`, and `lab_tasks`/Blackboard; `kubonad replay`
+  reads a run manifest without dispatching; `campaign_versions` capped at 50;
+  canvas layouts capped at 256KB.
 
 ## Node evidence (spot-check anchors, re-verified 2026-10-29 @ `d6fff39`)
 

@@ -2,7 +2,7 @@
 type: concept
 name: Audit Topology & Live Verification Map
 date: 2026-10-21
-updated: 2026-11-28
+updated: 2026-11-29
 tags: [architecture, diagram, deployment, verification, audit]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-llm-circuit-codesign-2026]
 status: living
@@ -21,6 +21,12 @@ status: living
 > rails (`--db /tmp/…`, host bridge + UDS socket), plus the 2026-10-29
 > governed live-QPU probe (estimate→reserve→cancel→settle, ledger-sealed).
 >
+> **Update (2026-11-29):** the Mermaid topology was refreshed for the M1–M4
+> QEC/lab stores (`qec_runs`, `lab_claims`/`lab_disputes`, `lab_tasks`/Blackboard,
+> checkpoints), the current console surfaces, and the bridge QEM/Stim rail. A
+> pre-existing parse error in the local-dev edge label (unquoted parentheses) was
+> fixed; both wiki Mermaid blocks now render under `@mermaid-js/mermaid-cli` 12.2.0.
+
 > **Update (2026-11-28):** `kubonad` serves **179** route patterns (**206**
 > OpenAPI paths, **243** operations) on ledger schema **22**; the edge adds the
 > QEC discovery rail (`/api/qec/runs`, `/have-we-tried`, `/notebook`,
@@ -93,10 +99,11 @@ flowchart TB
     end
 
     subgraph DOCKER["compose.prod.yml (kubona-prod_*)"]
-        CONSOLE["console :3000<br/>static bundle, no secrets baked"]
-        KUBONAD["kubonad :8080<br/>179 routes (docs/repo-counts.md, 2026-11-28)<br/>bearer|session edge auth, schema 22, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
-        BRIDGE["bridge UDS unix:///run/kubona/bridge.sock<br/>shared bridge-sock volume, NO TCP in prod"]
-        VOL["kubona-state volume<br/>kubona.db (SQLite, single writer)<br/>bridge-sock volume (UDS only)"]
+        CONSOLE["console :3000<br/>static bundle, no secrets baked<br/>Blackboard Lab · QEC Discovery Studio<br/>Lab Claims Studio · Research Pipeline · Publication"]
+        KUBONAD["kubonad :8080<br/>179 routes (docs/repo-counts.md, 2026-11-29)<br/>bearer|session edge auth, schema 22, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
+        BRIDGE["bridge UDS unix:///run/kubona/bridge.sock<br/>shared bridge-sock volume, NO TCP in prod<br/>QEM suite (CDR/VD/EV/M3/PEC/SQD/QSE), Stim QEC"]
+        VOL["kubona-state volume<br/>kubona.db (SQLite, single writer, schema 22)<br/>bridge-sock volume (UDS only)"]
+        LAB["M1–M4 QEC/lab stores (in kubonad SQLite)<br/>qec_runs · lab_claims/disputes · lab_tasks<br/>Blackboard · notebook · checkpoints"]
     end
 
     subgraph LOCALDEV["Local dev / audit rail"]
@@ -117,9 +124,11 @@ flowchart TB
     CONSOLE -->|NEXT_PUBLIC_API_URL| KUBONAD
     KUBONAD -->|gRPC unix:///run/kubona/bridge.sock| BRIDGE
     KUBONAD -->|exec local venv python| VENV
-    KLOCAL -->|gRPC 127.0.0.1:50051 (dev only)| HBRIDGE
+    KLOCAL -->|"gRPC 127.0.0.1:50051 (dev only)"| HBRIDGE
     KLOCAL -->|exec ../.venv| VENV
     KUBONAD & KLOCAL -->|chat/tribunal turns| STRATA
+    KUBONAD --> LAB
+    LAB --> VOL
     KUBONAD --> VOL
     KLOCAL --> SQLITE
     BRIDGE & HBRIDGE --> VENV
