@@ -36,8 +36,8 @@ remain the next R1 slice.
 
 | Layer | What self-reliance means | Kubona today |
 |---|---|---|
-| **1. Inference** | Local OpenAI-compatible servers (Ollama/llama.cpp/OMLX/MLX) serve the role set; cloud is opt-in | **Landed (this deployment):** platform-aware local default; **9/9 roles on oMLX/Inkling-2 Mini**, 0 USD |
-| **2. Embeddings** | Neural local embeddings for memory/literature with prefix/context correctness; lexical fallback | Optional HTTP embedder; **lexical hash default** (384-d) |
+| **1. Inference** | Local OpenAI-compatible servers (Ollama/llama.cpp/OMLX/MLX) serve the role set; cloud is opt-in | **Hybrid:** NVIDIA primary for 9 roles when `KUBONA_LLM_CLOUD=1`; oMLX local fallback; local offline profile preserved |
+| **2. Embeddings** | Neural local embeddings for memory/literature with prefix/context correctness; lexical fallback | **Landed:** Ollama nomic-embed-v2, **768-d**; lexical fallback retained |
 | **3. Classical ML** | Tabular models for failure/cost/risk/outcome prediction, calibrated and explainable | Heuristics/rules only |
 | **4. Adapters** | LoRA/QLoRA adapters for summarization, critique, hypothesis scoring, literature relevance, GQE | No trainer; GQE n-gram stand-in |
 | **5. RLVR / preference** | Verifier-grounded small-model RL (tool-use, code/circuit validity) with process rewards and anti-collapse | No trainer; 52 transcript scores unused |
@@ -139,9 +139,10 @@ measured uplift, not parameter-count vanity.
 
 - **R0 Policy/data** — local-first posture, tenant/consent, model/data cards,
   licence policy (Apache/MIT preferred), ML worker envelope.
-- **R1 Local default** — **R1a done:** oMLX/MLX default on macOS,
-  Ollama/llama.cpp on Windows/Linux, 9/9 roles local, 0 USD; **R1b open:**
-  neural embeddings + offline smoke test; cloud remains explicit.
+- **R1 Local default** — **R1a done:** platform-aware local default (offline
+  profile); **R1b done:** local 768-d embeddings. The live deployment now runs
+  the hybrid profile (cloud primary + local fallback); cloud remains explicit
+  via `KUBONA_LLM_CLOUD=1`.
 - **R2 Dataset/eval** — dataset builder + splits + eval harness + registry
   schema.
 - **R3 Tabular ML** — failure/cost/risk models, advisory integration, calibration.

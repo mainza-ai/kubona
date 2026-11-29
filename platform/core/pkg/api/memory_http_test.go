@@ -231,3 +231,32 @@ func TestMemoryHTTPInventoryIsolation(t *testing.T) {
 		t.Errorf("inventory content wrong: %v", row)
 	}
 }
+
+func TestMemoryConsolidateMovesTiers(t *testing.T) {
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	h := srv.Handler()
+	sid := memoryTestSession(t, srv, "memory tier drill", "")
+	if code, out := retainPost(t, h, map[string]any{"session_id": sid, "content": "tier me"}); code != http.StatusCreated {
+		t.Fatalf("retain: %d %v", code, out)
+	}
+	post := func() map[string]any {
+		body, _ := json.Marshal(map[string]any{"session_id": sid, "episodic_age": "1ns", "semantic_age": "1ns"})
+		req := httptest.NewRequest(http.MethodPost, "/api/memory/consolidate", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer op-token")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("consolidate: %d %s", w.Code, w.Body.String())
+		}
+		var out map[string]any
+		_ = json.NewDecoder(w.Body).Decode(&out)
+		return out
+	}
+	if out := post(); out["count"].(float64) != 1 {
+		t.Fatalf("first consolidation: %v", out)
+	}
+	if out := post(); out["count"].(float64) != 1 {
+		t.Fatalf("second consolidation: %v", out)
+	}
+}

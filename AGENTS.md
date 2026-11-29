@@ -516,6 +516,43 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > verification, dynamic benchmarks, QEC decoder lab, end-to-end resource
 > estimate, routing overhead, barren-plateau diagnostics, mitigation selection,
 > MLIP screening, calibration twin, symbolic regression, federated claim check,
-> and the Lacuna client. Residuals: live LLM-routing/Hindsight/twin wiring,
-> Docker reproduction executor, and console literature surfaces. Tests:
-> `pkg/research`, `pkg/api`, `tests/test_research_worker.py`.
+> and the Lacuna client. Tests: `pkg/research`, `pkg/api`,
+> `tests/test_research_worker.py`. Later the same day the production wiring
+> landed; see the next update.
+
+> ⚑ State update (2026-11-29, PRA production wiring + live scenario): the plan
+> is now wired through the product, not just the library. Added live eval-card
+> role routing (`POST /api/llm/route`), failed-job negative atoms, a native Go
+> Lacuna sidecar (`POST /api/research/lacuna`, air-gap refusal), persisted
+> Hindsight tiers + `/api/memory/consolidate`, persistent twin state with drift,
+> and a sandboxed Docker reproduction executor behind
+> `KUBONA_RESEARCH_REPRO_ENABLE=1`. Rebuilt the local `kubonad` image and ran
+> `scripts/research_e2e.py` against it: **46/46 checks pass**, including all 24
+> PRA operations, persistent causal/federated stores, six Python worker
+> commands (incl. GNN-MLIP and containerized reproduction), session→retain→tier
+> consolidation, twin save/get, negative add/list, Lacuna CLI+API, artifact
+> verification + real container execution, and live local inference at $0. The
+> live Playwright research suite passes; full Playwright is 35 passed / 2
+> skipped. Remaining limits are scoped: PRA-04 shadow promotion, PRA-06 console
+> redesign, and PRA-15 eval-runner wiring.
+
+> ⚑ State update (2026-11-29, hybrid inference): the operator opted into cloud
+> reasoning. NVIDIA `nemotron-3.5-super-vl-120b-a12b` is the primary for all
+> nine roles when `KUBONA_LLM_CLOUD=1`, with oMLX `Inkling-2-Mini-MLX-8bit`
+> as a per-role local fallback; the local-only profile remains the air-gap
+> mode. Local Ollama `nomic-embed-text-v2-moe` serves **768-d** embeddings via
+> `KUBONA_EMBEDDING_URL`; lexical fallback remains. Hybrid live suite passes
+> **53/53** checks (real job, LLM hypotheses, tool-cited chat, LLM tribunal, shadow backtest,
+> cloud primary + $0 local fallback); cloud-backed Playwright research suite
+> passes.
+
+> ⚑ State update (2026-11-29, full pipeline + `/goal` fix): the no-skip
+> pipeline `scripts/kubona_pipeline_e2e.py` passes **26/26** (session → measured
+> H2 VQE → campaign → LLM hypotheses → shortlist → plan → approval → execution
+> → claim evidence/review → provenance → research graph → experiment export →
+> RO-Crate → manuscript build/verify/review/signoff/deposit/PDF). Hybrid
+> inference is live (NVIDIA primary + oMLX fallback; local 768-d embeddings);
+> research scenario **53/53**, full pipeline **26/26**, full Playwright **37/37 with zero skips** (`KUBONA_PERF=1`).
+> The goal plugin now runs tool-only (`registerCommand:false`) so the Markdown
+> `~/.config/opencode/commands/goal.md` is the real `/goal` prompt, with a
+> `goal_set` bootstrap for auto-continue.

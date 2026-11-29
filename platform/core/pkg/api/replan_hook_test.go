@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -583,6 +584,8 @@ func TestCampaignSynthesizeRefusesToOverwriteMeasurement(t *testing.T) {
 }
 
 func TestFailureHookRecordsNegativeResultInCampaign(t *testing.T) {
+	stateDir := t.TempDir()
+	t.Setenv("KUBONA_STATE_DIR", stateDir)
 	srv, l, cleanup := replanHookTestServer(t, "test_failure_hook.db")
 	defer cleanup()
 
@@ -622,5 +625,9 @@ func TestFailureHookRecordsNegativeResultInCampaign(t *testing.T) {
 	versions, err := l.GetCampaignVersions(sess.ID, 10)
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("negative result must land as one new campaign version, got %d err=%v", len(versions), err)
+	}
+	atom, err := os.ReadFile(filepath.Join(stateDir, "research", "negative-results.jsonl"))
+	if err != nil || !strings.Contains(string(atom), "job-failure-123") {
+		t.Fatalf("research negative atom missing: %v %s", err, atom)
 	}
 }

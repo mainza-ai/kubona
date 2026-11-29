@@ -103,8 +103,9 @@ Kubona v1 is the production agent-native platform for **Quantum Circuit Co-Desig
 > **0/9 roles local**, lexical-hash embeddings, and no training/dataset/
 > registry/eval rail; GQE is an n-gram stand-in. **R1a landed:** the default is
 > oMLX/MLX on macOS, Ollama/llama.cpp on Windows/Linux (Strata fallback,
-> explicit env wins), and the live deployment runs **9/9 roles on oMLX/Inkling-2 Mini 8-bit** (1M
-> context) at **0 USD**. Neural embeddings (R1b), tabular models, LoRA/QLoRA adapters,
+> explicit env wins), and the live deployment runs a **hybrid** profile: NVIDIA cloud primary for the
+> nine reasoning roles when opted in, oMLX `Inkling-2-Mini-MLX-8bit` as the
+> local fallback, and local Ollama **768-d** embeddings. Neural embeddings (R1b), tabular models, LoRA/QLoRA adapters,
 > RLVR, and lifecycle/scorecard remain
 > ([[kubona-ml-self-reliance-audit-2026-11-29]], [[local-ai-self-reliance]]).
 

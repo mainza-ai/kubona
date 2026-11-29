@@ -426,3 +426,25 @@ func TestUpdateRefusesPartialProviders(t *testing.T) {
 		t.Fatal("enable-toggle must take effect")
 	}
 }
+
+func TestCloudOptInMakesNvidiaDefaultWithLocalFallback(t *testing.T) {
+	t.Setenv("KUBONA_LLM_CLOUD", "1")
+	t.Setenv("KUBONA_LLM_PROVIDER", "")
+	t.Setenv("NVIDIA_API_KEY", "test-key")
+	t.Setenv("NVIDIA_MODEL", "nvidia/test")
+	t.Setenv("OMLX_MODEL", "mlx-test")
+	t.Setenv("OLLAMA_MODEL", "gguf-test")
+	s := llm.DefaultSettings()
+	if s.ActiveProvider != llm.ProviderNVIDIA {
+		t.Fatalf("active = %s, want nvidia", s.ActiveProvider)
+	}
+	roles := s.GetSnapshot().RoleAssignments
+	for role, a := range roles {
+		if a.Provider != llm.ProviderNVIDIA || len(a.Fallback) == 0 {
+			t.Fatalf("role %s has no local fallback: %+v", role, a)
+		}
+		if !s.Providers[a.Fallback[0].Provider].IsLocal {
+			t.Fatalf("role %s fallback is not local: %+v", role, a.Fallback)
+		}
+	}
+}

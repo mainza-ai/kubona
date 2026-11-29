@@ -15,6 +15,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/research"
 )
 
 func (s *Server) tribunalTurnRecorder(sessionID string) func(agents.TribunalTurn) {
@@ -99,16 +100,52 @@ func (s *Server) finalizeTribunalPayload(sessionID, prompt string, eventsBefore 
 	// obligation cases (pass == authored); unwired runs score content
 	// only (authored unknown reads false — conservative, stated).
 	transcriptScores := s.scoreTribunalTranscript(sessionID, res)
+	processEval, tribunalConsensus := s.tribunalEvidenceScores(res)
 	s.retainTurnExperience(sessionID, "tribunal", prompt, tribOutcome,
 		s.toolNamesSince(sessionID, eventsBefore), 0.7)
 
 	return map[string]any{
-		"tribunal":          res,
-		"assistant_message": assistantMsg,
-		"claim_record_id":   tribRecordID,
-		"obligation_id":     res.ObligationID,
-		"transcript_scores": transcriptScores,
+		"tribunal":           res,
+		"assistant_message":  assistantMsg,
+		"claim_record_id":    tribRecordID,
+		"obligation_id":      res.ObligationID,
+		"transcript_scores":  transcriptScores,
+		"process_eval":       processEval,
+		"tribunal_consensus": tribunalConsensus,
 	}, nil
+}
+
+// tribunalEvidenceScores turns the recorded tribunal into a step-verified
+// process score and a measured consensus summary. It is best-effort: no
+// verdict is upgraded and no missing case is invented.
+func (s *Server) tribunalEvidenceScores(res *agents.TribunalResult) (research.ProcessScore, research.DebateResult) {
+	passed := map[string]bool{}
+	if res.ObligationID != "" {
+		if cases, err := s.ledger.ListObligationCases(res.ObligationID); err == nil {
+			for _, c := range cases {
+				if c.Verdict == "pass" {
+					passed[c.CaseKind] = true
+				}
+			}
+		}
+	}
+	steps := make([]research.ProcessStep, 0, len(res.Turns))
+	votes := make([]string, 0, len(res.Turns))
+	for _, t := range res.Turns {
+		steps = append(steps, research.ProcessStep{
+			Name: "turn-" + fmt.Sprint(t.TurnIndex), Verified: passed["turn-"+fmt.Sprint(t.TurnIndex)],
+		})
+		votes = append(votes, t.Verdict)
+	}
+	proc, err := research.ScoreProcess(steps)
+	if err != nil {
+		proc = research.ProcessScore{Reasons: []string{err.Error()}}
+	}
+	debate, err := research.RunDebate([]research.DebateRound{{Votes: votes}}, 0.75, 1)
+	if err != nil {
+		debate = research.DebateResult{Stopped: err.Error()}
+	}
+	return proc, debate
 }
 
 func (s *Server) finishTribunalRun(w http.ResponseWriter, r *http.Request, tribIdem *idemTicket, sessionID, prompt string, eventsBefore int64, res *agents.TribunalResult, runErr error) {
