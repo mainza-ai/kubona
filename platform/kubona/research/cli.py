@@ -17,6 +17,7 @@ from typing import Any
 
 from kubona.research import CAPABILITIES
 from kubona.research.barren_plateau import gradient_variance
+from kubona.research.benchmark_eval import run_eval
 from kubona.research.gnn_mlip import screen_graphs
 from kubona.research.lacuna import LacunaClient
 from kubona.research.mlip import screen_candidates
@@ -55,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--root", required=True)
     r.add_argument("--image", default="")
     r.add_argument("--timeout", type=int, default=600)
+    ev = sub.add_parser("benchmark-eval")
+    ev.add_argument("--base-url", default="http://127.0.0.1:8080")
+    ev.add_argument("--provider", default="")
+    ev.add_argument("--model", default="")
+    ev.add_argument("--n", type=int, default=5)
     lac = sub.add_parser("lacuna-search")
     lac.add_argument("--query", required=True)
     lac.add_argument("--type", default="paper")
@@ -81,6 +87,17 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "reproduce":
         manifest = _read_json(args.manifest)
         out = run_reproduction(manifest, args.root, image=args.image or default_image(), timeout=args.timeout)
+    elif args.cmd == "benchmark-eval":
+        import os
+        token = os.environ.get("KUBONA_API_TOKEN", "")
+        base = args.base_url
+        provider, model = args.provider, args.model
+        if not provider or not model:
+            import urllib.request as _u
+            with _u.urlopen(base.rstrip("/") + "/api/llm/settings") as r:
+                st = json.load(r)
+            provider, model = st["active_provider"], st["active_model"]
+        out = run_eval(base, token, provider, model, n=args.n)
     elif args.cmd == "lacuna-search":
         client = LacunaClient(cache_path=args.cache)
         out = client.search(args.query, search_type=args.type, limit=args.limit)

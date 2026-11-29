@@ -321,8 +321,6 @@ limits are scoped extensions, not missing PRA mechanisms:
 
 - **PRA-06** process and consensus fields are live in the tribunal response;
   the console has not yet been redesigned around them.
-- **PRA-15** generates dynamic instances and contamination reports; an optional
-  LLM eval-runner adapter remains.
 - **PRA-16** is simulator-only (Stim/PyMatching), never a hardware claim.
 - **PRA-21** is a random-feature GCN, not an end-to-end trained potential; it
   remains `anchored:false` until reference energies are attached.
@@ -343,7 +341,7 @@ PDF artifact/hash download.
 
 `scripts/research_e2e.py` exercises the rebuilt live stack end to end:
 
-- **53/53 checks passed**, including all 24 PRA operations, persistent causal
+- **54/54 checks passed**, including all 24 PRA operations, persistent causal
   save/get/list, persistent federated claim/grant/check, the Python worker
   commands (including GNN-MLIP and containerized reproduction), a real measured
   spin-chain job, **LLM hypothesis generation**, **LLM chat with tool

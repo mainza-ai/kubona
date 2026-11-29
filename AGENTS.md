@@ -542,7 +542,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > as a per-role local fallback; the local-only profile remains the air-gap
 > mode. Local Ollama `nomic-embed-text-v2-moe` serves **768-d** embeddings via
 > `KUBONA_EMBEDDING_URL`; lexical fallback remains. Hybrid live suite passes
-> **53/53** checks (real job, LLM hypotheses, tool-cited chat, LLM tribunal, shadow backtest,
+> **54/54** checks (real job, LLM hypotheses, tool-cited chat, LLM tribunal, shadow backtest,
 > cloud primary + $0 local fallback); cloud-backed Playwright research suite
 > passes.
 
@@ -552,7 +552,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > → claim evidence/review → provenance → research graph → experiment export →
 > RO-Crate → manuscript build/verify/review/signoff/deposit/PDF). Hybrid
 > inference is live (NVIDIA primary + oMLX fallback; local 768-d embeddings);
-> research scenario **53/53**, full pipeline **26/26**, full Playwright **37/37 with zero skips** (`KUBONA_PERF=1`).
+> research scenario **54/54**, full pipeline **26/26**, full Playwright **37/37 with zero skips** (`KUBONA_PERF=1`).
 > The goal plugin now runs tool-only (`registerCommand:false`) so the Markdown
 > `~/.config/opencode/commands/goal.md` is the real `/goal` prompt, with a
 > `goal_set` bootstrap for auto-continue.
