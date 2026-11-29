@@ -30,9 +30,10 @@ console presentation), not hidden shortcuts.
 
 - **Go:** 50 packages; full `go test ./...` green; `go vet ./...` clean;
   race tests green on `research`, `literature`, `memory`, `hypotheses`, `api`.
-- **Python:** full suite **1,436 passed / 39 skipped**; skips are
-  environment-gated (Docker sandbox, langgraph, pytket/pyquil, optional
-  containers), not passing stubs.
+- **Python:** full suite **1,436 passed / 39 skipped**; the 36 Docker/sandbox
+  skips were then run explicitly with `KUBONA_SANDBOX_CONTAINER=1` and
+  **94 sandbox/codeexec tests passed**. Only 3 optional-SDK tests
+  (langgraph/pytket/pyquil) remain dependency-gated.
 - **Playwright:** **37/37, zero skips** with `KUBONA_PERF=1`.
 - **No-skip pipeline:** `scripts/kubona_pipeline_e2e.py` **26/26**.
 - **Research scenario:** `scripts/research_e2e.py` **54/54**.
@@ -51,7 +52,7 @@ console presentation), not hidden shortcuts.
 | **RT-06** | Medium | New research/literature code had 61–62% coverage; `Run` dispatch, persistence paths, and several refusal branches were unexercised. | **Fixed:** adversarial tests for dispatch, persistence, invalid metrics, capacity errors, initialization, empty queries, and service paths; coverage 70%. |
 | **RT-07** | Medium | PRA-04 stopped at GP-EI; no shadow promotion decision existed. | **Fixed:** forward selector backtest + `selector_backtest` API + promotion gate + live check. |
 | **RT-08** | Medium | PRA-15 generated benchmarks but had no eval runner. | **Fixed:** seeded answer-bearing tasks evaluated through the live model; `benchmark-eval` CLI + live check. |
-| **RT-09** | Medium | 39 Python skips could hide untested paths. | **Triaged:** all are dependency/environment gates (Docker sandbox, langgraph, pytket/pyquil, optional containers); none is a success path fabricated by a stub. CI keeps them visible. |
+| **RT-09** | Medium | 39 Python skips could hide untested paths. | **Closed for this host:** 36 Docker/sandbox skips ran explicitly and passed (94 tests); only 3 optional-SDK tests remain dependency-gated. |
 | **RT-10** | Medium | Playwright performance tests were opt-in and skipped by default. | **Closed for this run:** `KUBONA_PERF=1` executed 37/37 with zero skips (60.6 fps at 101/329 objects). |
 | **RT-11** | Low | `SortObservations` and the legacy in-memory `Twin` are redundant/dead relative to the persistent store. | **Deferred:** harmless utility code; removal is a cleanup, not a correctness risk. |
 | **RT-12** | Low | QEC formal module emits a Lean theorem *stub*; payment broadcast is still interface-only; IonQ capability rows remain placeholders. | **Documented:** do not cite these as completed capabilities; plan tracks them separately. |
