@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -36,6 +38,23 @@ func TestResearchRunRefusesPythonWorkerKind(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "external_worker") {
 		t.Fatalf("missing external_worker: %s", rec.Body.String())
+	}
+}
+
+func TestResearchNegativesPathIsServerOwned(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("KUBONA_STATE_DIR", state)
+	s := &Server{}
+	body := `{"kind":"negatives_add","payload":{"path":"/tmp/kubona-evil.jsonl","item":{"cause":"other","summary":"drill"}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/research/run", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	s.handleResearchRun(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	want := filepath.Join(state, "research", "negative-results.jsonl")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("server-owned registry not written: %v", err)
 	}
 }
 

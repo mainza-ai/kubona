@@ -28,6 +28,9 @@ func GenerateBenchmark(seed int64, n int, templates []string, createdAt time.Tim
 	if n <= 0 || len(templates) == 0 {
 		return nil, errors.New("benchmark: n and templates are required")
 	}
+	if n > 10000 {
+		return nil, errors.New("benchmark: n exceeds the 10000-instance API cap")
+	}
 	rng := rand.New(rand.NewSource(seed))
 	out := make([]BenchmarkInstance, 0, n)
 	for i := 0; i < n; i++ {

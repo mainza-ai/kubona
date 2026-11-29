@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -155,6 +156,12 @@ func TestDynamicBenchmarkIsDeterministicAndContaminationAware(t *testing.T) {
 	}
 }
 
+func TestBenchmarkRefusesUnboundedGeneration(t *testing.T) {
+	if _, err := GenerateBenchmark(1, 10001, []string{"x"}, time.Unix(1, 0)); err == nil {
+		t.Fatal("unbounded benchmark generation must refuse")
+	}
+}
+
 func TestResourceRoutingMitigationAndTwin(t *testing.T) {
 	est, err := EstimateResources(ResourceRequest{LogicalQubits: 10, LogicalTCount: 100, LogicalClifford: 50,
 		CodeDistance: 5, PhysicalError: 1e-3, Threshold: 1e-2})
@@ -205,6 +212,23 @@ func TestFederatedClaimCheckRequiresGrant(t *testing.T) {
 	got, _ := f.Check("lab-b", "read", c.Hash)
 	if len(got) != 1 || got[0].Text != "" {
 		t.Fatalf("expected redacted match: %+v", got)
+	}
+}
+
+func TestServiceTwinReturnsSerializableState(t *testing.T) {
+	payload, _ := json.Marshal(map[string]any{"state": map[string]any{
+		"backend": "ibm", "metrics": map[string]float64{"t1": 100},
+	}})
+	out, err := Run("twin", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\"backend\":\"ibm\"") || !strings.Contains(string(raw), "\"t1\":100") {
+		t.Fatalf("twin state not serialized: %s", raw)
 	}
 }
 
