@@ -99,6 +99,16 @@ Kubona v1 is the production agent-native platform for **Quantum Circuit Co-Desig
 > [[autonomous-qec-discovery-and-lab-infrastructure]] and
 > [[hardware-validation-r2-2026-11-25]].
 
+> ⚑ Literature & availability (2026-11-29): [[lacuna]] is adopted as a
+> **sidecar** map (hosted, read-only, MIT adapter/terms) for papers, concept
+> elements, directions, and proposals — measured **318 quantum directions** and
+> 2,961 QEC papers, with uneven precision/entity resolution. In parallel,
+> [[kubona-alien-sampler]] starts an in-house Alien-style sampler on Kubona's own
+> measured data (**846 jobs**, 23 job types, 111 hypotheses, 91 QEC runs),
+> extending availability with execution feasibility. The dual-track plan and
+> Q-69…Q-82 are in
+> [[lacuna-alien-space-integration-audit-2026-11-29]].
+
 > ⚑ Prototype reality (2026-11-18, `fe31d1af` + live Lean proof):
 > `platform/core` (`kubonad`, **48** Go packages, **156** HTTP route patterns,
 > **1142** Go tests, ledger schema **15**, agentic oversight with reviewer
