@@ -5,6 +5,28 @@ export type ProofsTab = 'manuscripts' | 'tribunal' | 'gallery' | 'circuits' | 'q
 export type MeshTab = 'fleet' | 'mesh' | 'guardrails' | 'models' | 'labs' | 'settings';
 export type SettingsSection = 'models' | 'quantum' | 'dispatch' | 'vault' | 'skills' | 'readiness' | 'appearance';
 
+/**
+ * Preview Gallery views. Grouped by evidence class rather than one tab per
+ * card, so the gallery stays a readable catalog as widgets are added:
+ * receipts (measured claim + per-job rows + QEC), proposal fields, formal
+ * proofs, and the two states surfaces that have no production data path yet.
+ */
+export type GalleryView = 'all' | 'receipts' | 'molecule' | 'circuit' | 'proofs' | 'states' | 'spend';
+
+export const GALLERY_VIEWS: readonly GalleryView[] = [
+  'all',
+  'receipts',
+  'molecule',
+  'circuit',
+  'proofs',
+  'states',
+  'spend',
+];
+
+export function isGalleryView(value: unknown): value is GalleryView {
+  return typeof value === 'string' && (GALLERY_VIEWS as readonly string[]).includes(value);
+}
+
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   'models',
   'quantum',
@@ -24,6 +46,7 @@ export interface ShellParams {
   proofsTab: ProofsTab;
   meshTab: MeshTab;
   arenaView: ArenaView;
+  galleryView: GalleryView;
 }
 
 const SHELL_DEFAULTS: ShellParams = {
@@ -31,6 +54,7 @@ const SHELL_DEFAULTS: ShellParams = {
   proofsTab: 'manuscripts',
   meshTab: 'mesh',
   arenaView: 'workbench',
+  galleryView: 'all',
 };
 
 const VALID_SURFACES: DockSurface[] = ['arena', 'recorder', 'manifold', 'fleet', 'proofs', 'mesh'];
@@ -55,6 +79,10 @@ export function parseShellParams(search: string): ShellParams {
     if (tab === null) return out;
     if (out.surface === 'proofs' && (VALID_PROOFS_TABS as string[]).includes(tab)) {
       out.proofsTab = tab as ProofsTab;
+      if (out.proofsTab === 'gallery') {
+        const widget = params.get('widget');
+        if (isGalleryView(widget)) out.galleryView = widget;
+      }
     } else if (out.surface === 'mesh' && (VALID_MESH_TABS as string[]).includes(tab)) {
       out.meshTab = tab as MeshTab;
     } else if (out.surface === 'arena' && (VALID_ARENA_VIEWS as string[]).includes(tab)) {
@@ -82,10 +110,17 @@ export function tabForSurface(
   }
 }
 
-export function buildShellSearch(surface: DockSurface, tab: string | null): string {
+export function buildShellSearch(
+  surface: DockSurface,
+  tab: string | null,
+  galleryView: GalleryView = 'all',
+): string {
   const params = new URLSearchParams();
   params.set('surface', surface);
   if (tab !== null && tab !== '') params.set('tab', tab);
+  if (surface === 'proofs' && tab === 'gallery' && galleryView !== 'all') {
+    params.set('widget', galleryView);
+  }
   const s = params.toString();
   return s ? `?${s}` : '';
 }

@@ -45,20 +45,11 @@ All production-readiness decisions are resolved; the answer for each question is
 in the Closed table. Implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]] §Execution record.
 
-## G · Console surface audits (opened 2026-11-29)
+## G · Console surface audits (opened and resolved 2026-11-29)
 
-Opened by the [[preview-gallery-audit-2026-11-29]] (Preview Gallery). Each
-question is a design choice that gates the implementation plan; the evidence
-and milestones live on the audit page.
-
-| # | Rank | Question | Blocks / where |
-|---|---|---|---|
-| **Q-62** | P0 | Should the Preview Gallery be **read-only for spend** (authorization only at the Action Gate), or may it sign a mandate with the same fail-closed predicates (`cost > 0`, bound program, bound tenant)? | G-01; M0; single-friction-point governance in [[spend-mandates-and-delegation]] |
-| **Q-63** | P1 | Receipt hydration: join existing session/job/formal endpoints **client-side**, or add one server-side `GET /api/sessions/{id}/gallery` projection? | G-04–G-08; M1; console contract budget |
-| **Q-64** | P1 | Is "post-QIR" a **served artifact**, or should the circuit widget be renamed to "Compiled circuit (OpenQASM)" and count QASM `t` gates until QIR emission exists? | G-06; M1 labeling; [[agentic-qir-compilation]] |
-| **Q-65** | P1 | Shadow tomography and epistemic-manifold geometry: add **production Go endpoints**, or keep the honest empty states with CTAs? | G-07; M2; unserved `console_api.py` shadows route |
-| **Q-66** | P2 | Is the gallery **campaign-scoped only**, or should it list recent lab-wide receipts across campaigns? | G-08; M1 scope; tenant read posture |
-| **Q-67** | P2 | Final **user-facing name and IA** for the surface (nav "Preview Gallery", H2 "Generative Scientific UI Studio", palette ⌘8; drop "Surface 9")? | G-11; M0/M4 naming pass |
+The Preview Gallery audit opened Q-62…Q-68; all were answered the same day
+during the implementation program. The answers are in the Closed table below
+and the evidence is on [[preview-gallery-audit-2026-11-29]].
 
 ## Closed
 
@@ -67,6 +58,13 @@ and milestones live on the audit page.
 | **Q-58** | 2026-11-12 | Console palette re-derived from Kubona-owned parameters (no relicensing): generator + WCAG/CVD gate, drift-checked in CI; reference project no longer named in code. | [[runtime-honesty-and-commit-policy]] §1 |
 | **Q-59** | 2026-11-12 | Jobs with unknown vendor outcome get `OUTCOME_UNKNOWN`: non-terminal, non-live, reservation kept, never auto-retried, blocks deletion; exits only on vendor evidence or a signed evidence-stating operator resolution. | [[runtime-honesty-and-commit-policy]] §2 |
 | **Q-60** | 2026-11-12 | Run-scoped allowances adopted (bounded, signed, expiring, auto-suspending; tainted turns excluded); implementation gated on review of the written threat argument. | [[runtime-honesty-and-commit-policy]] §3 |
+| **Q-68** | 2026-11-29 | Manual **Quantum Dispatch** keeps its explicit in-form AP2 signer (human-priced, arbitrary program) and shares the same fail-closed predicates; automatic pulses and the gallery authorize only at the Action Gate. Unify only if a priced dispatch intent can be handed to the gate without inventing a campaign. | [[preview-gallery-audit-2026-11-29]] §Decisions |
+| **Q-67** | 2026-11-29 | One user-facing name: **Preview Gallery** (nav, H2, palette, ⌘8); "Surface 9" and "Agent-to-User" removed from the UI, retained only as design-history tags. | [[preview-gallery-audit-2026-11-29]] §M0 |
+| **Q-66** | 2026-11-29 | Gallery receipts are **campaign/session scoped only**; no lab-wide cross-campaign list in v1. | [[preview-gallery-audit-2026-11-29]] §M1 |
+| **Q-65** | 2026-11-29 | Shadow tomography and manifold geometry stay **honest empty states with CTAs**; no Go endpoint is invented before a measured shadow/geometry backend exists (the Python `console_api` shadows route remains unserved). | [[preview-gallery-audit-2026-11-29]] §M2 |
+| **Q-64** | 2026-11-29 | No QIR is served: the circuit widget is **"Compiled Quantum Circuit (OpenQASM)"**, derives T-count from recorded QASM statements, and keeps a labelled QIR path for a future served payload. | [[preview-gallery-audit-2026-11-29]] §M1 |
+| **Q-63** | 2026-11-29 | Receipt hydration is a **client-side join** over `/api/jobs`, `/formal-verifications`, and `/api/qec/runs`; no new server projection, failed reads degrade to empty, polling refreshes visible surfaces. | [[preview-gallery-audit-2026-11-29]] §M1 |
+| **Q-62** | 2026-11-29 | The gallery is **read-only for spend**: its card reports the proposal and gate decision and routes to the Action Gate; it never signs. The gate remains the single friction point for automatic pulses. | [[preview-gallery-audit-2026-11-29]] §M0 |
 | **Q-61** | 2026-11-12 | Settings commit friction follows consequence: only device presentation saves instantly; egress/spend/reproducibility need a staged Save; loosening safety confirms; revisioned settings writes are a P0 precondition. | [[runtime-honesty-and-commit-policy]] §4 |
 | **Q-50** | 2026-10-27 | Go SQLite is the single money authority for API/human/quantum dispatch; Python mirrors it; ledger v2 moves to integer micro-USD. | [[production-readiness-audit-2026-10-26]] |
 | **Q-51** | 2026-10-27 | Auto-refund pre-vendor failures, keep post-vendor charges, operator-only partials; Go uses the vendor-pin state. | [[production-readiness-audit-2026-10-26]] |

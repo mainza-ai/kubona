@@ -121,6 +121,8 @@ test.describe('Kubona console against the real local stack', () => {
       '/?surface=manifold',
       '/?surface=fleet',
       '/?surface=proofs&tab=manuscripts',
+      '/?surface=proofs&tab=gallery',
+      '/?surface=proofs&tab=gallery&widget=receipts',
       '/?surface=mesh&tab=settings',
     ];
     for (const path of paths) {
@@ -269,6 +271,14 @@ test.describe('Kubona console against the real local stack', () => {
     await page.goto('/?surface=proofs&tab=manuscripts');
     await expect(page.getByText('PES points', { exact: true })).toBeVisible();
     await expect(page.getByText('1.4000', { exact: true })).toBeVisible();
+
+    // The Preview Gallery joins the same completed job into measured receipts
+    // and restores the URL-addressable view.
+    await page.goto('/?surface=proofs&tab=gallery&widget=receipts');
+    await expect(page.getByRole('heading', { name: 'Preview Gallery' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Claims & Receipts' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('Measured receipts', { exact: true })).toBeVisible();
+    await expect(page.getByText(/VQE PES 2 points/)).toBeVisible();
   });
 
   test('real spin-chain and conjecture jobs complete through the Go rail', async ({ page }) => {

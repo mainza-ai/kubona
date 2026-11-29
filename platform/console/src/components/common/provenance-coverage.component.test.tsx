@@ -71,11 +71,13 @@ describe('provenance coverage in a real browser', () => {
     assertMetricsCarryProvenance(screen.container);
   });
 
-  it('tags QIR receipt metrics with measured provenance', async () => {
+  it('tags a recorded circuit receipt with recorded provenance', async () => {
     const screen = await render(
       <QuantumCircuitQIREditorWidget qubits={2} circuitDepth={4} qirCode="define void @main() #0 { ret void }" />,
     );
-    expect(screen.container.querySelector('[data-provenance="measured"]')).not.toBeNull();
+    // A circuit artifact is recorded, not a measured metric: the taxonomy
+    // distinguishes the two so a compiled input never reads as a result.
+    expect(screen.container.querySelector('[data-provenance="recorded"]')).not.toBeNull();
     assertMetricsCarryProvenance(screen.container);
   });
 

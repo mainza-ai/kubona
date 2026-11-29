@@ -1,5 +1,5 @@
 {
-  "total": 365,
+  "total": 362,
   "files": {
     "platform/console/src/app/page.tsx": 13,
     "platform/console/src/components/AboutLabModal.tsx": 2,
@@ -58,7 +58,6 @@
     "platform/console/src/components/surfaces/EpistemicTribunalRoom.tsx": 3,
     "platform/console/src/components/surfaces/FleetRadar.tsx": 4,
     "platform/console/src/components/surfaces/FlightRecorder.tsx": 6,
-    "platform/console/src/components/surfaces/GenerativeUIStudio.tsx": 1,
     "platform/console/src/components/surfaces/HuggingFaceModelHub.tsx": 11,
     "platform/console/src/components/surfaces/LLMSettings.tsx": 22,
     "platform/console/src/components/surfaces/LabsView.tsx": 1,
@@ -69,7 +68,7 @@
     "platform/console/src/components/surfaces/SkillsSettings.tsx": 3,
     "platform/console/src/components/surfaces/SpatialCanvas.tsx": 10,
     "platform/console/src/components/surfaces/SpatialCanvas3D.tsx": 10,
-    "platform/console/src/components/widgets/CryptographicMandateCardWidget.tsx": 3,
+    "platform/console/src/components/widgets/Lean4GoalTreeInspectorWidget.tsx": 1,
     "platform/console/src/components/widgets/MolecularActiveSpaceWidget.tsx": 1,
     "platform/console/src/components/widgets/QuantumCircuitQIREditorWidget.tsx": 1,
     "platform/console/src/components/workbench/ConfirmCard.tsx": 5,

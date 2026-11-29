@@ -256,11 +256,13 @@ The interface unifies four distinct execution tiers:
   4. *Classical Shadow Tomography Radar:* 3D Bloch sphere projections and randomized Clifford shadow convergence bounds.
 
 > ⚑ **Shipped-state correction (2026-11-29).** Surface 9 is implemented as a
-> static, honesty-first widget catalog (`GenerativeUIStudio`), not the
-> agent-streamed A2UI injection described above; four of six widgets have no
-> production data path and the flagship campaign renders empty states. The
-> audit and implementation plan are in
-> [[preview-gallery-audit-2026-11-29]] (findings G-01…G-16, plan M0–M4).
+> static, receipt-backed widget catalog (`GenerativeUIStudio`), not the
+> agent-streamed A2UI injection described above. The M0–M4 program wired the
+> measured claim, per-job rows, QEC evidence, recorded OpenQASM, and comparator
+> receipts; the spend card is read-only and routes to the Action Gate. Shadow
+> tomography and manifold geometry remain honest empty states because no
+> production data path exists (Q-65). The audit, findings, and decisions are in
+> [[preview-gallery-audit-2026-11-29]].
 
 ## 6. Visual language
 

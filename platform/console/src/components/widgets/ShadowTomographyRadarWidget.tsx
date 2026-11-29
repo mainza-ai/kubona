@@ -2,9 +2,11 @@
 
 import React from 'react';
 import { Radio } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 
 interface ShadowTomographyRadarWidgetProps {
   numQubits?: number;
+  onOpenExperimentLab?: () => void;
 }
 
 /**
@@ -12,7 +14,7 @@ interface ShadowTomographyRadarWidgetProps {
  * observable estimates exist, this widget states that absence instead of
  * showing reference estimates as if they came from the session.
  */
-export function ShadowTomographyRadarWidget({ numQubits }: ShadowTomographyRadarWidgetProps) {
+export function ShadowTomographyRadarWidget({ numQubits, onOpenExperimentLab }: ShadowTomographyRadarWidgetProps) {
   return (
     <div className="rounded-card border border-border bg-surface p-5 text-text space-y-4">
       <div className="flex items-center justify-between border-b border-border pb-3">
@@ -30,9 +32,14 @@ export function ShadowTomographyRadarWidget({ numQubits }: ShadowTomographyRadar
       </div>
       <div className="rounded-row border border-border bg-card p-5 text-center space-y-1.5">
         <p className="text-label font-medium text-text">No shadow-tomography execution is recorded for this campaign.</p>
-        <p className="text-[12px] text-muted">
+        <p className="text-caption text-muted">
           Snapshot counts, observable estimates, standard errors, and speedups appear only after a measured snapshot job folds.
         </p>
+        {onOpenExperimentLab && (
+          <Button size="compact" variant="secondary" onClick={onOpenExperimentLab}>
+            Launch an experiment
+          </Button>
+        )}
       </div>
     </div>
   );

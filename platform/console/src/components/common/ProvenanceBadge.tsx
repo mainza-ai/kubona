@@ -2,7 +2,7 @@
 
 import React from 'react';
 
-export type ProvenanceKind = 'measured' | 'proposed' | 'catalog' | 'model';
+export type ProvenanceKind = 'measured' | 'proposed' | 'recorded' | 'catalog' | 'model';
 
 const META: Record<ProvenanceKind, { label: string; title: string; className: string }> = {
   measured: {
@@ -14,6 +14,11 @@ const META: Record<ProvenanceKind, { label: string; title: string; className: st
     label: 'PROPOSED',
     title: 'Campaign proposal or plan; not a measured result.',
     className: 'bg-info-wash border-info-edge text-info-ink',
+  },
+  recorded: {
+    label: 'RECORDED',
+    title: 'Recorded artifact from a completed job (e.g. compiled circuit); not a measured metric.',
+    className: 'bg-soft-sky-wash border-soft-sky-edge text-soft-sky-ink',
   },
   catalog: {
     label: 'CATALOG',

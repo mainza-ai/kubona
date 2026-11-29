@@ -2,199 +2,12 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { fetchJobs, jobStatusLabel } from '@/domain/jobs';
-import { asRecord } from '@/lib/guards';
+import { summarizeJob } from '@/lib/measured-summary';
 import { classifyJobTargetScope, type CampaignTargetScope } from '@/lib/target-scope';
 import { JobProgress } from './common/JobProgress';
 import { ProvenanceBadge } from './common/ProvenanceBadge';
+import { Button } from '@/components/ui/Button';
 import type { Job } from '@/types';
-
-function num(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
-
-function str(v: unknown): string {
-  return typeof v === 'string' ? v : '';
-}
-
-// One measured row per job type: latest COMPLETED job only. Every figure
-// names the job it came from; energies never float unattributed.
-function summarize(job: Job): string | null {
-  const r = asRecord(job.result_json);
-  if (r.success === false) return null;
-  const short = String(job.id).slice(0, 8);
-  switch (job.job_type) {
-    case 'circuit_run': {
-      const counts = asRecord(r.counts);
-      const cut = num(r.measured_cut);
-      if (r.qaoa_meta && cut !== null) {
-        const ratio = num(r.approximation_ratio);
-        return `QAOA hardware cut ${cut.toFixed(4)}${ratio !== null ? ` · ratio ${ratio.toFixed(4)}` : ''} · ${str(r.resolved_backend) || 'hardware'} · job ${short}`;
-      }
-      const shots = Object.values(counts).reduce<number>(
-        (a, v) => a + (typeof v === 'number' ? v : 0),
-        0
-      );
-      const backend = str(r.resolved_backend) || 'unknown backend';
-      const compiler = job.compiler_used
-        ? ` · compiled ${job.compiler_used}${job.fallback_estimate ? ' (estimate)' : ''}`
-        : '';
-      return `counts on ${backend} · ${shots} shots · job ${short}${compiler}`;
-    }
-    case 'hardware_experiment': {
-      const e = num(r.energy);
-      if (e === null) return null;
-      const unc = num(r.uncertainty);
-      const delta = num(r.delta_mha);
-      const fci = num(r.fci_exact_energy);
-      return `hardware VQE ${e.toFixed(6)} Ha${unc !== null ? ` ± ${(unc * 1000).toFixed(3)} mHa` : ''}${fci !== null ? ` vs FCI ${fci.toFixed(6)}` : ''}${delta !== null ? ` · Δ ${delta.toFixed(3)} mHa` : ''} · ${r.simulated_optimizer === false ? 'hardware-in-the-loop optimizer' : 'local optimizer'}${r.calibration_fresh === false ? ' · calibration STALE' : ''} · job ${short}`;
-    }
-    case 'qaoa_hardware': {
-      const cut = num(r.measured_cut) ?? num(r.energy);
-      if (cut === null) return null;
-      const ratio = num(r.approximation_ratio);
-      return `hardware QAOA cut ${cut.toFixed(4)}${ratio !== null ? ` · ratio ${ratio.toFixed(4)}` : ''} · ${r.simulated_optimizer === false ? 'hardware-in-the-loop optimizer' : 'local optimizer'} · job ${short}`;
-    }
-    case 'geometry_optimization': {
-      const e = num(r.energy);
-      const exact = num(r.fci_exact_energy);
-      const rOpt = num(r.optimized_bond_distance);
-      if (e === null || exact === null) return null;
-      return `geometry optimized${rOpt !== null ? ` at R=${rOpt.toFixed(5)} Å` : ''} · VQE ${e.toFixed(6)} Ha vs FCI ${exact.toFixed(6)} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
-    }
-    case 'vqe_repeats': {
-      const e = num(r.energy);
-      const se = num(r.between_run_standard_error);
-      if (e === null) return null;
-      return `repeated VQE ${String(r.repeats ?? '?')} runs · mean ${e.toFixed(6)} Ha${se !== null ? ` · between-run SE ${(se * 1000).toFixed(3)} mHa` : ''} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
-    }
-    case 'thermodynamic_limit': {
-      const finite = Array.isArray(r.finite_size) ? r.finite_size : [];
-      const limit = r.thermodynamic_limit && typeof r.thermodynamic_limit === 'object' ? r.thermodynamic_limit as Record<string, unknown> : null;
-      const limitEnergy = num(limit?.energy_per_site);
-      if (finite.length === 0) return null;
-      return `DMRG ${finite.length} sizes${limitEnergy !== null ? ` · exact limit ${limitEnergy.toFixed(6)} / site` : ' · no exact limit'} · classical baseline · job ${short}`;
-    }
-    case 'lattice_dynamics': {
-      const times = Array.isArray(r.times) ? r.times : [];
-      if (times.length === 0) return null;
-      const last = asRecord(times[times.length - 1]);
-      const mag = num(last.total_magnetization);
-      return `2D TFIM quench ${String(r.rows)}×${String(r.cols)} · ${times.length} times${mag !== null ? ` · final total Mz ${mag.toFixed(4)}` : ''} · exact, not claimable · job ${short}`;
-    }
-    case 'spin_chain': {
-      const e = num(r.energy);
-      const exact = num(r.energy_exact);
-      if (e === null || exact === null) return null;
-      const unc = num(r.uncertainty);
-      const gap = num(r.gap);
-      return `spin chain ${str(r.model)} n=${num(r.n_sites) ?? '?'} E ${e.toFixed(6)} vs exact ${exact.toFixed(6)}${unc !== null ? ` ± ${unc.toFixed(6)}` : ''}${gap !== null ? ` · gap ${gap.toFixed(4)}` : ''} · ${r.claimable === true ? 'claimable' : 'not claimable'}${r.state_mode === 'exact' ? ' · exact-state readout' : r.ground_state_reached === false ? ' · VQE state not ground' : ''} · job ${short}`;
-    }
-    case 'reaction': {
-      const e = num(r.reaction_energy);
-      const exact = num(r.reaction_energy_exact);
-      if (e === null || exact === null) return null;
-      const unc = num(r.uncertainty);
-      return `reaction ${str(r.reaction) || 'H2 -> 2 H'} ΔE ${e.toFixed(6)} Ha vs exact ${exact.toFixed(6)}${unc !== null ? ` ± ${unc.toFixed(6)}` : ''} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
-    }
-    case 'excited_state': {
-      const g = num(r.ground_energy);
-      const e = num(r.excited_energy);
-      const gap = num(r.gap);
-      if (g === null || e === null) return null;
-      const gapExact = num(r.gap_exact);
-      return `excited state ground ${g.toFixed(6)} · excited ${e.toFixed(6)}${gap !== null ? ` · gap ${gap.toFixed(5)}` : ''}${gapExact !== null ? ` vs exact ${gapExact.toFixed(5)}` : ''} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
-    }
-    case 'spin_chain_hardware': {
-      const e = num(r.energy);
-      const exact = num(r.energy_exact);
-      if (e === null || exact === null) return null;
-      const unc = num(r.uncertainty);
-      return `hardware spin chain ${str(r.model)} n=${num(r.n_sites) ?? '?'} E ${e.toFixed(6)} vs exact ${exact.toFixed(6)}${unc !== null ? ` ± ${unc.toFixed(6)}` : ''} · ${r.claimable === true ? 'claimable' : 'not claimable'}${r.calibration_fresh === false ? ' · calibration STALE' : ''} · ${str(r.backend) || 'hardware'} · job ${short}`;
-    }
-    case 'conjecture_run': {
-      const count = num(r.candidate_count);
-      if (count === null) return null;
-      const candidates = Array.isArray(r.candidates) ? r.candidates : [];
-      const first = asRecord(candidates[0]);
-      const law = str(first.law);
-      return `math conjecture ${count} candidate(s)${law ? ` · ${law}` : ''} · ${str(r.novelty_status) || 'unclassified'} · finite-scope, not a theorem · job ${short}`;
-    }
-    case 'qaoa_run':
-    case 'qaoa_hardware': {
-      const ratio = num(r.approximation_ratio);
-      const cut = num(r.energy) ?? num(r.measured_cut);
-      const optimal = num(r.optimal_cut);
-      if (cut === null) return null;
-      return `QAOA MaxCut ${cut.toFixed(3)}${optimal !== null ? ` vs classical ${optimal}` : ''}${ratio !== null ? ` · ratio ${ratio.toFixed(4)}` : ''} · job ${short}`;
-    }
-    case 'vqe_run': {
-      const e = num(r.energy);
-      const fci = num(r.fci_exact_energy);
-      const delta = num(r.delta_mha);
-      if (e === null) return null;
-      const unc = num(r.uncertainty);
-      const fullSpace = str(r.full_space_status);
-      return `VQE ${e.toFixed(6)} Ha${unc !== null ? ` ± ${(unc * 1000).toFixed(3)} mHa` : ''}${fci !== null ? ` vs FCI ${fci.toFixed(6)} Ha` : ''}${delta !== null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}${fullSpace && fullSpace !== 'within_target' ? ` · full-space ${fullSpace.replace(/_/g, ' ')}` : ''} · ${str(r.backend) || 'simulator'} · job ${short}`;
-    }
-    case 'vqe_pes':
-    case 'hardware_pes': {
-      const pts = Array.isArray(r.points) ? r.points : [];
-      if (pts.length === 0) return null;
-      let min = asRecord(pts[0]);
-      let closest = asRecord(pts[0]);
-      for (const p of pts) {
-        const rec = asRecord(p);
-        if ((num(rec.energy) ?? Infinity) < (num(min.energy) ?? Infinity)) min = rec;
-        if ((num(rec.delta_mha) ?? Infinity) < (num(closest.delta_mha) ?? Infinity)) closest = rec;
-      }
-      const minR = num(min.bond_distance);
-      const closeR = num(closest.bond_distance);
-      return `VQE PES ${pts.length} points${minR !== null ? ` · min E R=${minR.toFixed(4)} Å` : ''}${closeR !== null ? ` · closest R=${closeR.toFixed(4)} Å` : ''} · job ${short}`;
-    }
-    case 'krylov_solve':
-    case 'krylov_json': {
-      const e = num(r.ground_state_energy);
-      if (e === null) return null;
-      return `ground state ${e.toFixed(5)} Ha (classical emulation) · job ${short}`;
-    }
-    case 'classical_anchor': {
-      const fci = num(r.fci_exact_energy);
-      const mol = str(r.molecule) || 'molecule';
-      if (fci === null) return null;
-      return `${mol} FCI ${fci.toFixed(5)} Ha · job ${short}`;
-    }
-    case 'claim_eval': {
-      const pass = r.passes_chemical_accuracy === true;
-      const delta = num(r.delta_mha);
-      return `claim ${pass ? 'PASSED' : 'FAILED'}${delta !== null ? ` · Δ ${delta.toFixed(2)} mHa` : ''} · job ${short}`;
-    }
-    case 'mitigate':
-    case 'mitigate_json': {
-      const mit = num(r.mitigated_value);
-      const method = str(r.method_used) || 'mitigation';
-      if (mit === null) return null;
-      return `${method}: mitigated ${mit.toFixed(6)} · job ${short}`;
-    }
-    case 'circuit_cut': {
-      const frags = Array.isArray(r.fragments) ? r.fragments.length : 0;
-      return `cut into ${frags} fragments · job ${short}`;
-    }
-    case 'pes_sweep': {
-      const pts = Array.isArray(r.points) ? r.points : [];
-      const measured = pts.filter((p) => num(asRecord(p).fci_energy) !== null);
-      if (measured.length === 0) return null;
-      let best = asRecord(measured[0]);
-      for (const p of measured) {
-        const rec_p = asRecord(p);
-        if ((num(rec_p.fci_energy) ?? Infinity) < (num(best.fci_energy) ?? Infinity)) best = rec_p;
-      }
-      const bestR = num(best.r);
-      return `${measured.length}/${pts.length} geometries · coarse min${bestR !== null ? ` near R=${bestR.toFixed(4)} Å` : ''} · job ${short}`;
-    }
-    default:
-      return null;
-  }
-}
 
 // MeasuredOutputs: the job-result wiring. Notebook energies describe the
 // plan; this table describes what actually ran, latest completed job per
@@ -278,7 +91,7 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
       }
       const out: Array<{ type: string; text: string; at: string }> = [];
       for (const [type, job] of latest) {
-        const text = summarize(job);
+        const text = summarizeJob(job);
         if (text) out.push({ type, text, at: job.completed_at ?? '' });
       }
       out.sort((a, b) => a.type.localeCompare(b.type));
@@ -296,9 +109,43 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
   if (!sessionId) return null;
 
   return (
+    <MeasuredOutputsList
+      rows={rows}
+      activeIds={activeIds}
+      excludedCount={excludedCount}
+      sessionId={sessionId}
+    />
+  );
+}
+
+export interface MeasuredOutputsListProps {
+  rows: Array<{ type: string; text: string; at: string }> | null;
+  activeIds?: string[] | null;
+  excludedCount?: number;
+  sessionId?: string | null;
+  title?: string;
+  description?: string;
+  onOpenResults?: () => void;
+}
+
+/**
+ * Presentational measured-outputs card. Results Studio supplies its own
+ * polling; the Preview Gallery passes rows it already joined, so the same
+ * summary is rendered without a second jobs fetch.
+ */
+export function MeasuredOutputsList({
+  rows,
+  activeIds = null,
+  excludedCount = 0,
+  sessionId = null,
+  title = 'Measured outputs',
+  description = 'Latest completed job per type — what ran, not what was planned. Notebook energies describe the plan.',
+  onOpenResults,
+}: MeasuredOutputsListProps) {
+  return (
     <div data-provenance="measured" className="rounded-card border border-border bg-surface p-4 space-y-2">
       <div className="flex items-center gap-2">
-        <div className="text-label font-semibold text-text">Measured outputs</div>
+        <div className="text-label font-semibold text-text">{title}</div>
         <ProvenanceBadge kind="measured" detail="Latest completed job per type." />
         {excludedCount > 0 && (
           <span className="ml-auto rounded-[var(--radius-inset)] border border-border bg-fill px-2 py-0.5 text-[11px] font-code text-muted">
@@ -306,9 +153,7 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
           </span>
         )}
       </div>
-      <p className="text-[12px] text-muted">
-        Latest completed job per type — what ran, not what was planned. Notebook energies describe the plan.
-      </p>
+      <p className="text-[12px] text-muted">{description}</p>
       {rows === null && <p className="text-[12px] font-code text-muted">Loading job outputs…</p>}
       {rows !== null && rows.length === 0 && (
         <p className="text-[12px] font-code text-muted">No completed jobs yet — measured outputs appear here.</p>
@@ -332,6 +177,9 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
             </li>
           ))}
         </ul>
+      )}
+      {rows !== null && rows.length === 0 && onOpenResults && (
+        <Button size="compact" variant="secondary" onClick={onOpenResults}>Open Results Studio</Button>
       )}
     </div>
   );

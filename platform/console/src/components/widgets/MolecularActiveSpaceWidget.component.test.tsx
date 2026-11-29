@@ -89,4 +89,44 @@ describe('MolecularActiveSpaceWidget in a real browser', () => {
     await cta.click();
     expect(onOpenObservatory).toHaveBeenCalledTimes(1);
   });
-});
+
+  it('copies the local selection and resets to the recorded space', async () => {
+    const screen = await render(
+      <MolecularActiveSpaceWidget moleculeName="LiH" numElectrons={4} numOrbitals={4} />,
+    );
+
+    const reset = screen.getByRole('button', { name: /Reset to recorded/ }).element() as HTMLButtonElement;
+    expect(reset.disabled).toBe(true);
+
+    const slider = screen.getByLabelText('Active electrons').element() as HTMLInputElement;
+    slider.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await expect.poll(() => slider.value).toBe('2');
+    expect(screen.container.textContent).toContain('CASSCF(2e, 4o)');
+    await expect.poll(() => (screen.getByRole('button', { name: /Reset to recorded/ }).element() as HTMLButtonElement).disabled).toBe(false);
+
+    await screen.getByRole('button', { name: /Copy selection/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('Selection copied');
+
+    await screen.getByRole('button', { name: /Reset to recorded/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('CASSCF(4e, 4o)');
+    const localPreview = screen.container.textContent ?? '';
+    expect(localPreview).toContain('Local preview only');
+    expect(localPreview).toContain('submit no');
+  });
+
+  it('offers the Experiment Lab CTA without claiming a run was submitted', async () => {
+    let opened = 0;
+    const screen = await render(
+      <MolecularActiveSpaceWidget
+        moleculeName="H2"
+        numElectrons={2}
+        numOrbitals={2}
+        onLaunchExperiment={() => { opened += 1; }}
+      />,
+    );
+    await screen.getByRole('button', { name: 'Launch an experiment' }).click();
+    expect(opened).toBe(1);
+    expect(screen.container.textContent).not.toContain('submitted');
+  });
+})

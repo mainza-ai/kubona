@@ -7,139 +7,230 @@ import {
   Cpu,
   ShieldCheck,
   Radio,
-  Compass,
   KeyRound,
   Sparkles,
+  Activity,
 } from 'lucide-react';
 import type { CampaignState } from '@/types';
+import type { GalleryView } from '@/lib/shell-params';
+import { useGalleryReceipts, signedReceiptCount } from '@/domain/gallery';
+import { MeasuredOutputsList } from '@/components/MeasuredOutputs';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import {
+  MeasuredClaimWidget,
   MolecularActiveSpaceWidget,
   QuantumCircuitQIREditorWidget,
   Lean4GoalTreeInspectorWidget,
   ShadowTomographyRadarWidget,
   EpistemicManifoldSurfaceWidget,
   CryptographicMandateCardWidget,
+  QecReceiptWidget,
+  type GateStatus,
 } from '../widgets';
 
-type WidgetTab = 'all' | 'molecule' | 'circuit' | 'lean4' | 'shadows' | 'manifold' | 'mandate';
+const VIEWS: Array<{ id: GalleryView; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'all', label: 'All', icon: Sparkles },
+  { id: 'receipts', label: 'Claims & Receipts', icon: Activity },
+  { id: 'molecule', label: 'Active Space', icon: Atom },
+  { id: 'circuit', label: 'Circuit', icon: Cpu },
+  { id: 'proofs', label: 'Formal Proofs', icon: ShieldCheck },
+  { id: 'states', label: 'Quantum States', icon: Radio },
+  { id: 'spend', label: 'Spend Gate', icon: KeyRound },
+];
 
+export interface GenerativeUIStudioProps {
+  campaign?: CampaignState | null;
+  tenantId?: string;
+  /** Controlled gallery view (URL-addressable); falls back to local state. */
+  view?: GalleryView;
+  onViewChange?: (view: GalleryView) => void;
+  gateStatus?: GateStatus;
+  onOpenObservatory?: () => void;
+  onOpenResults?: () => void;
+  onOpenQec?: () => void;
+  onOpenTribunal?: () => void;
+  onOpenManifold?: () => void;
+  onLaunchExperiment?: () => void;
+  onReviewAtGate?: () => void;
+}
+
+/**
+ * Preview Gallery — the scientific widget catalog.
+ *
+ * Every card either renders the evidence the ledger holds (measured claim,
+ * per-job rows, QEC runs, recorded circuit, comparator receipts) or an honest
+ * empty state with the action that would produce the data. Nothing is
+ * synthesized, and the spend card never signs here: authorization belongs to
+ * the Action Gate.
+ */
 export function GenerativeUIStudio({
   campaign,
   tenantId,
+  view: viewProp,
+  onViewChange,
+  gateStatus,
   onOpenObservatory,
-}: {
-  campaign?: CampaignState | null;
-  tenantId?: string;
-  onOpenObservatory?: () => void;
-}) {
-  const [activeWidgetTab, setActiveWidgetTab] = useState<WidgetTab>('all');
-  const hasLive = campaign?.quantum_factors != null &&
-    (campaign.notebook != null || campaign.epistemics != null || (campaign.trajectory?.length ?? 0) > 0);
+  onOpenResults,
+  onOpenQec,
+  onOpenTribunal,
+  onOpenManifold,
+  onLaunchExperiment,
+  onReviewAtGate,
+}: GenerativeUIStudioProps) {
+  const [localView, setLocalView] = useState<GalleryView>('all');
+  const view = viewProp ?? localView;
+  const setView = (next: GalleryView) => {
+    if (onViewChange) onViewChange(next);
+    else setLocalView(next);
+  };
 
-  const tabs: { id: WidgetTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'all', label: 'All Widgets', icon: Sparkles },
-    { id: 'molecule', label: '3D Active Space', icon: Atom },
-    { id: 'circuit', label: 'Circuit QIR', icon: Cpu },
-    { id: 'lean4', label: 'Lean 4 Goals', icon: ShieldCheck },
-    { id: 'shadows', label: 'Shadow Tomography', icon: Radio },
-    { id: 'manifold', label: 'Epistemic Manifold', icon: Compass },
-    { id: 'mandate', label: 'AP2 Spend Card', icon: KeyRound },
-  ];
-
+  const receipts = useGalleryReceipts(campaign?.session_id ?? null);
+  const signed = signedReceiptCount(campaign);
   const qf = campaign?.quantum_factors;
 
-  return (
-    <div className="space-y-6">
-      {/* Surface Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-sheet bg-page border border-border">
-        <div className="space-y-1">
-          <div className="flex items-center space-x-2">
-            <span className="px-2.5 py-0.5 rounded-capsule text-[12px] font-mono tracking-wider uppercase bg-soft-lilac-wash text-soft-lilac-ink border border-soft-lilac-edge">
-              Surface 9 · Scientific Widgets
-            </span>
-            <span className="text-faint text-label">• Agent-to-User Generative Scientific Widgets</span>
-          </div>
-          <h2 className="text-title-large font-bold text-text tracking-tight flex items-center space-x-2">
-            <Code2 className="w-6 h-6 text-soft-lilac-ink" />
-            <span>Generative Scientific UI Studio</span>
-          </h2>
-          <p className="text-label text-muted max-w-2xl">
-            Interactive visual components backed by campaign proposals and measured receipts: molecular active spaces, post-QIR circuits, Lean 4 goals, classical shadows, and spend mandate cards.
-          </p>
-        </div>
+  const showAll = view === 'all';
+  const counts = [
+    `${receipts.measuredRows.length} measured`,
+    `${signed} signed`,
+    `${receipts.qecRuns.length} QEC`,
+    `${receipts.formal.length} formal`,
+  ].join(' · ');
 
-        {/* Filter Pills */}
-        <div className="flex items-center flex-wrap gap-1 p-1 rounded-card bg-surface border border-border">
-          {tabs.map((t) => {
-            const Icon = t.icon;
-            const isSelected = activeWidgetTab === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setActiveWidgetTab(t.id)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-row text-label transition ${
-                  isSelected
-                    ? 'bg-soft-lilac-wash border border-soft-lilac-edge text-text font-medium shadow-[var(--shadow-card)]'
-                    : 'text-muted hover:text-text hover:bg-fill-hover'
-                }`}
+  return (
+    <div className="space-y-4">
+      <div className="rounded-sheet bg-page border border-border p-4 md:p-5 space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-title-large font-bold text-text tracking-tight flex items-center gap-2">
+              <Code2 className="w-6 h-6 text-soft-lilac-ink" />
+              <span>Preview Gallery</span>
+            </h2>
+            <p className="text-label text-muted max-w-2xl">
+              Proposal- and ledger-backed scientific widgets. An empty card means the ledger holds
+              no such record — nothing is synthesized.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {campaign ? (
+                <>
+                  <span className="rounded-capsule border border-border bg-fill px-2 py-0.5 font-mono text-caption text-label-secondary">
+                    {counts}
+                  </span>
+                  {receipts.loading && <span className="text-caption font-code text-muted">reading receipts…</span>}
+                </>
+              ) : (
+                <span className="text-caption font-code text-muted">No campaign selected.</span>
+              )}
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Gallery view"
+            className="flex items-center gap-1 max-w-full shrink-0 overflow-x-auto scrollbar-none xl:flex-wrap xl:overflow-visible"
+          >
+            {VIEWS.map(({ id, label, icon: Icon }) => (
+              <Button
+                key={id}
+                size="compact"
+                variant={view === id ? 'primary' : 'ghost'}
+                aria-pressed={view === id}
+                data-testid={`gallery-view-${id}`}
+                onClick={() => setView(id)}
+                className="shrink-0"
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+                <span>{label}</span>
+              </Button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Widget Showcase Grid */}
-      {!hasLive ? (
-        <div className="rounded-sheet border border-border bg-page p-8 text-center space-y-2">
-          <p className="text-body-strong font-medium text-text">No measured campaign data for the widget gallery.</p>
-          <p className="text-label text-muted max-w-xl mx-auto">
-            Widgets appear after a campaign has a measured notebook, epistemic claim, or trajectory. A proposal alone does not populate them with fabricated values.
-          </p>
+      {!campaign ? (
+        <div className="rounded-sheet border border-border bg-page p-6">
+          <EmptyState title="No campaign is selected.">
+            The gallery reads the selected campaign&apos;s ledger receipts. Choose a campaign, then
+            measured claims and recorded widgets appear here; nothing is synthesized for an idle view.
+          </EmptyState>
         </div>
       ) : (
-      <div className="space-y-6">
-        {(activeWidgetTab === 'all' || activeWidgetTab === 'molecule') && (
-          <MolecularActiveSpaceWidget
-            moleculeName={qf?.target_molecule || campaign?.target_system || undefined}
-            numElectrons={qf?.active_electrons}
-            numOrbitals={qf?.active_orbitals}
-            onOpenObservatory={onOpenObservatory}
-          />
-        )}
+        <div className="space-y-4">
+          {(showAll || view === 'receipts') && (
+            <MeasuredClaimWidget
+              campaign={campaign}
+              onOpenResults={onOpenResults}
+              onLaunchExperiment={onLaunchExperiment}
+            />
+          )}
 
-        {(activeWidgetTab === 'all' || activeWidgetTab === 'circuit') && (
-          <QuantumCircuitQIREditorWidget
-            qubits={qf?.qubit_count}
-            circuitDepth={qf?.circuit_depth}
-          />
-        )}
+          {(showAll || view === 'receipts') && (
+            <MeasuredOutputsList
+              rows={receipts.measuredRows}
+              sessionId={campaign.session_id}
+              title="Measured receipts"
+              description="Latest completed job per type, joined from the session ledger — what ran, not what was planned."
+              onOpenResults={onOpenResults}
+            />
+          )}
 
-        {(activeWidgetTab === 'all' || activeWidgetTab === 'lean4') && (
-          <Lean4GoalTreeInspectorWidget />
-        )}
+          {(showAll || view === 'receipts') && (
+            <QecReceiptWidget runs={receipts.qecRuns} onOpenQec={onOpenQec} />
+          )}
 
-        {(activeWidgetTab === 'all' || activeWidgetTab === 'shadows') && (
-          <ShadowTomographyRadarWidget numQubits={qf?.qubit_count} />
-        )}
+          {(showAll || view === 'molecule') && (
+            <MolecularActiveSpaceWidget
+              moleculeName={qf?.target_molecule || campaign.target_system || undefined}
+              numElectrons={qf?.active_electrons}
+              numOrbitals={qf?.active_orbitals}
+              onOpenObservatory={onOpenObservatory}
+              onLaunchExperiment={onLaunchExperiment}
+            />
+          )}
 
-        {(activeWidgetTab === 'all' || activeWidgetTab === 'manifold') && (
-          <EpistemicManifoldSurfaceWidget />
-        )}
+          {(showAll || view === 'circuit') && (
+            <QuantumCircuitQIREditorWidget
+              qubits={qf?.qubit_count}
+              circuitDepth={qf?.circuit_depth}
+              qasm={receipts.circuit?.language === 'qasm' ? receipts.circuit.source : undefined}
+              qirCode={receipts.circuit?.language === 'qir' ? receipts.circuit.source : undefined}
+              jobId={receipts.circuit?.jobId}
+              jobType={receipts.circuit?.jobType}
+              backend={receipts.circuit?.backend ?? undefined}
+              onOpenResults={onOpenResults}
+            />
+          )}
 
-        {(activeWidgetTab === 'all' || activeWidgetTab === 'mandate') && (
-          <CryptographicMandateCardWidget
-            actionDescription={campaign?.research_goal || (campaign?.target_system ? `Execute VQE on ${campaign.target_system}` : undefined)}
-            estimatedCostUsd={typeof qf?.estimated_spend_usd === 'number' ? qf.estimated_spend_usd : undefined}
-            targetBackend={qf?.recommended_backend || 'local_simulator'}
-            tenantId={tenantId}
-            sessionId={campaign?.session_id ?? undefined}
-            programQasm={qf?.qasm ?? undefined}
-          />
-        )}
-      </div>
+          {(showAll || view === 'proofs') && (
+            <Lean4GoalTreeInspectorWidget
+              receipts={receipts.formal}
+              onOpenTribunal={onOpenTribunal}
+            />
+          )}
+
+          {(showAll || view === 'states') && (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+              <ShadowTomographyRadarWidget
+                numQubits={qf?.qubit_count}
+                onOpenExperimentLab={onLaunchExperiment}
+              />
+              <EpistemicManifoldSurfaceWidget onOpenManifold={onOpenManifold} />
+            </div>
+          )}
+
+          {(showAll || view === 'spend') && (
+            <CryptographicMandateCardWidget
+              actionDescription={campaign.research_goal || (campaign.target_system ? `Execute VQE on ${campaign.target_system}` : undefined)}
+              estimatedCostUsd={typeof qf?.estimated_spend_usd === 'number' ? qf.estimated_spend_usd : undefined}
+              targetBackend={qf?.recommended_backend || 'local_simulator'}
+              tenantId={tenantId}
+              sessionId={campaign.session_id}
+              programQasm={qf?.qasm ?? undefined}
+              gateStatus={gateStatus ?? 'pending'}
+              onReviewAtGate={onReviewAtGate}
+            />
+          )}
+        </div>
       )}
     </div>
   );
