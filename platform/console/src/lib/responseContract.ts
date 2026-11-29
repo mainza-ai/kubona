@@ -983,6 +983,33 @@ export const RESPONSE_SCHEMAS = {
   'tenants.agentic_default': obj({ tenant_id: str, enabled: any, source: str }, ['tenant_id', 'source']),
   'memory.retract': obj({ ok: bool, id: str, retracted: bool }),
   'loops.settle': obj({ settled: arr(str), session_id: str }),
+  // M1: Authoritative QEC runs, have-we-tried, campaign notebook & report linter
+  'qec.runs.list': obj({ ok: bool, count: num, runs: arr(any) }),
+  'qec.run.record': obj({ ok: bool, run: any }),
+  'qec.have_we_tried': obj({ ok: bool, result: any }),
+  'qec.notebook.list': obj({ ok: bool, campaign_id: str, entries: arr(any) }),
+  'qec.notebook.append': obj({ ok: bool, entry: any }),
+  'qec.report_lint': obj({ ok: bool, claims_checked: num, violation_count: num, violations: any }, ['ok', 'claims_checked', 'violation_count']),
+  // M2: Live context compaction & restart drill
+  'context.restart_drill': obj({ ok: bool, report: any }),
+  // M3: Bitemporal lab claims, scientific disputes & lesson lifecycle
+  'qec.claims.list': obj({ ok: bool, count: num, claims: arr(any) }),
+  'qec.claims.record': obj({ ok: bool, result: any }),
+  'qec.disputes.list': obj({ ok: bool, count: num, disputes: arr(any) }),
+  'qec.disputes.resolve': obj({ ok: bool, dispute_id: str, status: str }),
+  'memory.lessons_reconcile': obj({ ok: bool, tenant: str, retired: any, promoted: any }, ['ok', 'tenant']),
+  // M4: Typed Blackboard, durable leased task queue & blinded coordinator cycle
+  'lab.board.list': obj({ ok: bool, count: num, messages: arr(any) }),
+  'lab.board.post': obj({ ok: bool, message: any }),
+  'lab.tasks.list': obj({ ok: bool, count: num, tasks: arr(any) }),
+  'lab.tasks.enqueue': obj({ ok: bool, task: any }),
+  'lab.tasks.lease': obj({ ok: bool, task: any }, ['ok']),
+  'lab.cycle': obj({ ok: bool, report: any }),
+  // Q4 / Two-Speed Gate-7 Discovery Claims
+  'discovery_claims.list': obj({ claims: arr(any) }, ['claims']),
+  'discovery_claims.create': obj({ claim: any }, ['claim']),
+  'discovery_claims.sign': obj({ claim: any }, ['claim']),
+  'discovery_claims.reverify': obj({ results: arr(any) }, ['results']),
 } satisfies Record<string, ResponseSchema>;
 
 export type ContractName = keyof typeof RESPONSE_SCHEMAS;

@@ -61,10 +61,10 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
       className={`flex min-w-0 items-center ${compact ? 'gap-2 py-0' : 'gap-3 border-b border-border bg-chrome px-3 py-1'} text-[12px] font-code text-label-secondary`}
     >
       <span className="whitespace-nowrap shrink-0">
-        {loops.length} loop{loops.length === 1 ? '' : 's'} · {running} running · {paused} paused
+        {loops.length} loop{loops.length === 1 ? '' : 's'} · {running} running<span className="hidden xl:inline"> · {paused} paused</span>
       </span>
       {readOnly && (
-        <span className="hidden sm:inline shrink-0 text-muted" title="Read-only access: sign in through Mesh → Labs for live loops and writes">
+        <span className="hidden xl:inline shrink-0 text-muted" title="Read-only access: sign in through Mesh → Labs for live loops and writes">
           · read-only
         </span>
       )}
@@ -72,7 +72,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
         <span className="text-danger shrink-0">· {attention} need{attention === 1 ? 's' : ''} attention</span>
       )}
       {spend && (
-        <span className="hidden sm:inline shrink-0 text-muted">
+        <span className="hidden xl:inline shrink-0 text-muted">
           · LLM ${spend.spent_usd.toFixed(2)}
           {spend.track_only ? ' · no cap' : ` / $${spend.cap_usd.toFixed(0)} cap`}
           {spend.local_bypass ? ' · local $0' : ''}
@@ -81,7 +81,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
       )}
       {showAlert && (
         <span
-          className={`min-w-0 max-w-[260px] truncate font-medium ${
+          className={`min-w-0 max-w-[200px] truncate font-medium ${
             alert.level === 'anomalous'
               ? 'text-danger animate-pulse'
               : alert.level === 'notable'
@@ -94,7 +94,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
           {alert.duplicates > 0 ? ` (×${alert.duplicates + 1})` : ''}
         </span>
       )}
-      <span className="hidden sm:flex shrink-0 items-center gap-0.5" title="Presence dial: your current degree of presence gates what the Director may surface">
+      <span className="hidden sm:flex shrink-0 items-center gap-0.5 ml-auto" title="Presence dial: your current degree of presence gates what the Director may surface">
         {PRESENCE.map((p) => (
           <button
             key={p.id}
@@ -102,7 +102,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
             onClick={() => setPresence(p.id)}
             title={p.hint}
             aria-pressed={presence === p.id}
-            className={`px-1.5 py-0.5 rounded-chip text-[12px] font-code transition-colors ${
+            className={`px-1.5 py-0.5 rounded-chip text-[11px] font-code transition-colors ${
               presence === p.id
                 ? 'bg-accent text-on-accent font-medium'
                 : 'text-muted hover:text-text'

@@ -58,7 +58,7 @@ import { KeyHint } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Overlays';
 import { CampaignHeader } from '@/components/shell/CampaignHeader';
 import { runViewTransition } from '@/lib/appearance';
-import { buildShellSearch, parseShellParams, tabForSurface, type DockSurface, type MeshTab } from '@/lib/shell-params';
+import { buildShellSearch, parseShellParams, tabForSurface, type DockSurface, type MeshTab, type ProofsTab } from '@/lib/shell-params';
 
 const FlightRecorder = dynamic(() => import('@/components/surfaces/FlightRecorder').then((mod) => ({ default: mod.FlightRecorder })), { ssr: false, loading: () => <SurfaceLoading label="flight recorder" /> });
 const EpistemicManifold = dynamic(() => import('@/components/surfaces/EpistemicManifold').then((mod) => ({ default: mod.EpistemicManifold })), { ssr: false, loading: () => <SurfaceLoading label="evidence" /> });
@@ -79,6 +79,9 @@ const AutonomyCockpit = dynamic(() => import('@/components/surfaces/AutonomyCock
 const SpatialCanvas = dynamic(() => import('@/components/surfaces/SpatialCanvas').then((mod) => ({ default: mod.SpatialCanvas })), { ssr: false, loading: () => <SurfaceLoading label="molecule workbench" /> });
 const GenerativeUIStudio = dynamic(() => import('@/components/surfaces/GenerativeUIStudio').then((mod) => ({ default: mod.GenerativeUIStudio })), { ssr: false, loading: () => <SurfaceLoading label="gallery" /> });
 const CodesignCockpit = dynamic(() => import('@/components/surfaces/CodesignCockpit').then((mod) => ({ default: mod.CodesignCockpit })), { ssr: false, loading: () => <SurfaceLoading label="codesign" /> });
+const QecDiscoveryStudio = dynamic(() => import('@/components/surfaces/QecDiscoveryStudio').then((mod) => ({ default: mod.QecDiscoveryStudio })), { ssr: false, loading: () => <SurfaceLoading label="QEC frontier" /> });
+const LabClaimsStudio = dynamic(() => import('@/components/surfaces/LabClaimsStudio').then((mod) => ({ default: mod.LabClaimsStudio })), { ssr: false, loading: () => <SurfaceLoading label="lab claims" /> });
+const BlackboardLabView = dynamic(() => import('@/components/surfaces/BlackboardLabView').then((mod) => ({ default: mod.BlackboardLabView })), { ssr: false, loading: () => <SurfaceLoading label="lab blackboard" /> });
 const VaultLeasePanel = dynamic(() => import('@/components/common/VaultLeasePanel').then((mod) => ({ default: mod.VaultLeasePanel })), { ssr: false, loading: () => <SurfaceLoading label="vault leases" /> });
 const SystemReadinessPanel = dynamic(() => import('@/components/common/SystemReadinessPanel').then((mod) => ({ default: mod.SystemReadinessPanel })), { ssr: false, loading: () => <SurfaceLoading label="readiness" /> });
 const WidgetStage = dynamic(() => import('@/components/sovereign/WidgetStage').then((mod) => ({ default: mod.WidgetStage })), { ssr: false, loading: () => <SurfaceLoading label="widget" /> });
@@ -125,10 +128,27 @@ export default function Home() {
   const [arenaView, setArenaView] = useState<ArenaView>('workbench');
   const [workbenchEnabled, setWorkbenchEnabled] = useState(true);
   const [recenterSignal, setRecenterSignal] = useState(0);
-  const [proofsTab, setProofsTab] = useState<'manuscripts' | 'tribunal' | 'gallery' | 'circuits'>('manuscripts');
+  const [proofsTab, setProofsTab] = useState<ProofsTab>('manuscripts');
   const [meshTab, setMeshTab] = useState<MeshTab>('mesh');
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [surface, meshTab, proofsTab]);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('models');
   const [moleculeObjectViewOpen, setMoleculeObjectViewOpen] = useState(false);
+  useEffect(() => {
+    if (!moleculeObjectViewOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMoleculeObjectViewOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moleculeObjectViewOpen]);
   const [inlineGateOwned, setInlineGateOwned] = useState(false);
   const [liftedObject, setLiftedObject] = useState<WorkbenchObject | null>(null);
   const [gateState, setGateState] = useState<Record<string, 'authorized' | 'denied' | 'downgraded'>>({});
@@ -333,7 +353,19 @@ export default function Home() {
         !hasOperatorBearer();
       if (multiLabAnon) loopsAuthHaltedRef.current = true;
       const [sessResult, loopResult] = await Promise.all([
-        fetchSessionsResult(),
+        multiLabAnon
+          ? Promise.resolve({
+              ok: false as const,
+              error: 'Sign in required for multi-lab sessions.',
+              failure: {
+                path: '/api/sessions',
+                status: 401,
+                kind: 'auth' as const,
+                message: 'Sign in required for multi-lab sessions.',
+                at: Date.now(),
+              },
+            })
+          : fetchSessionsResult(),
         multiLabAnon
           ? Promise.resolve({
               ok: false as const,
@@ -1414,6 +1446,10 @@ export default function Home() {
         active={activeMode}
         onSelect={handleSelectMode}
         airGapSovereign={access ? access.llm_local !== false : true}
+        onOpenGuardrails={() => {
+          setSurface('mesh');
+          setMeshTab('guardrails');
+        }}
         onOpenCampaigns={() => setShowCampaignMenu((v) => !v)}
         needsYouCount={needsYouUnseen.length}
         needsYouOpen={needsYouOpen}
@@ -1711,6 +1747,7 @@ export default function Home() {
             {moleculeObjectViewOpen && (
               <div
                 role="dialog"
+                aria-modal="true"
                 aria-label="Molecule object view"
                 data-testid="molecule-object-view"
                 className="absolute inset-0 overflow-y-auto overscroll-contain pt-6 px-6 pb-6 bg-canvas/95"
@@ -1810,16 +1847,19 @@ export default function Home() {
         )}
 
         {surface !== 'arena' && (
-          <main id="kubona-main" tabIndex={-1} className="flex-1 overflow-y-auto">
+          <main id="kubona-main" ref={mainScrollRef} tabIndex={-1} className="flex-1 overflow-y-auto">
             {surface === 'proofs' && subToggle(
               [
                 { id: 'manuscripts', label: 'Manuscripts' },
+                { id: 'qec', label: 'QEC Frontier' },
+                { id: 'claims', label: 'Lab Claims & Disputes' },
+                { id: 'board', label: 'Blackboard & Agents' },
                 { id: 'tribunal', label: 'Tribunal' },
                 { id: 'gallery', label: 'Preview Gallery' },
                 { id: 'circuits', label: 'Circuit Codesign' },
               ],
               proofsTab,
-              (id) => setProofsTab(id as 'manuscripts' | 'tribunal' | 'gallery' | 'circuits')
+              (id) => setProofsTab(id as ProofsTab)
             )}
             {surface === 'mesh' && subToggle(
               [
@@ -1833,13 +1873,28 @@ export default function Home() {
               meshTab,
               (id) => setMeshTab(id as typeof meshTab)
             )}
-            <div className="p-6 max-w-6xl mx-auto">
+            <div className="p-6 pb-20 max-w-6xl mx-auto">
               {surface === 'recorder' && (
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
               )}
               {surface === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
               {surface === 'fleet' && <FleetRadar campaign={campaign} />}
               {surface === 'proofs' && proofsTab === 'manuscripts' && <ResultsStudio campaign={campaign} sessionId={currentSessionId || null} />}
+              {surface === 'proofs' && proofsTab === 'qec' && (
+                <QecDiscoveryStudio
+                  sessionId={currentSessionId || null}
+                  jobs={jobs}
+                  onRefresh={async () => {
+                    await refreshJobs();
+                  }}
+                />
+              )}
+              {surface === 'proofs' && proofsTab === 'claims' && (
+                <LabClaimsStudio sessionId={currentSessionId || null} />
+              )}
+              {surface === 'proofs' && proofsTab === 'board' && (
+                <BlackboardLabView sessionId={currentSessionId || null} />
+              )}
               {surface === 'proofs' && proofsTab === 'tribunal' && (() => {
                 const tribunalTarget = campaign?.target_system || campaign?.quantum_factors?.target_molecule || '';
                 const tribunalSlug = tribunalTarget.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1897,7 +1952,7 @@ export default function Home() {
                   {settingsSection === 'dispatch' && <QuantumDispatch sessionId={currentSessionId || null} tenantId={sessions.find((s) => s.id === currentSessionId)?.tenant_id} />}
                   {settingsSection === 'vault' && <VaultLeasePanel sessionId={currentSessionId || undefined} />}
                   {settingsSection === 'skills' && <SkillsSettings />}
-                  {settingsSection === 'readiness' && <SystemReadinessPanel />}
+                  {settingsSection === 'readiness' && <SystemReadinessPanel sessionId={currentSessionId || null} />}
                   {settingsSection === 'appearance' && <AppearanceSettings />}
                 </div>
               )}

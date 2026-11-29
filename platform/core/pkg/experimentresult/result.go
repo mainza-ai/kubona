@@ -168,9 +168,12 @@ func ExpectedJobKinds() map[string][]string {
 		"spin_chain_hardware":   {"spin_chain_hardware"},
 		"krylov_json":           {"krylov"},
 		"mitigate_json":         {"mitigate"},
-		"qec_code_eval":         {"qec_code_eval"},
-		"qec_distance":          {"qec_distance", "qec_code_eval"},
-		"qec_memory_sim":        {"qec_memory_sim"},
+		"qec_code_eval":          {"qec_code_eval"},
+		"qec_distance":           {"qec_distance", "qec_code_eval"},
+		"qec_memory_sim":         {"qec_memory_sim"},
+		"qec_campaign_b":         {"qec_campaign_b"},
+		"qec_campaign_a":         {"qec_campaign_a"},
+		"qec_magic_state_search": {"qec_magic_state_search"},
 	}
 }
 
