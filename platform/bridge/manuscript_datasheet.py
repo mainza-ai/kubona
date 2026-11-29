@@ -380,9 +380,10 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         r"Job & Backend & Seed & Shots & 2Q Gates & Usage (s) & Circuit SHA-256 & Counts SHA-256 \\",
         r"\midrule",
     ]
+    from manuscript_ops import _infer_row_backend
     for r in rows[:48]:
         jid = latex_escape(short_job_id(str(r.get("job_id") or "--")))
-        be = latex_escape(str(r.get("backend") or r.get("model") or "--")[:16])
+        be = latex_escape(_infer_row_backend(r)[:20])
         seed_s = str(int(r["seed"])) if r.get("seed") is not None else "--"
         shots_s = str(int(r["shots"])) if r.get("shots") is not None else "--"
         twoq_s = str(int(r["two_qubit_gate_count"])) if r.get("two_qubit_gate_count") is not None else "--"

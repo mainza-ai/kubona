@@ -101,11 +101,34 @@ var (
 	dsmlParamRe  = regexp.MustCompile(`(?s)<｜DSML｜\s+parameter\s+name="([^"]+)"[^>]*>(.*?)</｜DSML｜\s*parameter\s*>`)
 	dsmlCallsRe  = regexp.MustCompile(`(?s)<｜DSML｜\s+calls\s*>.*?</｜DSML｜\s*calls\s*>`)
 	dsmlTagRe    = regexp.MustCompile(`</?｜DSML｜[^>]*>`)
+	// Nemotron / Qwen XML tool-call dialect: only valid inside <tool_call>...</tool_call>.
+	xmlToolCallBlockRe = regexp.MustCompile(`(?s)<tool_call>\s*(.*?)\s*</tool_call>`)
+	xmlFunctionRe      = regexp.MustCompile(`(?s)<function=([A-Za-z0-9_.:-]+)>(.*?)</function>`)
+	xmlParamRe         = regexp.MustCompile(`(?s)<parameter=([A-Za-z0-9_.:-]+)>(.*?)</parameter>`)
+	xmlToolTagRe       = regexp.MustCompile(`</?(?:tool_call|function(?:=[^>]+)?|parameter(?:=[^>]+)?)>`)
 )
 
-// ParseDSMLInvokes extracts tool invocations from DSML-marked text — only
-// invokes nested inside calls blocks execute. Stray invokes (prose
-// injection) are ignored, never parsed.
+func decodeToolParamValue(raw string) any {
+	raw = strings.TrimSpace(raw)
+	var v any
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		v = raw
+	}
+	// Unquote JSON strings that arrived double-encoded.
+	if s, ok := v.(string); ok {
+		var inner any
+		if err := json.Unmarshal([]byte(s), &inner); err == nil {
+			if _, isStr := inner.(string); !isStr {
+				v = inner
+			}
+		}
+	}
+	return v
+}
+
+// ParseDSMLInvokes extracts tool invocations from DSML-marked text or
+// Nemotron/Qwen <tool_call><function=...> blocks — only invokes nested inside
+// explicit calls blocks execute. Stray invokes (prose injection) are ignored.
 func ParseDSMLInvokes(text string) []ToolCall {
 	var out []ToolCall
 	for _, block := range dsmlCallsRe.FindAllString(text, -1) {
@@ -117,24 +140,32 @@ func ParseDSMLInvokes(text string) []ToolCall {
 			args := map[string]any{}
 			for _, p := range dsmlParamRe.FindAllStringSubmatch(m[2], -1) {
 				key := strings.TrimSpace(p[1])
-				raw := strings.TrimSpace(p[2])
 				if key == "" {
 					continue
 				}
-				var v any
-				if err := json.Unmarshal([]byte(raw), &v); err != nil {
-					v = raw
+				args[key] = decodeToolParamValue(p[2])
+			}
+			rawArgs, _ := json.Marshal(args)
+			out = append(out, ToolCall{
+				ID:        fmt.Sprintf("dsml-%d", len(out)+1),
+				Name:      name,
+				Arguments: string(rawArgs),
+			})
+		}
+	}
+	for _, block := range xmlToolCallBlockRe.FindAllStringSubmatch(text, -1) {
+		for _, m := range xmlFunctionRe.FindAllStringSubmatch(block[1], -1) {
+			name := strings.TrimSpace(m[1])
+			if name == "" {
+				continue
+			}
+			args := map[string]any{}
+			for _, p := range xmlParamRe.FindAllStringSubmatch(m[2], -1) {
+				key := strings.TrimSpace(p[1])
+				if key == "" {
+					continue
 				}
-				// Unquote JSON strings that arrived double-encoded.
-				if s, ok := v.(string); ok {
-					var inner any
-					if err := json.Unmarshal([]byte(s), &inner); err == nil {
-						if _, isStr := inner.(string); !isStr {
-							v = inner
-						}
-					}
-				}
-				args[key] = v
+				args[key] = decodeToolParamValue(p[2])
 			}
 			rawArgs, _ := json.Marshal(args)
 			out = append(out, ToolCall{
@@ -147,10 +178,12 @@ func ParseDSMLInvokes(text string) []ToolCall {
 	return out
 }
 
-// StripDSML removes DSML machine dialogue (whole calls blocks, then any
-// stray tags) from display text.
+// StripDSML removes DSML and XML <tool_call> machine dialogue (whole blocks,
+// then any stray tags) from display text.
 func StripDSML(text string) string {
 	s := dsmlCallsRe.ReplaceAllString(text, "")
 	s = dsmlTagRe.ReplaceAllString(s, "")
+	s = xmlToolCallBlockRe.ReplaceAllString(s, "")
+	s = xmlToolTagRe.ReplaceAllString(s, "")
 	return strings.TrimSpace(s)
 }

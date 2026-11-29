@@ -205,6 +205,8 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return nil, err
 			}
+			a.JobID = strings.TrimSpace(a.JobID)
+			a.SessionID = strings.TrimSpace(a.SessionID)
 			// W0.6: session membership first — an unscoped job id is a
 			// cross-tenant read primitive. Ghost sessions refuse; a job
 			// from another session refuses even when the id is known.
