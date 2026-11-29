@@ -79,38 +79,47 @@ type manuscriptBridgeBuildMeta struct {
 
 // manuscriptRequest is the bridge JSON contract (not the HTTP body).
 type manuscriptRequest struct {
-	ManuscriptID    string            `json:"manuscript_id"`
-	Title           string            `json:"title,omitempty"`
-	Subtitle        string            `json:"subtitle,omitempty"`
-	DocumentType    string            `json:"document_type,omitempty"`
-	AutoFigures     *bool             `json:"auto_figures,omitempty"`
-	Authors         []string          `json:"authors"`
-	Abstract        string            `json:"abstract,omitempty"`
-	TargetSystem    string            `json:"target_system"`
-	Campaign        json.RawMessage   `json:"campaign"`
-	Evidence        map[string]any    `json:"evidence"`
-	Citations       []map[string]any  `json:"citations,omitempty"`
-	Figures         []map[string]any  `json:"figures,omitempty"`
-	CircuitSamples  map[string]string `json:"circuit_samples,omitempty"`
-	Build           bool              `json:"build"`
-	SourceDateEpoch int64             `json:"source_date_epoch"`
+	ManuscriptID      string            `json:"manuscript_id"`
+	Title             string            `json:"title,omitempty"`
+	Subtitle          string            `json:"subtitle,omitempty"`
+	DocumentType      string            `json:"document_type,omitempty"`
+	LayoutProfile     string            `json:"layout_profile,omitempty"`
+	ReviewTrack       string            `json:"review_track,omitempty"`
+	AutoFigures       *bool             `json:"auto_figures,omitempty"`
+	Authors           []string          `json:"authors"`
+	StructuredAuthors []map[string]any  `json:"structured_authors,omitempty"`
+	Abstract          string            `json:"abstract,omitempty"`
+	SectionOverrides  map[string]string `json:"section_overrides,omitempty"`
+	TargetSystem      string            `json:"target_system"`
+	Campaign          json.RawMessage   `json:"campaign"`
+	Evidence          map[string]any    `json:"evidence"`
+	Citations         []map[string]any  `json:"citations,omitempty"`
+	Figures           []map[string]any  `json:"figures,omitempty"`
+	CircuitSamples    map[string]string `json:"circuit_samples,omitempty"`
+	Build             bool              `json:"build"`
+	SourceDateEpoch   int64             `json:"source_date_epoch"`
 }
 
 type manuscriptCreateBody struct {
-	RequestID        string               `json:"request_id"`
-	Title            string               `json:"title"`
-	Subtitle         string               `json:"subtitle,omitempty"`
-	DocumentType     string               `json:"document_type,omitempty"`
-	AutoFigures      *bool                `json:"auto_figures,omitempty"`
-	Authors          []string             `json:"authors"`
-	Abstract         string               `json:"abstract"`
-	EvidenceRefs     []string             `json:"evidence_refs"`
-	ProofHash        string               `json:"proof_hash"`
-	CitationDistance *float64             `json:"citation_distance"`
-	Citations        []manuscriptCiteIn   `json:"citations"`
-	Figures          []manuscriptFigureIn `json:"figures"`
-	Scholarly        map[string]any       `json:"scholarly,omitempty"`
-	Build            bool                 `json:"build"`
+	RequestID          string               `json:"request_id"`
+	Title              string               `json:"title"`
+	Subtitle           string               `json:"subtitle,omitempty"`
+	DocumentType       string               `json:"document_type,omitempty"`
+	LayoutProfile      string               `json:"layout_profile,omitempty"`
+	ReviewTrack        string               `json:"review_track,omitempty"`
+	AutoFigures        *bool                `json:"auto_figures,omitempty"`
+	Authors            []string             `json:"authors"`
+	StructuredAuthors  []map[string]any     `json:"structured_authors,omitempty"`
+	Abstract           string               `json:"abstract"`
+	SectionOverrides   map[string]string    `json:"section_overrides,omitempty"`
+	ParentManuscriptID string               `json:"parent_manuscript_id,omitempty"`
+	EvidenceRefs       []string             `json:"evidence_refs"`
+	ProofHash          string               `json:"proof_hash"`
+	CitationDistance   *float64             `json:"citation_distance"`
+	Citations          []manuscriptCiteIn   `json:"citations"`
+	Figures            []manuscriptFigureIn `json:"figures"`
+	Scholarly          map[string]any       `json:"scholarly,omitempty"`
+	Build              bool                 `json:"build"`
 }
 
 type manuscriptCiteIn struct {
@@ -168,8 +177,16 @@ func (s *Server) handleManuscriptRoute(w http.ResponseWriter, r *http.Request, s
 		s.handleManuscriptSignoff(w, r, sessionID, strings.TrimSuffix(rest, "/signoff"))
 		return
 	}
+	if strings.HasSuffix(rest, "/deposit/bundle.zip") {
+		s.handleManuscriptDepositBundle(w, r, sessionID, strings.TrimSuffix(rest, "/deposit/bundle.zip"))
+		return
+	}
 	if strings.HasSuffix(rest, "/deposit") {
 		s.handleManuscriptDeposit(w, r, sessionID, strings.TrimSuffix(rest, "/deposit"))
+		return
+	}
+	if strings.HasSuffix(rest, "/diff") {
+		s.handleManuscriptDiff(w, r, sessionID, strings.TrimSuffix(rest, "/diff"))
 		return
 	}
 	if strings.HasSuffix(rest, "/citations") {
@@ -367,25 +384,49 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	authors := cleanAuthors(body.Authors)
+	if len(body.Authors) == 0 && len(body.StructuredAuthors) > 0 {
+		derived := make([]string, 0, len(body.StructuredAuthors))
+		for _, sa := range body.StructuredAuthors {
+			if name, _ := sa["name"].(string); strings.TrimSpace(name) != "" {
+				derived = append(derived, strings.TrimSpace(name))
+			}
+		}
+		if len(derived) > 0 {
+			authors = derived
+		}
+	}
+	layoutProfile := strings.ToLower(strings.TrimSpace(body.LayoutProfile))
+	if layoutProfile != "" && layoutProfile != "single" && layoutProfile != "twocolumn" {
+		WriteAPIError(w, "bad_request", "layout_profile must be 'single' or 'twocolumn'", nil)
+		return
+	}
+	reviewTrack := strings.ToLower(strings.TrimSpace(body.ReviewTrack))
+	if reviewTrack == "" {
+		reviewTrack = inferManuscriptReviewTrack(string(rawState), proofHash, len(resolved))
+	}
 	epoch := time.Now().UTC().Unix()
 	id := newManuscriptID()
 
 	req := manuscriptRequest{
-		ManuscriptID:    id,
-		Title:           strings.TrimSpace(body.Title),
-		Subtitle:        strings.TrimSpace(body.Subtitle),
-		DocumentType:    strings.TrimSpace(body.DocumentType),
-		AutoFigures:     body.AutoFigures,
-		Authors:         authors,
-		Abstract:        strings.TrimSpace(body.Abstract),
-		TargetSystem:    campaign.TargetSystem,
-		Campaign:        json.RawMessage(rawState),
-		Evidence:        evidence,
-		Citations:       citations,
-		Figures:         figures,
-		CircuitSamples:  s.collectRepresentativeCircuits(sessionID, string(rawState)),
-		Build:           false,
-		SourceDateEpoch: epoch,
+		ManuscriptID:      id,
+		Title:             strings.TrimSpace(body.Title),
+		Subtitle:          strings.TrimSpace(body.Subtitle),
+		DocumentType:      strings.TrimSpace(body.DocumentType),
+		LayoutProfile:     layoutProfile,
+		ReviewTrack:       reviewTrack,
+		AutoFigures:       body.AutoFigures,
+		Authors:           authors,
+		StructuredAuthors: body.StructuredAuthors,
+		Abstract:          strings.TrimSpace(body.Abstract),
+		SectionOverrides:  body.SectionOverrides,
+		TargetSystem:      campaign.TargetSystem,
+		Campaign:          json.RawMessage(rawState),
+		Evidence:          evidence,
+		Citations:         citations,
+		Figures:           figures,
+		CircuitSamples:    s.collectRepresentativeCircuits(sessionID, string(rawState)),
+		Build:             false,
+		SourceDateEpoch:   epoch,
 	}
 	resp, _, err := s.callManuscriptBridge(r.Context(), req)
 	if err != nil {
@@ -418,14 +459,28 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 		WriteAPIError(w, "bridge_unavailable", err.Error(), nil)
 		return
 	}
-	// W4-02: persist document_type, subtitle, and auto_figures=false (generated
-	// figures are already persisted in FiguresJSON) so storedManuscriptRequest
-	// recomposes the exact same source and content_hash during build.
+	// W4-02 / P4-P5: persist composition options in evidence so storedManuscriptRequest
+	// recomposes the exact same source and content_hash during build & re-review.
 	if req.DocumentType != "" {
 		evidence["_document_type"] = req.DocumentType
 	}
 	if req.Subtitle != "" {
 		evidence["_subtitle"] = req.Subtitle
+	}
+	if req.LayoutProfile != "" {
+		evidence["_layout_profile"] = req.LayoutProfile
+	}
+	if req.ReviewTrack != "" {
+		evidence["_review_track"] = req.ReviewTrack
+	}
+	if len(req.StructuredAuthors) > 0 {
+		evidence["_structured_authors"] = req.StructuredAuthors
+	}
+	if len(req.SectionOverrides) > 0 {
+		evidence["_section_overrides"] = req.SectionOverrides
+	}
+	if parentID := strings.TrimSpace(body.ParentManuscriptID); parentID != "" {
+		evidence["_parent_manuscript_id"] = parentID
 	}
 	evidence["_auto_figures"] = false
 	// The bridge sanitizes and deduplicates BibTeX keys; store the effective
@@ -539,21 +594,47 @@ func manuscriptJSON(ms *ledger.Manuscript) map[string]any {
 			"claim_id": c.ClaimID, "source_id": c.SourceID, "verified": c.Verified,
 		})
 	}
+	var authors []string
+	if strings.TrimSpace(ms.AuthorsJSON) != "" {
+		_ = json.Unmarshal([]byte(ms.AuthorsJSON), &authors)
+	}
+	if authors == nil {
+		authors = []string{}
+	}
+	ev := parseManuscriptEvidence(ms.EvidenceJSON)
+	docType, _ := ev["_document_type"].(string)
+	subtitle, _ := ev["_subtitle"].(string)
+	layoutProfile, _ := ev["_layout_profile"].(string)
+	reviewTrack, _ := ev["_review_track"].(string)
+	parentID, _ := ev["_parent_manuscript_id"].(string)
+	scholarly, _ := ev["_scholarly"].(map[string]any)
+	structuredAuthors, _ := ev["_structured_authors"].([]any)
+	sectionOverrides, _ := ev["_section_overrides"].(map[string]any)
+
 	out := map[string]any{
-		"id":                ms.ID,
-		"session_id":        ms.SessionID,
-		"title":             ms.Title,
-		"abstract":          ms.Abstract,
-		"state":             ms.State,
-		"content_hash":      ms.ContentHash,
-		"build_hash":        ms.BuildHash,
-		"review":            json.RawMessage(nonEmptyJSON([]byte(ms.ReviewJSON))),
-		"source_date_epoch": ms.SourceDateEpoch,
-		"created_at":        ms.CreatedAt,
-		"updated_at":        ms.UpdatedAt,
-		"sections":          sections,
-		"citations":         citations,
-		"artifacts":         ms.Artifacts,
+		"id":                   ms.ID,
+		"session_id":           ms.SessionID,
+		"title":                ms.Title,
+		"subtitle":             subtitle,
+		"document_type":        docType,
+		"layout_profile":       layoutProfile,
+		"review_track":         reviewTrack,
+		"parent_manuscript_id": parentID,
+		"authors":              authors,
+		"structured_authors":   structuredAuthors,
+		"scholarly":            scholarly,
+		"section_overrides":    sectionOverrides,
+		"abstract":             ms.Abstract,
+		"state":                ms.State,
+		"content_hash":         ms.ContentHash,
+		"build_hash":           ms.BuildHash,
+		"review":               json.RawMessage(nonEmptyJSON([]byte(ms.ReviewJSON))),
+		"source_date_epoch":    ms.SourceDateEpoch,
+		"created_at":           ms.CreatedAt,
+		"updated_at":           ms.UpdatedAt,
+		"sections":             sections,
+		"citations":            citations,
+		"artifacts":            ms.Artifacts,
 	}
 	if ms.Signoff != nil {
 		out["signoff"] = signoffJSON(ms.Signoff)
@@ -582,17 +663,12 @@ func (s *Server) handleManuscriptArtifact(w http.ResponseWriter, r *http.Request
 		WriteAPIError(w, "internal", "artifact read failed: "+err.Error(), nil)
 		return
 	}
-	switch {
-	case strings.HasSuffix(name, ".pdf"):
-		w.Header().Set("Content-Type", "application/pdf")
-	case strings.HasSuffix(name, ".tex"), strings.HasSuffix(name, ".bib"):
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	case strings.HasSuffix(name, ".json"):
-		w.Header().Set("Content-Type", "application/json")
-	case strings.HasSuffix(name, ".png"):
-		w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Content-Type", manuscriptArtifactMIME(name))
+	disp := "attachment"
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("disposition")), "inline") {
+		disp = "inline"
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disp, name))
 	w.Header().Set("X-Kubona-SHA256", sum)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
@@ -617,6 +693,10 @@ func (s *Server) handleManuscriptBuild(w http.ResponseWriter, r *http.Request, s
 	}
 	if err != nil {
 		WriteAPIError(w, "internal", "manuscript read failed", nil)
+		return
+	}
+	if ms.State == ledger.ManuscriptStateDepositReady {
+		WriteAPIError(w, "manuscript_immutable", "deposit-ready manuscript artifacts are immutable; clone a revision to rebuild", nil)
 		return
 	}
 	if len(ms.Sections) == 0 {
@@ -978,37 +1058,35 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 			WriteAPIError(w, "annotations_open", "empirical deposit track requires 0 open annotations", nil)
 			return
 		}
-		// Phase 6 fail-closed completeness gate: hardware empirical deposits
-		// must carry bundled QASM + datasheet.json + jobs.csv + environment.json.
-		artIndex := make(map[string]string, len(ms.Artifacts))
-		for _, a := range ms.Artifacts {
-			artIndex[a.Name] = a.SHA256
-		}
-		bibCount := 0
-		if bbl, _, aerr := s.ledger.GetManuscriptArtifact(sessionID, id, "main.bbl"); aerr == nil {
-			bibCount = bytes.Count(bbl, []byte(`\bibitem`))
-		}
-		comp := verify.CheckPublicationCompleteness(ms.CampaignJSON, ms.EvidenceJSON, len(ms.Citations), bibCount, artIndex)
-		if !comp.Complete {
-			WriteAPIError(w, "incomplete_manuscript",
-				"empirical deposit refused: "+strings.Join(comp.Blocking, "; "),
-				map[string]any{"completeness": comp})
-			return
-		}
-		// R6: scholarly metadata deposit gate when hardware results are deposited
-		// (or when _scholarly_strict is requested). Draft builds remain unblocked.
-		if comp.HardwareJobs > 0 {
-			if missing := verify.CheckScholarlyMetadata(ms.EvidenceJSON); len(missing) > 0 {
-				WriteAPIError(w, "metadata_incomplete",
-					"empirical hardware deposit requires scholarly metadata: "+strings.Join(missing, ", "),
-					map[string]any{"missing_fields": missing})
-				return
-			}
-		}
 	}
 	if len(ms.Artifacts) == 0 {
 		WriteAPIError(w, "build_required", "deposit staging requires a built PDF", nil)
 		return
+	}
+	// Phase 6 / P-17 fail-closed completeness gate applies uniformly to BOTH
+	// formal and empirical deposit tracks when hardware jobs are claimed.
+	artIndex := make(map[string]string, len(ms.Artifacts))
+	for _, a := range ms.Artifacts {
+		artIndex[a.Name] = a.SHA256
+	}
+	bibCount := 0
+	if bbl, _, aerr := s.ledger.GetManuscriptArtifact(sessionID, id, "main.bbl"); aerr == nil {
+		bibCount = bytes.Count(bbl, []byte(`\bibitem`))
+	}
+	comp := verify.CheckPublicationCompleteness(ms.CampaignJSON, ms.EvidenceJSON, len(ms.Citations), bibCount, artIndex)
+	if !comp.Complete && (empiricalTrack || comp.HardwareJobs > 0) {
+		WriteAPIError(w, "incomplete_manuscript",
+			"deposit refused: "+strings.Join(comp.Blocking, "; "),
+			map[string]any{"completeness": comp})
+		return
+	}
+	if comp.HardwareJobs > 0 {
+		if missing := verify.CheckScholarlyMetadata(ms.EvidenceJSON); len(missing) > 0 {
+			WriteAPIError(w, "metadata_incomplete",
+				"hardware deposit requires scholarly metadata: "+strings.Join(missing, ", "),
+				map[string]any{"missing_fields": missing})
+			return
+		}
 	}
 	files := make([]map[string]string, 0, len(ms.Artifacts))
 	artifacts := map[string][]byte{}
@@ -1021,6 +1099,10 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 		files = append(files, map[string]string{"name": a.Name, "sha256": a.SHA256})
 		artifacts[a.Name] = raw
 	}
+	zenodoMeta := buildZenodoMetadata(ms, track)
+	if zBytes, zerr := json.MarshalIndent(zenodoMeta, "", "  "); zerr == nil {
+		artifacts[".zenodo.json"] = zBytes
+	}
 	manifest := map[string]any{
 		"state":                 "staged-needs-human-upload",
 		"track":                 track,
@@ -1031,6 +1113,7 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 		"build_hash":            ms.BuildHash,
 		"review":                json.RawMessage(nonEmptyJSON([]byte(ms.ReviewJSON))),
 		"signoff":               signoffJSON(ms.Signoff),
+		"zenodo_metadata":       zenodoMeta,
 		"files":                 files,
 		"requires_human_upload": true,
 		"auto_publish":          false,
@@ -1112,27 +1195,86 @@ func (s *Server) storedManuscriptRequest(ms *ledger.Manuscript, build bool) (man
 	}
 	docType, _ := evidence["_document_type"].(string)
 	subtitle, _ := evidence["_subtitle"].(string)
+	layoutProfile, _ := evidence["_layout_profile"].(string)
+	reviewTrack, _ := evidence["_review_track"].(string)
+	var structuredAuthors []map[string]any
+	if rawSA, ok := evidence["_structured_authors"].([]any); ok && len(rawSA) > 0 {
+		for _, item := range rawSA {
+			if m, ok := item.(map[string]any); ok {
+				structuredAuthors = append(structuredAuthors, m)
+			}
+		}
+	}
+	var sectionOverrides map[string]string
+	if rawSO, ok := evidence["_section_overrides"].(map[string]any); ok && len(rawSO) > 0 {
+		sectionOverrides = make(map[string]string, len(rawSO))
+		for k, v := range rawSO {
+			if s, ok := v.(string); ok {
+				sectionOverrides[k] = s
+			}
+		}
+	}
 	var autoFigs *bool
 	if v, ok := evidence["_auto_figures"].(bool); ok {
 		autoFigs = &v
 	}
 	return manuscriptRequest{
-		ManuscriptID:    ms.ID,
-		Title:           ms.Title,
-		Subtitle:        subtitle,
-		DocumentType:    docType,
-		AutoFigures:     autoFigs,
-		Authors:         authors,
-		Abstract:        ms.Abstract,
-		TargetSystem:    target,
-		Campaign:        json.RawMessage(ms.CampaignJSON),
-		Evidence:        evidence,
-		Citations:       citations,
-		Figures:         figures,
-		CircuitSamples:  s.collectRepresentativeCircuits(ms.SessionID, ms.CampaignJSON),
-		Build:           build,
-		SourceDateEpoch: ms.SourceDateEpoch,
+		ManuscriptID:      ms.ID,
+		Title:             ms.Title,
+		Subtitle:          subtitle,
+		DocumentType:      docType,
+		LayoutProfile:     layoutProfile,
+		ReviewTrack:       reviewTrack,
+		AutoFigures:       autoFigs,
+		Authors:           authors,
+		StructuredAuthors: structuredAuthors,
+		Abstract:          ms.Abstract,
+		SectionOverrides:  sectionOverrides,
+		TargetSystem:      target,
+		Campaign:          json.RawMessage(ms.CampaignJSON),
+		Evidence:          evidence,
+		Citations:         citations,
+		Figures:           figures,
+		CircuitSamples:    s.collectRepresentativeCircuits(ms.SessionID, ms.CampaignJSON),
+		Build:             build,
+		SourceDateEpoch:   ms.SourceDateEpoch,
 	}, nil
+}
+
+// inferManuscriptReviewTrack selects the appropriate peer-review rubric when
+// the caller does not specify review_track explicitly (P-12).
+func inferManuscriptReviewTrack(campaignJSON, proofHash string, resolvedReceipts int) string {
+	if strings.TrimSpace(proofHash) != "" {
+		return "formal_proof"
+	}
+	if verify.HasSettledHardware(campaignJSON) {
+		return "empirical_hardware"
+	}
+	var camp map[string]any
+	if json.Unmarshal([]byte(campaignJSON), &camp) == nil && camp != nil {
+		if qr, ok := camp["qec_runs"].([]any); ok && len(qr) > 0 {
+			return "qec_code_study"
+		}
+		if exps, ok := camp["experiments"].([]any); ok && len(exps) > 0 {
+			hasQEC := false
+			for _, item := range exps {
+				if m, ok := item.(map[string]any); ok {
+					k, _ := m["kind"].(string)
+					if strings.HasPrefix(strings.ToLower(k), "qec_") {
+						hasQEC = true
+					}
+				}
+			}
+			if hasQEC {
+				return "qec_code_study"
+			}
+			return "empirical_simulation"
+		}
+	}
+	if resolvedReceipts > 0 {
+		return "empirical_simulation"
+	}
+	return ""
 }
 
 func (s *Server) callManuscriptBridge(ctx context.Context, req manuscriptRequest) (*manuscriptBridgeResponse, map[string][]byte, error) {
@@ -1402,13 +1544,25 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 		existingByID[j.ID] = row
 	}
 	doc["experiments"] = exps
-	// Hydrate persisted campaign hypotheses so the manuscript Statistical Audit
-	// section can render Elo tournament rankings and evidence-gated verdicts.
+	// Hydrate persisted campaign hypotheses (including Elo ratings), M1
+	// authoritative qec_runs, and M3 structured lab_claims/lab_disputes so the
+	// manuscript synthesizes the complete M1-M4 ledger picture (P-15).
 	if s.ledger != nil {
 		if hyps, herr := s.ledger.ListHypotheses(sessionID, 50); herr == nil && len(hyps) > 0 {
-			if _, already := doc["hypotheses"]; !already {
-				doc["hypotheses"] = hyps
-			}
+			doc["hypotheses"] = hyps
+		}
+		if qecRuns, qerr := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 100}); qerr == nil && len(qecRuns) > 0 {
+			doc["qec_runs"] = qecRuns
+		}
+		if labClaims, cerr := s.ledger.ListActiveClaims(ledger.LabClaimFilter{
+			SessionID: sessionID, IncludeProposed: true, Limit: 100,
+		}); cerr == nil && len(labClaims) > 0 {
+			doc["lab_claims"] = labClaims
+		}
+		if disputes, derr := s.ledger.ListLabDisputes(ledger.LabDisputeFilter{
+			SessionID: sessionID, Limit: 50,
+		}); derr == nil && len(disputes) > 0 {
+			doc["lab_disputes"] = disputes
 		}
 	}
 	enriched, err := json.Marshal(doc)
@@ -1775,9 +1929,15 @@ func (s *Server) observeManuscriptBuild(err error, elapsed time.Duration) {
 // refused.
 func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, sessionID, id string) {
 	var body struct {
-		Title     string         `json:"title"`
-		Abstract  string         `json:"abstract"`
-		Scholarly map[string]any `json:"scholarly,omitempty"`
+		Title             string            `json:"title"`
+		Subtitle          string            `json:"subtitle,omitempty"`
+		Authors           []string          `json:"authors,omitempty"`
+		StructuredAuthors []map[string]any  `json:"structured_authors,omitempty"`
+		LayoutProfile     string            `json:"layout_profile,omitempty"`
+		ReviewTrack       string            `json:"review_track,omitempty"`
+		Abstract          string            `json:"abstract"`
+		SectionOverrides  map[string]string `json:"section_overrides,omitempty"`
+		Scholarly         map[string]any    `json:"scholarly,omitempty"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid update: %v", err), nil)
@@ -1798,16 +1958,28 @@ func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	// Only a scholarly-metadata correction may reopen a reviewed/signed/built
-	// manuscript; a title or abstract change still requires a new draft so a
+	// manuscript; a title/abstract/prose change still requires a new draft so a
 	// reviewed document cannot be silently rewritten.
 	if ms.State != ledger.ManuscriptStateDraft {
-		// H5 (C-C): reopening signed/built evidence requires operator bearer
-		// (matching handleManuscriptDelete custody symmetry); reviewed stays session-editable.
-		if ms.Signoff != nil || ms.State == ledger.ManuscriptStateSigned || ms.State == ledger.ManuscriptStateBuilt {
+		// H5 / P-21: reopening signed evidence requires the operator bearer;
+		// reopening an unsigned built draft permits either the operator bearer
+		// OR an authenticated lab admin of the owning tenant (anonymous 403).
+		if ms.Signoff != nil || ms.State == ledger.ManuscriptStateSigned {
 			tenant, _, code := s.checkAuth(r)
 			if code != http.StatusOK || tenant != "" {
-				WriteAPIError(w, "forbidden", "reopening a signed or built manuscript requires the operator bearer", nil)
+				WriteAPIError(w, "forbidden", "reopening a signed manuscript requires the operator bearer", nil)
 				return
+			}
+		} else if ms.State == ledger.ManuscriptStateBuilt {
+			tenant, _, code := s.checkAuth(r)
+			if code != http.StatusOK {
+				WriteAPIError(w, "forbidden", "reopening a built manuscript requires authentication (operator bearer or signed-in lab admin)", nil)
+				return
+			}
+			if tenant != "" {
+				if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
+					return
+				}
 			}
 		}
 		if len(body.Scholarly) == 0 {
@@ -1830,13 +2002,28 @@ func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, 
 	if abstract := strings.TrimSpace(body.Abstract); abstract != "" {
 		ms.Abstract = abstract
 	}
-	// R-C: merge scholarly metadata so authors can clear 422 metadata_incomplete
-	// and re-edit a built/signed draft without recreating it.
-	if len(body.Scholarly) > 0 {
-		ev := map[string]any{}
-		if strings.TrimSpace(ms.EvidenceJSON) != "" {
-			_ = json.Unmarshal([]byte(ms.EvidenceJSON), &ev)
+	if len(body.Authors) > 0 {
+		if rawA, merr := json.Marshal(cleanAuthors(body.Authors)); merr == nil {
+			ms.AuthorsJSON = string(rawA)
 		}
+	} else if len(body.StructuredAuthors) > 0 {
+		derived := make([]string, 0, len(body.StructuredAuthors))
+		for _, sa := range body.StructuredAuthors {
+			if name, _ := sa["name"].(string); strings.TrimSpace(name) != "" {
+				derived = append(derived, strings.TrimSpace(name))
+			}
+		}
+		if len(derived) > 0 {
+			if rawA, merr := json.Marshal(derived); merr == nil {
+				ms.AuthorsJSON = string(rawA)
+			}
+		}
+	}
+	// Update evidence metadata fields (scholarly, subtitle, layout, track,
+	// structured authors, section overrides) cleanly.
+	ev := parseManuscriptEvidence(ms.EvidenceJSON)
+	evChanged := false
+	if len(body.Scholarly) > 0 {
 		existing, _ := ev["_scholarly"].(map[string]any)
 		if existing == nil {
 			existing = map[string]any{}
@@ -1845,6 +2032,33 @@ func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, 
 			existing[k] = v
 		}
 		ev["_scholarly"] = existing
+		evChanged = true
+	}
+	if sub := strings.TrimSpace(body.Subtitle); sub != "" {
+		ev["_subtitle"] = sub
+		evChanged = true
+	}
+	if lp := strings.ToLower(strings.TrimSpace(body.LayoutProfile)); lp != "" {
+		if lp != "single" && lp != "twocolumn" {
+			WriteAPIError(w, "bad_request", "layout_profile must be 'single' or 'twocolumn'", nil)
+			return
+		}
+		ev["_layout_profile"] = lp
+		evChanged = true
+	}
+	if rt := strings.ToLower(strings.TrimSpace(body.ReviewTrack)); rt != "" {
+		ev["_review_track"] = rt
+		evChanged = true
+	}
+	if len(body.StructuredAuthors) > 0 {
+		ev["_structured_authors"] = body.StructuredAuthors
+		evChanged = true
+	}
+	if body.SectionOverrides != nil {
+		ev["_section_overrides"] = body.SectionOverrides
+		evChanged = true
+	}
+	if evChanged {
 		if rawEv, merr := json.Marshal(ev); merr == nil {
 			ms.EvidenceJSON = string(rawEv)
 		}
@@ -2160,10 +2374,18 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	if ms.Signoff != nil {
-		bundle.Signoff = &prov.Signoff{
-			Signer: ms.Signoff.SignerPubKey, SignedAt: ms.Signoff.SignedAt,
-			ContentHash: ms.Signoff.ContentHash,
+		signerRole := "operator"
+		if s.signerPubKey != nil && !strings.EqualFold(hex.EncodeToString(s.signerPubKey), ms.Signoff.SignerPubKey) {
+			signerRole = "lab_admin"
 		}
+		bundle.Signoff = &prov.Signoff{
+			Signer: ms.Signoff.SignerPubKey, SignerRole: signerRole,
+			SignedAt: ms.Signoff.SignedAt, ContentHash: ms.Signoff.ContentHash,
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "arxiv-tar") {
+		s.serveArxivTarGZ(w, sessionID, ms)
+		return
 	}
 	provJSON := prov.BuildPROVJSON(bundle)
 	credit := map[string]any{
@@ -2171,10 +2393,38 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		"contributors": prov.Contributors(bundle),
 	}
 	artifactHashes := map[string]string{}
+	artifactSizes := map[string]int64{}
 	for _, a := range ms.Artifacts {
 		if a.Name != "" {
-			artifactHashes["artifacts/"+strings.TrimPrefix(a.Name, "/")] = a.SHA256
+			k := "artifacts/" + strings.TrimPrefix(a.Name, "/")
+			artifactHashes[k] = a.SHA256
+			artifactSizes[k] = a.Size
 		}
+	}
+	ev := parseManuscriptEvidence(ms.EvidenceJSON)
+	scholarly, _ := ev["_scholarly"].(map[string]any)
+	licenseStr, _ := scholarly["license"].(string)
+	if strings.TrimSpace(licenseStr) == "" {
+		licenseStr = "https://creativecommons.org/licenses/by/4.0/"
+	}
+	authorRefs := []map[string]any{}
+	for _, c := range prov.Contributors(bundle) {
+		if c.Type == "declared-author" {
+			authorRefs = append(authorRefs, map[string]any{"@id": c.ID})
+		}
+	}
+	rootDataset := map[string]any{
+		"@id":           "./",
+		"@type":         "Dataset",
+		"name":          ms.Title,
+		"description":   ms.Abstract,
+		"datePublished": ms.CreatedAt,
+		"identifier":    ms.ID,
+		"contentHash":   ms.ContentHash,
+		"license":       licenseStr,
+	}
+	if len(authorRefs) > 0 {
+		rootDataset["author"] = authorRefs
 	}
 	graph := []map[string]any{
 		{
@@ -2183,15 +2433,7 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 			"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
 			"about":      map[string]any{"@id": "./"},
 		},
-		{
-			"@id":           "./",
-			"@type":         "Dataset",
-			"name":          ms.Title,
-			"description":   ms.Abstract,
-			"datePublished": ms.CreatedAt,
-			"identifier":    ms.ID,
-			"contentHash":   ms.ContentHash,
-		},
+		rootDataset,
 	}
 	if ms.Signoff != nil {
 		graph = append(graph, map[string]any{
@@ -2213,9 +2455,34 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		if idx := strings.LastIndex(name, "/"); idx >= 0 {
 			base = name[idx+1:]
 		}
-		graph = append(graph, map[string]any{
-			"@id": name, "@type": "File", "name": base, "sha256": artifactHashes[name],
-		})
+		fileNode := map[string]any{
+			"@id":            name,
+			"@type":          "File",
+			"name":           base,
+			"encodingFormat": manuscriptArtifactMIME(base),
+			"sha256":         artifactHashes[name],
+		}
+		if sz := artifactSizes[name]; sz > 0 {
+			fileNode["contentSize"] = sz
+		}
+		graph = append(graph, fileNode)
+	}
+	if qecRuns, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 200}); err == nil {
+		for _, qr := range qecRuns {
+			eid := "#qec-run-" + qr.RunID
+			hasPart = append(hasPart, map[string]any{"@id": eid})
+			graph = append(graph, map[string]any{
+				"@id":                eid,
+				"@type":              "Dataset",
+				"name":               fmt.Sprintf("QEC Run %s (%s [[%d,%d,%d]])", qr.RunID, qr.CodeFamily, qr.N, qr.K, qr.DProved),
+				"kubona:codeHash":    qr.CodeCanonicalHash,
+				"kubona:pPhysical":   qr.PPhysical,
+				"kubona:ler":         qr.LogicalErrorRate,
+				"kubona:ciLow":       qr.CILow,
+				"kubona:ciHigh":      qr.CIHigh,
+				"kubona:measurement": qr.MeasurementStatus,
+			})
+		}
 	}
 	if ms.Signoff != nil {
 		hasPart = append(hasPart, map[string]any{"@id": "#signoff"})
@@ -2228,6 +2495,10 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 			map[string]any{"prov": "http://www.w3.org/ns/prov#", "kubona": "https://kubona.ai/ns#"},
 		},
 		"@graph": graph,
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "zip") {
+		s.serveROCrateZIP(w, sessionID, ms, roCrate, provJSON, credit)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"manuscript_id":   ms.ID,

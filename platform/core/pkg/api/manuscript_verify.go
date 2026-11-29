@@ -150,6 +150,32 @@ func (s *Server) manuscriptVerificationEvidence(sessionID string, ms *ledger.Man
 			add("plan:"+p.ID, p.ResultJSON)
 		}
 	}
+	// P-15: include M1 authoritative qec_runs, M3 structured lab_claims, and
+	// hypotheses (with Elo ratings) so verification-v1 validates QEC LERs,
+	// Wilson CIs, and hypothesis tournament numbers directly from the ledger.
+	if qecRuns, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 200}); err == nil {
+		for _, qr := range qecRuns {
+			if raw, merr := json.Marshal(qr); merr == nil {
+				add("qec_run:"+qr.RunID, string(raw))
+			}
+		}
+	}
+	if labClaims, err := s.ledger.ListActiveClaims(ledger.LabClaimFilter{
+		SessionID: sessionID, IncludeProposed: true, Limit: 200,
+	}); err == nil {
+		for _, lc := range labClaims {
+			if raw, merr := json.Marshal(lc); merr == nil {
+				add("lab_claim:"+lc.ClaimID, string(raw))
+			}
+		}
+	}
+	if hyps, err := s.ledger.ListHypotheses(sessionID, 200); err == nil {
+		for _, h := range hyps {
+			if raw, merr := json.Marshal(h); merr == nil {
+				add("hypothesis:"+h.ID, string(raw))
+			}
+		}
+	}
 	return verify.Evidence{Documents: docs}
 }
 

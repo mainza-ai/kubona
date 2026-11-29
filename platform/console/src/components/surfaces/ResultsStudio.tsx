@@ -5,8 +5,6 @@ import {
   BookOpen,
   Download,
   CheckCircle2,
-  Copy,
-  Check,
   MessageSquarePlus,
   Send,
   
@@ -335,11 +333,9 @@ function ExperimentsTable({ experiments }: { experiments: CampaignExperiment[] }
 }
 
 export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
-  const [copiedBibtex, setCopiedBibtex] = useState(false);
   const [exported, setExported] = useState(false);
-  const [activeTab, setActiveTab] = useState<'manuscript' | 'latex' | 'lean4' | 'literature' | 'pipeline'>('manuscript');
+  const [activeTab, setActiveTab] = useState<'manuscript' | 'literature' | 'pipeline'>('manuscript');
   const [pipelineOpen, setPipelineOpen] = useState(false);
-  const [pubOpen, setPubOpen] = useState(false);
   const [selectedAnchor, setSelectedAnchor] = useState<string>('§Abstract');
   const [newComment, setNewComment] = useState('');
   const [submittingAnnotation, setSubmittingAnnotation] = useState(false);
@@ -448,75 +444,6 @@ export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
     ? abstractNarrative
     : 'Measured result recorded; the generated abstract was withheld because it contained a number absent from the measurement record.';
 
-  const bibtex = `@article{kubona_2026_${target.toLowerCase()},
-  title = {Autonomous Variational Discovery of ${target} Potential Energy Surface},
-  author = {Kubona Epistemic Tribunal},
-  journal = {Kubona Scientific Repository},
-  year = {2026},
-  % UNPUBLISHED DRAFT — DOI is minted by Zenodo/arXiv at deposit time, never here.
-  eprint = {${provenanceShort}}
-}`;
-
-  const latexCode = `\\documentclass[11pt,twocolumn]{article}
-\\usepackage{amsmath,amssymb,graphicx,hyperref}
-
-\\title{Autonomous Variational Discovery of ${target} Electronic Structure Anchored to Exact Many-Body Limits}
-\\author{Kubona Autonomous Epistemic Swarm}
-\\date{\\today}
-
-\\begin{document}
-\\maketitle
-
-\\begin{abstract}
-${safeAbstract}
-\end{abstract}
-
-\\section{Ground-State Integrals}
-${claimVerified
-  ? `The measured Hamiltonian expectation evaluates to:
-\\begin{equation}
-\\langle H \\rangle_{\\text{QIR}} = ${fmtEnergy(groundEnergy)}\\,\\text{Ha}, \\quad \\Delta = ${fmtDelta(deltaMHa)}\\,\\text{mHa} \\le 1.6\\,\\text{mHa}
-\\end{equation}`
-  : `Corridor estimate (not measured):
-\\begin{equation}
-\\langle H \\rangle_{\\text{QIR}} = ${fmtEnergy(groundEnergy)}\\,\\text{Ha}, \\quad |\\Delta| = ${fmtDelta(deltaMHa)}\\,\\text{mHa (unclaimed)}
-\\end{equation}`}
-
-\\section{Lean 4 Formal AST Verification}
-${proofVerified
-  ? `Proof receipt hash: \\texttt{${lean4AstHash}}`
-  : `No Lean 4 verification has run on this campaign — no proof receipt exists. Nothing in this draft is machine-checked.`}
-
-\\bibliographystyle{plain}
-\\bibliography{references}
-\\end{document}`;
-
-  const lean4Code = proofVerified
-    ? `-- Recorded Lean 4 proof receipt
--- AST hash: ${lean4AstHash}
--- The proof AST and declaration are served by the backend receipt; the
--- console does not synthesize theorem text or claim axioms it cannot read.
--- Inspect the receipt via /api/ledger/export for this session.`
-    : `-- No verified Lean 4 declaration exists for this campaign.
--- No prover run is recorded; nothing here is machine-checked.
--- Run a comparator verification to produce a receipt.`;
-
-
-  const handleCopyBibtex = () => {
-    try {
-      const p = navigator.clipboard.writeText(bibtex) as unknown as Promise<void> | undefined;
-      if (p && typeof (p as Promise<void>).catch === 'function') {
-        (p as Promise<void>).catch(() => {
-          setCopiedBibtex(false);
-        });
-      }
-    } catch {
-      return;
-    }
-    setCopiedBibtex(true);
-    setTimeout(() => setCopiedBibtex(false), 2000);
-  };
-
   const handleExportSigned = async () => {
     if (!sessionId) return;
     setExportError(null);
@@ -612,8 +539,8 @@ ${(campaign?.notebook?.sections || []).map((s) => `- ${s}`).join('\n')}
 SHA-256 Merkle DAG Hash: ${provenanceHash ?? 'UNVERIFIED'}
 Lean 4 Formal AST Hash: ${lean4AstHash ?? 'UNVERIFIED (no proof receipt)'}
 
-## BibTeX Citation
-${bibtex}
+## Citation
+Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenanceHash ?? 'UNVERIFIED'}.
 `;
     const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -844,6 +771,11 @@ ${bibtex}
             </Button>
           )}
         </div>
+        {sessionId && (
+          <div className="rounded-card border border-border bg-surface p-4">
+            <PublicationPanel sessionId={sessionId} />
+          </div>
+        )}
         <MeasuredOutputs sessionId={sessionId ?? null} targetScope={targetScope} />
         {(campaign?.pes_points?.length ?? 0) > 0 && (
           <PesTable points={campaign!.pes_points!} />
@@ -906,20 +838,6 @@ ${bibtex}
                 </div>
               )}
             </details>
-            <details
-              open={pubOpen}
-              onToggle={(e) => setPubOpen(e.currentTarget.open)}
-              className="rounded-card border border-border bg-surface p-4"
-            >
-              <summary className="text-label font-semibold text-text cursor-pointer">
-                Publication drafts, verification &amp; RO-Crate export
-              </summary>
-              {pubOpen && (
-                <div className="mt-4">
-                  <PublicationPanel sessionId={sessionId} />
-                </div>
-              )}
-            </details>
           </div>
         )}
       </div>
@@ -962,22 +880,6 @@ ${bibtex}
               Manuscript
             </button>
             <button
-              onClick={() => setActiveTab('latex')}
-              className={`px-3 py-1 rounded-control-compact text-label font-medium transition ${
-                activeTab === 'latex' ? 'bg-accent text-on-accent font-semibold' : 'text-muted hover:text-text'
-              }`}
-            >
-              LaTeX Source
-            </button>
-            <button
-              onClick={() => setActiveTab('lean4')}
-              className={`px-3 py-1 rounded-control-compact text-label font-medium transition ${
-                activeTab === 'lean4' ? 'bg-accent text-on-accent font-semibold' : 'text-muted hover:text-text'
-              }`}
-            >
-              Lean 4 Proof AST
-            </button>
-            <button
               onClick={() => setActiveTab('literature')}
               className={`px-3 py-1 rounded-control-compact text-label font-medium transition ${
                 activeTab === 'literature' ? 'bg-accent text-on-accent font-semibold' : 'text-muted hover:text-text'
@@ -994,13 +896,6 @@ ${bibtex}
             </Button>
           </div>
 
-          <button
-            onClick={handleCopyBibtex}
-            className="px-3 py-1.5 rounded-row bg-fill hover:bg-fill-hover border border-border text-label text-label-secondary font-medium flex items-center space-x-1.5 transition"
-          >
-            {copiedBibtex ? <Check className="w-3.5 h-3.5 text-success-ink" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedBibtex ? 'BibTeX Copied' : 'Cite BibTeX'}</span>
-          </button>
 
           <button
             data-testid="result-csv"
@@ -1054,14 +949,18 @@ ${bibtex}
         </div>
       </div>
 
+      {sessionId && (
+        <div className="rounded-card border border-border bg-surface p-4">
+          <PublicationPanel sessionId={sessionId} />
+        </div>
+      )}
+
       {/* Main Two-Column Layout: Manuscript on Left, Frame-Anchored Review on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1">
         {/* Left 2 Columns: The Living Document / Code Viewer */}
         <div className="lg:col-span-2 bg-surface border border-border rounded-card p-6 overflow-y-auto max-h-[580px] space-y-6">
           {activeTab === 'manuscript' && (
             <div className="space-y-6">
-              {/* Server-owned publication workflow: draft, review, build, signoff. */}
-              <PublicationPanel sessionId={sessionId ?? null} />
               {/* Measured job outputs: what ran, bound to job ids */}
               <MeasuredOutputs sessionId={sessionId ?? null} targetScope={targetScope} />
               {(campaign?.pes_points?.length ?? 0) > 0 && (
@@ -1203,30 +1102,6 @@ ${bibtex}
                   </div>
                 </div>
               </div>
-            </div>
-          )}
-
-          {activeTab === 'latex' && (
-            <div className="space-y-3 font-mono text-label">
-              <div className="flex items-center justify-between text-muted text-[12px]">
-                <span>LaTeX Project (main.tex)</span>
-                <span className="text-info-ink">{hasVerifiedData ? 'Draft preview — not submitted' : 'Unattested draft — not submitted'}</span>
-              </div>
-              <pre className="p-4 rounded-row bg-surface-elev border border-border text-label-secondary overflow-x-auto leading-relaxed">
-                {latexCode}
-              </pre>
-            </div>
-          )}
-
-          {activeTab === 'lean4' && (
-            <div className="space-y-3 font-mono text-label">
-              <div className="flex items-center justify-between text-muted text-[12px]">
-                <span>Lean 4 Theorem Declaration (Lake Comparator Whitelist)</span>
-                <span className="text-success-ink">{proofVerified ? 'Axioms ⊆ {propext, Quot.sound, Classical.choice}' : 'No verified declaration'}</span>
-              </div>
-              <pre className="p-4 rounded-row bg-surface-elev border border-border text-success-ink overflow-x-auto leading-relaxed">
-                {lean4Code}
-              </pre>
             </div>
           )}
 

@@ -38,6 +38,8 @@ CLIENT_ONLY = {
     "lensImageProxyUrl": "same-origin URL helper",
     "manuscriptArtifactUrl": "browser download URL helper",
     "downloadManuscriptArtifact": "browser blob download helper",
+    "downloadManuscriptArchive": "browser archive download helper",
+    "fetchManuscriptArtifactBlob": "browser inline artifact blob helper",
     "versionedApiPath": "versioned route alias helper",
     "reportError": "console error reporter",
     "resetDedupForTests": "test reset helper",

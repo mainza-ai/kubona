@@ -10,10 +10,12 @@ import {
   createManuscript,
   createManuscriptAnnotation,
   deleteManuscript,
+  downloadManuscriptArchive,
   downloadManuscriptArtifact,
   exportManuscriptBundle,
   fetchFormalVerifications,
   fetchManuscript,
+  fetchManuscriptCompleteness,
   fetchManuscripts,
   replaceManuscriptCitations,
   reviewManuscript,
@@ -24,12 +26,14 @@ import {
   updateManuscriptDraft,
   verifyManuscript,
   type FormalVerificationEntry,
+  type ManuscriptCompletenessReport,
   type ManuscriptDetail,
   type ManuscriptSummary,
   type ManuscriptVerificationReport,
 } from '@/domain/publication';
 import type { LiteratureRecord } from '@/types';
 import { signManuscriptWithCustody } from '@/lib/mandates';
+import { PublicationPreview } from './PublicationPreview';
 
 interface PublicationPanelProps {
   sessionId: string | null;
@@ -38,6 +42,11 @@ interface PublicationPanelProps {
 function recommendationOf(detail: ManuscriptDetail): string {
   const rec = (detail.manuscript.review as { recommendation?: unknown })?.recommendation;
   return typeof rec === 'string' ? rec : 'REVISE';
+}
+
+function citationVerified(citation: { status?: string; verified?: boolean }): boolean {
+  return citation.verified === true || citation.status === 'verified'
+    || citation.status === 'verified_doi' || citation.status === 'verified_title';
 }
 
 function toneFor(state: string): 'neutral' | 'info' | 'success' | 'warning' {
@@ -72,6 +81,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [litResults, setLitResults] = useState<LiteratureRecord[]>([]);
   const [litBusy, setLitBusy] = useState(false);
   const [verification, setVerification] = useState<ManuscriptVerificationReport | null>(null);
+  const [completeness, setCompleteness] = useState<ManuscriptCompletenessReport | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState<string | null>(null);
   const [depositManifest, setDepositManifest] = useState<Record<string, unknown> | null>(null);
   const [editingDraft, setEditingDraft] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -155,6 +166,25 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     const listed = await fetchManuscripts(sessionId);
     if (listed.ok) setItems(listed.data.manuscripts);
   }, [sessionId]);
+
+  // Hydrate verification from the selected detail and clear it when the
+  // manuscript changes, so Draft A's report can never leak onto Draft B.
+  const selectedManuscript = selected?.manuscript;
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setVerification(selectedManuscript?.verification
+        ? { report: selectedManuscript.verification, status: selectedManuscript.verification.summary?.status ?? 'checked' }
+        : null);
+      setCompleteness(null);
+      setDepositManifest(null);
+      if (!sessionId || !selectedManuscript) return;
+      void fetchManuscriptCompleteness(sessionId, selectedManuscript.id).then((res) => {
+        if (!cancelled && res.ok) setCompleteness(res.data.completeness);
+      });
+    }, 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [sessionId, selectedManuscript]);
 
   const run = async (label: string, op: () => Promise<{ ok: true; data: ManuscriptDetail } | { ok: false; error: string }>, done: string) => {
     setBusy(label);
@@ -285,7 +315,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   }
 
   return (
-    <section className="space-y-4" aria-labelledby="publication-heading">
+    <section className="space-y-4 pb-24" aria-labelledby="publication-heading">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h3 id="publication-heading" className="text-title font-semibold">Publication</h3>
@@ -422,6 +452,37 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             {selected.manuscript.signoff && <Badge tone="success">signed</Badge>}
           </header>
 
+          {(() => {
+            const state = selected.manuscript.state;
+            const signed = Boolean(selected.manuscript.signoff) || state === 'signed' || state === 'deposit_ready';
+            const built = Boolean(selected.manuscript.build_hash) || state === 'built' || signed;
+            const reviewed = state !== 'draft';
+            const current = state === 'deposit_ready' ? 4 : signed ? 3 : built ? 2 : reviewed ? 1 : 0;
+            const steps = ['Draft', 'Verify & review', 'Build PDF', 'Sign off', 'Deposit'];
+            return (
+              <ol className="flex flex-wrap items-center gap-1.5 text-caption" aria-label="Publication lifecycle">
+                {steps.map((label, index) => (
+                  <li
+                    key={label}
+                    aria-current={index === current ? 'step' : undefined}
+                    className={`flex items-center gap-1.5 rounded-chip border px-2 py-1 ${
+                      index < current
+                        ? 'border-success-edge bg-success-wash text-success-ink'
+                        : index === current
+                          ? 'border-accent bg-accent/10 text-text font-semibold'
+                          : 'border-border bg-surface text-muted'
+                    }`}
+                  >
+                    <span className="font-mono">{index < current ? '✓' : index + 1}</span>
+                    <span>{label}</span>
+                  </li>
+                ))}
+              </ol>
+            );
+          })()}
+
+          <PublicationPreview sessionId={sessionId} detail={selected} />
+
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-label">
             <div><dt className="text-muted">Content hash</dt><dd className="font-mono break-all">{selected.manuscript.content_hash}</dd></div>
             <div><dt className="text-muted">Build hash</dt><dd className="font-mono break-all">{selected.manuscript.build_hash || 'not built'}</dd></div>
@@ -461,7 +522,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             </Button>
             <Button
               size="compact"
-              variant="primary"
+              variant={selected.manuscript.state === 'draft' || selected.manuscript.state === 'reviewed' ? 'primary' : 'secondary'}
               pending={busy === 'build'}
               onClick={() => void run('build', async () => {
                 const res = await buildManuscript(sessionId, selected.manuscript.id);
@@ -556,6 +617,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             )}
             <Button
               size="compact"
+              variant={selected.manuscript.state === 'built' ? 'primary' : 'secondary'}
               pending={busy === 'sign'}
               disabled={selected.open_annotations > 0}
               onClick={() => void run('sign', async () => {
@@ -594,7 +656,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             </Button>
             <Button
               size="compact"
-              variant="secondary"
+              variant={selected.manuscript.signoff ? 'primary' : 'secondary'}
               pending={busy === 'deposit'}
               disabled={
                 !selected.manuscript.signoff ||
@@ -624,6 +686,56 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               {recommendationOf(selected) === 'ACCEPT' ? 'Stage deposit' : 'Stage empirical deposit'}
             </Button>
           </div>
+
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+            <span className="w-full text-caption font-semibold uppercase tracking-wide text-muted">Archival bundles</span>
+            {[
+              { kind: 'zip' as const, label: 'RO-Crate ZIP' },
+              { kind: 'arxiv-tar' as const, label: 'arXiv .tar.gz' },
+              { kind: 'deposit-zip' as const, label: 'Zenodo bundle', needsSignoff: true },
+            ].map((item) => (
+              <Button
+                key={item.kind}
+                size="compact"
+                variant="secondary"
+                pending={archiveBusy === item.kind}
+                disabled={item.needsSignoff && !selected.manuscript.signoff}
+                title={item.needsSignoff && !selected.manuscript.signoff ? 'Sign off before staging a deposit bundle.' : undefined}
+                onClick={() => void (async () => {
+                  setArchiveBusy(item.kind);
+                  setError(null);
+                  setNotice(null);
+                  const res = await downloadManuscriptArchive(sessionId, selected.manuscript.id, item.kind);
+                  if (!res.ok) setError(res.error);
+                  else setNotice(`${item.label} downloaded.`);
+                  setArchiveBusy(null);
+                })()}
+              >
+                {item.label}
+              </Button>
+            ))}
+          </div>
+
+          {completeness && (
+            <details className="border border-border rounded-control p-3 text-label bg-surface">
+              <summary className="cursor-pointer flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">Publication completeness</span>
+                <Badge tone={completeness.complete ? 'success' : 'warning'}>
+                  {completeness.complete ? 'ready' : `${completeness.blocking.length} blocking`}
+                </Badge>
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {completeness.checks.map((check) => (
+                  <li key={check.id} className="flex items-start gap-2">
+                    <Badge tone={check.passed ? 'success' : check.severity === 'blocking' ? 'warning' : 'neutral'}>
+                      {check.passed ? 'pass' : check.severity}
+                    </Badge>
+                    <span className={check.passed ? 'text-muted' : 'text-text'}>{check.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           {editingDraft && selected.manuscript.state === 'draft' && (
             <div className="space-y-2 border border-border rounded-control p-3 bg-surface">
@@ -699,10 +811,10 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     ))}
                 </ul>
               )}
-              {(verification.report.citations ?? []).filter((c) => c.status !== 'verified').length > 0 && (
+              {(verification.report.citations ?? []).filter((c) => !citationVerified(c)).length > 0 && (
                 <ul className="list-disc pl-5 text-caption text-warning-ink">
                   {(verification.report.citations ?? [])
-                    .filter((c) => c.status !== 'verified')
+                    .filter((c) => !citationVerified(c))
                     .map((issue, idx) => (
                       <li key={`cit-${idx}`}>
                         {issue.key}: {issue.status}{issue.error ? ` — ${issue.error}` : issue.note ? ` — ${issue.note}` : ''}
@@ -737,9 +849,9 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
           )}
           {(!selected.manuscript.signoff || recommendationOf(selected) !== 'ACCEPT') && (
             <p className="text-caption text-muted">
-              Deposit staging needs an ACCEPT review and a valid signoff. The review engine
-              requires a comparator-linked kernel proof; until one is recorded, an honest
-              manuscript stays at REVISE.
+              {recommendationOf(selected) === 'ACCEPT'
+                ? 'Deposit staging also requires a valid Ed25519 signoff.'
+                : 'Deposit staging needs an ACCEPT review and a valid signoff. The review engine requires a comparator-linked kernel proof; until one is recorded, an honest empirical manuscript stays at REVISE.'}
             </p>
           )}
 
@@ -754,7 +866,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   <span>
                     {c.title}
                     <span className="text-caption text-muted"> · {c.authors} {c.year}</span>
-                    {c.verified && <Badge tone="success">claim</Badge>}
+                    {citationVerified(c) && <Badge tone="success">verified</Badge>}
                   </span>
                   {selected.manuscript.state === 'draft' && (
                     <Button size="compact" variant="ghost" onClick={() => void removeReference(c.key)}>

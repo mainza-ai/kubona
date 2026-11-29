@@ -161,6 +161,13 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 	if _, hasStatus := row["counts_status"]; !hasStatus {
 		row["counts_status"] = "not_retained"
 	}
+	// Populate used_qubits before ComposeManuscript runs so Appendix A hardware
+	// calibration tables have physical qubit provenance even before supplement staging.
+	if _, hasUsed := row["used_qubits"]; !hasUsed {
+		if used := extractUsedQubits(row["layout"], row["transpile"]); len(used) > 0 {
+			row["used_qubits"] = used
+		}
+	}
 }
 
 // collectRepresentativeCircuits selects up to 6 representative QASM circuits
@@ -432,9 +439,11 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 	var csvBuf bytes.Buffer
 	cw := csv.NewWriter(&csvBuf)
 	_ = cw.Write([]string{
-		"job_id", "kind", "backend", "hardware", "mitigated", "shots", "seed",
-		"energy", "anchor_energy", "delta_mha", "ci95_mha", "ratio_ci95", "usage_seconds", "actual_usd",
-		"circuit_sha256", "counts_sha256", "vendor_ref",
+		"job_id", "kind", "backend", "hardware", "mitigated", "mitigation_method", "shots", "seed",
+		"energy", "anchor_energy", "delta_mha", "ci95_mha",
+		"approximation_ratio", "ratio_ci95", "energy_per_site",
+		"code_name", "n", "k", "d", "ler", "ci_low", "ci_high", "fom", "gamma",
+		"usage_seconds", "actual_usd", "circuit_sha256", "counts_sha256", "vendor_ref",
 	})
 
 	for _, r := range exps {
@@ -651,6 +660,24 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 			"basis":                    r["basis"],
 			"active_space":             r["active_space"],
 			"geometry":                 r["geometry"],
+			// Multi-domain fields (QAOA, DMRG, QEC, Magic-State)
+			"approximation_ratio":   r["approximation_ratio"],
+			"measured_cut":          r["measured_cut"],
+			"optimal_cut":           r["optimal_cut"],
+			"energy_per_site":       r["energy_per_site"],
+			"exact_energy_per_site": r["exact_energy_per_site"],
+			"code_name":             r["code_name"],
+			"code_family":           r["code_family"],
+			"n":                     r["n"],
+			"k":                     r["k"],
+			"d":                     r["d"],
+			"ler":                   r["ler"],
+			"ci_low":                r["ci_low"],
+			"ci_high":               r["ci_high"],
+			"fom":                   r["fom"],
+			"gamma":                 r["gamma"],
+			"decoder":               r["decoder"],
+			"p_physical":            r["p_physical"],
 		}
 		datasheetRows = append(datasheetRows, dsEntry)
 		_ = cw.Write([]string{
@@ -659,13 +686,25 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 			fmtVal(r["backend"]),
 			fmtVal(r["hardware"]),
 			fmtVal(r["mitigated"]),
+			mitigationMethod,
 			fmtVal(r["shots"]),
 			fmtVal(r["seed"]),
 			fmtVal(r["energy"]),
 			fmtVal(dsEntry["anchor_energy"]),
 			fmtVal(dsEntry["delta_mha"]),
 			fmtVal(r["ci95_mha"]),
+			fmtVal(r["approximation_ratio"]),
 			fmtVal(r["ratio_ci95"]),
+			fmtVal(r["energy_per_site"]),
+			fmtVal(firstNonNil(r, "code_name", "code_family")),
+			fmtVal(r["n"]),
+			fmtVal(r["k"]),
+			fmtVal(r["d"]),
+			fmtVal(r["ler"]),
+			fmtVal(r["ci_low"]),
+			fmtVal(r["ci_high"]),
+			fmtVal(r["fom"]),
+			fmtVal(r["gamma"]),
 			fmtVal(r["usage_seconds"]),
 			fmtVal(r["actual_usd"]),
 			fmtVal(r["circuit_sha256"]),
@@ -675,23 +714,33 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 	}
 	cw.Flush()
 
-	if dsBytes, err := json.MarshalIndent(map[string]any{
+	dsDoc := map[string]any{
 		"schema":        "kubona-experiment-datasheet/v1",
 		"manuscript_id": ms.ID,
 		"session_id":    sessionID,
 		"job_count":     len(datasheetRows),
 		"jobs":          datasheetRows,
-	}, "", "  "); err == nil {
+	}
+	if camp != nil {
+		if meas, ok := camp["measurement"]; ok && meas != nil {
+			dsDoc["measurement"] = meas
+		}
+	}
+	if dsBytes, err := json.MarshalIndent(dsDoc, "", "  "); err == nil {
 		artifacts["supplement/datasheet.json"] = dsBytes
 	}
 	artifacts["supplement/jobs.csv"] = csvBuf.Bytes()
 
+	generatedAt := time.Now().UTC().Format(time.RFC3339)
+	if ms.SourceDateEpoch > 0 {
+		generatedAt = time.Unix(ms.SourceDateEpoch, 0).UTC().Format(time.RFC3339)
+	}
 	envDoc := map[string]any{
 		"schema":            "kubona-environment/v1",
 		"go_version":        runtime.Version(),
 		"ledger_schema":     ledger.CurrentSchemaVersion,
 		"source_date_epoch": ms.SourceDateEpoch,
-		"generated_at_utc":  time.Now().UTC().Format(time.RFC3339),
+		"generated_at_utc":  generatedAt,
 		"kubona_version":    version.Version,
 	}
 	if version.Commit != "" && version.Commit != "unknown" {
@@ -707,6 +756,15 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 			case "vcs.modified":
 				envDoc["kubona_commit_dirty"] = s.Value == "true"
 			}
+		}
+		if len(bi.Deps) > 0 {
+			deps := make(map[string]string, len(bi.Deps))
+			for _, d := range bi.Deps {
+				if d != nil && d.Path != "" {
+					deps[d.Path] = d.Version
+				}
+			}
+			envDoc["go_deps"] = deps
 		}
 	}
 	if raw, ok := artifacts["supplement/tooling.json"]; ok {

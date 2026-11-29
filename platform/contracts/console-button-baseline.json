@@ -1,5 +1,5 @@
 {
-  "total": 368,
+  "total": 365,
   "files": {
     "platform/console/src/app/page.tsx": 13,
     "platform/console/src/components/AboutLabModal.tsx": 2,
@@ -65,7 +65,7 @@
     "platform/console/src/components/surfaces/LiteraturePanel.tsx": 2,
     "platform/console/src/components/surfaces/QuantumDispatch.tsx": 5,
     "platform/console/src/components/surfaces/QuantumSettings.tsx": 6,
-    "platform/console/src/components/surfaces/ResultsStudio.tsx": 13,
+    "platform/console/src/components/surfaces/ResultsStudio.tsx": 10,
     "platform/console/src/components/surfaces/SkillsSettings.tsx": 3,
     "platform/console/src/components/surfaces/SpatialCanvas.tsx": 10,
     "platform/console/src/components/surfaces/SpatialCanvas3D.tsx": 10,

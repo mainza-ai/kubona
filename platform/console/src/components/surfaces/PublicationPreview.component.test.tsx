@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-react';
+import React from 'react';
+import { PublicationPreview } from './PublicationPreview';
+import type { ManuscriptDetail } from '@/domain/publication';
+
+function detail(over: Record<string, unknown> = {}): ManuscriptDetail {
+  return {
+    manuscript: {
+      id: 'ms_1',
+      session_id: 's1',
+      title: 'Measured H2 results',
+      subtitle: 'A deterministic specimen',
+      abstract: 'Measured results only.',
+      authors: ['Kubona Operator'],
+      state: 'built',
+      content_hash: 'abcdef1234567890',
+      build_hash: 'build-1',
+      review: null,
+      source_date_epoch: 1700000000,
+      created_at: '2026-11-18T00:00:00Z',
+      updated_at: '2026-11-18T00:00:00Z',
+      sections: [
+        { slug: 'results', title: 'Results', latex: '\\section{Results} measured', position: 0 },
+        { slug: 'discussion', title: 'Discussion', latex: '\\section{Discussion}', position: 1 },
+      ],
+      citations: [],
+      artifacts: [
+        { name: 'paper.html', sha256: 'a'.repeat(64), size: 10, created_at: '2026-11-18T00:00:00Z' },
+        { name: 'main.pdf', sha256: 'b'.repeat(64), size: 10, created_at: '2026-11-18T00:00:00Z' },
+        { name: 'figures/fig_energy_benchmark.png', sha256: 'c'.repeat(64), size: 10, created_at: '2026-11-18T00:00:00Z' },
+        { name: 'figures/fig_pes_curve.png', sha256: 'd'.repeat(64), size: 10, created_at: '2026-11-18T00:00:00Z' },
+      ],
+      ...over,
+    },
+    reviews: [],
+    annotations: [],
+    open_annotations: 0,
+  } as unknown as ManuscriptDetail;
+}
+
+function installFetch() {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (path.endsWith('/artifacts/paper.html')) {
+      return { ok: true, status: 200, json: async () => ({}), blob: async () => new Blob(['<h1>Reader body</h1>'], { type: 'text/html' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}), blob: async () => new Blob(['%PDF-1.4'], { type: 'application/pdf' }) };
+  });
+  return calls;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function button(container: HTMLElement, label: string): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(label)) as HTMLButtonElement | undefined;
+}
+
+describe('PublicationPreview', () => {
+  it('renders the built HTML5 reader in a sandboxed iframe by default', async () => {
+    const calls = installFetch();
+    const screen = await render(<PublicationPreview sessionId="s1" detail={detail()} />);
+
+    await vi.waitFor(() => expect(screen.container.querySelector('iframe[title="Publication HTML5 Reader"]')).toBeTruthy());
+    const iframe = screen.container.querySelector('iframe[title="Publication HTML5 Reader"]') as HTMLIFrameElement;
+    expect(iframe.getAttribute('sandbox')).toBe('allow-same-origin');
+    expect(iframe.getAttribute('srcdoc')).toContain('Reader body');
+    expect(calls.some((p) => p.endsWith('/artifacts/paper.html'))).toBe(true);
+  });
+
+  it('lists every compiled figure and opens the LaTeX source per section', async () => {
+    installFetch();
+    const screen = await render(<PublicationPreview sessionId="s1" detail={detail()} />);
+    await vi.waitFor(() => expect(button(screen.container, 'Figures (2)')).toBeTruthy());
+
+    button(screen.container, 'Figures (2)')!.click();
+    await vi.waitFor(() => expect(screen.container.querySelectorAll('figure img').length).toBe(2));
+    const alts = Array.from(screen.container.querySelectorAll('figure img')).map((img) => img.getAttribute('alt'));
+    expect(alts).toEqual(['figures/fig_energy_benchmark.png', 'figures/fig_pes_curve.png']);
+
+    button(screen.container, 'LaTeX Source (2)')!.click();
+    await vi.waitFor(() => expect(screen.container.querySelectorAll('details').length).toBe(2));
+    expect(screen.container.textContent).toContain('Results');
+    expect(screen.container.textContent).toContain('measured');
+  });
+
+  it('shows an honest draft reader when no HTML artifact exists yet', async () => {
+    installFetch();
+    const screen = await render(
+      <PublicationPreview
+        sessionId="s1"
+        detail={detail({ state: 'draft', build_hash: '', artifacts: [] })}
+      />,
+    );
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Not yet compiled'));
+    expect(screen.container.querySelector('iframe')).toBeNull();
+    expect(screen.container.textContent).toContain('Discussion');
+  });
+
+  it('loads the compiled PDF only when the PDF tab is opened', async () => {
+    const calls = installFetch();
+    const screen = await render(<PublicationPreview sessionId="s1" detail={detail()} />);
+    await vi.waitFor(() => expect(button(screen.container, 'PDF Preview')).toBeTruthy());
+    expect(calls.some((p) => p.endsWith('/artifacts/main.pdf'))).toBe(false);
+
+    button(screen.container, 'PDF Preview')!.click();
+    await vi.waitFor(() => expect(screen.container.querySelector('iframe[title="Compiled PDF Preview"]')).toBeTruthy());
+    expect(calls.some((p) => p.endsWith('/artifacts/main.pdf'))).toBe(true);
+  });
+});

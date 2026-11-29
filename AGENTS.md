@@ -248,9 +248,9 @@ development — re-verify the gate on the exact commit before citing
 > Studio**, typed **Research Pipeline** graph, lab-admin WebCrypto manuscript
 > signoff, immutable signed manuscripts with editable drafts, and a copilot
 > settled-jobs context summary. The 2026-11-27 live sweep closed 18 W1–W4 findings.
-> Current generated counts: **179** HTTP route patterns, **206** OpenAPI paths
-> (**243** operations), **48** Go packages / **1224** Go test functions, **212**
-> Python test files, **161** console test files / **859** cases, **34** Rust tests,
+> Current generated counts: **179** HTTP route patterns, **208** OpenAPI paths
+> (**245** operations), **48** Go packages / **1232** Go test functions, **212**
+> Python test files, **162** console test files / **864** cases, **34** Rust tests,
 > **7** MCP servers / **54** tools, **170** wiki pages. QEM: ZNE remains invalid;
 > four CDR runs solved model adequacy and raw separation, `C1`/`C3` passed 40/40,
 > strict single-job `≤ 1.6 mHa` reproduction is 0.193 mHa open, and

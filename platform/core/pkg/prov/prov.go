@@ -17,6 +17,8 @@ package prov
 // are part of the contract, not caveats hidden in prose.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -81,6 +83,7 @@ type Verification struct {
 
 type Signoff struct {
 	Signer      string
+	SignerRole  string // "operator" | "lab_admin" (empty defaults to operator for legacy callers)
 	SignedAt    string
 	ContentHash string
 }
@@ -151,8 +154,14 @@ func Contributors(b Bundle) []Contributor {
 		})
 	}
 	if b.Signoff != nil {
+		signerName := "Operator (reviewer key)"
+		signerID := agentOperator
+		if strings.EqualFold(strings.TrimSpace(b.Signoff.SignerRole), "lab_admin") {
+			signerName = "Lab Administrator (WebCrypto custody key)"
+			signerID = "kubona:human/lab-admin-" + shortKey(b.Signoff.Signer)
+		}
 		out = append(out, Contributor{
-			ID: agentOperator, Name: "Operator (reviewer key)", Type: "human-operator",
+			ID: signerID, Name: signerName, Type: "human-operator",
 			Roles: []string{RoleSupervision, RoleWritingReview},
 			Note:  "signer key " + shortKey(b.Signoff.Signer),
 		})
@@ -340,6 +349,10 @@ func BuildPROVJSON(b Bundle) map[string]any {
 		}
 	}
 	if b.Signoff != nil {
+		signerAgent := agentOperator
+		if strings.EqualFold(strings.TrimSpace(b.Signoff.SignerRole), "lab_admin") {
+			signerAgent = "kubona:human/lab-admin-" + shortKey(b.Signoff.Signer)
+		}
 		activity[signActivityID(b)] = map[string]any{
 			"prov:type": "kubona:ManuscriptSignoff", "prov:startTime": b.Signoff.SignedAt,
 		}
@@ -347,7 +360,7 @@ func BuildPROVJSON(b Bundle) map[string]any {
 			"prov:activity": signActivityID(b), "prov:entity": manuscriptID(b),
 		}
 		wasAssociatedWith["kubona:assoc/sign"] = map[string]any{
-			"prov:activity": signActivityID(b), "prov:agent": agentOperator,
+			"prov:activity": signActivityID(b), "prov:agent": signerAgent,
 			"prov:role": "signoff",
 		}
 	}
@@ -366,7 +379,8 @@ func BuildPROVJSON(b Bundle) map[string]any {
 }
 
 // ProvOGraph returns JSON-LD nodes for the RO-Crate @graph. Relations that
-// PROV-O expresses on the subject are folded onto the subject node.
+// PROV-O expresses on the subject are folded onto the subject node, with full
+// parity to BuildPROVJSON (jobs, claims, hypotheses, plans, bridge, LLM).
 func ProvOGraph(b Bundle) []map[string]any {
 	nodes := []map[string]any{
 		{
@@ -390,13 +404,76 @@ func ProvOGraph(b Bundle) []map[string]any {
 		},
 	}
 	for _, a := range Contributors(b) {
-		if a.Type != "declared-author" {
-			continue
+		switch a.Type {
+		case "declared-author":
+			nodes = append(nodes, map[string]any{
+				"@id": a.ID, "@type": "prov:Agent", "name": a.Name,
+				"kubona:contributorType": a.Type, "kubona:creditRole": a.Roles,
+			})
+		case "model":
+			nodes = append(nodes, map[string]any{
+				"@id": a.ID, "@type": "prov:SoftwareAgent", "name": a.Name,
+				"kubona:contributorType": a.Type, "kubona:creditRole": a.Roles,
+			})
 		}
+	}
+	if len(b.Jobs) > 0 {
 		nodes = append(nodes, map[string]any{
-			"@id": a.ID, "@type": "prov:Agent", "name": a.Name,
-			"kubona:contributorType": a.Type, "kubona:creditRole": a.Roles,
+			"@id": agentBridge, "@type": "prov:SoftwareAgent", "name": "Kubona quantum bridge",
+			"kubona:creditRole": []string{RoleInvestigation, RoleDataCuration},
 		})
+	}
+	for _, j := range b.Jobs {
+		nodes = append(nodes, map[string]any{
+			"@id": runID(j.ID), "@type": "prov:Activity", "name": "experiment run " + j.Type,
+			"prov:startTime":         j.CreatedAt,
+			"prov:endTime":           j.CompletedAt,
+			"prov:used":              []map[string]any{{"@id": campaignID(b)}},
+			"prov:wasAssociatedWith": []map[string]any{{"@id": agentBridge}},
+		})
+		nodes = append(nodes, map[string]any{
+			"@id": jobID(j.ID), "@type": []string{"prov:Entity", "kubona:JobResult"},
+			"name":                j.Type,
+			"kubona:status":       j.Status,
+			"prov:wasGeneratedBy": []map[string]any{{"@id": runID(j.ID)}},
+		})
+	}
+	for _, c := range b.Claims {
+		node := map[string]any{
+			"@id": claimID(c.ID), "@type": []string{"prov:Entity", "kubona:Claim"},
+			"name":           c.Statement,
+			"kubona:verdict": c.Verdict,
+		}
+		if c.JobID != "" {
+			node["prov:wasDerivedFrom"] = []map[string]any{{"@id": jobID(c.JobID)}}
+			node["prov:wasGeneratedBy"] = []map[string]any{{"@id": runID(c.JobID)}}
+		}
+		nodes = append(nodes, node)
+	}
+	for _, h := range b.Hypotheses {
+		hypID := "kubona:hypothesis/" + h.ID
+		node := map[string]any{
+			"@id": hypID, "@type": []string{"prov:Entity", "kubona:Hypothesis"},
+			"name":          h.Statement,
+			"kubona:status": h.Status,
+			"kubona:source": h.Source,
+		}
+		if strings.EqualFold(h.Source, "llm") {
+			node["prov:wasAttributedTo"] = []map[string]any{{"@id": agentLLM}}
+		}
+		nodes = append(nodes, node)
+	}
+	for _, p := range b.Plans {
+		planID := "kubona:plan/" + p.ID
+		node := map[string]any{
+			"@id": planID, "@type": []string{"prov:Entity", "kubona:ExperimentPlan"},
+			"name":          p.ID,
+			"kubona:status": p.Status,
+		}
+		if p.HypothesisID != "" {
+			node["prov:wasDerivedFrom"] = []map[string]any{{"@id": "kubona:hypothesis/" + p.HypothesisID}}
+		}
+		nodes = append(nodes, node)
 	}
 	if b.Verification != nil {
 		verifyActID := "kubona:verify/" + b.ManuscriptID
@@ -413,15 +490,21 @@ func ProvOGraph(b Bundle) []map[string]any {
 		})
 	}
 	if b.Signoff != nil {
+		signerAgent := agentOperator
+		signerName := "Operator (reviewer key)"
+		if strings.EqualFold(strings.TrimSpace(b.Signoff.SignerRole), "lab_admin") {
+			signerAgent = "kubona:human/lab-admin-" + shortKey(b.Signoff.Signer)
+			signerName = "Lab Administrator (WebCrypto custody key)"
+		}
 		nodes = append(nodes, map[string]any{
-			"@id": agentOperator, "@type": "prov:Person", "name": "Operator (reviewer key)",
+			"@id": signerAgent, "@type": "prov:Person", "name": signerName,
 			"kubona:contributorType": "human-operator",
 			"kubona:creditRole":      []string{RoleSupervision, RoleWritingReview},
 		})
 		nodes = append(nodes, map[string]any{
 			"@id": signActivityID(b), "@type": "prov:Activity", "name": "manuscript signoff",
 			"prov:used":              []map[string]any{{"@id": manuscriptID(b)}},
-			"prov:wasAssociatedWith": []map[string]any{{"@id": agentOperator}},
+			"prov:wasAssociatedWith": []map[string]any{{"@id": signerAgent}},
 		})
 	}
 	sort.SliceStable(nodes, func(i, j int) bool {
@@ -451,7 +534,12 @@ func slug(s string) string {
 			lastDash = true
 		}
 	}
-	return strings.Trim(b.String(), "-")
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		sum := sha256.Sum256([]byte(strings.TrimSpace(s)))
+		return "author-" + hex.EncodeToString(sum[:6])
+	}
+	return out
 }
 
 func shortKey(key string) string {

@@ -789,7 +789,15 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             if doi_norm.lower().startswith(prefix):
                 doi_norm = doi_norm[len(prefix):].strip()
                 break
-        if doi_norm.startswith("10.") and "/" in doi_norm and os.getenv("KUBONA_AIR_GAPPED", "0") != "1":
+        # arXiv DOIs are DataCite, not Crossref. Extract the arXiv identifier
+        # and query the arXiv API directly so the preprint record is returned
+        # with its canonical title (the verifier accepts the arXiv↔publisher
+        # version-of-record equivalence).
+        if doi_norm.lower().startswith("10.48550/arxiv."):
+            arxiv_id = doi_norm.lower().split("arxiv.", 1)[1].strip()
+            if arxiv_id and os.getenv("KUBONA_AIR_GAPPED", "0") != "1":
+                raw_results = search_arxiv(arxiv_id, max_results=limit)
+        if not raw_results and doi_norm.startswith("10.") and "/" in doi_norm and os.getenv("KUBONA_AIR_GAPPED", "0") != "1":
             try:
                 import json
                 import urllib.request
@@ -971,7 +979,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             ok=bool(result.get("ok")),
             error_code=str(result.get("error_code") or ""),
             error_message=str(result.get("error") or ""),
-            response_json=_json.dumps(result, sort_keys=True),
+            response_json=_json.dumps(result, sort_keys=True, allow_nan=False),
             artifacts=artifacts,
         )
 

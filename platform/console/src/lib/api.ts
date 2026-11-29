@@ -4563,15 +4563,72 @@ export interface ManuscriptReviewRecord {
   created_at: string;
 }
 
+export interface StructuredAuthor {
+  name: string;
+  affiliation?: string;
+  orcid?: string;
+  credit_roles?: string[];
+  corresponding?: boolean;
+}
+
+export interface ManuscriptCompletenessCheck {
+  id: string;
+  passed: boolean;
+  severity: 'blocking' | 'warning' | string;
+  detail: string;
+}
+
+export interface ManuscriptCompletenessReport {
+  complete: boolean;
+  hardware_jobs: number;
+  hardware_circuits_bundled: number;
+  supplement_files: number;
+  blocking: string[];
+  warnings: string[];
+  checks: ManuscriptCompletenessCheck[];
+}
+
+export interface ManuscriptDiffSection {
+  slug: string;
+  status: 'unchanged' | 'added' | 'removed' | 'modified' | string;
+  base_title: string;
+  cur_title: string;
+  base_chars: number;
+  cur_chars: number;
+  delta_chars: number;
+  base_excerpt: string;
+  cur_excerpt: string;
+}
+
+export interface ManuscriptDiffReport {
+  manuscript_id: string;
+  against_id: string;
+  title_changed: boolean;
+  abstract_changed: boolean;
+  hash_changed: boolean;
+  sections_changed: number;
+  sections: ManuscriptDiffSection[];
+}
+
 export interface Manuscript {
   id: string;
   session_id: string;
   title: string;
+  subtitle?: string;
+  document_type?: string;
+  layout_profile?: string;
+  review_track?: string;
+  parent_manuscript_id?: string;
+  authors?: string[];
+  structured_authors?: StructuredAuthor[] | null;
+  scholarly?: Record<string, string> | null;
+  section_overrides?: Record<string, string> | null;
   abstract: string;
   state: string;
   content_hash: string;
   build_hash?: string;
   review: Record<string, unknown>;
+  verification?: ManuscriptVerificationReport['report'] | null;
   source_date_epoch: number;
   created_at: string;
   updated_at: string;
@@ -4611,7 +4668,7 @@ export interface ManuscriptDetail {
 
 export type ManuscriptResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; status: number };
+  | { ok: false; error: string; status: number; details?: Record<string, unknown> };
 
 function manuscriptFailure(res: Response, payload: Record<string, unknown>): ManuscriptResult<never> {
   const message = typeof payload.message === 'string'
@@ -4619,7 +4676,10 @@ function manuscriptFailure(res: Response, payload: Record<string, unknown>): Man
     : typeof payload.error === 'string'
       ? payload.error
       : `manuscript request failed (${res.status})`;
-  return { ok: false, error: message.slice(0, 280), status: res.status };
+  const details = payload.details && typeof payload.details === 'object'
+    ? (payload.details as Record<string, unknown>)
+    : undefined;
+  return { ok: false, error: message.slice(0, 1200), status: res.status, details };
 }
 
 export async function fetchManuscripts(sessionId: string): Promise<ManuscriptResult<{ manuscripts: ManuscriptSummary[] }>> {
@@ -4658,11 +4718,17 @@ export async function createManuscript(
     title?: string;
     subtitle?: string;
     document_type?: 'academic_preprint' | 'white_paper' | 'discovery_dossier' | 'technical_report';
+    layout_profile?: 'single' | 'twocolumn';
+    review_track?: 'empirical_hardware' | 'empirical_simulation' | 'qec_code_study' | 'formal_proof';
     auto_figures?: boolean;
     authors?: string[];
+    structured_authors?: StructuredAuthor[];
     abstract?: string;
+    section_overrides?: Record<string, string>;
+    parent_manuscript_id?: string;
     evidence_refs?: string[];
     proof_hash?: string;
+    citations?: ManuscriptCitationInput[];
     scholarly?: Record<string, string>;
     build?: boolean;
   },
@@ -4963,7 +5029,17 @@ export async function verifyManuscript(
 export async function updateManuscriptDraft(
   sessionId: string,
   id: string,
-  patch: { title?: string; abstract?: string; authors?: string[]; scholarly?: Record<string, string> },
+  patch: {
+    title?: string;
+    subtitle?: string;
+    abstract?: string;
+    authors?: string[];
+    structured_authors?: StructuredAuthor[];
+    layout_profile?: 'single' | 'twocolumn';
+    review_track?: 'empirical_hardware' | 'empirical_simulation' | 'qec_code_study' | 'formal_proof';
+    section_overrides?: Record<string, string>;
+    scholarly?: Record<string, string>;
+  },
 ): Promise<ManuscriptResult<ManuscriptDetail>> {
   try {
     const res = await apiFetch(
@@ -5024,6 +5100,112 @@ export async function exportManuscriptBundle(
     return { ok: true, data: contract('manuscripts.export', payload) as unknown as ManuscriptExportBundle };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280), status: 0 };
+  }
+}
+
+/**
+ * Fetch an artifact blob through the authenticated transport for inline
+ * rendering (HTML5 companion reader, PDF preview, figure lightbox).
+ */
+export async function fetchManuscriptArtifactBlob(
+  sessionId: string,
+  id: string,
+  name: string,
+): Promise<{ ok: true; blob: Blob } | { ok: false; error: string }> {
+  try {
+    const url = `${manuscriptArtifactUrl(sessionId, id, name)}?disposition=inline`;
+    const res = await apiFetch(url, { cache: 'no-store', headers: authHeaders() });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const message = typeof payload.message === 'string'
+        ? payload.message
+        : `artifact load failed (${res.status})`;
+      return { ok: false, error: message.slice(0, 400) };
+    }
+    const blob = await res.blob();
+    return { ok: true, blob };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 400) };
+  }
+}
+
+export async function fetchManuscriptCompleteness(
+  sessionId: string,
+  id: string,
+): Promise<ManuscriptResult<{ manuscript_id: string; session_id: string; completeness: ManuscriptCompletenessReport }>> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/completeness`,
+      { method: 'GET', cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return manuscriptFailure(res, payload);
+    return {
+      ok: true,
+      data: contract('manuscripts.completeness', payload) as unknown as {
+        manuscript_id: string;
+        session_id: string;
+        completeness: ManuscriptCompletenessReport;
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280), status: 0 };
+  }
+}
+
+export async function fetchManuscriptDiff(
+  sessionId: string,
+  id: string,
+  againstId?: string,
+): Promise<ManuscriptResult<ManuscriptDiffReport>> {
+  try {
+    const qs = againstId ? `?against=${encodeURIComponent(againstId)}` : '';
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/diff${qs}`,
+      { method: 'GET', cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return manuscriptFailure(res, payload);
+    return { ok: true, data: contract('manuscripts.diff', payload) as unknown as ManuscriptDiffReport };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280), status: 0 };
+  }
+}
+
+export async function downloadManuscriptArchive(
+  sessionId: string,
+  id: string,
+  kind: 'zip' | 'arxiv-tar' | 'deposit-zip',
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const path = kind === 'deposit-zip'
+    ? `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/deposit/bundle.zip`
+    : `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/export?format=${encodeURIComponent(kind)}`;
+  const filename = kind === 'arxiv-tar'
+    ? `${id}_arxiv.tar.gz`
+    : kind === 'deposit-zip'
+      ? `${id}_zenodo_deposit.zip`
+      : `${id}_ro-crate.zip`;
+  try {
+    const res = await apiFetch(path, { method: 'GET', cache: 'no-store', headers: authHeaders() });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const message = typeof payload.message === 'string'
+        ? payload.message
+        : `archive download failed (${res.status})`;
+      return { ok: false, error: message.slice(0, 400) };
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 400) };
   }
 }
 

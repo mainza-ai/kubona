@@ -953,6 +953,20 @@ export const RESPONSE_SCHEMAS = {
     ['settings'],
   ),
   'manuscripts.verify': obj({ report: any, status: str }, ['status']),
+  'manuscripts.completeness': obj({
+    manuscript_id: str,
+    session_id: str,
+    completeness: any,
+  }),
+  'manuscripts.diff': obj({
+    manuscript_id: str,
+    against_id: str,
+    title_changed: bool,
+    abstract_changed: bool,
+    hash_changed: bool,
+    sections_changed: num,
+    sections: arr(any),
+  }),
   'manuscripts.delete': obj({ ok: bool, deleted: str }, ['ok']),
   'manuscripts.export': obj({
     manuscript_id: str,

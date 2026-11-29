@@ -5,10 +5,14 @@ export {
   createManuscript,
   createManuscriptAnnotation,
   deleteManuscript,
+  downloadManuscriptArchive,
   downloadManuscriptArtifact,
   exportManuscriptBundle,
   fetchFormalVerifications,
   fetchManuscript,
+  fetchManuscriptArtifactBlob,
+  fetchManuscriptCompleteness,
+  fetchManuscriptDiff,
   fetchManuscripts,
   replaceManuscriptCitations,
   reviewManuscript,
@@ -22,8 +26,13 @@ export {
 } from '@/lib/api';
 export type {
   FormalVerificationEntry,
+  ManuscriptCompletenessCheck,
+  ManuscriptCompletenessReport,
   ManuscriptDetail,
+  ManuscriptDiffReport,
+  ManuscriptDiffSection,
   ManuscriptExportBundle,
   ManuscriptSummary,
   ManuscriptVerificationReport,
+  StructuredAuthor,
 } from '@/lib/api';
