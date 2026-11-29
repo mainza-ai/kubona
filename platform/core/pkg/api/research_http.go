@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/research"
@@ -47,6 +49,22 @@ func (s *Server) handleResearchRun(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "kind is required", nil)
 		return
 	}
+	// Storage-backed operations must never accept a caller-controlled path:
+	// a bearer token would otherwise be an arbitrary-file-write primitive.
+	if req.Kind == "negatives_add" || req.Kind == "negatives_list" {
+		var fields map[string]any
+		if err := json.Unmarshal(req.Payload, &fields); err != nil {
+			WriteAPIError(w, "bad_request", "negatives payload must be an object", nil)
+			return
+		}
+		fields["path"] = researchNegativesPath()
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			WriteAPIError(w, "internal", "could not encode research payload", nil)
+			return
+		}
+		req.Payload = raw
+	}
 	out, err := research.Run(req.Kind, req.Payload)
 	if err != nil {
 		var ext *research.ExternalWorkerError
@@ -58,4 +76,19 @@ func (s *Server) handleResearchRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// researchNegativesPath is server-owned. The API never accepts a caller path
+// for a write; explicit-path access remains available to the Go library/CLI.
+func researchNegativesPath() string {
+	dir := strings.TrimSpace(os.Getenv("KUBONA_STATE_DIR"))
+	if dir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir = filepath.Join(home, ".kubona")
+		}
+	}
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "research", "negative-results.jsonl")
 }
