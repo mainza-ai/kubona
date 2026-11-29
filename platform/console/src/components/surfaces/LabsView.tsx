@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { FlaskConical, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { Lab, Session } from '@/types';
-import { fetchLabs, fetchSessions, authWhoami, wasRecentAuthFailure, AUTH_CHANGED_EVENT } from '@/lib/api';
+import { fetchLabs, fetchSessions, authWhoami, fetchAccess, hasOperatorBearer, wasRecentAuthFailure, AUTH_CHANGED_EVENT } from '@/lib/api';
 import { fmtMoney } from '@/lib/guards';
 import { LabOpsPanel } from '@/components/common/LabOpsPanel';
 import { AuthPanel } from '@/components/common/AuthPanel';
@@ -37,27 +37,32 @@ export function LabsView() {
 
   useEffect(() => {
     let live = true;
-    Promise.all([fetchLabs(), fetchSessions()])
-      .then(([l, s]) => {
+    (async () => {
+      try {
+        const [me, access] = await Promise.all([
+          authWhoami().catch(() => null),
+          fetchAccess().catch(() => null),
+        ]);
+        if (!live) return;
+        const isAuthed = me?.authenticated === true;
+        setAuthed(isAuthed);
+        if (access?.mode === 'multi_lab' && !isAuthed && !hasOperatorBearer()) {
+          setLabs([]);
+          setSessions([]);
+          setLoaded(true);
+          return;
+        }
+        const [l, s] = await Promise.all([fetchLabs(), fetchSessions()]);
         if (!live) return;
         setLabs(l);
         setSessions(s);
         setLoaded(true);
-      })
-      .catch((e) => {
+      } catch (e) {
         if (!live) return;
         setError(e instanceof Error ? e.message : String(e));
         setLoaded(true);
-      });
-    // Auth check never blocks or fails the lab load — it only labels an
-    // empty result as refused vs genuinely empty.
-    authWhoami()
-      .then((me) => {
-        if (live) setAuthed(me?.authenticated === true);
-      })
-      .catch(() => {
-        if (live) setAuthed(false);
-      });
+      }
+    })();
     return () => {
       live = false;
     };

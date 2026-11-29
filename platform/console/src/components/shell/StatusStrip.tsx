@@ -18,10 +18,10 @@ export const StatusStrip = React.memo(function StatusStrip({ loops, error, strea
       <div className="min-w-0 flex-1 overflow-hidden">
         <CheckInStrip loops={loops} compact />
       </div>
-      <span className="hidden sm:inline shrink-0 font-mono text-[12px] text-muted">
+      <span className="hidden lg:inline shrink-0 font-mono text-[12px] text-muted">
         {streamLive ? 'stream live' : 'stream idle'}
       </span>
-      <span className="hidden md:contents">
+      <span className="hidden xl:contents">
         <Separator vertical />
         <span className="max-w-40 shrink-0 truncate font-mono text-[12px] text-muted" title={lastEventAt ?? undefined}>
           {lastEventAt ? `last ${lastEventAt.slice(11, 19)}` : 'no events'}

@@ -45,6 +45,7 @@ var knownJobTypes = map[string]bool{
 	"excited_state": true, "reaction": true, "spin_chain": true, "thermodynamic_limit": true, "conjecture_run": true, "lattice_dynamics": true,
 	"hardware_experiment": true, "hardware_pes": true, "qaoa_hardware": true, "spin_chain_hardware": true,
 	"qec_code_eval": true, "qec_distance": true, "qec_memory_sim": true,
+	"qec_campaign_b": true, "qec_campaign_a": true, "qec_magic_state_search": true,
 }
 
 // VendorReachableJobTypes is the single list of job types whose dispatch
@@ -1104,7 +1105,7 @@ func (r *Runner) executeJob(j *Job) {
 			}
 			resultData, execErr = r.executePesSweep(&sp)
 
-		case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim":
+		case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search":
 			// The bridge owns the PySCF/Qiskit experiment runner; the Go
 			// worker owns the ledger job, budget, and settlement. The params
 			// object is the versioned experiment spec.
@@ -1222,6 +1223,7 @@ func (r *Runner) executeJob(j *Job) {
 		r.ledger.AppendEvent(j.SessionID, "job_settled", j)
 	}
 	if j.Status == pb.JobStatus_JOB_STATUS_COMPLETED {
+		r.recordSettledQecRun(j)
 		if hook := r.getSettledHook(); hook != nil {
 			hook(j)
 		}
@@ -1279,7 +1281,7 @@ func (r *Runner) attachResultReceipt(j *Job) bool {
 // version is refused rather than folded into a campaign as if typed.
 func validateExperimentResultVersion(jobType string, resultData []byte) error {
 	switch jobType {
-	case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json", "qec_code_eval", "qec_distance", "qec_memory_sim":
+	case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search":
 	default:
 		return nil
 	}
@@ -1287,6 +1289,150 @@ func validateExperimentResultVersion(jobType string, resultData []byte) error {
 		return err
 	}
 	return nil
+}
+
+// recordSettledQecRun automatically mirrors every completed QEC job into the
+// authoritative M1 qec_runs store so have_we_tried deduplication, replay, and
+// the Console QEC Runs ledger stay synchronized without manual double-entry.
+func (r *Runner) recordSettledQecRun(j *Job) {
+	if r == nil || r.ledger == nil || j == nil {
+		return
+	}
+	switch j.JobType {
+	case "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search":
+	default:
+		return
+	}
+	var res map[string]any
+	if err := json.Unmarshal(j.ResultJSON, &res); err != nil || res == nil {
+		return
+	}
+	var params map[string]any
+	_ = json.Unmarshal(j.ParamsJSON, &params)
+	strField := func(m map[string]any, keys ...string) string {
+		for _, k := range keys {
+			if m == nil {
+				continue
+			}
+			if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	numField := func(m map[string]any, keys ...string) float64 {
+		for _, k := range keys {
+			if m == nil {
+				continue
+			}
+			if v, ok := m[k].(float64); ok {
+				return v
+			}
+		}
+		return 0
+	}
+
+	codeHash := strField(res, "code_canonical_hash", "canonical_hash")
+	if codeHash == "" {
+		codeHash = strField(res, "code_name", "name")
+	}
+	if codeHash == "" {
+		codeHash = j.JobType + "_" + j.ID
+	}
+	family := strField(res, "code_family", "family")
+	if family == "" {
+		family = strField(params, "family")
+	}
+	if family == "" {
+		family = j.JobType
+	}
+	schedID := strField(res, "schedule_id", "best_schedule")
+	if schedID == "" {
+		schedID = strField(params, "schedule", "schedule_id")
+	}
+	if schedID == "" {
+		schedID = "default"
+	}
+	noiseModel := strField(res, "noise_model")
+	if noiseModel == "" {
+		if nm, ok := res["noise"].(map[string]any); ok {
+			noiseModel = strField(nm, "name")
+		}
+	}
+	if noiseModel == "" {
+		noiseModel = strField(params, "noise_model")
+	}
+	if noiseModel == "" {
+		noiseModel = "code_capacity"
+	}
+	decoder := strField(res, "decoder")
+	if decoder == "" {
+		decoder = strField(params, "decoder")
+	}
+	if decoder == "" {
+		decoder = "exact_milp"
+	}
+	basis := strField(res, "basis")
+	if basis == "" {
+		basis = strField(params, "basis")
+	}
+	if basis == "" {
+		basis = "z"
+	}
+	pPhys := numField(res, "p_physical", "physical_error_rate")
+	if pPhys == 0 {
+		if nm, ok := res["noise"].(map[string]any); ok {
+			pPhys = numField(nm, "p_2q", "p_physical")
+		}
+	}
+	if pPhys == 0 {
+		pPhys = numField(params, "physical_error_rate", "p")
+	}
+	rounds := int(numField(res, "rounds"))
+	if rounds == 0 {
+		rounds = int(numField(params, "rounds"))
+	}
+	shots := int64(numField(res, "shots"))
+	errorsCnt := int64(numField(res, "errors"))
+	ler := numField(res, "ler", "logical_error_rate")
+	ciLow := numField(res, "ci99_low", "ci_low")
+	ciHigh := numField(res, "ci99_high", "ci_high")
+	seedVal := int(numField(res, "seed"))
+	if seedVal == 0 {
+		seedVal = int(numField(params, "seed"))
+	}
+	if seedVal == 0 {
+		seedVal = 7
+	}
+	rec := ledger.QecRunRecord{
+		RunID:                "qec_" + j.ID,
+		SessionID:            j.SessionID,
+		CampaignID:           j.SessionID,
+		CodeCanonicalHash:    codeHash,
+		CodeFamily:           family,
+		N:                    int(numField(res, "n", "total_qubits")),
+		K:                    int(numField(res, "k")),
+		DProved:              int(numField(res, "d", "d_exact", "d_lower_bound")),
+		ScheduleID:           schedID,
+		NoiseModel:           noiseModel,
+		Decoder:              decoder,
+		PPhysical:            pPhys,
+		Rounds:               rounds,
+		Basis:                basis,
+		Seeds:                []int{seedVal},
+		Shots:                shots,
+		Errors:               errorsCnt,
+		LogicalErrorRate:     ler,
+		CILow:                ciLow,
+		CIHigh:               ciHigh,
+		CILevel:              0.99,
+		ArtifactManifestHash: strField(res, "manifest_hash", "artifact_sha256"),
+		ExecutionStatus:      "completed",
+		MeasurementStatus:    "valid",
+		ScientificOutcome:    "supports",
+		Notes:                fmt.Sprintf("auto-recorded from job %s (%s)", j.ID, j.JobType),
+	}
+	_, _ = r.ledger.RecordQecRun(rec)
 }
 
 // releaseReservation returns a job's bound spend to its lab. Idempotent:

@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Image from 'next/image';
-import { BadgeCheck, Inbox, LayoutDashboard, Lock, Network, Settings , Bell} from 'lucide-react';
+import { BadgeCheck, Inbox, LayoutDashboard, Lock, Network, Settings, Bell } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 
 export type ShellMode = 'workbench' | 'evidence' | 'operations' | 'settings';
 
@@ -23,6 +24,7 @@ export function ModeRail({
   active,
   onSelect,
   airGapSovereign,
+  onOpenGuardrails,
   onOpenCampaigns,
   needsYouCount = 0,
   needsYouOpen = false,
@@ -35,6 +37,7 @@ export function ModeRail({
   active: ShellMode;
   onSelect: (mode: ShellMode) => void;
   airGapSovereign: boolean;
+  onOpenGuardrails?: () => void;
   onOpenCampaigns: () => void;
   /** Unread obligations waiting on the reviewer (report §3.1). */
   needsYouCount?: number;
@@ -46,6 +49,7 @@ export function ModeRail({
   notificationsOpen?: boolean;
   onOpenNotifications?: () => void;
 }) {
+  const [airGapOpen, setAirGapOpen] = useState(false);
   return (
     <aside aria-label="Primary modes" className="relative z-30 w-14 lg:w-16 h-full flex flex-col items-center justify-between py-5 border-r border-border bg-chrome shrink-0">
       <div className="flex flex-col items-center gap-6">
@@ -161,19 +165,65 @@ export function ModeRail({
           </button>
         )}
 
-        <div
-          role="status"
-          tabIndex={0}
-          aria-label={airGapSovereign ? 'Air-gap: sovereign, zero outbound egress' : 'Air-gap: egress open, network path live'}
-          title={airGapSovereign ? 'Air-gap enclave: sovereign, 0 outbound egress' : 'Air-gap enclave: egress open'}
-          className="w-9 h-9 rounded-control-compact flex items-center justify-center border cursor-default focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-          style={
-            airGapSovereign
-              ? { color: 'var(--color-success)', background: 'color-mix(in oklab, var(--color-success) 14%, transparent)', borderColor: 'color-mix(in oklab, var(--color-success) 30%, transparent)' }
-              : { color: 'var(--color-warning)', background: 'color-mix(in oklab, var(--color-warning) 14%, transparent)', borderColor: 'color-mix(in oklab, var(--color-warning) 30%, transparent)' }
-          }
-        >
-          <Lock className="w-[18px] h-[18px]" />
+        <div className="relative">
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            data-testid="airgap-status-trigger"
+            aria-expanded={airGapOpen}
+            aria-label={airGapSovereign ? 'Air-gap: sovereign, zero outbound egress' : 'Air-gap: egress open, network path live'}
+            title={airGapSovereign ? 'Air-gap enclave: sovereign, 0 outbound egress (click for posture)' : 'Air-gap enclave: egress open (click for posture)'}
+            onClick={() => setAirGapOpen((open) => !open)}
+            className="w-9 h-9 p-0 rounded-control-compact flex items-center justify-center border cursor-pointer hover:opacity-90"
+            style={
+              airGapSovereign
+                ? { color: 'var(--color-success)', background: 'color-mix(in oklab, var(--color-success) 14%, transparent)', borderColor: 'color-mix(in oklab, var(--color-success) 30%, transparent)' }
+                : { color: 'var(--color-warning)', background: 'color-mix(in oklab, var(--color-warning) 14%, transparent)', borderColor: 'color-mix(in oklab, var(--color-warning) 30%, transparent)' }
+            }
+          >
+            <Lock className="w-[18px] h-[18px]" />
+          </Button>
+          {airGapOpen && (
+            <div
+              role="dialog"
+              aria-label="Air-gap and egress posture"
+              data-testid="airgap-posture-popover"
+              className="absolute left-12 bottom-0 z-50 w-64 rounded-card border border-border-strong bg-float p-3 shadow-[var(--shadow-float)] space-y-2 text-[12px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-code uppercase tracking-wider text-muted">Enclave Posture</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="compact"
+                  onClick={() => setAirGapOpen(false)}
+                  aria-label="Close enclave posture"
+                >
+                  ×
+                </Button>
+              </div>
+              <p className="text-text">
+                {airGapSovereign
+                  ? 'Sovereign air-gap active: local LLM & zero outbound cloud egress.'
+                  : 'Egress open: external provider network paths are permitted under guardrails.'}
+              </p>
+              {onOpenGuardrails && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="compact"
+                  onClick={() => {
+                    setAirGapOpen(false);
+                    onOpenGuardrails();
+                  }}
+                  className="text-info-ink underline underline-offset-2 px-0"
+                >
+                  Open Operations → Guardrails
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         <button

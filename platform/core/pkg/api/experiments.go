@@ -44,6 +44,12 @@ func experimentJobType(kind string) (string, bool) {
 		return "qec_distance", true
 	case "qec_memory_sim":
 		return "qec_memory_sim", true
+	case "qec_campaign_b":
+		return "qec_campaign_b", true
+	case "qec_campaign_a":
+		return "qec_campaign_a", true
+	case "qec_magic_state_search":
+		return "qec_magic_state_search", true
 	default:
 		return "", false
 	}

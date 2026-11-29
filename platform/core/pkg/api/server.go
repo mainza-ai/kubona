@@ -841,6 +841,9 @@ func (s *Server) registerRoutes() {
 	s.route("/api/lab/board", s.handleLabBoard)
 	s.route("/api/lab/tasks", s.handleLabTasks)
 	s.route("/api/lab/tasks/lease", s.handleLabTaskLease)
+	s.route("/api/lab/cycle", s.handleLabCycle)
+	s.route("/api/sessions/context/restart-drill", s.handleContextRestartDrill)
+	s.route("/api/memory/lessons/reconcile", s.handleMemoryLessonsReconcile)
 
 	// Post-Quantum Cryptography Spend Mandates (ML-KEM-768 + AES-256-GCM)
 	s.route("/api/mandates/pqc-key", s.handlePQCPublicKey)
@@ -2463,6 +2466,33 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 			pressure = pm
 		}
 	}
+	activeModel := "local-32k"
+	if s.llmSettings != nil {
+		if snap := s.llmSettings.GetSnapshot(); snap.ActiveModel != "" {
+			activeModel = snap.ActiveModel
+		}
+	}
+	estTokens := llm.EstimateMessagesTokens(transcript)
+	thresholds := llm.CompactionThresholds(activeModel, 0)
+	stage := 0
+	if estTokens >= thresholds.Stage3Restart {
+		stage = 3
+	} else if estTokens >= thresholds.Stage2Fold {
+		stage = 2
+	} else if estTokens >= thresholds.Stage1Mask {
+		stage = 1
+	}
+	checkpoints := []map[string]any{}
+	if evs, err := s.ledger.GetRecentEvents(sessionID, 60); err == nil {
+		for _, ev := range evs {
+			if ev.EventType == "context_checkpoint_saved" {
+				var p map[string]any
+				if json.Unmarshal(ev.Payload, &p) == nil {
+					checkpoints = append(checkpoints, p)
+				}
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":        sessionID,
 		"turns":             turns,
@@ -2473,6 +2503,16 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 		"pressure_pct":      pressure * 100,
 		"prompt_tokens":     promptTok,
 		"completion_tokens": completionTok,
+		"model":             activeModel,
+		"estimated_tokens":  estTokens,
+		"context_window":    thresholds.ContextWindow,
+		"compaction_stage":  stage,
+		"thresholds": map[string]int{
+			"stage1_mask":    thresholds.Stage1Mask,
+			"stage2_fold":    thresholds.Stage2Fold,
+			"stage3_restart": thresholds.Stage3Restart,
+		},
+		"checkpoints": checkpoints,
 	})
 }
 

@@ -644,7 +644,7 @@ export const CommandDock = React.memo(function CommandDock({
             <button
               type="button"
               aria-label="Open Model Hub"
-              title="Switch active Copilot model or open LLM Settings"
+              title={activeModelName ? `Active Copilot model: ${activeModelName}` : 'Switch active Copilot model or open LLM Settings'}
               onClick={() => {
                 if (morph === 'model') {
                   setMorph(null);
@@ -653,7 +653,7 @@ export const CommandDock = React.memo(function CommandDock({
                 setModelStatus(null);
                 setMorph('model');
               }}
-              className="inline-flex h-8 max-w-28 shrink-0 items-center gap-1 rounded-row px-2 text-[12px] text-muted hover:bg-fill-hover hover:text-text"
+              className="inline-flex h-8 max-w-[220px] shrink-0 items-center gap-1 rounded-row px-2 text-[12px] text-muted hover:bg-fill-hover hover:text-text"
             >
               <Cpu className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{effectiveModelLabel}</span>

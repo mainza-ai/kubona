@@ -32,7 +32,10 @@
         "conjecture",
         "qec_code_eval",
         "qec_distance",
-        "qec_memory_sim"
+        "qec_memory_sim",
+        "qec_campaign_b",
+        "qec_campaign_a",
+        "qec_magic_state_search"
       ]
     },
     "n": { "type": "integer", "minimum": 1 },

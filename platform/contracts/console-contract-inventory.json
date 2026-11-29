@@ -48,10 +48,15 @@
     "codesign.rerun",
     "codesign.runs",
     "codesign.verified",
+    "context.restart_drill",
     "cost.summary",
     "discovery",
     "discovery.plan",
     "discovery.run",
+    "discovery_claims.create",
+    "discovery_claims.list",
+    "discovery_claims.reverify",
+    "discovery_claims.sign",
     "epistemics",
     "events.list",
     "experiment.export",
@@ -76,6 +81,12 @@
     "job",
     "jobs.list",
     "lab",
+    "lab.board.list",
+    "lab.board.post",
+    "lab.cycle",
+    "lab.tasks.enqueue",
+    "lab.tasks.lease",
+    "lab.tasks.list",
     "lab_knowledge.list",
     "labs.list",
     "ledger.append",
@@ -116,6 +127,7 @@
     "manuscripts.review",
     "manuscripts.signoff",
     "manuscripts.verify",
+    "memory.lessons_reconcile",
     "memory.recall",
     "memory.retain",
     "memory.retract",
@@ -141,6 +153,16 @@
     "proposal.dismiss",
     "proposal.mint",
     "proposals.list",
+    "qec.claims.list",
+    "qec.claims.record",
+    "qec.disputes.list",
+    "qec.disputes.resolve",
+    "qec.have_we_tried",
+    "qec.notebook.append",
+    "qec.notebook.list",
+    "qec.report_lint",
+    "qec.run.record",
+    "qec.runs.list",
     "qir.compile",
     "quantum.backends",
     "quantum.canary",
@@ -242,10 +264,15 @@
     "codesign.rerun",
     "codesign.runs",
     "codesign.verified",
+    "context.restart_drill",
     "cost.summary",
     "discovery",
     "discovery.plan",
     "discovery.run",
+    "discovery_claims.create",
+    "discovery_claims.list",
+    "discovery_claims.reverify",
+    "discovery_claims.sign",
     "epistemics",
     "events.list",
     "experiment.export",
@@ -270,6 +297,12 @@
     "job",
     "jobs.list",
     "lab",
+    "lab.board.list",
+    "lab.board.post",
+    "lab.cycle",
+    "lab.tasks.enqueue",
+    "lab.tasks.lease",
+    "lab.tasks.list",
     "lab_knowledge.list",
     "labs.list",
     "ledger.append",
@@ -310,6 +343,7 @@
     "manuscripts.review",
     "manuscripts.signoff",
     "manuscripts.verify",
+    "memory.lessons_reconcile",
     "memory.recall",
     "memory.retain",
     "memory.retract",
@@ -335,6 +369,16 @@
     "proposal.dismiss",
     "proposal.mint",
     "proposals.list",
+    "qec.claims.list",
+    "qec.claims.record",
+    "qec.disputes.list",
+    "qec.disputes.resolve",
+    "qec.have_we_tried",
+    "qec.notebook.append",
+    "qec.notebook.list",
+    "qec.report_lint",
+    "qec.run.record",
+    "qec.runs.list",
     "qir.compile",
     "quantum.backends",
     "quantum.canary",
@@ -394,6 +438,12 @@
       "path": "/api/ledger/append",
       "method": "POST",
       "contract": "ledger.append"
+    },
+    {
+      "function": "appendQecNotebook",
+      "path": "/api/qec/notebook",
+      "method": "POST",
+      "contract": "qec.notebook.append"
     },
     {
       "function": "applyMetasearchProposal",
@@ -480,6 +530,12 @@
       "contract": "quantum.cancel"
     },
     {
+      "function": "checkHaveWeTried",
+      "path": "/api/qec/have-we-tried",
+      "method": "POST",
+      "contract": "qec.have_we_tried"
+    },
+    {
       "function": "clearLLMProviderKey",
       "path": "/api/llm/providers/:provider/key",
       "method": "DELETE",
@@ -540,6 +596,12 @@
       "contract": "session.create"
     },
     {
+      "function": "createSessionDiscoveryClaim",
+      "path": "/api/sessions/:sessionId/discovery-claims",
+      "method": "POST",
+      "contract": "discovery_claims.create"
+    },
+    {
       "function": "createTask",
       "path": "/api/tasks",
       "method": "POST",
@@ -598,6 +660,12 @@
       "path": "/api/supervisor/abort",
       "method": "POST",
       "contract": "abort"
+    },
+    {
+      "function": "enqueueLabTask",
+      "path": "/api/lab/tasks",
+      "method": "POST",
+      "contract": "lab.tasks.enqueue"
     },
     {
       "function": "evaluateCodesignArtifact",
@@ -840,10 +908,34 @@
       "contract": "llm.settings"
     },
     {
+      "function": "fetchLabBoard",
+      "path": "/api/lab/board",
+      "method": "GET",
+      "contract": "lab.board.list"
+    },
+    {
+      "function": "fetchLabClaims",
+      "path": "/api/qec/claims",
+      "method": "GET",
+      "contract": "qec.claims.list"
+    },
+    {
+      "function": "fetchLabDisputes",
+      "path": "/api/qec/disputes",
+      "method": "GET",
+      "contract": "qec.disputes.list"
+    },
+    {
       "function": "fetchLabKnowledge",
       "path": "/api/sessions/:sessionId/lab-knowledge:qs",
       "method": "GET",
       "contract": "lab_knowledge.list"
+    },
+    {
+      "function": "fetchLabTasks",
+      "path": "/api/lab/tasks",
+      "method": "GET",
+      "contract": "lab.tasks.list"
     },
     {
       "function": "fetchLabs",
@@ -978,6 +1070,18 @@
       "contract": "proposals.list"
     },
     {
+      "function": "fetchQecNotebook",
+      "path": "/api/qec/notebook",
+      "method": "GET",
+      "contract": "qec.notebook.list"
+    },
+    {
+      "function": "fetchQecRuns",
+      "path": "/api/qec/runs",
+      "method": "GET",
+      "contract": "qec.runs.list"
+    },
+    {
       "function": "fetchQirCompile",
       "path": "/api/qir/compile",
       "method": "POST",
@@ -1042,6 +1146,12 @@
       "path": "/api/sessions/context",
       "method": "GET",
       "contract": "session.context"
+    },
+    {
+      "function": "fetchSessionDiscoveryClaims",
+      "path": "/api/sessions/:sessionId/discovery-claims",
+      "method": "GET",
+      "contract": "discovery_claims.list"
     },
     {
       "function": "fetchSessionReceipts",
@@ -1170,6 +1280,18 @@
       "contract": "hardware.launch"
     },
     {
+      "function": "leaseLabTask",
+      "path": "/api/lab/tasks/lease",
+      "method": "POST",
+      "contract": "lab.tasks.lease"
+    },
+    {
+      "function": "lintQecReport",
+      "path": "/api/qec/report-lint",
+      "method": "POST",
+      "contract": "qec.report_lint"
+    },
+    {
       "function": "listHFDownloads",
       "path": "/api/hf/downloads",
       "method": "GET",
@@ -1218,6 +1340,12 @@
       "contract": "workflow.plan"
     },
     {
+      "function": "postLabBoardMessage",
+      "path": "/api/lab/board",
+      "method": "POST",
+      "contract": "lab.board.post"
+    },
+    {
       "function": "preparePESHardware",
       "path": "/api/experiments/pes/hardware/prepare",
       "method": "POST",
@@ -1240,6 +1368,24 @@
       "path": "/api/experiments/vqe/hardware/prepare",
       "method": "POST",
       "contract": "hardware.prepare"
+    },
+    {
+      "function": "reconcileMemoryLessons",
+      "path": "/api/memory/lessons/reconcile",
+      "method": "POST",
+      "contract": "memory.lessons_reconcile"
+    },
+    {
+      "function": "recordLabClaim",
+      "path": "/api/qec/claims",
+      "method": "POST",
+      "contract": "qec.claims.record"
+    },
+    {
+      "function": "recordQecRun",
+      "path": "/api/qec/runs",
+      "method": "POST",
+      "contract": "qec.run.record"
     },
     {
       "function": "refreshCalibration",
@@ -1308,6 +1454,12 @@
       "contract": "codesign.rerun"
     },
     {
+      "function": "resolveLabDispute",
+      "path": "/api/qec/disputes/:disputeId",
+      "method": "POST",
+      "contract": "qec.disputes.resolve"
+    },
+    {
       "function": "resolveObservatoryLens",
       "path": "/api/observatory/lens/resolve",
       "method": "POST",
@@ -1336,6 +1488,12 @@
       "path": "/api/memory/retract",
       "method": "POST",
       "contract": "memory.retract"
+    },
+    {
+      "function": "reverifySessionDiscoveryClaims",
+      "path": "/api/sessions/:sessionId/discovery-claims/reverify",
+      "method": "POST",
+      "contract": "discovery_claims.reverify"
     },
     {
       "function": "reviewClaim",
@@ -1392,6 +1550,12 @@
       "contract": "mesh.route"
     },
     {
+      "function": "runContextRestartDrill",
+      "path": "/api/sessions/context/restart-drill",
+      "method": "POST",
+      "contract": "context.restart_drill"
+    },
+    {
       "function": "runDiscoveryProtocol",
       "path": "/api/discovery/run",
       "method": "POST",
@@ -1414,6 +1578,12 @@
       "path": "/api/sessions/:sessionId/hypotheses/tournament",
       "method": "POST",
       "contract": "hypotheses.tournament"
+    },
+    {
+      "function": "runLabCycle",
+      "path": "/api/lab/cycle",
+      "method": "POST",
+      "contract": "lab.cycle"
     },
     {
       "function": "runQuantumCanary",
@@ -1564,6 +1734,12 @@
       "path": "/api/sessions/:sessionId/loops/settle",
       "method": "POST",
       "contract": "loops.settle"
+    },
+    {
+      "function": "signSessionDiscoveryClaim",
+      "path": "/api/sessions/:sessionId/discovery-claims/:claimId/sign",
+      "method": "POST",
+      "contract": "discovery_claims.sign"
     },
     {
       "function": "signoffManuscript",

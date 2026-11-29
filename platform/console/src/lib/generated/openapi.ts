@@ -1414,8 +1414,126 @@ export type LoopsSettle = {
   "session_id": string;
 };
 
+export type QecRunsList = {
+  "ok": boolean;
+  "count": number;
+  "runs": unknown[];
+};
+
+export type QecRunRecord = {
+  "ok": boolean;
+  "run": unknown;
+};
+
+export type QecHaveWeTried = {
+  "ok": boolean;
+  "result": unknown;
+};
+
+export type QecNotebookList = {
+  "ok": boolean;
+  "campaign_id": string;
+  "entries": unknown[];
+};
+
+export type QecNotebookAppend = {
+  "ok": boolean;
+  "entry": unknown;
+};
+
+export type QecReportLint = {
+  "ok": boolean;
+  "claims_checked": number;
+  "violation_count": number;
+  "violations"?: unknown;
+};
+
+export type ContextRestartDrill = {
+  "ok": boolean;
+  "report": unknown;
+};
+
+export type QecClaimsList = {
+  "ok": boolean;
+  "count": number;
+  "claims": unknown[];
+};
+
+export type QecClaimsRecord = {
+  "ok": boolean;
+  "result": unknown;
+};
+
+export type QecDisputesList = {
+  "ok": boolean;
+  "count": number;
+  "disputes": unknown[];
+};
+
+export type QecDisputesResolve = {
+  "ok": boolean;
+  "dispute_id": string;
+  "status": string;
+};
+
+export type MemoryLessonsReconcile = {
+  "ok": boolean;
+  "tenant": string;
+  "retired"?: unknown;
+  "promoted"?: unknown;
+};
+
+export type LabBoardList = {
+  "ok": boolean;
+  "count": number;
+  "messages": unknown[];
+};
+
+export type LabBoardPost = {
+  "ok": boolean;
+  "message": unknown;
+};
+
+export type LabTasksList = {
+  "ok": boolean;
+  "count": number;
+  "tasks": unknown[];
+};
+
+export type LabTasksEnqueue = {
+  "ok": boolean;
+  "task": unknown;
+};
+
+export type LabTasksLease = {
+  "ok": boolean;
+  "task"?: unknown;
+};
+
+export type LabCycle = {
+  "ok": boolean;
+  "report": unknown;
+};
+
+export type DiscoveryClaimsList = {
+  "claims": unknown[];
+};
+
+export type DiscoveryClaimsCreate = {
+  "claim": unknown;
+};
+
+export type DiscoveryClaimsSign = {
+  "claim": unknown;
+};
+
+export type DiscoveryClaimsReverify = {
+  "results": unknown[];
+};
+
 export type ApiOperationResponse = {
   appendLedgerEvent: LedgerAppend;
+  appendQecNotebook: QecNotebookAppend;
   applyMetasearchProposal: MetasearchChange;
   approveMetasearchProposal: MetasearchChange;
   approveWorkflow: WorkflowApproval;
@@ -1430,6 +1548,7 @@ export type ApiOperationResponse = {
   cancelHFDownload: HfCancel;
   cancelLoopSteer: LoopSteerCancel;
   cancelQuantumJob: QuantumCancel;
+  checkHaveWeTried: QecHaveWeTried;
   clearLLMProviderKey: LlmKeyDelete;
   clearMessages: MessagesClear;
   closeObligation: ObligationsClose;
@@ -1440,6 +1559,7 @@ export type ApiOperationResponse = {
   createManuscriptAnnotation: ManuscriptsAnnotation;
   createPlan: PlansCreate;
   createSession: SessionCreate;
+  createSessionDiscoveryClaim: DiscoveryClaimsCreate;
   createTask: Task;
   createTasksBatch: TasksBatch;
   decideApproval: ApprovalDecision;
@@ -1450,6 +1570,7 @@ export type ApiOperationResponse = {
   discoverLocalLLMProviders: LlmDiscover;
   dismissProposal: ProposalDismiss;
   emergencyAbort: Abort;
+  enqueueLabTask: LabTasksEnqueue;
   evaluateCodesignArtifact: CodesignEvaluate;
   evaluateCodesignBatch: CodesignBatch;
   evaluateDiscoveryPipeline: Discovery;
@@ -1490,7 +1611,11 @@ export type ApiOperationResponse = {
   fetchLLMEvalStatus: LlmEvalStatus;
   fetchLLMModels: LlmModels;
   fetchLLMSettings: LlmSettings;
+  fetchLabBoard: LabBoardList;
+  fetchLabClaims: QecClaimsList;
+  fetchLabDisputes: QecDisputesList;
   fetchLabKnowledge: LabKnowledgeList;
+  fetchLabTasks: LabTasksList;
   fetchLabs: LabsList;
   fetchLatestPrediction: VaultLatest;
   fetchLedgerExport: LedgerExportDocument;
@@ -1513,6 +1638,8 @@ export type ApiOperationResponse = {
   fetchPlans: PlansList;
   fetchPredictionHistory: VaultHistory;
   fetchProposals: ProposalsList;
+  fetchQecNotebook: QecNotebookList;
+  fetchQecRuns: QecRunsList;
   fetchQirCompile: QirCompile;
   fetchQuantumBackends: QuantumBackends;
   fetchQuantumJob: QuantumJob;
@@ -1524,6 +1651,7 @@ export type ApiOperationResponse = {
   fetchSession: Session;
   fetchSessionAgentic: SessionAgentic;
   fetchSessionContext: SessionContext;
+  fetchSessionDiscoveryClaims: DiscoveryClaimsList;
   fetchSessionReceipts: ReceiptsList;
   fetchSessionsResult: SessionsList;
   fetchSkills: Skills;
@@ -1545,6 +1673,8 @@ export type ApiOperationResponse = {
   launchQAOAHardware: HardwareLaunch;
   launchSpinChainHardware: HardwareLaunch;
   launchVQEHardware: HardwareLaunch;
+  leaseLabTask: LabTasksLease;
+  lintQecReport: QecReportLint;
   listHFDownloads: HfDownloads;
   loopAction: LoopAction;
   markNotifications: NotificationsState;
@@ -1553,10 +1683,14 @@ export type ApiOperationResponse = {
   pauseAutoresearchLoop: AutoresearchLoop;
   planDiscovery: DiscoveryPlan;
   planWorkflow: WorkflowPlan;
+  postLabBoardMessage: LabBoardPost;
   preparePESHardware: HardwarePrepare;
   prepareQAOAHardware: HardwarePrepare;
   prepareSpinChainHardware: HardwarePrepare;
   prepareVQEHardware: HardwarePrepare;
+  reconcileMemoryLessons: MemoryLessonsReconcile;
+  recordLabClaim: QecClaimsRecord;
+  recordQecRun: QecRunRecord;
   refreshCalibration: FleetCalibration;
   refundSessionSpend: SessionRefund;
   refundTenantSpend: TenantWrite;
@@ -1568,11 +1702,13 @@ export type ApiOperationResponse = {
   requestObservatoryLens: LensRequest;
   requestServerSignedMandate: MandateSign;
   rerunCodesignProposal: CodesignRerun;
+  resolveLabDispute: QecDisputesResolve;
   resolveObservatoryLens: LensResolve;
   resumeAutoresearchLoop: AutoresearchLoop;
   resumeTribunal: TribunalResume;
   retainMemory: MemoryRetain;
   retractMemory: MemoryRetract;
+  reverifySessionDiscoveryClaims: DiscoveryClaimsReverify;
   reviewClaim: ClaimsReview;
   reviewManuscript: ManuscriptsReview;
   revokeRunAllowance: RunAllowanceRevoke;
@@ -1582,10 +1718,12 @@ export type ApiOperationResponse = {
   rewriteChat: ChatRewrite;
   rollbackAutonomyPolicy: AutonomyRollback;
   routeMultimodalPayload: MeshRoute;
+  runContextRestartDrill: ContextRestartDrill;
   runDiscoveryProtocol: DiscoveryRun;
   runExperiment: ExperimentSubmit;
   runFamilySearch: CodesignFamilies;
   runHypothesisTournament: HypothesesTournament;
+  runLabCycle: LabCycle;
   runQuantumCanary: QuantumCanary;
   runTribunal: TribunalRun;
   runWorkflow: WorkflowRun;
@@ -1611,6 +1749,7 @@ export type ApiOperationResponse = {
   setTenantCeiling: TenantWrite;
   setTenantStatus: TenantWrite;
   settleSessionLoops: LoopsSettle;
+  signSessionDiscoveryClaim: DiscoveryClaimsSign;
   signoffManuscript: ManuscriptsSignoff;
   stageManuscriptDeposit: ManuscriptsDeposit;
   startAutoresearchLoop: AutoresearchLoop;
@@ -1640,6 +1779,7 @@ export type ApiOperationResponse = {
 
 export const API_OPERATIONS = {
   appendLedgerEvent: { method: "post", path: "/api/ledger/append", response: "ledger.append" },
+  appendQecNotebook: { method: "post", path: "/api/qec/notebook", response: "qec.notebook.append" },
   applyMetasearchProposal: { method: "post", path: "/api/metasearch/apply", response: "metasearch.change" },
   approveMetasearchProposal: { method: "post", path: "/api/metasearch/approve", response: "metasearch.change" },
   approveWorkflow: { method: "post", path: "/api/workflows/approve", response: "workflow.approval" },
@@ -1654,6 +1794,7 @@ export const API_OPERATIONS = {
   cancelHFDownload: { method: "post", path: "/api/hf/downloads/{id}/cancel", response: "hf.cancel" },
   cancelLoopSteer: { method: "delete", path: "/api/loops/{loopId}/steers/{steerId}", response: "loop.steer.cancel" },
   cancelQuantumJob: { method: "post", path: "/api/quantum/jobs/{id}/cancel", response: "quantum.cancel" },
+  checkHaveWeTried: { method: "post", path: "/api/qec/have-we-tried", response: "qec.have_we_tried" },
   clearLLMProviderKey: { method: "delete", path: "/api/llm/providers/{provider}/key", response: "llm.key.delete" },
   clearMessages: { method: "delete", path: "/api/sessions/{id}/messages", response: "messages.clear" },
   closeObligation: { method: "post", path: "/api/obligations/{id}", response: "obligations.close" },
@@ -1664,6 +1805,7 @@ export const API_OPERATIONS = {
   createManuscriptAnnotation: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations", response: "manuscripts.annotation" },
   createPlan: { method: "post", path: "/api/sessions/{sessionId}/plans", response: "plans.create" },
   createSession: { method: "post", path: "/api/sessions", response: "session.create" },
+  createSessionDiscoveryClaim: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.create" },
   createTask: { method: "post", path: "/api/tasks", response: "task" },
   createTasksBatch: { method: "post", path: "/api/tasks/batch", response: "tasks.batch" },
   decideApproval: { method: "post", path: "/api/sessions/{sessionId}/approvals/{planId}", response: "approval.decision" },
@@ -1674,6 +1816,7 @@ export const API_OPERATIONS = {
   discoverLocalLLMProviders: { method: "get", path: "/api/llm/discover", response: "llm.discover" },
   dismissProposal: { method: "post", path: "/api/proposals/{id}/dismiss", response: "proposal.dismiss" },
   emergencyAbort: { method: "post", path: "/api/supervisor/abort", response: "abort" },
+  enqueueLabTask: { method: "post", path: "/api/lab/tasks", response: "lab.tasks.enqueue" },
   evaluateCodesignArtifact: { method: "post", path: "/api/codesign/evaluate", response: "codesign.evaluate" },
   evaluateCodesignBatch: { method: "post", path: "/api/codesign/evaluate-batch", response: "codesign.batch" },
   evaluateDiscoveryPipeline: { method: "post", path: "/api/discovery/pipeline", response: "discovery" },
@@ -1714,7 +1857,11 @@ export const API_OPERATIONS = {
   fetchLLMEvalStatus: { method: "get", path: "/api/evals/llm", response: "llm.eval.status" },
   fetchLLMModels: { method: "get", path: "/api/llm/models", response: "llm.models" },
   fetchLLMSettings: { method: "get", path: "/api/llm/settings", response: "llm.settings" },
+  fetchLabBoard: { method: "get", path: "/api/lab/board", response: "lab.board.list" },
+  fetchLabClaims: { method: "get", path: "/api/qec/claims", response: "qec.claims.list" },
+  fetchLabDisputes: { method: "get", path: "/api/qec/disputes", response: "qec.disputes.list" },
   fetchLabKnowledge: { method: "get", path: "/api/sessions/{sessionId}/lab-knowledge{qs}", response: "lab_knowledge.list" },
+  fetchLabTasks: { method: "get", path: "/api/lab/tasks", response: "lab.tasks.list" },
   fetchLabs: { method: "get", path: "/api/tenants", response: "labs.list" },
   fetchLatestPrediction: { method: "get", path: "/api/vault/predictions/latest", response: "vault.latest" },
   fetchLedgerExport: { method: "post", path: "/api/ledger/export", response: "ledger.export.document" },
@@ -1737,6 +1884,8 @@ export const API_OPERATIONS = {
   fetchPlans: { method: "get", path: "/api/sessions/{sessionId}/plans", response: "plans.list" },
   fetchPredictionHistory: { method: "get", path: "/api/vault/predictions/history", response: "vault.history" },
   fetchProposals: { method: "get", path: "/api/proposals", response: "proposals.list" },
+  fetchQecNotebook: { method: "get", path: "/api/qec/notebook", response: "qec.notebook.list" },
+  fetchQecRuns: { method: "get", path: "/api/qec/runs", response: "qec.runs.list" },
   fetchQirCompile: { method: "post", path: "/api/qir/compile", response: "qir.compile" },
   fetchQuantumBackends: { method: "get", path: "/api/quantum/backends", response: "quantum.backends" },
   fetchQuantumJob: { method: "get", path: "/api/quantum/jobs/{id}", response: "quantum.job" },
@@ -1748,6 +1897,7 @@ export const API_OPERATIONS = {
   fetchSession: { method: "get", path: "/api/sessions/{id}", response: "session" },
   fetchSessionAgentic: { method: "get", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic" },
   fetchSessionContext: { method: "get", path: "/api/sessions/context", response: "session.context" },
+  fetchSessionDiscoveryClaims: { method: "get", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.list" },
   fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },
   fetchSessionsResult: { method: "get", path: "/api/sessions", response: "sessions.list" },
   fetchSkills: { method: "get", path: "/api/skills", response: "skills" },
@@ -1769,6 +1919,8 @@ export const API_OPERATIONS = {
   launchQAOAHardware: { method: "post", path: "/api/experiments/qaoa/hardware", response: "hardware.launch" },
   launchSpinChainHardware: { method: "post", path: "/api/experiments/spin-chain/hardware", response: "hardware.launch" },
   launchVQEHardware: { method: "post", path: "/api/experiments/vqe/hardware", response: "hardware.launch" },
+  leaseLabTask: { method: "post", path: "/api/lab/tasks/lease", response: "lab.tasks.lease" },
+  lintQecReport: { method: "post", path: "/api/qec/report-lint", response: "qec.report_lint" },
   listHFDownloads: { method: "get", path: "/api/hf/downloads", response: "hf.downloads" },
   loopAction: { method: "post", path: "/api/loops/{id}/{action}", response: "loop.action" },
   markNotifications: { method: "post", path: "/api/notifications", response: "notifications.state" },
@@ -1777,10 +1929,14 @@ export const API_OPERATIONS = {
   pauseAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/pause", response: "autoresearch.loop" },
   planDiscovery: { method: "post", path: "/api/discovery/plan", response: "discovery.plan" },
   planWorkflow: { method: "post", path: "/api/workflows/plan", response: "workflow.plan" },
+  postLabBoardMessage: { method: "post", path: "/api/lab/board", response: "lab.board.post" },
   preparePESHardware: { method: "post", path: "/api/experiments/pes/hardware/prepare", response: "hardware.prepare" },
   prepareQAOAHardware: { method: "post", path: "/api/experiments/qaoa/hardware/prepare", response: "hardware.prepare" },
   prepareSpinChainHardware: { method: "post", path: "/api/experiments/spin-chain/hardware/prepare", response: "hardware.prepare" },
   prepareVQEHardware: { method: "post", path: "/api/experiments/vqe/hardware/prepare", response: "hardware.prepare" },
+  reconcileMemoryLessons: { method: "post", path: "/api/memory/lessons/reconcile", response: "memory.lessons_reconcile" },
+  recordLabClaim: { method: "post", path: "/api/qec/claims", response: "qec.claims.record" },
+  recordQecRun: { method: "post", path: "/api/qec/runs", response: "qec.run.record" },
   refreshCalibration: { method: "post", path: "/api/fleet/calibration/refresh", response: "fleet.calibration" },
   refundSessionSpend: { method: "post", path: "/api/sessions/refund", response: "session.refund" },
   refundTenantSpend: { method: "post", path: "/api/tenants/refund", response: "tenant.write" },
@@ -1792,11 +1948,13 @@ export const API_OPERATIONS = {
   requestObservatoryLens: { method: "post", path: "/api/observatory/lens", response: "lens.request" },
   requestServerSignedMandate: { method: "post", path: "/api/mandates/sign", response: "mandate.sign" },
   rerunCodesignProposal: { method: "post", path: "/api/codesign/rerun", response: "codesign.rerun" },
+  resolveLabDispute: { method: "post", path: "/api/qec/disputes/{disputeId}", response: "qec.disputes.resolve" },
   resolveObservatoryLens: { method: "post", path: "/api/observatory/lens/resolve", response: "lens.resolve" },
   resumeAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/resume", response: "autoresearch.loop" },
   resumeTribunal: { method: "post", path: "/api/tribunal/resume", response: "tribunal.resume" },
   retainMemory: { method: "post", path: "/api/memory/retain", response: "memory.retain" },
   retractMemory: { method: "post", path: "/api/memory/retract", response: "memory.retract" },
+  reverifySessionDiscoveryClaims: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims/reverify", response: "discovery_claims.reverify" },
   reviewClaim: { method: "post", path: "/api/sessions/{sessionId}/claims/{claimId}/review", response: "claims.review" },
   reviewManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/reviews", response: "manuscripts.review" },
   revokeRunAllowance: { method: "post", path: "/api/run-allowances/{id}/revoke", response: "runAllowance.revoke" },
@@ -1806,10 +1964,12 @@ export const API_OPERATIONS = {
   rewriteChat: { method: "post", path: "/api/chat/rewrite", response: "chat.rewrite" },
   rollbackAutonomyPolicy: { method: "post", path: "/api/sessions/{sessionId}/autonomy/rollback", response: "autonomy.rollback" },
   routeMultimodalPayload: { method: "post", path: "/api/mesh/route", response: "mesh.route" },
+  runContextRestartDrill: { method: "post", path: "/api/sessions/context/restart-drill", response: "context.restart_drill" },
   runDiscoveryProtocol: { method: "post", path: "/api/discovery/run", response: "discovery.run" },
   runExperiment: { method: "post", path: "/api/experiments", response: "experiment.submit" },
   runFamilySearch: { method: "post", path: "/api/codesign/families", response: "codesign.families" },
   runHypothesisTournament: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/tournament", response: "hypotheses.tournament" },
+  runLabCycle: { method: "post", path: "/api/lab/cycle", response: "lab.cycle" },
   runQuantumCanary: { method: "get", path: "/api/quantum/canary", response: "quantum.canary" },
   runTribunal: { method: "post", path: "/api/chat/tribunal", response: "tribunal.run" },
   runWorkflow: { method: "post", path: "/api/workflows/run", response: "workflow.run" },
@@ -1835,6 +1995,7 @@ export const API_OPERATIONS = {
   setTenantCeiling: { method: "post", path: "/api/tenants/ceiling", response: "tenant.write" },
   setTenantStatus: { method: "post", path: "/api/tenants/status", response: "tenant.write" },
   settleSessionLoops: { method: "post", path: "/api/sessions/{sessionId}/loops/settle", response: "loops.settle" },
+  signSessionDiscoveryClaim: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims/{claimId}/sign", response: "discovery_claims.sign" },
   signoffManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/signoff", response: "manuscripts.signoff" },
   stageManuscriptDeposit: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/deposit", response: "manuscripts.deposit" },
   startAutoresearchLoop: { method: "post", path: "/api/autoresearch/start", response: "autoresearch.loop" },

@@ -459,7 +459,7 @@ export function ModelPicker({
       role="region"
       aria-label="Quick model switcher"
       onKeyDown={handleKeyDown}
-      className="mb-2.5 rounded-card border border-border-strong bg-float p-3 shadow-[var(--shadow-float)] space-y-2.5"
+      className="mb-2.5 max-h-[min(70vh,28rem)] overflow-y-auto rounded-card border border-border-strong bg-float p-3 shadow-[var(--shadow-float)] space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

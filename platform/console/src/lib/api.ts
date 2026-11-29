@@ -3411,6 +3411,20 @@ export interface SessionContext {
   pressure_pct: number;
   prompt_tokens: number;
   completion_tokens: number;
+  model?: string;
+  estimated_tokens?: number;
+  context_window?: number;
+  compaction_stage?: number | string;
+  thresholds?: {
+    stage1_mask?: number;
+    stage2_fold?: number;
+    stage3_restart?: number;
+  };
+  checkpoints?: Array<{
+    event_id?: number;
+    timestamp?: string;
+    payload?: Record<string, unknown>;
+  }>;
 }
 
 // S8a: measured transcript pressure against the server's real truncation
@@ -5468,5 +5482,648 @@ export async function settleSessionLoops(
     return { ok: true, settled: Array.isArray(checked.settled) ? checked.settled : [] };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 200) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// M1–M4 & Q4 Typed API Clients (modeled in responseContract.ts & OpenAPI)
+// ---------------------------------------------------------------------------
+
+export interface QecRunRecord {
+  run_id: string;
+  session_id?: string;
+  campaign_id?: string;
+  code_canonical_hash: string;
+  code_family: string;
+  n: number;
+  k: number;
+  d_proved: number;
+  schedule_id: string;
+  noise_model: string;
+  decoder: string;
+  p_physical: number;
+  rounds: number;
+  basis: string;
+  seeds: number[];
+  shots: number;
+  errors: number;
+  logical_error_rate: number;
+  ci_low: number;
+  ci_high: number;
+  ci_level: number;
+  artifact_manifest_hash?: string;
+  execution_status: string;
+  measurement_status: string;
+  scientific_outcome: string;
+  notes?: string;
+  experiment_key: string;
+  created_at?: string;
+}
+
+export interface HaveWeTriedResult {
+  experiment_key: string;
+  exact_matches?: QecRunRecord[];
+  near_matches?: Array<{ run: QecRunRecord; diff_fields: string[] }>;
+  text_matches?: QecRunRecord[];
+}
+
+export interface QecNotebookEntry {
+  entry_id: string;
+  campaign_id: string;
+  session_id?: string;
+  entry_type: 'decision' | 'observation' | 'question' | 'lesson-candidate' | string;
+  author: string;
+  body: string;
+  evidence_run_ids?: string[];
+  created_at?: string;
+}
+
+export interface LabClaimRecord {
+  claim_id: string;
+  session_id?: string;
+  campaign_id?: string;
+  subject: string;
+  predicate: string;
+  conditions: Record<string, unknown>;
+  value?: number;
+  has_value?: boolean;
+  ci_low?: number;
+  ci_high?: number;
+  has_ci?: boolean;
+  shots?: number;
+  polarity: string;
+  evidence_run_ids: string[];
+  lineage_hash: string;
+  corroboration_count: number;
+  author?: string;
+  status: string;
+  valid_from: string;
+  valid_to?: string;
+  recorded_at: string;
+  superseded_by?: string;
+  retract_reason?: string;
+}
+
+export interface LabDisputeRecord {
+  dispute_id: string;
+  session_id?: string;
+  campaign_id?: string;
+  claim_a_id: string;
+  claim_b_id: string;
+  subject: string;
+  predicate: string;
+  reason: string;
+  discriminating_spec?: Record<string, unknown>;
+  status: string;
+  resolution?: string;
+  winning_claim_id?: string;
+  resolved_by?: string;
+  created_at: string;
+  resolved_at?: string;
+}
+
+export interface BlackboardEnvelopeRecord {
+  message_id: string;
+  session_id?: string;
+  campaign_id?: string;
+  type: string;
+  author: string;
+  author_role?: string;
+  target_id?: string;
+  reason?: string;
+  evidence_artifact_ids?: string[];
+  blinded_first_pass?: boolean;
+  trace_id?: string;
+  body?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface LabTaskRecord {
+  task_id: string;
+  campaign_id?: string;
+  session_id?: string;
+  task_type: string;
+  payload: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  status: string;
+  lease_owner?: string;
+  lease_expires_at?: string;
+  attempt_count: number;
+  max_attempts: number;
+  priority: number;
+  created_at: string;
+}
+
+export async function fetchQecRuns(params: {
+  session_id?: string;
+  campaign_id?: string;
+  code_family?: string;
+  q?: string;
+  limit?: number;
+} = {}): Promise<QecRunRecord[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.session_id) qs.set('session_id', params.session_id);
+    if (params.campaign_id) qs.set('campaign_id', params.campaign_id);
+    if (params.code_family) qs.set('code_family', params.code_family);
+    if (params.q) qs.set('q', params.q);
+    if (params.limit) qs.set('limit', String(params.limit));
+    const qstr = qs.toString();
+    const url = qstr ? `${API_BASE}/api/qec/runs?${qstr}` : `${API_BASE}/api/qec/runs`;
+    const res = await apiFetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('qec.runs.list', payload) as { runs: QecRunRecord[] };
+    return Array.isArray(checked.runs) ? checked.runs : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function recordQecRun(
+  rec: Partial<QecRunRecord>,
+): Promise<{ ok: true; run: QecRunRecord } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/runs`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(rec),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('qec.run.record', payload) as { run: QecRunRecord };
+    return { ok: true, run: checked.run };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function checkHaveWeTried(query: {
+  session_id?: string;
+  campaign_id?: string;
+  code_canonical_hash: string;
+  schedule_id: string;
+  noise_model: string;
+  decoder: string;
+  p_physical: number;
+  rounds: number;
+  basis?: string;
+  text_query?: string;
+}): Promise<{ ok: true; result: HaveWeTriedResult } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/have-we-tried`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(query),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('qec.have_we_tried', payload) as { result: HaveWeTriedResult };
+    return { ok: true, result: checked.result };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function fetchQecNotebook(campaignId: string, limit = 100): Promise<QecNotebookEntry[]> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/qec/notebook?campaign_id=${encodeURIComponent(campaignId)}&limit=${limit}`,
+      { method: 'GET', cache: 'no-store', headers: authHeaders() },
+    );
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('qec.notebook.list', payload) as { entries: QecNotebookEntry[] };
+    return Array.isArray(checked.entries) ? checked.entries : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function appendQecNotebook(entry: {
+  campaign_id: string;
+  session_id?: string;
+  entry_type: string;
+  author: string;
+  body: string;
+  evidence_run_ids?: string[];
+}): Promise<{ ok: true; entry: QecNotebookEntry } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/notebook`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(entry),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('qec.notebook.append', payload) as { entry: QecNotebookEntry };
+    return { ok: true, entry: checked.entry };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function lintQecReport(reportMarkdown: string): Promise<{
+  ok: boolean;
+  claims_checked: number;
+  violation_count: number;
+  violations: Array<{ line: number; reason: string; text: string }>;
+  error?: string;
+}> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/report-lint`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ report_markdown: reportMarkdown }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return { ok: false, claims_checked: 0, violation_count: 0, violations: [], error: String(payload.message ?? `HTTP ${res.status}`) };
+    }
+    const checked = contract('qec.report_lint', payload) as {
+      ok: boolean;
+      claims_checked: number;
+      violation_count: number;
+      violations?: Array<{ line: number; reason: string; text: string }>;
+    };
+    return {
+      ok: checked.ok,
+      claims_checked: checked.claims_checked,
+      violation_count: checked.violation_count,
+      violations: Array.isArray(checked.violations) ? checked.violations : [],
+    };
+  } catch (err) {
+    return { ok: false, claims_checked: 0, violation_count: 0, violations: [], error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function fetchLabClaims(params: {
+  session_id?: string;
+  campaign_id?: string;
+  include_historical?: boolean;
+  include_proposed?: boolean;
+} = {}): Promise<LabClaimRecord[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.session_id) qs.set('session_id', params.session_id);
+    if (params.campaign_id) qs.set('campaign_id', params.campaign_id);
+    if (params.include_historical) qs.set('include_historical', '1');
+    if (params.include_proposed) qs.set('include_proposed', '1');
+    const qstr = qs.toString();
+    const url = qstr ? `${API_BASE}/api/qec/claims?${qstr}` : `${API_BASE}/api/qec/claims`;
+    const res = await apiFetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('qec.claims.list', payload) as { claims: LabClaimRecord[] };
+    return Array.isArray(checked.claims) ? checked.claims : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function recordLabClaim(
+  claim: Partial<LabClaimRecord>,
+): Promise<{ ok: true; result: { claim: LabClaimRecord; relation: string; dispute?: LabDisputeRecord; related_claim_id?: string } } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/claims`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(claim),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('qec.claims.record', payload) as {
+      result: { claim: LabClaimRecord; relation: string; dispute?: LabDisputeRecord; related_claim_id?: string };
+    };
+    return { ok: true, result: checked.result };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function fetchLabDisputes(params: {
+  session_id?: string;
+  campaign_id?: string;
+  status?: string;
+} = {}): Promise<LabDisputeRecord[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.session_id) qs.set('session_id', params.session_id);
+    if (params.campaign_id) qs.set('campaign_id', params.campaign_id);
+    if (params.status) qs.set('status', params.status);
+    const qstr = qs.toString();
+    const url = qstr ? `${API_BASE}/api/qec/disputes?${qstr}` : `${API_BASE}/api/qec/disputes`;
+    const res = await apiFetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('qec.disputes.list', payload) as { disputes: LabDisputeRecord[] };
+    return Array.isArray(checked.disputes) ? checked.disputes : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function resolveLabDispute(
+  disputeId: string,
+  body: { session_id?: string; resolution: string; winning_claim_id: string; resolved_by: string },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/disputes/${encodeURIComponent(disputeId)}`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    contract('qec.disputes.resolve', payload);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function fetchLabBoard(params: {
+  session_id?: string;
+  campaign_id?: string;
+  type?: string;
+  limit?: number;
+} = {}): Promise<BlackboardEnvelopeRecord[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.session_id) qs.set('session_id', params.session_id);
+    if (params.campaign_id) qs.set('campaign_id', params.campaign_id);
+    if (params.type) qs.set('type', params.type);
+    if (params.limit) qs.set('limit', String(params.limit));
+    const qstr = qs.toString();
+    const url = qstr ? `${API_BASE}/api/lab/board?${qstr}` : `${API_BASE}/api/lab/board`;
+    const res = await apiFetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('lab.board.list', payload) as { messages: BlackboardEnvelopeRecord[] };
+    return Array.isArray(checked.messages) ? checked.messages : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function postLabBoardMessage(
+  env: Partial<BlackboardEnvelopeRecord>,
+): Promise<{ ok: true; message: BlackboardEnvelopeRecord } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab/board`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(env),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('lab.board.post', payload) as { message: BlackboardEnvelopeRecord };
+    return { ok: true, message: checked.message };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function fetchLabTasks(params: {
+  campaign_id?: string;
+  status?: string;
+  limit?: number;
+} = {}): Promise<LabTaskRecord[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.campaign_id) qs.set('campaign_id', params.campaign_id);
+    if (params.status) qs.set('status', params.status);
+    if (params.limit) qs.set('limit', String(params.limit));
+    const qstr = qs.toString();
+    const url = qstr ? `${API_BASE}/api/lab/tasks?${qstr}` : `${API_BASE}/api/lab/tasks`;
+    const res = await apiFetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('lab.tasks.list', payload) as { tasks: LabTaskRecord[] };
+    return Array.isArray(checked.tasks) ? checked.tasks : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function enqueueLabTask(task: {
+  campaign_id?: string;
+  session_id?: string;
+  task_type: string;
+  payload?: Record<string, unknown>;
+  priority?: number;
+}): Promise<{ ok: true; task: LabTaskRecord } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab/tasks`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(task),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('lab.tasks.enqueue', payload) as { task: LabTaskRecord };
+    return { ok: true, task: checked.task };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function leaseLabTask(body: {
+  action: 'lease' | 'heartbeat' | 'complete';
+  owner: string;
+  task_id?: string;
+  task_types?: string[];
+  lease_seconds?: number;
+  status?: string;
+  result?: Record<string, unknown>;
+}): Promise<{ ok: boolean; task?: LabTaskRecord | null; error?: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab/tasks/lease`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('lab.tasks.lease', payload) as { ok: boolean; task?: LabTaskRecord | null };
+    return { ok: true, task: checked.task ?? null };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function runLabCycle(body: {
+  session_id: string;
+  campaign_id?: string;
+  max_runs?: number;
+  proposals: Array<Record<string, unknown>>;
+}): Promise<{ ok: true; report: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab/cycle`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('lab.cycle', payload) as { report: Record<string, unknown> };
+    return { ok: true, report: checked.report };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function runContextRestartDrill(
+  sessionId: string,
+  steps = 10,
+): Promise<{ ok: true; report: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/context/restart-drill`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ session_id: sessionId, steps }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('context.restart_drill', payload) as { report: Record<string, unknown> };
+    return { ok: true, report: checked.report };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function reconcileMemoryLessons(
+  sessionId?: string,
+): Promise<{ ok: true; retired: string[]; promoted: string[] } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/memory/lessons/reconcile`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ session_id: sessionId ?? '' }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('memory.lessons_reconcile', payload) as { retired?: string[]; promoted?: string[] };
+    return {
+      ok: true,
+      retired: Array.isArray(checked.retired) ? checked.retired : [],
+      promoted: Array.isArray(checked.promoted) ? checked.promoted : [],
+    };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function fetchSessionDiscoveryClaims(sessionId: string): Promise<Array<Record<string, unknown>>> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-claims`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const checked = contract('discovery_claims.list', payload) as { claims: Array<Record<string, unknown>> };
+    return Array.isArray(checked.claims) ? checked.claims : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createSessionDiscoveryClaim(
+  sessionId: string,
+  body: Record<string, unknown>,
+): Promise<{ ok: true; claim: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-claims`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('discovery_claims.create', payload) as { claim: Record<string, unknown> };
+    return { ok: true, claim: checked.claim };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function signSessionDiscoveryClaim(
+  sessionId: string,
+  claimId: string,
+  body: { operator_pubkey_hex: string; operator_signature_hex: string },
+): Promise<{ ok: true; claim: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-claims/${encodeURIComponent(claimId)}/sign`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('discovery_claims.sign', payload) as { claim: Record<string, unknown> };
+    return { ok: true, claim: checked.claim };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function reverifySessionDiscoveryClaims(
+  sessionId: string,
+): Promise<{ ok: true; results: Array<Record<string, unknown>> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-claims/reverify`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({}),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('discovery_claims.reverify', payload) as { results: Array<Record<string, unknown>> };
+    return { ok: true, results: checked.results };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }
 }
