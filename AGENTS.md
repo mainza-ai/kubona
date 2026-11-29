@@ -474,3 +474,23 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > R5 adapters → R6 RLVR → R7 lifecycle); Q-83…Q-92 answered. See
 > [[kubona-ml-self-reliance-audit-2026-11-29]] and
 > [[local-ai-self-reliance]].
+
+> ⚑ State update (2026-11-29, R1a local inference + OpenCode Lacuna MCP): the
+> inference half of R1 is live. `pkg/llm/config.go` now picks the default local
+> engine by platform when `KUBONA_LLM_PROVIDER` is unset — **oMLX/MLX on
+> macOS**, **Ollama/llama.cpp on Windows/Linux**, Strata fallback when the
+> preferred engine has no model; explicit provider wins. `OMLX_BASE_URL` /
+> `OLLAMA_BASE_URL` / `LMSTUDIO_BASE_URL` are overridable, and compose points
+> them at `host.docker.internal` (Docker Desktop) or `host-gateway` (Linux).
+> The live deployment runs **oMLX
+> `Inkling-2-Mini-oQ4e-mtp`** (1M context, host `:8787`): **9/9 roles local**,
+> `/api/llm/test` `success:true`, `0 USD`, 2.2 s, 43.89 tok/s. The
+> **Inkling-2 Mini 8-bit** build is the preferred config-only replacement once
+> its download completes; Ternary-Bonsai (27B, 15.9 tok/s) is the measured
+> fallback. Unit tests cover macOS/Windows/Linux/fallback and the
+> base-URL overrides. Neural embeddings (R1b), training/eval/registry, and the
+> offline smoke remain open. The repo now carries `opencode.json` with the
+> **`lacuna-research` remote MCP** (`https://lacuna.tiptreesystems.com/api/mcp`,
+> OAuth off) so planning/implementation sessions can query the map directly;
+> `opencode mcp list` reports it connected. See
+> [[kubona-ml-self-reliance-audit-2026-11-29]].

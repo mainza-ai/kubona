@@ -23,11 +23,21 @@ deployment, lexical-hash embeddings by default, no training/dataset/registry/eva
 rail, and a stand-in n-gram in place of the GQE transformer. See
 [[kubona-ml-self-reliance-audit-2026-11-29]].
 
+**Execution update (2026-11-29):** the inference half of R1 is live. The
+platform default is now **oMLX/MLX on macOS**, **Ollama/llama.cpp on
+Windows/Linux**, Strata fallback, with explicit `KUBONA_LLM_PROVIDER` wins.
+The deployment runs **9/9 roles on oMLX** (`Inkling-2-Mini-oQ4e-mtp`, 1M
+context, host `:8787`) and Kubona's own `/api/llm/test` returned `success:true`
+at **0 USD** (2.2 s, 43.89 tok/s). The **Inkling-2 Mini 8-bit** build is the
+preferred model once its download completes; switching is config-only.
+`Ternary-Bonsai` (15.9 tok/s) is the measured 27B fallback. Neural embeddings
+remain the next R1 slice.
+
 ## The seven layers
 
 | Layer | What self-reliance means | Kubona today |
 |---|---|---|
-| **1. Inference** | Local OpenAI-compatible servers (Ollama/llama.cpp/OMLX/MLX) serve the role set; cloud is opt-in | Providers supported; **cloud active**, 0/9 roles local |
+| **1. Inference** | Local OpenAI-compatible servers (Ollama/llama.cpp/OMLX/MLX) serve the role set; cloud is opt-in | **Landed (this deployment):** platform-aware local default; **9/9 roles on oMLX/Inkling-2 Mini**, 0 USD |
 | **2. Embeddings** | Neural local embeddings for memory/literature with prefix/context correctness; lexical fallback | Optional HTTP embedder; **lexical hash default** (384-d) |
 | **3. Classical ML** | Tabular models for failure/cost/risk/outcome prediction, calibrated and explainable | Heuristics/rules only |
 | **4. Adapters** | LoRA/QLoRA adapters for summarization, critique, hypothesis scoring, literature relevance, GQE | No trainer; GQE n-gram stand-in |
@@ -130,8 +140,9 @@ measured uplift, not parameter-count vanity.
 
 - **R0 Policy/data** — local-first posture, tenant/consent, model/data cards,
   licence policy (Apache/MIT preferred), ML worker envelope.
-- **R1 Local default** — configure Ollama/OMLX/MLX as the default role provider;
-  neural embeddings; offline smoke test; cloud remains explicit.
+- **R1 Local default** — **R1a done:** oMLX/MLX default on macOS,
+  Ollama/llama.cpp on Windows/Linux, 9/9 roles local, 0 USD; **R1b open:**
+  neural embeddings + offline smoke test; cloud remains explicit.
 - **R2 Dataset/eval** — dataset builder + splits + eval harness + registry
   schema.
 - **R3 Tabular ML** — failure/cost/risk models, advisory integration, calibration.
