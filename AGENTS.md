@@ -498,7 +498,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > The audit opened **PRA-01…PRA-24** and closed **Q-93…Q-100**. Kubona's strength
 > is measured execution + governance; the missing layer is scientific inference:
 > conformal intervals, blind judge calibration, adaptive shot allocation,
-> Bayesian/active experiment selection, causal experiment graphs, negative-result
+> wired Bayesian/active experiment selection, causal experiment graphs, negative-result
 > atoms, role capability routing, process/test-time evaluation, artifact
 > reproduction, dynamic benchmarks, QEC decoder/latency + end-to-end resource
 > estimation, and an anchored MLIP/GNN screening worker. Phase A (2–4 weeks) is
