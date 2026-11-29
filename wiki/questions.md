@@ -51,28 +51,18 @@ The Preview Gallery audit opened Q-62…Q-68; all were answered the same day
 during the implementation program. The answers are in the Closed table below
 and the evidence is on [[preview-gallery-audit-2026-11-29]].
 
-## H · Literature map & alien ideation (opened 2026-11-29)
+## H · Literature map & alien ideation (opened and answered 2026-11-29)
 
-Opened by [[lacuna-alien-space-integration-audit-2026-11-29]]. These gate the
-L0–L6 plan; none is a task list — each is a design choice with a recommended
-answer in the audit.
+All fourteen questions (Q-69…Q-82) were answered in the same pass; the
+decisions are in the Closed table and the evidence/plan is in
+[[lacuna-alien-space-integration-audit-2026-11-29]] and
+[[lacuna-quantum-coverage-2026-11-29]].
 
-| # | Rank | Question | Blocks / where |
-|---|---|---|---|
-| **Q-69** | P0 | Integrate Lacuna via a Kubona **`literature` MCP server over its public API** (recommended), add generic **external-MCP federation**, or self-host/vendor the MIT MCP adapter? | A-05; L1; [[mcp-and-context-flooding]] |
-| **Q-70** | P0 | Should hosted retrieval be **default-off opt-in with air-gap refusal and query redaction** (recommended), or default-on for single-lab local deployments? | A-04; L0; [[security-and-pqc]] |
-| **Q-71** | P1 | Use **Lacuna's quantum layer** (**318** directions, 2,961 QEC papers, quantum concepts/proposals) as the seed corpus and navigation map, or build a quantum corpus first? | A-16/A-22/A-23; L1/L2; [[lacuna-quantum-coverage-2026-11-29]] |
-| **Q-72** | P1 | Consume Lacuna's **quantum-relevant proposals** (ML-calibrated), build Kubona's own **quantum Alien sampler**, or both with domain labels (recommended)? | A-02/A-16; L3; [[quantum-alien-space]] |
-| **Q-73** | P1 | Define availability as **cognitive only**, or cognitive **and execution/lab feasibility** (recommended)? | L3; [[availability-adjusted-discovery-value]] |
-| **Q-74** | P1 | Adopt **availability-adjusted discovery value + portfolio diversity** as official evaluation axes? | A-06/A-07; L4; [[evaluation-and-benchmarks]] |
-| **Q-75** | P2 | Where does the **Research Map** live: new proofs tab, a panel inside Results Studio, or both? | A-18; L5; [[ui-ux-vision]] |
-| **Q-76** | P1 | Dual-use screening for low-availability directions: reuse the **risk classifier**, add a **direction-level review**, or both? | A-20; L3; [[risks]] |
-| **Q-77** | P2 | Build the **quantum atom corpus** now for one subfield (QEC/VQE) or after L1/L2? | A-03; L3 |
-| **Q-78** | P2 | Temporal validation: **Lacuna cutoff replay**, Kubona corpus cutoff, or both? | A-07; L4 |
-| **Q-79** | P1 | What **precision/entity-resolution** tests gate Lacuna quantum retrieval (domain filter, author identity from paper lists, venue keys, benchmark/resource coverage)? | A-22/A-23/A-24; L1; [[lacuna-quantum-coverage-2026-11-29]] |
-| **Q-80** | P1 | Is the in-house sampler MVP corpus **completed jobs only**, or completed + failed + contested + retracted (recommended: all outcomes, typed)? | A-25/A-28; L3a; [[kubona-alien-sampler]] |
-| **Q-81** | P1 | Cross-tenant sampler: **per-lab only** (recommended for MVP), explicit grants for cross-lab, or a documented aggregate/federated boundary? | A-27; L3a |
-| **Q-82** | P2 | Should the **Lacuna-vs-Kubona-sampler** comparison be a standing, blinded benchmark task from the first MVP? | A-06; L3a/L4; [[evaluation-and-benchmarks]] |
+## I · ML/AI self-reliance (opened and answered 2026-11-29)
+
+Q-83…Q-92 answered the local-first posture, model portfolio, data governance,
+fine-tuning, runtime, compute, evaluation, flywheel, scorecard, and licence
+choices. Evidence/plan: [[kubona-ml-self-reliance-audit-2026-11-29]].
 
 ## Closed
 
@@ -88,6 +78,30 @@ answer in the audit.
 | **Q-64** | 2026-11-29 | No QIR is served: the circuit widget is **"Compiled Quantum Circuit (OpenQASM)"**, derives T-count from recorded QASM statements, and keeps a labelled QIR path for a future served payload. | [[preview-gallery-audit-2026-11-29]] §M1 |
 | **Q-63** | 2026-11-29 | Receipt hydration is a **client-side join** over `/api/jobs`, `/formal-verifications`, and `/api/qec/runs`; no new server projection, failed reads degrade to empty, polling refreshes visible surfaces. | [[preview-gallery-audit-2026-11-29]] §M1 |
 | **Q-62** | 2026-11-29 | The gallery is **read-only for spend**: its card reports the proposal and gate decision and routes to the Action Gate; it never signs. The gate remains the single friction point for automatic pulses. | [[preview-gallery-audit-2026-11-29]] §M0 |
+| **Q-92** | 2026-11-29 | Prefer **Apache-2.0/MIT** bases and datasets (Qwen3, Nomic, BGE-M3, MiniLM, PEFT, MLX); review Gemma/Llama terms before shipping derivatives. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R0 |
+| **Q-91** | 2026-11-29 | Adopt a **self-reliance scorecard**: roles local, neural embeddings, models in registry, measured uplift, cloud tokens avoided, offline pass. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R7 |
+| **Q-90** | 2026-11-29 | Use the **ledger/autoresearch flywheel**, but rewards come from measured verifiers only; no self-reported scores; diversity/collapse monitors and human gates. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R6 |
+| **Q-89** | 2026-11-29 | **No model without a held-out eval, regression set, blind pairwise comparison, model card, and rollback**; base+prompt baseline is mandatory. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R2 |
+| **Q-88** | 2026-11-29 | Put training in a **separate optional ML worker** (CPU in container, MLX host-native, optional GPU); no Torch/Transformers in core/bridge; explicit caps. | [[kubona-ml-self-reliance-audit-2026-11-29]] §Architecture |
+| **Q-87** | 2026-11-29 | Default local runtime: **OMLX/Ollama/llama.cpp OpenAI-compatible** servers; MLX for Apple silicon; vLLM optional for GPU serving; no new mandatory core runtime. | [[source-local-ai-stack-2026]] |
+| **Q-86** | 2026-11-29 | **LoRA/QLoRA adapters**, not full fine-tunes; prompt/RAG baseline first; ship only on measured uplift; base-bound, versioned, merge→quantize. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R5 |
+| **Q-85** | 2026-11-29 | Training data is **tenant-scoped and provenance-linked**; per-lab default, explicit grants for cross-lab, PII/secret scan, dataset hash + model card. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R0 |
+| **Q-84** | 2026-11-29 | Build **tabular first** (failure/cost/risk), then neural embeddings, then adapters, then GQE/RLVR; no frontier-LLM training. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R3–R6 |
+| **Q-83** | 2026-11-29 | **Local-first by default** for bounded roles; cloud is an explicit, metered teacher/fallback; the air-gap profile must work offline. | [[kubona-ml-self-reliance-audit-2026-11-29]] §R1 |
+| **Q-82** | 2026-11-29 | Make the **Lacuna-vs-Kubona-sampler comparison a standing blinded benchmark** from the MVP (same rubric, diversity/quality/cost). | [[lacuna-alien-space-integration-audit-2026-11-29]] §L3a |
+| **Q-81** | 2026-11-29 | Sampler training is **per-lab by default**; cross-lab only with explicit tenant grants; no aggregate/federated sharing without a written boundary. | [[kubona-alien-sampler]] §Privacy |
+| **Q-80** | 2026-11-29 | MVP sampler corpus includes **completed + failed + cancelled + contested + retracted**, typed; negative results are first-class atoms. | [[kubona-alien-sampler]] §Representation |
+| **Q-79** | 2026-11-29 | Gate Lacuna quantum retrieval with **domain precision@k targets, author identity from paper lists/OpenAlex, venue keys from paper records, and reported benchmark/resource coverage**; fail closed on mismatch. | [[lacuna-quantum-coverage-2026-11-29]] |
+| **Q-78** | 2026-11-29 | Run **both** temporal validations: Lacuna pre-cutoff replay and Kubona ledger pre-cutoff campaign prediction. | [[lacuna-alien-space-integration-audit-2026-11-29]] §L4 |
+| **Q-77** | 2026-11-29 | Start the quantum corpus with **QEC + VQE** seeds now; expand subfields only after the atom/eval spine is stable. | [[quantum-alien-space]] |
+| **Q-76** | 2026-11-29 | Dual-use screening = **risk classifier + direction-level ethics review + pre-execution screen**; low availability is not a safety signal. | [[lacuna-alien-space-integration-audit-2026-11-29]] §L3a |
+| **Q-75** | 2026-11-29 | Research Map lives as a **new proofs tab** plus embedded map context in Results Studio/Preview Gallery. | [[lacuna-alien-space-integration-audit-2026-11-29]] §L5 |
+| **Q-74** | 2026-11-29 | Adopt **availability-adjusted discovery value + portfolio diversity** as official evaluation axes, with uncertainty and v1 targets. | [[availability-adjusted-discovery-value]] |
+| **Q-73** | 2026-11-29 | Availability is **cognitive + execution/lab feasibility** (provider/budget/calibration), not cognitive only. | [[availability-adjusted-discovery-value]] §Execution |
+| **Q-72** | 2026-11-29 | Do **both**: consume Lacuna's quantum-relevant proposals (labelled ML-calibrated) and build Kubona's own sampler (L3a, parallel). | [[kubona-alien-sampler]] |
+| **Q-71** | 2026-11-29 | Use Lacuna's **quantum layer** (318 directions, 2,961 QEC papers, concepts) as the seed/navigation map, plus a Kubona corpus; do not wait for a perfect map. | [[lacuna-quantum-coverage-2026-11-29]] |
+| **Q-70** | 2026-11-29 | Hosted retrieval is **default-off opt-in** with air-gap refusal and query redaction; local single-lab deployments may opt in explicitly. | [[lacuna-alien-space-integration-audit-2026-11-29]] §L0 |
+| **Q-69** | 2026-11-29 | Integrate via a **Kubona `literature` MCP server over Lacuna's public API** (sidecar, cache, policy, source receipts); generic external-MCP federation is a separate program; do not nest the hosted MCP. | [[lacuna-alien-space-integration-audit-2026-11-29]] §Integration |
 | **Q-61** | 2026-11-12 | Settings commit friction follows consequence: only device presentation saves instantly; egress/spend/reproducibility need a staged Save; loosening safety confirms; revisioned settings writes are a P0 precondition. | [[runtime-honesty-and-commit-policy]] §4 |
 | **Q-50** | 2026-10-27 | Go SQLite is the single money authority for API/human/quantum dispatch; Python mirrors it; ledger v2 moves to integer micro-USD. | [[production-readiness-audit-2026-10-26]] |
 | **Q-51** | 2026-10-27 | Auto-refund pre-vendor failures, keep post-vendor charges, operator-only partials; Go uses the vendor-pin state. | [[production-readiness-audit-2026-10-26]] |

@@ -7691,3 +7691,14 @@ skipped is the exact failure this incident is about:
 ## [2026-11-29] verification | Lacuna quantum coverage — measured, not assumed
 
 - 30 quantum-topic paper/direction queries, 10 hypothesis queries, 10 authors, 7 venues, 7 institutions, 7 resources, 3 benchmarks, direction/paper/hypothesis contexts, and a read-only ledger snapshot. Results recorded in [[lacuna-quantum-coverage-2026-11-29]]; the audit and source pages carry `⚑ Correction` blocks rather than silently deleting the earlier ML-only claim.
+
+## [2026-11-29] verification | ML/AI self-reliance audit — measured gaps, R0–R7, Q-83…Q-92
+
+- Audited Kubona's ML/AI stack end to end. **Inference plumbing exists** (OMLX/Ollama/LM Studio/Strata providers, 9 role assignments, air-gap/cloud gates, discovery, GGUF catalog), but the audited deployment is **cloud-first**: active NVIDIA model, **0/9 roles local**, optional embeddings left unconfigured (lexical-hash 384-d default), no torch/scikit-learn, no dataset/training/adapter/registry/eval rail, and GQE is an n-gram stand-in (`platform/kubona/autoresearch/gqe.py`).
+- **Host probe:** Apple M3 Max / 128 GB; Ollama with Qwen3.6 23B, Granite 3B, Llama 3.2 3B, nomic-embed-v2; `llama-server`, `mlx_lm`, MLX core; local Granite 3B answered a surface-code question correctly in 9.2 s; nomic-embed-v2 returned 768-d vectors. Docker VM 16 CPU / ~10 GB, no GPU — training must be host-native MLX or an optional worker.
+- **Corpus:** read-only ledger snapshot: 846 jobs (798 completed / 47 failed / 1 cancelled), 23 job types, 111 hypotheses (42 shortlisted), 52 plans, 288 claim records (243 contested / 29 asserted / 16 verified), 23 lab claims, 91 QEC runs, 66 memories, 149 manuscripts, 9,702 events, 52 transcript scores, 0 chat feedback.
+- Published [[kubona-ml-self-reliance-audit-2026-11-29]] (M-01…M-24, R0–R7, acceptance, Q-83…Q-92), [[local-ai-self-reliance]] (seven-layer architecture, model portfolio, data governance, scorecard), [[ml-capability-map]] (24 capability rows), and [[source-local-ai-stack-2026]] (engines, embeddings, LoRA/QLoRA, RLVR, host probe). Updated overview/roadmap/implementation-gaps/risks/kubona/index/counts.
+
+## [2026-11-29] question | Q-69…Q-92 — literature map, quantum Alien sampler, and local ML self-reliance
+
+- Closed all 24 open questions: Q-69…Q-82 (Lacuna sidecar/MCP integration, quantum coverage, dual-track sampler, availability + execution feasibility, map UX, dual-use, temporal validation, precision/entity tests, sampler corpus/privacy, standing benchmark) and Q-83…Q-92 (local-first posture, tabular-first portfolio, tenant data governance, LoRA/QLoRA, local runtimes, separate ML worker, eval gate, ledger/autoresearch flywheel, self-reliance scorecard, Apache/MIT licence preference). Answers in [[questions]] §Closed; plans in [[lacuna-alien-space-integration-audit-2026-11-29]] and [[kubona-ml-self-reliance-audit-2026-11-29]].

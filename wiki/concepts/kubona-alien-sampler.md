@@ -174,5 +174,6 @@ MVP. The quantum-specific instantiation is [[quantum-alien-space]].
 
 [[alien-space-of-science]] · [[concept-atoms-and-direction-clustering]] ·
 [[availability-adjusted-discovery-value]] · [[quantum-alien-space]] ·
+[[kubona-ml-self-reliance-audit-2026-11-29]] · [[local-ai-self-reliance]] ·
 [[lacuna]] · [[source-alien-space-of-science-2026]] ·
 [[lacuna-alien-space-integration-audit-2026-11-29]]
