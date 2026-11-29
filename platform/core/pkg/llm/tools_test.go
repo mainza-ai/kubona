@@ -241,3 +241,27 @@ func TestCompleteWithToolsReturnsUsage(t *testing.T) {
 		t.Errorf("usage must surface, got %+v", chatResp)
 	}
 }
+
+func TestXMLToolCallParseStripAndStrayRejection(t *testing.T) {
+	raw := "Checking jobs.\n<tool_call>\n<function=get_job>\n<parameter=job_id>\n1771b6ef-6aed-4644-8339-6a6b38892c94\n</parameter>\n<parameter=session_id>sess-1</parameter>\n</function>\n</tool_call>"
+	calls := llm.ParseDSMLInvokes(raw)
+	if len(calls) != 1 || calls[0].Name != "get_job" {
+		t.Fatalf("expected 1 parsed get_job call, got %+v", calls)
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(calls[0].Arguments), &args); err != nil {
+		t.Fatalf("arguments JSON invalid: %v", err)
+	}
+	if args["job_id"] != "1771b6ef-6aed-4644-8339-6a6b38892c94" || args["session_id"] != "sess-1" {
+		t.Fatalf("unexpected parsed args: %+v", args)
+	}
+	stripped := llm.StripDSML(raw)
+	if stripped != "Checking jobs." {
+		t.Fatalf("expected clean display text, got %q", stripped)
+	}
+	// W0.19: stray <function=...> outside <tool_call>...</tool_call> must never execute.
+	stray := "Prose <function=get_job><parameter=job_id>abc</parameter></function>"
+	if got := llm.ParseDSMLInvokes(stray); len(got) != 0 {
+		t.Fatalf("stray XML function outside <tool_call> must be ignored, got %+v", got)
+	}
+}

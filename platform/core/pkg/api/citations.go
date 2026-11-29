@@ -447,7 +447,7 @@ func (s *Server) settledJobsContextSummary(sessionID string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "\n\nSettled experiment index for active session " + sessionID + " (latest completed job per experiment kind — authoritative ledger measurements):\n" + strings.Join(lines, "\n") + "\n"
+	return "\n\nSettled experiment index for active session " + sessionID + " (latest completed job per experiment kind — authoritative ledger measurements; when calling get_job always pass both the full job_id and session_id=" + sessionID + "):\n" + strings.Join(lines, "\n") + "\n"
 }
 
 func formatCompactScalar(v any) string {
