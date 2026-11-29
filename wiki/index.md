@@ -8,7 +8,7 @@ status: living
 
 # Index
 
-Catalog of every page in the wiki (189 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (190 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -175,7 +175,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (120 total across this table, Overview & meta, and the layer map)
+## Concepts (121 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -251,7 +251,8 @@ Revisit only with a concrete claim that fits nowhere.
 | [[local-ai-self-reliance]] | Seven-layer local AI strategy: inference, embeddings, tabular ML, adapters, RLVR, data flywheel, registry; scorecard and R0–R7 (`adopted`) |
 | [[ml-capability-map]] | 24-row ML/AI capability map: current, target, gap, priority (`tracked`) |
 | [[kubona-ml-self-reliance-audit-2026-11-29]] | Measured ML/AI self-reliance audit: 0/9 local roles, lexical embeddings, no training rail, M-01…M-24, R0–R7, Q-83…Q-92 (`tracked`) |
-| [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit + implementation: PRA-01…PRA-24 implemented end-to-end, live API/CLI + 53/53 scenario test + Playwright, residual limits, Q-93…Q-100 (`tracked`) |
+| [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit + implementation: PRA-01…PRA-24 implemented end-to-end, live API/CLI + 54/54 scenario test + Playwright, residual limits, Q-93…Q-102 (`tracked`) |
+| [[red-team-audit-2026-11-29]] | Full-tree red-team audit: RT-01…RT-12 findings, fixed defects, adversarial checks, Phase D hardening plan (`tracked`) |
 | [[performance-engineering-2026-11-18]] | Measured performance audit: HTTP edge, transport, SQLite, bridge, console; PERF-01…PERF-15 plan (`tracked`) |
 | [[memory-management-2026-11-18]] | Measured memory audit: agentic Hindsight, Go/Python runtime, simulator peak RSS, retention; MEM-01…MEM-22 plan (`tracked`) |
 | [[publication-pipeline]] | Server-owned manuscripts: campaign-composed drafts, signed-receipt evidence, persisted review, byte-reproducible pdfTeX build, hash-bound signoff, staged deposit (`adopted`) |

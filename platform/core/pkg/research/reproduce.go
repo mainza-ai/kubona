@@ -6,17 +6,19 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ReproductionManifest is a recorded artifact and command. Execution is a
 // separate, explicit capability; verification never claims a run occurred.
 type ReproductionManifest struct {
-	ID        string            `json:"id"`
-	Root      string            `json:"root"`
-	Files     map[string]string `json:"files"`
-	Command   []string          `json:"command"`
-	Image     string            `json:"image,omitempty"`
-	CreatedAt string            `json:"created_at,omitempty"`
+	ID           string            `json:"id"`
+	Root         string            `json:"root"`
+	Files        map[string]string `json:"files"`
+	Command      []string          `json:"command"`
+	Image        string            `json:"image,omitempty"`
+	ExpectStdout string            `json:"expect_stdout_contains,omitempty"`
+	CreatedAt    string            `json:"created_at,omitempty"`
 }
 
 // ReproductionReport is the measured hash verdict.
@@ -78,9 +80,14 @@ func Reproduce(m ReproductionManifest, root string, exec ReproductionExecutor) (
 		rep.Refusal = "no sandboxed executor/image; hash verification only"
 		return rep, nil
 	}
-	if _, err := exec.Execute(m.Image, m.Command, root); err != nil {
+	out, err := exec.Execute(m.Image, m.Command, root)
+	if err != nil {
 		return rep, err
 	}
 	rep.Executable = true
+	if m.ExpectStdout != "" && !strings.Contains(out, m.ExpectStdout) {
+		rep.Match = false
+		rep.Refusal = "expected output was not present"
+	}
 	return rep, nil
 }

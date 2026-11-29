@@ -226,8 +226,15 @@ ledger receipt, a cited anchor), never to an assertion.
     federated claim checks. The production wiring is live too: eval-card role
     routing, failed-job negative atoms, the Go Lacuna sidecar, Hindsight tier
     consolidation, persistent twin state, and the sandboxed reproduction
-    executor. `scripts/research_e2e.py` passes **53/53** live checks
+    executor. `scripts/research_e2e.py` passes **54/54** live checks
     ([[kubona-platform-research-audit-2026-11-29]]).
+
+16. **Red-team hardening is now a standing gate:** the full-tree audit found
+    and fixed a command-shadowing bug, an arbitrary-file-write path, a
+    reproduction executor that did not verify output, nondeterministic causal
+    ordering, and non-finite twin metrics. The remaining Phase D items are
+    cleanup/stub-truth/UI, not missing PRA mechanisms
+    ([[red-team-audit-2026-11-29]]).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
