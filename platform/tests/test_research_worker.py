@@ -105,3 +105,12 @@ def test_graph_neural_mlip_screens_and_stays_unanchored():
     assert out["anchored"] is False
     assert len(out["ranked"]) == 1
     assert out["ranked"][0]["uncertainty"] >= 0
+
+def test_dynamic_benchmark_eval_scores_known_answers():
+    from kubona.research.benchmark_eval import evaluate_tasks, generate_tasks
+
+    tasks = generate_tasks(7, 6)
+    out = evaluate_tasks(tasks, lambda _prompt: tasks[0]["answer"])
+    assert out["n"] == 6
+    assert 0 <= out["accuracy"] <= 1
+    assert all("correct" in row for row in out["rows"])

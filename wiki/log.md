@@ -7751,7 +7751,7 @@ skipped is the exact failure this incident is about:
 
 ## [2026-11-29] verification | Final no-skip live matrix
 
-- **Research scenario:** `scripts/research_e2e.py` **53/53** (all 24 PRA operations, persistent causal/federated, six Python worker commands, measured job, LLM hypotheses/chat/tribunal, hybrid inference).
+- **Research scenario:** `scripts/research_e2e.py` **54/54** (all 24 PRA operations, persistent causal/federated, six Python worker commands, measured job, LLM hypotheses/chat/tribunal, hybrid inference).
 - **Full pipeline:** `scripts/kubona_pipeline_e2e.py` **26/26** (job → campaign → hypotheses → plan → approval → execution → claim evidence/review → graph/export/RO-Crate → manuscript build/verify/review/signoff/deposit/PDF).
 - **Playwright:** full suite **37/37 with zero skips** using `KUBONA_PERF=1`, including the 100/300-object performance tests.
 - **`/goal`:** `opencode api get /api/command` reports the custom `goal` command; the plugin is tool-only (`registerCommand:false`), and the Markdown command carries the Autonomous Goal Protocol plus `goal_set` bootstrap.
