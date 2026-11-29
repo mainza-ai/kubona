@@ -74,8 +74,9 @@ The Lacuna-informed platform audit opened **PRA-01…PRA-24** and closed
 - **Evidence validity** — no conformal/calibrated intervals on predictions,
   energies, costs, or resource estimates; judge bias and long-context recall
   are unmeasured.
-- **Selection and causality** — no Bayesian/active experiment selection, no
-  causal experiment graph, and no negative-result atom registry.
+- **Selection and causality** — no wired Bayesian/active experiment selection
+  (libraries exist only as transitive `.venv` code), no causal experiment graph,
+  and no negative-result atom registry.
 - **Agent reliability** — 9/9 roles share one model; no per-role capability
   cards, process-level evaluation, verifier-ranked test-time compute, or
   long-horizon error telemetry.
