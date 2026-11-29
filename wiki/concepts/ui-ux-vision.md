@@ -255,6 +255,13 @@ The interface unifies four distinct execution tiers:
   3. *Lean 4 Goal Tree Inspector:* Visual proof tree displaying open hypotheses, active goals, and tactic state.
   4. *Classical Shadow Tomography Radar:* 3D Bloch sphere projections and randomized Clifford shadow convergence bounds.
 
+> ⚑ **Shipped-state correction (2026-11-29).** Surface 9 is implemented as a
+> static, honesty-first widget catalog (`GenerativeUIStudio`), not the
+> agent-streamed A2UI injection described above; four of six widgets have no
+> production data path and the flagship campaign renders empty states. The
+> audit and implementation plan are in
+> [[preview-gallery-audit-2026-11-29]] (findings G-01…G-16, plan M0–M4).
+
 ## 6. Visual language
 
 - **Color semantics:** Deep obsidian background (`#0A0D14`), cyan accents for coherent states,

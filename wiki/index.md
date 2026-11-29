@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-11-28
+updated: 2026-11-29
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (170 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (171 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -234,6 +234,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[production-readiness-audit-2026-10-26]] | Round-2 full-source production audit: 10 P0 blockers (bridge auth, import forgery, sandbox escape, money rail, CI, anchors, comparator, claim theater), claim ledger, phased plan (`tracked`) |
 | [[production-readiness-audit-2026-10-26-details]] | Round-2 audit appendix: P2/P3 register by domain, exact coverage and verification log (`tracked`) |
 | [[production-readiness-audit-2026-11-18]] | Local-private audit at `d9a0c1ab`: publication pipeline not deployed, single-lab posture contradicted by the ledger, unbuildable manuscripts, caller-attested review; R0–R7 plan (`tracked`) |
+| [[preview-gallery-audit-2026-11-29]] | Preview Gallery (Surface 9) UI audit: governance bypass, dead controls, receipt-hydration gaps, a11y/mobile evidence, M0–M4 plan and Q-62…Q-67 (`tracked`) |
 | [[performance-engineering-2026-11-18]] | Measured performance audit: HTTP edge, transport, SQLite, bridge, console; PERF-01…PERF-15 plan (`tracked`) |
 | [[memory-management-2026-11-18]] | Measured memory audit: agentic Hindsight, Go/Python runtime, simulator peak RSS, retention; MEM-01…MEM-22 plan (`tracked`) |
 | [[publication-pipeline]] | Server-owned manuscripts: campaign-composed drafts, signed-receipt evidence, persisted review, byte-reproducible pdfTeX build, hash-bound signoff, staged deposit (`adopted`) |

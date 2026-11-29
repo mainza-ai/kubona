@@ -2,7 +2,7 @@
 type: catalog
 name: Open Questions & Design Forks
 date: 2026-09-27
-updated: 2026-11-12
+updated: 2026-11-29
 tags: [index, questions, blueprint]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026]
 status: living
@@ -44,6 +44,21 @@ All Section E questions are settled: Q-27 history scrub executed 2026-10-26 (see
 All production-readiness decisions are resolved; the answer for each question is
 in the Closed table. Implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]] §Execution record.
+
+## G · Console surface audits (opened 2026-11-29)
+
+Opened by the [[preview-gallery-audit-2026-11-29]] (Preview Gallery). Each
+question is a design choice that gates the implementation plan; the evidence
+and milestones live on the audit page.
+
+| # | Rank | Question | Blocks / where |
+|---|---|---|---|
+| **Q-62** | P0 | Should the Preview Gallery be **read-only for spend** (authorization only at the Action Gate), or may it sign a mandate with the same fail-closed predicates (`cost > 0`, bound program, bound tenant)? | G-01; M0; single-friction-point governance in [[spend-mandates-and-delegation]] |
+| **Q-63** | P1 | Receipt hydration: join existing session/job/formal endpoints **client-side**, or add one server-side `GET /api/sessions/{id}/gallery` projection? | G-04–G-08; M1; console contract budget |
+| **Q-64** | P1 | Is "post-QIR" a **served artifact**, or should the circuit widget be renamed to "Compiled circuit (OpenQASM)" and count QASM `t` gates until QIR emission exists? | G-06; M1 labeling; [[agentic-qir-compilation]] |
+| **Q-65** | P1 | Shadow tomography and epistemic-manifold geometry: add **production Go endpoints**, or keep the honest empty states with CTAs? | G-07; M2; unserved `console_api.py` shadows route |
+| **Q-66** | P2 | Is the gallery **campaign-scoped only**, or should it list recent lab-wide receipts across campaigns? | G-08; M1 scope; tenant read posture |
+| **Q-67** | P2 | Final **user-facing name and IA** for the surface (nav "Preview Gallery", H2 "Generative Scientific UI Studio", palette ⌘8; drop "Surface 9")? | G-11; M0/M4 naming pass |
 
 ## Closed
 
