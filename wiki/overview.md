@@ -200,15 +200,24 @@ ledger receipt, a cited anchor), never to an assertion.
     training/dataset/registry/eval rail, and an n-gram GQE stand-in. **R1a has
     since landed:** oMLX/MLX is the macOS default (Ollama/llama.cpp on
     Windows/Linux, explicit env wins), the deployment runs **9/9 roles on
-    oMLX/Inkling-2 Mini** (1M context, 43.89 tok/s) with `POST /api/llm/test`
-    at **0 USD**, and the host runs Ollama/MLX (M3 Max/128 GB; 768-d
-    embeddings). The Inkling-2 Mini 8-bit build is the preferred config-only
-    model once its download completes; Ternary-Bonsai (27B) is the measured
-    fallback. The remaining R0/R1b–R7 program builds
+    oMLX/Inkling-2 Mini 8-bit** (1M context, 41.49 tok/s) with
+    `POST /api/llm/test` at **0 USD**, and the host runs Ollama/MLX (M3 Max/128
+    GB; 768-d embeddings). oQ4e and Ternary-Bonsai (27B) are measured
+    fallbacks. The remaining R0/R1b–R7 program builds
     neural embeddings, dataset/eval/registry, tabular failure/cost/risk models,
     LoRA/QLoRA adapters, verifier-grounded RLVR, and lifecycle/scorecard
     ([[kubona-ml-self-reliance-audit-2026-11-29]],
     [[local-ai-self-reliance]], [[ml-capability-map]]).
+
+15. **The next frontier is evidence validity, not more surfaces:** a
+    platform-wide Lacuna audit found Kubona strong at measured execution and
+    governance, but missing calibrated uncertainty, causal attribution,
+    decision-aware experiment selection, negative-result learning, judge
+    calibration, artifact reproduction, and long-horizon reliability. The
+    research frontier's bottleneck is the **ideation–execution gap** and
+    evaluation validity. The **PRA-01…PRA-24** register and Phase A–C plan make
+    the evidence layer the next build
+    ([[kubona-platform-research-audit-2026-11-29]]).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in

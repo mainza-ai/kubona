@@ -26,11 +26,10 @@ rail, and a stand-in n-gram in place of the GQE transformer. See
 **Execution update (2026-11-29):** the inference half of R1 is live. The
 platform default is now **oMLX/MLX on macOS**, **Ollama/llama.cpp on
 Windows/Linux**, Strata fallback, with explicit `KUBONA_LLM_PROVIDER` wins.
-The deployment runs **9/9 roles on oMLX** (`Inkling-2-Mini-oQ4e-mtp`, 1M
+The deployment runs **9/9 roles on oMLX** (`Inkling-2-Mini-MLX-8bit`, 1M
 context, host `:8787`) and Kubona's own `/api/llm/test` returned `success:true`
-at **0 USD** (2.2 s, 43.89 tok/s). The **Inkling-2 Mini 8-bit** build is the
-preferred model once its download completes; switching is config-only.
-`Ternary-Bonsai` (15.9 tok/s) is the measured 27B fallback. Neural embeddings
+at **0 USD** (2.3 s, 41.49 tok/s). `Inkling-2-Mini-oQ4e-mtp` (43.89 tok/s) and
+`Ternary-Bonsai` (15.9 tok/s) are measured fallbacks. Neural embeddings
 remain the next R1 slice.
 
 ## The seven layers

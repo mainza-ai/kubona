@@ -65,6 +65,30 @@ matrix, and plan are in
 Track A (Lacuna sidecar) and Track B (in-house sampler, L3a) start in parallel;
 see [[kubona-alien-sampler]].
 
+## Platform research audit (2026-11-29)
+
+The Lacuna-informed platform audit opened **PRA-01…PRA-24** and closed
+**Q-93…Q-100**; the full crosswalk is in
+[[kubona-platform-research-audit-2026-11-29]]. The load-bearing gaps are:
+
+- **Evidence validity** — no conformal/calibrated intervals on predictions,
+  energies, costs, or resource estimates; judge bias and long-context recall
+  are unmeasured.
+- **Selection and causality** — no Bayesian/active experiment selection, no
+  causal experiment graph, and no negative-result atom registry.
+- **Agent reliability** — 9/9 roles share one model; no per-role capability
+  cards, process-level evaluation, verifier-ranked test-time compute, or
+  long-horizon error telemetry.
+- **Quantum depth** — no decoder-latency/throughput lab, no end-to-end logical
+  resource estimate, and no routing-aware objective in code/campaign selection.
+- **Reproducibility** — RO-Crate/PROV exists, but no artifact-reproduction
+  runner or dynamic, contamination-resistant benchmark.
+- **Scientific ML** — no MLIP/GNN screening, symbolic regression under noise, or
+  calibration/noise twin.
+
+Phase A (2–4 weeks) is the evidence-validity slice; Phase B closes the research
+loops; Phase C is strategic scientific ML.
+
 ## Critical (structural)` table below for current verified status.
 
 A systematic audit on 2026-10-04 revealed that over 90% of what was documented in the blueprint across the

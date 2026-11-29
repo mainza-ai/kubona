@@ -528,6 +528,7 @@ change the Q-69 decision (Kubona still consumes Lacuna through its own
 [[concept-atoms-and-direction-clustering]] ·
 [[availability-adjusted-discovery-value]] · [[quantum-alien-space]] ·
 [[kubona-alien-sampler]] · [[kubona-ml-self-reliance-audit-2026-11-29]] ·
+[[kubona-platform-research-audit-2026-11-29]] ·
 [[lacuna]] · [[source-lacuna-research-mcp-2026]] ·
 [[source-lacuna-research-map-2026]] · [[source-alien-space-of-science-2026]] ·
 [[integration-topology-and-licence-discipline]] · [[mcp-and-context-flooding]] ·

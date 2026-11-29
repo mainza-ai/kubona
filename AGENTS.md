@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 15 source pages (see `wiki/log.md`), **188** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 119 concepts (Sections A–G
+**Contents:** 15 source pages (see `wiki/log.md`), **189** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 120 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
@@ -483,14 +483,25 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > `OLLAMA_BASE_URL` / `LMSTUDIO_BASE_URL` are overridable, and compose points
 > them at `host.docker.internal` (Docker Desktop) or `host-gateway` (Linux).
 > The live deployment runs **oMLX
-> `Inkling-2-Mini-oQ4e-mtp`** (1M context, host `:8787`): **9/9 roles local**,
-> `/api/llm/test` `success:true`, `0 USD`, 2.2 s, 43.89 tok/s. The
-> **Inkling-2 Mini 8-bit** build is the preferred config-only replacement once
-> its download completes; Ternary-Bonsai (27B, 15.9 tok/s) is the measured
-> fallback. Unit tests cover macOS/Windows/Linux/fallback and the
+> `Inkling-2-Mini-MLX-8bit`** (1M context, host `:8787`): **9/9 roles local**,
+> `/api/llm/test` `success:true`, `0 USD`, 2.3 s, 41.49 tok/s. oQ4e
+> (43.89 tok/s) and Ternary-Bonsai (27B, 15.9 tok/s) are measured fallbacks. Unit tests cover macOS/Windows/Linux/fallback and the
 > base-URL overrides. Neural embeddings (R1b), training/eval/registry, and the
 > offline smoke remain open. The repo now carries `opencode.json` with the
 > **`lacuna-research` remote MCP** (`https://lacuna.tiptreesystems.com/api/mcp`,
 > OAuth off) so planning/implementation sessions can query the map directly;
 > `opencode mcp list` reports it connected. See
 > [[kubona-ml-self-reliance-audit-2026-11-29]].
+
+> ⚑ State update (2026-11-29, Lacuna platform research audit): the full platform
+> was crossed against 58 live Lacuna searches (46 directions, 12 hypotheses).
+> The audit opened **PRA-01…PRA-24** and closed **Q-93…Q-100**. Kubona's strength
+> is measured execution + governance; the missing layer is scientific inference:
+> conformal intervals, blind judge calibration, adaptive shot allocation,
+> Bayesian/active experiment selection, causal experiment graphs, negative-result
+> atoms, role capability routing, process/test-time evaluation, artifact
+> reproduction, dynamic benchmarks, QEC decoder/latency + end-to-end resource
+> estimation, and an anchored MLIP/GNN screening worker. Phase A (2–4 weeks) is
+> the evidence-validity slice. Full report:
+> [[kubona-platform-research-audit-2026-11-29]]. Live model remains
+> `Inkling-2-Mini-MLX-8bit` (1M context, 9/9 roles, 41.49 tok/s, $0).
