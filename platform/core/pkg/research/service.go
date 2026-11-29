@@ -229,7 +229,11 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		if err := t.Update(req.State); err != nil {
 			return nil, err
 		}
-		return t, nil
+		state := req.State
+		if state.UpdatedAt.IsZero() {
+			state.UpdatedAt = time.Now().UTC()
+		}
+		return map[string]any{"tracked": true, "state": state}, nil
 	case "federated":
 		var req struct {
 			Claims    []SiloClaim `json:"claims"`
