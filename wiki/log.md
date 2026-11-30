@@ -7888,3 +7888,23 @@ skipped is the exact failure this incident is about:
   `platform/console/e2e/lab-surfaces.spec.ts`,
   `scripts/scenario_e2e_complex.py`, `scripts/scenario_e2e_resilience.py`.
   No push.
+
+## [2026-11-30] verification | Docker Desktop E2E close-out
+
+- Stopped the Colima VM (50.7 GB resident) and rebuilt on Docker Desktop from
+  `1ecf9cc5`; legacy builder + clean `DOCKER_CONFIG` was required because
+  BuildKit DNS and the macOS `desktop` credential helper failed.
+- UI **54/54** (Playwright container + localhost proxy preserving `Host`),
+  research **54/54** on the host, pipeline **26/26**, complex **39/0/0**,
+  resilience **22/0/0**; `pkg/autoresearch` 36 s pass; QEC and experiment
+  missions signed; autoresearch loop 2 steps, consumed $0.0013998 preserved.
+- Research 52/54 was a bridge-container-without-Docker runner issue; host
+  Docker yields 54/54. Autoresearch host-fallback needs Docker/qiskit 1.3;
+  the test now skips with the exact reason when Docker is absent.
+- New defects fixed: manuscript verifier parsed short job IDs
+  (`\texttt{533693e9}`) as scientific numbers (24/24, signoff/deposit,
+  pipeline 26/26); harness API advertised gVisor while running runc
+  (now reports `runtime=runc` and the fallback security string).
+- Gaps/plan D1–D11: build automation, Colima RAM guard, Playwright Docker
+  runner, research runner guidance, sandboxd-backed reproduction, nightly gate,
+  UI order isolation, build headroom. No QPU spend; no push.

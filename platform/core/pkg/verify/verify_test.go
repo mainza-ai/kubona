@@ -278,6 +278,17 @@ func TestExtractNumbersSkipsUUIDFragments(t *testing.T) {
 	}
 }
 
+func TestExtractNumbersSkipsShortJobIDs(t *testing.T) {
+	// 8+ character job short IDs match the scientific-notation pattern
+	// (533693e9 -> 5.33693e14) but are identifiers, not measurements. A
+	// decimal scientific value must still be extracted.
+	text := `\texttt{533693e9} & \seqsplit{533693e9-c6b4-4227-bf57-e665f75c66d8} and 5.33693e14.`
+	nums := ExtractNumbers(text)
+	if len(nums) != 1 || nums[0].Raw != "5.33693e14" {
+		t.Fatalf("short job IDs leaked into numeric claims: %+v", nums)
+	}
+}
+
 func TestVerifyCitationsClosesFakeDOIBypass(t *testing.T) {
 	// P-14: a fake DOI must NOT verify via an arbitrary non-arXiv ID (e.g. OpenAlex W123).
 	nonArxiv := stubResolver{works: []ResolvedWork{{ID: "W123456", Title: "Hardware-efficient ansatz for H2 ground states"}}}

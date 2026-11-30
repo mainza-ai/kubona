@@ -69,6 +69,12 @@ evidence reflects the 02:25Z image, not the pushed 16:32Z commit.
 
 ---
 
+> **Docker Desktop close-out (2026-11-30):** the stack was rebuilt on Docker
+> Desktop (`1ecf9cc5`), the full UI suite passed **54/54**, research **54/54**,
+> and the pipeline **26/26** after fixing a verifier false positive on short
+> job IDs. The Colima UI 53/54 and research 52/54 results below are historical
+> environment findings. See [[docker-desktop-e2e-2026-11-30]].
+
 ## 1a. Remediation status (2026-11-30, post-audit)
 
 The plan was executed against a rebuilt stack (commit `fb458933-dirty`, `built_at`

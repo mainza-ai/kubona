@@ -83,6 +83,9 @@ services:
     environment:
       KUBONA_SANDBOX_SOCKET: /run/kubona-sandbox/sandbox.sock
       KUBONA_SANDBOX_IMAGE: ${KUBONA_SANDBOX_IMAGE:-kubona-quantum-runner:1.1.0}
+      # The harness API must report the actual runtime; runc is a documented
+      # development fallback, not gVisor.
+      KUBONA_SANDBOX_RUNTIME: ${KUBONA_SANDBOX_RUNTIME:-runsc}
     volumes:
       - sandbox-sock:/run/kubona-sandbox
     depends_on:
