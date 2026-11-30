@@ -628,10 +628,13 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > optional Lean Beam MCP; env-selectable rollback; release-sync drift check.
 > Verified: valid proof accepted by all five kernels; `sorryAx`/mismatched
 > statements rejected; export replay passed in a hardened container; full
-> 405-statement corpus **400 pass / 5 exclusions** with 13 patches. An OAI
+> 405-statement corpus **405 pass / 0 exclusions** with 18 patches. An OAI
 > 4.36 dependency overlay (Mathlib `fc4f59e` + core pins; 30 math pins
 > unchanged) reached 18,303 jobs and built the OAI source; `Messages` fixed,
-> `RadialMoments` remains. A 100-file self-contained sample passed 93/100.
+> `RadialMoments` remains. A 100-file self-contained sample passed 93/100. The
+> full `lake build OAI` attempt reached 171,722 jobs with 8,440 failures,
+> dominated by missing Mathlib `.olean.server`/`.ir` artifacts (4,770) plus
+> source-level 4.36 `Set`/API changes.
 > Source-mode bwrap is verified on a real Linux userns host (Colima Ubuntu
 > 24.04.4, kernel 6.8.0, bwrap 0.9.0): non-root `lake comparator --paranoid`
 > accepted under all five kernels.

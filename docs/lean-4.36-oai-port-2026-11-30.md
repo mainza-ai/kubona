@@ -54,6 +54,23 @@ lake build OAI.Probability.ThreeState.Main
     `unfold numerator/denom` no longer reduces the definitions. This is the
     same 4.36 `Set`/`fun_prop` class as the remaining corpus exclusions.
 
+## Full OAI-tree attempt
+
+`lake build OAI` was also attempted on the dependency overlay:
+
+- The build reached **171,722 jobs** and logged **8,440 failing targets**.
+- **4,770** failures were `failed to open file .../.olean.server` or `.ir`
+  (missing Mathlib module-system companions/codegen artifacts), not proof
+  errors. The Mathlib package had come from `lake exe cache get`, which does
+  not supply every `.olean.server`/`.ir` artifact the full tree imports.
+- The remaining failures are source-level 4.36 changes, e.g.
+  `OAI.Algebra.AuslanderReiten.Stable.StableHom` (`Set`/`AddSubgroup.carrier`
+  and field-notation changes).
+- **Conclusion:** a full 121,734-file build needs (a) a complete Mathlib 4.36
+  build with `.olean.server`/`.ir` artifacts, not just the cache, and (b) a
+  broad OAI source-level 4.36 port. The dependency overlay is viable; the full
+  tree is not yet built.
+
 ## Self-contained sample
 
 A random **100-file sample** of the **6,526** OAI files that import only
@@ -64,10 +81,10 @@ changes (e.g. `FreeMonoid.toList.injective`, `C` structure projections,
 ## Conclusion
 
 The **dependency port is viable**: Mathlib 4.36 plus the core pins build, and
-the 30 math-repository pins build in the measured target. The remaining work
-is OAI source-level 4.36 porting (at least `RadialMoments`), plus the five
-corpus exclusions. The full 121,734-file OAI tree has not been built; this
-target is the measured dependency gate.
+the 30 math-repository pins build in the measured target. The corpus is
+**405/405** with 18 patches; the remaining OAI work is source-level 4.36
+porting (at least `RadialMoments`). The full 121,734-file OAI tree has not
+been built; this target is the measured dependency gate.
 
 ## Reproduce
 

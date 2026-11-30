@@ -22,7 +22,8 @@
     "jobs": 18303,
     "remaining_source_failure": "OAI.Probability.ThreeState.RadialMoments (fun_prop/unfold)",
     "fixed_source_file": "OAI.Probability.ThreeState.Messages (Set.setOf_and / IsClosed.inter)",
-    "self_contained_sample": "93/100 of 100 random files from 6,526 import-Mathlib-only OAI files"
+    "self_contained_sample": "93/100 of 100 random files from 6,526 import-Mathlib-only OAI files",
+    "full_tree_attempt": "lake build OAI reached 171,722 jobs with 8,440 failing targets; 4,770 missing Mathlib .olean.server/.ir artifacts plus source-level 4.36 Set/API changes"
   },
   "note": "This is a dependency-overlay recipe, not a change to the pinned submodule. The full 121,734-file OAI build still needs the remaining OAI source-level 4.36 ports."
 }

@@ -261,8 +261,8 @@ layer** (maintainer synthesis).
 > latest stable release and the migration target (4.37.0-rc1 is a release
 > candidate). The archived comparator is replaced by in-core
 > `lake comparator`/`lake check` with five bundled kernels; 4.36 also bundles
-> `lean-beam-mcp`. The corpus is **measured at 400/405 with 5 documented
-> exclusions** and 13 patches; `openai/math` still pins 4.34.1 and the full
+> `lean-beam-mcp`. The corpus is **measured at 405/405 with 0 documented
+> exclusions** and 18 patches; `openai/math` still pins 4.34.1 and the full
 > `OAI.*` solution build is not run; the sandbox changed from `landrun` to
 > `bwrap`. Keep 4.34.1 default; the opt-in 4.36 image, overlay, comparator
 > adapter, export replay, Lean Beam, env rollback, and drift check are
