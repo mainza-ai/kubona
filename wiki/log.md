@@ -7861,3 +7861,30 @@ skipped is the exact failure this incident is about:
 - Full Python **1,519 passed / 0 skips** (31:04); Go `go test ./...` green;
   Playwright **39/39** (`KUBONA_PERF=1`).
 - Default remains 4.34.1; no push.
+
+## [2026-11-30] verification | E2E scenario audit across API, console, missions, QEC, formal rail, autoresearch
+
+- Ran eight live scenario families with no unit-test evidence: full Playwright
+  (49 passed, 2 live-LLM skips), pipeline 26/26, research kernel 54/54,
+  security/QEC/lab 34 checks + 3 ghost-session gaps, resilience 14 checks + 4
+  gaps, real missions (experiment completed/signed; QEC+ML blocked after one
+  step; math/advantage fail closed), Lean 4.36 export replay (valid accepted,
+  `sorryAx` and statement mismatch rejected), autoresearch start/step/pause/
+  resume/stop (every iteration crashed: runner unavailable), and backup-chain
+  inspection (latest encrypted snapshot 2026-11-29T19:49Z, clean chain).
+- Measured: H2 VQE UI `-1.120012 Ha` (Δ 17.258 mHa); BB(72,12,6) distance
+  `PROVED`; BB memory LER 0.0250 `[0.0107, 0.0572]` (200 shots, bposd,
+  19.4 ms/shot); manuscript draft→verify→build→Ed25519 signoff→deposit in the
+  UI; five parallel VQE jobs completed in ~1 s with `$0` spend.
+- Findings: P1 empty assistant turns persisted as success (2 of 7 measured),
+  no structured experiment tool in the copilot, autoresearch runner
+  unreachable, stale deployed images; P2 zero-budget accepted, mission
+  committed-vs-measured spend, QEC/ML mission adapters, loop accounting,
+  default 4.34 source comparator build failure, comparator CLI diagnostics,
+  attestation isolation; P3 ghost-session 200s for authenticated callers,
+  raw-text job error, lowercase status, relative export paths.
+- Artifacts: [[e2e-scenario-audit-2026-11-30]],
+  [[e2e-remediation-plan-2026-11-30]], `platform/console/e2e/real-experiment.spec.ts`,
+  `platform/console/e2e/lab-surfaces.spec.ts`,
+  `scripts/scenario_e2e_complex.py`, `scripts/scenario_e2e_resilience.py`.
+  No push.
