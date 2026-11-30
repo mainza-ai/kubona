@@ -130,9 +130,9 @@ The 4.36 adapter is implemented: `LeanSandboxConfig.from_env`, the
 `scripts/comparator-export-verify.py`. A live export run produced a signed
 `live_kernel_proven` attestation with `lean_toolchain=4.36.0`.
 
-The corpus is measured at **397/405 statements (8 documented exclusions)**;
+The corpus is measured at **400/405 statements (5 documented exclusions)**;
 `openai/math` still pins 4.34.1 and the `OAI.*` solution build is not run. The
-default rail therefore remains 4.34.1 until the 8 exclusions and the solution
+default rail therefore remains 4.34.1 until the 5 exclusions and the solution
 build close. Full report and plan:
 [[lean-4-36-migration-audit-2026-11-29]]; corpus result:
 `docs/lean-4.36-corpus-results-2026-11-29.md`.

@@ -628,7 +628,9 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > optional Lean Beam MCP; env-selectable rollback; release-sync drift check.
 > Verified: valid proof accepted by all five kernels; `sorryAx`/mismatched
 > statements rejected; export replay passed in a hardened container; full
-> 405-statement corpus **397 pass / 8 exclusions** with ten patches.
+> 405-statement corpus **400 pass / 5 exclusions** with 13 patches. An OAI
+> 4.36 build attempt reached 17,885 jobs and failed on 7 Batteries/Aesop/
+> Mathlib dependency targets; a 100-file self-contained sample passed 93/100.
 > `openai/math` still pins 4.34.1 and the `OAI.*` solution build is not run, so
 > **4.34.1 remains the default**. Full Python **1,519 passed / 0 skips**; Go
 > green; Playwright **39/39**. Plan L1–L8 + rollback/acceptance in
