@@ -212,15 +212,6 @@ func TestResourceRoutingMitigationAndTwin(t *testing.T) {
 	if mit.Method != "cdr" {
 		t.Fatalf("mitigation = %+v", mit)
 	}
-	twin := NewTwin()
-	state := TwinState{Backend: "ibm", Metrics: map[string]float64{"t1": 100}, UpdatedAt: time.Unix(10, 0).UTC()}
-	if err := twin.Update(state); err != nil {
-		t.Fatal(err)
-	}
-	drift, err := twin.Drift("ibm", TwinState{Backend: "ibm", Metrics: map[string]float64{"t1": 80}})
-	if err != nil || drift < .24 || drift > .26 {
-		t.Fatalf("drift = %v err=%v", drift, err)
-	}
 }
 
 func TestFederatedClaimCheckRequiresGrant(t *testing.T) {

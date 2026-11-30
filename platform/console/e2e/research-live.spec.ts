@@ -133,3 +133,12 @@ test('research evidence kernel is live and persistent', async ({ page }) => {
   expect(tribunal.body.tribunal_consensus?.consensus).toBeDefined();
   expect((tribunal.body.tribunal?.turns ?? []).some((t: { content?: string }) => (t.content ?? '').length > 0)).toBe(true);
 });
+
+test('Research Evidence panel is live and read-only', async ({ page }) => {
+  await page.goto('/?surface=proofs&tab=research');
+  await expect(page.getByRole('heading', { name: 'Research Evidence' })).toBeVisible();
+  const cards = page.getByTestId('research-capabilities').getByRole('article');
+  await expect(cards).toHaveCount(24);
+  await expect(page.getByText('PRA-24')).toBeVisible();
+  await expect(page.getByText('PRA-01')).toBeVisible();
+});

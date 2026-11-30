@@ -232,8 +232,9 @@ ledger receipt, a cited anchor), never to an assertion.
 16. **Red-team hardening is now a standing gate:** the full-tree audit found
     and fixed a command-shadowing bug, an arbitrary-file-write path, a
     reproduction executor that did not verify output, nondeterministic causal
-    ordering, and non-finite twin metrics. The remaining Phase D items are
-    cleanup/stub-truth/UI, not missing PRA mechanisms
+    ordering, non-finite twin metrics, and the missing Research Evidence
+    surface. The remaining Phase D items are stub-truth labels, coverage depth,
+    and optional SDKs, not missing PRA mechanisms
     ([[red-team-audit-2026-11-29]]).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is

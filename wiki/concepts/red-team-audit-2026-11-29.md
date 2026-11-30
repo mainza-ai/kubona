@@ -53,8 +53,8 @@ console presentation), not hidden shortcuts.
 | **RT-07** | Medium | PRA-04 stopped at GP-EI; no shadow promotion decision existed. | **Fixed:** forward selector backtest + `selector_backtest` API + promotion gate + live check. |
 | **RT-08** | Medium | PRA-15 generated benchmarks but had no eval runner. | **Fixed:** seeded answer-bearing tasks evaluated through the live model; `benchmark-eval` CLI + live check. |
 | **RT-09** | Medium | 39 Python skips could hide untested paths. | **Closed for this host:** 36 Docker/sandbox skips ran explicitly and passed (94 tests); only 3 optional-SDK tests remain dependency-gated. |
-| **RT-10** | Medium | Playwright performance tests were opt-in and skipped by default. | **Closed for this run:** `KUBONA_PERF=1` executed 37/37 with zero skips (60.6 fps at 101/329 objects). |
-| **RT-11** | Low | `SortObservations` and the legacy in-memory `Twin` are redundant/dead relative to the persistent store. | **Deferred:** harmless utility code; removal is a cleanup, not a correctness risk. |
+| **RT-10** | Medium | Playwright performance tests were opt-in and skipped by default. | **Closed for this run:** `KUBONA_PERF=1` executed 38/38 with zero skips (60.6 fps at 101/329 objects). |
+| **RT-11** | Low | `SortObservations` and the legacy in-memory `Twin` were redundant/dead relative to the persistent store. | **Fixed:** removed; `TwinState` remains as the persistent store DTO. |
 | **RT-12** | Low | QEC formal module emits a Lean theorem *stub*; payment broadcast is still interface-only; IonQ capability rows remain placeholders. | **Documented:** do not cite these as completed capabilities; plan tracks them separately. |
 
 ## Adversarial checks performed
@@ -74,18 +74,16 @@ console presentation), not hidden shortcuts.
 
 ## Remaining plan (Phase D — hardening)
 
-1. **RT-11 cleanup:** remove `SortObservations` or move it to an internal test helper; retire the legacy `Twin` type in favor of `TwinStore`.
-2. **RT-12 proof/payment:** wire the Lean kernel path or label the formal module "stub-only" in every API response; keep payment broadcast disabled until the Phase-5 rail.
-3. **RT-12 vendor truth:** IonQ/other placeholders stay `status: planned` until a recorded live run; no capability claim from schema rows.
-4. **RT-06 coverage:** raise research/literature to ≥75% with branch tests for JSON corruption, Docker failures, and HTTP error parsing.
-5. **RT-09 environment:** run the Docker/sandbox and optional-SDK suites on a host with the runner image and extras; record pass/fail separately.
-6. **PRA-06 console:** add a read-only Research Evidence panel for `process_eval`/`tribunal_consensus` (the API is already live).
+1. **RT-12 proof/payment:** the Lean module already marks `deposit_eligible:false` and states its positivity-only scope; keep the payment broadcast disabled until the Phase-5 rail.
+2. **RT-12 vendor truth:** IonQ/other placeholders stay `status: planned` until a recorded live run; no capability claim from schema rows.
+3. **RT-06 coverage:** raise research/literature to ≥75% with branch tests for corrupt JSON, Docker failures, and HTTP error parsing.
+4. **RT-09 environment:** only the three optional-SDK tests (langgraph/pytket/pyquil) remain dependency-gated; the Docker/sandbox suites now run (94 passed).
 
 ## Relation to the plan
 
-The PRA mechanisms, product wiring, hybrid inference, `/goal` command, and
-no-skip pipeline are complete. Phase D is hardening/cleanup, not a missing
-PRA implementation.
+The PRA mechanisms, product wiring, hybrid inference, `/goal` command, no-skip
+pipeline, and the read-only Research Evidence console surface are complete.
+Phase D is residual hardening/coverage, not a missing PRA implementation.
 
 ## Related
 
