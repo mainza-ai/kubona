@@ -91,7 +91,7 @@ recorded in `/api/health`). Code-level fixes and their live evidence:
 | API-01 | job reads/errors use the JSON error envelope | code + contract tests |
 | UI-01 | experiment result uses the shared status label | component/UI tests |
 | DOC-01 | runbook notes workspace-relative export paths and attestation fields | docs updated |
-| FORMAL-01 | 4.34.1 source build retried under Colima | **`lake build ComparatorChallenges.Heisenberg` completed 8924 jobs**; comparator run pending |
+| FORMAL-01 | 4.34.1 source build retried under Colima | **9051/9051 OAI modules built; `env comparator` → “Lean default kernel accepts the solution / Your solution is okay!”** on the default rail |
 | BACKUP-01 / E2E-13 | off-host encrypted restore drill | **clean**: backup chain clean, age decrypt, restore applied, table counts match (sessions 71, jobs 51, events 849, claims 21) |
 
 ### Verification log (rebuilt stack)

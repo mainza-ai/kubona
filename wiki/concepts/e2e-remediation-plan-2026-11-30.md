@@ -299,7 +299,7 @@ Phase 3:
 | E2E-06 | MISSION-01 | committed vs measured spend shown and signed | done — committed 1.0 / measured 0.0 / signed |
 | E2E-07 | MISSION-02 | QEC mission verified; ML fails closed with the exact missing adapter; no premature budget block | done — QEC reproduced; ML fails closed |
 | E2E-08 | AUTO-02 | loop consumed == session spend after abort | done — consumed preserved; unit tests; local run $0 |
-| E2E-09 | FORMAL-01/02/03 | math mission proof or precise blocker; CLI diagnostics; attestation isolation fields | done — 4.34 build 8924 jobs; 4.36 export/attestation verified |
+| E2E-09 | FORMAL-01/02/03 | math mission proof or precise blocker; CLI diagnostics; attestation isolation fields | done — 4.34 build 9051 jobs + kernel accepts solution; 4.36 export/attestation verified |
 | E2E-10 | AUTO-01 | live 3-iteration loop with a measured metric | done — live sandboxd loop, metrics 5.904/5.914 |
 | E2E-11 | QEC-01 | per-decoder latency in ledger; real-time claim gated | done — runtime_s + simulation-only at 20.9/18.4 ms/shot |
 | E2E-12 | — | nightly green with published SHA/logs | pending — nightly gate wiring |
