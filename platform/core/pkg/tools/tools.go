@@ -258,11 +258,15 @@ func checkSchema(schema map[string]any, args json.RawMessage) error {
 	if t, _ := schema["type"].(string); t != "" && t != "object" {
 		return fmt.Errorf("unsupported top-level schema type %q", t)
 	}
+	return checkSchemaObject(schema, obj, "")
+}
+
+// checkSchemaObject validates one JSON object against an object schema.
+// Nested objects are recursive: the experiment tool takes a free-form spec
+// object, so a scalar-only validator would refuse every real call.
+func checkSchemaObject(schema map[string]any, obj map[string]any, path string) error {
 	props, _ := schema["properties"].(map[string]any)
 	allowExtra, _ := schema["additionalProperties"].(bool)
-	// Generic {"type":"object"} with no declared properties constrains
-	// nothing (legacy test tools use exactly this) — unknown-refusal
-	// applies only when the schema declares properties.
 	strictProps := len(props) > 0 && !allowExtra
 	if req, ok := schema["required"].([]any); ok {
 		for _, item := range req {
@@ -272,7 +276,7 @@ func checkSchema(schema map[string]any, args json.RawMessage) error {
 			}
 			v, present := obj[name]
 			if !present || v == nil {
-				return fmt.Errorf("missing required argument %q", name)
+				return fmt.Errorf("missing required argument %q%s", name, pathSuffix(path))
 			}
 		}
 	}
@@ -280,32 +284,70 @@ func checkSchema(schema map[string]any, args json.RawMessage) error {
 		spec, ok := props[name].(map[string]any)
 		if !ok {
 			if strictProps {
-				return fmt.Errorf("unknown argument %q: refused (not in tool schema)", name)
+				return fmt.Errorf("unknown argument %q%s: refused (not in tool schema)", name, pathSuffix(path))
 			}
 			continue
 		}
-		want, _ := spec["type"].(string)
-		switch want {
-		case "", "any":
-		case "string":
-			if _, ok := value.(string); !ok {
-				return fmt.Errorf("argument %q must be a string", name)
-			}
-		case "number":
-			if _, ok := value.(float64); !ok {
-				return fmt.Errorf("argument %q must be a number", name)
-			}
-		case "integer":
-			if f, ok := value.(float64); !ok || f != float64(int(f)) {
-				return fmt.Errorf("argument %q must be an integer", name)
-			}
-		case "boolean":
-			if _, ok := value.(bool); !ok {
-				return fmt.Errorf("argument %q must be a boolean", name)
-			}
-		default:
-			return fmt.Errorf("unsupported schema type %q for %q", want, name)
+		if err := checkSchemaValue(name, spec, value, path); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func pathSuffix(path string) string {
+	if path == "" {
+		return ""
+	}
+	return " in " + path
+}
+
+func checkSchemaValue(name string, spec map[string]any, value any, path string) error {
+	want, _ := spec["type"].(string)
+	switch want {
+	case "", "any":
+		return nil
+	case "string":
+		if _, ok := value.(string); !ok {
+			return fmt.Errorf("argument %q%s must be a string", name, pathSuffix(path))
+		}
+	case "number":
+		if _, ok := value.(float64); !ok {
+			return fmt.Errorf("argument %q%s must be a number", name, pathSuffix(path))
+		}
+	case "integer":
+		if f, ok := value.(float64); !ok || f != float64(int(f)) {
+			return fmt.Errorf("argument %q%s must be an integer", name, pathSuffix(path))
+		}
+	case "boolean":
+		if _, ok := value.(bool); !ok {
+			return fmt.Errorf("argument %q%s must be a boolean", name, pathSuffix(path))
+		}
+	case "object":
+		nested, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("argument %q%s must be an object", name, pathSuffix(path))
+		}
+		nestedPath := name
+		if path != "" {
+			nestedPath = path + "." + name
+		}
+		return checkSchemaObject(spec, nested, nestedPath)
+	case "array":
+		items, ok := value.([]any)
+		if !ok {
+			return fmt.Errorf("argument %q%s must be an array", name, pathSuffix(path))
+		}
+		itemSpec, _ := spec["items"].(map[string]any)
+		if len(itemSpec) > 0 {
+			for i, item := range items {
+				if err := checkSchemaValue(fmt.Sprintf("%s[%d]", name, i), itemSpec, item, path); err != nil {
+					return err
+				}
+			}
+		}
+	default:
+		return fmt.Errorf("unsupported schema type %q for %q%s", want, name, pathSuffix(path))
 	}
 	return nil
 }

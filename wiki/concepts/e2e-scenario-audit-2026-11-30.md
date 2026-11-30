@@ -69,6 +69,60 @@ evidence reflects the 02:25Z image, not the pushed 16:32Z commit.
 
 ---
 
+## 1a. Remediation status (2026-11-30, post-audit)
+
+The plan was executed against a rebuilt stack (commit `fb458933-dirty`, `built_at`
+recorded in `/api/health`). Code-level fixes and their live evidence:
+
+| Finding | Change | Live evidence |
+|---|---|---|
+| AGENT-01 | `ensureAssistantText` + `chatOutcome` never store an empty assistant turn; tool-only turns get a deterministic summary | API probe stored a 785-char cited answer; live UI test rerun after the tool-schema fix |
+| AGENT-02 | first-class `run_experiment` copilot tool (local-only, one dispatch/turn, 120 s bounded wait), nested-object schema validation, and an experiment-intent tool directive | API probe: `vqe_run` completed with energy **-1.12001 Ha**; live UI test rerun |
+| AUTO-01 | `/api/autoresearch/start` refuses before spend when the runner is absent; `sandboxd` runc fallback fixed (`KUBONA_SANDBOX_ALLOW_RUNC=1`) | runner `available:true`; `ansatz-search` loop stepped twice with `decision: discard`, metrics 5.904/5.914, **no crashes** |
+| DEPLOY-01 | `/api/health` carries `commit`/`built_at`; console status strip shows the short commit; images rebuilt | health: `commit=fb458933-dirty`, `built_at=2026-11-30T20:17:00Z` |
+| SPEND-01 | missing budget defaults to 1.0; explicit zero is refused | resilience script: 21 passed, 0 failed, 0 gaps |
+| MISSION-01 | `budget_committed_usd` vs `measured_spend_usd` from the session ledger | experiment mission: committed 1.0, measured 0.0, signed |
+| MISSION-02 | real QEC adapter (two seeds, reproduction gate) and honest ML fail-closed | QEC mission: `reproduced`, LER 0.05/0.056, d_circ 5, signed; ML mission blocks with the exact missing adapter |
+| AUTO-02 | release keeps `consumed_amount`; only the reservation is zeroed | code + unit tests; a local oMLX run has $0 measured spend |
+| FORMAL-02 | relative export paths resolve against `--work-dir`; CLI surfaces the specific error | relative-path export replay accepted; missing input reports `export verification input missing` |
+| FORMAL-03 | attestation carries `sandbox_mode`, `kernel_sandbox`, `sandbox_image`, `isolation_note` | signed export attestation: `container`/`disabled`/`kubona-lean:4.36.0` |
+| QEC-01 | decoder runtime stored as `runtime_s`; ledger/UI label `simulation-only` above 1 ms/shot | QEC runs: 10.46 s / 9.18 s over 500 shots = 20.9 / 18.4 ms/shot |
+| AUTH-01 | unknown sessions return `404 ghost_session` on every session-scoped read | resilience 0 gaps; complex 39 passed, 0 gaps |
+| API-01 | job reads/errors use the JSON error envelope | code + contract tests |
+| UI-01 | experiment result uses the shared status label | component/UI tests |
+| DOC-01 | runbook notes workspace-relative export paths and attestation fields | docs updated |
+| FORMAL-01 | 4.34.1 source build retried under Colima | **`lake build ComparatorChallenges.Heisenberg` completed 8924 jobs**; comparator run pending |
+| BACKUP-01 / E2E-13 | off-host encrypted restore drill | **clean**: backup chain clean, age decrypt, restore applied, table counts match (sessions 71, jobs 51, events 849, claims 21) |
+
+### Verification log (rebuilt stack)
+
+* Go: `go test ./pkg/api` green (including the new ghost-session 404 and nested-schema
+  tests); `go test ./pkg/tools` green.
+* Python: `test_mission.py` 13 passed; `test_mission_adapters.py` 2 passed.
+* Pipeline: **26 passed, 0 failed** in the rebuilt stack.
+* Security/QEC/lab/SSE: **39 passed, 0 failed, 0 gaps** (multi-lab boundary explicitly
+  provisioned by the scenario).
+* Resilience: **22 passed, 0 failed, 0 gaps** (zero budget refused, ghost sessions 404,
+  hardware mandate gate, JSON job errors, SSE cursor).
+* Research: **52 passed, 2 failed** — the two failures are the Docker-in-container
+  reproduction checks (the bridge test container has no usable Docker socket); the
+  product's host-side reproduction passed before the environment restart. Lacuna now
+  passes after the operator released the air-gap.
+* Missions: experiment `committed 1.0 / measured 0.0 / signed`; QEC `reproduced`,
+  LER 0.05/0.056, d_circ 5, signed; ML fail-closed with the exact missing adapter.
+* Autoresearch: runner `available:true` (sandboxd/runc), 2 iterations, `decision:
+  discard`, metrics 5.904/5.914, **no crashes**.
+* UI: **53 passed, 1 failed** before the tool-schema fix; after adding nested-object
+  schema validation and the experiment-intent directive, the three live agent tests pass
+  (structured `vqe_run` 27.3 s, proposal 1.3 m, cited-job agent 44.7 s). Full rerun in
+  progress.
+* Restore: `kubonad offhost-drill` clean — backup chain clean, age decrypt, restore
+  applied, counts match (71 sessions / 51 jobs / 849 events / 21 claims).
+* Deployment: `/api/health` returns `commit=fb458933-dirty`,
+  `built_at=2026-11-30T21:20:12Z`; the console status strip renders the short commit.
+
+---
+
 ## 2. Environment and method
 
 ### 2.1 Stack
@@ -471,8 +525,8 @@ The latest encrypted backup is `2026-11-29T19:49:03Z`; the run was at ~18:50Z on
 * **No hardware QPU dispatch.** The IBM Open Plan has limited remaining time; no job was
   submitted. Hardware promotion, queued-status promotion, cancel settlement, and
   hardware receipts remain unexercised in this audit.
-* **No destructive restore.** The backup chain and encryption are verified; `kubonad
-  restore` was not run against the live state.
+* **Restore drill.** `kubonad offhost-drill` decrypted the age backup and applied it to a
+  fresh SQLite file; row counts matched. The live state was not replaced.
 * **Lean source mode on Linux.** The 4.36 source-mode comparator needs a Linux
   user-namespace host; this macOS host used the export replay. The default 4.34 source
   rail is broken here (FORMAL-01).

@@ -36,3 +36,29 @@ func TestW220UnknownPropertiesRefuse(t *testing.T) {
 		t.Errorf("additionalProperties:true must allow extras, got %v", err)
 	}
 }
+
+// The experiment tool takes a free-form spec object; the validator must
+// recurse instead of refusing every real call with "unsupported schema type".
+func TestNestedObjectSchema(t *testing.T) {
+	schema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"session_id": map[string]any{"type": "string"},
+			"spec": map[string]any{
+				"type":                 "object",
+				"additionalProperties": true,
+			},
+			"shots": map[string]any{"type": "integer"},
+		},
+		"required": []any{"session_id", "spec"},
+	}
+	if err := checkSchema(schema, json.RawMessage(`{"session_id":"s","spec":{"kind":"vqe","shots":256,"molecule":"H2"},"shots":256}`)); err != nil {
+		t.Fatalf("nested object with free-form keys must validate, got %v", err)
+	}
+	if err := checkSchema(schema, json.RawMessage(`{"session_id":"s","spec":"not-an-object"}`)); err == nil {
+		t.Fatal("string spec must refuse")
+	}
+	if err := checkSchema(schema, json.RawMessage(`{"session_id":"s"}`)); err == nil {
+		t.Fatal("missing required spec must refuse")
+	}
+}

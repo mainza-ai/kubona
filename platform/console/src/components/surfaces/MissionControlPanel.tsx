@@ -44,7 +44,11 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
             </div>
             <p className="mt-1 text-body text-text">{m.objective}</p>
             <p className="mt-1 text-caption text-muted">
-              steps {m.steps?.length ?? 0} · spend ${Number(m.spent_usd ?? 0).toFixed(2)}
+              steps {m.steps?.length ?? 0}
+              {' · measured '}
+              {typeof m.measured_spend_usd === 'number' ? `$${m.measured_spend_usd.toFixed(2)}` : '—'}
+              {' · committed '}
+              {typeof m.budget_committed_usd === 'number' ? `$${m.budget_committed_usd.toFixed(2)}` : '—'}
               {m.report?.signed ? ' · signed report' : ' · unsigned report'}
             </p>
             {m.blocker && <p className="mt-1 text-caption text-danger">{m.blocker}</p>}

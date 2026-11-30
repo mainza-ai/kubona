@@ -87,7 +87,12 @@ func (l *Ledger) ClaimLoopSpend(id string) (tenant string, refund float64, ok bo
 		if reservedMicro <= 0 {
 			return "", 0, false, nil
 		}
-		res, err := l.db.Exec(`UPDATE loops SET reserved_amount_micro_usd = 0, consumed_amount_micro_usd = 0, updated_at = CURRENT_TIMESTAMP
+		// Release the reservation but KEEP consumed_amount_micro_usd: it is
+		// measured LLM spend that already left the ledger. Zeroing it made a
+		// stopped loop report $0 while the session still carried the charge
+		// (2026-11-30 E2E audit AUTO-02). A later claim sees reserved=0 and
+		// is a no-op, so the historical consumed value cannot be refunded.
+		res, err := l.db.Exec(`UPDATE loops SET reserved_amount_micro_usd = 0, updated_at = CURRENT_TIMESTAMP
 			WHERE id = ? AND reserved_amount_micro_usd = ? AND consumed_amount_micro_usd = ?`,
 			id, reservedMicro, consumedMicro)
 		if err != nil {

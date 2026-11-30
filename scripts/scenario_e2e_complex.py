@@ -79,6 +79,20 @@ def main() -> int:
         print("KUBONA_API_TOKEN is required", flush=True)
         return 2
 
+    # A second lab flips the store from single-lab local-private (anonymous
+    # reads/writes are the zero-login local flow) to multi-lab (edge auth).
+    # Test the multi-lab boundary explicitly so the result does not depend
+    # on how many labs a previous suite created.
+    code, lab, _ = req("POST", "/api/tenants", {
+        "id": f"scenario-lab-{stamp}", "display_name": "Scenario Lab",
+    })
+    check("security: second lab provisioned", code == 201, f"{code} {lab}")
+    lab_id = (lab or {}).get("id", f"scenario-lab-{stamp}")
+    code, lab_sess, _ = req("POST", "/api/sessions", {
+        "title": "scenario multi-lab session", "tenant_id": lab_id,
+    })
+    check("security: session minted in the second lab", code == 201, f"{code} {lab_sess}")
+
     # --- security boundary -------------------------------------------------
     code, _, _ = req("GET", "/api/sessions", token=None)
     check("security: sessions require auth", code == 401, f"got {code}")
@@ -91,11 +105,10 @@ def main() -> int:
     check("security: session create", code == 201 and sess.get("id"), f"{code} {sess}")
     sid = sess.get("id", "")
     code, out, _ = req("GET", "/api/sessions/does-not-exist/missions")
-    gap("security: unknown session mission list returns 200", f"got {code} {out}")
+    check("security: unknown session mission read refused", code in (401, 404), f"got {code} {out}")
     for path in ("claims", "messages"):
         code, out, _ = req("GET", f"/api/sessions/does-not-exist/{path}")
-        if code == 200:
-            gap(f"security: unknown session {path} list returns 200", f"got {code} {out}")
+        check(f"security: unknown session {path} read refused", code in (401, 404), f"got {code} {out}")
     code, _, _ = req("POST", "/api/sessions", body=b"{not-json")
     check("validation: malformed session JSON refused", code == 400, f"got {code}")
 

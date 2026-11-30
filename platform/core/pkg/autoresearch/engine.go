@@ -260,17 +260,15 @@ func (e *LoopEngine) SetSpendReservation(total float64) {
 	e.spendReservedTotal = total
 }
 
-// ClearSpendReservation zeroes the engine mirrors after the server
+// ClearSpendReservation zeroes the reservation mirror after the server
 // releases the row claim (I3): without this, the next persist would
-// resurrect the reservation from State and double-release. Called with
-// the engine present; row-absent engines (restart) have no mirrors.
+// resurrect the reservation from State and double-release. Consumed spend
+// is measured money already spent and stays on the record (AUTO-02).
 func (e *LoopEngine) ClearSpendReservation() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.spendReservedTotal = 0
-	e.spendConsumed = 0
 	e.state.ReservedAmount = 0
-	e.state.ConsumedAmount = 0
 }
 
 // LastActivity returns the last observed work instant (S3 sweeper input).

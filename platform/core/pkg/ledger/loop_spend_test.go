@@ -74,8 +74,8 @@ func TestClaimLoopSpendOnce(t *testing.T) {
 		t.Fatalf("second claim must be a no-op receipt: %v %v", ok, err)
 	}
 	got, _ := l.GetLoopState("loop-spend")
-	if got.ReservedAmount != 0 || got.ConsumedAmount != 0 {
-		t.Fatalf("claimed row must read zero: %+v", got)
+	if got.ReservedAmount != 0 || got.ConsumedAmount != 0.5 {
+		t.Fatalf("claimed row must release reserved and preserve measured consumed: %+v", got)
 	}
 	// Missing loop: no-op, never error.
 	_, _, ok, err = l.ClaimLoopSpend("missing")

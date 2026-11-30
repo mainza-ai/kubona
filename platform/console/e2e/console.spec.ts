@@ -331,7 +331,7 @@ test.describe('Kubona console against the real local stack', () => {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sid, source_job_id: source, shots: 128, backend: 'ibm_fez' }),
+        body: JSON.stringify({ session_id: sid, source_job_id: source, shots: 128, backend: 'ibm_fez', budget_usd: 1 }),
       });
       return { status: res.status, body: await res.json() };
     }, { base: apiUrl, sid: sessionId, source: spinId });
@@ -342,7 +342,7 @@ test.describe('Kubona console against the real local stack', () => {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sid, source_job_id: source, shots: 128, backend: 'ibm_fez' }),
+        body: JSON.stringify({ session_id: sid, source_job_id: source, shots: 128, backend: 'ibm_fez', budget_usd: 1 }),
       });
       return { status: res.status, body: await res.json() };
     }, { base: apiUrl, sid: sessionId, source: spinId });

@@ -51,7 +51,7 @@ func (s *Server) finalizeTribunalPayload(sessionID, prompt string, eventsBefore 
 	// below can attribute this turn's tools instead of passing nil.
 	s.auditTribunalTools(sessionID, res.Turns)
 	// Add final assistant consensus with proposal
-	assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", res.Synthesis, res.ProposalJSON)
+	assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", ensureAssistantText(res.Synthesis, nil, res.ProposalJSON != nil), res.ProposalJSON)
 
 	tribOutcome := "consensus-failed"
 	tribVerdict := "contested"
