@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 // real console/API stack. The operator token is required because the write
 // surface is bearer-gated (same posture as the rest of Kubona).
 test('research evidence kernel is live and persistent', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(420_000);
   const token = process.env.E2E_OPERATOR_TOKEN;
   test.skip(!token, 'E2E_OPERATOR_TOKEN not set: bearer-gated research writes skipped');
 

@@ -1,0 +1,96 @@
+"""CLI for autonomous scientific missions."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import uuid
+
+from kubona.mission.client import KubonaClient
+from kubona.mission.controller import run_mission
+from kubona.mission.models import Constraints, Mission, SuccessCriteria
+from kubona.mission.store import MissionStore
+
+
+def _print(obj) -> None:
+    json.dump(obj, sys.stdout, indent=2, sort_keys=True)
+    sys.stdout.write("\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="kubona-mission")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    start = sub.add_parser("start")
+    start.add_argument("--objective", required=True)
+    start.add_argument("--domain", default="experiment",
+                       choices=["experiment", "qec", "math", "advantage", "ml"])
+    start.add_argument("--success", default="plan_completed",
+                       choices=["plan_completed", "verified_claim", "proof_checked", "advantage_certified", "metric"])
+    start.add_argument("--success-value", default="")
+    start.add_argument("--budget", type=float, default=5.0)
+    start.add_argument("--max-steps", type=int, default=5)
+    start.add_argument("--deadline", type=int, default=3600)
+    start.add_argument("--session-id", default="")
+    start.add_argument("--json", action="store_true")
+
+    status = sub.add_parser("status")
+    status.add_argument("mission_id")
+    status.add_argument("--json", action="store_true")
+    sub.add_parser("list")
+    stop = sub.add_parser("stop")
+    stop.add_argument("mission_id")
+    resume = sub.add_parser("resume")
+    resume.add_argument("mission_id")
+    resume.add_argument("--max-steps", type=int, default=0)
+
+    args = ap.parse_args(argv)
+    store = MissionStore()
+    client = KubonaClient()
+
+    if args.cmd == "start":
+        sid = args.session_id or client.create_session(f"mission: {args.objective[:60]}")
+        client.set_autonomy(sid, args.budget)
+        mission = Mission(
+            mission_id="mis_" + uuid.uuid4().hex[:12],
+            session_id=sid,
+            objective=args.objective,
+            domain=args.domain,
+            success=SuccessCriteria(kind=args.success, value=args.success_value or None),
+            constraints=Constraints(budget_usd=args.budget, max_steps=args.max_steps,
+                                    deadline_seconds=args.deadline),
+        )
+        mission.validate()
+        store.save(mission)
+        done = run_mission(mission, store=store, client=client)
+        _print(done.to_dict())
+        return 0 if done.status == "completed" else 1
+    if args.cmd == "status":
+        _print(store.load(args.mission_id).to_dict())
+        return 0
+    if args.cmd == "list":
+        _print([m.to_dict() for m in store.list()])
+        return 0
+    if args.cmd == "stop":
+        m = store.load(args.mission_id)
+        m.status = "aborted"
+        m.blocker = "operator aborted the mission"
+        store.save(m)
+        _print(m.to_dict())
+        return 0
+    if args.cmd == "resume":
+        m = store.load(args.mission_id)
+        if m.status in ("completed", "aborted"):
+            print(f"cannot resume mission in status {m.status}", file=sys.stderr)
+            return 2
+        m.status = "running"
+        done = run_mission(m, store=store, client=client,
+                           max_steps=args.max_steps or None)
+        _print(done.to_dict())
+        return 0 if done.status == "completed" else 1
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

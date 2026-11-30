@@ -7773,3 +7773,10 @@ skipped is the exact failure this incident is about:
 - Web+Lacuna synthesis: REE (86%/81% expert-beating, unsaturated, 12h budgets), SCI-AGENT-EXAM (26% >0.95), Autonomous Science Bench (discovery+learning gates; 72%/5-of-30), AIRS-Bench (4/20), NatureBench (17.8% clear improvement), AstaBench (2,400+), Into the Unknown (0/135 conditions, 114 integrity failures), AI Scientist (workshop pass, naive/incorrect/hallucinated), Co-Scientist (generate/reflect/rank/evolve/proximity/meta-review), AlphaProof Nexus (9/353 Erdős, 44/492 OEIS), h1 (simple Lean loop, misformalizations), IBM verifiable advantage (0.349 fidelity; classical challenger), A-Lab (36/40; novelty-definition correction), long-horizon safety (compounding oversight capacity).
 - Updated mission plan to **M0–M7** with integrity, dual gates, formalization audit, classical challenger, novelty class, oversight capacity, external benchmark gate; closed Q-111…Q-118.
 - New source: [[source-autonomous-science-frontier-2026]]. No mission code landed; no push.
+
+## [2026-11-29] decision | Autonomous mission runner MVP — M0/M1/M2 implemented
+
+- Added `platform/kubona/mission` and `kubona mission`: durable mission contract/store/lease, bounded controller with checkpoint/resume and budget/deadline/step/no-progress stops, experiment adapter using LLM hypotheses → tournament → plan → act risk gate → job → claim, fail-closed math/advantage adapters, and Ed25519-signed reports.
+- Live: experiment mission **completed** one plan/job/claim step with signed report; math mission blocked on missing comparator key/proof synthesis; advantage mission blocked on missing classical challenger.
+- Red-team fixes: path-traversal mission-ID guard, no auto-approval bypass, no `shell=True`, atomic lease.
+- Full matrix: Python **1,482 passed / 0 skips** (sandbox enabled), Playwright **38/38**, full Go green. Remaining: Mission Control console/API, availability portfolio, oversight-capacity metrics, external benchmark gate, real proof/advantage adapters. No push.
