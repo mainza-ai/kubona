@@ -49,7 +49,7 @@ console presentation), not hidden shortcuts.
 | **RT-03** | High | Reproduction executed a command but never checked expected output, and the Go executor omitted `--cap-drop ALL`. | **Fixed:** `expect_stdout_contains` is verified after execution; executor now drops all capabilities; tests cover both. |
 | **RT-04** | Medium | Persistent twin store accepted `NaN`/`Inf` metrics, poisoning drift arithmetic. | **Fixed:** finite validation on save; regression test. |
 | **RT-05** | Medium | `CausalGraph.TopologicalOrder` iterated a map, so the same DAG could return different orders. | **Fixed:** sorted node iteration; determinism test. |
-| **RT-06** | Medium | New research/literature code had 61–62% coverage; `Run` dispatch, persistence paths, and several refusal branches were unexercised. | **Fixed:** adversarial tests for dispatch, persistence, invalid metrics, capacity errors, initialization, empty queries, and service paths; coverage 70%. |
+| **RT-06** | Medium | New research/literature code had 61–62% coverage; `Run` dispatch, persistence paths, and several refusal branches were unexercised. | **Fixed:** adversarial tests for dispatch, persistence, invalid metrics, capacity errors, initialization, empty queries, refusal branches, and every Go service kind; coverage **78.6%**. |
 | **RT-07** | Medium | PRA-04 stopped at GP-EI; no shadow promotion decision existed. | **Fixed:** forward selector backtest + `selector_backtest` API + promotion gate + live check. |
 | **RT-08** | Medium | PRA-15 generated benchmarks but had no eval runner. | **Fixed:** seeded answer-bearing tasks evaluated through the live model; `benchmark-eval` CLI + live check. |
 | **RT-09** | Medium | 39 Python skips could hide untested paths. | **Closed for this host:** 36 Docker/sandbox skips ran explicitly and passed (94 tests); only 3 optional-SDK tests remain dependency-gated. |
@@ -76,8 +76,7 @@ console presentation), not hidden shortcuts.
 
 1. **RT-12 proof/payment:** the Lean module already marks `deposit_eligible:false` and states its positivity-only scope; keep the payment broadcast disabled until the Phase-5 rail.
 2. **RT-12 vendor truth:** IonQ/other placeholders stay `status: planned` until a recorded live run; no capability claim from schema rows.
-3. **RT-06 coverage:** raise research/literature to ≥75% with branch tests for corrupt JSON, Docker failures, and HTTP error parsing.
-4. **RT-09 environment:** only the three optional-SDK tests (langgraph/pytket/pyquil) remain dependency-gated; the Docker/sandbox suites now run (94 passed).
+3. **RT-09 environment:** only the three optional-SDK tests (langgraph/pytket/pyquil) remain dependency-gated; the Docker/sandbox suites now run (94 passed).
 
 ## Relation to the plan
 
