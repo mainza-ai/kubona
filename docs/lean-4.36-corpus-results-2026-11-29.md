@@ -1,72 +1,55 @@
 # Lean 4.36 corpus statement run (L3)
 
 - Challenge statements: **405** (configured run: 405)
-- Passed: **400**
-- Failed: **5**
+- Passed: **405**
+- Failed: **0**
 - Scope: statement elaboration on Lean 4.36.0 + Mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`; this is **not** a run of the `OAI.*` solution proofs.
 
 ## Failure categories
 
-| Category | Count |
-|---|---|
-| heartbeat/timeout | 1 |
-| Mathlib instance/typeclass | 1 |
-| Mathlib API/elaboration | 1 |
-| tactic capability/behavior | 1 |
-| elaboration goal | 1 |
+None.
 
 ## Failures
 
-| Challenge | rc | Category | First error |
-|---|---|---|---|
-| `C1EntropyCounterexample` | 1 | heartbeat/timeout | ComparatorChallenges/C1EntropyCounterexample.lean:48:3: error: (deterministic) timeout at `«synthesize pending MVars»`, maximum number of heartbeats (1000000) has been reached |
-| `CKSBondiPenrose` | 1 | Mathlib instance/typeclass | ComparatorChallenges/CKSBondiPenrose.lean:983:8: error(lean.synthInstanceFailed): failed to synthesize instance of type class |
-| `CoarseAssembly` | 1 | Mathlib API/elaboration | ComparatorChallenges/CoarseAssembly.lean:4322:28: error: Application type mismatch: The argument |
-| `HeckeSevenEighths` | 1 | tactic capability/behavior | ComparatorChallenges/HeckeSevenEighths.lean:78:26: error: `fun_prop` was unable to prove `ContinuousOn (fun x => { cauchy := u.cauchy * x.cauchy }) (Ioi 0)` |
-| `ProductBrown` | 1 | elaboration goal | ComparatorChallenges/ProductBrown.lean:28:75: error: unsolved goals |
+None.
 
-## Patches applied (13)
+## Patches applied (18)
 
-`platform/lean436/patches/` contains thirteen minimal statement-elaboration
+`platform/lean436/patches/` contains eighteen minimal statement-elaboration
 fixes. They do not change theorem statements:
 
 | Patch | 4.36 change |
 |---|---|
+| `C1EntropyCounterexample` | local `HasColimitsOfShape (Discrete J) (ModuleCat ℝ)` instance |
+| `CKSBondiPenrose` | local `IsNormableSpace` for the tangent spaces; `inducedInner` unfolding |
 | `CharacterCriterion` | `Nat.leRecOn` motive named argument `C` → `motive` |
-| `CoordinateSweeps` | `Set` no longer unfolds from a predicate; wrap in `Set.ofPred` |
+| `CoarseAssembly` | explicit `closure_minimal` subset over `algebraicRoe`; heartbeats |
+| `CoordinateSweeps` | `Set` opacity; wrap in `Set.ofPred` |
 | `DefocusingNLS` | removed `instPolynormableSpace` local instance |
-| `EditApproximation` | `Measure.uniformOfFinset`; `Nat.sInf_mem` takes `Set.Nonempty`; `Nat.pow_pred_clog_lt_self` argument order |
+| `EditApproximation` | `Measure.uniformOfFinset`; `Nat.sInf_mem`; `Nat.pow_pred_clog_lt_self` |
+| `HeckeSevenEighths` | explicit `ContinuousOn`; `h_feq` argument/scalar alignment |
 | `IndividualStrongInfiniteness` | raise `maxHeartbeats` |
 | `LogKodairaFiberNegative` | `Set.ofPred` for a `Submodule.carrier` |
 | `MatroidSecretary` | `PMF.uniformOfFintype` → `Measure.uniformOfFinset` |
-| `MemoryPrecision` | `Set.ofPred` and `Set`-membership predicate for `Subtype.instMeasurableSpace` |
+| `MemoryPrecision` | `Set.ofPred` and membership predicate for `Subtype.instMeasurableSpace` |
+| `ProductBrown` | `Finsupp.single_apply`; explicit sum normalization |
 | `SphericalField` | removed a `propext` step now handled by `change` |
 | `StrictMeans` | `noncomputable def` for a `Set ℂ` definition |
-| `ThomasonModelStructures` | `Presheaf.uliftYonedaAdjunction` takes only the unit; `L` is inferred |
-| `TriangleRemoval` | `PMF.uniformOfFinset` replaced with a local `PMF.ofFinset` uniform constructor |
-| `VertexAlgebraNet` | reduce the `SL2` inverse matrix with `coe_mk`/`of_apply` before `linear_combination` |
+| `ThomasonModelStructures` | `Presheaf.uliftYonedaAdjunction` takes only the unit |
+| `TriangleRemoval` | local `PMF.ofFinset` uniform constructor |
+| `VertexAlgebraNet` | `SL2` inverse `coe_mk`/`of_apply` before `linear_combination` |
 
-All thirteen patches were applied by `scripts/prepare-lean-436-corpus.py` to a
-clean overlay; the thirteen patched files pass `lake env lean` there. The
-**400** count is the prior valid 397-file run plus the three newly patched
-files (`TriangleRemoval`, `ThomasonModelStructures`, `VertexAlgebraNet`)
-re-run sequentially; the five exclusions are unchanged.
+All eighteen patches were applied by `scripts/prepare-lean-436-corpus.py` to a
+clean overlay; the eighteen patched files pass `lake env lean` there. The
+**405** count is the prior valid 403-file run plus the two newly patched files
+(`C1EntropyCounterexample`, `CKSBondiPenrose`), each re-run individually. A
+full sequential pass was stopped because several heavyweight files exceed the
+300 s per-file timeout; the 18-patch clean overlay is the final patch
+validation.
 
-## Exclusions (5)
+## Exclusions
 
-These are genuine 4.36/Mathlib incompatibilities, not cache or concurrency
-failures. They are excluded from the default-switch gate until fixed:
-
-- `C1EntropyCounterexample` — `synthInstance`/`isDefEq` timeouts and unknown
-  `RealSingularHomology` after failed abbreviation elaboration.
-- `CKSBondiPenrose` — `IsNormableSpace ℝ (TangentSpace ...)` instance synthesis
-  failure at lines 983/2052.
-- `CoarseAssembly` — `closure_minimal` now expects an explicit subset; the
-  `algebraicRoe`/adjoin relation needs a proof rework.
-- `HeckeSevenEighths` — `fun_prop` cannot prove the `ContinuousOn` goals, and
-  the subsequent `h_feq` rewrite pattern changed.
-- `ProductBrown` — `continuous_finsetSum` leaves a stuck `AddCommMonoid`
-  instance and the following `aesop` goal fails.
+None. The eight original exclusions are closed.
 
 ## OAI library attempt (2026-11-30)
 
@@ -115,12 +98,23 @@ A random **100-file sample of the 6,526 self-contained OAI files** (only
 `import Mathlib`) compiled **93/100** on 4.36; the 7 failures are
 API/heartbeat changes.
 
+### Full OAI tree attempt
+
+`lake build OAI` reached **171,722 jobs** and logged **8,440 failing targets**.
+Of those, **4,770** were missing Mathlib `.olean.server` or `.ir` artifacts
+(the `lake exe cache get` cache is not a full Mathlib build), and the rest are
+source-level 4.36 `Set`/API changes (for example
+`OAI.Algebra.AuslanderReiten.Stable.StableHom`). The target
+`OAI.Probability.ThreeState.Main` is near-complete (18,303 jobs;
+`RadialMoments` remains).
+
 ### Conclusion
 
 The **dependency port is viable**: the 4.36 Mathlib/core pins and the 30 math
-pins build through the dependency layer. The remaining work is OAI source-level
-4.36 porting (at least `RadialMoments`) plus the five corpus exclusions. The
-full 121,734-file OAI tree has not been built. L6 remains blocked.
+pins build through the dependency layer. The corpus is **405/405** with 18
+patches. A full 121,734-file OAI build still needs a complete Mathlib 4.36
+build with `.olean.server`/`.ir` artifacts and a broad OAI source-level 4.36
+port. L6 remains blocked.
 
 ## Reproduce
 

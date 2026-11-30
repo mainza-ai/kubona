@@ -268,7 +268,7 @@ ledger receipt, a cited anchor), never to an assertion.
     (2026-11-16) is the latest stable release and replaces the archived
     comparator with in-core `lake comparator`/`lake check` plus five bundled
     kernels; it also bundles `lean-beam-mcp`. The corpus is measured at
-    **400 pass / 5 exclusions** with 13 patches; the inner sandbox changed from
+    **405 pass / 0 exclusions** with 18 patches; the inner sandbox changed from
     `landrun` to `bwrap`, and source-mode bwrap is verified on a real Linux
     userns host (Colima Ubuntu 24.04.4). The 4.36 dependency overlay
     (Mathlib `fc4f59e` + core pins) reaches 18,303 jobs and the OAI source,

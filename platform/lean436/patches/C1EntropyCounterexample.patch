@@ -1,0 +1,12 @@
+--- a/ComparatorChallenges/C1EntropyCounterexample.lean
++++ b/ComparatorChallenges/C1EntropyCounterexample.lean
+@@ -41,6 +41,9 @@
+     (f : X → Y) (hf : Continuous f) : ContinuousMap X Y :=
+   ⟨f, hf⟩
+ 
++instance : ∀ (J : Type), Limits.HasColimitsOfShape (Discrete J) (ModuleCat ℝ) :=
++  fun _ => inferInstance
++
+ abbrev RealSingularHomology (n : ℕ) (X : Type) [TopologicalSpace X] :=
+   (((AlgebraicTopology.singularHomologyFunctor (ModuleCat ℝ) n).obj
+     (ModuleCat.of ℝ ℝ)).obj (TopCat.of X))
