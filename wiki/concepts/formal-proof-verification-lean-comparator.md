@@ -124,10 +124,17 @@ Verified behavior on a real challenge/solution pair:
   kernel replays the NDJSON export. The valid export passed; a `sorry` export
   was rejected.
 
-The corpus is not yet migrated: `openai/math` still pins 4.34.1 and Mathlib
-4.34.1, and 2 of 30 sampled challenge files fail on 4.36. The default rail
-therefore remains 4.34.1 until the full 405-challenge corpus and comparator
-gate pass. Full report and plan:
-[[lean-4-36-migration-audit-2026-11-29]].
+The 4.36 adapter is implemented: `LeanSandboxConfig.from_env`, the
+`lake comparator` source path, two-stage export builders,
+`verify_lean4_export`, the CLI `--mode export`, and
+`scripts/comparator-export-verify.py`. A live export run produced a signed
+`live_kernel_proven` attestation with `lean_toolchain=4.36.0`.
+
+The corpus is measured at **397/405 statements (8 documented exclusions)**;
+`openai/math` still pins 4.34.1 and the `OAI.*` solution build is not run. The
+default rail therefore remains 4.34.1 until the 8 exclusions and the solution
+build close. Full report and plan:
+[[lean-4-36-migration-audit-2026-11-29]]; corpus result:
+`docs/lean-4.36-corpus-results-2026-11-29.md`.
 
 See also [[lean4]], [[comparator]], [[openai-math]], [[autonomous-mathematical-discovery]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]], [[lean-4-36-migration-audit-2026-11-29]].

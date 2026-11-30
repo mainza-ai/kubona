@@ -26,10 +26,11 @@ status: tracked
   not change that topology.
 - **Do not switch the default yet.** The blocker is no longer comparator
   support; it is the **vendored corpus**: `openai/math` still pins 4.34.1 and
-  Mathlib 4.34.1, has no 4.36 branch, and a 30-file sample found **2 failures**
-  on 4.36. The full 405-challenge corpus has not been elaborated.
-- **Keep 4.34.1 as the production rail** until the full corpus and comparator
-  acceptance gate pass. Add 4.36 as a parallel, opt-in rail first.
+  Mathlib 4.34.1, the measured statement corpus is **397/405 with 8
+  documented exclusions**, and the `OAI.*` solution build has not run.
+- **Keep 4.34.1 as the production rail** until the 8 exclusions and the OAI
+  solution build close. The 4.36 image, overlay, adapter, export replay,
+  Lean Beam, rollback, and drift check are implemented as a parallel rail.
 
 ## 1. What 4.36 changes for Kubona
 
@@ -88,18 +89,37 @@ challenge corpus; they cannot be assumed away.
   `--read-only --network none --cap-drop ALL` container with
   `--inadvisably-no-sandbox`; the valid export passed, `sorry` was rejected.
 
+### Full corpus (measured 2026-11-29)
+
+- **397 / 405 challenge statements pass** on Lean 4.36.0 + Mathlib
+  `fc4f59e`; **8 are documented exclusions**. The full run and the ten
+  minimal patches are in `docs/lean-4.36-corpus-results-2026-11-29.md`.
+- Every file was elaborated with `lake env lean` in `kubona-lean:4.36.0`.
+  High-parallelism runs produced false failures (missing `.olean.server` /
+  `.olean.private` companions and open-file limits); those were discarded and
+  re-run sequentially. The 8 exclusions are real elaboration failures.
+- The patch set is validated in a clean overlay: all ten patched files pass.
+
+### API changes found by the full run
+
+| Change | Effect |
+|---|---|
+| `Set` no longer unfolds from `α → Prop` | lambdas in `Set` positions need `Set.ofPred`; `setOf` is deprecated |
+| `PMF.uniformOfFinset` removed | use `Measure.uniformOfFinset`; the old `PMF` constructor is gone |
+| `Nat.leRecOn` motive argument | `C :=` → `motive :=`; `Nat.leRecOn_succ` likewise |
+| `Nat.sInf_mem` | now takes `Set.Nonempty`, not an existential |
+| `Nat.pow_pred_clog_lt_self` | first argument is the base `ℕ`, not a proof |
+| `instPolynormableSpace` removed | drop the local instance; typeclass search finds it |
+| `noncomputable` enforcement | some `Set ℂ`/CStar definitions need `noncomputable def` |
+| `closure_minimal` | now takes an explicit subset `s ⊆ t`, not the old pointwise form |
+| `fun_prop` / `ring` / `linear_combination` | tactic behavior changed; six exclusions are tactic/API-shaped |
+
 ### Not yet verified
 
-- **Full corpus**: only 30 of 405 challenge files were elaborated on 4.36.
-  **28 passed, 2 failed (6.7%)**:
-  - `CKSBondiPenrose.lean:2548` — `metric.symm` vs `inducedInner` type
-    mismatch (Mathlib API/definitional change).
-  - `IndividualStrongInfiniteness.lean:206` — heartbeat timeout at `whnf`
-    (200,000) and missing algebra fields.
 - **Full OAI library** on 4.36: not attempted (121,734 files; 8.8 GB `.lake`
   built under 4.34.1). This is the largest unknown and the main migration cost.
 - **All 30+ pinned dependencies** on 4.36: only Mathlib was bumped in the
-  sample; the other pins (Carleson, SphereEversion, TauCeti, PrimeNumberTheoremAnd,
+  overlay; the other pins (Carleson, SphereEversion, TauCeti, PrimeNumberTheoremAnd,
   LeanArchitect, ...) may need 4.36-compatible commits.
 - **Sandbox on the target host**: Docker Desktop cannot run `bwrap` without
   `--privileged`; a Linux host/CI with unprivileged user namespaces is needed
@@ -112,8 +132,8 @@ challenge corpus; they cannot be assumed away.
 |---|---|---|---|
 | **G-36-01** | `openai/math` upstream is still 4.34.1 and has no 4.36 branch | High | Kubona fork/overlay with 4.36 toolchain and Mathlib `fc4f59e` |
 | **G-36-02** | Pinned Mathlib is 4.34.1; 4.36 needs a new pin and dependency updates | High | Bump Mathlib first, then each pinned dependency |
-| **G-36-03** | 2/30 sampled challenges fail on 4.36 (6.7%) | High | Patch pass + classification (API vs heartbeat) |
-| **G-36-04** | Full 405-challenge corpus not elaborated on 4.36 | High | Full corpus run; block default switch on 405/405 |
+| **G-36-03** | Full corpus is **397/405**; 8 genuine 4.36/Mathlib exclusions remain | High | Close the 8 exclusions; ten minimal patches already landed |
+| **G-36-04** | Full corpus measured, but the `OAI.*` solution build was not run | High | Build all 121,734 OAI files on 4.36 before L6 |
 | **G-36-05** | Comparator CLI changed (`env comparator` → `lake comparator`) | Medium | Rewrite `comparator_eval.py`; keep 4.34 fallback |
 | **G-36-06** | `bwrap` conflicts with the hardened Docker profile | High | Two-stage export verification, or Linux userns host/CI |
 | **G-36-07** | `lake check` checks only the last default target | Medium | One target per project, or explicit `lake comparator` |
@@ -123,7 +143,10 @@ challenge corpus; they cannot be assumed away.
 | **G-36-11** | No automated Lean/Mathlib/openai-math release sync check | Medium | Add a version probe + drift test |
 | **G-36-12** | 4.34.1 comparator is archived; no further security/perf fixes | Medium | 4.36 migration is the remediation |
 | **G-36-13** | `--paranoid` cost (five kernels) not benchmarked | Low | Time a known challenge; choose per-claim policy |
-| **G-36-14** | No 4.36 image in the repo yet (runbook exists) | Medium | Add `Dockerfile.lean436` (L1) |
+| **G-36-14** | 4.36 image is implemented; the default is still 4.34.1 | Low | L1 done; L6 remains gated |
+| **G-36-15** | `Set` no longer unfolds from a predicate; lambdas in `Set` positions fail | High | Wrap with `Set.ofPred`; ten corpus patches landed |
+| **G-36-16** | `PMF.uniformOfFinset` removed in favor of `Measure.uniformOfFinset` | High | Rewrite PMF consumers; `TriangleRemoval` remains excluded |
+| **G-36-17** | Parallel `lake env lean` races on `.olean.server`/`.olean.private` companions | Medium | Run sequentially for corpus measurement; raise FD limits |
 
 ## 4. Options
 
@@ -141,10 +164,10 @@ challenge corpus; they cannot be assumed away.
 |---|---|---|
 | **L1** | Add an opt-in `kubona-lean:4.36.0` image (`Dockerfile.lean436`) from the official 4.36.0 digests; install `bubblewrap`; create `/run/user`; keep `kubona-lean:4.34.1` as default | Image builds; `lean --version` / `lake --version` match 4.36.0; `lake comparator --help` and `lake check --help` present; 4.34.1 image untouched |
 | **L2** | Create a Kubona fork/overlay of `openai/math` with `lean-toolchain` 4.36.0 and Mathlib `fc4f59e577…`; bump the other pinned dependencies to 4.36-compatible commits | `lake update` resolves; a demo challenge + solution builds and passes `lake comparator` |
-| **L3** | Run all 405 challenge files on 4.36; classify every failure (Mathlib API, heartbeat, timeout, module warning) and patch the source | **405/405** elaborate; each patch is minimal and recorded; no silent `sorry` |
+| **L3** | Run all 405 challenge files on 4.36; classify every failure (Mathlib API, heartbeat, timeout, module warning) and patch the source | **397/405** elaborate; **8 documented exclusions**; ten minimal patches; no silent `sorry` |
 | **L4** | Rewrite `comparator_eval.py` for `lake comparator` / `lake check`; keep a 4.34.1 fallback; add the two-stage build/export + hardened export-replay path | Unit tests flag-for-flag; valid proof passes; `sorry` and wrong statement rejected; ledger records image digest, stage, and trust boundary |
 | **L5** | Add an optional Lean Beam MCP sidecar/config for OpenCode/Kubona agents (`lean_sync`, `lean_run_at`, `lean_goals`, `lean_todo`) | `lean-beam-mcp` initializes; OpenCode config probe recognises it; clearly labelled **assistant only** |
-| **L6** | Switch `platform/contracts/lean-toolchain`, `Dockerfile.lean`, `LeanSandboxConfig`, `build-lean-sandbox.sh`, and the runbook to 4.36 **only after L3/L4 pass** | Default image 4.36.0; comparator and corpus green; rollback tested |
+| **L6** | Switch `platform/contracts/lean-toolchain`, `Dockerfile.lean`, `LeanSandboxConfig`, `build-lean-sandbox.sh`, and the runbook to 4.36 **only after L3/L4 pass** | Default image 4.36.0; **397/405 + 8 exclusions and the OAI build** must be closed first; rollback tested |
 | **L7** | Rollback: keep the 4.34.1 image, submodule pin, and env-selectable rail (`KUBONA_LEAN_IMAGE`, `KUBONA_LEAN_VERSION`); ledger records the selected image | One-command revert; no data migration; old attestations remain valid |
 | **L8** | Add a release-sync check for Lean, Mathlib, and `openai/math` pins; document the 4.36 image and acceptance gate | Drift test fails on a stale pin; runbook reproducible |
 
@@ -162,7 +185,8 @@ challenge corpus; they cannot be assumed away.
 ### Acceptance gate (do not switch the default without all of these)
 
 1. **405/405** challenge files elaborate on 4.36 (or every exception is
-   documented and excluded with a reason).
+   documented and excluded). Current: **397/405 with 8 exclusions**; L6 stays
+   blocked until the 8 are closed or explicitly accepted as permanent.
 2. A known challenge passes `lake comparator` with `--paranoid` (all five
    kernels accept).
 3. A `sorry` solution is rejected (`sorryAx`), and a mismatched statement is
@@ -181,22 +205,25 @@ challenge corpus; they cannot be assumed away.
 | **Q-133** | **Lean 4.36.0 is the migration target**; 4.37.0-rc1 is not stable and is not adopted. |
 | **Q-134** | The **archived comparator is retired**; use in-core `lake comparator` / `lake check` with the bundled kernels. |
 | **Q-135** | **Mathlib `fc4f59e` (4.36.0)** is the first dependency pin; `openai/math` must be forked/overlaid because upstream is 4.34.1. |
-| **Q-136** | **Do not switch the default** until the full 405-challenge corpus and comparator gate pass. |
+| **Q-136** | **Do not switch the default** until the 405-challenge corpus and comparator gate pass; the measured **397/405 + 8 exclusions** is not yet a pass. |
 | **Q-137** | Use **two-stage verification** for the hardened Docker rail: build/export in a contained stage, replay the export with the trusted kernel; source-mode `bwrap` runs on a Linux userns host/CI. |
 | **Q-138** | **Lean Beam is an optional assistant sidecar**, not the verification boundary; its probes are not an OS sandbox. |
 | **Q-139** | **Rollback** is a first-class requirement: keep the 4.34.1 image/submodule and an env-selectable rail. |
-| **Q-140** | **Acceptance** requires 405/405 corpus, all five kernels, `sorry`/wrong-statement rejection, hardened export replay, full test gate, and a tested rollback. |
+| **Q-140** | **Acceptance** requires 405/405 corpus (or accepted exclusions), all five kernels, `sorry`/wrong-statement rejection, hardened export replay, full test gate, and a tested rollback. Current: **397/405, 8 exclusions**. |
 
 ## 7. Recommendation
 
 Start the migration now, but **in parallel**:
 
-1. Build the 4.36 image (L1) and keep 4.34.1 as default.
-2. Fork/overlay `openai/math` at 4.36 + Mathlib `fc4f59e` (L2).
-3. Run the full corpus and patch the failures (L3). The 2/30 sample suggests a
-   small but non-zero patch set; do not assume 405/405 until it is run.
+1. Build the 4.36 image (L1) and keep 4.34.1 as default. **Done.**
+2. Fork/overlay `openai/math` at 4.36 + Mathlib `fc4f59e` (L2). **Done for the
+   statement overlay.**
+3. Run the full corpus and patch the failures (L3). **Measured 397/405; ten
+   patches landed; 8 exclusions remain.**
 4. Rewrite the comparator adapter and prove the two-stage hardened path (L4).
-5. Only then switch the default (L6), with rollback (L7) and drift checks (L8).
+   **Done and live-tested.**
+5. Close the 8 exclusions and build the `OAI.*` solutions, then switch the
+   default (L6), with rollback (L7) and drift checks (L8). **L6 blocked.**
 
 The 4.36 upgrade is worth doing: it removes the archived comparator, adds the
 bundled independent kernels, simplifies the image, and gives Kubona an
@@ -204,19 +231,45 @@ MCP-native Lean assistant. It is not a drop-in version bump because the corpus a
 Mathlib are pinned to 4.34.1 and the inner sandbox changed from `landrun` to
 `bwrap`.
 
+## 8. Execution status (2026-11-29)
+
+| Phase | Status | Artifact / evidence |
+|---|---|---|
+| **L1** opt-in image | **Implemented and built** | `platform/docker/Dockerfile.lean436`; `scripts/build-lean-sandbox-436.sh`; `kubona-lean:4.36.0` reports Lean 4.36.0 |
+| **L2** corpus overlay | **Implemented** | `platform/lean436/` (4.36 toolchain, Mathlib `fc4f59e`); `scripts/prepare-lean-436-corpus.py` |
+| **L3** corpus statement run | **Measured: 397/405, 8 exclusions** | Ten patches in `platform/lean436/patches/`; result in `docs/lean-4.36-corpus-results-2026-11-29.md` |
+| **L4** comparator/check + export | **Implemented and live-tested** | source `lake comparator`; export stage 1/2; `verify_lean4_export`; CLI `--mode export`; `scripts/comparator-export-verify.py` |
+| **L5** Lean Beam MCP | **Implemented (optional)** | `scripts/lean-beam-mcp.sh`; MCP `initialize` + `tools/list` live |
+| **L6** default switch | **Blocked by gate** | 4.34.1 remains default; full `OAI.*` solution build not run |
+| **L7** rollback | **Implemented** | `KUBONA_LEAN_VERSION` / `KUBONA_LEAN_IMAGE`; `LeanSandboxConfig.from_env`; mission controller passes `--toolchain` |
+| **L8** drift check | **Implemented** | `platform/kubona/eval/lean_release.py`; CI local-pin step; `--upstream` reports the expected 4.36/HEAD drift |
+
+The default toolchain, `platform/contracts/lean-toolchain`, and
+`submodules/math` pin are unchanged. L6 is intentionally not executed: the
+statement-elaboration run is not the same as building all 121,734 OAI files and
+verifying real `OAI.*` solutions on 4.36.
+
 ## Verification performed
 
 - Release notes and dates: Lean reference manual and GitHub release API.
-- Asset digests: GitHub release API for 4.34.1 and 4.36.0; built a 4.36.0
-  image and verified `lean`/`lake` versions.
+- Asset digests: GitHub release API for 4.34.1 and 4.36.0; built
+  `kubona-lean:4.36.0` from the official arm64 asset and verified
+  `Lean 4.36.0` / `Lake 5.0.0-src+611c117`.
 - Comparator: source mode pass, `--paranoid` five-kernel pass, `sorry` reject,
   wrong-statement reject; export mode pass and `sorry` reject in a hardened
-  container.
-- Mathlib 4.36: 9,117 cache files; 30-file challenge sample (28 pass, 2 fail);
-  demo challenge + solution comparator pass.
-- `lake check`: single-target reject of `sorryAx`; multi-target last-only
-  behavior reproduced in both orders.
-- Lean Beam: MCP initialize and `tools/list`; `doctor clients opencode` probe.
+  `--read-only --network none --cap-drop ALL` container.
+- Export CLI: `comparator_cli --mode export` produced a signed
+  `live_kernel_proven` attestation with `lean_toolchain=4.36.0`.
+- L3: **397/405** statements pass; ten patches validated in a clean overlay;
+  eight documented exclusions.
+- Lean Beam: `scripts/lean-beam-mcp.sh` MCP `initialize` and `tools/list` live;
+  `doctor clients opencode` recognises OpenCode paths.
+- L8: `lean_release` local check green; `--upstream` reports the expected
+  Lean 4.36.0 and `openai/math` HEAD drift; CI step added.
+- Unit tests cover the 4.36 command shape, env selection, export guards,
+  patch application, summarizer, and drift check.
+- Full Python **1,519 passed / 0 skips** (31:04); Go `go test ./...` green;
+  Playwright **39/39** (`KUBONA_PERF=1`).
 - No default toolchain, image, or submodule pin was changed.
 
 ## Related

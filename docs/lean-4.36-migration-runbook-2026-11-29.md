@@ -1,8 +1,57 @@
 # Lean 4.36 migration runbook (2026-11-29)
 
-Status: **opt-in / proposed**. The default rail remains Lean **4.34.1** until
-the acceptance gate in §7 passes. This runbook records the verified 4.36.0
-facts and the concrete implementation path; it does not switch the default.
+Status: **opt-in, implemented; default remains 4.34.1**. The default rail stays
+Lean **4.34.1** until the acceptance gate in §7 passes. This runbook records the
+verified 4.36.0 facts and the concrete implementation path.
+
+## 0. Implementation status (2026-11-29)
+
+| Phase | Status | Artifact |
+|---|---|---|
+| **L1** opt-in image | **Implemented and built** | `platform/docker/Dockerfile.lean436`, `scripts/build-lean-sandbox-436.sh`; `kubona-lean:4.36.0` verified |
+| **L2** corpus overlay | **Implemented** | `platform/lean436/` (`lean-toolchain`, `lakefile.toml`), `scripts/prepare-lean-436-corpus.py` |
+| **L3** full corpus | **Measured: 397/405, 8 exclusions** | 405 statements on Mathlib `fc4f59e`; ten patches in `platform/lean436/patches/`; see `docs/lean-4.36-corpus-results-2026-11-29.md` |
+| **L4** comparator/check + export | **Implemented and live-tested** | `LeanSandboxConfig.from_env`, `lake comparator` source path, export builders, `verify_lean4_export`, CLI `--mode export`, `scripts/comparator-export-verify.py` |
+| **L5** Lean Beam MCP | **Implemented (optional)** | `scripts/lean-beam-mcp.sh`; MCP `initialize`/`tools/list` live |
+| **L6** default switch | **Blocked by gate** | 4.34.1 remains the default; full OAI solution build not run |
+| **L7** rollback | **Implemented** | `KUBONA_LEAN_VERSION`, `KUBONA_LEAN_IMAGE`, `LeanSandboxConfig.from_env`; mission controller passes `--toolchain` |
+| **L8** drift check | **Implemented** | `platform/kubona/eval/lean_release.py`, CI local-pin step; `--upstream` reports expected drift |
+
+**Verification gate:** live 4.36 comparator/export/Beam runs passed; full
+Python **1,519 passed / 0 skips**; Go green; Playwright **39/39**. Corpus:
+**397/405, 8 documented exclusions**.
+
+### Implemented commands
+
+```bash
+# L1: build the opt-in image
+scripts/build-lean-sandbox-436.sh
+
+# L2/L3: materialize the 4.36 statement overlay (Mathlib fc4f59e + patches)
+scripts/prepare-lean-436-corpus.py --out /tmp/kubona-lean436-corpus --force
+cd /tmp/kubona-lean436-corpus
+lake update && lake exe cache get
+# then run the 405 files (sequentially for reliable module-system companions)
+
+# L4: two-stage export verification (build/export + hardened kernel replay)
+PYTHONPATH=platform platform/.venv/bin/python scripts/comparator-export-verify.py \
+  --lean-dir /tmp/lean436-proof --challenge Challenge --solution Solution \
+  --theorems demo_add --image kubona-lean:4.36.0 --toolchain 4.36.0
+
+# L4: source-mode comparator (Linux userns host)
+lake comparator --config ComparatorChallenges/<Name>.json --paranoid
+
+# L5: optional Lean Beam MCP over stdio
+scripts/lean-beam-mcp.sh
+
+# L7: select the rail without editing code
+export KUBONA_LEAN_VERSION=4.36.0
+export KUBONA_LEAN_IMAGE=kubona-lean:4.36.0
+# rollback: unset both or set KUBONA_LEAN_VERSION=4.34.1
+
+# L8: local pin check; add --upstream for release/HEAD drift
+PYTHONPATH=platform platform/.venv/bin/python -m kubona.eval.lean_release --root .
+```
 
 ## 1. Verified facts
 
@@ -248,7 +297,8 @@ lake env lean ComparatorChallenges/<Name>.lean
 - Mathlib 4.36 emits a non-fatal warning when a file imports `Mathlib`
   without `module`: `consider adding module to the start of this file`.
 
-**Do not extrapolate 28/30 to 405/405.** The full corpus must be run.
+The full run measured **397/405**, with **8 documented exclusions** and ten
+minimal patches. Do not treat the statement run as the `OAI.*` solution build.
 
 ## 6. `lake check` gotcha
 
@@ -286,6 +336,7 @@ challenge/solution modules.
 - Classify failures: Mathlib API, heartbeat, timeout, module warning.
 - Patch minimally; no `sorry`; record each patch and its reason.
 - Acceptance: **405/405** elaborate, or a documented exclusion list.
+  Current: **397/405, 8 documented exclusions**.
 
 ### L4 — adapter
 
@@ -331,6 +382,7 @@ challenge/solution modules.
 ### Acceptance gate (all required)
 
 1. 405/405 challenge files elaborate on 4.36 (or documented exclusions).
+   Current: **397/405, 8 documented exclusions**; L6 remains blocked.
 2. A known challenge passes `lake comparator --paranoid` (all five kernels).
 3. `sorry` and mismatched statements are rejected.
 4. The hardened export-replay path passes a valid export and rejects `sorry`.

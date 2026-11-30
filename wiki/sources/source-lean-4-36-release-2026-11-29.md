@@ -201,8 +201,29 @@ files were elaborated, then a random sample was expanded to **30** files:
 - Mathlib 4.36 emits a non-fatal module-system warning:
   `imports Mathlib ... consider adding module to the start of this file`.
 
-The 30-file sample is evidence of **compatibility, not full corpus coverage**;
-the remaining 375 challenge files were not elaborated in this pass.
+### Full corpus run (2026-11-29)
+
+The full **405**-statement run was then measured on Lean 4.36.0 + Mathlib
+`fc4f59e`:
+
+- **397 passed**, **8 failed** (98.0%).
+- Ten minimal statement-elaboration patches landed in
+  `platform/lean436/patches/` (`Set.ofPred`, `Measure.uniformOfFinset`,
+  `Nat.leRecOn` motive, `Nat.sInf_mem`, `Nat.pow_pred_clog_lt_self`,
+  `noncomputable`, removed `instPolynormableSpace`, raised heartbeats).
+- The 8 exclusions are genuine 4.36/Mathlib incompatibilities:
+  `C1EntropyCounterexample`, `CKSBondiPenrose`, `CoarseAssembly`,
+  `HeckeSevenEighths`, `ProductBrown`, `ThomasonModelStructures`,
+  `TriangleRemoval`, `VertexAlgebraNet`.
+- High-parallelism runs produced false failures from missing
+  `.olean.server`/`.olean.private` companions and open-file limits; those runs
+  were discarded and re-measured sequentially. The final counts are from
+  valid runs only.
+- Full record: `docs/lean-4.36-corpus-results-2026-11-29.md`.
+
+The 30-file sample was evidence of **compatibility**; the full run is the
+measured 397/405 statement result. It still does **not** build the `OAI.*`
+solution proofs.
 
 ## Lean Beam MCP
 

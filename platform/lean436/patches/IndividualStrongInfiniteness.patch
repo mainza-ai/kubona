@@ -1,0 +1,9 @@
+--- a/ComparatorChallenges/IndividualStrongInfiniteness.lean
++++ b/ComparatorChallenges/IndividualStrongInfiniteness.lean
+@@ -1,4 +1,6 @@
+ import Mathlib
++
++set_option maxHeartbeats 1000000
+ 
+ namespace OAI
+ 

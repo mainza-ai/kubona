@@ -1,0 +1,11 @@
+--- a/ComparatorChallenges/CoordinateSweeps.lean
++++ b/ComparatorChallenges/CoordinateSweeps.lean
+@@ -149,7 +149,7 @@
+ 
+ /-- The symmetric group on the unmarked input sites. -/
+ def stabilizer (H : G.Holes h) : Subgroup (Equiv.Perm G.Slot) where
+-  carrier g := ∀ i, g (H.path i 0) = H.path i 0
++  carrier := Set.ofPred (fun g : Equiv.Perm G.Slot => ∀ i, g (H.path i 0) = H.path i 0)
+   one_mem' _ := rfl
+   mul_mem' := by
+     intro g g' hg hg' i

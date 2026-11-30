@@ -7805,3 +7805,43 @@ skipped is the exact failure this incident is about:
 - Mathlib 4.36 pin `fc4f59e…` works (9,117 cache files); 28/30 sampled challenge files elaborate, **2 fail** (`CKSBondiPenrose` API mismatch, `IndividualStrongInfiniteness` heartbeat/algebra). `openai/math` still pins 4.34.1/Mathlib 4.34.1; full 405-file corpus not run.
 - Sandbox changed from `landrun` to `bwrap`; Docker Desktop needs `--privileged` for source mode. Export-mode replay in `--read-only --network none --cap-drop ALL` with `--inadvisably-no-sandbox` passed a valid export and rejected `sorry`; record it as a two-stage trust boundary.
 - Added [[lean-4-36-migration-audit-2026-11-29]], [[source-lean-4-36-release-2026-11-29]], Q-133…Q-140, L1–L8, `docs/lean-4.36-migration-runbook-2026-11-29.md`. Reconciled the earlier **D1–D6** external-dependency plan: **D2 is superseded by L1–L8**; D1, D3–D6 remain current. **Default remains 4.34.1**; no push.
+
+## [2026-11-29] decision | Lean 4.36 L1–L5/L7–L8 execution
+
+- **L1:** added `platform/docker/Dockerfile.lean436` and
+  `scripts/build-lean-sandbox-436.sh`; built `kubona-lean:4.36.0` from the
+  official arm64 SHA-256 asset; `Lean 4.36.0` / `Lake 5.0.0-src+611c117`.
+- **L2:** added `platform/lean436/` (Lean 4.36, Mathlib `fc4f59e`) and
+  `scripts/prepare-lean-436-corpus.py` with a validated patch overlay.
+- **L3:** full 405-statement run: **397 pass / 8 documented exclusions**; ten
+  minimal patches (`Set.ofPred`, `Measure.uniformOfFinset`,
+  `Nat.leRecOn` motive, `Nat.sInf_mem`, `Nat.pow_pred_clog_lt_self`,
+  `noncomputable`, removed `instPolynormableSpace`, raised heartbeats).
+  Result: `docs/lean-4.36-corpus-results-2026-11-29.md`.
+- **L4:** `LeanSandboxConfig.from_env`, `lake comparator` source path,
+  two-stage export builders, `verify_lean4_export`, CLI `--mode export`, and
+  `scripts/comparator-export-verify.py`; live export CLI emitted a signed
+  `live_kernel_proven` attestation (`lean_toolchain=4.36.0`); five-kernel
+  `--paranoid` passed; `sorryAx`/mismatched statements rejected.
+- **L5:** `scripts/lean-beam-mcp.sh`; MCP `initialize`/`tools/list` live.
+- **L7:** `KUBONA_LEAN_VERSION`/`KUBONA_LEAN_IMAGE` rollback; mission
+  controller passes `--toolchain`.
+- **L8:** `platform/kubona/eval/lean_release.py` local check green, upstream
+  drift detected; CI step added.
+- **L6 blocked:** 8 exclusions + the `OAI.*` solution build. Default remains
+  4.34.1. No push.
+
+## [2026-11-30] verification | Lean 4.36 execution — corpus 397/405, comparator, Beam, drift
+
+- Full 405-statement corpus on Lean 4.36.0 + Mathlib `fc4f59e`:
+  **397 pass / 8 documented exclusions**; ten patches validated in a clean
+  overlay (`platform/lean436/patches/`). Result:
+  `docs/lean-4.36-corpus-results-2026-11-29.md`.
+- `kubona-lean:4.36.0` built; five-kernel `--paranoid` pass; `sorryAx` and
+  mismatched statements rejected; export CLI signed a `live_kernel_proven`
+  attestation (`lean_toolchain=4.36.0`); hardened export replay passed.
+- `scripts/lean-beam-mcp.sh` MCP `initialize`/`tools/list` live; L8 local drift
+  check green and CI step added.
+- Full Python **1,519 passed / 0 skips** (31:04); Go `go test ./...` green;
+  Playwright **39/39** (`KUBONA_PERF=1`).
+- Default remains 4.34.1; no push.

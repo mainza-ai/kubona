@@ -105,7 +105,12 @@ def math_step(mission: Mission, client: KubonaClient) -> MissionStep:
         return step
     priv = os.environ.get("KUBONA_COMPARATOR_PRIVKEY_HEX", "").strip()
     lean_dir = os.environ.get("KUBONA_LEAN_DIR", "submodules/math/lean")
-    image = os.environ.get("KUBONA_LEAN_IMAGE", "kubona-lean:4.34.1")
+    version = os.environ.get("KUBONA_LEAN_VERSION", "").strip()
+    image = os.environ.get("KUBONA_LEAN_IMAGE", "").strip()
+    if not version and image.startswith("kubona-lean:"):
+        version = image.split(":", 1)[1]
+    version = version or "4.34.1"
+    image = image or f"kubona-lean:{version}"
     if not priv:
         step.status = "blocked"
         step.reason = "proof synthesis/attestation is unavailable: KUBONA_COMPARATOR_PRIVKEY_HEX not set"
@@ -114,7 +119,8 @@ def math_step(mission: Mission, client: KubonaClient) -> MissionStep:
         step.status, step.reason = "blocked", "Docker is unavailable; Lean kernel cannot run"
         return step
     cmd = [os.environ.get("KUBONA_PYTHON", "python3"), "-m", "kubona.eval.comparator_cli",
-           "--challenge", challenge, "--session", mission.session_id, "--lean-dir", lean_dir, "--image", image]
+           "--challenge", challenge, "--session", mission.session_id,
+           "--lean-dir", lean_dir, "--image", image, "--toolchain", version]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
     if proc.returncode != 0:
         step.status, step.reason = "blocked", f"comparator refused: {proc.stderr.strip()[:500]}"

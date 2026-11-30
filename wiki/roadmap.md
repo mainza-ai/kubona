@@ -261,12 +261,12 @@ layer** (maintainer synthesis).
 > latest stable release and the migration target (4.37.0-rc1 is a release
 > candidate). The archived comparator is replaced by in-core
 > `lake comparator`/`lake check` with five bundled kernels; 4.36 also bundles
-> `lean-beam-mcp`. The corpus is **not** migrated: `openai/math` still pins
-> 4.34.1/Mathlib 4.34.1, 2/30 sampled challenges fail, the full 405-file corpus
-> has not run, and the sandbox changed from `landrun` to `bwrap`. Keep 4.34.1
-> default; add an opt-in 4.36 image, fork/overlay the corpus, run the full
-> corpus and comparator, rewrite the adapter, then switch with rollback.
-> Report: [[lean-4-36-migration-audit-2026-11-29]]; runbook:
+> `lean-beam-mcp`. The corpus is **measured at 397/405 with 8 documented
+> exclusions** and ten patches; `openai/math` still pins 4.34.1 and the full
+> `OAI.*` solution build is not run; the sandbox changed from `landrun` to
+> `bwrap`. Keep 4.34.1 default; the opt-in 4.36 image, overlay, comparator
+> adapter, export replay, Lean Beam, env rollback, and drift check are
+> implemented. Report: [[lean-4-36-migration-audit-2026-11-29]]; runbook:
 > `docs/lean-4.36-migration-runbook-2026-11-29.md`.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0

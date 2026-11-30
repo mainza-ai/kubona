@@ -1,0 +1,10 @@
+--- a/ComparatorChallenges/SphericalField.lean
++++ b/ComparatorChallenges/SphericalField.lean
+@@ -343,7 +343,6 @@
+   intro i
+   have he : a ⁻¹' {i}=ᵐ[timeLaw] f ⁻¹' {v i} := by
+     filter_upwards [hag] with u hu
+-    apply propext
+     change (a u=i) ↔ f u=v i
+     rw [← hu]
+     exact hv.injective.eq_iff.symm

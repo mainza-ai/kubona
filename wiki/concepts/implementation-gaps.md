@@ -323,10 +323,11 @@ Lean **4.36.0** is the latest stable release and the audited migration target
 `lake check`, `leanexport`, five independent kernels, and `lean-beam-mcp`, so
 the archived comparator/`lean4export` build can be retired. It is **not** a
 drop-in bump: `openai/math` still pins 4.34.1 and Mathlib 4.34.1, a 30-file
-challenge sample found 2 failures (6.7%), the full 405-file corpus has not been
-run, and the inner sandbox changed from `landrun` to `bwrap` (Docker Desktop
-needs `--privileged`; export replay is the hardened alternative). Gaps
-**G-36-01…G-36-14**; plan **L1–L8**. Default remains 4.34.1 until the
-acceptance gate. Evidence:
+challenge sample found 2 failures (6.7%); the full 405-file corpus is now
+measured at **397 pass / 8 exclusions** with ten minimal patches. The inner
+sandbox changed from `landrun` to `bwrap` (Docker Desktop needs `--privileged`;
+export replay is the hardened alternative). Gaps **G-36-01…G-36-17**; plan
+**L1–L8**. Default remains 4.34.1 until the 8 exclusions and the OAI solution
+build close. Evidence:
 [[lean-4-36-migration-audit-2026-11-29]] and
 `docs/lean-4.36-migration-runbook-2026-11-29.md`.

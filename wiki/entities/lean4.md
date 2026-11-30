@@ -109,13 +109,14 @@ toolchain now bundles `lake comparator`, `lake check`, `leanexport`,
 | Sandbox | 4.34 uses `landrun`; 4.36 `lake comparator` uses `bwrap` |
 | Mathlib 4.36 pin | `fc4f59e577feb1a4956671bc04ac18aaaf8cd842` |
 | `openai/math` pin | still 4.34.1 (`adc7f12…`; upstream `3344da5…`, no 4.36 branch) |
-| Corpus sample | 28/30 challenge files elaborate on 4.36; 2 fail (6.7%) |
+| Corpus run | **397/405** challenge statements elaborate on 4.36; **8 documented exclusions** |
 
 The full migration plan (L1–L8), rollback, acceptance gate, and the tested
 4.36 image recipe (`Dockerfile.lean436` in the runbook) are in
 [[lean-4-36-migration-audit-2026-11-29]] and
 `docs/lean-4.36-migration-runbook-2026-11-29.md`. The default remains 4.34.1
-until the full 405-challenge corpus and comparator gate pass.
+until the 8 exclusions and the `OAI.*` solution build close; the measured
+statement corpus is 397/405.
 
 > ⚑ Correction (2026-11-29): the earlier external-dependency audit said
 > "keep 4.34.1 until comparator/LeanArchitect support 4.36". Comparator support

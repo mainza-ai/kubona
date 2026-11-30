@@ -1,0 +1,38 @@
+--- a/ComparatorChallenges/EditApproximation.lean
++++ b/ComparatorChallenges/EditApproximation.lean
+@@ -5531,7 +5531,7 @@
+     (D : ℕ) → Measure (OAI.EditApproximation.CoarseThresholdDraws B D)
+   | 0 => Measure.dirac PUnit.unit
+   | D + 1 =>
+-    (Measure.pi fun _ : Fin B => (PMF.uniformOfFintype (Fin B)).toMeasure).prod
++    (Measure.pi fun _ : Fin B => Measure.uniformOfFinset Finset.univ).prod
+       (Measure.pi fun _ : Fin B => coarseDrawMeasure B D)
+ 
+ def groupMemberEstimate {M T : ℕ} (scales : Fin T → ℚ) (count : Fin T → ℕ)
+@@ -8149,7 +8149,7 @@
+ variable {ι : Type u_1} [Fintype ι] (range : ι → ℕ) [∀ i, NeZero (range i)]
+ 
+ noncomputable def rejectionAcceptedLaw : Measure (∀ i, Fin (range i)) :=
+-  Measure.pi fun i => (PMF.uniformOfFintype (Fin (range i))).toMeasure
++  Measure.pi fun i => Measure.uniformOfFinset Finset.univ
+ 
+ abbrev RejectionRuntimeArray := (ι → ℕ) × (∀ i, Fin (range i))
+ 
+@@ -14725,7 +14725,7 @@
+     ⟨x.length + y.length, (proof_trans_112 (proof_to_nil_113 x)
+     (proof_symm_116 (proof_to_nil_113 y)))⟩
+   have proof_cost_spec_118 {Alpha : Type u_1} {s : Bool} (x : List.{u_1} Alpha) (y : List.{u_1} Alpha) : OAI.EditDistortion.Script s (OAI.EditDistortion.cost s x y) x y :=
+-    Nat.sInf_mem (proof_exists_script_117 x y)
++    Nat.sInf_mem (s := {n | OAI.EditDistortion.Script s n x y}) (Set.nonempty_def.mpr (proof_exists_script_117 x y))
+   have proof_eq_of_zero_119 {Alpha : Type u_1} {s : Bool} {x : List.{u_1} Alpha} {y : List.{u_1} Alpha} (h : OAI.EditDistortion.Script.{u_1} s 0 x y) : x = y := by
+     cases h
+     rfl
+@@ -14931,7 +14931,7 @@
+       · subst N
+         norm_num [OAI.EditApproximation.rejectionBitCount]
+       · have hN1 : 1 < N := by omega
+-        have hpred := Nat.pow_pred_clog_lt_self (by norm_num : 1 < 2) hN1
++        have hpred := Nat.pow_pred_clog_lt_self 2 hN1
+         have hB := Nat.clog_pos (by norm_num : 1 < 2) hN1
+         have hpow : 2 ^ OAI.EditApproximation.rejectionBitCount N = 2 ^ (Nat.clog 2 N).pred * 2 := by
+           rw [OAI.EditApproximation.rejectionBitCount, ← pow_succ]

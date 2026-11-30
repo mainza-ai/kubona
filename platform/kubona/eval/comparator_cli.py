@@ -121,7 +121,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--out", help="write the attestation JSON here (default: stdout)")
     parser.add_argument("--lean-dir", default="submodules/math/lean",
                         help="Lean project root (default: submodules/math/lean)")
-    parser.add_argument("--image", default="kubona-lean:4.34.1", help="pinned sandbox image")
+    cfg = LeanSandboxConfig.from_env()
+    parser.add_argument("--image", default=cfg.image, help="pinned sandbox image")
+    parser.add_argument("--toolchain", default=None,
+                        help="Lean toolchain label recorded in the attestation")
+    parser.add_argument("--mode", choices=("source", "export"), default="source",
+                        help="source-mode comparator or two-stage export replay")
+    parser.add_argument("--work-dir", default="submodules/math/lean",
+                        help="export workspace (default: submodules/math/lean)")
+    parser.add_argument("--config", default=None,
+                        help="comparator JSON (default: ComparatorChallenges/<challenge>.json)")
+    parser.add_argument("--challenge-export", default=None,
+                        help="stage-2 challenge NDJSON export")
+    parser.add_argument("--solution-export", default=None,
+                        help="stage-2 solution NDJSON export")
     args = parser.parse_args(argv)
 
     privkey = os.environ.get("KUBONA_COMPARATOR_PRIVKEY_HEX", "").strip()
@@ -137,25 +150,56 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
 
     lean_dir = Path(args.lean_dir)
+    challenge_root = (Path(args.work_dir) if args.mode == "export" else lean_dir)
     registry = ComparatorChallengeRegistry(
-        lean_dir / "ComparatorChallenges" if (lean_dir / "ComparatorChallenges").is_dir() else None
+        challenge_root / "ComparatorChallenges"
+        if (challenge_root / "ComparatorChallenges").is_dir() else None
     )
     if registry.get_challenge(args.challenge) is None:
         print(f"comparator-cli: unknown challenge {args.challenge!r}", file=sys.stderr)
         return 2
 
-    result = registry.verify_lean4_live(
-        args.challenge,
-        lean_source_path=str(lean_dir),
-        timeout_seconds=LeanSandboxConfig().timeout_seconds,
-        sandbox=LeanSandboxConfig(image=args.image),
-    )
+    # An explicit image override implies its tag unless --toolchain was also
+    # supplied. This keeps `--image kubona-lean:4.36.0` from silently using the
+    # legacy 4.34 command shape.
+    toolchain = args.toolchain or cfg.resolved_toolchain()
+    if (args.toolchain is None and args.image.startswith("kubona-lean:")
+            and args.image != cfg.image):
+        toolchain = args.image.split(":", 1)[1]
+    sandbox_cfg = LeanSandboxConfig(image=args.image, toolchain=toolchain)
+
+    if args.mode == "export":
+        if not args.challenge_export or not args.solution_export:
+            print("comparator-cli: --mode export requires --challenge-export "
+                  "and --solution-export", file=sys.stderr)
+            return 2
+        work_dir = Path(args.work_dir)
+        config_path = (Path(args.config) if args.config else
+                       work_dir / "ComparatorChallenges" / f"{args.challenge}.json")
+        result = registry.verify_lean4_export(
+            args.challenge,
+            work_dir=work_dir,
+            challenge_export=Path(args.challenge_export),
+            solution_export=Path(args.solution_export),
+            sandbox=sandbox_cfg,
+            config_path=config_path,
+        )
+        digest_dir = work_dir
+    else:
+        result = registry.verify_lean4_live(
+            args.challenge,
+            lean_source_path=str(lean_dir),
+            timeout_seconds=sandbox_cfg.timeout_seconds,
+            sandbox=sandbox_cfg,
+        )
+        digest_dir = lean_dir
     try:
         payload = build_attestation(
             result,
             session_id=args.session,
             challenge=args.challenge,
-            challenge_digest=_challenge_digest(lean_dir, args.challenge),
+            lean_toolchain=toolchain,
+            challenge_digest=_challenge_digest(digest_dir, args.challenge),
         )
         attestation = sign_attestation(payload, privkey)
     except AttestationError as exc:

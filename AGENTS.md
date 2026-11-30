@@ -623,12 +623,15 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > latest stable release and the migration target (4.37.0-rc1 is an RC). It
 > replaces the archived comparator with in-core `lake comparator`/`lake check`
 > and bundles five independent kernels plus `lean-beam-mcp`; source-mode
-> sandbox is now `bwrap`. Verified: a 4.36 image built from official SHA-256
-> assets; valid proof accepted by all five kernels; `sorryAx` and mismatched
-> statements rejected; Mathlib `fc4f59e` (4.36.0) works; 28/30 sampled
-> challenge files elaborate (2 fail). `openai/math` still pins 4.34.1/Mathlib
-> 4.34.1 and the full 405-file corpus has not run, so **4.34.1 remains the
-> default**. Plan L1–L8 + rollback/acceptance in
+> sandbox is now `bwrap`. Implemented: opt-in `kubona-lean:4.36.0` image;
+> 4.36/Mathlib `fc4f59e` overlay; comparator/check + two-stage export replay;
+> optional Lean Beam MCP; env-selectable rollback; release-sync drift check.
+> Verified: valid proof accepted by all five kernels; `sorryAx`/mismatched
+> statements rejected; export replay passed in a hardened container; full
+> 405-statement corpus **397 pass / 8 exclusions** with ten patches.
+> `openai/math` still pins 4.34.1 and the `OAI.*` solution build is not run, so
+> **4.34.1 remains the default**. Full Python **1,519 passed / 0 skips**; Go
+> green; Playwright **39/39**. Plan L1–L8 + rollback/acceptance in
 > [[lean-4-36-migration-audit-2026-11-29]] and
 > `docs/lean-4.36-migration-runbook-2026-11-29.md`; the earlier **D2** is
 > superseded by L1–L8. No default switch; no push.
