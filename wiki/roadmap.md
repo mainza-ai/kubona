@@ -1,9 +1,9 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-11-28
-tags: [kubona, plan]
-sources: [source-gap-analysis-plan, source-openai-math-corpus]
+updated: 2026-11-29
+tags: [kubona, plan, lean4]
+sources: [source-gap-analysis-plan, source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 status: living
 ---
 
@@ -251,10 +251,23 @@ layer** (maintainer synthesis).
 
 > ⚑ Gate-status update (2026-11-29, external dependencies): **D1–D6** —
 > sync `submodules/math` (stale Oct 6 vs upstream Nov 25), keep Lean 4.34.1
-> compiler/image, gate QPU work on next-cycle/paid budget (19 s remain), add
-> **ASB** as pinned `submodules/asb` + `asb-lab` replay/twin sidecar, and admit
-> only MIT/Apache lab frameworks (MADSci/ARES sidecars; Uni-Lab GPL/proprietary
-> excluded). Report: [[external-dependencies-audit-2026-11-29]].
+> compiler/image as the default (the 4.36 path is sequenced as **L1–L8**), gate
+> QPU work on next-cycle/paid budget (19 s remain), add **ASB** as pinned
+> `submodules/asb` + `asb-lab` replay/twin sidecar, and admit only MIT/Apache
+> lab frameworks (MADSci/ARES sidecars; Uni-Lab GPL/proprietary excluded).
+> Report: [[external-dependencies-audit-2026-11-29]].
+
+> ⚑ Gate-status update (2026-11-29, Lean 4.36): **L1–L8** — Lean 4.36.0 is the
+> latest stable release and the migration target (4.37.0-rc1 is a release
+> candidate). The archived comparator is replaced by in-core
+> `lake comparator`/`lake check` with five bundled kernels; 4.36 also bundles
+> `lean-beam-mcp`. The corpus is **not** migrated: `openai/math` still pins
+> 4.34.1/Mathlib 4.34.1, 2/30 sampled challenges fail, the full 405-file corpus
+> has not run, and the sandbox changed from `landrun` to `bwrap`. Keep 4.34.1
+> default; add an opt-in 4.36 image, fork/overlay the corpus, run the full
+> corpus and comparator, rewrite the adapter, then switch with rollback.
+> Report: [[lean-4-36-migration-audit-2026-11-29]]; runbook:
+> `docs/lean-4.36-migration-runbook-2026-11-29.md`.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

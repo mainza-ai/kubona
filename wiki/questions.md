@@ -4,7 +4,7 @@ name: Open Questions & Design Forks
 date: 2026-09-27
 updated: 2026-11-29
 tags: [index, questions, blueprint]
-sources: [source-gap-analysis-plan, source-architecture-paper, source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026]
+sources: [source-gap-analysis-plan, source-architecture-paper, source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-lean-4-36-release-2026-11-29]
 status: living
 ---
 
@@ -107,10 +107,24 @@ Q-127…Q-132 close Lean 4 submodule/toolchain, IBM QPU spend, ASB submodule/sid
 optional lab frameworks, and benchmark-data licensing. Evidence:
 [[external-dependencies-audit-2026-11-29]].
 
+## P · Lean 4.36 migration (opened and answered 2026-11-29)
+
+Q-133…Q-140 close the 4.36 target, the comparator transition, Mathlib/corpus
+compatibility, the bwrap sandbox, Lean Beam, rollback, and the acceptance gate.
+Evidence: [[lean-4-36-migration-audit-2026-11-29]].
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |
 |---|---|---|---|
+| **Q-140** | 2026-11-29 | **Acceptance** requires 405/405 corpus, all five kernels, `sorry`/wrong-statement rejection, hardened export replay, full test gate, and a tested rollback. | [[lean-4-36-migration-audit-2026-11-29]] §Acceptance |
+| **Q-139** | 2026-11-29 | **Rollback** is first-class: keep the 4.34.1 image/submodule and an env-selectable rail until 4.36 is green. | [[lean-4-36-migration-audit-2026-11-29]] §Rollback |
+| **Q-138** | 2026-11-29 | **Lean Beam is an optional assistant sidecar**, not the verification boundary; its probes are not an OS sandbox. | [[lean-4-36-migration-audit-2026-11-29]] §Options |
+| **Q-137** | 2026-11-29 | Use **two-stage verification** for the hardened Docker rail: build/export contained, replay the export with the trusted kernel; source-mode `bwrap` runs on Linux userns. | [[lean-4-36-migration-audit-2026-11-29]] §L4 |
+| **Q-136** | 2026-11-29 | **Do not switch the default** until the full 405-challenge corpus and comparator gate pass. | [[lean-4-36-migration-audit-2026-11-29]] §Acceptance |
+| **Q-135** | 2026-11-29 | **Mathlib `fc4f59e` (4.36.0)** is the first dependency pin; `openai/math` must be forked/overlaid because upstream is 4.34.1. | [[lean-4-36-migration-audit-2026-11-29]] §L2 |
+| **Q-134** | 2026-11-29 | The **archived comparator is retired**; use in-core `lake comparator` / `lake check` with the bundled kernels. | [[lean-4-36-migration-audit-2026-11-29]] §Decisions |
+| **Q-133** | 2026-11-29 | **Lean 4.36.0 is the migration target**; 4.37.0-rc1 is a release candidate and is not adopted. | [[lean-4-36-migration-audit-2026-11-29]] §Decisions |
 | **Q-100** | 2026-11-29 | Treat **MLIP/GNN as an optional anchored screening worker**, never a replacement for exact chemistry. | [[kubona-platform-research-audit-2026-11-29]] §PRA-21 |
 | **Q-99** | 2026-11-29 | Gate computational claims/manuscripts on an **artifact-reproduction verdict** in a pinned environment. | [[kubona-platform-research-audit-2026-11-29]] §PRA-14 |
 | **Q-98** | 2026-11-29 | Build a **QEC decoder lab** and end-to-end resource estimator; no ML decoder without a measured win over PyMatching/BP-OSD. | [[kubona-platform-research-audit-2026-11-29]] §PRA-16/17 |
@@ -122,7 +136,7 @@ optional lab frameworks, and benchmark-data licensing. Evidence:
 | **Q-131** | 2026-11-29 | MADSci/ARES are optional **MIT sidecars**; Uni-Lab-OS is **not submodule-compatible** (GPL + proprietary drivers). | [[external-dependencies-audit-2026-11-29]] §Other options |
 | **Q-130** | 2026-11-29 | Adopt **ASB** as pinned `submodules/asb` + `asb-lab` sidecar (replay/twin first). | [[external-dependencies-audit-2026-11-29]] §ASB |
 | **Q-129** | 2026-11-29 | QPU experiments require **next-cycle or paid spend** with pre-registered seconds/claims; 19 s remaining is insufficient. | [[external-dependencies-audit-2026-11-29]] §QPU |
-| **Q-128** | 2026-11-29 | Keep comparator/toolchain at **4.34.1** until upstream comparator support; 4.36 is a separate reversible experiment. | [[external-dependencies-audit-2026-11-29]] §Lean |
+| **Q-128** | 2026-11-29 | ~~Keep comparator/toolchain at **4.34.1** until upstream comparator support.~~ **Superseded by Q-133/Q-134:** comparator support exists in 4.36; keep 4.34.1 only until the corpus gate passes. | [[external-dependencies-audit-2026-11-29]] §Lean; [[lean-4-36-migration-audit-2026-11-29]] |
 | **Q-127** | 2026-11-29 | **Lean 4 compiler is not a submodule**; use `lean-toolchain` + pinned image. `submodules/math` is the formalization corpus and must be synced separately. | [[external-dependencies-audit-2026-11-29]] §Lean |
 | **Q-126** | 2026-11-29 | External capability gaps (proof synthesis, advantage) are reported as **blocked**, never faked. | [[mission-mode-honest-limits-2026-11-29]] §Decisions |
 | **Q-125** | 2026-11-29 | External benchmarks are **enablement gates**, not marketing; version/date must be recorded. | [[mission-mode-honest-limits-2026-11-29]] §Limit 6 |

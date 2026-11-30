@@ -4,7 +4,7 @@ name: Mission-mode honest limits deep dive (2026-11-29)
 date: 2026-11-29
 updated: 2026-11-29
 tags: [autonomy, mission, limits, proof, quantum-advantage, oversight, benchmarks, plan]
-sources: [source-autonomous-science-frontier-2026, source-agent-protocol-landscape-2026, source-lacuna-research-map-2026]
+sources: [source-autonomous-science-frontier-2026, source-agent-protocol-landscape-2026, source-lacuna-research-map-2026, source-lean-4-36-release-2026-11-29]
 status: tracked
 ---
 
@@ -66,6 +66,14 @@ status: tracked
   `deposit_eligible:false`.
 - Mission M3 adapter: runs a comparator challenge and posts the attestation;
   otherwise `blocked`.
+
+> ⚑ Tooling update (2026-11-29): Lean **4.36.0** bundles `lake comparator`,
+> `lake check`, `leanexport`, and five independent kernels, plus the
+> `lean-beam-mcp` assistant surface. This improves the verification substrate
+> but **does not** provide proof synthesis: the external proof model/REPL and
+> formalization audit remain the missing capability. The default rail stays
+> 4.34.1 until the full corpus passes; see
+> [[lean-4-36-migration-audit-2026-11-29]].
 
 ### Frontier evidence
 

@@ -1,11 +1,11 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-11-28
-tags: [kubona, synthesis]
+updated: 2026-11-29
+tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
-  source-leanrea-investigation-2026]
+  source-leanrea-investigation-2026, source-lean-4-36-release-2026-11-29]
 status: living
 ---
 
@@ -263,6 +263,16 @@ ledger receipt, a cited anchor), never to an assertion.
     pinned submodule + sidecar lab benchmark. No GPL/proprietary lab stack is
     admitted into core
     ([[external-dependencies-audit-2026-11-29]]).
+
+20. **Lean 4.36 is the migration target, not yet the default:** 4.36.0
+    (2026-11-16) is the latest stable release and replaces the archived
+    comparator with in-core `lake comparator`/`lake check` plus five bundled
+    kernels; it also bundles `lean-beam-mcp`. The corpus is still pinned to
+    4.34.1 and Mathlib 4.34.1, a 30-file sample found **2 failures (6.7%)**,
+    the full 405-file corpus has not run, and the inner sandbox changed from
+    `landrun` to `bwrap`. The default stays 4.34.1 until the L1–L8 acceptance
+    gate passes ([[lean-4-36-migration-audit-2026-11-29]];
+    `docs/lean-4.36-migration-runbook-2026-11-29.md`).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
