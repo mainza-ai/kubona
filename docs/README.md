@@ -27,6 +27,8 @@ released, and verified — not the history of how it got there.
 | [`backup-restore.md`](backup-restore.md) | Ledger backup, verification, restore drills, scheduled profile, encryption posture |
 | [`release.md`](release.md) | Signed-tag release flow, GHCR images, cosign/SBOM verification, dry run |
 | [`lean-comparator-runbook-2026-11-18.md`](lean-comparator-runbook-2026-11-18.md) | Pinned Lean comparator sandbox: image pins, host requirements, live `live_kernel_proven` attestation |
+| [`lean-4.36-migration-runbook-2026-11-29.md`](lean-4.36-migration-runbook-2026-11-29.md) | Opt-in Lean 4.36 rail: checksummed image, corpus overlay, comparator/check, two-stage export replay, Lean Beam, rollback, acceptance |
+| [`lean-4.36-oai-port-2026-11-30.md`](lean-4.36-oai-port-2026-11-30.md) | Lean 4.36 OAI dependency overlay, measured target build, full-tree artifact/source blocker |
 
 ## Runtime and contracts
 
