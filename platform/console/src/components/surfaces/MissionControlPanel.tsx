@@ -1,32 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { API_BASE, apiFetch } from '@/lib/api';
-
-type Mission = {
-  mission_id: string;
-  objective: string;
-  domain: string;
-  status: string;
-  blocker?: string;
-  spent_usd?: number;
-  steps?: unknown[];
-  report?: { signed?: boolean; success?: string; report_sha256?: string };
-};
+import { fetchMissions, type Mission } from '@/lib/missions';
 
 export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [missions, setMissions] = useState<Mission[]>([]);
   const [error, setError] = useState('');
+  const visibleMissions = sessionId ? missions : [];
 
   useEffect(() => {
-    if (!sessionId) { setMissions([]); return; }
+    if (!sessionId) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const body = (await res.json()) as { missions?: Mission[] };
-        if (!cancelled) { setMissions(body.missions ?? []); setError(''); }
+        const body = await fetchMissions(sessionId);
+        if (!cancelled) { setMissions(body); setError(''); }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'mission read failed');
       }
@@ -46,7 +34,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       {!sessionId && <p className="text-body text-muted">Select a campaign to view its missions.</p>}
       {error && <p role="alert" className="text-body text-danger">Mission state unavailable: {error}</p>}
       <div className="space-y-2" data-testid="mission-list">
-        {missions.map((m) => (
+        {visibleMissions.map((m) => (
           <article key={m.mission_id} className="rounded-row border border-border bg-surface p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-label text-text">{m.mission_id}</span>
@@ -62,7 +50,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
             {m.blocker && <p className="mt-1 text-caption text-danger">{m.blocker}</p>}
           </article>
         ))}
-        {sessionId && !error && missions.length === 0 && (
+        {sessionId && !error && visibleMissions.length === 0 && (
           <p className="text-body text-muted">No missions for this campaign.</p>
         )}
       </div>
