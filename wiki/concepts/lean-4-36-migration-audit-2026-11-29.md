@@ -275,9 +275,12 @@ verifying real `OAI.*` solutions on 4.36.
   `live_kernel_proven` attestation with `lean_toolchain=4.36.0`.
 - L3: **400/405** statements pass; 13 patches validated in a clean overlay;
   five documented exclusions.
-- OAI attempt: `OAI.Probability.ThreeState.Main` reached 17,885 jobs and failed
-  on 7 Batteries/Aesop/Mathlib dependency targets; a 100-file self-contained
-  sample passed 93/100.
+- OAI attempt: with old 4.34.1 deps, 17,885 jobs and 7 Batteries/Aesop/
+  Mathlib failures; with the 4.36 dependency overlay, 18,303 jobs and the OAI
+  source, with `Messages` fixed and `RadialMoments` remaining. A 100-file
+  self-contained sample passed 93/100.
+- Source-mode bwrap: verified on Colima Ubuntu 24.04.4 (kernel 6.8.0, bwrap
+  0.9.0) as non-root; all five kernels accepted.
 - Lean Beam: `scripts/lean-beam-mcp.sh` MCP `initialize` and `tools/list` live;
   `doctor clients opencode` recognises OpenCode paths.
 - L8: `lean_release` local check green; `--upstream` reports the expected
