@@ -271,7 +271,10 @@ verifying real `OAI.*` solutions on 4.36.
 - Export CLI: `comparator_cli --mode export` produced a signed
   `live_kernel_proven` attestation with `lean_toolchain=4.36.0`.
 - L3: **400/405** statements pass; 13 patches validated in a clean overlay;
-  eight documented exclusions.
+  five documented exclusions.
+- OAI attempt: `OAI.Probability.ThreeState.Main` reached 17,885 jobs and failed
+  on 7 Batteries/Aesop/Mathlib dependency targets; a 100-file self-contained
+  sample passed 93/100.
 - Lean Beam: `scripts/lean-beam-mcp.sh` MCP `initialize` and `tools/list` live;
   `doctor clients opencode` recognises OpenCode paths.
 - L8: `lean_release` local check green; `--upstream` reports the expected
