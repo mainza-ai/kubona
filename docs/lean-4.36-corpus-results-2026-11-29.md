@@ -70,6 +70,10 @@ failures. They are excluded from the default-switch gate until fixed:
 
 ## OAI library attempt (2026-11-30)
 
+Two attempts were measured.
+
+### 1. Toolchain-only (4.34.1 dependency sources)
+
 A copy of `submodules/math/lean` was given `lean-toolchain =
 leanprover/lean4:v4.36.0` and built with the existing dependency sources:
 
@@ -87,14 +91,36 @@ lake build OAI.Probability.ThreeState.Main
     declared` — Batteries 4.34.1 collides with the 4.36 core.
   - `Aesop/Util/Basic.lean:76:2: Missing cases: (Trie.chain Key.star _) ...` —
     Aesop 4.34.1 does not know the 4.36 `Key` constructors.
-- A random **100-file sample of the 6,526 self-contained OAI files** (only
-  `import Mathlib`) compiled **93/100** on 4.36; the 7 failures are
-  API/heartbeat changes.
-- **Conclusion:** the full OAI build is a dependency-port project, not a
-  toolchain switch. The lakefile pins Mathlib `d13f23b` (4.34.1) and 30
-  dependencies at 4.34.1; Lean 4.36 requires bumping Batteries, Aesop,
-  Mathlib, and the remaining pins before the OAI tree can build. L6 remains
-  blocked.
+
+### 2. 4.36 dependency overlay (Mathlib `fc4f59e` + core pins)
+
+The copy was then given Mathlib `fc4f59e` and the core pins from Mathlib's
+4.36 manifest (Batteries `b4b25a…`, Aesop `66ff77…`, Qq, proofwidgets,
+importGraph, LeanSearchClient, plausible, Cli). The 30 external math-repo pins
+were left unchanged.
+
+- `lake update` resolved the 4.36 Mathlib and core pins.
+- `lake build OAI.Probability.ThreeState.Main` reached **18,303 jobs**, passed
+  the dependency layer, and built the OAI source.
+- `OAI/Probability/ThreeState/Messages.lean` was fixed in the overlay
+  (`IsClosed.inter` after a `change` to the explicit intersection).
+- `OAI/Probability/ThreeState/RadialMoments.lean` still fails on 4.36
+  `fun_prop`/`unfold` behavior.
+- Full recipe and pins: `docs/lean-4.36-oai-port-2026-11-30.md` and
+  `platform/lean436/oai-436-pins.json`.
+
+### Self-contained sample
+
+A random **100-file sample of the 6,526 self-contained OAI files** (only
+`import Mathlib`) compiled **93/100** on 4.36; the 7 failures are
+API/heartbeat changes.
+
+### Conclusion
+
+The **dependency port is viable**: the 4.36 Mathlib/core pins and the 30 math
+pins build through the dependency layer. The remaining work is OAI source-level
+4.36 porting (at least `RadialMoments`) plus the five corpus exclusions. The
+full 121,734-file OAI tree has not been built. L6 remains blocked.
 
 ## Reproduce
 

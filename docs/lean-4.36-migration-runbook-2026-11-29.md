@@ -13,7 +13,7 @@ verified 4.36.0 facts and the concrete implementation path.
 | **L3** full corpus | **Measured: 400/405, 5 exclusions** | 405 statements on Mathlib `fc4f59e`; 13 patches in `platform/lean436/patches/`; see `docs/lean-4.36-corpus-results-2026-11-29.md` |
 | **L4** comparator/check + export | **Implemented and live-tested** | `LeanSandboxConfig.from_env`, `lake comparator` source path, export builders, `verify_lean4_export`, CLI `--mode export`, `scripts/comparator-export-verify.py` |
 | **L5** Lean Beam MCP | **Implemented (optional)** | `scripts/lean-beam-mcp.sh`; MCP `initialize`/`tools/list` live |
-| **L6** default switch | **Blocked by gate** | 4.34.1 remains the default; OAI attempt reached 17,885 jobs and failed on 7 Batteries/Aesop/Mathlib dependency targets |
+| **L6** default switch | **Blocked by gate** | 4.34.1 remains the default; the 4.36 dependency overlay reaches 18,303 jobs and the OAI source, with `RadialMoments` still failing |
 | **L7** rollback | **Implemented** | `KUBONA_LEAN_VERSION`, `KUBONA_LEAN_IMAGE`, `LeanSandboxConfig.from_env`; mission controller passes `--toolchain` |
 | **L8** drift check | **Implemented** | `platform/kubona/eval/lean_release.py`, CI local-pin step; `--upstream` reports expected drift |
 
@@ -195,6 +195,27 @@ Observed on Docker Desktop:
 | `--security-opt apparmor=unconfined` | same proc-mount failure |
 | `--cap-add SYS_ADMIN` | same proc-mount failure |
 | `--privileged` | full comparator pass (not production-safe) |
+
+### Verified Linux userns host (Colima, 2026-11-30)
+
+A Colima VM was used as a real Linux host:
+
+```bash
+colima start --cpu 4 --memory 16 --disk 60
+colima ssh -- sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+# install the checksummed 4.36.0 aarch64 tarball into /opt/lean in the VM
+colima ssh -- bash -lc '
+  export PATH=/opt/lean/bin:$PATH
+  cd /tmp/lean436-vm
+  lake comparator --config comparator.json --paranoid
+'
+```
+
+Verified environment: Ubuntu 24.04.4, kernel `6.8.0-117-generic`, bwrap 0.9.0,
+Lean 4.36.0. `bwrap --dev-bind / / --unshare-all --die-with-parent /bin/true`
+passes as non-root, and the source-mode comparator accepted the proof under
+all five kernels. This is the non-privileged source-mode path; Docker Desktop
+still needs the export-replay path in §4.
 
 ## 4. Export-mode comparator (hardened container)
 

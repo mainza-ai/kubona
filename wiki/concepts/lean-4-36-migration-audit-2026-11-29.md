@@ -119,22 +119,25 @@ challenge corpus; they cannot be assumed away.
 
 ### Not yet verified
 
-- **Full OAI library** on 4.36: attempted with `OAI.Probability.ThreeState.Main`
-  and the existing 4.34.1 dependency sources. The build reached **17,885
-  jobs** and failed on **7 dependency targets** — Batteries (`BitVec.toNat_pow`
-  already declared), Aesop (`Key` constructors missing in 4.34.1), and three
-  Mathlib linter targets. A random **100-file sample of the 6,526
-  self-contained OAI files** compiled **93/100**. The lakefile pins Mathlib
-  `d13f23b` and 30 dependencies at 4.34.1, so the full build is a dependency
-  port, not a toolchain switch. See
-  `docs/lean-4.36-corpus-results-2026-11-29.md`.
+- **Full OAI library** on 4.36: two attempts. With the old 4.34.1 dependency
+  sources the build reached **17,885 jobs** and failed on 7 Batteries/Aesop/
+  Mathlib targets. With the **4.36 dependency overlay** (Mathlib `fc4f59e` +
+  the core pins from Mathlib's manifest; 30 math pins unchanged) it reached
+  **18,303 jobs**, passed the dependency layer, and built the OAI source.
+  `Messages` was fixed in the overlay; `RadialMoments` still fails on 4.36
+  `fun_prop`/`unfold`. A random **100-file sample of the 6,526 self-contained
+  OAI files** compiled **93/100**. The dependency port is viable; the full
+  121,734-file tree still needs the remaining OAI source ports. See
+  `docs/lean-4.36-oai-port-2026-11-30.md`.
 - **All 30+ pinned dependencies** on 4.36: only Mathlib was bumped in the
   overlay; the other pins (Carleson, SphereEversion, TauCeti, PrimeNumberTheoremAnd,
   LeanArchitect, ...) may need 4.36-compatible commits.
-- **Sandbox on the target host**: Docker Desktop cannot run `bwrap` without
-  `--privileged`; a Linux host/CI with unprivileged user namespaces is needed
-  for source-mode comparator. Export mode avoids this but changes the trust
-  boundary.
+- **Sandbox on the target host**: **verified on a real Linux user-namespace
+  host** — Colima VM (Ubuntu 24.04.4, kernel 6.8.0, bwrap 0.9.0) with
+  `kernel.apparmor_restrict_unprivileged_userns=0`. Source-mode
+  `lake comparator --config ... --paranoid` ran as non-root and all five
+  kernels accepted. Docker Desktop still needs `--privileged` for source mode;
+  export mode remains the hardened Docker Desktop path.
 
 ## 3. Gaps
 
@@ -143,7 +146,7 @@ challenge corpus; they cannot be assumed away.
 | **G-36-01** | `openai/math` upstream is still 4.34.1 and has no 4.36 branch | High | Kubona fork/overlay with 4.36 toolchain and Mathlib `fc4f59e` |
 | **G-36-02** | Pinned Mathlib is 4.34.1; 4.36 needs a new pin and dependency updates | High | Bump Mathlib first, then each pinned dependency |
 | **G-36-03** | Full corpus is **400/405**; 5 genuine 4.36/Mathlib exclusions remain | High | Close the 5 exclusions; 13 minimal patches already landed |
-| **G-36-04** | OAI build attempted: **17,885 jobs, 7 dependency failures** (Batteries/Aesop/Mathlib linters) before OAI source | High | Port Batteries/Aesop/Mathlib + 30 pins, then build all 121,734 OAI files |
+| **G-36-04** | OAI build with 4.36 core pins reaches **18,303 jobs** and the OAI source; `RadialMoments` remains | High | Port the remaining OAI source modules, then build all 121,734 OAI files |
 | **G-36-05** | Comparator CLI changed (`env comparator` → `lake comparator`) | Medium | Rewrite `comparator_eval.py`; keep 4.34 fallback |
 | **G-36-06** | `bwrap` conflicts with the hardened Docker profile | High | Two-stage export verification, or Linux userns host/CI |
 | **G-36-07** | `lake check` checks only the last default target | Medium | One target per project, or explicit `lake comparator` |
@@ -177,7 +180,7 @@ challenge corpus; they cannot be assumed away.
 | **L3** | Run all 405 challenge files on 4.36; classify every failure (Mathlib API, heartbeat, timeout, module warning) and patch the source | **400/405** elaborate; **5 documented exclusions**; 13 minimal patches; no silent `sorry` |
 | **L4** | Rewrite `comparator_eval.py` for `lake comparator` / `lake check`; keep a 4.34.1 fallback; add the two-stage build/export + hardened export-replay path | Unit tests flag-for-flag; valid proof passes; `sorry` and wrong statement rejected; ledger records image digest, stage, and trust boundary |
 | **L5** | Add an optional Lean Beam MCP sidecar/config for OpenCode/Kubona agents (`lean_sync`, `lean_run_at`, `lean_goals`, `lean_todo`) | `lean-beam-mcp` initializes; OpenCode config probe recognises it; clearly labelled **assistant only** |
-| **L6** | Switch `platform/contracts/lean-toolchain`, `Dockerfile.lean`, `LeanSandboxConfig`, `build-lean-sandbox.sh`, and the runbook to 4.36 **only after L3/L4 pass** | Default image 4.36.0; **400/405 + 5 exclusions, the Batteries/Aesop/Mathlib dependency port, and the OAI build** must be closed first; rollback tested |
+| **L6** | Switch `platform/contracts/lean-toolchain`, `Dockerfile.lean`, `LeanSandboxConfig`, `build-lean-sandbox.sh`, and the runbook to 4.36 **only after L3/L4 pass** | Default image 4.36.0; **400/405 + 5 exclusions, the remaining OAI source port, and the full OAI build** must be closed first; rollback tested |
 | **L7** | Rollback: keep the 4.34.1 image, submodule pin, and env-selectable rail (`KUBONA_LEAN_IMAGE`, `KUBONA_LEAN_VERSION`); ledger records the selected image | One-command revert; no data migration; old attestations remain valid |
 | **L8** | Add a release-sync check for Lean, Mathlib, and `openai/math` pins; document the 4.36 image and acceptance gate | Drift test fails on a stale pin; runbook reproducible |
 

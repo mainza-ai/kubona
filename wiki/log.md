@@ -7838,15 +7838,21 @@ skipped is the exact failure this incident is about:
   **400 pass / 5 documented exclusions**; 13 patches validated in a clean
   overlay (`platform/lean436/patches/`). Result:
   `docs/lean-4.36-corpus-results-2026-11-29.md`.
-- OAI 4.36 build attempt: reached **17,885 jobs** and failed on 7 dependency
-  targets (Batteries `BitVec.toNat_pow` duplicate, Aesop `Key` constructors,
-  Mathlib linter targets). A 100-file sample of the 6,526 self-contained OAI
-  files compiled **93/100**. The full build needs a dependency port.
+- OAI 4.36 build attempt: with old 4.34.1 deps it reached **17,885 jobs** and
+  failed on 7 Batteries/Aesop/Mathlib targets. With the **4.36 dependency
+  overlay** (Mathlib `fc4f59e` + core pins; 30 math pins unchanged) it reached
+  **18,303 jobs**, passed the dependency layer, and built the OAI source.
+  `Messages` was fixed; `RadialMoments` still fails. A 100-file sample of the
+  6,526 self-contained OAI files compiled **93/100**.
 - `kubona-lean:4.36.0` built; five-kernel `--paranoid` pass; `sorryAx` and
   mismatched statements rejected; export CLI signed a `live_kernel_proven`
   attestation (`lean_toolchain=4.36.0`); hardened export replay passed.
 - `scripts/lean-beam-mcp.sh` MCP `initialize`/`tools/list` live; L8 local drift
   check green and CI step added.
+- Source-mode bwrap verified on a real Linux userns host: Colima VM
+  (Ubuntu 24.04.4, kernel 6.8.0, bwrap 0.9.0) with
+  `kernel.apparmor_restrict_unprivileged_userns=0`; non-root
+  `lake comparator --paranoid` accepted under all five kernels.
 - Full Python **1,519 passed / 0 skips** (31:04); Go `go test ./...` green;
   Playwright **39/39** (`KUBONA_PERF=1`).
 - Default remains 4.34.1; no push.

@@ -267,11 +267,13 @@ ledger receipt, a cited anchor), never to an assertion.
 20. **Lean 4.36 is the migration target, not yet the default:** 4.36.0
     (2026-11-16) is the latest stable release and replaces the archived
     comparator with in-core `lake comparator`/`lake check` plus five bundled
-    kernels; it also bundles `lean-beam-mcp`. The corpus is still pinned to
-    4.34.1 and Mathlib 4.34.1, a 30-file sample found **2 failures (6.7%)**,
-    the full 405-file corpus is now measured at **400 pass / 5 exclusions**,
-    and the inner sandbox changed from `landrun` to `bwrap`. The default stays
-    4.34.1 until the 5 exclusions and the OAI build close
+    kernels; it also bundles `lean-beam-mcp`. The corpus is measured at
+    **400 pass / 5 exclusions** with 13 patches; the inner sandbox changed from
+    `landrun` to `bwrap`, and source-mode bwrap is verified on a real Linux
+    userns host (Colima Ubuntu 24.04.4). The 4.36 dependency overlay
+    (Mathlib `fc4f59e` + core pins) reaches 18,303 jobs and the OAI source,
+    with `RadialMoments` still failing. The default stays 4.34.1 until the 5
+    exclusions and the remaining OAI source port close
     ([[lean-4-36-migration-audit-2026-11-29]];
     `docs/lean-4.36-migration-runbook-2026-11-29.md`).
 
