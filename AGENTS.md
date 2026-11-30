@@ -533,8 +533,8 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > consolidation, twin save/get, negative add/list, Lacuna CLI+API, artifact
 > verification + real container execution, and live local inference at $0. The
 > live Playwright research suite passes; full Playwright is 37/37 with zero
-> skips. PRA-04 shadow promotion and PRA-15 eval-runner wiring are now closed;
-> the only scoped PRA-06 item is a read-only Research Evidence console panel.
+> skips. PRA-04 shadow promotion, PRA-15 eval-runner wiring, and the read-only
+> Research Evidence console surface are now closed.
 
 > ⚑ State update (2026-11-29, hybrid inference): the operator opted into cloud
 > reasoning. NVIDIA `nemotron-3.5-super-vl-120b-a12b` is the primary for all
@@ -552,7 +552,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > → claim evidence/review → provenance → research graph → experiment export →
 > RO-Crate → manuscript build/verify/review/signoff/deposit/PDF). Hybrid
 > inference is live (NVIDIA primary + oMLX fallback; local 768-d embeddings);
-> research scenario **54/54**, full pipeline **26/26**, full Playwright **37/37 with zero skips** (`KUBONA_PERF=1`).
+> research scenario **54/54**, full pipeline **26/26**, full Playwright **38/38 with zero skips** (`KUBONA_PERF=1`).
 > The goal plugin now runs tool-only (`registerCommand:false`) so the Markdown
 > `~/.config/opencode/commands/goal.md` is the real `/goal` prompt, with a
 > `goal_set` bootstrap for auto-continue.
@@ -562,7 +562,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > (plugin tool-only + Markdown command), caller-controlled negative-registry
 > path, reproduction output/cap verification, nondeterministic causal order,
 > non-finite twin metrics, and uncovered research dispatch/persistence branches.
-> Coverage of the new kernel rose 62%→70%. Remaining Phase D: dead-code
-> cleanup, Lean/payment/vendor stub truth, ≥75% research coverage, 36 sandbox tests
-> executed (94 passed); only optional-SDK suites and the Research Evidence panel remain. Evidence:
+> Coverage of the new kernel rose 62%→70%; dead code removed, and the Research
+> Evidence panel is live. Remaining Phase D: Lean/payment/vendor stub truth,
+> ≥75% research coverage, and three optional-SDK tests. Evidence:
 > [[red-team-audit-2026-11-29]]. No push.

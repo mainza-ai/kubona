@@ -226,9 +226,9 @@ layer** (maintainer synthesis).
 > collision, arbitrary negative-registry path write, reproduction output/cap
 > verification. Medium fixes: nondeterministic causal order, non-finite twin
 > metrics, uncovered dispatch branches, PRA-04 shadow promotion, PRA-15 eval
-> runner. **Phase D hardening** remains: dead-code cleanup, proof/payment
-> stub labeling, vendor placeholder truth, ≥75% research coverage, optional-SDK
-> suites, and a read-only Research Evidence console panel.
+> runner, and the read-only Research Evidence console surface. **Phase D
+> hardening** remains only for proof/payment/vendor placeholder truth, ≥75%
+> research coverage, and the three optional-SDK tests.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

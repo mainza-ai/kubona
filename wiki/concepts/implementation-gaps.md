@@ -98,7 +98,7 @@ loops; Phase C is strategic scientific ML.
 > (`/api/research/lacuna`), Hindsight tier consolidation
 > (`/api/memory/consolidate`), persistent twin state, and the sandboxed Docker
 > reproduction executor. `scripts/research_e2e.py` passes **54/54** live checks; the live Playwright
-> research suite passes and full Playwright is 37/37 with zero skips. Remaining
+> research suite passes and full Playwright is 38/38 with zero skips. Remaining
 > limits are scoped extensions: PRA-04 shadow promotion, PRA-06 console
 > redesign, and PRA-15 eval-runner wiring. Evidence:
 > [[kubona-platform-research-audit-2026-11-29]] §Implementation record.

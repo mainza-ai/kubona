@@ -1,7 +1,7 @@
 import type { ArenaView } from '@/types';
 
 export type DockSurface = 'arena' | 'recorder' | 'manifold' | 'fleet' | 'proofs' | 'mesh';
-export type ProofsTab = 'manuscripts' | 'tribunal' | 'gallery' | 'circuits' | 'qec' | 'claims' | 'board';
+export type ProofsTab = 'manuscripts' | 'tribunal' | 'gallery' | 'circuits' | 'qec' | 'claims' | 'board' | 'research';
 export type MeshTab = 'fleet' | 'mesh' | 'guardrails' | 'models' | 'labs' | 'settings';
 export type SettingsSection = 'models' | 'quantum' | 'dispatch' | 'vault' | 'skills' | 'readiness' | 'appearance';
 
@@ -58,7 +58,7 @@ const SHELL_DEFAULTS: ShellParams = {
 };
 
 const VALID_SURFACES: DockSurface[] = ['arena', 'recorder', 'manifold', 'fleet', 'proofs', 'mesh'];
-const VALID_PROOFS_TABS: ProofsTab[] = ['manuscripts', 'tribunal', 'gallery', 'circuits', 'qec', 'claims', 'board'];
+const VALID_PROOFS_TABS: ProofsTab[] = ['manuscripts', 'tribunal', 'gallery', 'circuits', 'qec', 'claims', 'board', 'research'];
 const VALID_MESH_TABS: MeshTab[] = ['fleet', 'mesh', 'guardrails', 'models', 'labs', 'settings'];
 const VALID_ARENA_VIEWS: ArenaView[] = ['workbench', 'orbital', 'proof-dag', 'hardware-qpu'];
 

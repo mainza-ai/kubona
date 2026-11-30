@@ -56,7 +56,7 @@ def req(method: str, path: str, body: dict | None = None, token: bool = True) ->
     if token and TOKEN:
         r.add_header("Authorization", "Bearer " + TOKEN)
     try:
-        with urllib.request.urlopen(r, timeout=120) as resp:
+        with urllib.request.urlopen(r, timeout=300) as resp:
             raw = resp.read().decode()
             return resp.status, json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:

@@ -3,7 +3,6 @@ package research
 import (
 	"errors"
 	"math"
-	"sort"
 )
 
 // Observation is one measured experiment point.
@@ -238,10 +237,4 @@ func expectedImprovement(improvement, std float64) float64 {
 	cdf := 0.5 * (1 + math.Erf(z/math.Sqrt2))
 	pdf := math.Exp(-0.5*z*z) / math.Sqrt(2*math.Pi)
 	return improvement*cdf + std*pdf
-}
-
-// SortObservations is a deterministic helper used by callers that need stable
-// ordering before selecting.
-func SortObservations(obs []Observation) {
-	sort.SliceStable(obs, func(i, j int) bool { return obs[i].Y < obs[j].Y })
 }
