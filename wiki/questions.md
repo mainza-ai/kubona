@@ -94,6 +94,13 @@ signed completion, integrity, novelty class, oversight capacity, multi-agent
 tournament, and depth/breadth budget. Evidence and plan:
 [[autonomous-scientific-mission-mode-2026-11-29]].
 
+## N · Mission-mode honest limits (opened and answered 2026-11-29)
+
+Q-119…Q-126 close the six limits: server-owned mission state, sandboxed Lean,
+formalization faithfulness, advantage certification, multi-objective portfolio,
+oversight-capacity stops, external benchmark gates, and honest blocked
+reporting. Evidence/plan: [[mission-mode-honest-limits-2026-11-29]].
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |
@@ -105,6 +112,14 @@ tournament, and depth/breadth budget. Evidence and plan:
 | **Q-96** | 2026-11-29 | Require **blind, order-swapped judge calibration**; never a single LLM judge as a gate. | [[kubona-platform-research-audit-2026-11-29]] §PRA-02 |
 | **Q-95** | 2026-11-29 | Make **negative results first-class atoms** in the ledger, sampler, and datasets. | [[kubona-platform-research-audit-2026-11-29]] §PRA-08 |
 | **Q-94** | 2026-11-29 | Add **BO/active selection in shadow mode**; promote only on measured uplift over random/golden-section. | [[kubona-platform-research-audit-2026-11-29]] §PRA-04 |
+| **Q-126** | 2026-11-29 | External capability gaps (proof synthesis, advantage) are reported as **blocked**, never faked. | [[mission-mode-honest-limits-2026-11-29]] §Decisions |
+| **Q-125** | 2026-11-29 | External benchmarks are **enablement gates**, not marketing; version/date must be recorded. | [[mission-mode-honest-limits-2026-11-29]] §Limit 6 |
+| **Q-124** | 2026-11-29 | Oversight capacity is a **first-class stop condition**, measured in human minutes/approval load. | [[mission-mode-honest-limits-2026-11-29]] §Limit 5 |
+| **Q-123** | 2026-11-29 | Portfolio selection is **multi-objective** (availability, novelty, feasibility, cost, evidence); no single score. | [[mission-mode-honest-limits-2026-11-29]] §Limit 4 |
+| **Q-122** | 2026-11-29 | Advantage success requires **versioned instance + classical challenger + assumptions/CI**; otherwise `blocked`. | [[mission-mode-honest-limits-2026-11-29]] §Limit 2 |
+| **Q-121** | 2026-11-29 | Proof success requires **kernel + formalization-faithfulness** checks. | [[mission-mode-honest-limits-2026-11-29]] §Limit 1 |
+| **Q-120** | 2026-11-29 | Lean runs in a **sandboxed host/CI service**; the daemon remains Dockerless. | [[mission-mode-honest-limits-2026-11-29]] §Limit 1 |
+| **Q-119** | 2026-11-29 | Mission state must become **server-owned**; the CLI is a client, not the source of truth. | [[mission-mode-honest-limits-2026-11-29]] §Limit 3 |
 | **Q-118** | 2026-11-29 | Make **depth-vs-breadth budget allocation** a controller decision with an explicit, measured trade-off. | [[autonomous-scientific-mission-mode-2026-11-29]] §M1 |
 | **Q-117** | 2026-11-29 | Use a **multi-agent hypothesis tournament** (generate/reflect/rank/evolve/proximity/meta-review) with bounded budget. | [[autonomous-scientific-mission-mode-2026-11-29]] §M5 |
 | **Q-116** | 2026-11-29 | Mission safety reports **oversight capacity** and time-horizon/refusal calibration. | [[autonomous-scientific-mission-mode-2026-11-29]] §M6 |

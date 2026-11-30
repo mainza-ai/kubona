@@ -298,3 +298,11 @@ pursuit. Plan **M0–M5** in
 integrity, dual discovery/learning gates, formalization audit, classical
 challenger, novelty class, oversight capacity, and external benchmarks as
 mission acceptance criteria ([[source-autonomous-science-frontier-2026]]).
+
+## Mission-mode honest limits (2026-11-29)
+
+Deep dive **HL-01…HL-21** separates external capability gaps (Lean proof
+synthesis, quantum advantage) from buildable Kubona work (server mission
+API/console, availability portfolio, oversight metrics, external benchmark
+adapter). Plan **M8–M14**. Evidence:
+[[mission-mode-honest-limits-2026-11-29]].

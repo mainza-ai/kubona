@@ -7780,3 +7780,8 @@ skipped is the exact failure this incident is about:
 - Live: experiment mission **completed** one plan/job/claim step with signed report; math mission blocked on missing comparator key/proof synthesis; advantage mission blocked on missing classical challenger.
 - Red-team fixes: path-traversal mission-ID guard, no auto-approval bypass, no `shell=True`, atomic lease.
 - Full matrix: Python **1,482 passed / 0 skips** (sandbox enabled), Playwright **38/38**, full Go green. Remaining: Mission Control console/API, availability portfolio, oversight-capacity metrics, external benchmark gate, real proof/advantage adapters. No push.
+
+## [2026-11-29] verification | Mission-mode honest limits — HL-01…HL-21, M8–M14
+
+- Deep dive on proof synthesis/formalization faithfulness, advantage certification, server mission control, availability portfolio, oversight capacity, and external benchmarks. Evidence: AlphaProof Nexus/h1/LeanDojo/MathAtlas/ICML autoformalization audit; IBM verifiable advantage + classical challenge; REE/ASB/AstaBench/SCI-AGENT-EXAM; Temporal/LangGraph; Lacuna proof/oversight/active-selection directions.
+- Added [[mission-mode-honest-limits-2026-11-29]] with HL-01…HL-21, M8–M14, Q-119…Q-126. No code landed; no push.
