@@ -322,6 +322,32 @@ that satisfies the goal contract; `blocked` requires a concrete human decision.
 | **Q-117** | Use a **multi-agent hypothesis tournament** (generate/reflect/rank/evolve/proximity/meta-review) with bounded budget. |
 | **Q-118** | Make **depth-vs-breadth budget allocation** a controller decision with an explicit, measured trade-off. |
 
+## Implementation status (2026-11-29)
+
+A working mission runner landed in `platform/kubona/mission` with CLI
+`kubona mission` / `python -m kubona.mission`.
+
+| Plan | Status | Evidence |
+|---|---|---|
+| **M0** contract/store/lease | **Implemented** | `models.py`, `store.py`; validation, atomic JSON, lease, mission ID guard |
+| **M1** controller/checkpoint/caps | **Implemented** | `controller.py`; budget/time/step/no-progress stops, checkpoint/resume, one-owner lease |
+| **M2** experiment adapter | **Implemented** | live mission → LLM hypotheses → tournament → shortlist → plan → act-mode risk gate → job → claim; completed |
+| **M3** math adapter | **Fail-closed implemented** | runs a pre-existing Lean comparator challenge and posts the signed attestation; refuses synthesis when no comparator key/toolchain exists |
+| **M4** advantage adapter | **Fail-closed implemented** | runs a configured classical challenger only; otherwise returns `blocked` rather than claiming advantage |
+| **M5** tournament/portfolio | **Partially implemented** | live hypothesis tournament + novelty/feasibility gate used for selection; availability portfolio is next |
+| **M6** safety/oversight | **Partially implemented** | risk gate, budget/deadline/step/no-progress stops; oversight-capacity metrics and external benchmark gate remain |
+| **M7** console/report | **CLI implemented** | JSON/markdown mission state + Ed25519-signed report; Mission Control console remains |
+
+**Live evidence:** experiment mission completed one plan/job/claim step with a
+signed report; math mission blocked with “proof synthesis/attestation is
+unavailable”; advantage mission blocked with “no advantage certifier/classical
+challenger is configured.”
+
+**Red-team fixes in the runner:** mission-ID path traversal guard, no
+auto-approval of plans (act-mode risk gate governs; high risk returns
+`waiting_approval`), no `shell=True` for the challenger, and signed-report
+verification.
+
 ## Verification performed
 
 - Live API: mission routes 404; autonomy/agentic routes 200; halt cancels/pauses.
@@ -333,7 +359,13 @@ that satisfies the goal contract; `blocked` requires a concrete human decision.
   72%/5-of-30; Into the Unknown 0/135 + 114 integrity failures; AlphaProof Nexus
   9/353 + 44/492; h1 misformalizations; IBM advantage 0.349 with classical
   challenge; A-Lab 36/40 with novelty-definition correction.
-- The report is a design/gap artifact; no mission code landed in this pass.
+- Working runner: `kubona.mission` **7 unit tests** green; live experiment
+  mission completed with a signed report; math/advantage missions blocked
+  honestly.
+- Full red-team matrix: **Python 1,482 passed / 0 skips** (sandbox enabled),
+  **Playwright 38/38**, full Go green.
+- Remaining: Mission Control console, availability portfolio, oversight-capacity
+  metrics, external benchmark gate, and real proof/advantage adapters.
 
 ## Related
 
