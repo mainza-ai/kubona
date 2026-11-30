@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 17 source pages (see `wiki/log.md`), **195** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 124 concepts (Sections A–G
+**Contents:** 18 source pages (see `wiki/log.md`), **197** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 125 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
@@ -618,3 +618,17 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > keep 4.34.1, next-cycle/paid QPU gate, ASB submodule + sidecar, MIT/Apache
 > sidecars only, licence-tagged benchmark data. Evidence:
 > [[external-dependencies-audit-2026-11-29]]. No push.
+
+> ⚑ State update (2026-11-29, Lean 4.36 audit): 4.36.0 (2026-11-16) is the
+> latest stable release and the migration target (4.37.0-rc1 is an RC). It
+> replaces the archived comparator with in-core `lake comparator`/`lake check`
+> and bundles five independent kernels plus `lean-beam-mcp`; source-mode
+> sandbox is now `bwrap`. Verified: a 4.36 image built from official SHA-256
+> assets; valid proof accepted by all five kernels; `sorryAx` and mismatched
+> statements rejected; Mathlib `fc4f59e` (4.36.0) works; 28/30 sampled
+> challenge files elaborate (2 fail). `openai/math` still pins 4.34.1/Mathlib
+> 4.34.1 and the full 405-file corpus has not run, so **4.34.1 remains the
+> default**. Plan L1–L8 + rollback/acceptance in
+> [[lean-4-36-migration-audit-2026-11-29]] and
+> `docs/lean-4.36-migration-runbook-2026-11-29.md`; the earlier **D2** is
+> superseded by L1–L8. No default switch; no push.

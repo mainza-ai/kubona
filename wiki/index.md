@@ -8,7 +8,7 @@ status: living
 
 # Index
 
-Catalog of every page in the wiki (195 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (197 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -70,15 +70,15 @@ Describes **how decided** something is — never how finished.
 | `candidate` | Proposed for integration or reuse; integration topology not yet committed. | [[openbao]], [[univer]], [[openqasm]], [[model-optimizer]], own repos |
 | `tracked` | External landscape (vendor, SDK, standard) observed for change. No position taken. | provider entities, [[x402]], [[aaif]] |
 | `reference` | Prior art or another project mined for *method* only. Never load-bearing supply. | [[qbraid]], [[strangeworks]], [[hindsight]], own WIP |
-| `source` | An ingested source record. Immutable once written. | the 11 pages under `sources/` |
+| `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (170 pages = 48 entities · 106 concepts · 11 sources · 5 meta), 2026-11-28:**
-`settled` 6 · `adopted` 65 · `open-question` 0 pages · `candidate` 13 · `tracked` 56 ·
-`reference` 9 · `source` 11 · `living` 8 (lint-counted). All production-readiness decisions
+**Census (197 pages = 49 entities · 125 concepts · 18 sources · 5 meta), 2026-11-29:**
+`settled` 6 · `adopted` 71 · `open-question` 0 pages · `candidate` 16 · `tracked` 66 ·
+`reference` 12 · `source` 18 · `living` 8 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
-census shows 0. Six `settled` against 65
+census shows 0. Six `settled` against 71
 `adopted` keeps the honest reading: the load-bearing constraints are **chosen**, everything
 else remains **understood**. `settled` stays small by rule — each entry needed test
 enforcement plus dependents ([[overview]] §Settled constraints); new candidates must meet
@@ -101,7 +101,7 @@ mapping, author guidance) for no new expressiveness; claims live as concept
 sections backed by ledger records, and the falsifier lives in the linked tests.
 Revisit only with a concrete claim that fits nowhere.
 
-## Sources (17)
+## Sources (18)
 
 | Page | Source doc | Sources this touched |
 |---|---|---|
@@ -110,6 +110,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[source-lacuna-research-map-2026]] | *Lacuna: A Research Map for Machine Learning*: paper→concept→direction→proposal map, build pipeline, source trails, deep research, benchmarks; **measured quantum coverage** | [[lacuna]], [[research-map-and-directions]], [[lacuna-quantum-coverage-2026-11-29]] |
 | [[source-lacuna-research-mcp-2026]] | Lacuna Research MCP: hosted Streamable HTTP, 18 read-only tools, measured latencies/sizes, scope/entity caveats | [[lacuna]], [[mcp-and-context-flooding]] |
 | [[source-external-dependencies-2026-11-29]] | Lean 4 submodule/toolchain, live IBM usage, ASB repo/licence, open-source lab benchmarks | [[external-dependencies-audit-2026-11-29]] |
+| [[source-lean-4-36-release-2026-11-29]] | Lean 4.36.0 release notes/assets, comparator/check/kernels, Mathlib 4.36 pin, sample corpus and comparator tests | [[lean-4-36-migration-audit-2026-11-29]] |
 | [[source-autonomous-science-frontier-2026]] | 2026 autonomy frontier: REE/ASB/SCI-AGENT-EXAM/AIRS/NatureBench/AstaBench, AI Scientist, Co-Scientist, AlphaProof Nexus/h1, IBM advantage, A-Lab, long-horizon safety | [[autonomous-scientific-mission-mode-2026-11-29]] |
 | [[source-local-ai-stack-2026]] | Local AI/ML stack 2026: llama.cpp/Ollama/MLX/vLLM, embeddings, LoRA/QLoRA, RLVR, host probe (M3 Max, 128 GB) | [[local-ai-self-reliance]], [[kubona-ml-self-reliance-audit-2026-11-29]] |
 | [[source-architecture-paper]] | *The Ultimate AI-Quantum Agentic Platform* — architectural design & integration strategy | MCP, QIR/MLIR, providers, mitigation, eval |
@@ -177,7 +178,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (124 total across this table, Overview & meta, and the layer map)
+## Concepts (125 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -256,8 +257,9 @@ Revisit only with a concrete claim that fits nowhere.
 | [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit + implementation: PRA-01…PRA-24 implemented end-to-end, live API/CLI + 54/54 scenario test + Playwright, residual limits, Q-93…Q-102 (`tracked`) |
 | [[red-team-audit-2026-11-29]] | Full-tree red-team audit: RT-01…RT-12 findings, fixed defects, adversarial checks, Phase D hardening plan (`tracked`) |
 | [[autonomous-scientific-mission-mode-2026-11-29]] | Autonomy gap audit: mission control plane, domain readiness, AS-01…AS-20, M0–M5 plan, Q-103…Q-110 (`tracked`) |
-| [[mission-mode-honest-limits-2026-11-29]] |
-| [[external-dependencies-audit-2026-11-29]] | Lean 4 submodule/toolchain, IBM QPU spend, ASB/lab benchmark submodule/sidecar decisions (`tracked`) | Deep dive on proof synthesis, advantage verification, Mission Control, availability portfolio, oversight capacity, external benchmarks; M8–M14 (`tracked`) |
+| [[mission-mode-honest-limits-2026-11-29]] | Deep dive on proof synthesis, advantage verification, Mission Control, availability portfolio, oversight capacity, external benchmarks; M8–M14 (`tracked`) |
+| [[external-dependencies-audit-2026-11-29]] | Lean 4 submodule/toolchain, IBM QPU spend, ASB/lab benchmark submodule/sidecar decisions (`tracked`) |
+| [[lean-4-36-migration-audit-2026-11-29]] | Lean 4.36 release/tooling, comparator/check/kernels, Mathlib/openai-math compatibility, sandbox, migration plan L1–L8 (`tracked`) |
 | [[performance-engineering-2026-11-18]] | Measured performance audit: HTTP edge, transport, SQLite, bridge, console; PERF-01…PERF-15 plan (`tracked`) |
 | [[memory-management-2026-11-18]] | Measured memory audit: agentic Hindsight, Go/Python runtime, simulator peak RSS, retention; MEM-01…MEM-22 plan (`tracked`) |
 | [[publication-pipeline]] | Server-owned manuscripts: campaign-composed drafts, signed-receipt evidence, persisted review, byte-reproducible pdfTeX build, hash-bound signoff, staged deposit (`adopted`) |

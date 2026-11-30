@@ -4,7 +4,7 @@ name: External dependencies audit — Lean 4, IBM QPU, ASB (2026-11-29)
 date: 2026-11-29
 updated: 2026-11-29
 tags: [audit, dependencies, lean4, qpu, ibm, asb, benchmarks, plan]
-sources: [source-external-dependencies-2026-11-29, source-autonomous-science-frontier-2026, source-architecture-paper]
+sources: [source-external-dependencies-2026-11-29, source-lean-4-36-release-2026-11-29, source-autonomous-science-frontier-2026, source-architecture-paper]
 status: tracked
 ---
 
@@ -21,6 +21,9 @@ status: tracked
   formalization project with `ComparatorChallenges`, and pins the compiler via
   `lean-toolchain` + a checksummed `kubona-lean:4.34.1` image. The submodule is
   **stale** (Oct 6 vs upstream Nov 25), but the toolchain/image exists.
+  **Update (2026-11-29):** Lean **4.36.0** is the migration target; the blocker
+  is the corpus/Mathlib 4.34.1 pin and the unrun 405-file corpus, **not**
+  comparator support (4.36 has `lake comparator`/`lake check`).
 - **Do not add Lean 4 itself as a git submodule.** Lean is a compiler/toolchain;
   the standard reproducibility unit is `lean-toolchain` + elan/lake + a pinned
   image. Kubona already does this.
@@ -44,15 +47,20 @@ status: tracked
 | Toolchain pin | `lean-toolchain` = `leanprover/lean4:v4.34.1`; `platform/contracts/lean-toolchain` matches |
 | Compiler image | `kubona-lean:4.34.1` present locally; built from checksummed Lean release tarballs (amd64/arm64) + archived comparator/lean4export |
 | Host compiler | **no `lean`/`lake` on PATH**; verification uses the image or a host toolchain if installed |
-| Latest Lean | v4.36.0 (2026-11-16) — not used because the vendored comparator is pinned to the 4.34 line |
+| Latest Lean | v4.36.0 (2026-11-16) — **migration target**, not yet default: the vendored corpus/Mathlib are pinned to 4.34.1; comparator support exists in 4.36 (`lake comparator`/`lake check`) |
 
 ### Gap
 
 - **G-LEAN-01:** the math submodule is ~7 weeks stale versus upstream. New
   challenges/package pins are not in the tree.
 - **G-LEAN-02:** no automated upstream-sync check for `submodules/math`.
-- **G-LEAN-03:** compiler and comparator are coupled at 4.34.1; upgrading Lean
-  to 4.36 before comparator support would break the formally verified rail.
+- **G-LEAN-03:** ~~compiler and comparator are coupled at 4.34.1; upgrading
+  Lean to 4.36 before comparator support would break the formally verified
+  rail.~~ **Superseded 2026-11-29:** comparator support exists in core since
+  Lean 4.35 (`lake comparator`, `lake check`, five bundled kernels). The real
+  blockers are the `openai/math`/Mathlib 4.34.1 pin, the 2/30 sampled challenge
+  failures, the full-corpus run, and the `landrun` → `bwrap` sandbox change.
+  See [[lean-4-36-migration-audit-2026-11-29]].
 - **G-LEAN-04:** proof synthesis still needs an external proof model; the
   compiler/image is not the missing piece.
 
@@ -65,8 +73,15 @@ status: tracked
 - **D1:** update `submodules/math` to a reviewed upstream commit (start with
   `3344da5`), run the comparator suite and a known challenge, and record the
   commit in `.gitmodules`/runbook.
-- **D2:** keep 4.34.1 until comparator/LeanArchitect support 4.36; a 4.36 image
-  is a separate toolchain experiment, never a silent swap.
+- **D2:** ~~keep 4.34.1 until comparator/LeanArchitect support 4.36; a 4.36
+  image is a separate toolchain experiment, never a silent swap.~~
+  **Superseded 2026-11-29:** keep 4.34.1 as the default until the **full
+  405-challenge corpus** and comparator gate pass, but comparator support is no
+  longer the blocker. Add an opt-in `kubona-lean:4.36.0` image now (L1), fork/
+  overlay `openai/math` with Mathlib `fc4f59e` (L2), and switch the default only
+  after L3/L4 acceptance. See
+  [[lean-4-36-migration-audit-2026-11-29]] and
+  `docs/lean-4.36-migration-runbook-2026-11-29.md`.
 
 ## 2. IBM Quantum — real, tested, but nearly out of Open Plan budget
 
@@ -147,25 +162,36 @@ distinction remains operator-owned.
 
 ## 4. Concrete implementation plan
 
+> **Update (2026-11-29, Lean 4.36 audit).** D2 was written before the 4.36
+> investigation. Comparator support is no longer the blocker, so **D2 is now
+> executed as the staged L1–L8 plan** in
+> [[lean-4-36-migration-audit-2026-11-29]]; D1 and D3–D6 remain current.
+
 | Phase | Work | Acceptance |
 |---|---|---|
 | **D1** | Sync `submodules/math` to reviewed upstream commit; run comparator suite + one known challenge; record commit | Comparator green; commit pinned; no toolchain drift |
-| **D2** | Keep 4.34.1 compiler/image; add a 4.36 compatibility spike only after comparator support | 4.34.1 remains default; 4.36 experiment isolated |
+| **D2** | **Lean 4.36 migration (L1–L8):** opt-in 4.36 image; fork/overlay `openai/math` with Mathlib `fc4f59e`; full 405-file corpus; adapter + two-stage verification; Lean Beam assistant; default switch; rollback; drift check | 4.34.1 remains default until **405/405** corpus + `--paranoid` + `sorry`/wrong rejection + hardened export replay + tested rollback; then switch |
 | **D3** | QPU spend gate: next-cycle/paid pre-registration, max seconds, claim gate, settlement | A small governed run is authorized, measured, and settled; no overrun |
 | **D4** | Add `submodules/asb` + `asb-lab` replay sidecar + Kubona adapter | ASB replay campaign runs end to end; discovery/learning gates reported |
 | **D5** | Optional MADSci/ARES sidecars; data adapters with licence metadata | Licence/provenance tests; no GPL/proprietary code in core |
 | **D6** | Benchmark scorecard: version/date/cost/integrity; freeze anchors | External benchmark run is reproducible and versioned |
+
+**Status (2026-11-29):** D1 pending; **D2 = L1–L8 proposed, not implemented**
+(4.34.1 remains the default); D3 blocked on the next QPU cycle/paid budget; D4–D6
+pending. The 4.36 audit verified the comparator/tooling and a 30-file corpus
+sample, not the full plan.
 
 ## 5. Decisions
 
 | Q | Decision |
 |---|---|
 | **Q-127** | **Lean 4 compiler is not a submodule**; use `lean-toolchain` + pinned image. `submodules/math` is the formalization corpus and must be synced separately. |
-| **Q-128** | Keep comparator/toolchain at **4.34.1** until upstream comparator support; a 4.36 image is a separate, reversible experiment. |
+| **Q-128** | ~~Keep comparator/toolchain at **4.34.1** until upstream comparator support; a 4.36 image is a separate, reversible experiment.~~ **Superseded by Q-133/Q-134:** comparator support exists in 4.36; keep 4.34.1 only until the 405-file corpus and comparator gate pass. |
 | **Q-129** | QPU experiments require **next-cycle or paid spend** with pre-registered seconds/claims; 19 s remaining is insufficient. |
 | **Q-130** | Adopt **ASB** as pinned `submodules/asb` + `asb-lab` sidecar (replay/twin first). |
 | **Q-131** | MADSci/ARES are optional **MIT sidecars**; Uni-Lab-OS is **not submodule-compatible** (GPL + proprietary drivers). |
 | **Q-132** | Benchmark data keeps **licence/provenance per task**; no silent relicensing of CC-BY/CC-BY-SA/ODC-By content. |
+| **Q-133…Q-140** | **Lean 4.36 migration:** 4.36.0 target; retire archived comparator; Mathlib `fc4f59e`; no default switch before 405/405; two-stage verification; Lean Beam assistant-only; rollback; acceptance gate. See [[lean-4-36-migration-audit-2026-11-29]] §Decisions. |
 
 ## Verification performed
 
@@ -177,12 +203,22 @@ distinction remains operator-owned.
 - Other repos: GitHub API licence/branch probes; MADSci/ARES MIT;
   Uni-Lab GPL/proprietary; ScienceAgentBench MIT + CC-BY; DiscoveryBench ODC-By;
   LAB-Bench CC-BY-SA.
-- No code/submodule change landed in this pass; decisions are concrete.
+- **Lean 4.36 follow-up (2026-11-29):** built a 4.36.0 test image from the
+  official SHA-256 assets; a valid proof passed `lake comparator` and all five
+  `--paranoid` kernels; `sorryAx` and a mismatched statement were rejected;
+  export replay passed in a hardened read-only/no-network container; Mathlib
+  `fc4f59e` worked (9,117 cache files); 28/30 sampled challenge files
+  elaborated (2 failed). The full 405-file corpus and the OAI library were not
+  run; the default toolchain remains 4.34.1.
+- No code/submodule/toolchain change landed in this pass; decisions are
+  concrete, and the 4.36 work is an audited plan, not a switch.
 
 ## Related
 
 [[mission-mode-honest-limits-2026-11-29]] ·
 [[autonomous-scientific-mission-mode-2026-11-29]] ·
+[[lean-4-36-migration-audit-2026-11-29]] ·
+[[source-lean-4-36-release-2026-11-29]] ·
 [[source-external-dependencies-2026-11-29]] ·
 [[source-autonomous-science-frontier-2026]] ·
 [[integration-topology-and-licence-discipline]] · [[roadmap]] · [[questions]]

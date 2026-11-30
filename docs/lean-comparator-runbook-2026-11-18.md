@@ -2,6 +2,10 @@
 
 **Date:** 2026-11-18 · **Status:** verified live (kernel proof + API-attested)
 
+> **Lean 4.36:** the migration audit and opt-in build/verification recipe are in
+> `docs/lean-4.36-migration-runbook-2026-11-29.md`. The default rail remains
+> Lean 4.34.1 until the full corpus and comparator acceptance gate pass.
+
 This runbook is the operational path for the Kubona formal-verification boundary.
 It records the pins, the two host requirements that are easy to get wrong, and the
 exact commands that produced a `live_kernel_proven` attestation.
