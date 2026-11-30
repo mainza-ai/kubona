@@ -4,7 +4,7 @@ name: Key Risks & Mitigations
 date: 2026-08-16
 updated: 2026-11-29
 tags: [risks, kubona, governance]
-sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026]
+sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026, source-lean-4-36-release-2026-11-29]
 status: adopted
 ---
 
@@ -69,6 +69,11 @@ project evolves.
 | **Training data leaks tenant results or memorizes secrets/PII** | Per-lab training by default, explicit grants, PII/secret scan, provenance-linked datasets, redaction/retention ([[local-ai-self-reliance]]) | Active design |
 | **RLVR/reward hacking or model collapse** | Verifier-grounded rewards, process signals, diversity/collapse monitors, intermediate checkpoints, no self-reported scores | Active design |
 | **Model supply-chain/licence drift** | Registry pins base revision, adapter/dataset hash, licence, eval card; Apache/MIT preferred; rollback target (Q-89/Q-92) | Active design |
+| **Archived 4.34.1 comparator misses security/performance fixes** | 4.36 migration (L1–L8); keep 4.34.1 only as a tested fallback ([[lean-4-36-migration-audit-2026-11-29]]) | Planned |
+| **Lean 4.36 corpus incompatibility (2/30 sampled failures)** | Full 405-file elaboration, classify/patch failures, no default switch until green (L3/L6) | Planned |
+| **`bwrap` cannot run under the hardened Docker profile** | Two-stage export replay in a read-only/no-network/cap-drop container, or a Linux userns host/CI (Q-137) | Active design |
+| **Lean Beam probes are not an OS sandbox** | Assistant sidecar only; never the verification boundary (Q-138) | Active design |
+| **Default toolchain switched before corpus/comparator acceptance** | Keep 4.34.1 default; gate L6 on 405/405 + `--paranoid` + rollback (Q-136/Q-140) | Planned |
 | **Dependabot `GHSA-w8v5-vhqr-4h9v` / CVE-2025-69872 (diskcache ≤ 5.6.3 pickle deserialization)**: transitive dependency of `qldpc` 0.4.1; no patched release exists and the cache directory is local to the bridge container | Threat requires an attacker with write access to the cache directory (already inside the workload boundary); no untrusted cache input is accepted and the bridge runs read-only with dropped caps. Dismissed as `tolerable_risk` with this rationale; re-check when `qldpc`/`diskcache` publish a fixed release | Tolerated, tracked (2026-11-25) |
 
 ## The decision principle behind deferrals

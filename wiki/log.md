@@ -7797,3 +7797,11 @@ skipped is the exact failure this incident is about:
 - IBM: live usage **581/600 s, 9.615481/10 RU, 19 s / 0.384519 RU remain** (period ends Nov 30); `ibm-qiskit` ready/executable. QPU work gated on next cycle/paid instance.
 - ASB: canonical **Open-SSI/autonomous-science-bench** (Apache-2.0, `357dbed`) with lab sidecar/API, replay/twin/live backends, discovery+learning gates. Adopt pinned `submodules/asb` + `asb-lab` sidecar. MADSci/ARES MIT optional sidecars; Uni-Lab GPL/proprietary excluded.
 - Added [[external-dependencies-audit-2026-11-29]], Q-127…Q-132, D1–D6. No code landed; no push.
+
+## [2026-11-29] verification | Lean 4.36 migration audit — comparator, Mathlib, corpus, bwrap
+
+- Lean **4.36.0** released **2026-11-16** (latest stable; 4.37.0-rc1 is an RC); 222 changes, Mathlib ~12% faster. It replaces the archived comparator with in-core `lake comparator`/`lake check` and bundles `leanexport`, `leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche`, `con-ron`, `lean-beam`, `lean-beam-mcp`.
+- Built a 4.36.0 test image from the official GitHub SHA-256 assets (amd64 `2b7ab1…`, arm64 `354719…`). A real challenge/solution passed `lake comparator`; `--paranoid` passed all five kernels; `sorryAx` and a mismatched statement were rejected. `lake check` checks only the last default target — a gate hazard.
+- Mathlib 4.36 pin `fc4f59e…` works (9,117 cache files); 28/30 sampled challenge files elaborate, **2 fail** (`CKSBondiPenrose` API mismatch, `IndividualStrongInfiniteness` heartbeat/algebra). `openai/math` still pins 4.34.1/Mathlib 4.34.1; full 405-file corpus not run.
+- Sandbox changed from `landrun` to `bwrap`; Docker Desktop needs `--privileged` for source mode. Export-mode replay in `--read-only --network none --cap-drop ALL` with `--inadvisably-no-sandbox` passed a valid export and rejected `sorry`; record it as a two-stage trust boundary.
+- Added [[lean-4-36-migration-audit-2026-11-29]], [[source-lean-4-36-release-2026-11-29]], Q-133…Q-140, L1–L8, `docs/lean-4.36-migration-runbook-2026-11-29.md`. Reconciled the earlier **D1–D6** external-dependency plan: **D2 is superseded by L1–L8**; D1, D3–D6 remain current. **Default remains 4.34.1**; no push.

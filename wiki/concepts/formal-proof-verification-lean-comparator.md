@@ -3,9 +3,9 @@ name: Formal Proof Verification with Lean 4 and Comparator
 type: concept
 tags: [concept, formal-verification, lean4, comparator, epistemics, proof-checking]
 date: 2026-10-08
-updated: 2026-11-18
+updated: 2026-11-29
 status: adopted
-sources: [source-openai-math-corpus, source-architecture-paper]
+sources: [source-openai-math-corpus, source-architecture-paper, source-lean-4-36-release-2026-11-29]
 ---
 
 # Formal Proof Verification with Lean 4 and Comparator
@@ -98,4 +98,36 @@ The boundary is no longer only implemented; it has run a live kernel proof:
   cannot run landrun's rules. Full runbook:
   `docs/lean-comparator-runbook-2026-11-18.md`.
 
-See also [[lean4]], [[comparator]], [[openai-math]], [[autonomous-mathematical-discovery]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]].
+---
+
+## 5. Lean 4.36 comparator status (2026-11-29)
+
+Lean **4.36.0** replaces the archived comparator with the in-core
+`lake comparator` / `lake check` and bundles five independent kernels:
+`leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche`, and `con-ron`.
+The source-mode sandbox is **bwrap** (not `landrun`), and the project must
+carry a `lake-manifest.json`.
+
+Verified behavior on a real challenge/solution pair:
+
+- `lake comparator` accepts a valid solution; `--paranoid` accepts it under
+  all five kernels.
+- A `sorry` solution is rejected with `Illegal axiom detected: 'sorryAx'`.
+- A mismatched statement is rejected with
+  `Challenge and solution theorem statement do not match`.
+- `lake check` rejects `sorryAx` on a single target; with multiple
+  `defaultTargets` it checks only the **last** target, so it is not a safe
+  multi-target proof gate.
+- Export mode (`--challenge-from-export` / `--solution-from-export`) can be
+  replayed in a hardened `--read-only --network none --cap-drop ALL` container
+  with `--inadvisably-no-sandbox`: no project code executes, only the trusted
+  kernel replays the NDJSON export. The valid export passed; a `sorry` export
+  was rejected.
+
+The corpus is not yet migrated: `openai/math` still pins 4.34.1 and Mathlib
+4.34.1, and 2 of 30 sampled challenge files fail on 4.36. The default rail
+therefore remains 4.34.1 until the full 405-challenge corpus and comparator
+gate pass. Full report and plan:
+[[lean-4-36-migration-audit-2026-11-29]].
+
+See also [[lean4]], [[comparator]], [[openai-math]], [[autonomous-mathematical-discovery]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]], [[lean-4-36-migration-audit-2026-11-29]].

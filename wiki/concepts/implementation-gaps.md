@@ -1,9 +1,9 @@
 ---
 type: concept
 date: 2026-08-16
-updated: 2026-11-18
-tags: [kubona, production, gaps]
-sources: [source-gap-analysis-plan]
+updated: 2026-11-29
+tags: [kubona, production, gaps, lean4, migration]
+sources: [source-gap-analysis-plan, source-lean-4-36-release-2026-11-29]
 status: tracked
 ---
 
@@ -315,3 +315,18 @@ remain); adopt ASB (`Open-SSI/autonomous-science-bench`, Apache-2.0) as pinned
 `submodules/asb` + `asb-lab` sidecar; MADSci/ARES MIT optional sidecars;
 Uni-Lab GPL/proprietary excluded; benchmark data licence-tagged. Evidence:
 [[external-dependencies-audit-2026-11-29]].
+
+## Lean 4.36 migration (2026-11-29)
+
+Lean **4.36.0** is the latest stable release and the audited migration target
+(4.37.0-rc1 is a release candidate). It bundles `lake comparator`,
+`lake check`, `leanexport`, five independent kernels, and `lean-beam-mcp`, so
+the archived comparator/`lean4export` build can be retired. It is **not** a
+drop-in bump: `openai/math` still pins 4.34.1 and Mathlib 4.34.1, a 30-file
+challenge sample found 2 failures (6.7%), the full 405-file corpus has not been
+run, and the inner sandbox changed from `landrun` to `bwrap` (Docker Desktop
+needs `--privileged`; export replay is the hardened alternative). Gaps
+**G-36-01…G-36-14**; plan **L1–L8**. Default remains 4.34.1 until the
+acceptance gate. Evidence:
+[[lean-4-36-migration-audit-2026-11-29]] and
+`docs/lean-4.36-migration-runbook-2026-11-29.md`.

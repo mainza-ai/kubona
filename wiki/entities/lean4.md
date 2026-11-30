@@ -3,16 +3,17 @@ name: Lean 4
 type: entity
 tags: [entity, tool, formal-verification, theorem-prover, programming-language]
 date: 2026-10-08
-updated: 2026-11-18
+updated: 2026-11-29
 status: adopted
-sources: [source-openai-math-corpus]
+sources: [source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 ---
 
 # Lean 4
 
 **Lean 4** is an interactive theorem prover and functional programming language developed by Leonardo de Moura and the Lean community. It is based on the calculus of inductive constructions (CIC) and features dependent type theory, meta-programming, and an optimizing ahead-of-time compiler.
 
-- **Toolchain in `openai/math`:** `leanprover/lean4:v4.34.1`
+- **Toolchain in `openai/math`:** `leanprover/lean4:v4.34.1` (current
+  production pin; **4.36.0** is the audited migration target)
 - **Package manager:** Lake (`lakefile.lean`)
 - **Mathematical library:** Mathlib4 (and specialized external repos)
 - **Role in Kubona:** Formal verification backend for automated proof validation and epistemic certainty in scientific discovery.
@@ -90,3 +91,36 @@ Sandbox execution above is now a mechanism, not an aspiration
   The Mathlib warm (8,908 cache files) and a live challenge
   (`ThreeStateSupercritical`, `live_kernel_proven`, 0 `sorryAx`, signed
   attestation event 780) ran on 2026-11-18.
+
+## Lean 4.36 (audited 2026-11-29)
+
+Lean **4.36.0** shipped **2026-11-16** and is the latest stable release
+(4.37.0-rc1 is a release candidate). It is a consolidation/performance release:
+Mathlib builds roughly **12% faster**, Mathlib import time drops by ~6%, and the
+toolchain now bundles `lake comparator`, `lake check`, `leanexport`,
+`leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche`, `con-ron`,
+`lean-beam`, and `lean-beam-mcp`.
+
+| Fact | Value |
+|---|---|
+| Current production pin | `leanprover/lean4:v4.34.1` (2026-09-24) |
+| Migration target | `leanprover/lean4:v4.36.0` (2026-11-16) |
+| Archived comparator | `leanprover/comparator` archived; last tag `v4.35.0`; merged into core at 4.35 |
+| Sandbox | 4.34 uses `landrun`; 4.36 `lake comparator` uses `bwrap` |
+| Mathlib 4.36 pin | `fc4f59e577feb1a4956671bc04ac18aaaf8cd842` |
+| `openai/math` pin | still 4.34.1 (`adc7f12…`; upstream `3344da5…`, no 4.36 branch) |
+| Corpus sample | 28/30 challenge files elaborate on 4.36; 2 fail (6.7%) |
+
+The full migration plan (L1–L8), rollback, acceptance gate, and the tested
+4.36 image recipe (`Dockerfile.lean436` in the runbook) are in
+[[lean-4-36-migration-audit-2026-11-29]] and
+`docs/lean-4.36-migration-runbook-2026-11-29.md`. The default remains 4.34.1
+until the full 405-challenge corpus and comparator gate pass.
+
+> ⚑ Correction (2026-11-29): the earlier external-dependency audit said
+> "keep 4.34.1 until comparator/LeanArchitect support 4.36". Comparator support
+> **already exists**: `lake comparator` and `lake check` are in core since
+> 4.35.0 and bundled in 4.36.0. The real blockers are the `openai/math`/Mathlib
+> 4.34.1 pin, the 2/30 sampled challenge failures, the full-corpus run, and the
+> `landrun` → `bwrap` sandbox change. See
+> [[lean-4-36-migration-audit-2026-11-29]].
