@@ -657,6 +657,18 @@ func (c *HubClient) GetDownload(taskID string) (*HFDownloadTask, error) {
 	return &cp, nil
 }
 
+// TerminalTaskError reports a cancel against an already-terminal download.
+// Callers treat it as an idempotent no-op (the task is already settled), not
+// as a 404: a racing worker may legitimately finish before the cancel lands.
+type TerminalTaskError struct {
+	TaskID string
+	Status string
+}
+
+func (e *TerminalTaskError) Error() string {
+	return fmt.Sprintf("task %s already %s: refusing to re-settle terminal state", e.TaskID, e.Status)
+}
+
 // CancelDownload cancels a currently executing download task. W2.20
 // TOCTOU guard: the terminal transition goes through setTerminal, so a
 // worker that just completed/failed wins over a racing cancel (a cancel
@@ -673,7 +685,7 @@ func (c *HubClient) CancelDownload(taskID string) error {
 	case "completed", "failed", "cancelled":
 		status := task.Status
 		c.mu.Unlock()
-		return fmt.Errorf("task %s already %s: refusing to re-settle terminal state", taskID, status)
+		return &TerminalTaskError{TaskID: taskID, Status: status}
 	}
 	cancel := task.cancelFunc
 	c.mu.Unlock()

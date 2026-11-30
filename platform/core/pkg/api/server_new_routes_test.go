@@ -578,8 +578,9 @@ func TestLedgerAppendIssuesServerReceipt(t *testing.T) {
 		t.Fatalf("bearerless ledger append must 401, got %d", anonW.Code)
 	}
 
+	tribunalSID := createSession(t, srv, "default")
 	body, _ := json.Marshal(map[string]any{
-		"session_id": "sess-tribunal",
+		"session_id": tribunalSID,
 		"event_type": "tribunal_commit",
 		"payload":    map[string]any{"hypothesis_id": "H-1", "quorum_percent": 95.2},
 	})
@@ -603,7 +604,7 @@ func TestLedgerAppendIssuesServerReceipt(t *testing.T) {
 
 	// A second commit must chain (different hash, prev linked), proving hash linkage.
 	body2, _ := json.Marshal(map[string]any{
-		"session_id": "sess-tribunal",
+		"session_id": tribunalSID,
 		"event_type": "peer_review",
 		"payload":    map[string]any{"score": 9},
 	})
@@ -621,7 +622,7 @@ func TestLedgerAppendIssuesServerReceipt(t *testing.T) {
 
 	// Non-allowlisted event types are refused, not recorded.
 	badBody, _ := json.Marshal(map[string]any{
-		"session_id": "sess-tribunal",
+		"session_id": tribunalSID,
 		"event_type": "forged_advantage_claim",
 		"payload":    map[string]any{},
 	})
@@ -1378,8 +1379,8 @@ func TestCampaignVersionsEndpoint(t *testing.T) {
 	missReq := httptest.NewRequest(http.MethodGet, "/api/sessions/missing/campaign/versions", nil)
 	missW := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(missW, missReq)
-	if missW.Code != http.StatusOK {
-		t.Fatalf("expected 200 for unknown session versions, got %d", missW.Code)
+	if missW.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 ghost_session for unknown session versions, got %d", missW.Code)
 	}
 }
 
@@ -1525,9 +1526,11 @@ func TestLoopsSessionScope(t *testing.T) {
 			t.Fatalf("register loop in %s: %d", sess, w.Code)
 		}
 	}
-	mkLoop("sess-A")
-	mkLoop("sess-A")
-	mkLoop("sess-B")
+	sessA := createSession(t, srv, "default")
+	sessB := createSession(t, srv, "default")
+	mkLoop(sessA)
+	mkLoop(sessA)
+	mkLoop(sessB)
 
 	get := func(qs string) int {
 		t.Helper()
@@ -1544,10 +1547,10 @@ func TestLoopsSessionScope(t *testing.T) {
 	if n := get(""); n != 3 {
 		t.Errorf("unfiltered must list all loops, got %d", n)
 	}
-	if n := get("?session_id=sess-A"); n != 2 {
+	if n := get("?session_id=" + sessA); n != 2 {
 		t.Errorf("sess-A scope must list 2, got %d", n)
 	}
-	if n := get("?session_id=sess-B"); n != 1 {
+	if n := get("?session_id=" + sessB); n != 1 {
 		t.Errorf("sess-B scope must list 1, got %d", n)
 	}
 	if n := get("?session_id=ghost"); n != 0 {
@@ -1583,7 +1586,8 @@ func TestValidationRefusalsAre400Not500(t *testing.T) {
 	} else if !strings.Contains(body, "maxSteps") {
 		t.Errorf("POST /api/loops {} 400 must name maxSteps, got %s", body)
 	}
-	if code, body := post("/api/loops", "op-token", map[string]any{"session_id": "s1"}); code != http.StatusBadRequest {
+	s1 := createSession(t, srv, "default")
+	if code, body := post("/api/loops", "op-token", map[string]any{"session_id": s1}); code != http.StatusBadRequest {
 		t.Errorf("POST /api/loops without max_steps must 400, got %d (%s)", code, body)
 	}
 	if code, body := post("/api/hf/download", "op-token", map[string]any{}); code != http.StatusBadRequest {

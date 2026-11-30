@@ -30,8 +30,9 @@ function label(s: BackendStatus | null): { text: string; tone: string; dot: stri
     s.diskLevel && s.diskLevel !== 'ok' && s.diskLevel !== 'OK'
       ? ` · disk ${s.diskLevel}`
       : '';
+  const build = s.commit ? ` · ${s.commit.slice(0, 8)}` : '';
   return {
-    text: `${s.service || 'kubonad'}${s.version ? ` ${s.version}` : ''} · ready${disk}`,
+    text: `${s.service || 'kubonad'}${s.version ? ` ${s.version}` : ''}${build} · ready${disk}`,
     tone: 'bg-success-wash border-success-edge text-success-ink',
     dot: 'bg-success',
   };
@@ -47,7 +48,12 @@ export function BackendStatusBar({ compact = false }: { compact?: boolean } = {}
       className={`flex min-w-0 items-center gap-2 text-[12px] font-code ${compact ? 'py-0' : `border-b border-border px-3 py-1 ${tone}`}`}
     >
       <span className={`w-1.5 h-1.5 rounded-capsule ${dot}`} aria-hidden="true" />
-      <span className="truncate">{text}</span>
+      <span
+        className="truncate"
+        title={status?.commit ? `commit ${status.commit}${status.builtAt ? ` · built ${status.builtAt}` : ''}` : undefined}
+      >
+        {text}
+      </span>
     </div>
   );
 }

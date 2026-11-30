@@ -266,6 +266,11 @@ func (r *SandboxRunner) Availability() (bool, string) {
 	if r.useDocker {
 		return true, ""
 	}
+	if r.cfg.AllowHostFallback {
+		// Development-only escape hatch. Production forces this false in
+		// NewSandboxRunnerWithConfig, so a deployed loop still fails closed.
+		return true, "host fallback enabled (development only; no container isolation)"
+	}
 	return false, "Docker daemon/image not available and no sandboxd sidecar is configured"
 }
 

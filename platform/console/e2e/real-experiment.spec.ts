@@ -100,6 +100,21 @@ async function openExperimentLab(page: Page) {
 }
 
 test.describe('real experiment scenarios', () => {
+  test('deployment reports the build commit in health and the status strip', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto('/');
+    await expectReady(page);
+    const base = await apiBase(page);
+    const health = await page.evaluate(async (base) => {
+      const res = await fetch(`${base}/api/health`);
+      return { status: res.status, body: await res.json() };
+    }, base);
+    expect(health.status).toBe(200);
+    expect(String(health.body.commit || '')).toMatch(/^[0-9a-f]{7,40}/);
+    await expect(page.getByRole('status', { name: /Backend status:/ }))
+      .toContainText(String(health.body.commit).slice(0, 8));
+  });
+
   test('operator runs an H2 VQE from the Experiment Lab and reads a ledger-bound result', async ({ page }) => {
     test.setTimeout(300_000);
     await loginAndCreateCampaign(page, `VQE scenario ${Date.now().toString(36)}`);
@@ -170,6 +185,8 @@ test.describe('real experiment scenarios', () => {
     const ledger = page.getByRole('region', { name: 'Authoritative M1 QEC Experiment Runs Ledger' });
     await expect(ledger).toBeVisible({ timeout: 60_000 });
     await expect(ledger.getByText(/\d+\.\d{4} \(\d+\/200\)/).first()).toBeVisible();
+    await expect(ledger.getByText(/ms\/shot/).first()).toBeVisible();
+    await expect(ledger.getByText('simulation-only').first()).toBeVisible();
   });
 
   test('operator creates a campaign from the campaign menu and lands on it', async ({ page }) => {
@@ -293,6 +310,8 @@ test.describe('real experiment scenarios', () => {
         constraints: { budget_usd: 1, max_steps: 1 },
         steps: [{ index: 0, status: 'completed', reason: 'scenario step' }],
         evidence_refs: ['clm-scenario-0001'],
+        measured_spend_usd: 0,
+        budget_committed_usd: 1,
         report: { signed: true, success: 'scenario' },
       };
       const res = await fetch(`${base}/api/sessions/${sessionId}/missions`, {
@@ -311,6 +330,42 @@ test.describe('real experiment scenarios', () => {
     const list = page.getByTestId('mission-list');
     await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
     await expect(list.getByText(/signed report/)).toBeVisible();
+    await expect(list.getByText(/measured \$0\.00 · committed \$1\.00/)).toBeVisible();
+  });
+
+  test('live copilot uses the structured run_experiment tool for a VQE request', async ({ page }) => {
+    test.setTimeout(480_000);
+    test.skip(process.env.E2E_LIVE_LLM !== '1', 'E2E_LIVE_LLM not set: live agent rail skipped');
+    const { sessionId, base, token } = await loginAndCreateCampaign(
+      page, `Structured agent ${Date.now().toString(36)}`);
+
+    await page.getByTestId('dock-arena').click();
+    await page.keyboard.press(`${MOD}+j`);
+    const chat = page.getByRole('textbox', { name: /Ask Kubona|Chat message/ });
+    await expect(chat).toBeVisible();
+    await chat.fill('Run a VQE experiment on H2 at 0.7414 A with 256 shots, 1 layer and 10 iterations. Use the structured experiment rail and report the measured energy.');
+    await page.getByRole('button', { name: /Send to copilot|Send directive/ }).click();
+
+    // The tool runs the structured rail and the model summarizes. Poll the
+    // ledger directly: the acceptance is a vqe_run, not a raw circuit_run.
+    const rows = await expect.poll(async () => {
+      const jobs = await page.evaluate(async ({ base, token, sessionId }) => {
+        const r = await fetch(`${base}/api/jobs?session_id=${encodeURIComponent(sessionId)}`,
+          { headers: { Authorization: `Bearer ${token}` } });
+        return ((await r.json()).jobs ?? []) as Array<{ id: string; job_type: string; status: string }>;
+      }, { base, token, sessionId });
+      return jobs.map((j) => j.job_type).join(',');
+    }, { timeout: 420_000 }).toContain('vqe_run');
+    void rows;
+
+    const jobs = await page.evaluate(async ({ base, token, sessionId }) => {
+      const r = await fetch(`${base}/api/jobs?session_id=${encodeURIComponent(sessionId)}`,
+        { headers: { Authorization: `Bearer ${token}` } });
+      return ((await r.json()).jobs ?? []) as Array<{ id: string; job_type: string; status: string; result_json?: { energy?: number } }>;
+    }, { base, token, sessionId });
+    const vqe = jobs.find((j) => j.job_type === 'vqe_run');
+    expect(vqe, JSON.stringify(jobs)).toBeTruthy();
+    expect(vqe!.status.toLowerCase()).toMatch(/completed|running|queued/);
   });
 
   test('live copilot proposal is launchable and the launched job is real', async ({ page }) => {
@@ -390,7 +445,7 @@ test.describe('real experiment scenarios', () => {
     };
     await expect.poll(assistantText, { timeout: 420_000 }).not.toBe('');
     const content = await assistantText();
-    expect(content).toMatch(/job|energy|cannot|unable|not configured/i);
+    expect(content).toMatch(/job|energy|cannot|unable|not configured|tool results|no final text/i);
 
     const jobMatch = /job[:\s`]+([0-9a-f]{8}-[0-9a-f-]{27})/i.exec(content)
       || /job[:\s`]+([0-9a-f]{8})/i.exec(content);

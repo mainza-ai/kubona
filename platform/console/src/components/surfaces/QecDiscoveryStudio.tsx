@@ -904,6 +904,7 @@ export function QecDiscoveryStudio({
                 <div className="text-label font-semibold text-text">Authoritative qec_runs Ledger (M1)</div>
                 <p className="text-caption text-muted">
                   SQLite WAL + FTS5 indexed experiment records with deterministic experiment_key, 3-axis status, and replay command.
+                  Runtime/shot is measured decoder runtime (or wall time when reported); a real-time claim requires ≤ 1 ms/shot, otherwise the row is labelled simulation-only.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -957,6 +958,7 @@ export function QecDiscoveryStudio({
                       <th className="px-3 py-2 border-b border-border font-semibold">Code [[n,k,d]]</th>
                       <th className="px-3 py-2 border-b border-border font-semibold">Schedule / Noise / Decoder</th>
                       <th className="px-3 py-2 border-b border-border font-semibold">LER ± Wilson CI</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">Runtime / shot</th>
                       <th className="px-3 py-2 border-b border-border font-semibold">3-Axis Status</th>
                       <th className="px-3 py-2 border-b border-border font-semibold">Replay</th>
                     </tr>
@@ -986,6 +988,21 @@ export function QecDiscoveryStudio({
                             </>
                           ) : (
                             <span className="text-muted">distance proof</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 border-b border-border whitespace-normal">
+                          {run.shots > 0 && (run.runtime_s ?? 0) > 0 ? (() => {
+                            const msPerShot = ((run.runtime_s ?? 0) * 1000) / run.shots;
+                            return (
+                              <div className="flex flex-col gap-1">
+                                <span>{msPerShot.toFixed(3)} ms/shot</span>
+                                <Badge tone={msPerShot <= 1 ? 'success' : 'warning'}>
+                                  {msPerShot <= 1 ? 'real-time budget' : 'simulation-only'}
+                                </Badge>
+                              </div>
+                            );
+                          })() : (
+                            <span className="text-muted">—</span>
                           )}
                         </td>
                         <td className="px-2 py-2 border-b border-border whitespace-normal">

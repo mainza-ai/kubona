@@ -3584,6 +3584,8 @@ export interface BackendStatus {
   ready: boolean;
   service?: string;
   version?: string;
+  commit?: string;
+  builtAt?: string;
   diskLevel?: string;
   diskReason?: string;
   message?: string;
@@ -3629,6 +3631,8 @@ export async function fetchBackendStatus(): Promise<BackendStatus> {
     ready,
     service: str(health.service),
     version: str(health.version),
+    commit: str(health.commit),
+    builtAt: str(health.built_at),
     diskLevel: str(health.disk_level),
     diskReason: str(health.disk_reason),
     message,
@@ -5820,6 +5824,7 @@ export interface QecRunRecord {
   ci_low: number;
   ci_high: number;
   ci_level: number;
+  runtime_s?: number;
   artifact_manifest_hash?: string;
   execution_status: string;
   measurement_status: string;

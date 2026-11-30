@@ -280,8 +280,8 @@ func TestClaimsEndpointResolves(t *testing.T) {
 	missReq := httptest.NewRequest(http.MethodGet, "/api/sessions/ghost/claims", nil)
 	missW := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(missW, missReq)
-	if missW.Code != http.StatusOK {
-		t.Fatalf("unknown session must resolve empty with 200, got %d", missW.Code)
+	if missW.Code != http.StatusNotFound {
+		t.Fatalf("unknown session must resolve 404 ghost_session, got %d", missW.Code)
 	}
 }
 

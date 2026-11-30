@@ -49,10 +49,22 @@ services:
     read_only: true
     cap_drop:
       - ALL
+    # The broker owns the socket volume but runs with cap_drop=ALL. These
+    # three capabilities let root create/chown the socket for the uid-1000
+    # kubonad client; they do not grant container-escape or mount rights.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
     security_opt:
       - no-new-privileges:true
     environment:
       KUBONA_ENV: "production"
+      # Development fallback for hosts without gVisor (e.g. macOS Docker
+      # Desktop): sandboxd still runs the container read-only, net=none,
+      # cap-drop=ALL, but without the runsc kernel boundary. Never enable
+      # this on a host that claims gVisor isolation.
+      KUBONA_SANDBOX_ALLOW_RUNC: ${KUBONA_SANDBOX_ALLOW_RUNC:-0}
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     volumes:

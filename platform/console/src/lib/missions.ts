@@ -6,7 +6,10 @@ export type Mission = {
   domain: string;
   status: string;
   blocker?: string;
-  spent_usd?: number;
+  spent_usd?: number | null;
+  budget_committed_usd?: number;
+  measured_spend_usd?: number | null;
+  spend_basis?: string;
   steps?: unknown[];
   report?: { signed?: boolean; success?: string; report_sha256?: string };
 };
