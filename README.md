@@ -15,7 +15,7 @@
   <a href="platform/core/"><img src="https://img.shields.io/badge/Go-Orchestrator-00ADD8?logo=go&logoColor=white" alt="Go" /></a>
   <a href="platform/crates/"><img src="https://img.shields.io/badge/Rust-QIR%20%26%20IFC-DEA584?logo=rust&logoColor=white" alt="Rust" /></a>
   <a href="platform/console/"><img src="https://img.shields.io/badge/Next.js-Sovereign%20Console-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-170%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
+  <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-197%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
   <a href="https://www.linkedin.com/in/mainza-kangombe-6214295"><img src="https://img.shields.io/badge/Author-Mainza%20Kangombe-0A66C2?logo=linkedin&logoColor=white" alt="Author" /></a>
 </p>
 
@@ -92,7 +92,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 - **Server-Owned Branded Publications & RO-Crate Export:** Compose multi-format publications (`academic_preprint`, `white_paper`, `discovery_dossier`, `technical_report`) with the Milimo/Kubona logo, 9–12 evidence-hydrated sections, deterministic 300-DPI auto-generated PNG figures (`auto_figures: true`), real-table companion `paper.md` + `paper.html`, automated numeric & DOI-first Crossref citation verification (`POST /verify` with `verified: true` persistence), reproducible pdfTeX builds (`-no-shell-escape`), formal or empirical Zenodo deposit staging (`{"track": "empirical"}` after operator signoff), and complete **RO-Crate 1.1 + W3C PROV-JSON + CRediT** bundles (`GET /api/sessions/{id}/manuscripts/{mid}/export`). Drafts remain editable; built/signed manuscripts are immutable, and signoff/deposit accept an authenticated lab-admin WebCrypto Ed25519 signature as well as the operator bearer.
 - **Pre-Dispatch Fidelity & Calibration Gate:** Evaluates hardware `T₁`/`T₂`, two-qubit gate error, ZNE scale-folded circuit depth, closed-set known hardware backends, and calibration freshness (<24h) before admission, stamping deterministic `calibration_snapshot_id` (`cal_<sha256[:12]>`) and measured QPU `usage_seconds` onto every settled hardware workload.
 - **Governed Spend Ledger:** Enforces operator-signed WebCrypto Ed25519 mandates, pre-execution budget holds, and measured QPU runtime settlement for IBM Quantum, with credential-gated Quantinuum dispatch and local/simulator runtimes. IonQ, AWS Braket, Rigetti, and neutral-atom providers are catalogued capability rows that **fail closed** until a reviewed adapter lands.
-- **Machine-Checked Proofs:** 405 pre-registered Lean 4 challenges run inside a pinned, offline sandbox (Lean 4.34.1, comparator v4.34.0, `lean4export`, landrun). Only a kernel-accepted solution is attested as `live_kernel_proven`; signed attestations are verified against the configured comparator key. See [`docs/lean-comparator-runbook-2026-11-18.md`](docs/lean-comparator-runbook-2026-11-18.md).
+- **Machine-Checked Proofs (Lean 4.36 opt-in rail):** all **405/405** pre-registered challenges elaborate on Lean **4.36.0** + Mathlib `fc4f59e` with **18 minimal patches**. The default remains **4.34.1** (archived comparator + lean4export + landrun) until the OAI solution tree closes; the opt-in `kubona-lean:4.36.0` image bundles `lake comparator`/`lake check`, five kernels, and Lean Beam. Source-mode bwrap is verified on a Linux user-namespace host; the hardened Docker path replays NDJSON exports. Only a kernel-accepted solution is attested as `live_kernel_proven`; signed attestations are verified against the configured comparator key. See [`docs/lean-4.36-migration-runbook-2026-11-29.md`](docs/lean-4.36-migration-runbook-2026-11-29.md) and [`docs/lean-4.36-oai-port-2026-11-30.md`](docs/lean-4.36-oai-port-2026-11-30.md).
 
 ### 4. Polyglot Core, MCP-Native Architecture & External Agent Skills
 
@@ -160,7 +160,7 @@ All 25 `experiment-result-v1` kinds execute through the governed Go job rail; th
 | [`platform/kubona/`](platform/kubona/) | **Python Runtime, QEM & MCP** | Frontier QEM engine (`mitigation/`: Givens/LUCJ/Z₂ tapering, ISA-RZ CDR/`vnCDR`, `VD`+`M3`, `EV`+`M3`, `M3`, `NoiseLearnerV3` `PEA`/`PEC`, `SQD`, `QSE`, 1/2-RDM purification, Power Gate), 7 MCP servers (54 tools; unified `stdio` + Streamable HTTP `/mcp` with profiles, Resources & Prompts: `execution`, `compiler`, `cost`, `provenance`, `control`, `science`, `world`), mixed-state autodiff, ansatz transfer priors, and register packing. |
 | [`platform/console/`](platform/console/) | **Sovereign Console (`:3000`)** | Next.js operator workbench with Spatial Canvas (3D Observatory), Results Studio, Experiment & Discovery Lab (`Cmd+E`), Epistemic Tribunal, Flight Recorder, and WebCrypto Ed25519 signing. |
 | [`platform/contracts/`](platform/contracts/) | **Shared Contracts** | JSON schemas (`experiment-result-v1`, OpenAPI, console contract inventory), error catalog, rate cards, and device calibration profiles. |
-| [`wiki/`](wiki/) | **Blueprint Wiki** | 170 cross-linked design, entity, and audit pages validated in CI by `scripts/wiki-lint.py --strict`. |
+| [`wiki/`](wiki/) | **Blueprint Wiki** | 197 cross-linked design, entity, and audit pages validated in CI by `scripts/wiki-lint.py --strict`. |
 
 ---
 
