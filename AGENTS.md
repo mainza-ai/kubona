@@ -402,7 +402,7 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 15 source pages (see `wiki/log.md`), **191** pages (`wiki-lint.py --strict`
+**Contents:** 16 source pages (see `wiki/log.md`), **192** pages (`wiki-lint.py --strict`
 clean) — overview/roadmap/questions/index/log, 49 entities, 122 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
@@ -577,3 +577,14 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > classical anchor + boundary benchmark or returns `blocked`. No mission code
 > landed in this pass. See
 > [[autonomous-scientific-mission-mode-2026-11-29]].
+
+> ⚑ State update (2026-11-29, autonomy frontier hardening): Lacuna + 2026 web
+> research (REE, SCI-AGENT-EXAM, Autonomous Science Bench, AIRS-Bench,
+> NatureBench, AstaBench, Into the Unknown, AI Scientist, Co-Scientist,
+> AlphaProof Nexus, h1, IBM verifiable advantage, A-Lab, long-horizon safety)
+> hardened the mission plan to **M0–M7**. Added integrity gates, dual
+> discovery/learning gates, formalization audits, classical challengers,
+> novelty-class/verification-budget fields, oversight-capacity metrics, and
+> external benchmark enablement. Q-111…Q-118 answered. Evidence:
+> [[source-autonomous-science-frontier-2026]] and
+> [[autonomous-scientific-mission-mode-2026-11-29]]. No mission code landed; no push.

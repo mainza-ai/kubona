@@ -8,7 +8,7 @@ status: living
 
 # Index
 
-Catalog of every page in the wiki (191 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (192 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -101,7 +101,7 @@ mapping, author guidance) for no new expressiveness; claims live as concept
 sections backed by ledger records, and the falsifier lives in the linked tests.
 Revisit only with a concrete claim that fits nowhere.
 
-## Sources (15)
+## Sources (16)
 
 | Page | Source doc | Sources this touched |
 |---|---|---|
@@ -109,6 +109,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[source-alien-space-of-science-2026]] | *The Alien Space of Science* (NeurIPS 2026): coherence vs cognitive availability, idea atoms, alien sampling, temporal validation, collapse mode, limits | [[alien-space-of-science]], [[concept-atoms-and-direction-clustering]], [[availability-adjusted-discovery-value]] |
 | [[source-lacuna-research-map-2026]] | *Lacuna: A Research Map for Machine Learning*: paper→concept→direction→proposal map, build pipeline, source trails, deep research, benchmarks; **measured quantum coverage** | [[lacuna]], [[research-map-and-directions]], [[lacuna-quantum-coverage-2026-11-29]] |
 | [[source-lacuna-research-mcp-2026]] | Lacuna Research MCP: hosted Streamable HTTP, 18 read-only tools, measured latencies/sizes, scope/entity caveats | [[lacuna]], [[mcp-and-context-flooding]] |
+| [[source-autonomous-science-frontier-2026]] | 2026 autonomy frontier: REE/ASB/SCI-AGENT-EXAM/AIRS/NatureBench/AstaBench, AI Scientist, Co-Scientist, AlphaProof Nexus/h1, IBM advantage, A-Lab, long-horizon safety | [[autonomous-scientific-mission-mode-2026-11-29]] |
 | [[source-local-ai-stack-2026]] | Local AI/ML stack 2026: llama.cpp/Ollama/MLX/vLLM, embeddings, LoRA/QLoRA, RLVR, host probe (M3 Max, 128 GB) | [[local-ai-self-reliance]], [[kubona-ml-self-reliance-audit-2026-11-29]] |
 | [[source-architecture-paper]] | *The Ultimate AI-Quantum Agentic Platform* — architectural design & integration strategy | MCP, QIR/MLIR, providers, mitigation, eval |
 | [[source-gap-analysis-plan]] | *Gap Analysis, Architectural Expansion, and Implementation Plan* — companion plan | Everything; the operational blueprint (+ §13 self-evolution) |

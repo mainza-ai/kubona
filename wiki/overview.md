@@ -242,8 +242,12 @@ ledger receipt, a cited anchor), never to an assertion.
     harness-bound autoresearch loops, but no durable goal object or continuous
     hypothesize→plan→execute→verify loop. Math proof is attestation-only and
     quantum advantage must block without a boundary benchmark. The M0–M5 plan
-    builds the server-owned mission control plane
-    ([[autonomous-scientific-mission-mode-2026-11-29]]).
+    builds the server-owned mission control plane. The 2026 frontier adds four
+    hard requirements: integrity checks against fabricated work, dual
+    discovery/learning gates, formalization audits and classical challengers,
+    and long-horizon oversight capacity
+    ([[autonomous-scientific-mission-mode-2026-11-29]],
+    [[source-autonomous-science-frontier-2026]]).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in

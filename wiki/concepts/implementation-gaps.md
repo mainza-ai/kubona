@@ -294,4 +294,7 @@ continuous controller, no mission budget/time caps, no checkpoint/lease, no
 math-proof synthesis, no quantum-advantage boundary adapter, no mission report
 or console. Existing autonomy is bounded stage/plan/loop control, not a goal
 pursuit. Plan **M0–M5** in
-[[autonomous-scientific-mission-mode-2026-11-29]].
+[[autonomous-scientific-mission-mode-2026-11-29]]. Frontier evidence adds
+integrity, dual discovery/learning gates, formalization audit, classical
+challenger, novelty class, oversight capacity, and external benchmarks as
+mission acceptance criteria ([[source-autonomous-science-frontier-2026]]).

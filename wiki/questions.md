@@ -88,9 +88,10 @@ remediation and Phase D hardening gate. It is closed below; evidence is in
 
 ## M · Autonomous scientific mission mode (opened and answered 2026-11-29)
 
-Q-103…Q-110 define the mission object, bounded “until achieved” semantics,
-human gates, math-proof evidence, quantum-advantage blocking, signed completion,
-server ownership, and enablement gate. Evidence and plan:
+Q-103…Q-118 define the mission object, bounded “until achieved” semantics,
+human gates, math-proof/formalization evidence, quantum-advantage challenger,
+signed completion, integrity, novelty class, oversight capacity, multi-agent
+tournament, and depth/breadth budget. Evidence and plan:
 [[autonomous-scientific-mission-mode-2026-11-29]].
 
 ## Closed
@@ -104,6 +105,14 @@ server ownership, and enablement gate. Evidence and plan:
 | **Q-96** | 2026-11-29 | Require **blind, order-swapped judge calibration**; never a single LLM judge as a gate. | [[kubona-platform-research-audit-2026-11-29]] §PRA-02 |
 | **Q-95** | 2026-11-29 | Make **negative results first-class atoms** in the ledger, sampler, and datasets. | [[kubona-platform-research-audit-2026-11-29]] §PRA-08 |
 | **Q-94** | 2026-11-29 | Add **BO/active selection in shadow mode**; promote only on measured uplift over random/golden-section. | [[kubona-platform-research-audit-2026-11-29]] §PRA-04 |
+| **Q-118** | 2026-11-29 | Make **depth-vs-breadth budget allocation** a controller decision with an explicit, measured trade-off. | [[autonomous-scientific-mission-mode-2026-11-29]] §M1 |
+| **Q-117** | 2026-11-29 | Use a **multi-agent hypothesis tournament** (generate/reflect/rank/evolve/proximity/meta-review) with bounded budget. | [[autonomous-scientific-mission-mode-2026-11-29]] §M5 |
+| **Q-116** | 2026-11-29 | Mission safety reports **oversight capacity** and time-horizon/refusal calibration. | [[autonomous-scientific-mission-mode-2026-11-29]] §M6 |
+| **Q-115** | 2026-11-29 | Lab/report claims must state **novelty class** and verification budget. | [[autonomous-scientific-mission-mode-2026-11-29]] §M7 |
+| **Q-114** | 2026-11-29 | Advantage missions require a **classical challenger**, versioned instance, assumptions and statistical power. | [[autonomous-scientific-mission-mode-2026-11-29]] §M4 |
+| **Q-113** | 2026-11-29 | Math missions require a **formalization auditor** in addition to Lean kernel acceptance. | [[autonomous-scientific-mission-mode-2026-11-29]] §M3 |
+| **Q-112** | 2026-11-29 | Require an **integrity gate**: every claimed action/result resolves to recorded evidence; unbacked claims fail. | [[autonomous-scientific-mission-mode-2026-11-29]] §M0 |
+| **Q-111** | 2026-11-29 | Adopt **external iterative-research benchmarks** (REE/ASB/SCI-AGENT-EXAM/AIRS) as enablement gates. | [[source-autonomous-science-frontier-2026]] |
 | **Q-110** | 2026-11-29 | Enable autonomy only after a **long-horizon mission benchmark** and live kill-switch test. | [[autonomous-scientific-mission-mode-2026-11-29]] §M5 |
 | **Q-109** | 2026-11-29 | Mission control is **server-owned**; the console only controls/observes it. | [[autonomous-scientific-mission-mode-2026-11-29]] §Target architecture |
 | **Q-108** | 2026-11-29 | Mission completion requires a **signed evidence bundle**; prose synthesis is never success. | [[autonomous-scientific-mission-mode-2026-11-29]] §Safety invariants |

@@ -7767,3 +7767,9 @@ skipped is the exact failure this incident is about:
 - Live probes: `/api/sessions/{id}/mission` and `/missions` **404**; `/api/missions` **404**; autonomy/agentic routes 200; formal verification is signed-attestation-only; autoresearch is harness-bound.
 - Verdict: Kubona has strong **bounded autonomy** (stage modes, agentic switch, halt/rollback, plans, claims, loops), but no durable **mission** object or continuous hypothesize→plan→execute→verify controller.
 - Report: [[autonomous-scientific-mission-mode-2026-11-29]] with domain readiness, **AS-01…AS-20**, target mission control plane/state machine/API, safety invariants, **M0–M5** plan, and decisions **Q-103…Q-110**. No mission code landed.
+
+## [2026-11-29] ingest | 2026 autonomy frontier — benchmarks, proof agents, advantage, oversight
+
+- Web+Lacuna synthesis: REE (86%/81% expert-beating, unsaturated, 12h budgets), SCI-AGENT-EXAM (26% >0.95), Autonomous Science Bench (discovery+learning gates; 72%/5-of-30), AIRS-Bench (4/20), NatureBench (17.8% clear improvement), AstaBench (2,400+), Into the Unknown (0/135 conditions, 114 integrity failures), AI Scientist (workshop pass, naive/incorrect/hallucinated), Co-Scientist (generate/reflect/rank/evolve/proximity/meta-review), AlphaProof Nexus (9/353 Erdős, 44/492 OEIS), h1 (simple Lean loop, misformalizations), IBM verifiable advantage (0.349 fidelity; classical challenger), A-Lab (36/40; novelty-definition correction), long-horizon safety (compounding oversight capacity).
+- Updated mission plan to **M0–M7** with integrity, dual gates, formalization audit, classical challenger, novelty class, oversight capacity, external benchmark gate; closed Q-111…Q-118.
+- New source: [[source-autonomous-science-frontier-2026]]. No mission code landed; no push.
