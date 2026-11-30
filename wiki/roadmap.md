@@ -230,6 +230,15 @@ layer** (maintainer synthesis).
 > hardening** is closed. Research-kernel coverage is **78.6%**, and every
 > previously skipped Python test has now been executed.
 
+> ⚑ Gate-status update (2026-11-29, autonomous mission mode): Kubona has
+> bounded autonomy rails but no durable mission controller. **AS-01…AS-20** and
+> **M0–M5** define the missing control plane: mission contract/store, continuous
+> controller, experiment/QEC/math/advantage adapters, signed reports, console,
+> and long-horizon eval. Math proof requires kernel-checked proof; quantum
+> advantage requires a classical anchor + boundary benchmark or returns
+> `blocked`. No mission code landed; report/plan:
+> [[autonomous-scientific-mission-mode-2026-11-29]].
+
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
 > **Status (2026-08-16):** skeleton committed under `platform/` — four MCP servers

@@ -7761,3 +7761,9 @@ skipped is the exact failure this incident is about:
 - Ran `go vet ./...`, `go test -race` on research/literature/memory/hypotheses/api, full `go test ./...`, full Python suite (**1,436 passed / 39 skips; 94 sandbox/codeexec tests then passed explicitly; 3 optional-SDK skips**), Playwright **38/38 with zero skips**, research **54/54**, pipeline **26/26**.
 - Found and fixed: `/goal` command shadowing by the plugin; bearer-controlled negative-registry path; reproduction without output verification and missing `--cap-drop ALL`; nondeterministic causal topological order; non-finite twin metrics; uncovered dispatch/persistence branches (research coverage 62%→70%).
 - Remaining Phase D: dead-code cleanup, Lean/payment/vendor placeholder truth, ≥75% research coverage, optional-SDK suite execution, and a read-only Research Evidence console panel. No push.
+
+## [2026-11-29] verification | Autonomous scientific mission mode — AS-01…AS-20 and M0–M5 plan
+
+- Live probes: `/api/sessions/{id}/mission` and `/missions` **404**; `/api/missions` **404**; autonomy/agentic routes 200; formal verification is signed-attestation-only; autoresearch is harness-bound.
+- Verdict: Kubona has strong **bounded autonomy** (stage modes, agentic switch, halt/rollback, plans, claims, loops), but no durable **mission** object or continuous hypothesize→plan→execute→verify controller.
+- Report: [[autonomous-scientific-mission-mode-2026-11-29]] with domain readiness, **AS-01…AS-20**, target mission control plane/state machine/API, safety invariants, **M0–M5** plan, and decisions **Q-103…Q-110**. No mission code landed.
