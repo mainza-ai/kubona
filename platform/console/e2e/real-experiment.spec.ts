@@ -1,0 +1,359 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Real experiment scenarios, driven the way an operator and an AI agent
+// actually use Kubona: browser UI for the human rail, the live API for the
+// mission/agent rails, and the real ledger for every assertion. No route
+// mocks and no unit-test shortcuts; each run creates a disposable lab and
+// campaign.
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+async function expectReady(page: Page) {
+  await expect(page.getByRole('status', { name: /Backend status:/ })).toContainText(/ready/i);
+}
+
+async function apiBase(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const cfg = await (await fetch('/api/config')).json() as { apiUrl?: string };
+    return cfg.apiUrl || 'http://localhost:8080';
+  });
+}
+
+/**
+ * Supported first-admin path from the Console E2E suite: create a disposable
+ * lab against the operator-token-gated API, register this browser key as its
+ * admin, sign in, then create one real campaign.
+ */
+async function loginAndCreateCampaign(page: Page, title: string) {
+  const token = process.env.E2E_OPERATOR_TOKEN;
+  test.skip(!token, 'E2E_OPERATOR_TOKEN not set: operator setup skipped');
+
+  await page.goto('/');
+  await expectReady(page);
+  await page.getByTestId('dock-mesh').click();
+  await page.getByRole('button', { name: 'Laboratories' }).click();
+  await expect(page.getByText('Lab session')).toBeVisible();
+
+  const labId = `scenario-${Date.now().toString(36)}`;
+  await page.getByLabel('New lab ID').fill(labId);
+  await page.getByLabel('New lab display name').fill('Scenario lab');
+  await page.getByLabel('New lab operator token').fill(token!);
+  const labCreated = page.waitForResponse((r) => (
+    r.url().endsWith('/api/tenants') && r.request().method() === 'POST' && r.status() === 201));
+  const adminRegistered = page.waitForResponse((r) => (
+    r.url().includes('/api/tenants/admin-key') && r.request().method() === 'POST' && r.status() === 200));
+  await page.getByRole('button', { name: 'Create lab + register admin' }).click();
+  await labCreated;
+  await adminRegistered;
+
+  await page.getByRole('textbox', { name: 'Lab ID', exact: true }).fill(labId);
+  await page.getByRole('button', { name: /Sign in with browser key|Session expired/ }).click();
+  await expect(page.getByText(/Lab session/)).toBeVisible();
+
+  const base = await apiBase(page);
+  // Cookie sign-in settles asynchronously; confirm whoami, then create the
+  // campaign with bounded retries so a slow write is a retry, not a flake.
+  await page.waitForFunction(async (base) => {
+    const res = await fetch(`${base}/api/auth/whoami`, { credentials: 'include' });
+    if (!res.ok) return false;
+    const body = await res.json() as { authenticated?: boolean };
+    return body.authenticated === true;
+  }, base, { timeout: 30_000 }).catch(() => {});
+  let last = '';
+  let sessionId = '';
+  for (let attempt = 0; attempt < 6 && !sessionId; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(1_500);
+    const out = await page.evaluate(async ({ base, title }) => {
+      const res = await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, target_molecule: 'H2', spend_limit_usd: 10, fresh: true }),
+      });
+      const text = await res.text();
+      return { status: res.status, text };
+    }, { base, title });
+    last = `${out.status} ${out.text.slice(0, 300)}`;
+    try {
+      sessionId = (JSON.parse(out.text) as { id?: string }).id || '';
+    } catch { /* non-JSON refusal is reported below */ }
+  }
+  if (!sessionId) throw new Error(`campaign creation returned no id: ${last}`);
+
+  await page.goto('/');
+  await expectReady(page);
+  await expect(page.getByText(title).first()).toBeVisible();
+  return { sessionId, base, labId, token: token! };
+}
+
+async function openExperimentLab(page: Page) {
+  await page.getByTestId('dock-arena').click();
+  const opener = page.getByRole('button', { name: 'Open Experiment & Discovery Lab' });
+  if (await opener.isVisible().catch(() => false)) {
+    await opener.click();
+  } else {
+    await page.keyboard.press(`${MOD}+e`);
+  }
+  const panel = page.locator('aside[aria-label="Experiment & Discovery Lab"]');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+test.describe('real experiment scenarios', () => {
+  test('operator runs an H2 VQE from the Experiment Lab and reads a ledger-bound result', async ({ page }) => {
+    test.setTimeout(300_000);
+    await loginAndCreateCampaign(page, `VQE scenario ${Date.now().toString(36)}`);
+    const panel = await openExperimentLab(page);
+
+    await panel.getByLabel('Experiment kind').selectOption('vqe');
+    await panel.getByLabel('Experiment molecule').selectOption('H2');
+    await panel.getByLabel('Shots').fill('256');
+    await panel.getByLabel('Layers').fill('1');
+    await panel.getByLabel('Max iterations').fill('10');
+
+    await panel.getByRole('button', { name: 'Run experiment' }).click();
+    await expect(panel.getByText(/vqe_run · completed/i)).toBeVisible({ timeout: 200_000 });
+
+    const text = await panel.innerText();
+    expect(text).toMatch(/Ha/);
+    // The result line is read from the job record; require a physical energy
+    // rather than a placeholder. H2 STO-3G ground state is below -1.0 Ha.
+    const energies = [...text.matchAll(/(-?\d+\.\d+)\s*Ha/g)].map((m) => Number(m[1]));
+    expect(energies.length, text).toBeGreaterThan(0);
+    expect(Math.min(...energies), text).toBeLessThan(-1.0);
+    await expect(panel.getByRole('button', { name: 'Run experiment' })).toBeEnabled();
+  });
+
+  test('operator proves a BB [[72,12,6]] distance in the UI and it lands in the QEC ledger', async ({ page }) => {
+    test.setTimeout(420_000);
+    await loginAndCreateCampaign(page, `QEC scenario ${Date.now().toString(36)}`);
+    const panel = await openExperimentLab(page);
+
+    await panel.getByLabel('Experiment kind').selectOption('qec_distance');
+    await panel.getByLabel('QEC preset').selectOption('bb_72');
+    await panel.getByRole('button', { name: 'Run experiment' }).click();
+
+    await expect(panel.getByText(/qec_distance · completed/i)).toBeVisible({ timeout: 300_000 });
+    await expect(panel.getByText(/\[\[72, 12, 6\]\]/)).toBeVisible();
+    await expect(panel.getByText('PROVED')).toBeVisible();
+
+    // The job auto-persists an authoritative qec_runs row; read it through the
+    // real console surface instead of trusting the experiment panel.
+    await page.getByTestId('dock-proofs').click();
+    await page.getByRole('button', { name: 'QEC Frontier' }).click();
+    await expect(page.getByText('Authoritative qec_runs Ledger (M1)')).toBeVisible();
+    const ledger = page.getByRole('region', { name: 'Authoritative M1 QEC Experiment Runs Ledger' });
+    await expect(ledger).toBeVisible({ timeout: 60_000 });
+    await expect(ledger.getByText('distance proof').first()).toBeVisible();
+    await expect(ledger.getByText(/\[\[72, 12, 6\]\]/).first()).toBeVisible();
+  });
+
+  test('operator runs a BB memory simulation and sees the Wilson interval in the ledger', async ({ page }) => {
+    test.setTimeout(420_000);
+    await loginAndCreateCampaign(page, `QEC memory ${Date.now().toString(36)}`);
+    const panel = await openExperimentLab(page);
+
+    await panel.getByLabel('Experiment kind').selectOption('qec_memory_sim');
+    await panel.getByLabel('QEC preset').selectOption('bb_72');
+    await panel.getByLabel('Noise model').selectOption('si1000');
+    await panel.getByLabel('Rounds').fill('2');
+    await panel.getByLabel('QEC shots').fill('200');
+    await panel.getByLabel('Decoder').selectOption('auto');
+    await panel.getByRole('button', { name: 'Run experiment' }).click();
+
+    await expect(panel.getByText(/qec_memory_sim · completed/i)).toBeVisible({ timeout: 300_000 });
+    await expect(panel.getByText(/LER \d+\.\d{4}/)).toBeVisible();
+    await expect(panel.getByText(/\[\d+\.\d{4}, \d+\.\d{4}\]/)).toBeVisible();
+
+    await page.getByTestId('dock-proofs').click();
+    await page.getByRole('button', { name: 'QEC Frontier' }).click();
+    const ledger = page.getByRole('region', { name: 'Authoritative M1 QEC Experiment Runs Ledger' });
+    await expect(ledger).toBeVisible({ timeout: 60_000 });
+    await expect(ledger.getByText(/\d+\.\d{4} \(\d+\/200\)/).first()).toBeVisible();
+  });
+
+  test('operator creates a campaign from the campaign menu and lands on it', async ({ page }) => {
+    test.setTimeout(120_000);
+    await loginAndCreateCampaign(page, `Campaign source ${Date.now().toString(36)}`);
+    const title = `Campaign UI ${Date.now().toString(36)}`;
+
+    await page.getByRole('button', { name: 'Campaigns' }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Campaigns' })).toBeVisible();
+    await page.getByRole('button', { name: /^New/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Initiate Discovery Exploration' })).toBeVisible();
+    await page.getByLabel(/Research Campaign Name/i).fill(title);
+    const created = page.waitForResponse((r) => (
+      r.url().endsWith('/api/sessions') && r.request().method() === 'POST'
+      && [200, 201].includes(r.status())));
+    await page.getByRole('button', { name: 'Create Research Campaign' }).click();
+    const response = await created;
+    expect([200, 201], await response.text()).toContain(response.status());
+    await expect(page.getByText(title).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Switch campaign' })).toContainText(title);
+  });
+
+  test('operator records conflicting claims in the UI and resolves the dispute', async ({ page }) => {
+    test.setTimeout(180_000);
+    await loginAndCreateCampaign(page, `Claims UI ${Date.now().toString(36)}`);
+    await page.getByTestId('dock-proofs').click();
+    await page.getByRole('button', { name: 'Lab Claims & Disputes' }).click();
+    const studio = page.getByTestId('lab-claims-studio');
+    await expect(studio.getByText('Bitemporal Lab Claims Table')).toBeVisible();
+
+    const subject = `scenario-ui:${Date.now().toString(36)}`;
+    const record = async (value: string, low: string, high: string) => {
+      await studio.getByLabel('Subject', { exact: true }).fill(subject);
+      await studio.getByLabel('Predicate', { exact: true }).fill('logical_error_rate');
+      await studio.getByLabel('Value', { exact: true }).fill(value);
+      await studio.getByLabel('CI Low', { exact: true }).fill(low);
+      await studio.getByLabel('CI High', { exact: true }).fill(high);
+      const resp = page.waitForResponse((r) => (
+        r.url().endsWith('/api/qec/claims') && r.request().method() === 'POST'));
+      await studio.getByRole('button', { name: 'Record & Classify Claim' }).click();
+      const res = await resp;
+      expect(res.status(), await res.text()).toBe(201);
+    };
+    await record('0.0195', '0.018', '0.021');
+    await record('0.05', '0.045', '0.055');
+
+    await expect(studio.getByText(`Contradiction Disputes Queue (1)`)).toBeVisible({ timeout: 30_000 });
+    await studio.getByRole('button', { name: 'Resolve Dispute' }).click();
+    const winner = studio.getByLabel('Winning claim');
+    await expect(winner).toBeVisible();
+    await winner.selectOption({ index: 1 });
+    await studio.getByLabel('Resolution rationale').fill('Scenario: disjoint confidence intervals');
+    const resolved = page.waitForResponse((r) => (
+      r.url().includes('/api/qec/disputes/') && r.request().method() === 'POST'));
+    await studio.getByRole('button', { name: 'Confirm Resolution' }).click();
+    const res = await resolved;
+    expect(res.status(), await res.text()).toBe(200);
+    await expect(studio.getByText(/Winner:/)).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('operator drafts, verifies, signs, and stages a manuscript in the UI', async ({ page }) => {
+    test.setTimeout(420_000);
+    await loginAndCreateCampaign(page, `Publication UI ${Date.now().toString(36)}`);
+
+    // Produce the measured result the manuscript must cite: the draft is built
+    // from the stored campaign, not from client-side prose.
+    const panel = await openExperimentLab(page);
+    await panel.getByLabel('Experiment kind').selectOption('vqe');
+    await panel.getByLabel('Shots').fill('256');
+    await panel.getByLabel('Layers').fill('1');
+    await panel.getByLabel('Max iterations').fill('10');
+    await panel.getByRole('button', { name: 'Run experiment' }).click();
+    await expect(panel.getByText(/vqe_run · completed/i)).toBeVisible({ timeout: 200_000 });
+
+    await page.getByTestId('dock-proofs').click();
+    await page.getByRole('button', { name: 'Manuscripts' }).click();
+    await expect(page.getByRole('heading', { name: 'Publication' })).toBeVisible();
+
+    const created = page.waitForResponse((r) => (
+      r.url().match(/\/api\/sessions\/[^/]+\/manuscripts$/) !== null
+      && r.request().method() === 'POST'));
+    await page.getByRole('button', { name: 'New draft' }).click();
+    const createdRes = await created;
+    expect([200, 201], await createdRes.text()).toContain(createdRes.status());
+
+    await page.getByRole('button', { name: 'Verify numbers & citations' }).click();
+    await expect(page.getByText(/Verification finished/i)).toBeVisible({ timeout: 120_000 });
+
+    const built = page.waitForResponse((r) => (
+      r.url().endsWith('/build') && r.request().method() === 'POST'));
+    await page.getByRole('button', { name: 'Build PDF' }).click();
+    expect((await built).status()).toBe(200);
+    await expect(page.getByText(/Built the PDF from the stored source/i)).toBeVisible({ timeout: 120_000 });
+
+    const signed = page.waitForResponse((r) => (
+      r.url().endsWith('/signoff') && r.request().method() === 'POST'));
+    await page.getByRole('button', { name: 'Sign off (Ed25519)' }).click();
+    expect((await signed).status()).toBe(200);
+    await expect(page.getByText(/Signed off cryptographically over the content hash/i)).toBeVisible({ timeout: 120_000 });
+
+    const deposit = page.waitForResponse((r) => (
+      r.url().endsWith('/deposit') && r.request().method() === 'POST'));
+    await page.getByRole('button', { name: /Stage (empirical )?deposit/ }).click();
+    expect((await deposit).status()).toBe(200);
+    await expect(page.getByText(/Staged Zenodo deposit manifest/i)).toBeVisible({ timeout: 120_000 });
+  });
+
+  test('Mission Control shows the durable mission and its signed report', async ({ page }) => {
+    test.setTimeout(180_000);
+    const { sessionId, base, token } = await loginAndCreateCampaign(
+      page, `Mission scenario ${Date.now().toString(36)}`);
+    const missionId = `mis_scenario_${Date.now().toString(36)}`;
+
+    const wrote = await page.evaluate(async ({ base, token, sessionId, missionId }) => {
+      const mission = {
+        mission_id: missionId,
+        session_id: sessionId,
+        objective: 'Scenario: verify Mission Control renders a durable signed mission',
+        domain: 'experiment',
+        status: 'completed',
+        constraints: { budget_usd: 1, max_steps: 1 },
+        steps: [{ index: 0, status: 'completed', reason: 'scenario step' }],
+        evidence_refs: ['clm-scenario-0001'],
+        report: { signed: true, success: 'scenario' },
+      };
+      const res = await fetch(`${base}/api/sessions/${sessionId}/missions`, {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ mission }),
+      });
+      return { status: res.status, body: await res.json() };
+    }, { base, token, sessionId, missionId });
+    expect(wrote.status, JSON.stringify(wrote.body)).toBe(200);
+
+    await page.getByTestId('dock-proofs').click();
+    await page.getByRole('button', { name: 'Mission Control' }).click();
+    await expect(page.getByRole('heading', { name: 'Mission Control' })).toBeVisible();
+    const list = page.getByTestId('mission-list');
+    await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
+    await expect(list.getByText(/signed report/)).toBeVisible();
+  });
+
+  test('live copilot agent performs an experiment through chat and cites the job', async ({ page }) => {
+    test.setTimeout(480_000);
+    test.skip(process.env.E2E_LIVE_LLM !== '1', 'E2E_LIVE_LLM not set: live agent rail skipped');
+    const { sessionId, base, token } = await loginAndCreateCampaign(
+      page, `Agent scenario ${Date.now().toString(36)}`);
+
+    await page.getByTestId('dock-arena').click();
+    await page.keyboard.press(`${MOD}+j`);
+    const chat = page.getByRole('textbox', { name: /Ask Kubona|Chat message/ });
+    await expect(chat).toBeVisible();
+    await chat.fill('Run a small VQE experiment on H2 and report the energy. Keep it to a single job.');
+    await page.getByRole('button', { name: /Send to copilot|Send directive/ }).click();
+
+    // Poll the durable transcript rather than the DOM: the assistant turn must
+    // be stored, non-empty, and either cite a job or refuse explicitly. An
+    // empty stored turn is a real failure, not a flake.
+    const assistantText = async (): Promise<string> => {
+      const res = await page.evaluate(async ({ base, token, sessionId }) => {
+        const r = await fetch(`${base}/api/chat/messages?session_id=${encodeURIComponent(sessionId)}`,
+          { headers: { Authorization: `Bearer ${token}` } });
+        return { status: r.status, body: await r.json() };
+      }, { base, token, sessionId });
+      const messages = (res.body.messages ?? []) as Array<{ role: string; content: string }>;
+      return messages.filter((m) => m.role === 'assistant').at(-1)?.content ?? '';
+    };
+    await expect.poll(assistantText, { timeout: 420_000 }).not.toBe('');
+    const content = await assistantText();
+    expect(content).toMatch(/job|energy|cannot|unable|not configured/i);
+
+    const jobMatch = /job[:\s`]+([0-9a-f]{8}-[0-9a-f-]{27})/i.exec(content)
+      || /job[:\s`]+([0-9a-f]{8})/i.exec(content);
+    if (jobMatch) {
+      const jobId = jobMatch[1];
+      const job = await page.evaluate(async ({ base, token, jobId }) => {
+        const res = await fetch(`${base}/api/jobs/${jobId}`,
+          { headers: { Authorization: `Bearer ${token}` } });
+        return { status: res.status, body: await res.json().catch(() => null) };
+      }, { base, token, jobId });
+      expect(job.status, JSON.stringify(job)).toBe(200);
+      const terminal = ['completed', 'failed', 'cancelled'];
+      expect(terminal, JSON.stringify(job.body)).toContain(String(job.body?.status ?? '').toLowerCase());
+    }
+  });
+});

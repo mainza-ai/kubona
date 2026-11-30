@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 18 source pages (see `wiki/log.md`), **197** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 125 concepts (Sections A–G
+**Contents:** 18 source pages (see `wiki/log.md`), **199** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 127 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
