@@ -7813,10 +7813,11 @@ skipped is the exact failure this incident is about:
   official arm64 SHA-256 asset; `Lean 4.36.0` / `Lake 5.0.0-src+611c117`.
 - **L2:** added `platform/lean436/` (Lean 4.36, Mathlib `fc4f59e`) and
   `scripts/prepare-lean-436-corpus.py` with a validated patch overlay.
-- **L3:** full 405-statement run: **397 pass / 8 documented exclusions**; ten
+- **L3:** full 405-statement run: **400 pass / 5 documented exclusions**; 13
   minimal patches (`Set.ofPred`, `Measure.uniformOfFinset`,
   `Nat.leRecOn` motive, `Nat.sInf_mem`, `Nat.pow_pred_clog_lt_self`,
-  `noncomputable`, removed `instPolynormableSpace`, raised heartbeats).
+  `noncomputable`, removed `instPolynormableSpace`, raised heartbeats,
+  `Presheaf.uliftYonedaAdjunction`, `PMF.ofFinset`, `SL2` inverse simp).
   Result: `docs/lean-4.36-corpus-results-2026-11-29.md`.
 - **L4:** `LeanSandboxConfig.from_env`, `lake comparator` source path,
   two-stage export builders, `verify_lean4_export`, CLI `--mode export`, and
@@ -7828,15 +7829,19 @@ skipped is the exact failure this incident is about:
   controller passes `--toolchain`.
 - **L8:** `platform/kubona/eval/lean_release.py` local check green, upstream
   drift detected; CI step added.
-- **L6 blocked:** 8 exclusions + the `OAI.*` solution build. Default remains
+- **L6 blocked:** 5 exclusions + the `OAI.*` solution build. Default remains
   4.34.1. No push.
 
-## [2026-11-30] verification | Lean 4.36 execution — corpus 397/405, comparator, Beam, drift
+## [2026-11-30] verification | Lean 4.36 execution — corpus 400/405, comparator, Beam, drift
 
 - Full 405-statement corpus on Lean 4.36.0 + Mathlib `fc4f59e`:
-  **397 pass / 8 documented exclusions**; ten patches validated in a clean
+  **400 pass / 5 documented exclusions**; 13 patches validated in a clean
   overlay (`platform/lean436/patches/`). Result:
   `docs/lean-4.36-corpus-results-2026-11-29.md`.
+- OAI 4.36 build attempt: reached **17,885 jobs** and failed on 7 dependency
+  targets (Batteries `BitVec.toNat_pow` duplicate, Aesop `Key` constructors,
+  Mathlib linter targets). A 100-file sample of the 6,526 self-contained OAI
+  files compiled **93/100**. The full build needs a dependency port.
 - `kubona-lean:4.36.0` built; five-kernel `--paranoid` pass; `sorryAx` and
   mismatched statements rejected; export CLI signed a `live_kernel_proven`
   attestation (`lean_toolchain=4.36.0`); hardened export replay passed.

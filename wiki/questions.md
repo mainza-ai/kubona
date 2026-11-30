@@ -117,11 +117,11 @@ Evidence: [[lean-4-36-migration-audit-2026-11-29]].
 
 | # | Closed | Answer (one line) | Where it landed |
 |---|---|---|---|
-| **Q-140** | 2026-11-29 | **Acceptance** requires 405/405 corpus (or accepted exclusions), all five kernels, `sorry`/wrong-statement rejection, hardened export replay, full test gate, and a tested rollback. Current: **397/405, 8 exclusions**. | [[lean-4-36-migration-audit-2026-11-29]] §Acceptance |
+| **Q-140** | 2026-11-29 | **Acceptance** requires 405/405 corpus (or accepted exclusions), all five kernels, `sorry`/wrong-statement rejection, hardened export replay, full test gate, and a tested rollback. Current: **400/405, 5 exclusions**. | [[lean-4-36-migration-audit-2026-11-29]] §Acceptance |
 | **Q-139** | 2026-11-29 | **Rollback** is first-class: keep the 4.34.1 image/submodule and an env-selectable rail until 4.36 is green. | [[lean-4-36-migration-audit-2026-11-29]] §Rollback |
 | **Q-138** | 2026-11-29 | **Lean Beam is an optional assistant sidecar**, not the verification boundary; its probes are not an OS sandbox. | [[lean-4-36-migration-audit-2026-11-29]] §Options |
 | **Q-137** | 2026-11-29 | Use **two-stage verification** for the hardened Docker rail: build/export contained, replay the export with the trusted kernel; source-mode `bwrap` runs on Linux userns. | [[lean-4-36-migration-audit-2026-11-29]] §L4 |
-| **Q-136** | 2026-11-29 | **Do not switch the default** until the full 405-challenge corpus and comparator gate pass. Measured **397/405 with 8 exclusions**, so the gate is not yet met. | [[lean-4-36-migration-audit-2026-11-29]] §Acceptance |
+| **Q-136** | 2026-11-29 | **Do not switch the default** until the full 405-challenge corpus and comparator gate pass. Measured **400/405 with 5 exclusions**, so the gate is not yet met. | [[lean-4-36-migration-audit-2026-11-29]] §Acceptance |
 | **Q-135** | 2026-11-29 | **Mathlib `fc4f59e` (4.36.0)** is the first dependency pin; `openai/math` must be forked/overlaid because upstream is 4.34.1. | [[lean-4-36-migration-audit-2026-11-29]] §L2 |
 | **Q-134** | 2026-11-29 | The **archived comparator is retired**; use in-core `lake comparator` / `lake check` with the bundled kernels. | [[lean-4-36-migration-audit-2026-11-29]] §Decisions |
 | **Q-133** | 2026-11-29 | **Lean 4.36.0 is the migration target**; 4.37.0-rc1 is a release candidate and is not adopted. | [[lean-4-36-migration-audit-2026-11-29]] §Decisions |
