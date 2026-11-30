@@ -290,7 +290,7 @@ Phase 3:
 
 | ID | Finding | Evidence required | Status |
 |---|---|---|---|
-| E2E-00 | DEPLOY-01 | `/api/health` SHA == HEAD; UI banner; freshness script green; UI suite on new build | done — health commit/build time + status strip; rebuilt stack |
+| E2E-00 | DEPLOY-01 | `/api/health` SHA == HEAD; UI banner; freshness script green; UI suite on new build | done — final health `2e2ddffe`/21:43:53Z; status strip; capabilities 200 |
 | E2E-01 | AGENT-01 | 3 consecutive live-agent runs with non-empty replies; deliberate tool-only response summarized/errored | done — non-empty summary; API probe 785 chars; live UI test passes |
 | E2E-02 | AUTO-01 | start refuses before spend when runner absent; 3-iteration loop completes with runner | done — fail-fast 503; sandboxd runc loop stepped without crashes |
 | E2E-03 | SPEND-01 | zero budget refused or honored with local-only policy; response echoes effective budget | done — explicit zero refused; resilience 22/0 |
