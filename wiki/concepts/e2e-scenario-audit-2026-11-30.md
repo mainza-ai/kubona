@@ -27,7 +27,8 @@ deleted or rewritten. No hardware QPU job was dispatched. No push was performed.
 Kubona's core experiment, evidence, QEC, claims, mission, publication, and formal-proof
 rails work end to end against the live stack. The audit executed **nine scenario
 families** and roughly **200 real assertions**, including **49 passing browser tests**
-(plus 2 live-LLM-gated skips), a **26/26** full research pipeline, a **54/54** research
+in CI mode (3 live-LLM-gated skips); with `E2E_LIVE_LLM=1`, **50 pass** and the
+copilot empty-reply test fails on AGENT-01, a **26/26** full research pipeline, a **54/54** research
 kernel run, and a **17-check** resilience run with **4 consistency gaps**.
 
 The strongest measured results:
@@ -41,6 +42,7 @@ The strongest measured results:
 | Bitemporal claims | two disjoint-CI claims → automatic dispute → resolution → winner accepted, loser superseded |
 | Manuscript | draft → verify → build PDF → Ed25519 sign-off → deposit staged, all in the UI |
 | Mission Control | durable mission with signed report rendered |
+| Copilot proposal → launch | launchable H2 proposal rendered; **Launch plan** created a real job in 1.0 min at `$0.00` |
 | Mission runner (experiment) | real mission completed with a signed report and a minted claim |
 | Formal Lean 4.36 export rail | valid proof `live_kernel_proven`; `sorryAx` rejected; statement mismatch rejected |
 | Autoresearch loop | start/step/pause/resume/stop all respond — but every iteration crashes (AUTO-01) |
@@ -53,8 +55,9 @@ most important are:
    "applied · assistant reply stored". Measured **2 of 7** assistant turns across recent
    sessions, both from the UI agent path.
 2. **AGENT-02** — the copilot has **no structured experiment tool**. Asked to "run a VQE
-   on H2", it executed a raw `circuit_run` and refused to report an energy, while the UI
-   Experiment Lab produced a full VQE result in ~4 seconds. The agent is materially less
+   on H2", it executed a raw `circuit_run` and refused to report an energy; its
+   **Launch plan** proposal also produced a `circuit_run` with `energy: None`, while the
+   UI Experiment Lab produced a full `vqe_run` with energy in ~4 seconds. The agent is materially less
    capable than the human rail.
 3. **AUTO-01** — autoresearch is **unusable on this deployment**: the sandboxed quantum
    runner is not reachable from `kubonad`, so every iteration fails closed with
@@ -97,7 +100,7 @@ the local oMLX fallback; `/api/llm/test` succeeded during the research scenario.
 
 | Artifact | Purpose |
 |---|---|
-| `platform/console/e2e/real-experiment.spec.ts` | 8 browser scenarios: VQE, QEC distance, QEC memory, campaign UI, claims/disputes, publication, Mission Control, live copilot |
+| `platform/console/e2e/real-experiment.spec.ts` | 9 browser scenarios: VQE, QEC distance, QEC memory, campaign UI, claims/disputes, publication, Mission Control, copilot proposal, live copilot |
 | `platform/console/e2e/lab-surfaces.spec.ts` | Read-only QEC/Claims/Blackboard surface rendering (3 tests) |
 | `scripts/scenario_e2e_complex.py` | Security, mission store, QEC, blackboard, SSE scenario (34 checks) |
 | `scripts/scenario_e2e_resilience.py` | Idempotency, budget, export/import, SSE cursor, unknown-session reads (18 checks) |
@@ -133,11 +136,13 @@ ledger result, then navigate to the evidence surfaces.
 | Campaign menu | `New` → `Create Research Campaign` → selected, title in the campaign switcher |
 | Claims/disputes | two claims recorded through the form; `Contradiction Disputes Queue (1)`; winner selected; `Confirm Resolution` → `Winner:` |
 | Publication | `New draft` → `Verify numbers & citations` → `Build PDF` → `Sign off (Ed25519)` → `Stage empirical deposit` → `Staged Zenodo deposit manifest` |
+| Copilot proposal | `LAUNCHABLE PROPOSAL` card with target/anchor; `Launch plan` → new `circuit_run` job, `$0` spend |
 | Mission Control | durable mission document and `signed report` visible |
 
-The full console suite (all existing specs plus the new ones) passed **49/50 runnable**
-tests in 1.9 minutes; the two skips are the live-LLM gates (`E2E_LIVE_LLM`), and the
-research LLM test passes when that env var is set.
+The full console suite (all existing specs plus the new ones) passed **49 tests with 3
+skips** in 1.9 minutes in CI mode; the skips are the live-LLM gates (`E2E_LIVE_LLM`).
+With the live gate enabled, the research LLM and proposal tests pass and the copilot
+empty-reply test fails on AGENT-01.
 
 ### 3.2 Full pipeline
 
@@ -453,6 +458,8 @@ The latest encrypted backup is `2026-11-29T19:49:03Z`; the run was at ~18:50Z on
 * **Security:** auth required, invalid bearer refused, traversal/mismatch refused,
   cross-session mission hidden, signed manifest replay, tamper refused, unsigned import
   refused, anonymous SSE refused, SSE cursor replay correct.
+* **Copilot proposal:** a launchable proposal rendered and **Launch plan** created a real
+  job in 1.0 min at `$0.00` (the job was a `circuit_run`, see AGENT-02).
 * **Resilience and spend gate:** idempotent submit, 5 parallel jobs, 1 s completion,
   `$0` spend, a signed-manifest export/import replay, a tamper refusal, and a hardware
   prepare that cannot launch without a mandate. A clean backup chain is present.
