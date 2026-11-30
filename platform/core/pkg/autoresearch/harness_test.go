@@ -206,6 +206,9 @@ func TestCorrectnessRegressionHarnessEvaluation(t *testing.T) {
 	cfg.Timeout = 15 * time.Second
 	cfg.AllowHostFallback = true
 	runner := sandbox.NewSandboxRunnerWithConfig(cfg)
+	if !runner.IsDockerAvailable() {
+		t.Skip("Docker is unavailable: the correctness-regression harness needs the pinned qiskit 1.3 sandbox image (host fallback with qiskit 2.x is unsupported)")
+	}
 
 	bell := `OPENQASM 2.0;
 include "qelib1.inc";

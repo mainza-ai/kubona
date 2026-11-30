@@ -164,8 +164,15 @@ var (
 	latexTextCmd    = regexp.MustCompile(`\\(?:text|mathrm|operatorname)\{([^{}]+)\}`)
 )
 
+// latexCodeCmd carries identifiers/code (job short IDs, UUIDs, filenames),
+// not measured claims. Remove its contents before number extraction so
+//
+//	exttt{533693e9} is not read as 5.33693e14 (E2E 2026-11-30).
+var latexCodeCmd = regexp.MustCompile(`\\(?:texttt|seqsplit|verb)\{[^{}]*\}`)
+
 func normalizeLatexNumbers(text string) string {
-	s := latexTimesPow10.ReplaceAllString(text, "${1}e${2}")
+	s := latexCodeCmd.ReplaceAllString(text, " ")
+	s = latexTimesPow10.ReplaceAllString(s, "${1}e${2}")
 	s = latexTextCmd.ReplaceAllString(s, " $1 ")
 	replacer := strings.NewReplacer(
 		`\,`, " ",
@@ -191,6 +198,27 @@ func scrubNonClaimIdentifiers(text string) string {
 	})
 }
 
+// isHexIdentifier reports a bare 8+ character hex token with at least one
+// letter and no decimal point. Job short IDs and hashes match scientific
+// notation (533693e9 -> 5.33693e14) but are identifiers, not measurements.
+// A decimal scientific value (5.33693e14) contains a dot and is not skipped.
+func isHexIdentifier(raw string) bool {
+	if len(raw) < 8 || strings.Contains(raw, ".") {
+		return false
+	}
+	hasLetter := false
+	for _, r := range raw {
+		switch {
+		case r >= '0' && r <= '9':
+		case r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
+			hasLetter = true
+		default:
+			return false
+		}
+	}
+	return hasLetter
+}
+
 // ExtractNumbers finds measurement-like numbers in text. Unit-bearing values
 // and decimals with at least three fractional digits (or scientific notation)
 // qualify; years, small enumerations, DOIs/URLs, and reference markers do not.
@@ -200,6 +228,9 @@ func ExtractNumbers(text string) []ExtractedNumber {
 	seen := [][2]int{}
 	for _, m := range unitNumber.FindAllStringSubmatchIndex(cleaned, -1) {
 		raw := cleaned[m[2]:m[3]]
+		if isHexIdentifier(raw) {
+			continue
+		}
 		v, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
 			continue
@@ -220,6 +251,9 @@ func ExtractNumbers(text string) []ExtractedNumber {
 			continue
 		}
 		raw := cleaned[m[0]:m[1]]
+		if isHexIdentifier(raw) {
+			continue
+		}
 		v, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
 			continue

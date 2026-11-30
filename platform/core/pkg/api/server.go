@@ -6582,13 +6582,19 @@ func (s *Server) handleAutoresearchHarnesses(w http.ResponseWriter, r *http.Requ
 	if s.sandboxRunner.Config().SidecarSocket != "" {
 		mode = "sandboxd"
 	}
+	runtime := s.sandboxRunner.Config().Runtime
+	security := "sandboxd/gVisor runsc (read-only, cap-drop=ALL, net=none, seccomp)"
+	if runtime != "" && runtime != "runsc" {
+		security = fmt.Sprintf("sandboxd/%s development fallback (read-only, cap-drop=ALL, net=none, seccomp; no gVisor kernel boundary)", runtime)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"harnesses": out,
 		"docker_runner": map[string]any{
 			"image":     s.sandboxRunner.Config().Image,
 			"available": available,
-			"security":  "sandboxd/gVisor runsc (read-only, cap-drop=ALL, net=none, seccomp)",
+			"security":  security,
 			"mode":      mode,
+			"runtime":   runtime,
 			"reason":    reason,
 		},
 	})
