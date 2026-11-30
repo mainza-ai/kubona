@@ -272,9 +272,11 @@ ledger receipt, a cited anchor), never to an assertion.
     `landrun` to `bwrap`, and source-mode bwrap is verified on a real Linux
     userns host (Colima Ubuntu 24.04.4). The 4.36 dependency overlay
     (Mathlib `fc4f59e` + core pins) reaches 18,303 jobs and the OAI source,
-    with `RadialMoments` still failing. The default stays 4.34.1 until the 5
-    exclusions and the remaining OAI source port close
-    ([[lean-4-36-migration-audit-2026-11-29]];
+    with `RadialMoments` still failing; the full `lake build OAI` attempt
+    reached 171,722 jobs with 8,440 failures, dominated by missing Mathlib
+    `.olean.server`/`.ir` artifacts plus source-level 4.36 `Set`/API changes.
+    The default stays 4.34.1 until the remaining OAI source port and full
+    OAI build close ([[lean-4-36-migration-audit-2026-11-29]];
     `docs/lean-4.36-migration-runbook-2026-11-29.md`).
 
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is

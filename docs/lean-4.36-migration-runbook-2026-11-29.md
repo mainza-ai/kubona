@@ -13,7 +13,7 @@ verified 4.36.0 facts and the concrete implementation path.
 | **L3** full corpus | **Measured: 405/405, 0 exclusions** | 405 statements on Mathlib `fc4f59e`; 18 patches in `platform/lean436/patches/`; see `docs/lean-4.36-corpus-results-2026-11-29.md` |
 | **L4** comparator/check + export | **Implemented and live-tested** | `LeanSandboxConfig.from_env`, `lake comparator` source path, export builders, `verify_lean4_export`, CLI `--mode export`, `scripts/comparator-export-verify.py` |
 | **L5** Lean Beam MCP | **Implemented (optional)** | `scripts/lean-beam-mcp.sh`; MCP `initialize`/`tools/list` live |
-| **L6** default switch | **Blocked by gate** | 4.34.1 remains the default; the 4.36 dependency overlay reaches 18,303 jobs and the OAI source, with `RadialMoments` still failing |
+| **L6** default switch | **Blocked by gate** | 4.34.1 remains the default; the 4.36 dependency overlay reaches 18,303 jobs and the OAI source, with `RadialMoments` failing; full `lake build OAI` reached 171,722 jobs with 8,440 failures |
 | **L7** rollback | **Implemented** | `KUBONA_LEAN_VERSION`, `KUBONA_LEAN_IMAGE`, `LeanSandboxConfig.from_env`; mission controller passes `--toolchain` |
 | **L8** drift check | **Implemented** | `platform/kubona/eval/lean_release.py`, CI local-pin step; `--upstream` reports expected drift |
 
@@ -404,8 +404,9 @@ challenge/solution modules.
 
 1. 405/405 challenge files elaborate on 4.36 (or documented exclusions).
    Current: **405/405, 0 documented exclusions**; L6 remains blocked. The OAI
-   build also needs the Batteries/Aesop/Mathlib dependency port (17,885 jobs,
-   7 dependency failures).
+   target still needs `RadialMoments`; the full `lake build OAI` reached
+   171,722 jobs with 8,440 failures (4,770 missing Mathlib `.ir`/
+   `.olean.server` artifacts plus source-level 4.36 `Set`/API changes).
 2. A known challenge passes `lake comparator --paranoid` (all five kernels).
 3. `sorry` and mismatched statements are rejected.
 4. The hardened export-replay path passes a valid export and rejects `sorry`.
