@@ -1,0 +1,14 @@
+name = "kubona_lean436_corpus"
+version = "0.1.0"
+
+# Lean 4.36 corpus overlay (L2). Mathlib is pinned to the commit that bumped
+# its toolchain to v4.36.0 (2026-11-16). The challenge statements only import
+# Mathlib; the OAI solution modules are not part of this overlay.
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+
+[[lean_lib]]
+name = "ComparatorChallenges"
+globs = ["ComparatorChallenges.+"]

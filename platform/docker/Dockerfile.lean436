@@ -1,0 +1,75 @@
+# Kubona Lean 4.36 comparator/proof sandbox (opt-in, L1).
+#
+# This file is deliberately separate from `Dockerfile.lean` (the 4.34.1
+# production pin). It exists so the 4.36 rail can be built and tested without
+# changing the default toolchain. The default switch is gated on the full
+# 405-challenge corpus + comparator acceptance (see
+# docs/lean-4.36-migration-runbook-2026-11-29.md).
+#
+# Lean 4.36.0 (2026-11-16) bundles the comparator stack:
+#   lake comparator, lake check, leanexport, leanchecker-paranoid, lean4lean,
+#   nanoda, con-leche, con-ron, lean-beam, lean-beam-mcp
+# so this image does NOT build the archived `leanprover/comparator` repo or a
+# separate `lean4export`. The source-mode comparator uses `bwrap` (bubblewrap),
+# not `landrun`; `/run/user` must exist for bwrap's tmpfs mount.
+#
+# Official GitHub release-asset SHA-256 digests:
+#   https://github.com/leanprover/lean4/releases/tag/v4.36.0
+# BuildKit's TARGETARCH selects the x86_64 or aarch64 asset. Do not change the
+# version or either digest without updating the corpus/Mathlib pins and
+# platform/tests/test_lean_sandbox_436_pin.py.
+
+FROM debian:trixie-slim
+
+ARG TARGETARCH
+ARG LEAN_VERSION=4.36.0
+ARG LEAN_LINUX_AMD64_SHA256=2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
+ARG LEAN_LINUX_ARM64_SHA256=35471998152191ef809418ce5bf61f8fc5f209e5e3be05b48bdc4949fdb3e726
+
+LABEL maintainer="Kubona Systems Maintainer <team@kubona.org>"
+LABEL org.opencontainers.image.title="kubona-lean"
+LABEL org.opencontainers.image.description="Lean 4.36.0 comparator/proof sandbox (opt-in; default remains 4.34.1)"
+LABEL org.opencontainers.image.version="${LEAN_VERSION}"
+LABEL org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
+
+ENV MALLOC_ARENA_MAX=2 \
+    PATH="/opt/lean/bin:/usr/local/bin:${PATH}"
+
+# bubblewrap is the 4.36 comparator sandbox. libgmp10 is Lean's GMP runtime;
+# zstd unpacks the release artifact; git is needed by Lake when warming.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bubblewrap ca-certificates curl gcc git libc6-dev libgmp-dev libgmp10 zstd \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/user \
+    && chmod 1777 /run/user
+
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) LEAN_ASSET_ARCH=""; LEAN_SHA256="${LEAN_LINUX_AMD64_SHA256}" ;; \
+      arm64) LEAN_ASSET_ARCH="_aarch64"; LEAN_SHA256="${LEAN_LINUX_ARM64_SHA256}" ;; \
+      *) echo "unsupported TARGETARCH='${TARGETARCH}' (need amd64 or arm64)" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/lean.tar.zst \
+        "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/lean-${LEAN_VERSION}-linux${LEAN_ASSET_ARCH}.tar.zst"; \
+    echo "${LEAN_SHA256}  /tmp/lean.tar.zst" | sha256sum -c -; \
+    mkdir -p /opt/lean; \
+    tar --zstd -xf /tmp/lean.tar.zst -C /opt/lean --strip-components=1; \
+    rm /tmp/lean.tar.zst; \
+    lean --version; \
+    lake --version; \
+    lake comparator --help >/dev/null; \
+    lake check --help >/dev/null; \
+    test -x /opt/lean/bin/leanexport; \
+    test -x /opt/lean/bin/lean-beam-mcp
+
+# Unprivileged verification user (never run lake as root in production).
+RUN useradd --create-home --shell /bin/bash lean \
+    && mkdir -p /workspace \
+    && chown lean:lean /workspace
+
+USER lean
+WORKDIR /workspace
+
+ENTRYPOINT ["lake"]
+CMD ["--version"]

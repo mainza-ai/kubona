@@ -130,6 +130,10 @@ jobs:
       # uv.lock is the single resolved source for direct and transitive deps.
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
+      # L8: fail closed when the Lean/contracts/Docker/overlay pins drift.
+      # Local-only (no network); the optional `--upstream` mode is operator-run.
+      - name: Lean release-sync drift check
+        run: .venv/bin/python -m kubona.eval.lean_release --root ..
       # Phase-1 depth: coverage hold-the-line floor. Measured 57% 2026-10-28
       # (fast lane: tests/ minus paper-scale slices, --cov=kubona; local
       # py3.12/macOS vs CI py3.11/ubuntu, so the floor carries epsilon).

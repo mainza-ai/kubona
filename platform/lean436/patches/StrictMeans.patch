@@ -1,0 +1,11 @@
+--- a/ComparatorChallenges/StrictMeans.lean
++++ b/ComparatorChallenges/StrictMeans.lean
+@@ -7,7 +7,7 @@
+ 
+ namespace StrictInverseFirstPower
+ 
+-def disk : Set ℂ := Metric.ball 0 1
++noncomputable def disk : Set ℂ := Metric.ball 0 1
+ 
+ def NormalizedUnivalent (f : ℂ → ℂ) : Prop :=
+   DifferentiableOn ℂ f disk ∧ Set.InjOn f disk ∧ f 0 = 0 ∧ deriv f 0 = 1

@@ -13,11 +13,12 @@ Verifies:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -48,13 +49,58 @@ class LeanSandboxConfig:
     cpus: str = "2.0"
     pids_limit: int = 256
     timeout_seconds: int = 600
+    # Empty means "infer from the image tag"; 4.35+ uses `lake comparator`,
+    # while the legacy 4.34 rail uses the archived `env comparator` binary.
+    toolchain: str = ""
+
+    @classmethod
+    def from_env(cls) -> "LeanSandboxConfig":
+        """Select the rail without editing code (L7 rollback).
+
+        `KUBONA_LEAN_VERSION` selects the toolchain (default 4.34.1).
+        `KUBONA_LEAN_IMAGE` overrides the image (default
+        `kubona-lean:<version>`). Both are recorded in the ledger.
+        """
+        version = os.environ.get("KUBONA_LEAN_VERSION", "").strip()
+        image = os.environ.get("KUBONA_LEAN_IMAGE", "").strip()
+        if not version and image.startswith("kubona-lean:"):
+            version = image.split(":", 1)[1]
+        version = version or "4.34.1"
+        image = image or f"kubona-lean:{version}"
+        return cls(image=image, toolchain=version)
+
+    def resolved_toolchain(self) -> str:
+        if self.toolchain:
+            return self.toolchain
+        if self.image.startswith("kubona-lean:"):
+            return self.image.split(":", 1)[1]
+        return "4.34.1"
+
+    def uses_lake_comparator(self) -> bool:
+        """True for the in-core `lake comparator` rail (4.35+)."""
+        return self.resolved_toolchain().startswith(("4.35", "4.36", "4.37"))
 
 
 _DOCKER_INFRA_MARKERS = (
     "docker:", "Cannot connect to the Docker daemon",
     "no such image", "OCI runtime", "permission denied while trying to connect",
     "error gathering device information",
+    # 4.36 source-mode comparator uses bwrap; these are host/namespace
+    # failures, not proof verdicts.
+    "bwrap:", "bubblewrap:", "bwrap is missing",
+    "no permissions to create a new namespace",
+    "can't create a new namespace", "can't mount proc",
 )
+
+
+def _illegal_axiom(output: str) -> Optional[str]:
+    """Extract the axiom named by `Illegal axiom detected: '<name>'`."""
+    marker = "Illegal axiom detected: '"
+    if marker not in output:
+        return None
+    start = output.index(marker) + len(marker)
+    end = output.find("'", start)
+    return output[start:end] if end > start else None
 
 
 def _is_infra_failure(stderr: str) -> bool:
@@ -105,8 +151,18 @@ def _sandbox_identity_flags() -> list[str]:
     return flags
 
 
-def sandbox_docker_cmd(cfg: LeanSandboxConfig, lean_dir: Path, challenge_name: str) -> list[str]:
-    """The exact container invocation (unit-tested flag-for-flag)."""
+def _sandbox_base_cmd(
+    cfg: LeanSandboxConfig,
+    work_dir: Path,
+    *,
+    writable: bool = True,
+) -> list[str]:
+    """Common hardened Docker invocation.
+
+    The root filesystem is read-only; only the workspace bind (and `/tmp`) is
+    writable. The caller selects `:rw` for build/export and `:ro` for the
+    export-replay verifier.
+    """
     return [
         "docker", "run", "--rm",
         "--read-only",
@@ -117,16 +173,85 @@ def sandbox_docker_cmd(cfg: LeanSandboxConfig, lean_dir: Path, challenge_name: s
         "--cpus", cfg.cpus,
         "--pids-limit", str(cfg.pids_limit),
         "--tmpfs", "/tmp",
-        "-v", f"{lean_dir}:/workspace:rw",
+        "-v", f"{work_dir}:/workspace:{'rw' if writable else 'ro'}",
         "-w", "/workspace",
-        # Comparator (and landrun inside it) writes `.lake`; run as the
-        # invoking user so a bind-mounted checkout owned by that UID is
-        # writable. HOME points at the tmpfs so nothing needs the image home.
+        # Comparator/build writes `.lake`; run as the invoking user so a
+        # bind-mounted checkout owned by that UID is writable. HOME points at
+        # the tmpfs so nothing needs the image home.
         *_sandbox_identity_flags(),
         cfg.image,
-        # `comparator` is an external binary (archived v4.34.0), not a Lake
-        # target: the project README invokes it through `lake env`.
-        "env", "comparator", f"ComparatorChallenges/{challenge_name}.json",
+    ]
+
+
+def sandbox_docker_cmd(cfg: LeanSandboxConfig, lean_dir: Path, challenge_name: str) -> list[str]:
+    """The exact container invocation (unit-tested flag-for-flag).
+
+    The legacy 4.34 rail invokes the archived `comparator` binary through
+    `lake env comparator`. The 4.35+ rail uses the in-core
+    `lake comparator --config ...`.
+    """
+    base = _sandbox_base_cmd(cfg, lean_dir, writable=True)
+    config = f"ComparatorChallenges/{challenge_name}.json"
+    if cfg.uses_lake_comparator():
+        return base + ["comparator", "--config", config]
+    return base + ["env", "comparator", config]
+
+
+def _workspace_rel(path: Path | str, work_dir: Path) -> str:
+    """Resolve a host path to the bind-mounted `/workspace` view."""
+    resolved = Path(path).resolve()
+    root = Path(work_dir).resolve()
+    try:
+        return str(resolved.relative_to(root))
+    except ValueError as exc:
+        raise ValueError(f"{resolved} is outside the workspace bind {root}") from exc
+
+
+def sandbox_export_build_cmd(
+    cfg: LeanSandboxConfig, work_dir: Path, modules: list[str]
+) -> list[str]:
+    """Stage 1a: build challenge/solution modules in the 4.36 image."""
+    if not cfg.uses_lake_comparator():
+        raise ValueError("export verification requires the 4.35+ lake comparator rail")
+    return _sandbox_base_cmd(cfg, work_dir, writable=True) + ["build", *modules]
+
+
+def sandbox_export_leanexport_cmd(
+    cfg: LeanSandboxConfig,
+    work_dir: Path,
+    module: str,
+    targets: list[str],
+) -> list[str]:
+    """Stage 1b: export one module to NDJSON on stdout."""
+    if not cfg.uses_lake_comparator():
+        raise ValueError("export verification requires the 4.35+ lake comparator rail")
+    return _sandbox_base_cmd(cfg, work_dir, writable=True) + [
+        "env", "leanexport", module, "--", *targets,
+    ]
+
+
+def sandbox_export_verify_cmd(
+    cfg: LeanSandboxConfig,
+    work_dir: Path,
+    config_path: Path | str,
+    challenge_export: Path | str,
+    solution_export: Path | str,
+) -> list[str]:
+    """Stage 2: replay pre-built exports with the trusted kernel.
+
+    No project code is built or executed here. `--inadvisably-no-sandbox` is
+    acceptable only because the inputs are NDJSON exports; the container is
+    read-only, no-network, and capability-dropped. The ledger records this
+    two-stage trust boundary.
+    """
+    if not cfg.uses_lake_comparator():
+        raise ValueError("export verification requires the 4.35+ lake comparator rail")
+    return _sandbox_base_cmd(cfg, work_dir, writable=False) + [
+        "comparator",
+        "--config", _workspace_rel(config_path, work_dir),
+        "--challenge-from-export", _workspace_rel(challenge_export, work_dir),
+        "--solution-from-export", _workspace_rel(solution_export, work_dir),
+        "--inadvisably-no-sandbox",
     ]
 
 
@@ -342,7 +467,14 @@ class ComparatorChallengeRegistry:
                 kernel_execution_skipped=True,
             )
 
-        lean_dir = Path("submodules/math/lean")
+        if lean_source_path:
+            candidate = Path(lean_source_path)
+            if candidate.is_dir():
+                lean_dir = candidate
+            else:
+                lean_dir = Path("submodules/math/lean")
+        else:
+            lean_dir = Path("submodules/math/lean")
         if not lean_dir.exists():
             lean_dir = Path("../submodules/math/lean")
 
@@ -483,6 +615,8 @@ class ComparatorChallengeRegistry:
                     "verification_mode": "live_kernel_proven",
                     "sandboxed": True,
                     "sandbox_image": cfg.image,
+                    "lean_toolchain": cfg.resolved_toolchain(),
+                    "comparator": "lake" if cfg.uses_lake_comparator() else "archived",
                     "sandbox_caps": {
                         "memory": cfg.memory, "memory_swap": cfg.memory_swap,
                         "cpus": cfg.cpus, "pids_limit": cfg.pids_limit,
@@ -498,6 +632,197 @@ class ComparatorChallengeRegistry:
             ok=ok,
             axioms_used=list(spec.permitted_axioms),
             unpermitted_axioms=["sorryAx"] if has_sorry else [],
+            theorem_names=spec.theorem_names,
+            error_message=err_msg,
+            ledger_ref=ledger_ref,
+            verification_mode="live_kernel_proven",
+            kernel_execution_skipped=False,
+        )
+
+    def verify_lean4_export(
+        self,
+        challenge_name: str,
+        *,
+        work_dir: Path,
+        challenge_export: Path,
+        solution_export: Path,
+        sandbox: Optional[LeanSandboxConfig] = None,
+        config_path: Optional[Path] = None,
+        ledger: Optional[Ledger] = None,
+    ) -> VerificationResult:
+        """Two-stage export verification (L4).
+
+        Stage 1 (build/export) is deliberately outside this method: the caller
+        builds the challenge/solution modules and writes NDJSON exports in the
+        4.36 image. This method runs **stage 2 only**: a read-only, no-network,
+        capability-dropped container replays the exports with the trusted
+        kernel. No project code is built or executed here, so
+        `--inadvisably-no-sandbox` does not expose the verifier to adversarial
+        source. The ledger records the two-stage trust boundary.
+        """
+        spec = self.get_challenge(challenge_name)
+        if not spec:
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=[],
+                error_message=f"Challenge '{challenge_name}' not found.",
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+
+        cfg = sandbox or LeanSandboxConfig.from_env()
+        if not cfg.uses_lake_comparator():
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=(
+                    "export verification requires the 4.35+ lake comparator rail; "
+                    f"configured toolchain is {cfg.resolved_toolchain()}"),
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+        if not docker_available() or not docker_image_present(cfg.image):
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=(
+                    f"export verification unavailable: sandbox image {cfg.image} "
+                    "or Docker daemon is absent"),
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+
+        config_path = config_path or (
+            Path(work_dir) / "ComparatorChallenges" / f"{challenge_name}.json")
+        missing = [
+            str(p) for p in (config_path, challenge_export, solution_export)
+            if not Path(p).is_file()
+        ]
+        if missing:
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=f"export verification input missing: {missing}",
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+
+        try:
+            cmd = sandbox_export_verify_cmd(
+                cfg, Path(work_dir), config_path, challenge_export, solution_export)
+        except ValueError as exc:
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=str(exc),
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True,
+                timeout=cfg.timeout_seconds,
+            )
+        except subprocess.TimeoutExpired:
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=(
+                    f"export replay timed out after {cfg.timeout_seconds}s"),
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+        except (FileNotFoundError, PermissionError, OSError) as exc:
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=f"export replay could not start: {exc}",
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+
+        stdout = proc.stdout or ""
+        stderr = proc.stderr or ""
+        output = stdout + "\n" + stderr
+        if proc.returncode != 0 and _is_infra_failure(stderr):
+            return VerificationResult(
+                challenge_name=challenge_name,
+                ok=False,
+                axioms_used=[],
+                unpermitted_axioms=[],
+                theorem_names=spec.theorem_names,
+                error_message=f"export replay infrastructure failure: {stderr[:300]}",
+                verification_mode="verification_unavailable",
+                kernel_execution_skipped=True,
+            )
+
+        illegal = _illegal_axiom(output)
+        has_sorry = illegal is not None or "sorryAx" in output
+        statement_mismatch = "statement do not match" in output.lower()
+        ok = proc.returncode == 0 and not has_sorry and not statement_mismatch
+        err_msg = None if ok else (
+            f"export replay returned {proc.returncode}: "
+            f"{(stderr or stdout)[:300]}"
+        )
+
+        ledger_ref = None
+        if ledger:
+            rec = ledger.append(
+                kind="comparator_live_kernel_verification",
+                payload={
+                    "challenge_name": spec.challenge_name,
+                    "solution_module": spec.solution_module,
+                    "ok": ok,
+                    "verification_mode": "live_kernel_proven",
+                    "sandboxed": True,
+                    "sandbox_image": cfg.image,
+                    "lean_toolchain": cfg.resolved_toolchain(),
+                    "comparator": "lake",
+                    "stage": "kernel_replay",
+                    "trust_boundary": "export_replay_no_bwrap",
+                    "challenge_export_sha256": hashlib.sha256(
+                        Path(challenge_export).read_bytes()).hexdigest(),
+                    "solution_export_sha256": hashlib.sha256(
+                        Path(solution_export).read_bytes()).hexdigest(),
+                    "sandbox_caps": {
+                        "memory": cfg.memory, "memory_swap": cfg.memory_swap,
+                        "cpus": cfg.cpus, "pids_limit": cfg.pids_limit,
+                        "timeout_seconds": cfg.timeout_seconds,
+                    },
+                    "exit_code": proc.returncode,
+                },
+            )
+            ledger_ref = rec.record_hash
+
+        return VerificationResult(
+            challenge_name=spec.challenge_name,
+            ok=ok,
+            axioms_used=list(spec.permitted_axioms) if ok else [],
+            unpermitted_axioms=(
+                [illegal] if illegal else
+                (["sorryAx"] if "sorryAx" in output else [])),
             theorem_names=spec.theorem_names,
             error_message=err_msg,
             ledger_ref=ledger_ref,

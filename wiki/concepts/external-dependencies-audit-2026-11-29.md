@@ -207,9 +207,9 @@ sample, not the full plan.
   official SHA-256 assets; a valid proof passed `lake comparator` and all five
   `--paranoid` kernels; `sorryAx` and a mismatched statement were rejected;
   export replay passed in a hardened read-only/no-network container; Mathlib
-  `fc4f59e` worked (9,117 cache files); 28/30 sampled challenge files
-  elaborated (2 failed). The full 405-file corpus and the OAI library were not
-  run; the default toolchain remains 4.34.1.
+  `fc4f59e` worked (9,117 cache files); the full 405-statement corpus is
+  **397 pass / 8 documented exclusions** with ten patches. The `OAI.*` solution
+  library was not built; the default toolchain remains 4.34.1.
 - No code/submodule/toolchain change landed in this pass; decisions are
   concrete, and the 4.36 work is an audited plan, not a switch.
 
