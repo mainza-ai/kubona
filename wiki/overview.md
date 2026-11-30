@@ -249,6 +249,13 @@ ledger receipt, a cited anchor), never to an assertion.
     ([[autonomous-scientific-mission-mode-2026-11-29]],
     [[source-autonomous-science-frontier-2026]]).
 
+18. **Mission autonomy’s honest limits are now explicit:** proof synthesis and
+    advantage certification are external capabilities; Mission Control,
+    availability portfolio, oversight metrics, and external benchmark gates are
+    buildable but not yet productized. The mission runner blocks rather than
+    fakes these outcomes
+    ([[mission-mode-honest-limits-2026-11-29]]).
+
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
   `~/.git-credentials` because `credential.helper=store` is set globally — an operator-machine

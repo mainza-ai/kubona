@@ -242,6 +242,13 @@ layer** (maintainer synthesis).
 > classical challenger, novelty class, oversight capacity, and external
 > REE/ASB/SCI-AGENT-EXAM-style enablement benchmarks.
 
+> ⚑ Gate-status update (2026-11-29, mission honest limits): **HL-01…HL-21**
+> and **M8–M14** define the remaining work: host/CI Lean service + formalization
+> auditor, versioned advantage instance + classical challenger, server mission
+> API/console, availability portfolio, oversight-capacity metrics, and external
+> REE/ASB-style benchmark gate. Report:
+> [[mission-mode-honest-limits-2026-11-29]].
+
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
 > **Status (2026-08-16):** skeleton committed under `platform/` — four MCP servers
