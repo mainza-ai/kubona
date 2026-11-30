@@ -563,6 +563,6 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > path, reproduction output/cap verification, nondeterministic causal order,
 > non-finite twin metrics, and uncovered research dispatch/persistence branches.
 > Coverage of the new kernel rose 62%→**78.6%**; dead code removed, the Research
-> Evidence panel is live, and the only remaining Phase D item is three
-> dependency-gated optional-SDK tests. Evidence:
+> Evidence panel is live, and Phase D is closed: the three optional-SDK tests
+> pass after `uv sync --all-extras`. Evidence:
 > [[red-team-audit-2026-11-29]]. No push.
