@@ -178,7 +178,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (125 total across this table, Overview & meta, and the layer map)
+## Concepts (127 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -201,6 +201,8 @@ Revisit only with a concrete claim that fits nowhere.
 | [[evaluation-and-benchmarks]] | Code-gen evals + hardware canary CI + agent-behavior evals |
 | [[local-simulation-test-scenarios]] | 10 adopted co-pilot/console scenarios, local-sim only (2026-10-11) |
 | [[ui-honesty-audit-2026-10-11]] | Console theater/violations audit + ordered fix list (`tracked`) |
+| [[e2e-scenario-audit-2026-11-30]] | Real end-to-end scenario audit: 49 Playwright tests, 26/26 pipeline, 54/54 research, 34 security/QEC/lab checks, 14 resilience checks; P1/P2 findings (`tracked`) |
+| [[e2e-remediation-plan-2026-11-30]] | Phased implementation plan for the E2E findings: deployment freshness, empty-reply refusal, agent experiment tool, mission adapters, formal rail, autoresearch runner (`tracked`) |
 | [[chat-interface-audit-2026-10-11]] | Chat vs SaaS standards + vision gaps + build batches (`tracked`) |
 | [[production-agentic-audit-2026-10-11]] | No-tool-use verdict, template-state proof, phased production plan (`tracked`) |
 | [[production-completion-audit-2026-10-11]] | B/C/D/E completion verification + phased build plan with checkboxes (`tracked`) |
