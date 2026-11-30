@@ -7790,3 +7790,10 @@ skipped is the exact failure this incident is about:
 
 - M8 host/CI Lean service + proof loop + formalization auditor; M9 proof benchmark; M10 advantage registry/classical challenger/certificate; M11 server mission API + Mission Control console; M12 availability portfolio; M13 oversight-capacity measurement; M14 versioned external benchmark gate CLI.
 - Live: mission state server API, Mission Control Playwright, benchmark gate through live model; Python 1,488/0 skips, Playwright 39/39, Go green. Lean/advantage remain fail-closed without external proof/challenger. No push.
+
+## [2026-11-29] verification | External dependencies — Lean 4, IBM QPU, ASB
+
+- Lean: `submodules/math` = **openai/math** (Apache-2.0) at `adc7f12` (Oct 6), upstream HEAD `3344da5` (Nov 25); `lean-toolchain` = 4.34.1; `kubona-lean:4.34.1` image present; no host `lean`; latest Lean 4.36.0. Decision: **no Lean compiler submodule**; sync math corpus separately.
+- IBM: live usage **581/600 s, 9.615481/10 RU, 19 s / 0.384519 RU remain** (period ends Nov 30); `ibm-qiskit` ready/executable. QPU work gated on next cycle/paid instance.
+- ASB: canonical **Open-SSI/autonomous-science-bench** (Apache-2.0, `357dbed`) with lab sidecar/API, replay/twin/live backends, discovery+learning gates. Adopt pinned `submodules/asb` + `asb-lab` sidecar. MADSci/ARES MIT optional sidecars; Uni-Lab GPL/proprietary excluded.
+- Added [[external-dependencies-audit-2026-11-29]], Q-127…Q-132, D1–D6. No code landed; no push.

@@ -256,6 +256,14 @@ ledger receipt, a cited anchor), never to an assertion.
     fakes these outcomes
     ([[mission-mode-honest-limits-2026-11-29]]).
 
+19. **External dependencies are now explicit:** Lean 4 is vendored as the
+    `openai/math` submodule plus a pinned `lean-toolchain`/image (not the Lean
+    compiler as a submodule); IBM has only **19 s** left this Open Plan period;
+    and ASB (`Open-SSI/autonomous-science-bench`, Apache-2.0) is the best
+    pinned submodule + sidecar lab benchmark. No GPL/proprietary lab stack is
+    admitted into core
+    ([[external-dependencies-audit-2026-11-29]]).
+
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
   `~/.git-credentials` because `credential.helper=store` is set globally — an operator-machine

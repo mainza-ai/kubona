@@ -43,6 +43,10 @@ project evolves.
 | **Placeholder vendor/Lean/payment capabilities cited as real** | Status labels and Phase D tracking; no claim from schema rows (RT-12) | Active design |
 | **Lean kernel proves the wrong formalization** | Formalization-faithfulness audit + counterexample/vacuity checks (HL-05) | Planned M8c |
 | **Advantage claim omits a classical challenger** | Versioned instance, classical run, assumptions/CI, `blocked` otherwise (HL-09…HL-14) | Planned M10 |
+| **Stale math submodule diverges from upstream Lean corpus** | Pin upstream `3344da5` after comparator regression ([[external-dependencies-audit-2026-11-29]] D1) | Planned |
+| **QPU work runs past the Open Plan 19 s** | Pre-registered seconds/claims + next-cycle/paid gate (D3) | Planned |
+| **ASB lab runtime pulls Docker/Harbor into core** | Pinned submodule + separate `asb-lab` sidecar; replay/twin first (D4) | Planned |
+| **GPL/proprietary lab stack contaminates Apache core** | Uni-Lab-OS reference only; MIT/Apache sidecars only (Q-131) | Active design |
 | **Mission state lives only on a host CLI** | Server-owned mission store/API/console (HL-15…HL-18) | Planned M11 |
 | **Portfolio collapses to one cheap direction** | Multi-objective availability/novelty/feasibility/cost selection (HL-19) | Planned M12 |
 | **Oversight load exceeds human capacity** | Human minutes/approval load as stop condition (HL-20) | Planned M13 |

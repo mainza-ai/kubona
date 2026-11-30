@@ -306,3 +306,12 @@ synthesis, quantum advantage) from buildable Kubona work (server mission
 API/console, availability portfolio, oversight metrics, external benchmark
 adapter). Plan **M8–M14**. Evidence:
 [[mission-mode-honest-limits-2026-11-29]].
+
+## External dependencies (2026-11-29)
+
+**D1–D6**: sync the stale `submodules/math` (openai/math, Apache-2.0) while
+keeping Lean 4.34.1 compiler/image; gate QPU on next-cycle/paid spend (19 s
+remain); adopt ASB (`Open-SSI/autonomous-science-bench`, Apache-2.0) as pinned
+`submodules/asb` + `asb-lab` sidecar; MADSci/ARES MIT optional sidecars;
+Uni-Lab GPL/proprietary excluded; benchmark data licence-tagged. Evidence:
+[[external-dependencies-audit-2026-11-29]].

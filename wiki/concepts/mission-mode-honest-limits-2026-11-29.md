@@ -347,5 +347,6 @@ hardware may not produce one.
 
 [[autonomous-scientific-mission-mode-2026-11-29]] ·
 [[source-autonomous-science-frontier-2026]] ·
+[[external-dependencies-audit-2026-11-29]] ·
 [[quantum-advantage-realism]] · [[evaluation-and-benchmarks]] ·
 [[risks]] · [[roadmap]] · [[questions]]
