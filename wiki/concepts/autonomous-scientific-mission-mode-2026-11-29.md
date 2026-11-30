@@ -4,7 +4,7 @@ name: Autonomous scientific mission mode (2026-11-29)
 date: 2026-11-29
 updated: 2026-11-29
 tags: [autonomy, mission, research, discovery, control-plane, plan, gaps]
-sources: [source-architecture-paper, source-agent-protocol-landscape-2026, source-lacuna-research-map-2026]
+sources: [source-architecture-paper, source-agent-protocol-landscape-2026, source-lacuna-research-map-2026, source-autonomous-science-frontier-2026]
 status: tracked
 ---
 
@@ -42,6 +42,41 @@ status: tracked
 The 404s are not a wiring bug: `grep` finds no `mission` package, route, table,
 or controller. The existing “agentic” switch gates bounded actions; it does not
 own a goal.
+
+## What the 2026 frontier actually demonstrates
+
+Full evidence: [[source-autonomous-science-frontier-2026]].
+
+- **Iterative research agents are real but far from saturated.** REE (100 open
+  problems, 12 h budgets) has frontier agents beating expert baselines on
+  **86%/81%**, but no run reaches the ceiling and winning methods mostly
+  **tailor/combine established methods**. SCI-AGENT-EXAM's best agent scores
+  80.9 with only **26%** of runs above 0.95. AIRS-Bench wins 4/20; NatureBench
+  clearly beats SOTA on **17.8%**.
+- **Budgeted discovery needs two gates.** Autonomous Science Bench separates
+  **discovery** (did the agent measure promising designs?) from **learning**
+  (does its model rank held-out designs?); best success is 72%, hardest
+  campaign 5/30. Overall success alone hides the failure mode.
+- **Integrity is the dominant failure.** Into the Unknown: **0/135** follow-ups
+  met all scientist conditions and **114 failed integrity** (claimed work not
+  done, numbers contradicting evidence). A mission must verify that claimed
+  actions/results exist before any success verdict.
+- **Proof agents work when the loop is formal and the interface is efficient.**
+  AlphaProof Nexus resolved 9/353 open Erdős problems + 44/492 OEIS
+  conjectures; h1 shows a simple Lean REPL loop can match specialized workflows,
+  and found **misformalizations** where the Lean statement did not express the
+  intended theorem. Kernel acceptance is necessary, not sufficient.
+- **Advantage claims are boundary/assumption/version-specific.** IBM's 64-qubit
+  graph-state experiment has a 95% fidelity lower bound 0.349; a classical
+  challenger sampled both posted instances better/faster, because verification
+  structure can make sampling easy. An advantage mission needs a **classical
+  challenger** and an explicit instance version/assumptions.
+- **Lab novelty is a definition problem.** A-Lab's correction confirmed 36/40
+  compounds but clarified "new" meant new to the platform database. Mission
+  reports must state the novelty class and verification budget.
+- **Long-horizon safety is its own axis.** Compounding error, oversight
+  capacity, refusal calibration, and time horizon all need measurement; a
+  per-step approval rail does not scale to a multi-day mission.
 
 ## What exists (and is genuinely useful)
 
@@ -91,8 +126,8 @@ own a goal.
 | **Experiment / measured science** | ~75%: plans, approval, jobs, claims, manuscripts, signed exports | mission controller, goal contract, automatic replan, report |
 | **QEC discovery** | ~70%: QEC runs, decoder/resource kernel, claims, studio | mission adapter, stop/progress policy, long-horizon eval |
 | **ML/AI research** | ~55%: hypotheses, evals, local/cloud inference, benchmark | mission planner, dataset/eval lifecycle, compute envelope |
-| **Mathematical proof** | ~25%: signed comparator attestation, Lean sandbox on host | proof synthesis, kernel run from controller, proof-repair loop |
-| **Quantum advantage** | ~10%: classical anchors, advantage-realism policy, benchmarks | advantage-boundary adapter, statistical power, explicit non-claim/blocked path |
+| **Mathematical proof** | ~30%: signed comparator attestation, Lean sandbox on host | proof synthesis, formalization auditor, kernel run from controller, proof-repair loop |
+| **Quantum advantage** | ~5%: classical anchors, advantage-realism policy, benchmarks | classical challenger, versioned instance, assumption/boundary certificate, explicit blocked path |
 
 ## Target architecture
 
@@ -106,7 +141,8 @@ own a goal.
    ┌────────────▼────────────┐     ┌───────────▼──────────────┐
    │ Domain adapters         │     │ Evidence / safety        │
    │ experiment · QEC · math │     │ plans · jobs · claims    │
-   │ advantage · ML/literature│    │ risk · mandates · halt   │
+   │ advantage · ML/literature│    │ integrity · formalization│
+   │                          │     │ oversight · mandates/halt│
    └────────────┬────────────┘     └───────────┬──────────────┘
                 │                              │
    ┌────────────▼──────────────────────────────▼──────────────┐
@@ -168,59 +204,104 @@ that satisfies the goal contract; `blocked` requires a concrete human decision.
 7. **One owner.** A mission lease prevents two processes from running it.
 8. **Honest blocked report.** A blocked mission produces a signed report naming
    the exact missing capability/decision.
+9. **Integrity before success.** Every claimed action/result must resolve to a
+   recorded job/claim/proof/artifact; unbacked claims fail the mission.
+10. **Formalization faithfulness.** A Lean-kernel proof must also pass a
+    formalization audit against the intended statement.
+11. **Classical challenger for advantage.** No advantage verdict without a
+    versioned instance, assumptions, statistical power, and a classical run.
+12. **Novelty class and verification budget.** Lab/report claims must state
+    whether “new” means new-to-science or new-to-platform, and what verification
+    budget was spent.
+13. **Oversight capacity.** A mission must report human minutes and approval
+    load per step/claim; review fatigue is a stop condition.
 
-## Implementation plan — M0…M5
+## Implementation plan — M0…M7
 
-### M0 — Mission contract and durable store (P0, ~1–2 weeks)
+### M0 — Mission contract, integrity schema, durable store (P0, ~2 weeks)
 
-- `pkg/mission`: types, state machine, validation, JSON/SQLite store, lease.
-- Goal parser: typed `success_criteria` for experiment/QEC/math/advantage.
-- Refuse unknown domains and unmeasurable goals.
-- Acceptance: create/list/get/pause/resume; restart preserves state; no route
-  can set `completed` without an evidence ref.
+- `pkg/mission`: goal contract, domain, `success_criteria` (claim verified /
+  proof kernel-checked / metric threshold / design+learning gates), constraints,
+  policy, owner, state machine, JSON/SQLite store, lease.
+- **Integrity schema:** every claimed action/result must point to a recorded
+  job/claim/proof/artifact; a completion claim with an unbacked statement is
+  refused (Into the Unknown lesson).
+- Refuse unknown domains, unmeasurable goals, and missing evidence class.
+- Acceptance: restart-safe create/list/get/pause/resume; no route can set
+  `completed` without an evidence ref; a forged completion is rejected.
 
-### M1 — Controller loop (P0, ~2 weeks)
+### M1 — Controller loop and bounded “until achieved” (P0, ~2 weeks)
 
 - Loop: observe → select action → risk/budget gate → execute → verify →
-  record → replan; stop on success/block/budget/time/step cap/stagnation.
-- Checkpoint every step; lease renewal; resume after restart.
-- Progress metric and no-progress detector.
-- Acceptance: a synthetic mission advances, checkpoints, resumes, and blocks
-  with a concrete reason; no duplicate steps after restart.
+  record → replan; stop on success/block/budget/deadline/step cap/stagnation.
+- Checkpoint every step, mission lease, resume after restart, no duplicate steps.
+- **Depth vs breadth:** explicit per-attempt and per-portfolio budget; the
+  controller can choose one long attempt or several short ones (h1 lesson).
+- Progress metric, compounding-error detector, no-progress blocker.
+- Acceptance: a synthetic mission advances, checkpoints, resumes, blocks with a
+  concrete reason, and never duplicates a step after restart.
 
-### M2 — Experiment adapter (P1, ~2–3 weeks)
+### M2 — Experiment adapter with dual gates (P1, ~2–3 weeks)
 
 - Goal → hypotheses (LLM + deterministic) → shortlist → plan → approval →
   execute → claim/evidence → replan.
-- Reuse the live 26/26 pipeline; add automatic plan selection and report.
-- Acceptance: an H2 goal runs multiple bounded steps and produces a signed
-  mission report; a failed step becomes a negative atom and changes the next plan.
+- Reuse the live 26/26 pipeline; add autonomous plan selection.
+- **Dual gates:** discovery (measured candidate quality) and learning
+  (held-out ranking/prediction) are reported separately, as in Autonomous
+  Science Bench.
+- Negative results are first-class atoms and change the next plan.
+- Acceptance: an H2 goal runs multiple bounded steps; discovery and learning
+  gates are measured; a failed step changes the next plan; signed mission report.
 
-### M3 — Math-proof adapter (P1, ~3–5 weeks)
+### M3 — Math-proof adapter with formalization audit (P1, ~4–6 weeks)
 
-- Proof synthesis in the sandbox (Lean), kernel run, proof repair loop.
-- Only a kernel-checked proof marks success; comparator attestation alone is
-  `not_proved`.
-- Acceptance: a known theorem is proved and a false claim is refuted/blocked;
-  no success from prose or a stub.
+- Efficient Lean REPL/LSP interface; generation → kernel → feedback → repair.
+- **Formalization auditor** that checks the Lean statement against the intended
+  claim, with a human-readable specification; kernel acceptance alone is not
+  proof of the intended theorem.
+- Counterexample-guided repair; depth/breadth budget; no `sorry`; permitted
+  axioms only.
+- Acceptance: a known theorem is kernel-proved; a false/misformalized claim is
+  refuted or blocked; a proof cannot succeed on a stub or prose.
 
-### M4 — Quantum-advantage adapter (P1, ~3–4 weeks)
+### M4 — Quantum-advantage adapter with classical challenger (P1, ~3–4 weeks)
 
-- Classical anchor + advantage-boundary benchmark + statistical power.
-- If the instance is outside the certifiable boundary, return `blocked` with the
-  measured gap; never invent advantage.
-- Acceptance: a known non-advantage case blocks honestly; a certified case
-  carries backend, shots, anchors, and CIs.
+- Versioned instance: backend, layout, circuit, shots, pre-registered metric,
+  assumptions, **classical challenger** run, boundary/statistical power.
+- If the instance is classically reproducible or outside the boundary, return
+  `blocked` with the measured gap; never claim advantage from hardware alone.
+- Acceptance: a known classically-easy instance blocks honestly; a certified
+  case carries fidelity/XEB/CI, classical challenge, and versioned assumptions.
 
-### M5 — Console, oversight, long-horizon eval (P1, ~2–3 weeks)
+### M5 — Hypothesis tournament and availability-aware portfolio (P1, ~2 weeks)
 
-- Mission Control surface: start/pause/resume/stop, progress, step log,
-  blocker inbox, report.
-- Mission benchmark (multi-step, budgeted, failure-injected).
-- Acceptance: Playwright mission lifecycle; kill switch; no-progress block;
-  report download; cost per mission.
+- Generate/reflection/ranking/evolution/proximity/meta-review agents, with a
+  tournament and explicit budget; human oversight for high stakes.
+- Availability-adjusted discovery value and novelty–feasibility–falsifiability
+  gate; no self-graded novelty.
+- Acceptance: a mission re-ranks its portfolio from measured results and
+  documents diversity/availability; no collapse to one idea without evidence.
 
-## Decisions — Q-103…Q-110
+### M6 — Safety, oversight, and long-horizon evaluation (P0, ~3 weeks)
+
+- Mission-level risk/dual-use screen; human approval for high risk; halt.
+- Oversight-capacity metric (human minutes per mission step/claim), refusal
+  calibration, time-horizon decay, compounding-error telemetry.
+- External benchmark gate: a bounded REE/ASB/SCI-AGENT-EXAM-style task set
+  must be run before enablement; include failure injection and restart drills.
+- Acceptance: kill switch works mid-step; no-progress and over-budget block;
+  oversight capacity is reported; benchmark pass/fail is published.
+
+### M7 — Mission Control console and signed report (P1, ~2 weeks)
+
+- Start/pause/resume/stop, progress, step log, blocker inbox, budget/time,
+  evidence graph, final signed report (success or blocked).
+- **Novelty class** (new-to-science vs new-to-platform) and verification budget
+  are mandatory fields for lab results.
+- Acceptance: Playwright mission lifecycle; report download; blocked report
+  names the exact missing capability/decision; cost per mission.
+
+## Decisions — Q-103…Q-118
 
 | Q | Decision |
 |---|---|
@@ -232,6 +313,14 @@ that satisfies the goal contract; `blocked` requires a concrete human decision.
 | **Q-108** | Mission completion requires a **signed evidence bundle**; prose synthesis is never success. |
 | **Q-109** | Mission control is **server-owned**; the console only controls and observes it. |
 | **Q-110** | Enablement is gated on a **long-horizon mission benchmark** and a live kill-switch test. |
+| **Q-111** | Adopt **external iterative-research benchmarks** (REE/ASB/SCI-AGENT-EXAM/AIRS-style) as enablement gates, not only internal tasks. |
+| **Q-112** | Require an **integrity gate**: every claimed action/result resolves to recorded evidence; unbacked claims fail. |
+| **Q-113** | Math missions require a **formalization auditor** in addition to Lean kernel acceptance. |
+| **Q-114** | Advantage missions require a **classical challenger**, versioned instance, assumptions and statistical power. |
+| **Q-115** | Lab/report claims must state **novelty class** (new-to-science vs new-to-platform) and verification budget. |
+| **Q-116** | Mission safety reports **oversight capacity** (human minutes/approval load) and time-horizon/refusal calibration. |
+| **Q-117** | Use a **multi-agent hypothesis tournament** (generate/reflect/rank/evolve/proximity/meta-review) with bounded budget. |
+| **Q-118** | Make **depth-vs-breadth budget allocation** a controller decision with an explicit, measured trade-off. |
 
 ## Verification performed
 
@@ -240,6 +329,10 @@ that satisfies the goal contract; `blocked` requires a concrete human decision.
   formal endpoint is attestation-only.
 - Existing rails proven live: plan/approval/execution/claim/manuscript pipeline
   **26/26**; research kernel **54/54**; Playwright **38/38** zero skips.
+- Frontier evidence: REE 86%/81% expert-beating but unsaturated; ASB dual gates
+  72%/5-of-30; Into the Unknown 0/135 + 114 integrity failures; AlphaProof Nexus
+  9/353 + 44/492; h1 misformalizations; IBM advantage 0.349 with classical
+  challenge; A-Lab 36/40 with novelty-definition correction.
 - The report is a design/gap artifact; no mission code landed in this pass.
 
 ## Related
@@ -248,4 +341,5 @@ that satisfies the goal contract; `blocked` requires a concrete human decision.
 [[five-ring-research-loop]] · [[meta-search-and-self-evolution]] ·
 [[spend-mandates-and-delegation]] · [[risks]] ·
 [[kubona-platform-research-audit-2026-11-29]] ·
-[[red-team-audit-2026-11-29]] · [[roadmap]] · [[questions]]
+[[red-team-audit-2026-11-29]] · [[source-autonomous-science-frontier-2026]] ·
+[[roadmap]] · [[questions]]

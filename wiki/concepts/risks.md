@@ -44,6 +44,10 @@ project evolves.
 | **Autonomy without a mission lease duplicates work** | Server-owned mission lease, single owner, checkpoint/resume ([[autonomous-scientific-mission-mode-2026-11-29]] AS-05) | Planned M1 |
 | **“Until achieved” becomes unbounded spend** | Mission budget/time/step caps and no-progress stop (AS-04/AS-09) | Planned M1 |
 | **Math “proof” is prose or an attestation stub** | Kernel-checked proof required; attestation alone is not success (Q-106) | Planned M3 |
+| **Fabricated mission work passes prose review** | Integrity gate resolves every claim to a recorded artifact; unbacked completion refuses (Q-112) | Planned M0 |
+| **Proof kernel-checks a misformalized statement** | Separate formalization auditor against intended claim (Q-113) | Planned M3 |
+| **Lab “novelty” is new-to-database** | Novelty class + verification budget are mandatory (Q-115) | Planned M7 |
+| **Long mission exhausts human oversight** | Oversight-capacity metric and stop condition (Q-116) | Planned M6 |
 | **Quantum-advantage claim without boundary evidence** | Classical anchor + boundary benchmark or `blocked` (Q-107) | Planned M4 |
 | **Uncalibrated predictions become decisions** | Conformal/calibrated intervals, coverage cards by slice, refusal when coverage is unvalidated ([[kubona-platform-research-audit-2026-11-29]]) | Active design |
 | **LLM judge bias silently gates claims** | Blind/order-swapped calibration, adversarial probes, inter-judge agreement, no single-judge gate | Active design |
