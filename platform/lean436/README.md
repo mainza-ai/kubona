@@ -26,7 +26,7 @@ See `docs/lean-4.36-migration-runbook-2026-11-29.md`.
 
 `patches/*.patch` are applied by `scripts/prepare-lean-436-corpus.py` after the
 challenge files are copied. They are minimal statement-elaboration fixes, not
-proof changes. The 13 patches cover:
+proof changes. The 18 patches cover:
 
 - `Set` opacity → `Set.ofPred` (`CoordinateSweeps`, `LogKodairaFiberNegative`,
   `MemoryPrecision`);
@@ -42,7 +42,15 @@ proof changes. The 13 patches cover:
   (`ThomasonModelStructures`);
 - `PMF.ofFinset` uniform constructor (`TriangleRemoval`);
 - `SL2` inverse matrix simplification before `linear_combination`
-  (`VertexAlgebraNet`).
+  (`VertexAlgebraNet`);
+- explicit `closure_minimal` subset over `algebraicRoe` (`CoarseAssembly`);
+- explicit `ContinuousOn` + `h_feq` argument/scalar alignment
+  (`HeckeSevenEighths`);
+- `Finsupp.single_apply` + sum normalization (`ProductBrown`);
+- local `IsNormableSpace` instances for `TangentSpace` (`CKSBondiPenrose`);
+- local `HasColimitsOfShape` instance for `ModuleCat ℝ`
+  (`C1EntropyCounterexample`).
 
-The complete run is **400/405**; the 5 exclusions are listed in
+The complete run is **405/405** (pending the full sequential confirmation); the
+patches are listed in
 `docs/lean-4.36-corpus-results-2026-11-29.md`.

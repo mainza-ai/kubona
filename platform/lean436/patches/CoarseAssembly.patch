@@ -1,0 +1,24 @@
+--- a/ComparatorChallenges/CoarseAssembly.lean
++++ b/ComparatorChallenges/CoarseAssembly.lean
+@@ -1,4 +1,6 @@
+ import Mathlib
++
++set_option maxHeartbeats 1000000
+ 
+ open scoped Topology
+ 
+@@ -4317,7 +4319,13 @@
+             rw [he]
+       local_proof) finiteBalls]
+         exact S.property
+-      exact closure_minimal hprod hclosed hm
++      have hsub : (↑(OAI.CoarseAssembly.DiscreteRoe.algebraicRoe (H := H) finiteBalls) : Set (OAI.CoarseAssembly.DiscreteRoe.Operator X H)) ⊆
++          {S : OAI.CoarseAssembly.DiscreteRoe.Operator X H |
++            T * S ∈ OAI.CoarseAssembly.DiscreteRoe.algebra (X := X) (H := H) ∧
++            S * T ∈ OAI.CoarseAssembly.DiscreteRoe.algebra (X := X) (H := H)} := by
++        intro S hS
++        exact hprod S hS
++      exact (closure_minimal hsub hclosed) hm
+   have OAI.CoarseAssembly.DiscreteRoe.entry_diagonalFamily_same {V : ℕ → Type _} [inst_local_1 : (i : ℕ) → DecidableEq (V i)] {H : Type _} [inst_local_3 : NormedAddCommGroup H] [inst_local_4 : InnerProductSpace ℂ H] (A : ∀ i, OAI.CoarseAssembly.DiscreteRoe.Operator (V i) H)
+       (C : ℝ) (hC : 0 ≤ C) (hA : ∀ i, ‖A i‖ ≤ C) (i : ℕ) (x y : V i) :
+       OAI.CoarseAssembly.DiscreteRoe.entry (OAI.CoarseAssembly.DiscreteRoe.diagonalFamily A C hC hA) ⟨i, x⟩ ⟨i, y⟩ = OAI.CoarseAssembly.DiscreteRoe.entry (A i) x y  :=

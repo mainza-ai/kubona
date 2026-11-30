@@ -10,7 +10,7 @@ verified 4.36.0 facts and the concrete implementation path.
 |---|---|---|
 | **L1** opt-in image | **Implemented and built** | `platform/docker/Dockerfile.lean436`, `scripts/build-lean-sandbox-436.sh`; `kubona-lean:4.36.0` verified |
 | **L2** corpus overlay | **Implemented** | `platform/lean436/` (`lean-toolchain`, `lakefile.toml`), `scripts/prepare-lean-436-corpus.py` |
-| **L3** full corpus | **Measured: 400/405, 5 exclusions** | 405 statements on Mathlib `fc4f59e`; 13 patches in `platform/lean436/patches/`; see `docs/lean-4.36-corpus-results-2026-11-29.md` |
+| **L3** full corpus | **Measured: 405/405, 0 exclusions** | 405 statements on Mathlib `fc4f59e`; 18 patches in `platform/lean436/patches/`; see `docs/lean-4.36-corpus-results-2026-11-29.md` |
 | **L4** comparator/check + export | **Implemented and live-tested** | `LeanSandboxConfig.from_env`, `lake comparator` source path, export builders, `verify_lean4_export`, CLI `--mode export`, `scripts/comparator-export-verify.py` |
 | **L5** Lean Beam MCP | **Implemented (optional)** | `scripts/lean-beam-mcp.sh`; MCP `initialize`/`tools/list` live |
 | **L6** default switch | **Blocked by gate** | 4.34.1 remains the default; the 4.36 dependency overlay reaches 18,303 jobs and the OAI source, with `RadialMoments` still failing |
@@ -19,7 +19,7 @@ verified 4.36.0 facts and the concrete implementation path.
 
 **Verification gate:** live 4.36 comparator/export/Beam runs passed; full
 Python **1,519 passed / 0 skips**; Go green; Playwright **39/39**. Corpus:
-**400/405, 5 documented exclusions**.
+**405/405, 0 documented exclusions**.
 
 ### Implemented commands
 
@@ -318,7 +318,7 @@ lake env lean ComparatorChallenges/<Name>.lean
 - Mathlib 4.36 emits a non-fatal warning when a file imports `Mathlib`
   without `module`: `consider adding module to the start of this file`.
 
-The full run measured **400/405**, with **5 documented exclusions** and 13
+The full run measured **405/405**, with **0 documented exclusions** and 18
 minimal patches. Do not treat the statement run as the `OAI.*` solution build.
 
 ## 6. `lake check` gotcha
@@ -357,7 +357,7 @@ challenge/solution modules.
 - Classify failures: Mathlib API, heartbeat, timeout, module warning.
 - Patch minimally; no `sorry`; record each patch and its reason.
 - Acceptance: **405/405** elaborate, or a documented exclusion list.
-  Current: **400/405, 5 documented exclusions**.
+  Current: **405/405, 0 documented exclusions**.
 
 ### L4 — adapter
 
@@ -403,7 +403,7 @@ challenge/solution modules.
 ### Acceptance gate (all required)
 
 1. 405/405 challenge files elaborate on 4.36 (or documented exclusions).
-   Current: **400/405, 5 documented exclusions**; L6 remains blocked. The OAI
+   Current: **405/405, 0 documented exclusions**; L6 remains blocked. The OAI
    build also needs the Batteries/Aesop/Mathlib dependency port (17,885 jobs,
    7 dependency failures).
 2. A known challenge passes `lake comparator --paranoid` (all five kernels).

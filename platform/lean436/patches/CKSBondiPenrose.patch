@@ -1,0 +1,53 @@
+--- a/ComparatorChallenges/CKSBondiPenrose.lean
++++ b/ComparatorChallenges/CKSBondiPenrose.lean
+@@ -978,6 +978,8 @@
+   letI := OAI.CKSSpatialManifold.real_id_compTriple
+   letI : NormedAddCommGroup (TangentSpace I x) := by unfold TangentSpace; infer_instance
+   letI : NormedSpace ℝ (TangentSpace I x) := by unfold TangentSpace; infer_instance
++  letI : IsNormableSpace ℝ (TangentSpace I x) :=
++    IsNormableSpace.mk ⟨normSeminorm ℝ (TangentSpace I x), norm_withSeminorms ℝ _⟩
+   let df : TangentSpace I x →L[ℝ] OAI.CKSLorentz.E :=
+     (NormedSpace.fromTangentSpace (f x)).toContinuousLinearMap.comp (mfderiv I 𝓘(ℝ,OAI.CKSLorentz.E) f x)
+   exact (A (f x)).bilinearComp df df
+@@ -2047,8 +2049,12 @@
+   fun x => by
+     let : NormedAddCommGroup (TangentSpace OAI.CKSInducedArea.I2 x) := by unfold TangentSpace; infer_instance
+     let : NormedSpace ℝ (TangentSpace OAI.CKSInducedArea.I2 x) := by unfold TangentSpace; infer_instance
++    let : IsNormableSpace ℝ (TangentSpace OAI.CKSInducedArea.I2 x) :=
++      IsNormableSpace.mk ⟨normSeminorm ℝ (TangentSpace OAI.CKSInducedArea.I2 x), norm_withSeminorms ℝ _⟩
+     let : NormedAddCommGroup (TangentSpace I3 (φ x)) := by unfold TangentSpace; infer_instance
+     let : NormedSpace ℝ (TangentSpace I3 (φ x)) := by unfold TangentSpace; infer_instance
++    let : IsNormableSpace ℝ (TangentSpace I3 (φ x)) :=
++      IsNormableSpace.mk ⟨normSeminorm ℝ (TangentSpace I3 (φ x)), norm_withSeminorms ℝ _⟩
+     exact (g.inner (φ x)).bilinearComp (mfderiv OAI.CKSInducedArea.I2 I3 φ x) (mfderiv OAI.CKSInducedArea.I2 I3 φ x)
+ 
+ end OAI.CKSInducedArea
+@@ -2545,13 +2551,17 @@
+   have proof_inducedInner_symm_37 {H3 : Type u_1} [instLocal1 : TopologicalSpace.{u_1} H3] {I3 : ModelWithCorners.{0, 0, u_1} ℝ OAI.CKSInducedArea.E3 H3} {N : Type u_2} [instLocal4 : TopologicalSpace.{u_2} N] [instLocal5 : ChartedSpace.{u_1, u_2} H3 N] [instLocal6 : IsManifold.{0, 0, u_1, u_2} I3 (∞ : ℕ∞ω) N] {S : Type u_3} [instLocal8 : TopologicalSpace.{u_3} S] [instLocal9 : ChartedSpace.{0, u_3} OAI.CKSInducedArea.E2 S]  (metric : OAI.CKSInducedArea.Smooth3 (I3 := I3) (N := N)) (immersion : S → N)
+       (point : S) (left right : TangentSpace OAI.CKSInducedArea.I2 point) :
+       OAI.CKSInducedArea.inducedInner metric immersion point left right = OAI.CKSInducedArea.inducedInner metric immersion point right left :=
+-    metric.symm (immersion point) _ _
++    by
++      dsimp only [OAI.CKSInducedArea.inducedInner]
++      exact metric.symm (immersion point) _ _
+   have proof_inducedInner_pos_38 {H3 : Type u_1} [instLocal1 : TopologicalSpace.{u_1} H3] {I3 : ModelWithCorners.{0, 0, u_1} ℝ OAI.CKSInducedArea.E3 H3} {N : Type u_2} [instLocal4 : TopologicalSpace.{u_2} N] [instLocal5 : ChartedSpace.{u_1, u_2} H3 N] [instLocal6 : IsManifold.{0, 0, u_1, u_2} I3 (∞ : ℕ∞ω) N] {S : Type u_3} [instLocal8 : TopologicalSpace.{u_3} S] [instLocal9 : ChartedSpace.{0, u_3} OAI.CKSInducedArea.E2 S]  (metric : OAI.CKSInducedArea.Smooth3 (I3 := I3) (N := N)) (immersion : S → N)
+       (injective : ∀ point, Function.Injective (mfderiv OAI.CKSInducedArea.I2 I3 immersion point))
+       (point : S) (vector : TangentSpace OAI.CKSInducedArea.I2 point) (nonzero : vector ≠ 0) :
+       0 < OAI.CKSInducedArea.inducedInner metric immersion point vector vector :=
+-    metric.pos (immersion point) _
+-      (fun zero => nonzero (injective point (zero.trans (map_zero _).symm)))
++    by
++      dsimp only [OAI.CKSInducedArea.inducedInner]
++      exact metric.pos (immersion point) _
++        (fun zero => nonzero (injective point (zero.trans (map_zero _).symm)))
+   have proof_positive_bilinear_bounded_41  (B : OAI.CKSInducedArea.Bil2) (hB : ∀ v : OAI.CKSInducedArea.E2, v ≠ 0 → 0 < B v v) :
+       IsVonNBounded ℝ {v : OAI.CKSInducedArea.E2 | B v v < 1} := by
+     have hc : Continuous (fun v : OAI.CKSInducedArea.E2 => B v v) := B.continuous.clm_apply continuous_id
+@@ -2680,7 +2690,6 @@
+     rw [proof_bilinearTriv_pair_44 I3 e' hy']
+     dsimp [OAI.CKSInducedArea.inducedInner,inTangentCoordinates,ContinuousLinearMap.inCoordinates]
+     rw [e'.symmL_continuousLinearMapAt hy', e'.symmL_continuousLinearMapAt hy']
+-    rfl
+   {
+     inner := OAI.CKSInducedArea.inducedInner g φ
+     symm := proof_inducedInner_symm_37 g φ

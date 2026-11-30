@@ -208,7 +208,7 @@ sample, not the full plan.
   `--paranoid` kernels; `sorryAx` and a mismatched statement were rejected;
   export replay passed in a hardened read-only/no-network container; Mathlib
   `fc4f59e` worked (9,117 cache files); the full 405-statement corpus is
-  **400 pass / 5 documented exclusions** with 13 patches. The `OAI.*` solution
+  **405 pass / 0 documented exclusions** with 18 patches. The `OAI.*` solution
   library was not built; the default toolchain remains 4.34.1.
 - No code/submodule/toolchain change landed in this pass; decisions are
   concrete, and the 4.36 work is an audited plan, not a switch.

@@ -1,0 +1,27 @@
+--- a/ComparatorChallenges/ProductBrown.lean
++++ b/ComparatorChallenges/ProductBrown.lean
+@@ -28,7 +28,7 @@
+     (i : Fin (2 * K + 1)) : (coefficientPolynomial a).coeff i.val = a i := by
+   classical
+   simp [coefficientPolynomial, Polynomial.finsetSum_coeff, Polynomial.coeff_monomial,
+-    Fin.val_inj]
++    Finsupp.single_apply, Fin.val_inj]
+ 
+ noncomputable def productCoefficient {K : ℕ} (a b : Coefficients K) (n : ℕ) : ℂ :=
+   ∑ i : Fin (2 * K + 1), ∑ j : Fin (2 * K + 1),
+@@ -38,9 +38,12 @@
+     productCoefficient a b n =
+       (coefficientPolynomial a * coefficientPolynomial b).coeff n := by
+   classical
+-  simp only [productCoefficient, coefficientPolynomial, Finset.sum_mul, Finset.mul_sum,
+-    Polynomial.monomial_mul_monomial, Polynomial.finsetSum_coeff, Polynomial.coeff_monomial]
+-  exact Finset.sum_comm
++  unfold productCoefficient coefficientPolynomial
++  simp only [Finset.sum_mul, Finset.mul_sum, Polynomial.monomial_mul_monomial,
++    Polynomial.finsetSum_coeff, Polynomial.coeff_monomial, Finsupp.single_apply,
++    add_comm, eq_comm]
++  rw [Finset.sum_comm]
++  simp [add_comm]
+ 
+ theorem continuous_productCoefficient (K n : ℕ) :
+     Continuous (fun ab : Coefficients K × Coefficients K =>

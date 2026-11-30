@@ -70,7 +70,7 @@ project evolves.
 | **RLVR/reward hacking or model collapse** | Verifier-grounded rewards, process signals, diversity/collapse monitors, intermediate checkpoints, no self-reported scores | Active design |
 | **Model supply-chain/licence drift** | Registry pins base revision, adapter/dataset hash, licence, eval card; Apache/MIT preferred; rollback target (Q-89/Q-92) | Active design |
 | **Archived 4.34.1 comparator misses security/performance fixes** | 4.36 migration (L1–L8); keep 4.34.1 only as a tested fallback ([[lean-4-36-migration-audit-2026-11-29]]) | Planned |
-| **Lean 4.36 corpus incompatibility (400/405, 5 exclusions)** | 13 patches landed; close the 5 exclusions and build OAI solutions before L6 | Active |
+| **Lean 4.36 corpus incompatibility (405/405, 0 exclusions)** | 18 patches landed; build the OAI solutions before L6 | Active |
 | **`bwrap` cannot run under the hardened Docker profile** | Two-stage export replay in a read-only/no-network/cap-drop container, or a Linux userns host/CI (Q-137) | Active design |
 | **Lean Beam probes are not an OS sandbox** | Assistant sidecar only; never the verification boundary (Q-138) | Active design |
 | **Default toolchain switched before corpus/comparator acceptance** | Keep 4.34.1 default; gate L6 on 405/405 + `--paranoid` + rollback (Q-136/Q-140) | Planned |

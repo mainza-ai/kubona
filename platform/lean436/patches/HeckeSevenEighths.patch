@@ -1,0 +1,43 @@
+--- a/ComparatorChallenges/HeckeSevenEighths.lean
++++ b/ComparatorChallenges/HeckeSevenEighths.lean
+@@ -1,5 +1,8 @@
+ import Mathlib
+ 
++set_option maxHeartbeats 1000000
++set_option synthInstance.maxHeartbeats 400000
++
+ namespace OAI
+ 
+ noncomputable section
+@@ -72,19 +75,23 @@
+   ε := P.ε * (u ^ (-P.k) : ℝ)
+   f₀ := P.f₀
+   g₀ := P.g₀
+-  hf_int := (hPf.comp (by fun_prop) (fun x hx => mul_pos hu hx)).locallyIntegrableOn
++  hf_int := (hPf.comp ((continuous_const.mul continuous_id).continuousOn)
++    (fun x hx => mul_pos hu hx)).locallyIntegrableOn
+     measurableSet_Ioi
+-  hg_int := (hPg.comp (by fun_prop) (fun x hx => mul_pos (inv_pos.mpr hu) hx)).locallyIntegrableOn
++  hg_int := (hPg.comp ((continuous_const.mul continuous_id).continuousOn)
++    (fun x hx => mul_pos (inv_pos.mpr hu) hx)).locallyIntegrableOn
+     measurableSet_Ioi
+   hk := P.hk
+   hε := mul_ne_zero P.hε (Complex.ofReal_ne_zero.mpr (Real.rpow_pos_of_pos hu _).ne')
+   h_feq x hx := by
+-    have heq : u * (1 / x) = 1 / (u⁻¹ * x) := by field_simp
+-    rw [heq, P.h_feq _ (mul_pos (inv_pos.mpr hu) hx),
+-      Real.mul_rpow (inv_pos.mpr hu).le hx.le, Real.inv_rpow hu.le,
+-      ← Real.rpow_neg hu.le]
+-    simp only [smul_eq_mul, Complex.ofReal_mul]
+-    ring
++    have harg : u * (1 / x) = 1 / (x / u) := by field_simp
++    have hscalar : P.ε * ↑(u ^ (-P.k)) * ↑(x ^ P.k) = P.ε * ↑((x / u) ^ P.k) := by
++      rw [div_eq_mul_inv, Real.mul_rpow hx.le (inv_nonneg.mpr hu.le),
++        Real.inv_rpow hu.le, ← Real.rpow_neg hu.le, Complex.ofReal_mul]
++      ring
++    rw [harg, P.h_feq (x / u) (by exact div_pos hx hu), hscalar]
++    congr 1
++    rw [div_eq_mul_inv, mul_comm]
+   hf_top := rapid_rescale P.f P.f₀ P.hf_top hu
+   hg_top := rapid_rescale P.g P.g₀ P.hg_top (inv_pos.mpr hu)
+ 
