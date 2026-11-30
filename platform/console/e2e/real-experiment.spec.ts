@@ -313,6 +313,56 @@ test.describe('real experiment scenarios', () => {
     await expect(list.getByText(/signed report/)).toBeVisible();
   });
 
+  test('live copilot proposal is launchable and the launched job is real', async ({ page }) => {
+    test.setTimeout(480_000);
+    test.skip(process.env.E2E_LIVE_LLM !== '1', 'E2E_LIVE_LLM not set: live agent rail skipped');
+    const { sessionId, base, token } = await loginAndCreateCampaign(
+      page, `Proposal scenario ${Date.now().toString(36)}`);
+
+    await page.getByTestId('dock-arena').click();
+    await page.keyboard.press(`${MOD}+j`);
+    const chat = page.getByRole('textbox', { name: /Ask Kubona|Chat message/ });
+    await expect(chat).toBeVisible();
+    await chat.fill('Propose a launchable VQE experiment for H2 at 0.7414 A with 1024 shots. Do not execute it yet.');
+    await page.getByRole('button', { name: /Send to copilot|Send directive/ }).click();
+
+    await expect(page.getByText('LAUNCHABLE PROPOSAL')).toBeVisible({ timeout: 420_000 });
+    const card = page.getByText('LAUNCHABLE PROPOSAL').locator('xpath=..').locator('xpath=..');
+    await expect(card).toContainText(/H2|Hydrogen/i);
+    await expect(card).toContainText(/\$|anchor/i);
+
+    const jobsBefore = await page.evaluate(async ({ base, token, sessionId }) => {
+      const r = await fetch(`${base}/api/jobs?session_id=${encodeURIComponent(sessionId)}`,
+        { headers: { Authorization: `Bearer ${token}` } });
+      return ((await r.json()).jobs ?? []) as Array<{ id: string }>;
+    }, { base, token, sessionId });
+
+    await page.getByRole('button', { name: 'Launch plan' }).click();
+    const gate = page.getByTestId('action-gate-authorize');
+    if (await gate.isVisible({ timeout: 5_000 }).catch(() => false)) {
+      await gate.click();
+    }
+
+    const launched = await expect.poll(async () => {
+      const rows = await page.evaluate(async ({ base, token, sessionId }) => {
+        const r = await fetch(`${base}/api/jobs?session_id=${encodeURIComponent(sessionId)}`,
+          { headers: { Authorization: `Bearer ${token}` } });
+        return ((await r.json()).jobs ?? []) as Array<{ id: string; job_type: string; status: string }>;
+      }, { base, token, sessionId });
+      return rows.length - jobsBefore.length;
+    }, { timeout: 180_000 }).toBeGreaterThan(0);
+
+    void launched;
+    const rows = await page.evaluate(async ({ base, token, sessionId }) => {
+      const r = await fetch(`${base}/api/jobs?session_id=${encodeURIComponent(sessionId)}`,
+        { headers: { Authorization: `Bearer ${token}` } });
+      return ((await r.json()).jobs ?? []) as Array<{ id: string; job_type: string; status: string }>;
+    }, { base, token, sessionId });
+    const created = rows.filter((j) => !jobsBefore.some((b) => b.id === j.id));
+    expect(created.length).toBeGreaterThan(0);
+    expect(created.some((j) => ['completed', 'running', 'queued'].includes(j.status.toLowerCase()))).toBe(true);
+  });
+
   test('live copilot agent performs an experiment through chat and cites the job', async ({ page }) => {
     test.setTimeout(480_000);
     test.skip(process.env.E2E_LIVE_LLM !== '1', 'E2E_LIVE_LLM not set: live agent rail skipped');
