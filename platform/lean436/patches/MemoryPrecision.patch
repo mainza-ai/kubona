@@ -1,0 +1,29 @@
+--- a/ComparatorChallenges/MemoryPrecision.lean
++++ b/ComparatorChallenges/MemoryPrecision.lean
+@@ -352,7 +352,7 @@
+   WeightedBlock Subtype.val h g s
+ 
+ abbrev CubeSet (n : ℕ) : Set (EuclideanSpace ℝ (Fin n)) :=
+-  fun (point : EuclideanSpace ℝ (Fin n)) => ∀ index : Fin n,
++  Set.ofPred (fun (point : EuclideanSpace ℝ (Fin n)) => ∀ index : Fin n,
+     @LE.le ℝ Real.instLE
+       (@abs ℝ Real.lattice Real.instAddGroup
+         (@WithLp.ofLp
+@@ -363,7 +363,7 @@
+       (@HDiv.hDiv ℝ ℝ ℝ (@instHDiv ℝ Real.instDivInvMonoid.toDiv)
+         (@OfNat.ofNat ℝ 1 (@One.toOfNat1 ℝ Real.instOne))
+         (@OfNat.ofNat ℝ 2 (@instOfNatAtLeastTwo ℝ 2 Real.commRing.toNatCast
+-          (Mathlib.Meta.NormNum.instAtLeastTwo (nat_lit 0)))))
++          (Mathlib.Meta.NormNum.instAtLeastTwo (nat_lit 0))))))
+ 
+ abbrev Cube (d : ℕ) := CubeSet (d/2)
+ 
+@@ -397,7 +397,7 @@
+   let exponent : ℝ≥0∞ := @OfNat.ofNat ℝ≥0∞ 2
+     (@instOfNatAtLeastTwo ℝ≥0∞ 2 ENNReal.instAddCommMonoidWithOne.toNatCast
+       (Mathlib.Meta.NormNum.instAtLeastTwo (nat_lit 0)))
+-  let cubeMeasurable := @Subtype.instMeasurableSpace (Space (d/2)) (CubeSet (d/2))
++  let cubeMeasurable := @Subtype.instMeasurableSpace (Space (d/2)) (fun x => x ∈ CubeSet (d/2))
+     (@WithLp.measurableSpace exponent (Fin (d/2) → ℝ) inferInstance)
+   ∀ z : Space (d/2), ∀ r : ℝ, 0 < r →
+     @MeasureTheory.lintegral (Cube d) cubeMeasurable

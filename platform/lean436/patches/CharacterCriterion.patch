@@ -1,0 +1,20 @@
+--- a/ComparatorChallenges/CharacterCriterion.lean
++++ b/ComparatorChallenges/CharacterCriterion.lean
+@@ -615,7 +615,7 @@
+ attribute [instance] Chain.cstar
+ 
+ def Chain.map (S : OAI.KirchbergRordam.CStarInductiveLimit.Chain.{u}) (i j : ℕ) (h : i ≤ j) : S.obj i →⋆ₐ[ℂ] S.obj j :=
+-  Nat.leRecOn (C := fun n => S.obj i →⋆ₐ[ℂ] S.obj n) h
++  Nat.leRecOn (motive := fun n => S.obj i →⋆ₐ[ℂ] S.obj n) h
+     (fun {n} φ => (S.step n).comp φ) (StarAlgHom.id ℂ _)
+ 
+ def Chain.system (S : OAI.KirchbergRordam.CStarInductiveLimit.Chain.{u}) : OAI.KirchbergRordam.CStarInductiveLimit.System.{u} := by
+@@ -624,7 +624,7 @@
+       S.map i i le_rfl = StarAlgHom.id ℂ _ := by simp [Chain.map, Nat.leRecOn_self]
+   have h_CStarInductiveLimit_Chain_map_succ  (S : OAI.KirchbergRordam.CStarInductiveLimit.Chain.{u}) (i j : ℕ) (h : i ≤ j) :
+       S.map i (j+1) (h.trans (Nat.le_succ j)) = (S.step j).comp (S.map i j h) := by
+-    exact Nat.leRecOn_succ (C := fun n => S.obj i →⋆ₐ[ℂ] S.obj n)
++    exact Nat.leRecOn_succ (motive := fun n => S.obj i →⋆ₐ[ℂ] S.obj n)
+       (next := fun {n} φ => (S.step n).comp φ) h (StarAlgHom.id ℂ (S.obj i))
+   have h_CStarInductiveLimit_Chain_map_map  (S : OAI.KirchbergRordam.CStarInductiveLimit.Chain.{u}) (i j k : ℕ) (hij : i ≤ j) (hjk : j ≤ k)
+       (x : S.obj i) : S.map j k hjk (S.map i j hij x) = S.map i k (hij.trans hjk) x := by

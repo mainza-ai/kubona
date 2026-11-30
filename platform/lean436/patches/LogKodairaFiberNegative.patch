@@ -1,0 +1,11 @@
+--- a/ComparatorChallenges/LogKodairaFiberNegative.lean
++++ b/ComparatorChallenges/LogKodairaFiberNegative.lean
+@@ -152,7 +152,7 @@
+ 
+ def sections {X : SmoothProjectiveVariety} (E : X.ReducedSNCBoundary) (m : ℕ) :
+     Submodule ℂ (X.RationalPluriform m) where
+-  carrier := E.IsLogPluriform m
++  carrier := Set.ofPred (E.IsLogPluriform m)
+   zero_mem' := E.isLogPluriform_zero m
+   add_mem' := E.isLogPluriform_add m
+   smul_mem' := E.isLogPluriform_smul m
