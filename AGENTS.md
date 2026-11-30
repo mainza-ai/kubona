@@ -588,3 +588,15 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > external benchmark enablement. Q-111…Q-118 answered. Evidence:
 > [[source-autonomous-science-frontier-2026]] and
 > [[autonomous-scientific-mission-mode-2026-11-29]]. No mission code landed; no push.
+
+> ⚑ State update (2026-11-29, mission runner implementation): added
+> `platform/kubona/mission` + `kubona mission` CLI. Durable contract/store/lease,
+> bounded controller (budget/time/step/no-progress), experiment adapter through
+> the real LLM-hypothesis → tournament → plan → act-risk-gate → job → claim rail,
+> fail-closed math/advantage adapters, and Ed25519-signed reports. Live
+> experiment mission completed with a signed report; math/advantage missions
+> block with exact missing capabilities. Red-team fixes: mission-ID path guard,
+> no plan auto-approval (act gate governs), no `shell=True`, atomic lease.
+> Full red-team matrix: Python **1,482 passed / 0 skips**, Playwright **38/38**,
+> full Go green. Remaining: Mission Control console/API, availability portfolio,
+> oversight capacity, external benchmark gate, real proof/advantage adapters. No push.
