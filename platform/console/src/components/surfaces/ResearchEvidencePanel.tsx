@@ -1,28 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { API_BASE, apiFetch } from '@/lib/api';
-
-type Capability = {
-  id: string;
-  name: string;
-  phase: string;
-  status: string;
-  description: string;
-};
+import { fetchResearchCapabilities, type ResearchCapability } from '@/lib/research-evidence';
 
 export function ResearchEvidencePanel() {
-  const [caps, setCaps] = useState<Capability[]>([]);
+  const [caps, setCaps] = useState<ResearchCapability[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiFetch(`${API_BASE}/api/research/capabilities`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const body = (await res.json()) as { go?: Capability[] };
-        if (!cancelled) setCaps(body.go ?? []);
+        const go = await fetchResearchCapabilities();
+        if (!cancelled) setCaps(go);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'research capability read failed');
       }
