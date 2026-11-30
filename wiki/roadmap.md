@@ -227,8 +227,8 @@ layer** (maintainer synthesis).
 > verification. Medium fixes: nondeterministic causal order, non-finite twin
 > metrics, uncovered dispatch branches, PRA-04 shadow promotion, PRA-15 eval
 > runner, and the read-only Research Evidence console surface. **Phase D
-> hardening** remains only for proof/payment/vendor placeholder truth, ≥75%
-> research coverage, and the three optional-SDK tests.
+> hardening** is closed; only the three optional-SDK tests remain
+> dependency-gated. Research-kernel coverage is **78.6%**.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

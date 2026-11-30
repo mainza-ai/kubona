@@ -562,7 +562,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > (plugin tool-only + Markdown command), caller-controlled negative-registry
 > path, reproduction output/cap verification, nondeterministic causal order,
 > non-finite twin metrics, and uncovered research dispatch/persistence branches.
-> Coverage of the new kernel rose 62%→70%; dead code removed, and the Research
-> Evidence panel is live. Remaining Phase D: Lean/payment/vendor stub truth,
-> ≥75% research coverage, and three optional-SDK tests. Evidence:
+> Coverage of the new kernel rose 62%→**78.6%**; dead code removed, the Research
+> Evidence panel is live, and the only remaining Phase D item is three
+> dependency-gated optional-SDK tests. Evidence:
 > [[red-team-audit-2026-11-29]]. No push.
