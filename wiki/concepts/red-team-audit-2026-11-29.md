@@ -31,9 +31,9 @@ console presentation), not hidden shortcuts.
 - **Go:** 50 packages; full `go test ./...` green; `go vet ./...` clean;
   race tests green on `research`, `literature`, `memory`, `hypotheses`, `api`.
 - **Python:** full suite **1,436 passed / 39 skipped**; the 36 Docker/sandbox
-  skips were then run explicitly with `KUBONA_SANDBOX_CONTAINER=1` and
-  **94 sandbox/codeexec tests passed**. Only 3 optional-SDK tests
-  (langgraph/pytket/pyquil) remain dependency-gated.
+  skips then ran explicitly (`KUBONA_SANDBOX_CONTAINER=1`, **94 passed**), and
+  the 3 optional-SDK tests (langgraph/pytket/pyquil) pass after
+  `uv sync --all-extras`. **No previously skipped test remains unexecuted.**
 - **Playwright:** **37/37, zero skips** with `KUBONA_PERF=1`.
 - **No-skip pipeline:** `scripts/kubona_pipeline_e2e.py` **26/26**.
 - **Research scenario:** `scripts/research_e2e.py` **54/54**.
@@ -52,7 +52,7 @@ console presentation), not hidden shortcuts.
 | **RT-06** | Medium | New research/literature code had 61–62% coverage; `Run` dispatch, persistence paths, and several refusal branches were unexercised. | **Fixed:** adversarial tests for dispatch, persistence, invalid metrics, capacity errors, initialization, empty queries, refusal branches, and every Go service kind; coverage **78.6%**. |
 | **RT-07** | Medium | PRA-04 stopped at GP-EI; no shadow promotion decision existed. | **Fixed:** forward selector backtest + `selector_backtest` API + promotion gate + live check. |
 | **RT-08** | Medium | PRA-15 generated benchmarks but had no eval runner. | **Fixed:** seeded answer-bearing tasks evaluated through the live model; `benchmark-eval` CLI + live check. |
-| **RT-09** | Medium | 39 Python skips could hide untested paths. | **Closed for this host:** 36 Docker/sandbox skips ran explicitly and passed (94 tests); only 3 optional-SDK tests remain dependency-gated. |
+| **RT-09** | Medium | 39 Python skips could hide untested paths. | **Closed:** 36 Docker/sandbox skips ran explicitly (94 passed) and the 3 optional-SDK tests pass after `uv sync --all-extras`. No skipped test remains unexecuted. |
 | **RT-10** | Medium | Playwright performance tests were opt-in and skipped by default. | **Closed for this run:** `KUBONA_PERF=1` executed 38/38 with zero skips (60.6 fps at 101/329 objects). |
 | **RT-11** | Low | `SortObservations` and the legacy in-memory `Twin` were redundant/dead relative to the persistent store. | **Fixed:** removed; `TwinState` remains as the persistent store DTO. |
 | **RT-12** | Low | QEC formal module emits a Lean theorem *stub*; payment broadcast is still interface-only; IonQ capability rows remain placeholders. | **Documented:** do not cite these as completed capabilities; plan tracks them separately. |
@@ -76,13 +76,14 @@ console presentation), not hidden shortcuts.
 
 1. **RT-12 proof/payment:** the Lean module already marks `deposit_eligible:false` and states its positivity-only scope; keep the payment broadcast disabled until the Phase-5 rail.
 2. **RT-12 vendor truth:** IonQ/other placeholders stay `status: planned` until a recorded live run; no capability claim from schema rows.
-3. **RT-09 environment:** only the three optional-SDK tests (langgraph/pytket/pyquil) remain dependency-gated; the Docker/sandbox suites now run (94 passed).
+3. **RT-09 environment:** closed — all 39 previously skipped tests have now been executed on this host.
 
 ## Relation to the plan
 
 The PRA mechanisms, product wiring, hybrid inference, `/goal` command, no-skip
 pipeline, and the read-only Research Evidence console surface are complete.
-Phase D is residual hardening/coverage, not a missing PRA implementation.
+Phase D is closed; only documented non-PRA product limits remain
+(payment broadcast, vendor placeholders, Lean proof synthesis depth).
 
 ## Related
 
