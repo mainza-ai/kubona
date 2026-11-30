@@ -142,3 +142,9 @@ test('Research Evidence panel is live and read-only', async ({ page }) => {
   await expect(page.getByText('PRA-24')).toBeVisible();
   await expect(page.getByText('PRA-01')).toBeVisible();
 });
+
+test('Mission Control surface is live', async ({ page }) => {
+  await page.goto('/?surface=proofs&tab=missions');
+  await expect(page.getByRole('heading', { name: 'Mission Control' })).toBeVisible();
+  await expect(page.getByText(/Select a campaign|No missions/)).toBeVisible();
+});

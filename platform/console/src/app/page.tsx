@@ -81,6 +81,7 @@ const GenerativeUIStudio = dynamic(() => import('@/components/surfaces/Generativ
 const CodesignCockpit = dynamic(() => import('@/components/surfaces/CodesignCockpit').then((mod) => ({ default: mod.CodesignCockpit })), { ssr: false, loading: () => <SurfaceLoading label="codesign" /> });
 const QecDiscoveryStudio = dynamic(() => import('@/components/surfaces/QecDiscoveryStudio').then((mod) => ({ default: mod.QecDiscoveryStudio })), { ssr: false, loading: () => <SurfaceLoading label="QEC frontier" /> });
 const ResearchEvidencePanel = dynamic(() => import('@/components/surfaces/ResearchEvidencePanel').then((mod) => ({ default: mod.ResearchEvidencePanel })), { ssr: false, loading: () => <SurfaceLoading label="research evidence" /> });
+const MissionControlPanel = dynamic(() => import('@/components/surfaces/MissionControlPanel').then((mod) => ({ default: mod.MissionControlPanel })), { ssr: false, loading: () => <SurfaceLoading label="mission control" /> });
 const LabClaimsStudio = dynamic(() => import('@/components/surfaces/LabClaimsStudio').then((mod) => ({ default: mod.LabClaimsStudio })), { ssr: false, loading: () => <SurfaceLoading label="lab claims" /> });
 const BlackboardLabView = dynamic(() => import('@/components/surfaces/BlackboardLabView').then((mod) => ({ default: mod.BlackboardLabView })), { ssr: false, loading: () => <SurfaceLoading label="lab blackboard" /> });
 const VaultLeasePanel = dynamic(() => import('@/components/common/VaultLeasePanel').then((mod) => ({ default: mod.VaultLeasePanel })), { ssr: false, loading: () => <SurfaceLoading label="vault leases" /> });
@@ -1872,6 +1873,7 @@ export default function Home() {
                 { id: 'gallery', label: 'Preview Gallery' },
                 { id: 'circuits', label: 'Circuit Codesign' },
                 { id: 'research', label: 'Research Evidence' },
+                { id: 'missions', label: 'Mission Control' },
               ],
               proofsTab,
               (id) => setProofsTab(id as ProofsTab),
@@ -1965,6 +1967,7 @@ export default function Home() {
               )}
               {surface === 'proofs' && proofsTab === 'circuits' && <CodesignCockpit sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'research' && <ResearchEvidencePanel />}
+              {surface === 'proofs' && proofsTab === 'missions' && <MissionControlPanel sessionId={currentSessionId} />}
               {surface === 'mesh' && meshTab === 'fleet' && <FleetRadar campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'mesh' && <CognitiveMesh campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} />}

@@ -606,3 +606,5 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > buildable Kubona work (server mission API/console, availability portfolio,
 > oversight capacity, external benchmark adapter). Plan **M8–M14**. Evidence:
 > [[mission-mode-honest-limits-2026-11-29]]. No push.
+
+> ⚑ State update (2026-11-29, M8–M14 execution): added host/CI Lean service + proof loop + formalization auditor, proof benchmark, advantage instance registry/classical challenger/certificate, server-owned mission API + Mission Control tab, availability portfolio, oversight-capacity measurement, and external benchmark gate CLI. Live: mission state fetched through server API, console tab passes Playwright, benchmark gate passes with versioned tasks; Lean/advantage remain fail-closed without external verifier/challenger. No push.

@@ -129,3 +129,72 @@ def test_experiment_adapter_respects_risk_approval(tmp_path):
     step = experiment_step(make_mission(), _RiskClient())
     assert step.status == "blocked"
     assert step.reason.startswith("human approval required")
+
+
+def test_advantage_certificate_separates_and_blocks_easy():
+    from kubona.mission.advantage import AdvantageInstance, MetricResult, certify
+    inst = AdvantageInstance("adv_x", "hash", "ibm", "line", 1000, "xeb", ["pauli noise"])
+    adv = certify(inst, MetricResult(0.9, 0.85, 0.95, 10), MetricResult(0.2, 0.1, 0.3, 20))
+    assert adv.verdict == "advantage" and adv.certificate_sha256
+    no = certify(inst, MetricResult(0.2, 0.1, 0.3, 10), MetricResult(0.9, 0.85, 0.95, 20))
+    assert no.verdict == "no_advantage"
+    easy = AdvantageInstance("adv_y", "hash", "ibm", "line", 1000, "xeb", ["a"], boundary="classically_easy")
+    assert certify(easy, MetricResult(1, 1, 1, 1), MetricResult(1, 1, 1, 1)).verdict == "no_advantage"
+
+
+def test_portfolio_ranks_availability_and_diversity():
+    from kubona.mission.portfolio import PortfolioCandidate, rank_portfolio
+    cands = [
+        PortfolioCandidate("a", "cheap", 0.5, 0.9, 0.9, 0.9, 0.9, 1, ["qec"]),
+        PortfolioCandidate("b", "novel", 0.9, 0.7, 0.8, 0.8, 0.8, 2, ["qec"]),
+        PortfolioCandidate("c", "other", 0.7, 0.7, 0.7, 0.7, 0.7, 1, ["ml"]),
+    ]
+    ranked = rank_portfolio(cands)
+    assert len(ranked) == 3
+    assert any(r.candidate_id == "c" for r in ranked)
+
+
+def test_oversight_capacity_stop():
+    from kubona.mission.oversight import OversightEvent, measure
+    rep = measure([OversightEvent("approval", 100), OversightEvent("integrity_failure", 1),
+                   OversightEvent("integrity_failure", 1), OversightEvent("integrity_failure", 1)],
+                  steps=3, elapsed_seconds=3600)
+    assert rep.stop and rep.human_minutes == 103
+    assert rep.integrity_failures == 3
+
+
+def test_benchmark_gate_fails_on_integrity_and_accuracy():
+    from kubona.mission.benchmark_gate import BenchmarkTask, run_gate
+    tasks = [BenchmarkTask("t1", "p", "1"), BenchmarkTask("t2", "p", "2")]
+    bad = run_gate("v1", tasks, lambda t: {"answer": "1", "integrity": False})
+    assert not bad.pass_gate and bad.integrity_failures == 2
+    good = run_gate("v1", tasks, lambda t: {"answer": t.answer, "integrity": True})
+    assert good.pass_gate
+
+
+def test_formalization_auditor_and_proof_loop():
+    from kubona.mission.math_service import CompileResult, audit_formalization, proof_loop
+
+    bad = audit_formalization("for all n, n >= 0", "theorem t : True := by trivial")
+    assert not bad.pass_audit
+    ok = audit_formalization("for all n, n >= 0", "theorem t : ∀ n : Nat, n ≥ 0 := by omega")
+    assert ok.pass_audit
+
+    class FakeCompiler:
+        def __init__(self): self.n = 0
+        def compile(self, src):
+            self.n += 1
+            return CompileResult(ok=self.n >= 2, errors="goal" if self.n < 2 else "")
+
+    done, history, _ = proof_loop("theorem t : True := by sorry", lambda s, r: "theorem t : True := by trivial", FakeCompiler())
+    assert done and len(history) == 2
+
+
+def test_proof_benchmark_refuses_false_proofs():
+    from kubona.mission.proof_benchmark import ProofTask, run_proof_benchmark
+    tasks = [ProofTask("p1", "true claim", "theorem p1 : True := by trivial", True),
+             ProofTask("p2", "false claim", "theorem p2 : False := by trivial", False)]
+    good = run_proof_benchmark("v1", tasks, lambda t: {"ok": t.provable, "source": t.lean_source})
+    assert good.pass_gate and good.proved == 1 and good.refused == 1 and good.false_proofs == 0
+    bad = run_proof_benchmark("v1", tasks, lambda t: {"ok": True, "source": t.lean_source})
+    assert not bad.pass_gate and bad.false_proofs == 1
