@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 16 source pages (see `wiki/log.md`), **192** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 122 concepts (Sections A–G
+**Contents:** 16 source pages (see `wiki/log.md`), **193** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 123 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
@@ -600,3 +600,9 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > Full red-team matrix: Python **1,482 passed / 0 skips**, Playwright **38/38**,
 > full Go green. Remaining: Mission Control console/API, availability portfolio,
 > oversight capacity, external benchmark gate, real proof/advantage adapters. No push.
+
+> ⚑ State update (2026-11-29, mission honest limits): deep dive **HL-01…HL-21**
+> separates external capabilities (Lean proof synthesis, quantum advantage) from
+> buildable Kubona work (server mission API/console, availability portfolio,
+> oversight capacity, external benchmark adapter). Plan **M8–M14**. Evidence:
+> [[mission-mode-honest-limits-2026-11-29]]. No push.

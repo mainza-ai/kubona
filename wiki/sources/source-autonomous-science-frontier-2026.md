@@ -126,3 +126,28 @@ status: source
 [[autonomous-scientific-mission-mode-2026-11-29]] ·
 [[agentic-science-frontier-2026]] · [[evaluation-and-benchmarks]] ·
 [[quantum-advantage-realism]] · [[risks]]
+
+## Deep-dive additions (2026-11-29)
+
+- **h1** (arXiv 2610.35962): efficient Lean 4 REPL/interface loop; 89.0% pass@1
+  on a 200-problem subset with the same model, 8 open FormalConjectures, and
+  misformalization discovery. Simple test-time scaling can beat specialized
+  proof workflows at matched models.
+- **LeanDojo / LeanDojo-v2** (leandojo.org): 98k+ theorems and 130k+ premises
+  from Mathlib/Mathlib4; premise retrieval and tooling for Lean agents.
+- **MathAtlas** (arXiv 2605.14061): autoformalization-in-the-wild benchmark;
+  strong baselines at most 9.8% statement correctness and 16.7% definition
+  correctness; semantic faithfulness is the hard axis, not kernel acceptance.
+- **Autoformalization audit** (ICML 2026, arXiv 2606.29493): 4,833 flags across
+  five Lean benchmark variants; 398 certified as counterexamples, vacuous
+  theorems, or unsound axioms. Formalization drift is systemic.
+- **AlphaProof Code** (DeepMind 2026): 6.3M lines of machine-checked Lean proof
+  code for `libsignal`; proofs accepted only if the kernel checks against the
+  approved specification. Shows a human-guided spec + autonomous prover split.
+- **Temporal / LangGraph 2026**: durable execution (event-history replay,
+  timers, signals, human approval for days) versus agent-native graphs
+  (checkpoints, interrupts, observability). The recommendation for long agents
+  is an agent graph inside a durable outer workflow.
+- **IBM verifiable advantage** and the classical challenge (arXiv 2611.32757)
+  remain the reference case: fidelity/assumption/version specificity matters,
+  and verification structure can make classical sampling easy.
