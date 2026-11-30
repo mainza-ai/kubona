@@ -56,6 +56,14 @@ def test_overlay_pins_436_and_mathlib():
     assert 'name = "ComparatorChallenges"' in lakefile
 
 
+def test_oai_436_pins_record_the_dependency_overlay():
+    data = json.loads((OVERLAY / "oai-436-pins.json").read_text())
+    assert data["mathlib"]["rev"] == "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+    assert data["core_pins_from_mathlib_436_manifest"]["batteries"].startswith("b4b25a")
+    assert data["core_pins_from_mathlib_436_manifest"]["aesop"].startswith("66ff77")
+    assert data["measured"]["jobs"] == 18303
+
+
 def test_build_script_verifies_the_436_stack():
     text = BUILD436.read_text(encoding="utf-8")
     assert "Dockerfile.lean436" in text

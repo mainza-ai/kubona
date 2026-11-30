@@ -1,0 +1,28 @@
+{
+  "kind": "kubona_oai_436_dependency_overlay",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "source": "submodules/math/lean (openai/math, adc7f12)",
+  "mathlib": {
+    "url": "https://github.com/leanprover-community/mathlib4.git",
+    "rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+  },
+  "core_pins_from_mathlib_436_manifest": {
+    "plausible": "054b228ce0ac",
+    "LeanSearchClient": "4fb58e749ef3",
+    "importGraph": "8370c640afcd",
+    "proofwidgets": "2f0f3520daea",
+    "aesop": "66ff77cf0c4c",
+    "Qq": "ff055a2fcc83",
+    "batteries": "b4b25a3886a1",
+    "Cli": "50810f72af76"
+  },
+  "math_repo_pins": "unchanged from openai/math adc7f12; the measured build reached the OAI source, so the dependency layer resolved on 4.36",
+  "measured": {
+    "target": "OAI.Probability.ThreeState.Main",
+    "jobs": 18303,
+    "remaining_source_failure": "OAI.Probability.ThreeState.RadialMoments (fun_prop/unfold)",
+    "fixed_source_file": "OAI.Probability.ThreeState.Messages (Set.setOf_and / IsClosed.inter)",
+    "self_contained_sample": "93/100 of 100 random files from 6,526 import-Mathlib-only OAI files"
+  },
+  "note": "This is a dependency-overlay recipe, not a change to the pinned submodule. The full 121,734-file OAI build still needs the remaining OAI source-level 4.36 ports."
+}
