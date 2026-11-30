@@ -1,15 +1,34 @@
 # Lean 4.36 corpus statement run (L3)
 
 - Challenge statements: **405** (configured run: 405)
-- Passed: **397**
-- Failed: **8**
+- Passed: **400**
+- Failed: **5**
 - Scope: statement elaboration on Lean 4.36.0 + Mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`; this is **not** a run of the `OAI.*` solution proofs.
-- Method: each `ComparatorChallenges/*.lean` was elaborated with `lake env lean` in the `kubona-lean:4.36.0` image. Files that failed under high parallelism were re-run sequentially; missing-`.olean` and open-file-limit errors were discarded as invalid runs and re-measured.
 
-## Patches applied
+## Failure categories
 
-`platform/lean436/patches/` contains ten minimal statement-elaboration fixes.
-They do not change theorem statements:
+| Category | Count |
+|---|---|
+| heartbeat/timeout | 1 |
+| Mathlib instance/typeclass | 1 |
+| Mathlib API/elaboration | 1 |
+| tactic capability/behavior | 1 |
+| elaboration goal | 1 |
+
+## Failures
+
+| Challenge | rc | Category | First error |
+|---|---|---|---|
+| `C1EntropyCounterexample` | 1 | heartbeat/timeout | ComparatorChallenges/C1EntropyCounterexample.lean:48:3: error: (deterministic) timeout at `«synthesize pending MVars»`, maximum number of heartbeats (1000000) has been reached |
+| `CKSBondiPenrose` | 1 | Mathlib instance/typeclass | ComparatorChallenges/CKSBondiPenrose.lean:983:8: error(lean.synthInstanceFailed): failed to synthesize instance of type class |
+| `CoarseAssembly` | 1 | Mathlib API/elaboration | ComparatorChallenges/CoarseAssembly.lean:4322:28: error: Application type mismatch: The argument |
+| `HeckeSevenEighths` | 1 | tactic capability/behavior | ComparatorChallenges/HeckeSevenEighths.lean:78:26: error: `fun_prop` was unable to prove `ContinuousOn (fun x => { cauchy := u.cauchy * x.cauchy }) (Ioi 0)` |
+| `ProductBrown` | 1 | elaboration goal | ComparatorChallenges/ProductBrown.lean:28:75: error: unsolved goals |
+
+## Patches applied (13)
+
+`platform/lean436/patches/` contains thirteen minimal statement-elaboration
+fixes. They do not change theorem statements:
 
 | Patch | 4.36 change |
 |---|---|
@@ -23,29 +42,59 @@ They do not change theorem statements:
 | `MemoryPrecision` | `Set.ofPred` and `Set`-membership predicate for `Subtype.instMeasurableSpace` |
 | `SphericalField` | removed a `propext` step now handled by `change` |
 | `StrictMeans` | `noncomputable def` for a `Set ℂ` definition |
+| `ThomasonModelStructures` | `Presheaf.uliftYonedaAdjunction` takes only the unit; `L` is inferred |
+| `TriangleRemoval` | `PMF.uniformOfFinset` replaced with a local `PMF.ofFinset` uniform constructor |
+| `VertexAlgebraNet` | reduce the `SL2` inverse matrix with `coe_mk`/`of_apply` before `linear_combination` |
 
-All ten patches were applied by `scripts/prepare-lean-436-corpus.py` to a
-clean overlay; the ten patched files pass `lake env lean` there.
+All thirteen patches were applied by `scripts/prepare-lean-436-corpus.py` to a
+clean overlay; the thirteen patched files pass `lake env lean` there. The
+**400** count is the prior valid 397-file run plus the three newly patched
+files (`TriangleRemoval`, `ThomasonModelStructures`, `VertexAlgebraNet`)
+re-run sequentially; the five exclusions are unchanged.
 
-## Exclusions (8)
+## Exclusions (5)
 
 These are genuine 4.36/Mathlib incompatibilities, not cache or concurrency
 failures. They are excluded from the default-switch gate until fixed:
 
 - `C1EntropyCounterexample` — `synthInstance`/`isDefEq` timeouts and unknown
   `RealSingularHomology` after failed abbreviation elaboration.
-- `CKSBondiPenrose` — `synthInstanceFailed` at lines 983/2052.
-- `CoarseAssembly` — `closure_minimal` now expects an explicit subset, not the
-  old pointwise predicate.
-- `HeckeSevenEighths` — `fun_prop` cannot prove the `ContinuousOn` goals after
-  the heartbeat fix.
-- `ProductBrown` — unsolved goals and a stuck typeclass instance.
-- `ThomasonModelStructures` — `Presheaf.uliftYonedaAdjunction` application
-  shape changed.
-- `TriangleRemoval` — `PMF.uniformOfFinset` was replaced by
-  `Measure.uniformOfFinset` (the old `PMF` constructor is gone).
-- `VertexAlgebraNet` — `ring`/`linear_combination` reports unequal ring
-  expressions.
+- `CKSBondiPenrose` — `IsNormableSpace ℝ (TangentSpace ...)` instance synthesis
+  failure at lines 983/2052.
+- `CoarseAssembly` — `closure_minimal` now expects an explicit subset; the
+  `algebraicRoe`/adjoin relation needs a proof rework.
+- `HeckeSevenEighths` — `fun_prop` cannot prove the `ContinuousOn` goals, and
+  the subsequent `h_feq` rewrite pattern changed.
+- `ProductBrown` — `continuous_finsetSum` leaves a stuck `AddCommMonoid`
+  instance and the following `aesop` goal fails.
+
+## OAI library attempt (2026-11-30)
+
+A copy of `submodules/math/lean` was given `lean-toolchain =
+leanprover/lean4:v4.36.0` and built with the existing dependency sources:
+
+```bash
+lake build OAI.Probability.ThreeState.Main
+```
+
+- The build reached **17,885 jobs** and failed on **7 dependency targets**
+  (`Batteries.Data.BitVec.Lemmas`, `Batteries.Lean.Meta.DiscrTree`,
+  `Batteries.Data.UInt`, `Batteries.Data.String.Lemmas`, `Aesop.Util.Basic`,
+  `Mathlib.Tactic.Linter.DocString`,
+  `Mathlib.Tactic.TacticAnalysis.Declarations`).
+- Representative errors:
+  - `Batteries/Data/BitVec/Lemmas.lean:19:8: BitVec.toNat_pow has already been
+    declared` — Batteries 4.34.1 collides with the 4.36 core.
+  - `Aesop/Util/Basic.lean:76:2: Missing cases: (Trie.chain Key.star _) ...` —
+    Aesop 4.34.1 does not know the 4.36 `Key` constructors.
+- A random **100-file sample of the 6,526 self-contained OAI files** (only
+  `import Mathlib`) compiled **93/100** on 4.36; the 7 failures are
+  API/heartbeat changes.
+- **Conclusion:** the full OAI build is a dependency-port project, not a
+  toolchain switch. The lakefile pins Mathlib `d13f23b` (4.34.1) and 30
+  dependencies at 4.34.1; Lean 4.36 requires bumping Batteries, Aesop,
+  Mathlib, and the remaining pins before the OAI tree can build. L6 remains
+  blocked.
 
 ## Reproduce
 
@@ -62,28 +111,3 @@ done < <(printf '%s\n' ComparatorChallenges/*.lean)
 ```
 
 `scripts/summarize-lean436-corpus.py` turns the PASS/FAIL log into this report.
-
-## Failure categories
-
-| Category | Count |
-|---|---|
-| tactic capability/behavior | 2 |
-| heartbeat/timeout | 1 |
-| Mathlib instance/typeclass | 1 |
-| Mathlib API/elaboration | 1 |
-| elaboration goal | 1 |
-| structure/API drift | 1 |
-| Mathlib API removed/renamed | 1 |
-
-## Failures
-
-| Challenge | rc | Category | First error |
-|---|---|---|---|
-| `C1EntropyCounterexample` | 1 | heartbeat/timeout | ComparatorChallenges/C1EntropyCounterexample.lean:48:3: error: (deterministic) timeout at `«synthesize pending MVars»`, maximum number of heartbeats (1000000) has been reached |
-| `CKSBondiPenrose` | 1 | Mathlib instance/typeclass | ComparatorChallenges/CKSBondiPenrose.lean:983:8: error(lean.synthInstanceFailed): failed to synthesize instance of type class |
-| `CoarseAssembly` | 1 | Mathlib API/elaboration | ComparatorChallenges/CoarseAssembly.lean:4322:28: error: Application type mismatch: The argument |
-| `HeckeSevenEighths` | 1 | tactic capability/behavior | ComparatorChallenges/HeckeSevenEighths.lean:78:26: error: `fun_prop` was unable to prove `ContinuousOn (fun x => { cauchy := u.cauchy * x.cauchy }) (Ioi 0)` |
-| `ProductBrown` | 1 | elaboration goal | ComparatorChallenges/ProductBrown.lean:28:75: error: unsolved goals |
-| `ThomasonModelStructures` | 1 | structure/API drift | ComparatorChallenges/ThomasonModelStructures.lean:1963:3: error: Function expected at |
-| `TriangleRemoval` | 1 | Mathlib API removed/renamed | ComparatorChallenges/TriangleRemoval.lean:22:5: error(lean.unknownIdentifier): Unknown constant `PMF.uniformOfFinset` |
-| `VertexAlgebraNet` | 1 | tactic capability/behavior | ComparatorChallenges/VertexAlgebraNet.lean:561:4: error: ring failed, ring expressions not equal |

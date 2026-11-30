@@ -1,0 +1,45 @@
+--- a/ComparatorChallenges/TriangleRemoval.lean
++++ b/ComparatorChallenges/TriangleRemoval.lean
+@@ -6,7 +6,7 @@
+ section
+ 
+ open Filter
+-open scoped BigOperators Topology
++open scoped BigOperators Topology ENNReal
+ 
+ namespace SharpTerminalLeave
+ 
+@@ -17,9 +17,32 @@
+ def triangles {n : ℕ} (G : Graph n) : Finset (Finset (Fin n)) :=
+   (Finset.univ.powersetCard 3).filter (fun t => t.powersetCard 2 ⊆ G)
+ 
++noncomputable def uniformPmf {α : Type} [DecidableEq α] (s : Finset α) (h : s.Nonempty) : PMF α :=
++  PMF.ofFinset
++    (fun a => if a ∈ s then ((s.card : ℝ≥0∞)⁻¹) else 0)
++    s
++    (by
++      classical
++      have hcard : (s.card : ℝ≥0∞) ≠ 0 := by
++        exact_mod_cast Finset.card_ne_zero.mpr h
++      have htop : (s.card : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top _
++      calc
++        ∑ a ∈ s, (if a ∈ s then ((s.card : ℝ≥0∞)⁻¹) else 0)
++            = ∑ a ∈ s, ((s.card : ℝ≥0∞)⁻¹) := by
++              apply Finset.sum_congr rfl
++              intro a ha
++              simp [ha]
++        _ = (s.card : ℝ≥0∞) * ((s.card : ℝ≥0∞)⁻¹) := by
++              rw [Finset.sum_const, nsmul_eq_mul]
++        _ = 1 := ENNReal.mul_inv_cancel hcard htop)
++    (by
++      classical
++      intro a ha
++      simp [ha])
++
+ noncomputable def step {n : ℕ} (G : Graph n) : PMF (Graph n) :=
+   if h : (triangles G).Nonempty then
+-    (PMF.uniformOfFinset (triangles G) h).map (fun t => G \ t.powersetCard 2)
++    (uniformPmf (triangles G) h).map (fun t => G \ t.powersetCard 2)
+   else PMF.pure G
+ 
+ noncomputable def evolve {n : ℕ} (G : Graph n) : ℕ → PMF (Graph n)

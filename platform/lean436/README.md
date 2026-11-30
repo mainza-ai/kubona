@@ -26,7 +26,7 @@ See `docs/lean-4.36-migration-runbook-2026-11-29.md`.
 
 `patches/*.patch` are applied by `scripts/prepare-lean-436-corpus.py` after the
 challenge files are copied. They are minimal statement-elaboration fixes, not
-proof changes. The ten patches cover:
+proof changes. The 13 patches cover:
 
 - `Set` opacity → `Set.ofPred` (`CoordinateSweeps`, `LogKodairaFiberNegative`,
   `MemoryPrecision`);
@@ -37,7 +37,12 @@ proof changes. The ten patches cover:
 - removed `instPolynormableSpace` (`DefocusingNLS`);
 - heartbeat budget (`IndividualStrongInfiniteness`);
 - `noncomputable` (`StrictMeans`);
-- `propext` step removal (`SphericalField`).
+- `propext` step removal (`SphericalField`);
+- `Presheaf.uliftYonedaAdjunction` argument shape
+  (`ThomasonModelStructures`);
+- `PMF.ofFinset` uniform constructor (`TriangleRemoval`);
+- `SL2` inverse matrix simplification before `linear_combination`
+  (`VertexAlgebraNet`).
 
-The complete run is **397/405**; the 8 exclusions are listed in
+The complete run is **400/405**; the 5 exclusions are listed in
 `docs/lean-4.36-corpus-results-2026-11-29.md`.

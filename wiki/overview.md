@@ -269,9 +269,9 @@ ledger receipt, a cited anchor), never to an assertion.
     comparator with in-core `lake comparator`/`lake check` plus five bundled
     kernels; it also bundles `lean-beam-mcp`. The corpus is still pinned to
     4.34.1 and Mathlib 4.34.1, a 30-file sample found **2 failures (6.7%)**,
-    the full 405-file corpus is now measured at **397 pass / 8 exclusions**,
+    the full 405-file corpus is now measured at **400 pass / 5 exclusions**,
     and the inner sandbox changed from `landrun` to `bwrap`. The default stays
-    4.34.1 until the 8 exclusions and the OAI build close
+    4.34.1 until the 5 exclusions and the OAI build close
     ([[lean-4-36-migration-audit-2026-11-29]];
     `docs/lean-4.36-migration-runbook-2026-11-29.md`).
 

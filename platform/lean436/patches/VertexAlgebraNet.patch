@@ -1,0 +1,12 @@
+--- a/ComparatorChallenges/VertexAlgebraNet.lean
++++ b/ComparatorChallenges/VertexAlgebraNet.lean
+@@ -556,7 +556,8 @@
+     intro x
+     have h := hF (F⁻¹ x)
+     rw [OAI.MinimalVertex.Code.StronglyRationalVOA.CircleMobiusGeometry.Rel,(h_OAI_StronglyRationalVOA_SmoothCircleLift_apply_inv_apply F)] at h
+-    simp only [OAI.MinimalVertex.Code.StronglyRationalVOA.CircleMobiusGeometry.Rel,Matrix.SpecialLinearGroup.SL2_inv_expl,Matrix.cons_val_zero,
++    simp only [OAI.MinimalVertex.Code.StronglyRationalVOA.CircleMobiusGeometry.Rel,Matrix.SpecialLinearGroup.SL2_inv_expl,
++      Matrix.SpecialLinearGroup.coe_mk,Matrix.of_apply,Matrix.cons_val_zero,
+       Matrix.cons_val_one,Matrix.cons_val_fin_one]
+     linear_combination -h
+   have h_OAI_StronglyRationalVOA_CircleMobiusGeometry_implements_one  : (OAI.MinimalVertex.Code.StronglyRationalVOA.CircleMobiusGeometry.Implements 1 1) := by

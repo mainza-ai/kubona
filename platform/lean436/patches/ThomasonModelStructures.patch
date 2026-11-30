@@ -1,0 +1,10 @@
+--- a/ComparatorChallenges/ThomasonModelStructures.lean
++++ b/ComparatorChallenges/ThomasonModelStructures.lean
+@@ -1961,7 +1961,6 @@
+ 
+ noncomputable def categorificationAdjunction : OAI.Thomason.categorification.{u} ⊣ OAI.Thomason.streetNerveFunctor.{u} :=
+   (Presheaf.uliftYonedaAdjunction.{0}
+-    ((uliftYoneda.{u} : SimplexCategory ⥤ (SimplexCategoryᵒᵖ ⥤ Type u)).leftKanExtension OAI.Thomason.raisedOrientals.{u})
+     ((uliftYoneda.{u} : SimplexCategory ⥤ (SimplexCategoryᵒᵖ ⥤ Type u)).leftKanExtensionUnit OAI.Thomason.raisedOrientals.{u})).ofNatIsoRight OAI.Thomason.streetYonedaIso
+ 
+ 
