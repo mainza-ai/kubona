@@ -181,8 +181,9 @@ def main() -> int:
           str(ms)[:350])
     if mid:
         code, ver = req("POST", f"/api/sessions/{sid}/manuscripts/{mid}/verify", {})
-        check("manuscript verified", code == 200 and ver.get("report", {}).get("version") == "verification-v1",
-              str(ver)[:300])
+        summary = (ver.get("report") or {}).get("summary") or {}
+        check("manuscript verified", code == 200 and ver.get("report", {}).get("version") == "verification-v1"
+              and int(summary.get("blocking") or 0) == 0, str(ver)[:300])
         code, comp = req("GET", f"/api/sessions/{sid}/manuscripts/{mid}/completeness")
         check("manuscript complete", code == 200 and comp.get("completeness", {}).get("complete") is True,
               str(comp)[:300])

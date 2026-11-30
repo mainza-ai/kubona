@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,12 @@ TOKEN = os.environ.get("KUBONA_API_TOKEN", "")
 PYTHON = os.environ.get("KUBONA_PYTHON", str(ROOT / "platform" / ".venv" / "bin" / "python"))
 PASS: list[str] = []
 FAIL: list[str] = []
+SKIP: list[str] = []
+
+
+def skip(name: str, detail: str) -> None:
+    SKIP.append(f"{name}: {detail}")
+    print(f"SKIP {name}: {detail}")
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -233,7 +240,9 @@ def main() -> int:
 
     # Reproduction: create a file inside the running container, hash it, and
     # ask the API to verify the manifest. Execution stays disabled by default.
-    if os.environ.get("KUBONA_SKIP_DOCKER") != "1":
+    if os.environ.get("KUBONA_SKIP_DOCKER") == "1" or not shutil.which("docker"):
+        skip("artifact hash verification", "Docker CLI/socket unavailable; run on a Docker host")
+    else:
         try:
             cid = subprocess.check_output(["docker", "ps", "-q", "--filter", "name=kubona-prod-kubonad-1"],
                                           text=True).strip()
@@ -277,17 +286,20 @@ def main() -> int:
         }))
         code, out = py(["graph-mlip", "--input", str(gdata)])
         check("GNN MLIP screening", code == 0 and out.get("kind") == "gnn_mlip_screening", str(out)[:200])
-        repro = Path(td) / "repro"
-        repro.mkdir()
-        (repro / "artifact.txt").write_text("repro-real")
-        manifest = Path(td) / "manifest.json"
-        manifest.write_text(json.dumps({
-            "files": {"artifact.txt": hashlib.sha256(b"repro-real").hexdigest()},
-            "command": ["cat", "artifact.txt"],
-        }))
-        code, out = py(["reproduce", "--manifest", str(manifest), "--root", str(repro), "--image", "alpine:latest"])
-        check("containerized reproduction execution", code == 0 and out.get("exit_code") == 0
-              and "repro-real" in out.get("stdout", ""), str(out)[:300])
+        if not shutil.which("docker"):
+            skip("containerized reproduction execution", "Docker CLI/socket unavailable; run on a Docker host")
+        else:
+            repro = Path(td) / "repro"
+            repro.mkdir()
+            (repro / "artifact.txt").write_text("repro-real")
+            manifest = Path(td) / "manifest.json"
+            manifest.write_text(json.dumps({
+                "files": {"artifact.txt": hashlib.sha256(b"repro-real").hexdigest()},
+                "command": ["cat", "artifact.txt"],
+            }))
+            code, out = py(["reproduce", "--manifest", str(manifest), "--root", str(repro), "--image", "alpine:latest"])
+            check("containerized reproduction execution", code == 0 and out.get("exit_code") == 0
+                  and "repro-real" in out.get("stdout", ""), str(out)[:300])
 
     code, out = py(["lacuna-search", "--query", "surface code", "--limit", "1", "--cache", "/tmp/kubona-e2e-lacuna.json"])
     check("Lacuna CLI search", code == 0 and bool(out), str(out)[:200])
@@ -359,12 +371,12 @@ def main() -> int:
     check("live local fallback inference", code == 200 and local.get("success") is True
           and local.get("cost_usd") == 0, str(local)[:300])
 
-    print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
-    if FAIL:
-        for f in FAIL:
-            print(" -", f)
-        return 1
-    return 0
+    print(f"\n{len(PASS)} passed, {len(FAIL)} failed, {len(SKIP)} skipped")
+    for f in FAIL:
+        print(" -", f)
+    for f in SKIP:
+        print(" ~", f)
+    return 1 if FAIL else 0
 
 
 if __name__ == "__main__":

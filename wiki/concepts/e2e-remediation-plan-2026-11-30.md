@@ -325,6 +325,29 @@ Phase 3:
 
 ---
 
+## 9. Docker Desktop close-out (2026-11-30)
+
+The Docker Desktop run supersedes the Colima UI/Research environment findings.
+Full report: [[docker-desktop-e2e-2026-11-30]].
+
+| ID | Item | Status | Evidence |
+|---|---|---|---|
+| D1 | Reproducible legacy-builder/clean-config Docker build script | open | manual build worked; script still to add |
+| D2 | Colima RAM/VM guard before Docker Desktop | open | Colima VM was 50.7 GB; stopped manually |
+| D3 | Playwright Docker runner with localhost proxy | open (pattern proven) | 54/54 using the proxy; script to add |
+| D4 | Research Docker runner guidance + skip guards | done | host 54/54; Docker-less run skips 2 with reasons |
+| D5 | Autoresearch Docker prerequisite guard | done | package passes with Docker; skips without with exact reason |
+| D6 | Verifier short-ID/hex false positive | done | 24/24 numbers, signoff/deposit, pipeline 26/26 |
+| D7 | Harness runtime/security honesty | done | `runtime=runc`, security fallback string |
+| D8 | Sandboxd-backed API reproduction executor | open (enhancement) | API path remains optional/fail-closed |
+| D9 | Nightly Docker Desktop gate | open | workflow not wired; hardware QPU-blocked |
+| D10 | UI full-suite order isolation | open (passed 54/54 on Docker) | spin-chain order risk remains on Colima |
+| D11 | Docker Desktop build memory headroom | open (documentation) | 10.4 GB VM built, tight for no-cache |
+
+**Acceptance for this phase:** D4–D7 are closed with the evidence above; D1/D2/D3
+are the next operator-facing automation; D8–D11 are tracked enhancements. No
+QPU spend; no push.
+
 ## 8. Immediate next actions (this week)
 
 1. Rebuild and redeploy the stack from `895a672b`; confirm the build SHA in `/api/health`.
