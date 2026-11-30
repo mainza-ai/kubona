@@ -61,6 +61,19 @@ test('research evidence kernel is live and persistent', async ({ page }) => {
   const listed = await call('negatives_list', { path: '/tmp/ignored.jsonl', cause: 'other' });
   expect(listed.status).toBe(200);
   expect(listed.body.some((x: { summary: string }) => x.summary === negative)).toBe(true);
+});
+
+test('research evidence LLM rails are live and persistent', async ({ page }) => {
+  test.setTimeout(420_000);
+  const token = process.env.E2E_OPERATOR_TOKEN;
+  test.skip(!token, 'E2E_OPERATOR_TOKEN not set: bearer-gated research writes skipped');
+  test.skip(process.env.E2E_LIVE_LLM !== '1', 'E2E_LIVE_LLM not set: live LLM rails skipped');
+
+  await page.goto('/');
+  const apiUrl = await page.evaluate(async () => {
+    const cfg = await (await fetch('/api/config')).json() as { apiUrl?: string };
+    return cfg.apiUrl || 'http://localhost:8080';
+  });
 
   const settings = await page.evaluate(async (base) => {
     const res = await fetch(`${base}/api/llm/settings`);
