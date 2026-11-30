@@ -41,6 +41,10 @@ project evolves.
 | **Reproduction claims without output verification** | Expected-output check + cap-drop + read-only/no-network executor (RT-03) | Fixed |
 | **Non-finite calibration/twin metrics** | Finite validation at every persistence boundary (RT-04) | Fixed |
 | **Placeholder vendor/Lean/payment capabilities cited as real** | Status labels and Phase D tracking; no claim from schema rows (RT-12) | Active design |
+| **Autonomy without a mission lease duplicates work** | Server-owned mission lease, single owner, checkpoint/resume ([[autonomous-scientific-mission-mode-2026-11-29]] AS-05) | Planned M1 |
+| **“Until achieved” becomes unbounded spend** | Mission budget/time/step caps and no-progress stop (AS-04/AS-09) | Planned M1 |
+| **Math “proof” is prose or an attestation stub** | Kernel-checked proof required; attestation alone is not success (Q-106) | Planned M3 |
+| **Quantum-advantage claim without boundary evidence** | Classical anchor + boundary benchmark or `blocked` (Q-107) | Planned M4 |
 | **Uncalibrated predictions become decisions** | Conformal/calibrated intervals, coverage cards by slice, refusal when coverage is unvalidated ([[kubona-platform-research-audit-2026-11-29]]) | Active design |
 | **LLM judge bias silently gates claims** | Blind/order-swapped calibration, adversarial probes, inter-judge agreement, no single-judge gate | Active design |
 | **Bayesian/active selector overfits a small campaign set** | Shadow mode first, held-out campaign comparison, cost-aware acquisition, promote only on measured uplift | Active design |

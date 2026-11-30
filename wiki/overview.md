@@ -237,6 +237,14 @@ ledger receipt, a cited anchor), never to an assertion.
     and optional SDKs, not missing PRA mechanisms
     ([[red-team-audit-2026-11-29]]).
 
+17. **Full autonomy needs a mission controller, not another switch:** Kubona
+    has stage modes, an agentic switch, halt/rollback, plans, jobs, claims, and
+    harness-bound autoresearch loops, but no durable goal object or continuous
+    hypothesize→plan→execute→verify loop. Math proof is attestation-only and
+    quantum advantage must block without a boundary benchmark. The M0–M5 plan
+    builds the server-owned mission control plane
+    ([[autonomous-scientific-mission-mode-2026-11-29]]).
+
 - **Provenance hygiene (2026-09-27):** the `ghp_…` PAT in a gitignored clone's remote URL is
   **verified dead** (401), but the same sweep found a *live* `gho_…` token sitting in plaintext in
   `~/.git-credentials` because `credential.helper=store` is set globally — an operator-machine

@@ -286,3 +286,12 @@ promotion, PRA-15 eval runner. Remaining Phase D items are dead-code cleanup,
 stub labeling for Lean/payment/vendor placeholders, ≥75% research coverage,
 optional-SDK suite execution, and a read-only Research Evidence console panel.
 Evidence: [[red-team-audit-2026-11-29]].
+
+## Autonomous scientific mission mode (2026-11-29)
+
+The autonomy audit opened **AS-01…AS-20**: no durable mission object, no
+continuous controller, no mission budget/time caps, no checkpoint/lease, no
+math-proof synthesis, no quantum-advantage boundary adapter, no mission report
+or console. Existing autonomy is bounded stage/plan/loop control, not a goal
+pursuit. Plan **M0–M5** in
+[[autonomous-scientific-mission-mode-2026-11-29]].

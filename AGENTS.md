@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 15 source pages (see `wiki/log.md`), **190** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 121 concepts (Sections A–G
+**Contents:** 15 source pages (see `wiki/log.md`), **191** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 122 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
@@ -566,3 +566,14 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > Evidence panel is live, and Phase D is closed: the three optional-SDK tests
 > pass after `uv sync --all-extras`. Evidence:
 > [[red-team-audit-2026-11-29]]. No push.
+
+> ⚑ State update (2026-11-29, autonomous scientific mission mode): the autonomy
+> audit found bounded rails but no mission controller. Live probes: mission
+> routes **404**, autonomy/agentic routes 200, formal verification is
+> **attestation-only**, autoresearch is harness-bound. Report **AS-01…AS-20** and
+> plan **M0–M5** define the durable mission object, controller loop, experiment/
+> QEC/math/advantage adapters, signed report, console, and long-horizon eval.
+> Math proof requires a kernel-checked proof; quantum advantage requires a
+> classical anchor + boundary benchmark or returns `blocked`. No mission code
+> landed in this pass. See
+> [[autonomous-scientific-mission-mode-2026-11-29]].

@@ -86,6 +86,13 @@ The full-tree red-team audit opened **Q-102** on adopting the RT-01…RT-12
 remediation and Phase D hardening gate. It is closed below; evidence is in
 [[red-team-audit-2026-11-29]].
 
+## M · Autonomous scientific mission mode (opened and answered 2026-11-29)
+
+Q-103…Q-110 define the mission object, bounded “until achieved” semantics,
+human gates, math-proof evidence, quantum-advantage blocking, signed completion,
+server ownership, and enablement gate. Evidence and plan:
+[[autonomous-scientific-mission-mode-2026-11-29]].
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |
@@ -97,6 +104,14 @@ remediation and Phase D hardening gate. It is closed below; evidence is in
 | **Q-96** | 2026-11-29 | Require **blind, order-swapped judge calibration**; never a single LLM judge as a gate. | [[kubona-platform-research-audit-2026-11-29]] §PRA-02 |
 | **Q-95** | 2026-11-29 | Make **negative results first-class atoms** in the ledger, sampler, and datasets. | [[kubona-platform-research-audit-2026-11-29]] §PRA-08 |
 | **Q-94** | 2026-11-29 | Add **BO/active selection in shadow mode**; promote only on measured uplift over random/golden-section. | [[kubona-platform-research-audit-2026-11-29]] §PRA-04 |
+| **Q-110** | 2026-11-29 | Enable autonomy only after a **long-horizon mission benchmark** and live kill-switch test. | [[autonomous-scientific-mission-mode-2026-11-29]] §M5 |
+| **Q-109** | 2026-11-29 | Mission control is **server-owned**; the console only controls/observes it. | [[autonomous-scientific-mission-mode-2026-11-29]] §Target architecture |
+| **Q-108** | 2026-11-29 | Mission completion requires a **signed evidence bundle**; prose synthesis is never success. | [[autonomous-scientific-mission-mode-2026-11-29]] §Safety invariants |
+| **Q-107** | 2026-11-29 | Quantum-advantage missions require a **classical anchor + boundary benchmark**; otherwise `blocked`. | [[autonomous-scientific-mission-mode-2026-11-29]] §M4 |
+| **Q-106** | 2026-11-29 | Math success requires a **kernel-checked proof**; signed comparator attestation alone is not proof. | [[autonomous-scientific-mission-mode-2026-11-29]] §M3 |
+| **Q-105** | 2026-11-29 | High-risk plans and budget/risk gates remain **human-approved** in every mission mode. | [[autonomous-scientific-mission-mode-2026-11-29]] §Safety invariants |
+| **Q-104** | 2026-11-29 | “Until achieved” is **bounded autonomy**: success evidence, budget, deadline, step cap, or honest blocker. | [[autonomous-scientific-mission-mode-2026-11-29]] §Safety invariants |
+| **Q-103** | 2026-11-29 | A mission is a **first-class durable server object**, not a chat loop. | [[autonomous-scientific-mission-mode-2026-11-29]] §Mission object |
 | **Q-102** | 2026-11-29 | Adopt **RT-01…RT-12** as a standing gate: fix critical/high findings before new features; Phase D tracks cleanup, stub truth, coverage, optional-SDK suites, and the Research Evidence console panel. | [[red-team-audit-2026-11-29]] §Remaining plan |
 | **Q-101** | 2026-11-29 | **Hybrid inference:** NVIDIA cloud is the primary reasoning provider when `KUBONA_LLM_CLOUD=1`; oMLX/Ollama remain per-role fallback, local embeddings/ML, and the offline/air-gap profile. | [[kubona-platform-research-audit-2026-11-29]] §Hybrid |
 | **Q-93** | 2026-11-29 | Adopt **conformal/calibrated intervals as first-class evidence**; no claim without an interval and coverage card. | [[kubona-platform-research-audit-2026-11-29]] §PRA-01 |
