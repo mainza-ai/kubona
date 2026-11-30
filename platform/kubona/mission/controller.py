@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from kubona.mission.client import KubonaClient
 from kubona.mission.models import Mission, MissionStep
+from kubona.mission.portfolio import PortfolioCandidate, rank_portfolio
 from kubona.mission.store import MissionStore
 
 OWNER = f"pid-{os.getpid()}"
@@ -32,8 +33,27 @@ def experiment_step(mission: Mission, client: KubonaClient) -> MissionStep:
         step.status, step.reason = "blocked", f"hypothesis generation refused: {code} {gen}"
         return step
     hyps = gen.get("hypotheses", [])
-    ranked = client.tournament(mission.session_id, rounds=3)
-    order = [r.get("id") for r in ranked.get("ranking", []) if r.get("id")]
+    # Availability-aware reranking before the tournament ordering. Scores are
+    # v1 heuristics: executable spec patches are available; novelty is not
+    # upgraded when unmeasured.
+    pcs = []
+    for h in hyps:
+        pid = h.get("id")
+        if not pid:
+            continue
+        pcs.append(PortfolioCandidate(
+            candidate_id=pid, title=h.get("statement", "")[:120],
+            cognitive_availability=0.7 if h.get("novelty_status") == "measured" else 0.5,
+            execution_availability=0.9 if h.get("spec_patch") else 0.6,
+            feasibility=0.9 if h.get("spec_patch") else 0.5,
+            falsifiability=1.0 if h.get("falsifier") else 0.2,
+            evidence=0.6 if h.get("literature") else 0.4,
+            cost_usd=1.0, tags=[h.get("experiment_kind", "unknown")]))
+    ranked_portfolio = rank_portfolio(pcs)
+    tour = client.tournament(mission.session_id, rounds=3)
+    tour_order = [r.get("id") for r in tour.get("ranking", []) if r.get("id")]
+    order = [r.candidate_id for r in ranked_portfolio]
+    order = [i for i in order if i in tour_order] + [i for i in order if i not in tour_order]
     by_id = {h.get("id"): h for h in hyps}
     target = next((by_id[i] for i in order if i in by_id and by_id[i].get("spec_patch")), None)
     if target is None:
@@ -257,6 +277,12 @@ def run_mission(mission: Mission, *, store: MissionStore | None = None, client: 
         mission.report.setdefault("steps", len(mission.steps))
         mission.report.setdefault("spent_usd", mission.spent_usd)
         mission.report.setdefault("elapsed_seconds", round(time.time() - started, 3))
+        mission.report.setdefault("oversight", {
+            "approvals_required": sum(1 for st in mission.steps if st.reason.startswith("human approval required")),
+            "human_minutes": None,
+            "measured": False,
+            "note": "human minutes are not instrumented yet; approval count is measured",
+        })
         _sign_report(mission.report)
         store.save(mission)
         store.release(mission.mission_id, OWNER)

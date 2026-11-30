@@ -7,6 +7,7 @@ import json
 import sys
 import uuid
 
+from kubona.mission.benchmark_gate import load_manifest, run_gate
 from kubona.mission.client import KubonaClient
 from kubona.mission.controller import run_mission
 from kubona.mission.models import Constraints, Mission, SuccessCriteria
@@ -44,6 +45,10 @@ def main(argv: list[str] | None = None) -> int:
     resume = sub.add_parser("resume")
     resume.add_argument("mission_id")
     resume.add_argument("--max-steps", type=int, default=0)
+    bench = sub.add_parser("benchmark-gate")
+    bench.add_argument("--manifest", required=True)
+    bench.add_argument("--min-accuracy", type=float, default=0.5)
+    bench.add_argument("--max-cost", type=float, default=100.0)
 
     args = ap.parse_args(argv)
     store = MissionStore()
@@ -63,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         mission.validate()
         store.save(mission)
+        client.push_mission(sid, mission.to_dict())
         done = run_mission(mission, store=store, client=client)
+        client.push_mission(sid, done.to_dict())
         _print(done.to_dict())
         return 0 if done.status == "completed" else 1
     if args.cmd == "status":
@@ -79,6 +86,19 @@ def main(argv: list[str] | None = None) -> int:
         store.save(m)
         _print(m.to_dict())
         return 0
+    if args.cmd == "benchmark-gate":
+        version, tasks = load_manifest(args.manifest)
+        _, settings = client.req("GET", "/api/llm/settings")
+        provider, model = settings.get("active_provider"), settings.get("active_model")
+        def solve(task):
+            out = client.llm_test(provider, model, task.prompt + " Reply with only the answer.")
+            return {"answer": str(out.get("reply") or "").strip(), "integrity": bool(out.get("success")),
+                    "cost_usd": float(out.get("cost_usd") or 0),
+                    "seconds": float(out.get("duration_ms") or 0) / 1000.0}
+        report = run_gate(version, tasks, solve, min_accuracy=args.min_accuracy,
+                          max_cost_usd=args.max_cost)
+        _print(report.__dict__)
+        return 0 if report.pass_gate else 1
     if args.cmd == "resume":
         m = store.load(args.mission_id)
         if m.status in ("completed", "aborted"):
@@ -87,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         m.status = "running"
         done = run_mission(m, store=store, client=client,
                            max_steps=args.max_steps or None)
+        client.push_mission(m.session_id, done.to_dict())
         _print(done.to_dict())
         return 0 if done.status == "completed" else 1
     return 2

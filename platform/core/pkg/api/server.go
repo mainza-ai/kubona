@@ -2583,6 +2583,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		s.handleDiscoveryClaimsRoute(w, r, sid, rest)
 		return
 	}
+	if sid, rest, ok := missionSubpath(id); ok {
+		s.handleMissionRoute(w, r, sid, rest)
+		return
+	}
 	if strings.HasSuffix(id, "/formal-verifications") {
 		s.handleFormalVerification(w, r, strings.TrimSuffix(id, "/formal-verifications"))
 		return

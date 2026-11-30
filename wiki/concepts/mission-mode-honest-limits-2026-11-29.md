@@ -319,12 +319,26 @@ hardware may not produce one.
 - **M13** oversight capacity.
 - **M14** external benchmark gate.
 
+## Implementation status (2026-11-29)
+
+| Plan | Status | Evidence |
+|---|---|---|
+| **M8** Lean service/proof loop/formalization auditor | **Implemented as host/CI modules** | `math_service.py`: Lean CLI runner, bounded proof loop, conservative formalization audit; refuses without Lean |
+| **M9** proof benchmark | **Implemented** | `proof_benchmark.py`: kernel-success + false-proof refusal; tests |
+| **M10** advantage registry/challenger/certificate | **Implemented harness** | `advantage.py`: versioned registry, classical runner, interval-separation certificate; actual advantage external |
+| **M11** server mission API + console | **Implemented** | Go `/api/sessions/{id}/missions`, atomic state, Mission Control tab; live API/Playwright |
+| **M12** availability portfolio | **Implemented module + selection** | `portfolio.py` multi-objective ranking/diversity; experiment adapter reranks candidates |
+| **M13** oversight capacity | **Implemented measurement module** | `oversight.py` human minutes/approval rate/integrity stops; mission reports approval count, human minutes not yet instrumented |
+| **M14** external benchmark gate | **Implemented gate/CLI** | `benchmark_gate.py` + `kubona mission benchmark-gate`; versioned manifest, integrity/cost/accuracy fail-closed; ASB lab service external |
+
 ## Verification performed
 
 - Live mission experiments: experiment completed with signed report; math and
   advantage blocked with exact reasons.
-- Live App/API: mission 404 before runner; current runner CLI; `kubona mission`
-  tests 7; full Python 1,482 passed / 0 skips; Playwright 38/38; Go green.
+- Live App/API: mission state fetched through the server API; Mission Control
+  tab live; `kubona mission` tests **13**; benchmark gate passed through the
+  live model; math/advantage fail-closed. Full Python **1,488 passed / 0 skips**;
+  Playwright **39/39**; Go green.
 - Frontier sources: h1, AlphaProof Nexus, MathAtlas, ICML autoformalization
   audit, LeanDojo, IBM verifiable advantage + classical challenge, Temporal/
   LangGraph, REE/ASB/AstaBench/SCI-AGENT-EXAM.

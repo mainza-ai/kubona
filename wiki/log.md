@@ -7785,3 +7785,8 @@ skipped is the exact failure this incident is about:
 
 - Deep dive on proof synthesis/formalization faithfulness, advantage certification, server mission control, availability portfolio, oversight capacity, and external benchmarks. Evidence: AlphaProof Nexus/h1/LeanDojo/MathAtlas/ICML autoformalization audit; IBM verifiable advantage + classical challenge; REE/ASB/AstaBench/SCI-AGENT-EXAM; Temporal/LangGraph; Lacuna proof/oversight/active-selection directions.
 - Added [[mission-mode-honest-limits-2026-11-29]] with HL-01…HL-21, M8–M14, Q-119…Q-126. No code landed; no push.
+
+## [2026-11-29] decision | M8–M14 mission-limit implementations
+
+- M8 host/CI Lean service + proof loop + formalization auditor; M9 proof benchmark; M10 advantage registry/classical challenger/certificate; M11 server mission API + Mission Control console; M12 availability portfolio; M13 oversight-capacity measurement; M14 versioned external benchmark gate CLI.
+- Live: mission state server API, Mission Control Playwright, benchmark gate through live model; Python 1,488/0 skips, Playwright 39/39, Go green. Lean/advantage remain fail-closed without external proof/challenger. No push.

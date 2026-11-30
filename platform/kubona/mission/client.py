@@ -98,5 +98,15 @@ class KubonaClient:
             time.sleep(0.5)
         raise TimeoutError(f"plan {plan_id} did not settle")
 
+    def llm_test(self, provider: str, model: str, prompt: str) -> dict:
+        code, out = self.req("POST", "/api/llm/test",
+                             {"role": "copilot", "provider": provider, "model": model, "prompt": prompt})
+        if code != 200:
+            return {"success": False, "error": f"HTTP {code}", "raw": out}
+        return out
+
+    def push_mission(self, session_id: str, mission: dict) -> tuple[int, dict]:
+        return self.req("POST", f"/api/sessions/{session_id}/missions", {"mission": mission})
+
     def post_formal_attestation(self, session_id: str, attestation: dict) -> tuple[int, dict]:
         return self.req("POST", f"/api/sessions/{session_id}/formal-verifications", attestation)
