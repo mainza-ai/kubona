@@ -23,8 +23,8 @@ status: tracked
 | Host RAM | 137 GB |
 | Colima VM before stop | **50.7 GB resident** (39.6% of host); `colima` CLI was unusable because the host `mck` passwd record is missing (uid 506) |
 | Action | stopped the Colima VM/hostagent/usernet; free pages recovered; Docker Desktop left running |
-| Stack | rebuilt on Docker Desktop from HEAD `1ecf9cc5` |
-| Health | `commit=1ecf9cc5`, `built_at=2026-11-30T22:29:14Z`, status healthy |
+| Stack | rebuilt on Docker Desktop from HEAD `1ecf9cc5`; final kubonad after the verifier/harness fixes is `eb594baf` |
+| Health | `commit=eb594baf`, `built_at=2026-11-30T23:05:28Z`, status healthy; capabilities 200 |
 | Sandbox | `sandboxd` + `runc` development fallback, read-only/net-none/cap-drop container; reported honestly as `runtime=runc`, not gVisor |
 
 Docker Desktop BuildKit could not resolve `auth.docker.io` and the macOS
@@ -223,7 +223,7 @@ go test ./pkg/verify:              ok
 QEC mission:                       reproduced, signed
 Experiment mission:                committed 1.0 / measured 0.0, signed
 Autoresearch loop:                 2 steps, metric 5.9139, consumed $0.0013998 preserved
-Health:                            1ecf9cc5 / 2026-11-30T22:29:14Z, healthy
+Health:                            eb594baf / 2026-11-30T23:05:28Z, healthy; capabilities 200
 ```
 
 Known limits: no QPU spend; full OAI Lean 4.36 tree / `RadialMoments` remains a
