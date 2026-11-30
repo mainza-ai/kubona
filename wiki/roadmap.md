@@ -249,6 +249,13 @@ layer** (maintainer synthesis).
 > REE/ASB-style benchmark gate. Report:
 > [[mission-mode-honest-limits-2026-11-29]].
 
+> ⚑ Gate-status update (2026-11-29, external dependencies): **D1–D6** —
+> sync `submodules/math` (stale Oct 6 vs upstream Nov 25), keep Lean 4.34.1
+> compiler/image, gate QPU work on next-cycle/paid budget (19 s remain), add
+> **ASB** as pinned `submodules/asb` + `asb-lab` replay/twin sidecar, and admit
+> only MIT/Apache lab frameworks (MADSci/ARES sidecars; Uni-Lab GPL/proprietary
+> excluded). Report: [[external-dependencies-audit-2026-11-29]].
+
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
 > **Status (2026-08-16):** skeleton committed under `platform/` — four MCP servers

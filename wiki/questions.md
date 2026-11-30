@@ -101,6 +101,12 @@ formalization faithfulness, advantage certification, multi-objective portfolio,
 oversight-capacity stops, external benchmark gates, and honest blocked
 reporting. Evidence/plan: [[mission-mode-honest-limits-2026-11-29]].
 
+## O · External dependencies (opened and answered 2026-11-29)
+
+Q-127…Q-132 close Lean 4 submodule/toolchain, IBM QPU spend, ASB submodule/sidecar,
+optional lab frameworks, and benchmark-data licensing. Evidence:
+[[external-dependencies-audit-2026-11-29]].
+
 ## Closed
 
 | # | Closed | Answer (one line) | Where it landed |
@@ -112,6 +118,12 @@ reporting. Evidence/plan: [[mission-mode-honest-limits-2026-11-29]].
 | **Q-96** | 2026-11-29 | Require **blind, order-swapped judge calibration**; never a single LLM judge as a gate. | [[kubona-platform-research-audit-2026-11-29]] §PRA-02 |
 | **Q-95** | 2026-11-29 | Make **negative results first-class atoms** in the ledger, sampler, and datasets. | [[kubona-platform-research-audit-2026-11-29]] §PRA-08 |
 | **Q-94** | 2026-11-29 | Add **BO/active selection in shadow mode**; promote only on measured uplift over random/golden-section. | [[kubona-platform-research-audit-2026-11-29]] §PRA-04 |
+| **Q-132** | 2026-11-29 | Benchmark data keeps **licence/provenance per task**; no silent relicensing of CC-BY/CC-BY-SA/ODC-By content. | [[external-dependencies-audit-2026-11-29]] §Decisions |
+| **Q-131** | 2026-11-29 | MADSci/ARES are optional **MIT sidecars**; Uni-Lab-OS is **not submodule-compatible** (GPL + proprietary drivers). | [[external-dependencies-audit-2026-11-29]] §Other options |
+| **Q-130** | 2026-11-29 | Adopt **ASB** as pinned `submodules/asb` + `asb-lab` sidecar (replay/twin first). | [[external-dependencies-audit-2026-11-29]] §ASB |
+| **Q-129** | 2026-11-29 | QPU experiments require **next-cycle or paid spend** with pre-registered seconds/claims; 19 s remaining is insufficient. | [[external-dependencies-audit-2026-11-29]] §QPU |
+| **Q-128** | 2026-11-29 | Keep comparator/toolchain at **4.34.1** until upstream comparator support; 4.36 is a separate reversible experiment. | [[external-dependencies-audit-2026-11-29]] §Lean |
+| **Q-127** | 2026-11-29 | **Lean 4 compiler is not a submodule**; use `lean-toolchain` + pinned image. `submodules/math` is the formalization corpus and must be synced separately. | [[external-dependencies-audit-2026-11-29]] §Lean |
 | **Q-126** | 2026-11-29 | External capability gaps (proof synthesis, advantage) are reported as **blocked**, never faked. | [[mission-mode-honest-limits-2026-11-29]] §Decisions |
 | **Q-125** | 2026-11-29 | External benchmarks are **enablement gates**, not marketing; version/date must be recorded. | [[mission-mode-honest-limits-2026-11-29]] §Limit 6 |
 | **Q-124** | 2026-11-29 | Oversight capacity is a **first-class stop condition**, measured in human minutes/approval load. | [[mission-mode-honest-limits-2026-11-29]] §Limit 5 |
