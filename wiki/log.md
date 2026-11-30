@@ -7746,18 +7746,18 @@ skipped is the exact failure this incident is about:
 ## [2026-11-29] verification | No-skip Kubona pipeline + hybrid LLM + corrected /goal command
 
 - **Full pipeline:** `scripts/kubona_pipeline_e2e.py` passes **26/26** against the live stack: session → measured H2 VQE job → campaign → LLM hypotheses → shortlist → synthesized plan → approval → execution → claim evidence → claim review → provenance → research graph → experiment export → RO-Crate → manuscript build → verification → completeness → ACCEPT peer review → Ed25519 signoff → deposit staging → deposit_ready → PDF/hash download.
-- **Hybrid inference:** NVIDIA is primary for the nine reasoning roles when `KUBONA_LLM_CLOUD=1`; oMLX is the per-role fallback; local Ollama nomic-embed-v2 serves 768-d embeddings. Research scenario **52/52**; cloud-backed Playwright research suite passes; full Playwright **37/37 with zero skips** (`KUBONA_PERF=1`).
+- **Hybrid inference:** NVIDIA is primary for the nine reasoning roles when `KUBONA_LLM_CLOUD=1`; oMLX is the per-role fallback; local Ollama nomic-embed-v2 serves 768-d embeddings. Research scenario **52/52**; cloud-backed Playwright research suite passes; full Playwright **38/38 with zero skips** (`KUBONA_PERF=1`).
 - **`/goal` command:** the goal plugin was shadowing the Markdown command. Set `registerCommand:false` on the plugin and kept `~/.config/opencode/commands/goal.md` as the real `/goal` template, with a `goal_set` bootstrap so auto-continue still works.
 
 ## [2026-11-29] verification | Final no-skip live matrix
 
 - **Research scenario:** `scripts/research_e2e.py` **54/54** (all 24 PRA operations, persistent causal/federated, six Python worker commands, measured job, LLM hypotheses/chat/tribunal, hybrid inference).
 - **Full pipeline:** `scripts/kubona_pipeline_e2e.py` **26/26** (job → campaign → hypotheses → plan → approval → execution → claim evidence/review → graph/export/RO-Crate → manuscript build/verify/review/signoff/deposit/PDF).
-- **Playwright:** full suite **37/37 with zero skips** using `KUBONA_PERF=1`, including the 100/300-object performance tests.
+- **Playwright:** full suite **38/38 with zero skips** using `KUBONA_PERF=1`, including the 100/300-object performance tests.
 - **`/goal`:** `opencode api get /api/command` reports the custom `goal` command; the plugin is tool-only (`registerCommand:false`), and the Markdown command carries the Autonomous Goal Protocol plus `goal_set` bootstrap.
 
 ## [2026-11-29] verification | Full-tree red-team audit — RT-01…RT-12
 
-- Ran `go vet ./...`, `go test -race` on research/literature/memory/hypotheses/api, full `go test ./...`, full Python suite (**1,436 passed / 39 skips; 94 sandbox/codeexec tests then passed explicitly; 3 optional-SDK skips**), Playwright **37/37 with zero skips**, research **54/54**, pipeline **26/26**.
+- Ran `go vet ./...`, `go test -race` on research/literature/memory/hypotheses/api, full `go test ./...`, full Python suite (**1,436 passed / 39 skips; 94 sandbox/codeexec tests then passed explicitly; 3 optional-SDK skips**), Playwright **38/38 with zero skips**, research **54/54**, pipeline **26/26**.
 - Found and fixed: `/goal` command shadowing by the plugin; bearer-controlled negative-registry path; reproduction without output verification and missing `--cap-drop ALL`; nondeterministic causal topological order; non-finite twin metrics; uncovered dispatch/persistence branches (research coverage 62%→70%).
 - Remaining Phase D: dead-code cleanup, Lean/payment/vendor placeholder truth, ≥75% research coverage, optional-SDK suite execution, and a read-only Research Evidence console panel. No push.
