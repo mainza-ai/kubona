@@ -23,6 +23,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -129,6 +130,10 @@ func (s *Server) authorizeSessionRead(w http.ResponseWriter, r *http.Request, se
 // each endpoint's legacy ghost behavior (404 or empty list) continues
 // untouched — the gate only narrows what was previously cross-tenant.
 func (s *Server) authorizeKnownSession(w http.ResponseWriter, r *http.Request, sessionID string) (*session.Session, bool) {
+	if strings.TrimSpace(sessionID) == "" {
+		WriteAPIError(w, "bad_request", "session_id is required", nil)
+		return nil, false
+	}
 	// In multi-lab mode, require valid caller credentials BEFORE checking
 	// whether sessionID exists so unauthenticated probes cannot enumerate
 	// session IDs or write against ghost session IDs.
@@ -144,7 +149,13 @@ func (s *Server) authorizeKnownSession(w http.ResponseWriter, r *http.Request, s
 					return nil, false
 				}
 			}
-			return nil, true
+			// A ghost session is a 404 on every session-scoped surface.
+			// Returning 200 with an empty projection made the contract
+			// depend on which handler forgot its own nil check (2026-11-30
+			// E2E audit AUTH-01). The caller already authenticated above,
+			// so this reveals nothing an authenticated caller cannot list.
+			WriteAPIError(w, "ghost_session", fmt.Sprintf("unknown session %q: refusing to read another session", sessionID), nil)
+			return nil, false
 		}
 		http.Error(w, "session lookup failed", http.StatusInternalServerError)
 		return nil, false

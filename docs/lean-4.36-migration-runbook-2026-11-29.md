@@ -37,6 +37,10 @@ lake update && lake exe cache get
 PYTHONPATH=platform platform/.venv/bin/python scripts/comparator-export-verify.py \
   --lean-dir /tmp/lean436-proof --challenge Challenge --solution Solution \
   --theorems demo_add --image kubona-lean:4.36.0 --toolchain 4.36.0
+# Relative --challenge-export/--solution-export paths resolve against --work-dir.
+# The signed attestation records sandbox_mode, kernel_sandbox, sandbox_image, and
+# isolation_note; export replay is container-isolated with the kernel sandbox
+# disabled by design for NDJSON replay.
 
 # L4: source-mode comparator (Linux userns host)
 lake comparator --config ComparatorChallenges/<Name>.json --paranoid

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
@@ -28,8 +29,15 @@ func runSandboxd(args []string) int {
 		return 2
 	}
 	if *runtime != "runsc" {
-		fmt.Fprintln(os.Stderr, "sandboxd: refusing a non-gVisor runtime; only runsc is supported")
-		return 1
+		// runc is a deliberate development fallback for hosts without gVisor
+		// (e.g. macOS Docker Desktop/Colima). Production should use runsc;
+		// the health endpoint repeats this check and reports the weaker
+		// boundary. Never silently accept an arbitrary runtime.
+		if *runtime != "runc" || strings.TrimSpace(os.Getenv("KUBONA_SANDBOX_ALLOW_RUNC")) != "1" {
+			fmt.Fprintln(os.Stderr, "sandboxd: refusing a non-gVisor runtime; only runsc is supported (set KUBONA_SANDBOX_ALLOW_RUNC=1 for the development runc fallback)")
+			return 1
+		}
+		fmt.Fprintln(os.Stderr, "sandboxd: WARNING runc fallback enabled (development only; no gVisor kernel boundary)")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

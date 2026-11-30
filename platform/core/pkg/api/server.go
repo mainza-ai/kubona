@@ -1097,6 +1097,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version":   version.Version,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 	}
+	if version.Commit != "" {
+		health["commit"] = version.Commit
+	}
+	if version.BuiltAt != "" {
+		health["built_at"] = version.BuiltAt
+	}
 	// S2: disk readings ride along when a guard is attached (additive —
 	// existing health consumers keep working).
 	if s.diskGuard != nil {
@@ -3351,7 +3357,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	if multiProposal {
 		display += "\n\n⚠️ Multiple proposals generated — ambiguous intent, none kept. Resubmit one."
 	}
+	preSummary := display
 	display = sanitizeCopilotReply(display)
+	display = ensureAssistantText(display, observations, proposalJSON != nil)
 	assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", display, proposalJSON)
 	proposalID, proposalDigest, proposalErr := "", "", ""
 	if assistantMsg != nil && proposalJSON != nil {
@@ -3383,7 +3391,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		assistantMsg.UsageJSON = streamUsage
 	}
 
-	streamOutcome := chatOutcome(display, proposalJSON != nil, streamErr)
+	streamOutcome := chatOutcome(preSummary, proposalJSON != nil, streamErr)
 	if streamRes.Finish == "length" {
 		streamOutcome += " (truncated at token budget)"
 	}
@@ -3829,6 +3837,7 @@ func (s *Server) generateCopilotResponse(ctx context.Context, sessionID, content
 	if proposalJSON == nil {
 		proposalJSON = s.fallbackProposal(content, reply)
 	}
+	reply = ensureAssistantText(reply, observations, proposalJSON != nil)
 
 	return reply, proposalJSON, observations, nil
 }
@@ -4338,7 +4347,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleJobByID(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/api/jobs/")
 	if id == "" {
-		http.Error(w, "missing job id", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "missing job id", nil)
 		return
 	}
 	if r.Method == http.MethodPost && strings.HasSuffix(id, "/resolve") {
@@ -4384,7 +4393,7 @@ func (s *Server) handleJobByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed for /api/jobs/{id}", nil)
 		return
 	}
 	// W2.2: tenant-scoped job reads — the caller names the session they
@@ -4393,26 +4402,26 @@ func (s *Server) handleJobByID(w http.ResponseWriter, r *http.Request) {
 	// across labs). Missing scope 400s, ghosts 404, tenant mismatch 403.
 	scopeSession := r.URL.Query().Get("session_id")
 	if scopeSession == "" {
-		http.Error(w, "session_id is required: job reads are tenant-scoped", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "session_id is required: job reads are tenant-scoped", nil)
 		return
 	}
 	scopeSess, gerr := s.sessionMgr.GetSession(scopeSession)
 	if gerr != nil {
-		http.Error(w, fmt.Sprintf("unknown session %q: refusing to read another session", scopeSession), http.StatusNotFound)
+		WriteAPIError(w, "ghost_session", fmt.Sprintf("unknown session %q: refusing to read another session", scopeSession), nil)
 		return
 	}
 	job, err := s.jobRunner.GetJob(id)
 	if err != nil {
-		http.Error(w, "job not found", http.StatusNotFound)
+		WriteAPIError(w, "not_found", "job not found", nil)
 		return
 	}
 	jobSess, jerr := s.sessionMgr.GetSession(job.SessionID)
 	if jerr != nil {
-		http.Error(w, "job session unknown: refusing cross-tenant read", http.StatusForbidden)
+		WriteAPIError(w, "forbidden", "job session unknown: refusing cross-tenant read", nil)
 		return
 	}
 	if jobSess.TenantID != scopeSess.TenantID {
-		http.Error(w, "job belongs to another tenant: refused", http.StatusForbidden)
+		WriteAPIError(w, "forbidden", "job belongs to another tenant: refused", nil)
 		return
 	}
 	if !s.authorizeSessionRead(w, r, scopeSess) {
@@ -4504,6 +4513,10 @@ func (s *Server) handleLoops(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := decodeStrict(r, &req); err != nil {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid request body: %v", err), nil)
+			return
+		}
+		if req.MaxSteps <= 0 {
+			WriteAPIError(w, "bad_request", "maxSteps must be greater than 0", nil)
 			return
 		}
 		if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
@@ -6641,6 +6654,19 @@ func (s *Server) handleAutoresearchStart(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// AG-17/F1: a loop cannot evaluate without the sandboxed quantum runner.
+	// Refuse BEFORE any reservation, baseline run, or LLM call — a missing
+	// runner must never burn tokens to discover itself.
+	if available, reason := s.sandboxRunner.Availability(); !available {
+		if strings.TrimSpace(reason) == "" {
+			reason = "sandbox execution unavailable: no Docker daemon/image and no sandboxd sidecar"
+		}
+		WriteAPIError(w, "runner_unavailable", "autoresearch refused before spend: "+reason, map[string]any{
+			"session_id": req.SessionID, "harness_id": req.HarnessID, "runner_reason": reason,
+		})
+		return
+	}
+
 	// S1: claim-or-replay after all 400-validation, before the baseline
 	// run (the first spend-adjacent work). A replayed start returns the
 	// original loop state — never a second loop.
@@ -7937,6 +7963,13 @@ func (s *Server) handleHFDownloadAction(w http.ResponseWriter, r *http.Request) 
 		}
 		err := s.hfClient.CancelDownload(taskID)
 		if err != nil {
+			var terminal *hf.TerminalTaskError
+			if errors.As(err, &terminal) {
+				// Idempotent cancel: the worker won the race and the task is
+				// already settled. Report the terminal status, not a 404.
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": taskID, "status": terminal.Status})
+				return
+			}
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}

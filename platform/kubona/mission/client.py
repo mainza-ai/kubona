@@ -85,6 +85,10 @@ class KubonaClient:
         code, out = self.req("GET", f"/api/sessions/{session_id}/plans")
         return out.get("plans", []) if code == 200 else []
 
+    def session(self, session_id: str) -> dict:
+        code, body = self.req("GET", f"/api/sessions/{session_id}")
+        return body if code == 200 else {}
+
     def claims(self, session_id: str) -> list[dict]:
         code, out = self.req("GET", f"/api/sessions/{session_id}/claims")
         return out.get("claims", []) if code == 200 else []
@@ -97,6 +101,35 @@ class KubonaClient:
                     return p
             time.sleep(0.5)
         raise TimeoutError(f"plan {plan_id} did not settle")
+
+    def experiment(self, session_id: str, spec: dict, budget_usd: float = 1.0) -> tuple[int, dict]:
+        return self.req("POST", "/api/experiments", {
+            "session_id": session_id, "spec": spec,
+            "budget_usd": budget_usd,
+            "request_id": f"mission-exp-{os.getpid()}-{time.time_ns()}",
+        })
+
+    def job(self, session_id: str, job_id: str) -> tuple[int, dict]:
+        return self.req("GET", f"/api/jobs/{job_id}?session_id={session_id}")
+
+    def wait_job(self, session_id: str, job_id: str, timeout: int = 300) -> dict:
+        deadline = time.time() + timeout
+        last: dict = {}
+        while time.time() < deadline:
+            code, body = self.job(session_id, job_id)
+            last = body.get("job", {}) if code == 200 else last
+            status = str(last.get("status", "")).lower()
+            if status in ("completed", "failed", "cancelled"):
+                return last
+            time.sleep(0.5)
+        return last
+
+    def qec_run(self, run_id: str) -> dict:
+        code, body = self.req("GET", f"/api/qec/runs/{run_id}")
+        return body.get("run", {}) if code == 200 else {}
+
+    def qec_claim(self, session_id: str, body: dict) -> tuple[int, dict]:
+        return self.req("POST", "/api/qec/claims", {"session_id": session_id, **body})
 
     def llm_test(self, provider: str, model: str, prompt: str) -> dict:
         code, out = self.req("POST", "/api/llm/test",

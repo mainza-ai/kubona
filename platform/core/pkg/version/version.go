@@ -22,6 +22,10 @@ var Version = "dev"
 // this injection a publication archive cannot state the code it came from.
 var Commit = ""
 
+// BuiltAt is the UTC image-build timestamp injected at link time. It lets a
+// reader distinguish "which commit" from "how old is this deployment".
+var BuiltAt = ""
+
 func init() {
 	if Version != "dev" {
 		return

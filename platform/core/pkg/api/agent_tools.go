@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -391,6 +392,111 @@ func (s *Server) registerAgentTools() *tools.Registry {
 	})
 
 	_ = r.Register(tools.Definition{
+		Name: "run_experiment",
+		Description: "Submit a structured Kubona experiment on the LOCAL simulator and return the measured result. " +
+			"Use this for VQE, geometry optimization, repeated VQE, PES, QAOA, excited state, reaction energy, spin chain, " +
+			"thermodynamic limit, lattice dynamics, conjecture, and every qec_* kind. It is the structured rail: prefer it " +
+			"over submit_local_sim for experiment requests. Hardware is refused here; a hardware run needs a proposal and " +
+			"the approval gate. At most one experiment dispatch per turn.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"spec": map[string]any{
+					"type":                 "object",
+					"description":          "Experiment spec. kind is required (vqe, pes, qaoa, spin_chain, qec_distance, ...). Include molecule/shots/layers/max_iterations or the kind-specific fields.",
+					"additionalProperties": true,
+				},
+				"budget_usd": map[string]any{"type": "number", "description": "Positive spend ceiling; local simulator jobs settle at measured cost ($0.00). Default 1.0, capped at 5.0."},
+			},
+			"required": []any{"session_id", "spec"},
+		},
+		Capability: "experiments:submit-local",
+		ReadOnly:   false,
+		// Same B6 threat argument as submit_local_sim: local-only, one
+		// dispatch per turn, full admission. It cannot spend QPU money.
+		AllowAfterUntrusted: true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string         `json:"session_id"`
+				Spec      map[string]any `json:"spec"`
+				BudgetUSD float64        `json:"budget_usd"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(a.SessionID) == "" {
+				return nil, fmt.Errorf("session_id is required")
+			}
+			if a.Spec == nil || len(a.Spec) == 0 {
+				return nil, fmt.Errorf("spec is required: include kind and the experiment fields")
+			}
+			if _, err := s.requireToolSession("run_experiment", a.SessionID); err != nil {
+				return nil, err
+			}
+			if err := s.requireDispatchAutonomy(a.SessionID); err != nil {
+				return nil, err
+			}
+			// The copilot tool rail is local-only. Never let a model-issued
+			// spec name a hardware backend; hardware goes through a proposal
+			// and the signed mandate gate.
+			a.Spec["requested_backend"] = "local_simulator"
+			budget := a.BudgetUSD
+			if budget <= 0 {
+				budget = 1.0
+			}
+			if budget > 5.0 {
+				budget = 5.0
+			}
+			jobType, err := validateExperimentRequest(a.Spec, "", budget)
+			if err != nil {
+				return nil, err
+			}
+			params, err := json.Marshal(a.Spec)
+			if err != nil {
+				return nil, err
+			}
+			job, err := s.jobRunner.SubmitJob(a.SessionID, jobType, json.RawMessage(params))
+			if err != nil {
+				return nil, err
+			}
+			// Wait a bounded time for the local result so the model can
+			// summarize measured values in the same turn. A slow job stays
+			// queued and the model can call get_job.
+			deadline := time.Now().Add(120 * time.Second)
+			for time.Now().Before(deadline) {
+				current, jerr := s.jobRunner.GetJob(job.ID)
+				if jerr == nil && current != nil {
+					job = current
+					if current.Status == pb.JobStatus_JOB_STATUS_COMPLETED ||
+						current.Status == pb.JobStatus_JOB_STATUS_FAILED ||
+						current.Status == pb.JobStatus_JOB_STATUS_CANCELLED {
+						break
+					}
+				}
+				select {
+				case <-ctx.Done():
+					return map[string]any{"job_id": job.ID, "job_type": jobType, "status": jobStatusName(job), "note": "wait cancelled; poll get_job"}, nil
+				case <-time.After(300 * time.Millisecond):
+				}
+			}
+			out := map[string]any{
+				"job_id":   job.ID,
+				"job_type": jobType,
+				"status":   jobStatusName(job),
+				"backend":  jobBackend(job),
+			}
+			if len(job.ResultJSON) > 0 {
+				var result any
+				if json.Unmarshal(job.ResultJSON, &result) == nil {
+					out["result"] = result
+				}
+			}
+			return out, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
 		Name:        "recall_memory",
 		Description: "Recall prior lab experiences relevant to a query (tenant-scoped associative memory). Returns snippets with similarity scores, newest-relevant first.",
 		Parameters: map[string]any{
@@ -492,7 +598,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 
 	_ = r.Allow(CopilotRole,
 		"get_anchor", "get_campaign", "list_jobs", "get_job",
-		"recent_events", "query_literature", "submit_local_sim",
+		"recent_events", "query_literature", "submit_local_sim", "run_experiment",
 		"recall_memory", "load_skill",
 	)
 	// Tribunal specialist roles observe through the same read-only set.
@@ -540,6 +646,17 @@ func jobBackend(j *jobs.Job) string {
 // non-streamed completions; the visible answer still streams afterwards.
 // Any failure (no tools, provider error, dispatch refusal) returns the base
 // history unchanged, so the caller degrades to exactly today's behavior.
+var experimentIntent = regexp.MustCompile(`(?i)\b(vqe|pes|qaoa|spin[ -]?chain|qec|conjecture|geometry[ -]?optimi[sz]ation|excited[ -]?state|reaction[ -]?energy|thermodynamic|lattice[ -]?dynamics)\b`)
+
+func lastUserContent(messages []llm.ChatMessage) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			return messages[i].Content
+		}
+	}
+	return ""
+}
+
 func (s *Server) resolveWithTools(ctx context.Context, sessionID string, base []llm.ChatMessage) ([]llm.ChatMessage, []ToolObservation) {
 	if s.toolRegistry == nil || s.llmClient == nil {
 		return base, nil
@@ -550,6 +667,14 @@ func (s *Server) resolveWithTools(ctx context.Context, sessionID string, base []
 	}
 	hist := append([]llm.ChatMessage(nil), base...)
 	hist = append(hist, llm.ChatMessage{Role: "system", Content: toolContextPreamble(sessionID)})
+	// An explicit experiment request is not satisfied by read-only inspection.
+	// The model may otherwise stop after get_anchor/list_jobs (observed with
+	// the local 8-bit model on 2026-11-30). The directive names the required
+	// tool; the tool itself still passes the full admission and one-dispatch
+	// bound, so this is a routing hint, not an authority grant.
+	if experimentIntent.MatchString(lastUserContent(base)) {
+		hist = append(hist, llm.ChatMessage{Role: "system", Content: "[TOOL DIRECTIVE] The user requested an experiment. You MUST call run_experiment with a complete spec (kind, molecule/shots/layers or kind-specific fields). Read-only tools alone do not satisfy the request. After the result, report the measured energy or metric and the classical anchor; never invent a number."})
+	}
 	// B5: observations are addressable as [oN] so numeric claims can be
 	// checked deterministically after the reply.
 	var observations []ToolObservation
@@ -637,9 +762,9 @@ loop:
 			// Per-turn write bound: at most one simulator dispatch per
 			// turn. Further submit calls refuse with the bound stated —
 			// the model can propose, never spam the queue.
-			if c.Name == "submit_local_sim" {
+			if c.Name == "submit_local_sim" || c.Name == "run_experiment" {
 				if submits >= 1 {
-					derr = fmt.Errorf("per-turn dispatch bound reached (1): further submits refused; batch circuits into one proposal instead")
+					derr = fmt.Errorf("per-turn experiment dispatch bound reached (1): further submits refused; batch the run into one experiment instead")
 				} else {
 					submits++
 				}

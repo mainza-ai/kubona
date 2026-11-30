@@ -1404,6 +1404,14 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	if seedVal == 0 {
 		seedVal = 7
 	}
+	decoderLatencyUs := numField(res, "decoder_latency_us")
+	runtimeS := numField(res, "runtime_s")
+	if runtimeS == 0 && decoderLatencyUs > 0 && shots > 0 {
+		// The memory simulator reports decoder time per shot, not wall time.
+		// Record the measured decoder runtime as a lower bound so the ledger
+		// can expose a latency budget instead of silently dropping it.
+		runtimeS = decoderLatencyUs * float64(shots) / 1e6
+	}
 	rec := ledger.QecRunRecord{
 		RunID:                "qec_" + j.ID,
 		SessionID:            j.SessionID,
@@ -1426,11 +1434,12 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		CILow:                ciLow,
 		CIHigh:               ciHigh,
 		CILevel:              0.99,
+		RuntimeS:             runtimeS,
 		ArtifactManifestHash: strField(res, "manifest_hash", "artifact_sha256"),
 		ExecutionStatus:      "completed",
 		MeasurementStatus:    "valid",
 		ScientificOutcome:    "supports",
-		Notes:                fmt.Sprintf("auto-recorded from job %s (%s)", j.ID, j.JobType),
+		Notes:                fmt.Sprintf("auto-recorded from job %s (%s); decoder_latency_us=%.3f", j.ID, j.JobType, decoderLatencyUs),
 	}
 	_, _ = r.ledger.RecordQecRun(rec)
 }

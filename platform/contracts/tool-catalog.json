@@ -1,5 +1,5 @@
 {
-  "digest": "edf6c3a02cf47660c85178d8a534036c34504f80ca07e441734cf554f88438d7",
+  "digest": "c475a4a11eaec635c6f61708d90ecbee2953f96f8c21e8c019948db97b9467c7",
   "generated_by": "go test ./pkg/api/ -run TestToolCatalogMatchesCheckedIn -update",
   "tools": [
     {
@@ -103,6 +103,14 @@
         "device-auditor",
         "disconfirmation-officer",
         "epistemic-scribe"
+      ]
+    },
+    {
+      "name": "run_experiment",
+      "capability": "experiments:submit-local",
+      "read_only": false,
+      "roles": [
+        "copilot"
       ]
     },
     {

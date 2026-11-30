@@ -76,7 +76,12 @@ class Mission:
     created_at: str = ""
     updated_at: str = ""
     checkpoint: int = 0
-    spent_usd: float = 0.0
+    # spent_usd is the measured ledger spend (None until measured). The
+    # admission ceiling consumed by executed plans is budget_committed_usd.
+    spent_usd: float | None = None
+    budget_committed_usd: float = 0.0
+    measured_spend_usd: float | None = None
+    spend_baseline_usd: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -86,6 +91,18 @@ class Mission:
         success = SuccessCriteria(**raw.pop("success"))
         constraints = Constraints(**raw.pop("constraints"))
         steps = [MissionStep(**s) for s in raw.pop("steps", [])]
+        # Historical missions wrote the committed ceiling into spent_usd.
+        # Migrate that value to budget_committed_usd and leave measured spend
+        # unset until the ledger is read (never relabel a ceiling as spend).
+        legacy_spent = raw.pop("spent_usd", None)
+        if "budget_committed_usd" not in raw:
+            # Pre-2026-11-30 rows only had spent_usd, which was the committed
+            # ceiling. Migrate it to the committed field; measured stays unset.
+            raw["budget_committed_usd"] = float(legacy_spent or 0.0)
+        else:
+            # New rows carry both: spent_usd is the measured alias and must
+            # survive a round-trip.
+            raw["spent_usd"] = legacy_spent
         return cls(success=success, constraints=constraints, steps=steps, **raw)
 
     def validate(self) -> None:

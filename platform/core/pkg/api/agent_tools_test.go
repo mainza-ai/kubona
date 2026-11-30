@@ -24,7 +24,7 @@ func TestCopilotToolRegistration(t *testing.T) {
 	want := map[string]bool{
 		"get_anchor": false, "get_campaign": false, "list_jobs": false,
 		"get_job": false, "recent_events": false, "query_literature": false,
-		"submit_local_sim": false, "recall_memory": false, "load_skill": false,
+		"submit_local_sim": false, "run_experiment": false, "recall_memory": false, "load_skill": false,
 	}
 	for _, d := range defs {
 		fn, _ := d["function"].(map[string]any)
@@ -162,10 +162,16 @@ func TestRegistryReplacesAllowLists(t *testing.T) {
 	if !copilot["submit_local_sim"] {
 		t.Error("copilot must be granted submit_local_sim")
 	}
+	if !copilot["run_experiment"] {
+		t.Error("copilot must be granted run_experiment")
+	}
 	for _, role := range []string{"ansatz-scout", "disconfirmation-officer", "device-auditor", "epistemic-scribe"} {
 		defs := defNames(role)
 		if defs["submit_local_sim"] {
 			t.Errorf("tribunal role %s must not be granted submit_local_sim", role)
+		}
+		if defs["run_experiment"] {
+			t.Errorf("tribunal role %s must not be granted run_experiment", role)
 		}
 		if !defs["recall_memory"] {
 			t.Errorf("tribunal role %s must be granted recall_memory", role)

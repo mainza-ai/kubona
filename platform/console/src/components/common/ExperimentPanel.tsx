@@ -843,7 +843,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
         };
         return (
         <div className="rounded-row bg-card border border-border p-2 text-[12px] font-code text-text space-y-0.5">
-          <div>job {job.id.slice(0, 8)} · {job.job_type} · {job.status}</div>
+          <div>job {job.id.slice(0, 8)} · {job.job_type} · {statusLabel}</div>
           {statusLabel === 'COMPLETED' && jobKind === 'reaction' && result?.reaction_energy != null && (() => {
             const rxn = typeof result.reaction_energy === 'number' ? result.reaction_energy : null;
             const exactRxn = typeof result.reaction_energy_exact === 'number' ? result.reaction_energy_exact : null;

@@ -120,6 +120,40 @@ func normalizeAndValidateExperimentSpec(kind string, spec map[string]any) error 
 // same admission shape as /api/jobs: known session, dispatch autonomy,
 // caller/session tenant binding, and content-bound idempotency. The job result
 // folds into the campaign through the settled hook.
+// validateExperimentRequest is the single admission contract for structured
+// experiments, shared by POST /api/experiments and the copilot run_experiment
+// tool. It mutates spec with the normalized kind and spend envelope.
+func validateExperimentRequest(spec map[string]any, declaredKind string, budgetUSD float64) (string, error) {
+	kind, _ := spec["kind"].(string)
+	if kind == "" {
+		kind = declaredKind
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	jobType, ok := experimentJobType(kind)
+	if !ok {
+		return "", fmt.Errorf("unknown experiment kind: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_b, qec_campaign_a, or qec_magic_state_search")
+	}
+	spec["kind"] = kind
+	if err := normalizeAndValidateExperimentSpec(kind, spec); err != nil {
+		return "", err
+	}
+	if budgetUSD < 0 {
+		return "", fmt.Errorf("budget_usd must be non-negative")
+	}
+	if budgetUSD == 0 {
+		// Never silently replace a client's zero budget with a spend hold.
+		// The admission planner needs an explicit envelope even for a
+		// zero-cost simulator run; the caller must state the ceiling it
+		// accepts (typically 1.0, released on settlement).
+		return "", fmt.Errorf("budget_usd must be greater than 0; local simulator experiments use a positive ceiling and settle at measured cost (usually $0.00)")
+	}
+	// The generic non-circuit admission planner requires a declared spend
+	// envelope even for zero-cost simulator experiments; the envelope is
+	// released on completion because the result reports no vendor usage.
+	spec["max_cost_usd"] = budgetUSD
+	return jobType, nil
+}
+
 func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteAPIError(w, "method_not_allowed", "POST required to submit an experiment", nil)
@@ -132,7 +166,7 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 		SessionID string          `json:"session_id"`
 		Kind      string          `json:"kind"`
 		Spec      json.RawMessage `json:"spec"`
-		BudgetUSD float64         `json:"budget_usd"`
+		BudgetUSD *float64        `json:"budget_usd"`
 		RequestID string          `json:"request_id"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
@@ -152,28 +186,17 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "spec must be a JSON object", nil)
 		return
 	}
-	kind, _ := spec["kind"].(string)
-	if kind == "" {
-		kind = req.Kind
+	// Missing budget keeps the historical default (1.0); an explicit zero is
+	// refused rather than silently replaced by a spend hold.
+	budgetUSD := 1.0
+	if req.BudgetUSD != nil {
+		budgetUSD = *req.BudgetUSD
 	}
-	kind = strings.ToLower(strings.TrimSpace(kind))
-	jobType, ok := experimentJobType(kind)
-	if !ok {
-		WriteAPIError(w, "bad_request", "unknown experiment kind: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_b, qec_campaign_a, or qec_magic_state_search", nil)
-		return
-	}
-	spec["kind"] = kind
-	if err := normalizeAndValidateExperimentSpec(kind, spec); err != nil {
+	jobType, err := validateExperimentRequest(spec, req.Kind, budgetUSD)
+	if err != nil {
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
-	if req.BudgetUSD <= 0 {
-		req.BudgetUSD = 1.0
-	}
-	// The generic non-circuit admission planner requires a declared spend
-	// envelope even for zero-cost simulator experiments; the envelope is
-	// released on completion because the result reports no vendor usage.
-	spec["max_cost_usd"] = req.BudgetUSD
 	sid, serr := s.requireSession(req.SessionID)
 	if serr != nil {
 		http.Error(w, serr.Error(), http.StatusNotFound)
@@ -189,7 +212,7 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 	}
 	params, _ := json.Marshal(spec)
 	idem, iref := s.idemBegin(req.SessionID, req.RequestID, map[string]any{
-		"session_id": req.SessionID, "kind": kind, "spec": spec, "budget_usd": req.BudgetUSD,
+		"session_id": req.SessionID, "kind": spec["kind"], "spec": spec, "budget_usd": budgetUSD,
 	}, idemRailJob)
 	if iref != nil {
 		iref.write(w)

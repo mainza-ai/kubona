@@ -102,6 +102,15 @@ func chatOutcome(reply string, hasProposal bool, genErr error) string {
 	if genErr != nil && strings.TrimSpace(reply) == "" {
 		return "engine-error:" + boundRunes(genErr.Error(), 80)
 	}
+	if strings.TrimSpace(reply) == "" {
+		if hasProposal {
+			return "empty-final-with-proposal"
+		}
+		return "empty-final"
+	}
+	if isSynthesizedEmptyFinal(reply) {
+		return "empty-final"
+	}
 	if hasProposal {
 		return "answered-with-proposal"
 	}

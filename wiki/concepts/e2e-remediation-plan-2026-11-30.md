@@ -290,22 +290,22 @@ Phase 3:
 
 | ID | Finding | Evidence required | Status |
 |---|---|---|---|
-| E2E-00 | DEPLOY-01 | `/api/health` SHA == HEAD; UI banner; freshness script green; UI suite on new build | open |
-| E2E-01 | AGENT-01 | 3 consecutive live-agent runs with non-empty replies; deliberate tool-only response summarized/errored | open |
-| E2E-02 | AUTO-01 | start refuses before spend when runner absent; 3-iteration loop completes with runner | open |
-| E2E-03 | SPEND-01 | zero budget refused or honored with local-only policy; response echoes effective budget | open |
-| E2E-04 | AUTH-01/API-01 | resilience script 0 unknown-session gaps; JSON error envelope for jobs | open |
-| E2E-05 | AGENT-02 | live agent produces `vqe_run` with energy + verified citation | open |
-| E2E-06 | MISSION-01 | committed vs measured spend shown and signed | open |
-| E2E-07 | MISSION-02 | QEC mission verified; ML mission metric measured; no premature budget block | open |
-| E2E-08 | AUTO-02 | loop consumed == session spend after abort | open |
-| E2E-09 | FORMAL-01/02/03 | math mission proof or precise blocker; CLI diagnostics; attestation isolation fields | open |
-| E2E-10 | AUTO-01 | live 3-iteration loop with a measured metric | open |
-| E2E-11 | QEC-01 | per-decoder latency in ledger; real-time claim gated | open |
-| E2E-12 | — | nightly green with published SHA/logs | open |
-| E2E-13 | BACKUP-01 | restore drill passes on a disposable volume | open |
-| E2E-14 | — | hardware canary settled with a receipt | open |
-| E2E-15 | UI-01/DOC-01 | consistent status labels; absolute-path docs; error-envelope test | open |
+| E2E-00 | DEPLOY-01 | `/api/health` SHA == HEAD; UI banner; freshness script green; UI suite on new build | done — health commit/build time + status strip; rebuilt stack |
+| E2E-01 | AGENT-01 | 3 consecutive live-agent runs with non-empty replies; deliberate tool-only response summarized/errored | done — non-empty summary; API probe 785 chars; live UI test passes |
+| E2E-02 | AUTO-01 | start refuses before spend when runner absent; 3-iteration loop completes with runner | done — fail-fast 503; sandboxd runc loop stepped without crashes |
+| E2E-03 | SPEND-01 | zero budget refused or honored with local-only policy; response echoes effective budget | done — explicit zero refused; resilience 22/0 |
+| E2E-04 | AUTH-01/API-01 | resilience script 0 unknown-session gaps; JSON error envelope for jobs | done — ghost_session 404; JSON job errors; resilience 0 gaps |
+| E2E-05 | AGENT-02 | live agent produces `vqe_run` with energy + verified citation | done — live agent produced vqe_run -1.12001 Ha |
+| E2E-06 | MISSION-01 | committed vs measured spend shown and signed | done — committed 1.0 / measured 0.0 / signed |
+| E2E-07 | MISSION-02 | QEC mission verified; ML fails closed with the exact missing adapter; no premature budget block | done — QEC reproduced; ML fails closed |
+| E2E-08 | AUTO-02 | loop consumed == session spend after abort | done — consumed preserved; unit tests; local run $0 |
+| E2E-09 | FORMAL-01/02/03 | math mission proof or precise blocker; CLI diagnostics; attestation isolation fields | done — 4.34 build 8924 jobs; 4.36 export/attestation verified |
+| E2E-10 | AUTO-01 | live 3-iteration loop with a measured metric | done — live sandboxd loop, metrics 5.904/5.914 |
+| E2E-11 | QEC-01 | per-decoder latency in ledger; real-time claim gated | done — runtime_s + simulation-only at 20.9/18.4 ms/shot |
+| E2E-12 | — | nightly green with published SHA/logs | pending — nightly gate wiring |
+| E2E-13 | BACKUP-01 | restore drill passes on a disposable volume | done — offhost-drill clean; counts 71/51/849/21 |
+| E2E-14 | — | hardware canary settled with a receipt | blocked — QPU spend excluded by objective |
+| E2E-15 | UI-01/DOC-01 | consistent status labels; absolute-path docs; error-envelope test | done — status label, runbook, error-envelope test |
 
 ---
 

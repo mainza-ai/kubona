@@ -43,6 +43,10 @@ def build_attestation(
     challenge: str,
     lean_toolchain: str = "4.34.1",
     challenge_digest: str = "",
+    sandbox_mode: str = "container",
+    kernel_sandbox: str = "disabled",
+    sandbox_image: str = "",
+    isolation_note: str = "",
 ) -> Dict[str, Any]:
     """Build the signed payload for a genuine kernel proof.
 
@@ -53,7 +57,8 @@ def build_attestation(
     if result.verification_mode != "live_kernel_proven":
         raise AttestationError(
             f"comparator mode {result.verification_mode!r} is not a kernel proof; "
-            "static containment cannot be attested as live_kernel_proven")
+            "static containment cannot be attested as live_kernel_proven"
+            + (f": {result.error_message}" if result.error_message else ""))
     if not result.ok:
         raise AttestationError(f"comparator rejected the proof: {result.error_message or 'unknown reason'}")
     if result.unpermitted_axioms:
@@ -85,6 +90,10 @@ def build_attestation(
         "theorem_names": sorted(result.theorem_names),
         "lean_toolchain": lean_toolchain,
         "challenge_digest": challenge_digest,
+        "sandbox_mode": sandbox_mode,
+        "kernel_sandbox": kernel_sandbox,
+        "sandbox_image": sandbox_image,
+        "isolation_note": isolation_note,
     }
     return payload
 
@@ -102,6 +111,14 @@ def sign_attestation(payload: Dict[str, Any], privkey_hex: str) -> Dict[str, Any
         "signature_hex": signature.hex(),
         "pubkey_hex": key.verify_key.encode().hex(),
     }
+
+
+def _resolve_input(path: Path, work_dir: Path) -> Path:
+    """Resolve a CLI input against the workspace, never the caller's cwd.
+
+    A relative --challenge-export previously vanished from cwd and surfaced as
+    a generic 'verification_unavailable' (E2E audit FORMAL-02)."""
+    return path if path.is_absolute() else (work_dir / path).resolve()
 
 
 def _challenge_digest(lean_dir: Optional[Path], challenge: str) -> str:
@@ -173,14 +190,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("comparator-cli: --mode export requires --challenge-export "
                   "and --solution-export", file=sys.stderr)
             return 2
-        work_dir = Path(args.work_dir)
-        config_path = (Path(args.config) if args.config else
+        work_dir = Path(args.work_dir).resolve()
+        config_path = (_resolve_input(Path(args.config), work_dir) if args.config else
                        work_dir / "ComparatorChallenges" / f"{args.challenge}.json")
         result = registry.verify_lean4_export(
             args.challenge,
             work_dir=work_dir,
-            challenge_export=Path(args.challenge_export),
-            solution_export=Path(args.solution_export),
+            challenge_export=_resolve_input(Path(args.challenge_export), work_dir),
+            solution_export=_resolve_input(Path(args.solution_export), work_dir),
             sandbox=sandbox_cfg,
             config_path=config_path,
         )
@@ -194,12 +211,21 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         digest_dir = lean_dir
     try:
+        export_mode = args.mode == "export"
         payload = build_attestation(
             result,
             session_id=args.session,
             challenge=args.challenge,
             lean_toolchain=toolchain,
             challenge_digest=_challenge_digest(digest_dir, args.challenge),
+            sandbox_mode="container",
+            kernel_sandbox="disabled" if export_mode else "landrun",
+            sandbox_image=args.image,
+            isolation_note=(
+                "export replay: read-only, no-network, cap-drop container; kernel sandbox disabled by design for NDJSON replay"
+                if export_mode else
+                "source mode: container isolation; kernel sandbox per the image's landrun/bwrap profile"
+            ),
         )
         attestation = sign_attestation(payload, privkey)
     except AttestationError as exc:

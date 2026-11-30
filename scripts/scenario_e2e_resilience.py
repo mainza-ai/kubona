@@ -125,7 +125,13 @@ def main() -> int:
     if not refused:
         gap("hardware launch without mandate", f"got {code} {str(out)[:200]}")
 
-    # Validation refusals: unknown kind and a zero budget.
+    # Job reads without an explicit session scope are a JSON 400, not a
+    # raw-text error (API-01).
+    code, out, _ = req("GET", f"/api/jobs/{job1}")
+    body_ok = isinstance(out, dict) and out.get("code") == "bad_request"
+    check("job read without session is a JSON 400", code == 400 and body_ok, f"{code} {str(out)[:200]}")
+
+    # Validation refusals: unknown kind and a zero budget.    # Validation refusals: unknown kind and a zero budget.
     code, out, _ = req("POST", "/api/experiments", {
         "session_id": sid, "spec": {"kind": "not-a-kind"}, "request_id": f"bad-{stamp}", "budget_usd": 1.0})
     check("unknown experiment kind refused", code == 400, f"{code} {out}")

@@ -24,6 +24,10 @@ import (
 func setupFundedServer(t *testing.T) (*api.Server, *ledger.Ledger, func()) {
 	t.Helper()
 	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
+	// The spend-admission tests exercise loop accounting, not execution.
+	// Opt into the development host fallback so start passes the runner
+	// preflight; production forces it off.
+	t.Setenv("KUBONA_ALLOW_HOST_FALLBACK", "1")
 	l, err := ledger.OpenLedger(t.TempDir() + "/funded.db")
 	if err != nil {
 		t.Fatalf("open: %v", err)

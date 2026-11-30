@@ -5,4 +5,4 @@ package api
 // EmbeddedCatalogDigest pins the reviewed tool surface at build time.
 // The capabilities endpoint 500s when the live registry disagrees
 // (fail-closed discovery: regen, never hand-edit).
-const EmbeddedCatalogDigest = "edf6c3a02cf47660c85178d8a534036c34504f80ca07e441734cf554f88438d7"
+const EmbeddedCatalogDigest = "c475a4a11eaec635c6f61708d90ecbee2953f96f8c21e8c019948db97b9467c7"
