@@ -402,8 +402,8 @@ bar before it lands. "Works" is necessary and insufficient.
 shaped before it is implemented. Implementation is held strictly to the 2026-10-12 Production
 Bar (real logic or fail-closed refusal, no theater, line audit before landing).
 
-**Contents:** 16 source pages (see `wiki/log.md`), **193** pages (`wiki-lint.py --strict`
-clean) — overview/roadmap/questions/index/log, 49 entities, 123 concepts (Sections A–G
+**Contents:** 17 source pages (see `wiki/log.md`), **195** pages (`wiki-lint.py --strict`
+clean) — overview/roadmap/questions/index/log, 49 entities, 124 concepts (Sections A–G
 settled; Sections H/I answered **Q-69…Q-92** for the literature and ML self-reliance
 programs). Historical audit baseline: the 2026-10-26 Round-2 audit
 read all 831 in-scope source files across Go core, Rust crates, Python runtime, Bridge,
@@ -608,3 +608,13 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > [[mission-mode-honest-limits-2026-11-29]]. No push.
 
 > ⚑ State update (2026-11-29, M8–M14 execution): added host/CI Lean service + proof loop + formalization auditor, proof benchmark, advantage instance registry/classical challenger/certificate, server-owned mission API + Mission Control tab, availability portfolio, oversight-capacity measurement, and external benchmark gate CLI. Live: mission state fetched through server API, console tab passes Playwright, benchmark gate passes with versioned tasks; Lean/advantage remain fail-closed without external verifier/challenger. No push.
+
+> ⚑ State update (2026-11-29, external dependencies): verified Lean 4 is the
+> `openai/math` submodule (Apache-2.0) + `lean-toolchain`/`kubona-lean:4.34.1`
+> image, **not** a Lean compiler submodule; submodule is stale (Oct 6 vs
+> upstream Nov 25). Live IBM usage: **581/600 s, 19 s / 0.384519 RU remain**.
+> ASB canonical repo is **Open-SSI/autonomous-science-bench** (Apache-2.0,
+> `357dbed`) with replay/twin/live lab backends. Plan D1–D6: sync math corpus,
+> keep 4.34.1, next-cycle/paid QPU gate, ASB submodule + sidecar, MIT/Apache
+> sidecars only, licence-tagged benchmark data. Evidence:
+> [[external-dependencies-audit-2026-11-29]]. No push.
