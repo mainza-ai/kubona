@@ -71,6 +71,23 @@ lake build OAI.Probability.ThreeState.Main
   broad OAI source-level 4.36 port. The dependency overlay is viable; the full
   tree is not yet built.
 
+## Mathlib artifact rebuild attempt
+
+A full `lake build Mathlib` on 4.36 was attempted after deleting the cached
+Mathlib build directory:
+
+- The first pass built **18,249 targets** with four transient failures
+  (`setup.json`/`.trace` files truncated by interrupted writes).
+- Retries hit **`resource exhausted / file table overflow`** on
+  `.trace`/`.setup.json` files on the Colima **virtiofs** mount. This is a host
+  mount/open-file limitation, not a Mathlib source error.
+- The complete `.olean.server`/`.ir` artifact set is therefore not built yet.
+  The reliable path is a full Mathlib build on the VM's native disk (or a
+  Docker volume), then copy the artifacts to the OAI workspace.
+
+Without that artifact build, the full OAI tree's 4,770 "failed to open
+`.olean.server`/`.ir`" failures cannot be distinguished from source failures.
+
 ## Self-contained sample
 
 A random **100-file sample** of the **6,526** OAI files that import only

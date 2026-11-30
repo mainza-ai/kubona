@@ -128,9 +128,12 @@ challenge corpus; they cannot be assumed away.
   OAI files** compiled **93/100**. A full `lake build OAI` attempt reached
   **171,722 jobs** with **8,440 failing targets**: **4,770** were missing
   Mathlib `.olean.server`/`.ir` artifacts (the cache is not a full Mathlib
-  build) and the rest are source-level 4.36 `Set`/API changes. The dependency
-  port is viable; the full 121,734-file tree still needs a full Mathlib build
-  and a broad source port. See `docs/lean-4.36-oai-port-2026-11-30.md`.
+  build) and the rest are source-level 4.36 `Set`/API changes. A full Mathlib
+  4.36 rebuild reached 18,249 targets but hit four transient failures and then
+  virtiofs file-table overflow on retry; the complete artifact set is not yet
+  built. The dependency port is viable; the full 121,734-file tree still needs
+  a VM-disk Mathlib build and a broad source port. See
+  `docs/lean-4.36-oai-port-2026-11-30.md`.
 - **All 30+ pinned dependencies** on 4.36: only Mathlib was bumped in the
   overlay; the other pins (Carleson, SphereEversion, TauCeti, PrimeNumberTheoremAnd,
   LeanArchitect, ...) may need 4.36-compatible commits.
