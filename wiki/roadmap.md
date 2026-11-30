@@ -237,7 +237,10 @@ layer** (maintainer synthesis).
 > and long-horizon eval. Math proof requires kernel-checked proof; quantum
 > advantage requires a classical anchor + boundary benchmark or returns
 > `blocked`. No mission code landed; report/plan:
-> [[autonomous-scientific-mission-mode-2026-11-29]].
+> [[autonomous-scientific-mission-mode-2026-11-29]]. Frontier hardening adds
+> dual discovery/learning gates, integrity verification, formalization audit,
+> classical challenger, novelty class, oversight capacity, and external
+> REE/ASB/SCI-AGENT-EXAM-style enablement benchmarks.
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
