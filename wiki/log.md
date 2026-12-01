@@ -7993,3 +7993,47 @@ skipped is the exact failure this incident is about:
   `46573629679` and `46573626636` completed **success**. Earlier green runs at
   `2fc78b3f` are recorded above; `b6acdc4c` was docs-only and main's audit
   failed on a transient download that the retry now absorbs.
+
+## [2026-12-01] verification | agent-skill surface audit (MCP, HTTP discovery, skills)
+
+- Audited every agent-facing instruction surface — `skills/*/SKILL.md`,
+  MCP instructions/resources/descriptions, `/llms.txt`, the A2A agent card,
+  `/api/skills` runtime seeds, and `opencode.json` — against the implemented
+  rails. Three real gaps, each fixed and verified:
+  1. The MCP `run_experiment` allowlist lagged the Go rail by the six QEC
+     kinds (`qec_code_eval`, `qec_distance`, `qec_memory_sim`,
+     `qec_campaign_a/b`, `qec_magic_state_search`). Added them and a drift
+     test that parses `experimentJobType` in
+     `platform/core/pkg/api/experiments.go`, so either side drifting fails
+     (negative-tested: removing one kind fails the test). Live proof: MCP
+     `tools/call run_experiment` with `qec_memory_sim` created job
+     `c539a4f3-f734-4f85-b6e5-8b5a4aa19b27`, which completed
+     (`kind=qec_memory_sim, d_circ=3, shots=64, measured=true`).
+  2. Every `/mcp` tool description was the first docstring line, not the
+     reviewed catalog description, so agents never saw trust/scope text or
+     the QEC kinds. `build_unified_mcp_server` now uses each server's
+     registered description (same strings the digest-pinned catalog
+     serializes), with the docstring as fallback; a test asserts wire ==
+     catalog for 54 tools. Catalog regenerated (digest fb2e45f6…).
+  3. `/llms.txt` and the A2A agent card omitted the new rails. Both now list
+     `/api/capabilities`, `/api/research/capabilities|run|lacuna`,
+     `/api/skills` (body-free; bodies via `load_skill`), the QEC/lab rails,
+     and `/api/sessions/{sessionId}/missions`; the card version is
+     2026-12-01 and resources include `kubona://skills/{name}`.
+- Skills content: the router/connect counts were stale (49 tools, 188
+  paths); every domain skill now covers the research-evidence kernel
+  (PRA-01…PRA-24), QEC/lab evidence rails, missions, and literature, with
+  the QEC experiment kinds in `kubona-experiments`. `skill-lint.py --strict`
+  is green (6 skills), docs/README counts are current (54 tools; 208 OpenAPI
+  paths), and live MCP resource reads serve the 9,199-byte research skill.
+- Verification: `tests/test_mcp_agent_workflows.py` + `test_mcp_catalog.py` +
+  `test_mcp_surface.py` + `test_mcp_codesign_rerun.py` + `test_mcp_world.py`
+  (25 passed); `go test ./pkg/api ./pkg/skills`; live `/llms.txt`,
+  `/.well-known/agent.json`, `/api/research/capabilities`,
+  `/api/research/run` (conformal), `/api/qec/*`, `/api/lab/board`, and a
+  mission document round-trip.
+- Residuals: research/QEC/mission/literature are HTTP-only (no MCP tools);
+  the skills say so explicitly. `opencode.json` still advertises only the
+  Lacuna MCP (the local Kubona MCP needs `KUBONA_API_TOKEN` in the host
+  environment; `kubona.run mcp-config` is the supported path). No QEC
+  copilot seed yet. No QPU spend.
