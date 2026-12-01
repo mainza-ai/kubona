@@ -318,7 +318,7 @@ Air-gap mode disables QPU cloud as well as cloud LLM.
 
 ## 6b. Agent MCP layer (unified stdio + standard Streamable HTTP) & External Skills
 
-The **7 MCP servers (49 tools)** (`compiler`, `control`, `cost`, `execution`,
+The **7 MCP servers (54 tools)** (`compiler`, `control`, `cost`, `execution`,
 `provenance`, `science`, `world`) can be accessed either via the **unified
 profiled stdio server** or over **standard MCP Streamable HTTP (`POST /mcp`)**
 served by the `mcp` compose service on `127.0.0.1:8123`:
@@ -342,6 +342,11 @@ MRTR paid-execution approval gates, and audit JSONL:
   unknown profiles fail closed with `400`).
 - **Legacy HTTP RPC:** `POST http://127.0.0.1:8123/rpc` (`{server, tool, args}`
   or post-quantum X25519+ML-KEM `{envelope}`).
+- **HTTP-only evidence rails (not MCP tools):** `GET /api/research/capabilities`
+  and `POST /api/research/run` (pure research-evidence ops), `/api/qec/*` and
+  `/api/lab/*` (QEC/lab evidence), and
+  `/api/sessions/{sessionId}/missions` (durable mission documents). The
+  external `skills/kubona-research` skill carries the exact calls.
 - **MCP-native onboarding:** Server `instructions`, read-only Resources
   (`kubona://skills`, `kubona://skills/{name}`, `kubona://contracts/error-catalog`,
   `kubona://contracts/mcp-catalog`, `kubona://contracts/experiment-kinds`,

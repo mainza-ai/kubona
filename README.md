@@ -96,8 +96,8 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 
 ### 4. Polyglot Core, MCP-Native Architecture & External Agent Skills
 
-- **7-Server MCP Surface (54 Tools; Unified `stdio` + Standard Streamable HTTP `/mcp`):** Dedicated Model Context Protocol servers (`execution`, `compiler`, `cost`, `provenance`, `control`, `science`, `world`) exposed over standard MCP Streamable HTTP (`http://127.0.0.1:8123/mcp?profile=science|read-only|governance|ops|world|all`), unified `stdio` (`python -m kubona.run serve-mcp`), and legacy `/rpc` (including X25519+ML-KEM hybrid envelopes). Ships with server `instructions`, read-only MCP Resources (`kubona://skills`, `kubona://contracts/error-catalog`, `kubona://contracts/mcp-catalog`, `kubona://contracts/rate-cards`), and 5 guided MCP Prompts.
-- **External AI Agent Skills & Runtime Discovery:** A modular 6-skill suite under [`skills/`](skills/) (`kubona` router, `kubona-connect`, `kubona-experiments`, `kubona-governance`, `kubona-research`, `kubona-ops`) verified in CI by `scripts/skill-lint.py --strict`, installable into Claude Code / Cursor / Codex / Antigravity via `scripts/install-skills.sh <host>`, and paired with `python -m kubona.run mcp-config` plus live `kubonad` discovery endpoints (`GET /api/openapi.json`, `GET /.well-known/agent.json`, `GET /llms.txt`).
+- **7-Server MCP Surface (54 Tools; Unified `stdio` + Standard Streamable HTTP `/mcp`):** Dedicated Model Context Protocol servers (`execution`, `compiler`, `cost`, `provenance`, `control`, `science`, `world`) exposed over standard MCP Streamable HTTP (`http://127.0.0.1:8123/mcp?profile=science|read-only|governance|ops|world|all`), unified `stdio` (`python -m kubona.run serve-mcp`), and legacy `/rpc` (including X25519+ML-KEM hybrid envelopes). Ships with server `instructions`, read-only MCP Resources (`kubona://skills`, `kubona://skills/{name}`, `kubona://contracts/error-catalog`, `kubona://contracts/mcp-catalog`, `kubona://contracts/experiment-kinds`, `kubona://contracts/rate-cards`), and 5 guided MCP Prompts.
+- **External AI Agent Skills & Runtime Discovery:** A modular 6-skill suite under [`skills/`](skills/) (`kubona` router, `kubona-connect`, `kubona-experiments`, `kubona-governance`, `kubona-research`, `kubona-ops`) verified in CI by `scripts/skill-lint.py --strict`, installable into Claude Code / Cursor / Codex / Antigravity via `scripts/install-skills.sh <host>`, and paired with `python -m kubona.run mcp-config` plus live `kubonad` discovery endpoints (`GET /api/openapi.json`, `GET /api/capabilities`, `GET /api/research/capabilities`, `GET /.well-known/agent.json`, `GET /llms.txt`). The skills document the HTTP-only evidence rails (research kernel, QEC/lab, missions, literature) so agents do not assume MCP coverage for every feature.
 - **Go + Rust + Python Execution Stack:** Go orchestrator (`kubonad`), hardened Rust native `qir-core` (OpenQASM 2/3 to QIR LLVM IR lowering with bounded input/register limits and `pi`/`sdg`/`tdg` support) and `ifc-core` (information-flow confidentiality lattice), and rootless Docker/`runsc` execution sandboxes.
 
 ### 5. The Sovereign Observatory Console
@@ -208,6 +208,8 @@ scripts/install-skills.sh claude   # or: cursor | codex | antigravity | project
 curl -fsS http://127.0.0.1:8080/llms.txt
 curl -fsS http://127.0.0.1:8080/.well-known/agent.json
 curl -fsS http://127.0.0.1:8080/api/openapi.json | head -c 200
+curl -fsS http://127.0.0.1:8080/api/capabilities | head -c 200
+curl -fsS http://127.0.0.1:8080/api/research/capabilities | head -c 200
 ```
 
 ---

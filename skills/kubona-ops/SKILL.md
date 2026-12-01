@@ -5,7 +5,7 @@ description: Operate, inspect, and troubleshoot a local-private Kubona deploymen
 
 # kubona-ops: Local-Private Stack & Forensics
 
-Version 2026-11-20. Use this skill when checking stack health, diagnosing
+Version 2026-12-01. Use this skill when checking stack health, diagnosing
 failed jobs or blocked deletes, inspecting the SQLite/JSONL ledgers, or
 running backup/restore procedures.
 
@@ -28,6 +28,10 @@ curl -sf http://127.0.0.1:8123/health && echo
 - **Go SQLite rail (event distribution):**
   ```sh
   sqlite3 ~/.kubona/kubona.db "SELECT event_type, COUNT(*) FROM ledger_events GROUP BY 1 ORDER BY 2 DESC LIMIT 10;"
+  ```
+- **QEC evidence by session (authoritative runs, tail first):**
+  ```sh
+  sqlite3 ~/.kubona/kubona.db "SELECT run_id, code_family, schedule_id, p_physical, logical_error_rate, scientific_outcome FROM qec_runs ORDER BY created_at DESC LIMIT 10;"
   ```
 - **Job state by ID:**
   ```sh
@@ -52,6 +56,27 @@ for the full closed vocabulary. Common incidents:
 | `bridge_unavailable` | 502 | Yes | Check `bridge` container health and `unix:///run/kubona/bridge.sock`; sim-only paths stay open. |
 | `storage_blocked` | 503 | Yes | Free disk space above the resume threshold; reads stay available. |
 | `agentic_disabled` / `agentic_locked` | 403 / 409 | No | Operator must toggle Auto Agent on or clear the halt lock in the console. |
+| `external_worker` | 501 | No | The research op needs the Python worker (`python -m kubona.research …`); start it or pick a Go-side op. |
+| `comparator_unconfigured` | 503 | No | Set `KUBONA_COMPARATOR_PUBKEY_HEX`; never attest a proof without the pinned comparator. |
+| `prior_negative_exists` | 409 | No | Read the negative-result registry and revise or acknowledge; do not rerun the same setup blind. |
+
+## Runtime Skills (in-app copilot)
+- `GET /api/skills` is the body-free catalogue; bodies load only through the
+  tool-gated `load_skill`, so a catalogue read never floods context.
+- Operator writes: `POST /api/skills` installs one validated `SKILL.md`
+  (`{name, content}`), `PUT /api/skills/{name}` enables/disables it, and
+  `DELETE /api/skills/{name}` removes a user skill. Seed skills cannot be
+  removed; a malformed skill fails closed at load.
+- Skills live under the server state directory (`KUBONA_SKILLS_DIR` /
+  user dir); inspect through the API, never by rewriting seed files.
+
+## Missions & Air-Gapped Spools
+- Mission documents live under `KUBONA_STATE_DIR/missions/*.json` but are
+  owned by the server: read them through
+  `GET /api/sessions/{sessionId}/missions`, never by editing files.
+- An air-gapped Python spool is anchored with
+  `POST /api/qec/spool/ingest` after its hash-chain verifies; a broken chain
+  refuses and must be re-exported, never patched.
 
 ## Backup & Restore
 - Pre-migration snapshots are taken automatically before ledger schema bumps.

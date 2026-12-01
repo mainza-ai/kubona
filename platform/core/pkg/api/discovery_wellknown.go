@@ -82,7 +82,7 @@ func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 	card := map[string]any{
 		"name":        "Kubona",
 		"description": "Local-first quantum computing and scientific discovery platform: classical anchors, cost-governed execution, cryptographic provenance, and agentic research.",
-		"version":     "2026-11-20",
+		"version":     "2026-12-01",
 		"protocols": map[string]any{
 			"a2a": map[string]any{
 				"endpoint":  "/api/a2a/v1",
@@ -94,6 +94,7 @@ func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 				"profiles":        []string{"all", "read-only", "science", "governance", "ops", "world"},
 				"resources": []string{
 					"kubona://skills",
+					"kubona://skills/{name}",
 					"kubona://contracts/error-catalog",
 					"kubona://contracts/mcp-catalog",
 					"kubona://contracts/experiment-kinds",
@@ -101,9 +102,13 @@ func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 				},
 			},
 			"http": map[string]any{
-				"openapi": "/api/openapi.json",
-				"events":  "/api/events/stream",
-				"llms":    "/llms.txt",
+				"openapi":      "/api/openapi.json",
+				"capabilities": "/api/capabilities",
+				"research":     "/api/research/capabilities",
+				"skills":       "/api/skills",
+				"missions":     "/api/sessions/{sessionId}/missions",
+				"events":       "/api/events/stream",
+				"llms":         "/llms.txt",
 			},
 		},
 		"invariants": []string{
@@ -137,9 +142,14 @@ func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 		"- OpenAPI 3.1: /api/openapi.json",
 		"- A2A Agent Card: /.well-known/agent.json",
 		"- A2A Endpoint: POST /api/a2a/v1 (challenge: GET /api/a2a/v1/challenge)",
-		"- MCP Streamable HTTP: " + mcpURL + " (supports ?profile=read-only|science|governance|ops|world|all; Bearer auth required)",
-		"- MCP Resources: kubona://skills, kubona://contracts/error-catalog, kubona://contracts/mcp-catalog",
-		"- Skills Catalog (internal copilot): GET /api/skills",
+		"- Runtime capabilities (flags, thresholds, harness catalog): GET /api/capabilities",
+		"- MCP Streamable HTTP: " + mcpURL + " (7 servers / 54 tools; ?profile=read-only|science|governance|ops|world|all; Bearer auth required)",
+		"- MCP Resources: kubona://skills, kubona://skills/{name}, kubona://contracts/error-catalog, kubona://contracts/mcp-catalog, kubona://contracts/experiment-kinds, kubona://contracts/rate-cards",
+		"- Skills Catalog (in-app copilot, body-free): GET /api/skills; bodies load through the tool-gated load_skill rail",
+		"- Research evidence kernel: GET /api/research/capabilities, POST /api/research/run {kind,payload} (pure computation, no spend; Bearer required)",
+		"- Literature sidecar: POST /api/research/lacuna {query,search_type,limit} (refused while the sovereign air-gap is on)",
+		"- QEC and lab evidence rails: /api/qec/runs, /api/qec/have-we-tried, /api/qec/notebook, /api/qec/claims, /api/lab/board, /api/lab/tasks",
+		"- Missions (server-owned durable documents): GET/POST /api/sessions/{sessionId}/missions",
 		"- SSE Event Stream: GET /api/events/stream (supports Last-Event-ID replay)",
 		"",
 		"## External Agent Skills (Repository)",
