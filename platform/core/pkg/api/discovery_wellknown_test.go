@@ -31,6 +31,23 @@ func TestWellKnownAgentAndLLMsTxt(t *testing.T) {
 	if protocols["mcp"] == nil || protocols["a2a"] == nil || protocols["http"] == nil {
 		t.Fatalf("agent card missing protocol sections: %v", protocols)
 	}
+	httpRoutes, _ := protocols["http"].(map[string]any)
+	for _, key := range []string{"openapi", "capabilities", "research", "skills", "missions", "events", "llms"} {
+		if httpRoutes[key] == nil {
+			t.Fatalf("agent card http missing %q: %v", key, httpRoutes)
+		}
+	}
+	mcpCard, _ := protocols["mcp"].(map[string]any)
+	resources, _ := mcpCard["resources"].([]any)
+	foundSkillURI := false
+	for _, r := range resources {
+		if r == "kubona://skills/{name}" {
+			foundSkillURI = true
+		}
+	}
+	if !foundSkillURI {
+		t.Fatalf("agent card mcp resources missing kubona://skills/{name}: %v", resources)
+	}
 
 	// /llms.txt
 	req = httptest.NewRequest(http.MethodGet, "/llms.txt", nil)
@@ -39,8 +56,23 @@ func TestWellKnownAgentAndLLMsTxt(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/llms.txt status = %d, want 200", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), "/api/openapi.json") || !strings.Contains(rec.Body.String(), "kubona://skills") {
-		t.Fatalf("/llms.txt missing discovery pointers: %s", rec.Body.String())
+	llms := rec.Body.String()
+	for _, pointer := range []string{
+		"/api/openapi.json",
+		"/api/capabilities",
+		"/api/research/capabilities",
+		"/api/research/run",
+		"/api/research/lacuna",
+		"/api/skills",
+		"/api/qec/runs",
+		"/api/lab/board",
+		"/api/sessions/{sessionId}/missions",
+		"kubona://skills",
+		"kubona://skills/{name}",
+	} {
+		if !strings.Contains(llms, pointer) {
+			t.Fatalf("/llms.txt missing discovery pointer %q: %s", pointer, llms)
+		}
 	}
 
 	// /api/openapi.json
