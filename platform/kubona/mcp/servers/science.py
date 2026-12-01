@@ -29,6 +29,9 @@ mcp = MCPServer(
     ),
 )
 
+# Must equal the kinds in core/pkg/api/experiments.go experimentJobType —
+# tests/test_mcp_agent_workflows.py parses that switch and fails on drift, so
+# a new Go kind cannot ship without reaching MCP agents.
 ALLOWED_EXPERIMENT_KINDS = frozenset({
     "vqe",
     "geometry_optimization",
@@ -41,6 +44,12 @@ ALLOWED_EXPERIMENT_KINDS = frozenset({
     "thermodynamic_limit",
     "conjecture",
     "lattice_dynamics",
+    "qec_code_eval",
+    "qec_distance",
+    "qec_memory_sim",
+    "qec_campaign_a",
+    "qec_campaign_b",
+    "qec_magic_state_search",
 })
 
 
@@ -160,9 +169,12 @@ def run_experiment(
 ) -> dict:
     """Run a structured Kubona experiment via POST /api/experiments.
 
-    Supported kinds: vqe, pes, qaoa, spin_chain, geometry_optimization,
-    excited_state, reaction, lattice_dynamics, conjecture,
-    thermodynamic_limit, vqe_repeats.
+    Supported kinds mirror the Go rail exactly: vqe, pes, qaoa, spin_chain,
+    geometry_optimization, vqe_repeats, excited_state, reaction,
+    thermodynamic_limit, conjecture, lattice_dynamics, and the QEC kinds
+    qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_a,
+    qec_campaign_b, qec_magic_state_search. QEC results are persisted in the
+    qec_runs evidence rail (GET /api/qec/runs).
     """
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -371,7 +383,13 @@ mcp.add_tool(
 mcp.add_tool(
     run_experiment,
     name="run_experiment",
-    description="Run a structured Kubona experiment (vqe, pes, qaoa, spin_chain, geometry_optimization, reaction, etc.) via kubonad.",
+    description=(
+        "Run a structured Kubona experiment via kubonad: vqe, pes, qaoa, spin_chain, "
+        "geometry_optimization, vqe_repeats, excited_state, reaction, thermodynamic_limit, "
+        "conjecture, lattice_dynamics, and the QEC kinds qec_code_eval, qec_distance, "
+        "qec_memory_sim, qec_campaign_a, qec_campaign_b, qec_magic_state_search. "
+        "QEC results are persisted in the qec_runs evidence rail."
+    ),
 )
 mcp.add_tool(
     plan_discovery,
