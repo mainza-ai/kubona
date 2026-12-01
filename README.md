@@ -166,7 +166,9 @@ All 25 `experiment-result-v1` kinds execute through the governed Go job rail; th
 
 ## Quickstart: Local-Private Docker Stack (Recommended)
 
-**Prerequisites:** Docker Compose v2, Go 1.27+, Node 22 + pnpm 11, Python 3.11 + `uv` (native development); the Docker path carries its own toolchain.
+**Prerequisites:** Docker Compose v2, Go 1.27+, Node 24 LTS + pnpm 11, Python 3.11 + `uv` 0.13.10+ (native development); the Docker path carries its own toolchain.
+
+**Current SDK rails:** Qiskit **2.6.2**, Qiskit Aer **0.18.4**, PennyLane **0.45.1**, Node **24 LTS**, React 19.3.1 / Next 16.4.6, Go **1.27.4**, Rust edition **2024**, Python **3.11.18**, and Lean **4.34.1** as the production default with **4.36.0** opt-in. The hardened autoresearch runner is `kubona-quantum-runner:1.2.0` (Qiskit 2.6.2). The full inventory, measured blockers (TypeScript 7, ESLint 10, pnpm 12, Python 3.15, quimb 1.16), and upgrade plan are in [`wiki/concepts/framework-sdk-audit-2026-11-30.md`](wiki/concepts/framework-sdk-audit-2026-11-30.md) and [`wiki/concepts/framework-sdk-modernisation-plan-2026-11-30.md`](wiki/concepts/framework-sdk-modernisation-plan-2026-11-30.md).
 
 The production stack binds strictly to `127.0.0.1:8080` (API), `127.0.0.1:3000` (Console), and `127.0.0.1:8123` (MCP Streamable HTTP gateway), communicating with the Python bridge over an internal Unix Domain Socket volume.
 
@@ -187,7 +189,7 @@ scripts/local-deployment-check.sh
 
 # 4. Create the locked Python environment and run the deployment doctor
 cd platform
-uv sync --locked --extra dev --extra qiskit --extra chemistry
+uv sync --locked --extra dev --extra qiskit --extra chemistry --extra qec
 .venv/bin/python -m kubona.run doctor --env-file ../.env
 ```
 
@@ -219,7 +221,7 @@ Python dependencies are locked in [`platform/uv.lock`](platform/uv.lock); use
 ```bash
 # 0. Create the locked Python environment (uv 0.13.10+)
 cd platform
-uv sync --locked --extra dev --extra qiskit --extra chemistry
+uv sync --locked --extra dev --extra qiskit --extra chemistry --extra qec
 cd ..
 
 # 1. Start the Python Quantum Bridge (Unix socket or localhost:50051)
@@ -264,7 +266,7 @@ cargo test --manifest-path platform/crates/qir-core/Cargo.toml
 cargo test --manifest-path platform/crates/ifc-core/Cargo.toml
 
 # Python runtime, bridge, frontier QEM Heron stress suite, DMRG, and scientific solvers
-(cd platform && uv sync --locked --extra dev --extra qiskit --extra chemistry && .venv/bin/python -m pytest bridge/ tests/)
+(cd platform && uv sync --locked --extra dev --extra qiskit --extra chemistry --extra qec && .venv/bin/python -m pytest bridge/ tests/)
 
 # Peer-reviewed end-to-end simulator pre-flight ($0.00 / zero QPU spend)
 python3 scripts/run_peer_reviewed_experiment.py --mode simulator --mitigation cdr --ansatz givens --report-out /tmp/sim_preflight.json

@@ -93,6 +93,15 @@ sidecar launches the fixed runner image through **gVisor `runsc`** with
 non-root, and memory/PID/CPU caps. Its API has only `/health` and `/v1/run`;
 there is no image, command, bind, runtime, or network override.
 
+**Development fallback (runc).** Hosts without gVisor (notably macOS Docker
+Desktop) can opt into the documented `runc` fallback with
+`KUBONA_SANDBOX_RUNTIME=runc` and `KUBONA_SANDBOX_ALLOW_RUNC=1`. The container
+is still read-only, `--network none`, cap-drop ALL (with only `CHOWN`,
+`DAC_OVERRIDE`, and `FOWNER` added so the sidecar can create its socket), and
+seccomp-confined, but it has **no gVisor kernel boundary**. The harness API
+reports the actual `runtime` and a security string that says so. Use a Linux
+host/VM with runsc for the supported isolation boundary.
+
 Prerequisites on the Linux host:
 
 ```bash

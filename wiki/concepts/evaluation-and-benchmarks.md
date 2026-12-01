@@ -56,9 +56,9 @@ evaluation into four complementary tracks (source-gap-analysis-plan).
 `kubona/eval/corpora/humaneval.json` (Apache-2.0 meta with source URL, terms
 pointer, and parquet SHA) + `humaneval.excluded.json`. Every admitted task
 was golden-verified live the same day: its reference passes its tests inside
-`kubona-quantum-runner:1.1.0` (image extended with pinned
+`kubona-quantum-runner:1.2.0` (image extended with pinned
 qiskit-ibm-runtime + matplotlib for fake-provider tasks; `codeexec` default
-bumped 1.0.0 → 1.1.0 by version, never silently). Exclusion taxonomy, nothing
+bumped 1.0.0 → 1.1.0 → 1.2.0 by version, never silently). The 1.2.0/Qiskit-2.6 revalidation of the admitted corpus is tracked in [[framework-sdk-audit-2026-11-30]] (U11); the historical evidence is 1.1.0. Exclusion taxonomy, nothing
 dropped silently: 9 touch live IBM credentials (unverifiable without the
 operator token, which never enters a sandbox); 6 are toolchain/drift facts
 (version-brittle transpiler assertion, seaborn/Graphviz/pylatexenc drawer
