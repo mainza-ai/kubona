@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "093e4587370157651813c70e54516bcd2a9798ebee251c72b4e5a6d793a072ff",
+  "digest": "fb2e45f6646f58c2a226f6cb83b8cf95c3f9c6391ecdd65c189ea87a5b7afbca",
   "tools": [
     {
       "name": "compile_circuit",
@@ -2119,7 +2119,7 @@
     },
     {
       "name": "run_experiment",
-      "description": "Run a structured Kubona experiment (vqe, pes, qaoa, spin_chain, geometry_optimization, reaction, etc.) via kubonad.",
+      "description": "Run a structured Kubona experiment via kubonad: vqe, pes, qaoa, spin_chain, geometry_optimization, vqe_repeats, excited_state, reaction, thermodynamic_limit, conjecture, lattice_dynamics, and the QEC kinds qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_a, qec_campaign_b, qec_magic_state_search. QEC results are persisted in the qec_runs evidence rail.",
       "inputSchema": {
         "properties": {
           "session_id": {
