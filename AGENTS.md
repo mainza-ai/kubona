@@ -667,3 +667,20 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > [[framework-sdk-audit-2026-11-30]]; plan U1–U16
 > [[framework-sdk-modernisation-plan-2026-11-30]]. No QPU spend; push follows
 > the docs/wiki/README close-out.
+
+> ⚑ State update (2026-12-01, agent-skill surface audit): every instruction
+> surface an AI agent sees was checked against the implemented rails. The MCP
+> `run_experiment` allowlist now equals the Go experiment switch including the
+> six QEC kinds, pinned by a drift test that parses `experimentJobType`; the
+> `/mcp` wire now serves each server's reviewed catalog description instead of
+> the first docstring line (verified equal for all 54 tools). `/llms.txt` and
+> the A2A agent card list `/api/capabilities`, the research-evidence kernel
+> (`/api/research/capabilities|run|lacuna`), `/api/skills`, the QEC/lab rails,
+> and `/api/sessions/{sessionId}/missions`. The six external skills cover the
+> research kernel (PRA-01…PRA-24), QEC/lab, missions, and literature; stale
+> counts (49 tools, 188 paths) were corrected to 54 tools / 208 OpenAPI paths.
+> `skill-lint.py --strict` green; MCP Python suites 25 passed; `go test
+> ./pkg/api ./pkg/skills` green; live QEC job
+> `c539a4f3-f734-4f85-b6e5-8b5a4aa19b27` ran through the MCP tool. Remaining:
+> research/QEC/mission/literature are HTTP-only (documented), no QEC copilot
+> seed, and `opencode.json` still lists only Lacuna. No QPU spend.
