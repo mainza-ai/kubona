@@ -119,7 +119,7 @@ unit tests; **54/54** Playwright E2E against the live stack.
 | Go toolchain | 1.27.4 | 1.27.4 | 1.27.4 | latest stable |
 | x/crypto | 0.57.0 | **0.59.0** | 0.59.0 | |
 | x/net / x/sys / x/text | 0.60 / 0.48 / 0.42 | **0.62 / 0.50 / 0.44** | current | `go test ./...` green |
-| Rust edition | 2021 | **2024** | 2024 | Rust 1.100.1; both crates test green |
+| Rust edition | 2021 | **2024** | 2024 | 34 tests green (25 qir-core, 9 ifc-core); edition 2024 enabled let-chains, so clippy `collapsible_if` flagged four nested `if let` blocks in `qir-core::parse` — collapsed to `if let … && …`, clippy `-D warnings` green |
 | Python base | 3.11.17 digest | **3.11.18 digest** | 3.15.2 | 3.11 is supported; 3.15 plan |
 | Node base | 22 | **24 LTS** | 24 LTS / 26 current | |
 | Debian runtime | bookworm 12 | **trixie 13** | trixie 13 | kubonad healthy; resilience 22/0 |
@@ -185,7 +185,9 @@ Python fast lane (new lock + dev extras):  1,212 passed, 0 failed, 41 skipped
 console full copy (Node 24):               tsc OK, lint OK, 320/320 tests
 Playwright:                                54/54 (Node 24 console image)
 go test ./... (host):                      pass
-Rust edition 2024:                         qir-core + ifc-core tests pass
+Rust edition 2024:                         qir-core + ifc-core tests pass; clippy
+                                           -D warnings green after collapsing four
+                                           nested if-lets (collapsible_if)
 kubonad Debian 13:                         healthy; resilience 22 passed, 0 gaps
 ```
 

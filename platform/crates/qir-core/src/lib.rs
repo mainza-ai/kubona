@@ -356,10 +356,10 @@ pub fn parse(source: &str) -> Result<Circuit, String> {
             "ccx" | "toffoli" => Some(3),
             _ => None,
         };
-        if let Some(expected) = want_qubits {
-            if qubits.len() != expected {
-                return Err(format!("gate '{name}' expects {expected} qubits, got {}", qubits.len()));
-            }
+        if let Some(expected) = want_qubits
+            && qubits.len() != expected
+        {
+            return Err(format!("gate '{name}' expects {expected} qubits, got {}", qubits.len()));
         }
         let want_params = match name.as_str() {
             "u1" | "rx" | "ry" | "rz" => Some(1),
@@ -368,24 +368,24 @@ pub fn parse(source: &str) -> Result<Circuit, String> {
             "h" | "x" | "y" | "z" | "s" | "sdg" | "t" | "tdg" | "cx" | "cz" | "swap" | "cnot" | "id" | "reset" => Some(0),
             _ => None,
         };
-        if let Some(expected) = want_params {
-            if params.len() != expected {
-                return Err(format!("gate '{name}' needs {expected} params, got {}", params.len()));
-            }
+        if let Some(expected) = want_params
+            && params.len() != expected
+        {
+            return Err(format!("gate '{name}' needs {expected} params, got {}", params.len()));
         }
         gates.push(Gate { name, qubits, params, cbit: None });
     }
     let max_idx = gates.iter().flat_map(|g| g.qubits.iter().copied()).max();
-    if let Some(m) = max_idx {
-        if m >= num_qubits {
-            return Err(format!("qubit q[{m}] out of range for {num_qubits} declared qubits"));
-        }
+    if let Some(m) = max_idx
+        && m >= num_qubits
+    {
+        return Err(format!("qubit q[{m}] out of range for {num_qubits} declared qubits"));
     }
     for gate in &gates {
-        if let Some(cbit) = gate.cbit {
-            if cbit >= num_clbits {
-                return Err(format!("classical bit c[{cbit}] out of range for {num_clbits} declared bits"));
-            }
+        if let Some(cbit) = gate.cbit
+            && cbit >= num_clbits
+        {
+            return Err(format!("classical bit c[{cbit}] out of range for {num_clbits} declared bits"));
         }
     }
     Ok(Circuit { name: "qasm".into(), num_qubits, gates })
