@@ -682,5 +682,9 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > `skill-lint.py --strict` green; MCP Python suites 25 passed; `go test
 > ./pkg/api ./pkg/skills` green; live QEC job
 > `c539a4f3-f734-4f85-b6e5-8b5a4aa19b27` ran through the MCP tool. Remaining:
-> research/QEC/mission/literature are HTTP-only (documented), no QEC copilot
-> seed, and `opencode.json` still lists only Lacuna. No QPU spend.
+> research/QEC/mission/literature are HTTP-only (documented) and there is no
+> QEC copilot seed. `opencode.json` registers `./skills`, so repository
+> sessions now discover all six `kubona-*` skills (verified via `/api/skill`),
+> while it still lists only the Lacuna MCP (the local Kubona MCP needs
+> `KUBONA_API_TOKEN` in the host environment; `kubona.run mcp-config` is the
+> supported path). No QPU spend.
