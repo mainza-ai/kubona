@@ -5,7 +5,7 @@ description: Run quantum circuits, PySCF classical anchors, VQE/PES/QAOA/spin-ch
 
 # kubona-experiments: Anchors, Circuits & Discovery
 
-Version 2026-11-20. Use this skill whenever computing energies, compiling
+Version 2026-12-01. Use this skill whenever computing energies, compiling
 circuits, dispatching simulator or QPU jobs, or running structured experiments.
 
 ## Mandatory Scientific Protocol
@@ -27,7 +27,14 @@ Use `science` MCP tools (or Go HTTP API):
   with `session_id` and `kind` in:
   `vqe`, `pes`, `qaoa`, `spin_chain`, `geometry_optimization`, `vqe_repeats`,
   `excited_state`, `reaction`, `thermodynamic_limit`, `conjecture`,
-  `lattice_dynamics`.
+  `lattice_dynamics`, plus the QEC kinds `qec_code_eval`, `qec_distance`,
+  `qec_memory_sim`, `qec_campaign_a`, `qec_campaign_b`,
+  `qec_magic_state_search`. The MCP allowlist and the Go job map are pinned
+  equal by a drift test, so any kind the Go rail runs is callable here.
+- **QEC evidence:** every QEC run lands in the authoritative `qec_runs` rail
+  (`GET /api/qec/runs`, one run by id). Before repeating a configuration call
+  `POST /api/qec/have-we-tried`, and record campaign notes with
+  `POST /api/qec/notebook` (see `kubona-research`).
 - **Multi-step discovery:**
   1. Call `plan_discovery` (`POST /api/discovery/plan`) — spend-free.
   2. Review the returned plan and check `get_session_autonomy`.
@@ -62,3 +69,5 @@ Use `science` MCP tools (or Go HTTP API):
 - `agentic_disabled` (`403`) or `agentic_locked` (`409`) blocks autonomous
   execution; direct the operator to enable Auto Agent or run manually in the
   Experiment & Discovery Lab (`Cmd+E`).
+- A QEC `ler` or distance claim is only evidence when it names the recorded
+  `qec_runs` row (code hash, schedule, noise model, decoder, rounds, shots).

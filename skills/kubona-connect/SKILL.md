@@ -5,7 +5,7 @@ description: Connect external AI agents to Kubona over MCP Streamable HTTP (/mcp
 
 # kubona-connect: Transport, Auth & Client Setup
 
-Version 2026-11-20. Use this skill when configuring an AI agent host (Claude
+Version 2026-12-01. Use this skill when configuring an AI agent host (Claude
 Code, Claude Desktop, Cursor, Codex, Antigravity, or custom HTTP/A2A clients)
 to connect to Kubona.
 
@@ -15,7 +15,7 @@ to connect to Kubona.
 | **MCP Streamable HTTP** (recommended) | `http://127.0.0.1:8123/mcp?profile=science` | Standard MCP JSON-RPC 2.0 (`stateless_http`, `json_response`) | `Authorization: Bearer <token>` | Shared Docker stack, multi-agent setups, Claude Code / Cursor / Antigravity |
 | **MCP Unified stdio** | `platform/.venv/bin/python -m kubona.run serve-mcp --profile science` | Standard MCP over stdio | `KUBONA_MCP_TOKEN` or `KUBONA_API_TOKEN` (or `--no-auth` local dev) | Local single-agent IDE sessions |
 | **Legacy HTTP RPC** | `POST http://127.0.0.1:8123/rpc` | `{server, tool, args}` or `{envelope}` (X25519+ML-KEM) | `Authorization: Bearer <token>` | Custom scripts or post-quantum hybrid envelope callers |
-| **Go HTTP + SSE API** | `http://127.0.0.1:8080/api/...` | REST JSON + SSE `/api/events/stream` (`Last-Event-ID`) | Reads public (rate-limited); writes require `Bearer $KUBONA_API_TOKEN` | Full 188-path OpenAPI surface, console parity, streaming |
+| **Go HTTP + SSE API** | `http://127.0.0.1:8080/api/...` | REST JSON + SSE `/api/events/stream` (`Last-Event-ID`) | Reads public (rate-limited); writes require `Bearer $KUBONA_API_TOKEN` | Full OpenAPI 3.1 surface (208 paths / 245 operations on 2026-12-01; `/api/openapi.json` is authoritative), console parity, streaming |
 | **A2A Delegation** | `POST http://127.0.0.1:8080/api/a2a/v1` | Agent-to-Agent + x402 payment proof | `X-Kubona-A2A-Token` / Bearer + `GET /api/a2a/v1/challenge` | Inter-agent delegated paid tasks |
 
 ## Context-Flooding Profiles
@@ -25,7 +25,7 @@ Pass `?profile=<name>` on `/mcp` or `--profile <name>` on `serve-mcp`:
 - `governance` — `cost/*`, `control/*`, `provenance/*`, session autonomy, cancel/close.
 - `ops` — `control/*`, job status/cancel, provider registry, burn rate, provenance read.
 - `world` — `world/*` Observatory tools + provenance read.
-- `all` — all 49 tools across all 7 servers (`compiler`, `control`, `cost`, `execution`, `provenance`, `science`, `world`).
+- `all` — all 54 tools across all 7 servers (`compiler`, `control`, `cost`, `execution`, `provenance`, `science`, `world`).
 
 Unknown profile names fail closed with HTTP `400`.
 
@@ -41,12 +41,24 @@ platform/.venv/bin/python -m kubona.run mcp-config --client antigravity --transp
 ## Runtime Discovery Endpoints (`kubonad :8080`)
 - `GET /llms.txt` — plain-text agent entrypoint with live links.
 - `GET /api/openapi.json` — full OpenAPI 3.1 contract for all modeled routes.
-- `GET /.well-known/agent.json` — A2A Agent Card advertising `/api/a2a/v1` and capabilities.
+- `GET /api/capabilities` — runtime state: flags, thresholds, harness catalog, catalog digest.
+- `GET /api/research/capabilities` — authoritative research-evidence operation catalogue (public read).
+- `GET /.well-known/agent.json` — A2A Agent Card advertising `/api/a2a/v1`, MCP resources, and HTTP discovery.
+- `GET /api/skills` — body-free in-app copilot skill catalogue; bodies load only through the tool-gated `load_skill`.
 - `GET /health` on `:8123` — minimal gateway liveness probe (`{"ok": true, "service": "kubona-http-gateway"}`).
+
+## Coverage Boundary (MCP vs HTTP)
+The MCP gateway exposes **54 reviewed tools across 7 servers**. Several newer
+rails are HTTP-only today: the research-evidence kernel (`/api/research/*`),
+QEC/lab evidence (`/api/qec/*`, `/api/lab/*`), server-owned missions
+(`/api/sessions/{sessionId}/missions`), and the literature sidecar. Call them
+over HTTP with the bearer token; do not assume an MCP tool exists for them.
+The `kubona-experiments` and `kubona-research` skills carry the exact routes.
 
 ## MCP-Native Onboarding Primitives
 Every unified MCP connection exposes:
-- **Resources:** `kubona://skills`, `kubona://skills/{name}`, `kubona://contracts/error-catalog`, `kubona://contracts/mcp-catalog`, `kubona://contracts/experiment-kinds`, `kubona://contracts/rate-cards`.
+- **Resources:** `kubona://skills` (index), `kubona://skills/{name}` (one full SKILL.md body), `kubona://contracts/error-catalog`, `kubona://contracts/mcp-catalog`, `kubona://contracts/experiment-kinds`, `kubona://contracts/rate-cards`.
+- Read `kubona://skills` before `kubona://skills/kubona-*`: the index is small, and each body is loaded only when that domain applies.
 - **Prompts:** `vqe-with-anchor`, `hardware-readiness-check`, `cost-governed-submit`, `audit-session-provenance`, `debug-failed-job`.
 
 ## Auth Traps

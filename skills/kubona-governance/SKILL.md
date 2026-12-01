@@ -5,7 +5,7 @@ description: Manage Kubona session budgets, cost estimates, Ed25519 spend mandat
 
 # kubona-governance: Budgets, Mandates, Autonomy & Loops
 
-Version 2026-11-20. Use this skill when opening sessions, checking spend
+Version 2026-12-01. Use this skill when opening sessions, checking spend
 ceilings, handling approvals, respecting operator halts, or supervising
 long-running agent loops.
 
@@ -21,7 +21,10 @@ long-running agent loops.
      or `reject_approval`.
    - x402 payment rail: `quote_payment` binds the amount to the session;
      `verify_payment` settles strictly against the stored quote.
-4. **Ed25519 spend mandates:** Verification order is strictly **tenant → job →
+4. **Research ops spend nothing but still need authority:** the evidence
+   kernel (`POST /api/research/run`) requires the bearer token and performs no
+   spend or ledger write; it is not a way around a session ceiling.
+5. **Ed25519 spend mandates:** Verification order is strictly **tenant → job →
    expiry → budget → signature** (`platform/kubona/cost/mandate.py:37`).
    A shape-valid mandate is **not** admitted until a `mandate_verified_client`
    receipt is recorded in the ledger. Verify offline + admission with:
@@ -45,6 +48,15 @@ before autonomous actions:
   plan decision, deferral) appear at `GET /api/sessions/{sessionId}/receipts`
   and can be reversed via `POST /api/sessions/{sessionId}/receipts/{receiptId}/undo`
   (irreversible actions return `409` `undo_not_reversible`).
+
+## Missions (bounded autonomous campaigns)
+- A mission carries its own `budget_usd`, `max_steps`, and deadline inside the
+  session ceiling; the controller stops on budget, time, step, or no-progress
+  bounds.
+- `stop` and `resume` (`python -m kubona.mission stop|resume <id>`) are
+  operator rails. An agent must not restart a stopped mission in a loop.
+- The signed mission report is the only success evidence. A mission whose
+  criterion cannot be proven reports blocked; never narrate it as success.
 
 ## Supervised Control-Plane Loops (`control` server)
 Long-running agent loops MUST announce themselves and obey operator overrides:
