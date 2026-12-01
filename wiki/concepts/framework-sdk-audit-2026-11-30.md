@@ -209,14 +209,19 @@ and re-verified:
 | Bridge contract suite failed | `test_molecular_admet_profiling` pins the RDKit version; 2026.09.3 tripped the guard | re-measured the fixtures on 2026.09.3 (unchanged) and bumped `RDKIT_PINNED_VERSION` | bridge suite 143 passed, 1 skipped |
 | Console E2E failed | the provenance spec (`real-experiment.spec.ts:103`) requires `/api/health` to carry a real commit, but `console-e2e.yml` never set `KUBONA_COMMIT`, so the compose build baked `unknown` | set `KUBONA_COMMIT: ${{ github.sha }}` in the job env; add a post-failure step that emits the failing specs as public check-run annotations (job logs are not public on a public repo) | CI-equivalent local stack: 48 passed / 6 skipped (exit 0) with `KUBONA_COMMIT` set |
 
-A second push (`b6acdc4c`, documentation only) went green on both Console E2E
-runs but main's dependency audit hit a transient `curl` 22 downloading the
-pinned cargo-deny release (develop's identical job passed), so the download now
-retries; that is infrastructure noise, not an advisory.
+Hosted gate runs, in order:
 
-Final hosted gate: CI `46568509452` (main) and `46568509644` (develop)
-success, 22/22 jobs; Console E2E `46568509442` and `46568509646` success, all
-on `2fc78b3f`.
+- `2fc78b3f`: CI `46568509452` (main) and `46568509644` (develop) success,
+  22/22 jobs; Console E2E `46568509442` and `46568509646` success.
+- `b6acdc4c` (documentation only): both Console E2E runs green, but main's
+  dependency audit hit a transient `curl` 22 downloading the pinned cargo-deny
+  release (develop's identical job passed) — infrastructure noise, not an
+  advisory.
+- `61e294fc` (retry hardening): CI `46573627205` (main) and `46573626627`
+  (develop) success, 23/23 jobs; Console E2E `46573629679` and `46573626636`
+  success. The Rust advisories download now retries five times; cargo-deny's
+  own advisory-DB fetch still fails closed through `AuditFailure`, never as a
+  false clean.
 
 The E2E failure was reproduced locally by running Playwright in the
 `mcr.microsoft.com/playwright:v1.65.1-noble` image with `--network host`
