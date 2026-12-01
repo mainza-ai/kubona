@@ -8032,8 +8032,11 @@ skipped is the exact failure this incident is about:
   `/.well-known/agent.json`, `/api/research/capabilities`,
   `/api/research/run` (conformal), `/api/qec/*`, `/api/lab/board`, and a
   mission document round-trip.
+- `opencode.json` now registers `./skills`, so OpenCode sessions in this
+  repository discover the six `kubona-*` skills (verified through
+  `/api/skill?location[directory]=…`: 15 skills, including all six). The
+  file still advertises only the Lacuna MCP: the local Kubona MCP needs
+  `KUBONA_API_TOKEN` in the host environment, and `kubona.run mcp-config`
+  remains the supported path.
 - Residuals: research/QEC/mission/literature are HTTP-only (no MCP tools);
-  the skills say so explicitly. `opencode.json` still advertises only the
-  Lacuna MCP (the local Kubona MCP needs `KUBONA_API_TOKEN` in the host
-  environment; `kubona.run mcp-config` is the supported path). No QEC
-  copilot seed yet. No QPU spend.
+  the skills say so explicitly. No QEC copilot seed yet. No QPU spend.
