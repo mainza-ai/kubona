@@ -209,6 +209,10 @@ and re-verified:
 | Bridge contract suite failed | `test_molecular_admet_profiling` pins the RDKit version; 2026.09.3 tripped the guard | re-measured the fixtures on 2026.09.3 (unchanged) and bumped `RDKIT_PINNED_VERSION` | bridge suite 143 passed, 1 skipped |
 | Console E2E failed | the provenance spec (`real-experiment.spec.ts:103`) requires `/api/health` to carry a real commit, but `console-e2e.yml` never set `KUBONA_COMMIT`, so the compose build baked `unknown` | set `KUBONA_COMMIT: ${{ github.sha }}` in the job env; add a post-failure step that emits the failing specs as public check-run annotations (job logs are not public on a public repo) | CI-equivalent local stack: 48 passed / 6 skipped (exit 0) with `KUBONA_COMMIT` set |
 
+Final hosted gate: CI `46568509452` (main) and `46568509644` (develop)
+success, 22/22 jobs; Console E2E `46568509442` and `46568509646` success, all
+on `2fc78b3f`.
+
 The E2E failure was reproduced locally by running Playwright in the
 `mcr.microsoft.com/playwright:v1.65.1-noble` image with `--network host`
 against a fresh `compose.prod.yml` project, which matches the CI origin
