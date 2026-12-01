@@ -7928,3 +7928,20 @@ skipped is the exact failure this incident is about:
   (eslint-config-next runtime), pnpm 12 (libatomic in slim + lock major),
   Python 3.15 (wheel set), quimb 1.16 (PennyLane autoray==0.8.4). Plan U1–U16
   and audit page written. No QPU spend; no push.
+
+## [2026-11-30] verification | Framework/SDK close-out and the Rust edition-2024 clippy fix
+
+- Shipping the dependency audit to hosted CI caught one real gate failure: the
+  Rust edition 2024 bump enabled let-chains, so clippy's `collapsible_if`
+  flagged four nested `if let` blocks in `qir-core::parse` under
+  `cargo clippy --all-targets -- -D warnings`. Collapsed them to
+  `if let Some(..) = .. && <condition>`; qir-core (25) and ifc-core (9) tests
+  and clippy are green again. No behaviour change.
+- CI on the docs commit was otherwise green for wiki lint, secret scan, DCO,
+  uv lock, Go tests/vet/gofmt, console tests+lint+build, sandbox container,
+  dependency audit, Semgrep, Ruff, performance, and paper-scale A; the Python
+  fast lane and paper-scale B–E plus the Docker stack were still running when
+  the fix was pushed.
+- Docs/README/wiki now describe the final state (Qiskit 2.6.2 app rail,
+  `kubona-quantum-runner:1.2.0`, Node 24, uv 0.13.10, Python 3.11.18, Debian
+  trixie, Lean 4.34.1 default) and the measured blockers. No QPU spend.
