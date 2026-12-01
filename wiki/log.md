@@ -7945,3 +7945,21 @@ skipped is the exact failure this incident is about:
 - Docs/README/wiki now describe the final state (Qiskit 2.6.2 app rail,
   `kubona-quantum-runner:1.2.0`, Node 24, uv 0.13.10, Python 3.11.18, Debian
   trixie, Lean 4.34.1 default) and the measured blockers. No QPU spend.
+
+## [2026-12-01] verification | hosted CI round 1: Rust clippy, RDKit pin, E2E provenance
+
+- Edition 2024 surfaced `collapsible_if` in `qir-core::parse`; collapsed four
+  nested `if let` blocks to let-chains. `cargo clippy --all-targets -- -D
+  warnings` and the 25 + 9 crate tests are green.
+- The RDKit 2026.09.3 bump tripped the intentional ADMET version guard; the
+  fixtures were re-measured unchanged (MW 180.159, cLogP 1.3101, SA 2.494) and
+  `RDKIT_PINNED_VERSION` moved to 2026.09.3. Bridge suite 143 passed / 1 skipped.
+- The console E2E provenance spec exposed a workflow gap: `console-e2e.yml`
+  never passed `KUBONA_COMMIT`, so the compose build baked `unknown` and the
+  spec could not pass. The job now exports the commit and, on failure, emits
+  the failing specs as check-run annotations (logs are not public; annotations
+  are). Re-verified on a CI-equivalent local stack: 48 passed / 6 skipped,
+  exit 0.
+- Reproducing E2E locally requires `--network host` plus a fresh compose
+  project; a missing reviewer key (503 on workflow approval) and a reused
+  stack (stale lab/session state) produce false failures.

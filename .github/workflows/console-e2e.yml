@@ -30,6 +30,11 @@ jobs:
       E2E_OPERATOR_TOKEN: e2e-token
       PLAYWRIGHT_CHANNEL: chrome
       KUBONA_CONSOLE_URL: http://localhost:3000
+      # compose.prod.yml bakes COMMIT into the images; without it the
+      # deployment-provenance spec sees "unknown" and cannot pass. The
+      # status strip renders the first 8 hex chars, which the spec compares
+      # against /api/health.
+      KUBONA_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -78,7 +83,43 @@ jobs:
 
       - name: Run console E2E
         working-directory: platform/console
-        run: pnpm test:e2e
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/report.json
+        run: pnpm test:e2e --reporter=list,json
+
+      # Job logs are not public on a public repo, but check-run annotations
+      # are. Emit the failing spec + first error lines as annotations so a
+      # red run is diagnosable without an authenticated log download.
+      - name: Annotate failing specs
+        if: failure()
+        working-directory: platform/console
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+          const p = 'test-results/report.json';
+          if (!fs.existsSync(p)) { console.log('no JSON report'); process.exit(0); }
+          const report = JSON.parse(fs.readFileSync(p, 'utf8'));
+          const clean = (s) => String(s || 'failed')
+            .replace(/\x1b\[[0-9;]*m/g, '')
+            .replace(/\r?\n/g, ' ')
+            .replace(/%/g, '%25')
+            .slice(0, 700);
+          const lines = [];
+          const walk = (suite) => {
+            for (const spec of suite.specs || []) {
+              for (const test of spec.tests || []) {
+                for (const result of test.results || []) {
+                  if (result.status === 'passed' || result.status === 'skipped') continue;
+                  const msg = clean(result.error && (result.error.message || result.error.value));
+                  lines.push(`::error file=${spec.file},line=${spec.line || 1}::${spec.title} — ${msg}`);
+                }
+              }
+            }
+            for (const child of suite.suites || []) walk(child);
+          };
+          for (const suite of report.suites || []) walk(suite);
+          console.log(lines.join('\n') || 'E2E exited non-zero with no failing spec in the report');
+          JS
 
       - name: Upload Playwright failure artifacts
         if: failure()
