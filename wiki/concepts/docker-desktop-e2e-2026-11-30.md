@@ -10,6 +10,12 @@ status: tracked
 
 # Docker Desktop E2E close-out — 2026-11-30
 
+> ⚑ **Runner update (supersedes the 1.3.3 references below):** the autoresearch
+> runner was upgraded from `kubona-quantum-runner:1.1.0` (Qiskit 1.3.3) to
+> **1.2.0** (Qiskit 2.6.2) in the subsequent framework/SDK audit. See
+> [[framework-sdk-audit-2026-11-30]]. The 1.1.0 rows remain the historical
+> Docker Desktop audit trail.
+
 > **Scope.** Finish the end-to-end verification on Docker Desktop after the earlier
 > Colima run, with RAM-safe operation; investigate the research 52/54
 > Docker-in-container checks and the `pkg/autoresearch` host-fallback test; identify

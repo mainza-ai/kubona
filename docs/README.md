@@ -51,6 +51,7 @@ released, and verified — not the history of how it got there.
 
 - `README.md` (repo root) — product overview and gates.
 - [`wiki/overview.md`](../wiki/overview.md) — living blueprint, decisions, open questions.
+- [`wiki/concepts/framework-sdk-audit-2026-11-30.md`](../wiki/concepts/framework-sdk-audit-2026-11-30.md) and [`framework-sdk-modernisation-plan-2026-11-30.md`](../wiki/concepts/framework-sdk-modernisation-plan-2026-11-30.md) — current SDK/framework inventory, verified upgrades, and measured blockers.
 - `SECURITY.md` / `CONTRIBUTING.md` — threat model and contribution rules.
 - `platform/contracts/` — OpenAPI and JSON contracts (generated/validated in CI).
 
