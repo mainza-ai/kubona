@@ -644,3 +644,26 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > [[lean-4-36-migration-audit-2026-11-29]] and
 > `docs/lean-4.36-migration-runbook-2026-11-29.md`; the earlier **D2** is
 > superseded by L1–L8. No default switch; no push.
+
+> ⚑ State update (2026-11-30, framework/SDK currency): the application Python
+> rail is on **Qiskit 2.6.2** (latest); the only `qiskit==1.3.3` pin was the
+> frozen `kubona-quantum-runner:1.1.0` autoresearch sandbox. The runner is now
+> **1.2.0** (Qiskit 2.6.2, Aer 0.18.4, Runtime 0.52.1, numpy 2.4.6, scipy
+> 1.15.3, matplotlib 3.11.2) and the harness + live loop were revalidated.
+> Main Python patch pins and `uv.lock` were refreshed (Aer 0.18.4, numpy
+> 2.5.5/3.12+, pydantic 2.14.4, PyYAML 6.0.4, uvicorn 0.55, grpcio 1.86,
+> httpx 0.29, pyscf 2.15.1, rdkit 2026.9.3, pulser 1.10.1, langgraph 1.2.24);
+> quimb stays 1.10.0 because PennyLane 0.45.1 pins `autoray==0.8.4`. Node is
+> **24 LTS** with Vitest 5.1.2 / axe 4.14.1 / lucide 1.84 / elkjs 0.12.2; Go
+> x/crypto is 0.59.0; Rust is edition 2024; Python base is 3.11.18, Debian is
+> 13 trixie, and uv is 0.13.10 in the image, pyproject, and CI. Verification:
+> pipeline **26/26**, Python fast lane **1,212 passed / 41 skipped**, console
+> **320 unit / 54 Playwright**, full Go and Rust suites green, kubonad trixie
+> healthy. Measured blockers (not forced): TypeScript 7 (`typescript-eslint`
+> parser < 6.1), ESLint 10 (`eslint-config-next` runtime), pnpm 12
+> (`libatomic.so.1` in the slim Node image + lock major), Python 3.15 (wheel
+> set), quimb 1.16 (`autoray`), and the Qiskit HumanEval corpus is not wired to
+> the codeexec runner (its evidence is 1.1.0). Report
+> [[framework-sdk-audit-2026-11-30]]; plan U1–U16
+> [[framework-sdk-modernisation-plan-2026-11-30]]. No QPU spend; push follows
+> the docs/wiki/README close-out.
