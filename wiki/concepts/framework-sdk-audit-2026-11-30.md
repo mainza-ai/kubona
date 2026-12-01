@@ -197,4 +197,25 @@ See [[framework-sdk-modernisation-plan-2026-11-30]] for U1–U16 ownership,
 acceptance criteria, and the upgrade sequence. U1–U5 and U14 are closed with
 the evidence above; U6–U13 are tracked enhancements/blockers.
 
+### Hosted CI findings (round 1, 2026-12-01)
+
+Pushing the audit to `develop`/`main` exercised the full hosted gate for the
+first time in several local commits and found three real defects, each fixed
+and re-verified:
+
+| Finding | Cause | Fix | Evidence |
+|---|---|---|---|
+| `Cargo clippy (deny warnings)` failed | Rust **edition 2024** enables let-chains, so `collapsible_if` flagged four nested `if let` blocks in `qir-core::parse` | collapsed to `if let Some(..) = .. && <cond>` | qir-core clippy + 25 tests, ifc-core clippy + 9 tests |
+| Bridge contract suite failed | `test_molecular_admet_profiling` pins the RDKit version; 2026.09.3 tripped the guard | re-measured the fixtures on 2026.09.3 (unchanged) and bumped `RDKIT_PINNED_VERSION` | bridge suite 143 passed, 1 skipped |
+| Console E2E failed | the provenance spec (`real-experiment.spec.ts:103`) requires `/api/health` to carry a real commit, but `console-e2e.yml` never set `KUBONA_COMMIT`, so the compose build baked `unknown` | set `KUBONA_COMMIT: ${{ github.sha }}` in the job env; add a post-failure step that emits the failing specs as public check-run annotations (job logs are not public on a public repo) | CI-equivalent local stack: 48 passed / 6 skipped (exit 0) with `KUBONA_COMMIT` set |
+
+The E2E failure was reproduced locally by running Playwright in the
+`mcr.microsoft.com/playwright:v1.65.1-noble` image with `--network host`
+against a fresh `compose.prod.yml` project, which matches the CI origin
+(`http://localhost:3000` → `http://localhost:8080`). Two apparent failures in
+ad-hoc runs were environment artifacts, not product bugs: a stack missing
+`KUBONA_REVIEWER_PRIVKEY_HEX` makes `POST /api/workflows/approve` return 503
+(production refuses ephemeral signers), and a reused stack accumulates labs
+so the session projection can bind an older session.
+
 No QPU spend; no push in this audit.
