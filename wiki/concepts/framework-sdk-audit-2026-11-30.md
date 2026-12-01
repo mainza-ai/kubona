@@ -82,7 +82,7 @@ live ansatz-search loop: step completed, metric 5.9139, no error
 | grpcio | 1.85.1 | **1.86.0** | 1.86.0 | |
 | httpx | 0.28.1 | **0.29.0** | 0.29.0 | |
 | pyscf | 2.15.0 | **2.15.1** | 2.15.1 | |
-| rdkit | 2026.9.2 | **2026.9.3** | 2026.9.3 | |
+| rdkit | 2026.9.2 | **2026.9.3** | 2026.9.3 | ADMET fixtures re-measured on 2026.09.3 (aspirin MW 180.159, cLogP 1.3101, SA 2.494, no PAINS, Soluble/High, Lipinski 0 violations; top lead Ibuprofen 0.5818) — unchanged, so `RDKIT_PINNED_VERSION` bumped |
 | pulser | 1.10.0 | **1.10.1** | 1.10.1 | |
 | langgraph | 1.2.22 | **1.2.24** | 1.2.24 | |
 | quimb | 1.10.0 | 1.10.0 | 1.16.0 | **blocked** (see §3) |
