@@ -7963,3 +7963,16 @@ skipped is the exact failure this incident is about:
 - Reproducing E2E locally requires `--network host` plus a fresh compose
   project; a missing reviewer key (503 on workflow approval) and a reused
   stack (stale lab/session state) produce false failures.
+
+## [2026-12-01] verification | hosted gate green on develop and main (2fc78b3f)
+
+- Hosted CI run `46568509452` (main) and `46568509644` (develop) completed
+  **success** (22/22 jobs: wiki lint, secret scan, DCO, uv lock, Go tests/vet,
+  Rust crates + clippy, console tests/lint/build, sandbox, Docker stack,
+  dependency audit, Semgrep, Ruff, performance, paper-scale A–E, Trivy).
+- Console E2E run `46568509442` (main) and `46568509646` (develop) completed
+  **success** after `KUBONA_COMMIT` was supplied to the compose build; the new
+  failure-annotation step is in place for future red runs.
+- Local deployment restored after the E2E reproduction: `kubona-prod` on
+  `runc` sandbox + `kubona-quantum-runner:1.2.0`, health `2fc78b3f`, console
+  200. No QPU spend.
