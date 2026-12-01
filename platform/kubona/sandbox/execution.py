@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover — Windows fallback: timeout-only limit
     _HAS_RESOURCE = False
 
 #: Pinned sandbox image — MUST match the Go rail's `DefaultRunnerImage` const
-#: in platform/core/pkg/sandbox/docker.go (currently "kubona-quantum-runner:1.1.0").
+#: in platform/core/pkg/sandbox/docker.go (currently "kubona-quantum-runner:1.2.0").
 #: Cross-language const sharing is impractical (Go cannot import Python and
 #: vice versa), so both rails pin the identical literal: Go's
 #: `DefaultRunnerImage` comment points here, this comment points there, and
@@ -49,7 +49,7 @@ except ImportError:  # pragma: no cover — Windows fallback: timeout-only limit
 #: asserts they stay identical by reading docker.go. If you change the tag
 #: here, change it there too (this file cannot do it for you) — and the
 #: sandbox-container CI job overrides via KUBONA_SANDBOX_IMAGE either way.
-SANDBOX_IMAGE_DEFAULT = "kubona-quantum-runner:1.1.0"
+SANDBOX_IMAGE_DEFAULT = "kubona-quantum-runner:1.2.0"
 #: Label key marking every container this rail starts. The timeout path and
 #: the reaper match ONLY this label — never an unlabelled container.
 SANDBOX_MANAGED_LABEL = "kubona.managed"
@@ -120,7 +120,7 @@ def _default_seccomp_profile() -> str | None:
 # socket(), not later at connect().
 #
 # Verified GREEN 2026-10-28 (Docker Desktop, live): profile loads; golden
-# numpy/scipy passes in kubona-quantum-runner:1.1.0 AND kubona/bridge;
+# numpy/scipy passes in kubona-quantum-runner:1.2.0 AND kubona/bridge;
 # AF_INET socket() refused with EPERM at the syscall (differential: Docker
 # default CREATES the socket); AF_UNIX socket() still works; Seccomp: 2
 # with 1 filter active under the profile. Re-verified GREEN 2026-10-29 on

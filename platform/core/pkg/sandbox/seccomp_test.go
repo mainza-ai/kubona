@@ -211,7 +211,7 @@ func TestSeccompWriteFailureFailsClosed(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Live proof (skip cleanly without a daemon; real against 1.1.0 in CI and
+// Live proof (skip cleanly without a daemon; real against 1.2.0 in CI and
 // local runs). Proves the NEW default path: no SeccompProfile override, the
 // embedded profile materialized per-run.
 // ---------------------------------------------------------------------------

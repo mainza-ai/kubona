@@ -179,7 +179,7 @@ unimplemented, stubbed, or disguised behind static UI facades:
 > - 🟢 **Governance, sandbox & Console UI closure (`de3428c`):** `api.Server` and
 >   `jobs.Runner` share one live `FidelityGate` calibration pointer, terminal
 >   settlement hooks wire across all completion/failure paths,
->   `sandbox/docker.go` fails closed without `kubona-quantum-runner:1.1.0` (no
+>   `sandbox/docker.go` fails closed without `kubona-quantum-runner:1.2.0` (no
 >   bare `python:3.*-slim` fallback), `ledger/obligation.go` locks all DB calls,
 >   `Dockerfile.kubonad` bundles compiled Rust `qir-core`
 >   (`/usr/local/bin/qir-core`), and the Console adds the `Cmd+E` **Experiment &

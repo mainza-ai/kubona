@@ -105,7 +105,7 @@ status: tracked
 >   pre-claim report tables, native `<dialog>` dismissal, `startViewTransition`,
 >   and IME guards; `api.Server` shares one live `FidelityGate` with `jobs.Runner`,
 >   `obligation.go` locks all DB calls, and `sandbox/docker.go` refuses without
->   `kubona-quantum-runner:1.1.0`.
+>   `kubona-quantum-runner:1.2.0`.
 > - **Repo & stack hygiene closed:** all 8 `dependabot/*` branches pruned on
 >   origin (Ruleset `25762910` excludes `dependabot/**/*`, 0 open PRs); `Co-Authored-By`
 >   `noreply` trailers excised via `git-filter-repo` (`1047` commits under

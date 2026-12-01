@@ -22,16 +22,17 @@ def test_codes_match_contract():
     # proposal lifecycle and steering codes below. `anchor_missing` carries
     # the typed need for accepting a verified claim without evidence. The
     # The count pins the contract size so silent catalog drift fails loudly;
-    # 68 is the 2026-11-29 catalog (the old 36 was a pre-Rails snapshot; the
-    # PRA external_worker 501 is the newest code). The named set pins *which*
-    # codes the console/agent rails depend on.
-    assert len(rows) == 68, f"catalog grew/shrank: {len(rows)} rows"
+    # 69 is the 2026-11-30 catalog (68 plus the autoresearch
+    # runner_unavailable 503 code added when the runner preflight became
+    # fail-closed). The named set pins *which* codes the console/agent rails
+    # depend on.
+    assert len(rows) == 69, f"catalog grew/shrank: {len(rows)} rows"
     assert {
         "credits_unavailable", "spend_limit_exceeded", "task_not_entitled",
         "anchor_missing", "revision_conflict", "precondition_required", "proposal_stale",
         "proposal_not_offered", "proposal_digest_mismatch",
         "proposal_unmintable", "loop_not_running", "delete_blocked",
-        "external_worker",
+        "external_worker", "runner_unavailable",
     } <= {r["code"] for r in rows}
     assert set(ERROR_CATALOG) == {r["code"] for r in rows}
     for code in ERROR_CATALOG:

@@ -7908,3 +7908,23 @@ skipped is the exact failure this incident is about:
 - Gaps/plan D1–D11: build automation, Colima RAM guard, Playwright Docker
   runner, research runner guidance, sandboxd-backed reproduction, nightly gate,
   UI order isolation, build headroom. No QPU spend; no push.
+
+## [2026-11-30] verification | Framework and SDK currency audit
+
+- Explained the Qiskit split: the application Python rail is **2.6.2** (latest);
+  the only 1.3.3 pin was the frozen `kubona-quantum-runner:1.1.0` autoresearch
+  sandbox. Upgraded the runner to **1.2.0** (qiskit 2.6.2, aer 0.18.4, runtime
+  0.52.1, numpy 2.4.6, scipy 1.15.3, matplotlib 3.11.2) and revalidated the
+  harness plus a live loop (metric 5.9139, no error).
+- Updated main Python pins and `uv.lock` (aer 0.18.4, numpy 2.5.5/py3.12+,
+  pydantic 2.14.4, PyYAML 6.0.4, uvicorn 0.55, grpcio 1.86, httpx 0.29,
+  pyscf 2.15.1, rdkit 2026.9.3, pulser 1.10.1, langgraph 1.2.24); bridge
+  rebuilt, pipeline 26/26, research worker 52/0 with 2 Docker-CLI skips.
+- Console: Node 24 LTS, Vitest 5.1.2, axe 4.14.1, lucide 1.84, elkjs 0.12.2,
+  @types/node 24; tsc/lint/320 unit/54 Playwright green. Go x/crypto 0.59 and
+  Rust edition 2024 tested. Python 3.11.18 digest, Debian 13 trixie, uv 0.13.10
+  (image, pyproject, CI) landed; kubonad trixie healthy.
+- Blockers recorded: TypeScript 7 (typescript-eslint parser <6.1), ESLint 10
+  (eslint-config-next runtime), pnpm 12 (libatomic in slim + lock major),
+  Python 3.15 (wheel set), quimb 1.16 (PennyLane autoray==0.8.4). Plan U1–U16
+  and audit page written. No QPU spend; no push.
