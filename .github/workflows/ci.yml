@@ -33,7 +33,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Wiki structural lint (blueprint invariants)
         run: uv run --no-project --with pyyaml python3 scripts/wiki-lint.py --strict
@@ -62,7 +62,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       # pyproject.toml and uv.lock are one unit: a dependency edit that does
       # not regenerate the lock fails before any suite starts.
@@ -108,7 +108,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       # Counts are generated, not hand-maintained (README/wiki drift fix).
       # The step is source-only; it does not need Go/Rust/Node.
@@ -199,7 +199,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
@@ -221,7 +221,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
@@ -243,7 +243,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
@@ -265,7 +265,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
@@ -287,7 +287,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
@@ -314,7 +314,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         working-directory: platform
@@ -440,7 +440,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         working-directory: platform
@@ -460,7 +460,7 @@ jobs:
           version: 11.18.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "pnpm"
           cache-dependency-path: platform/console/pnpm-lock.yaml
       - name: npm vulnerabilities
@@ -497,7 +497,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       - name: Sync locked Python environment
         run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra chemistry --extra qec
@@ -557,7 +557,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       # W2.4: the lock selects the suite-verified numpy/qiskit set for 3.11.
       # Launch-day red (2026-10-22): three codesign proxy tests 503d here
@@ -646,7 +646,7 @@ jobs:
           version: 11.18.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "pnpm"
           cache-dependency-path: platform/console/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -723,7 +723,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       # The tree carries 375 pre-existing violations (2026-10-28; mostly
       # F401 unused-imports and E402 path bootstraps — see
@@ -780,7 +780,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.11.28"
+          version: "0.13.10"
           enable-cache: true
       # One SAST gate, not two: Semgrep with a vendored 11-rule python+go
       # ruleset (.github/semgrep.yml) instead of Bandit+Gosec. Why: a single

@@ -114,7 +114,7 @@ sources: [source-frontier-repo-audit-2026]
 >   and folded into `CampaignExperiment` state (with negative failed-job folds
 >   and signed `result_receipts`); `ledger/obligation.go` locks all DB calls.
 > - **Sandbox (`pkg/sandbox/docker.go`):** Strictly requires the hardened
->   `kubona-quantum-runner:1.1.0` image (silent fallback to bare `python:3.*-slim`
+>   `kubona-quantum-runner:1.2.0` image (silent fallback to bare `python:3.*-slim`
 >   removed); `Dockerfile.kubonad` bundles compiled Rust `qir-core` at
 >   `/usr/local/bin/qir-core`.
 > - **Bridge & Science:** `experiments.py` + `lattice_experiment.py` +
@@ -170,7 +170,7 @@ flowchart TB
         JOBS["Jobs runner<br/>QASM-validated, admission-gated dispatch<br/>measured settlement reserved→actual<br/>cancel + idempotent replay"]
         LOOPS["Autoresearch loops<br/>5 harnesses, session-attributed<br/>sleep/wake/drain/step (S3)"]
         QIR["QIR Analyze gate<br/>text-IR only (Go Analyze)"]
-        SB["Sandbox + watchdog<br/>timeouts, seccomp default-on<br/>runner image pinned 1.1.0 (ro, net-none)"]
+        SB["Sandbox + watchdog<br/>timeouts, seccomp default-on<br/>runner image pinned 1.2.0 (ro, net-none)"]
     end
 
     subgraph RUST["Rust crates (CI-gated, clippy -D)"]

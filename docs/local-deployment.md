@@ -100,7 +100,7 @@ Prerequisites on the Linux host:
 # restart Docker. Verify:
 docker info --format '{{json .Runtimes}}' | grep runsc
 docker build -f platform/docker/Dockerfile.quantum-runner \
-  -t kubona-quantum-runner:1.1.0 platform
+  -t kubona-quantum-runner:1.2.0 platform
 sudo install -d -m 0700 /var/lib/kubona/sandbox
 ```
 

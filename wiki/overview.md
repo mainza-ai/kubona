@@ -327,7 +327,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > - **Production hardening & Observatory Console UX:** `api.Server` and
 >   `jobs.Runner` share one live `FidelityGate`, settlement hooks wire across
 >   `AdoptExternalJob` / `SyncQuantumBridgeJobStatus` / `executeJob`, sandbox
->   execution refuses without `kubona-quantum-runner:1.1.0` (no `python:3.*-slim`
+>   execution refuses without `kubona-quantum-runner:1.2.0` (no `python:3.*-slim`
 >   fallback), `ledger/obligation.go` locks all DB calls, and the Console adds
 >   the **Experiment & Discovery Lab** modal (`Cmd+E` / `Ctrl+E`), `ResultsStudio`
 >   linear series SVG charts & pre-claim report tables, native `<dialog>`
@@ -683,3 +683,16 @@ a real verifier is injected. Full register: [[implementation-gaps]].
 > weeks ago. Apache-2.0 at publication remains committed; historical repository residue
 > (`dev-docs/`, `.obsidian/`) has been completely excised via `git filter-repo` and rewritten
 > history pushed to origin ([[questions]] Q-27, [[risks]]).
+
+> ⚑ State update (2026-11-30, framework/SDK currency): the application Python
+> rail is on **Qiskit 2.6.2** (latest); the only 1.3.3 pin was the frozen
+> `kubona-quantum-runner:1.1.0` autoresearch sandbox. The runner is now
+> **1.2.0** (Qiskit 2.6.2, aer 0.18.4, runtime 0.52.1) and the harness/live loop
+> were revalidated. Main Python patch pins, `uv` 0.13.10, Node 24 LTS, console
+> dev-dep patches, Go x/crypto, Rust 2024, Python 3.11.18, Debian trixie, and
+> the QEC runner were updated; CI uv/Node pins follow. TypeScript 7, ESLint 10,
+> pnpm 12, Python 3.15, and quimb 1.16 are tracked blockers with measured
+> upstream constraints. The Qiskit HumanEval corpus is not wired to the
+> code-execution runner (missing adapter) and its evidence is 1.1.0. Report
+> [[framework-sdk-audit-2026-11-30]], plan
+> [[framework-sdk-modernisation-plan-2026-11-30]]. No QPU spend; no push.

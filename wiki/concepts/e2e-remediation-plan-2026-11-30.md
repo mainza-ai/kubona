@@ -208,7 +208,7 @@ distinguishes missing input from a kernel refusal; the attestation states its is
 ### E2E-10 — Autoresearch evaluator deployment
 
 **Work:**
-* Ship the `kubona-quantum-runner:1.1.0` image with the stack and run it as a
+* Ship the `kubona-quantum-runner:1.2.0` image with the stack and run it as a
   network-isolated, read-only sidecar (or sandboxd/gVisor) reachable by the loop
   evaluator.
 * Add a smoke harness that evaluates the fixed `ansatz-search` baseline and asserts a

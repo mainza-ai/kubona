@@ -108,12 +108,12 @@ var (
 )
 
 // DefaultRunnerImage is the single Go-side pin of the quantum-runner image.
-// It MUST match the Python rail literal `kubona-quantum-runner:1.1.0` used in
+// It MUST match the Python rail literal `kubona-quantum-runner:1.2.0` used in
 // platform/kubona/sandbox/execution.py (KUBONA_SANDBOX_IMAGE default),
 // platform/kubona/eval/codeexec.py, and the platform/tests expectations.
 // Both rails pull the same image so a harness verified in one sandbox runs
 // byte-identical in the other; bump both rails together, never one alone.
-const DefaultRunnerImage = "kubona-quantum-runner:1.1.0"
+const DefaultRunnerImage = "kubona-quantum-runner:1.2.0"
 
 // ExecutionResult captures the output, metrics, and security attributes of a run
 type ExecutionResult struct {

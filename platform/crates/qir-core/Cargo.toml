@@ -1,7 +1,7 @@
 [package]
 name = "qir-core"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 description = "Kubona QIR/MLIR lowering core (Rust) — Phase 1 reference compiler"
 
 [[bin]]
