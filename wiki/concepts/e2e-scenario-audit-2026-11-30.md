@@ -10,6 +10,12 @@ status: tracked
 
 # Kubona end-to-end scenario audit — 2026-11-30
 
+> **Runner note (2026-11-30, supersedes the 1.1.0 references below):** the
+> autoresearch sandbox was upgraded from `kubona-quantum-runner:1.1.0`
+> (Qiskit 1.3.3) to **1.2.0** (Qiskit 2.6.2); the application already used
+> 2.6.2. See [[framework-sdk-audit-2026-11-30]]. The historical 1.1.0 rows are
+> kept as the audit trail.
+
 **Type:** real end-to-end scenario audit (no unit tests)
 **Environment:** local production compose stack (`kubona-prod`) on macOS, live console at
 `http://localhost:3000`, live API at `http://127.0.0.1:8080`

@@ -40,7 +40,7 @@ RUN CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath \
     -ldflags "-X github.com/mainza-ai/kubona/core/pkg/version.Version=${VERSION} -X github.com/mainza-ai/kubona/core/pkg/version.Commit=${COMMIT} -X github.com/mainza-ai/kubona/core/pkg/version.BuiltAt=${BUILT_AT}" \
     -o /kubonad ./cmd/kubonad
 
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # upgrade -y: the Trivy image-scan gate fails on CRITICALs in this layer
 # (libbrotli/perl CVEs observed 2026-10-28). The base digest stays pinned

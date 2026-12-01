@@ -178,7 +178,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (128 total across this table, Overview & meta, and the layer map)
+## Concepts (130 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -203,6 +203,8 @@ Revisit only with a concrete claim that fits nowhere.
 | [[ui-honesty-audit-2026-10-11]] | Console theater/violations audit + ordered fix list (`tracked`) |
 | [[e2e-scenario-audit-2026-11-30]] | Real end-to-end scenario audit: 49 Playwright tests, 26/26 pipeline, 54/54 research, 34 security/QEC/lab checks, 14 resilience checks; P1/P2 findings (`tracked`) |
 | [[e2e-remediation-plan-2026-11-30]] | Phased implementation plan for the E2E findings: deployment freshness, empty-reply refusal, agent experiment tool, mission adapters, formal rail, autoresearch runner (`tracked`) |
+| [[framework-sdk-audit-2026-11-30]] | Framework/SDK currency audit: Qiskit 2.6.2 main vs the old 1.3.3 runner, Python/Node/Go/Rust/Docker inventory, compatibility blockers, and verified upgrades (`tracked`) |
+| [[framework-sdk-modernisation-plan-2026-11-30]] | U1–U16 modernisation plan: runner 1.2.0, Python/Node/Go/Rust/Docker upgrades, TS/ESLint/pnpm/Python-3.15 blockers, freshness gates (`tracked`) |
 | [[docker-desktop-e2e-2026-11-30]] | Docker Desktop close-out: 54/54 UI, 54/54 research, 26/26 pipeline after the verifier fix; research/autoresearch root causes, build/RAM/Playwright runner gaps, D1–D11 plan (`tracked`) |
 | [[chat-interface-audit-2026-10-11]] | Chat vs SaaS standards + vision gaps + build batches (`tracked`) |
 | [[production-agentic-audit-2026-10-11]] | No-tool-use verdict, template-state proof, phased production plan (`tracked`) |
