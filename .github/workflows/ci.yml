@@ -470,7 +470,13 @@ jobs:
           python3 ../../scripts/dependency_audit.py --audit npm
       - name: Rust advisories
         run: |
-          curl -fsSL -o /tmp/cargo-deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.19.0/cargo-deny-0.19.0-x86_64-unknown-linux-musl.tar.gz
+          # The tool is fetched from a GitHub release on every run; a transient
+          # 4xx/5xx there failed run 46572261071 with curl exit 22 while the
+          # identical job passed on the other branch. Retry the download and
+          # treat it as infrastructure, not as a vulnerability finding.
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+            -o /tmp/cargo-deny.tar.gz \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.19.0/cargo-deny-0.19.0-x86_64-unknown-linux-musl.tar.gz
           tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
           sudo install /tmp/cargo-deny-0.19.0-x86_64-unknown-linux-musl/cargo-deny /usr/local/bin/cargo-deny
           python3 scripts/dependency_audit.py --audit rust
