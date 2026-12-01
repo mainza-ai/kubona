@@ -18,6 +18,7 @@ Profiles prevent context flooding (wiki/concepts/mcp-and-context-flooding.md):
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import inspect
 from typing import Any
@@ -171,6 +172,55 @@ def _make_gateway_wrapper(
     return _wrapper
 
 
+_REGISTERED_DESCRIPTIONS: dict[str, dict[str, str]] | None = None
+
+
+def _registered_descriptions() -> dict[str, dict[str, str]]:
+    """server -> tool -> reviewed description, read from the served surface.
+
+    Cached per process; the import is lazy so this module never creates an
+    import cycle with the server modules.
+    """
+    global _REGISTERED_DESCRIPTIONS
+    if _REGISTERED_DESCRIPTIONS is not None:
+        return _REGISTERED_DESCRIPTIONS
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        # Registration is synchronous today. If a caller ever builds the
+        # server inside a loop, fall back to docstrings instead of raising;
+        # the catalog test still catches description drift in CI.
+        return {}
+    from kubona.mcp.servers import (  # noqa: PLC0415 — cycle-safe lazy import
+        compiler,
+        control,
+        cost,
+        execution,
+        provenance,
+        science,
+        world,
+    )
+
+    out: dict[str, dict[str, str]] = {}
+    for name, mod in (
+        ("compiler", compiler),
+        ("control", control),
+        ("cost", cost),
+        ("execution", execution),
+        ("provenance", provenance),
+        ("science", science),
+        ("world", world),
+    ):
+        out[name] = {
+            tool.name: tool.description or ""
+            for tool in asyncio.run(mod.mcp.list_tools())
+        }
+    _REGISTERED_DESCRIPTIONS = out
+    return out
+
+
 def build_unified_mcp_server(
     gateway: KubonaGateway,
     *,
@@ -191,6 +241,12 @@ def build_unified_mcp_server(
     srv_name = "kubona" if profile == "all" else f"kubona-{profile}"
     server = MCPServer(srv_name, instructions=KUBONA_MCP_INSTRUCTIONS)
 
+    # Reviewed descriptions come from each server's registered tool metadata
+    # (the same strings the digest-pinned catalog serializes). The function
+    # docstring is only a fallback: its first line loses the trust/scope
+    # details, so the wire must not prefer it over the reviewed surface.
+    registered = _registered_descriptions()
+
     # Mount every allowed tool from the gateway registry in deterministic order
     # (sorted by server, tool) for LLM prompt-cache stability.
     for sname in sorted(gateway._registry.keys()):
@@ -199,7 +255,10 @@ def build_unified_mcp_server(
             if not _profile_allows(profile, sname, tname):
                 continue
             fn = tools[tname]
-            desc = (inspect.getdoc(fn) or f"{sname}/{tname}").splitlines()[0]
+            desc = (
+                registered.get(sname, {}).get(tname)
+                or (inspect.getdoc(fn) or f"{sname}/{tname}").splitlines()[0]
+            )
             wrapped = _make_gateway_wrapper(
                 gateway, sname, tname, fn, default_token=default_token
             )

@@ -5,6 +5,8 @@ and mcp-config generator."""
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 from starlette.testclient import TestClient
 
@@ -207,6 +209,57 @@ def test_mcp_streamable_http_end_to_end_simulator_workflow():
         )
         assert r_legacy.status_code == 200
         assert r_legacy.json()["ok"] is True
+
+
+def test_wire_descriptions_match_the_reviewed_catalog():
+    """Agents over /mcp must see the reviewed description, not a docstring
+    summary. The unified wrapper used the first docstring line, which dropped
+    the QEC kinds and every trust/scope note the catalog pins."""
+    catalog_path = Path(__file__).resolve().parents[1] / "contracts/mcp-catalog.json"
+    reviewed = {
+        (t["server"], t["name"]): t["description"]
+        for t in json.loads(catalog_path.read_text())["tools"]
+    }
+    with _make_client() as client:
+        r = _rpc_post(client, "/mcp?profile=all", "tools/list", {})
+        tools = r.json()["result"]["tools"]
+    assert len(tools) == 54
+    by_name = {t["name"]: t for t in tools}
+    assert by_name["run_experiment"]["description"] == reviewed[("science", "run_experiment")]
+    assert "qec_memory_sim" in by_name["run_experiment"]["description"]
+    for name in ("get_classical_anchor", "submit_job", "estimate_cost"):
+        matches = [desc for (_server, tool), desc in reviewed.items() if tool == name]
+        assert len(matches) == 1
+        assert by_name[name]["description"] == matches[0]
+
+
+def test_science_experiment_kinds_match_the_go_rail(monkeypatch):
+    """The MCP allowlist must equal the Go experiment switch.
+
+    A kind the Go rail executes but the MCP tool refuses is an agent-visible
+    capability gap (the QEC kinds shipped that way). Parse the Go source so
+    either side drifting fails this test, then prove each kind is forwarded.
+    """
+    go = (Path(__file__).resolve().parents[1] / "core/pkg/api/experiments.go").read_text()
+    body = go.split("func experimentJobType(", 1)[1].split("\n}", 1)[0]
+    go_kinds = set(re.findall(r'case "([a-z0-9_]+)"', body))
+    assert go_kinds, "failed to parse experimentJobType"
+    assert go_kinds == set(science.ALLOWED_EXPERIMENT_KINDS)
+
+    captured: dict = {}
+
+    def fake_request(method, path, *, params=None, payload=None, timeout=30):
+        captured["method"] = method
+        captured["path"] = path
+        captured["payload"] = payload
+        return {"ok": True, "job_id": "job_kind_probe"}
+
+    monkeypatch.setattr(science, "_request", fake_request)
+    for kind in sorted(go_kinds):
+        assert science.run_experiment("s1", kind)["ok"] is True
+        assert captured["path"] == "/api/experiments"
+        assert captured["payload"]["kind"] == kind
+        assert captured["payload"]["spec"]["kind"] == kind
 
 
 def test_science_tools_fail_closed_unconfigured(monkeypatch):
