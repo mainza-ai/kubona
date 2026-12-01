@@ -7985,3 +7985,11 @@ skipped is the exact failure this incident is about:
   error, not a vulnerability finding. The download now retries five times
   (`--retry-all-errors`); cargo-deny's own advisory-DB fetch still fails
   closed through `AuditFailure`, never as a false clean.
+
+## [2026-12-01] verification | hosted gate green at 61e294fc
+
+- CI `46573627205` (main) and `46573626627` (develop) completed **success**
+  (23/23 jobs, including the retried cargo-deny download); Console E2E
+  `46573629679` and `46573626636` completed **success**. Earlier green runs at
+  `2fc78b3f` are recorded above; `b6acdc4c` was docs-only and main's audit
+  failed on a transient download that the retry now absorbs.
