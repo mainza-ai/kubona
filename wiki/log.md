@@ -7976,3 +7976,12 @@ skipped is the exact failure this incident is about:
 - Local deployment restored after the E2E reproduction: `kubona-prod` on
   `runc` sandbox + `kubona-quantum-runner:1.2.0`, health `2fc78b3f`, console
   200. No QPU spend.
+
+## [2026-12-01] verification | dependency-audit download retry
+
+- CI run `46572261071` (main, `b6acdc4c`) failed only at `Rust advisories`:
+  `curl` exited 22 fetching the pinned cargo-deny release while the same job
+  passed on develop (`46572260998`), so the red was a transient download
+  error, not a vulnerability finding. The download now retries five times
+  (`--retry-all-errors`); cargo-deny's own advisory-DB fetch still fails
+  closed through `AuditFailure`, never as a false clean.
