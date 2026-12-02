@@ -777,11 +777,9 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
             </Button>
           )}
         </div>
-        {sessionId && (
-          <div className="rounded-card border border-border bg-surface p-4">
-            <PublicationPanel sessionId={sessionId} />
-          </div>
-        )}
+        <div className="rounded-card border border-border bg-surface p-4">
+          <PublicationPanel sessionId={sessionId ?? null} />
+        </div>
         <MeasuredOutputs sessionId={sessionId ?? null} targetScope={targetScope} />
         {(campaign?.pes_points?.length ?? 0) > 0 && (
           <PesTable points={campaign!.pes_points!} />
