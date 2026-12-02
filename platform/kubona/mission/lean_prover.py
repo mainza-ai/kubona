@@ -26,12 +26,11 @@ import subprocess
 import tempfile
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 from kubona.mission.math_service import (
-    CompileResult,
     FormalizationVerdict,
     _strip_lean_comments,
     audit_formalization,
@@ -81,14 +80,14 @@ class PremiseGraphIndex:
             return idx
         data = json.loads(p.read_text(encoding="utf-8"))
         lemmas = data.get("lemmas") or []
-        names = [str(l.get("name") or "") for l in lemmas]
-        for l in lemmas:
-            name = str(l.get("name") or "").strip()
+        names = [str(lemma.get("name") or "") for lemma in lemmas]
+        for lemma in lemmas:
+            name = str(lemma.get("name") or "").strip()
             if not name:
                 continue
-            stmt = str(l.get("statement") or "")
-            guid = str(l.get("guidance") or "")
-            explicit_deps = [str(d) for d in (l.get("dependencies") or [])]
+            stmt = str(lemma.get("statement") or "")
+            guid = str(lemma.get("guidance") or "")
+            explicit_deps = [str(d) for d in (lemma.get("dependencies") or [])]
             # Infer implicit edges from shared symbol mentions in statement/guidance
             inferred = [other for other in names if other and other != name and other.split(".")[-1] in (stmt + " " + guid)]
             idx.add_node(

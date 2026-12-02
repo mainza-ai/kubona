@@ -32,7 +32,14 @@ import sys
 # anchor, experiment, discovery, hypothesis, memory, publication, and autonomy
 # rails. Context-flooding countermeasure: unified MCP server supports
 # `--profile` / `?profile=` scoping (read-only, science, governance, ops, world).
-SURFACE_BUDGET_BYTES = 24 * 1024
+# 2026-12-02 composition at 26,858 bytes (8 servers / 62 tools): added the
+# `literature` MCP server (8 tools, 2,661 bytes: search_lacuna, get_hypothesis,
+# get_direction, get_paper, get_direction_papers, sample_alien_hypotheses,
+# get_research_map, verify_claim_against_literature) for sovereign default-off
+# Lacuna literature research and Kubona's local Experiment Atoms + Alien
+# Sampler. Profile scoping (`--profile` / `?profile=`) continues to prevent
+# context flooding for focused agent roles.
+SURFACE_BUDGET_BYTES = 28 * 1024
 
 
 def _schema(fn) -> dict:

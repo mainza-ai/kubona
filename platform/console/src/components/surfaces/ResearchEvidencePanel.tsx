@@ -16,13 +16,13 @@ const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'
     kind: 'conformal',
     label: 'PRA-01 · Split Conformal Interval (Go)',
     runtime: 'go',
-    sample: '{"residuals":[0.12,0.18,0.09,0.21,0.15,0.11,0.14,0.19,0.13,0.16,0.10,0.17,0.12,0.15,0.18,0.11,0.14,0.16,0.13,0.12],"predictions":[-1.137],"alpha":0.05}',
+    sample: '{"residuals":[0.12,0.18,0.09,0.21,0.15,0.11,0.14,0.19,0.13,0.16,0.10,0.17,0.12,0.15,0.18,0.11,0.14,0.16,0.13,0.12],"predictions":[0.82],"alpha":0.05}',
   },
   {
     kind: 'selector',
     label: 'PRA-04 · GP-EI Experiment Selector (Go)',
     runtime: 'go',
-    sample: '{"observations":[{"x":[0.6],"y":-1.11,"cost":1.0},{"x":[0.74],"y":-1.137,"cost":1.0},{"x":[1.0],"y":-1.10,"cost":1.0}],"candidates":[{"id":"r_068","x":[0.68],"cost":1.0},{"id":"r_075","x":[0.75],"cost":1.0},{"id":"r_085","x":[0.85],"cost":1.0}],"cost_weight":0.1,"maximize":false}',
+    sample: '{"observations":[{"x":[0.6],"y":-0.85,"cost":1.0},{"x":[0.74],"y":-0.95,"cost":1.0},{"x":[1.0],"y":-0.80,"cost":1.0}],"candidates":[{"id":"r_068","x":[0.68],"cost":1.0},{"id":"r_075","x":[0.75],"cost":1.0},{"id":"r_085","x":[0.85],"cost":1.0}],"cost_weight":0.1,"maximize":false}',
   },
   {
     kind: 'qec_lab',
@@ -46,7 +46,7 @@ const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'
     kind: 'mlip',
     label: 'PRA-21 · Equivariant GNN-MLIP Surrogate (Python gRPC)',
     runtime: 'python',
-    sample: '{"train_graphs":[{"id":"h2_060","coords":[[0,0,0],[0,0,0.6]],"charges":[1,1]},{"id":"h2_074","coords":[[0,0,0],[0,0,0.74]],"charges":[1,1]},{"id":"h2_100","coords":[[0,0,0],[0,0,1.0]],"charges":[1,1]},{"id":"h2_140","coords":[[0,0,0],[0,0,1.4]],"charges":[1,1]}],"train_energies":[-1.116,-1.137,-1.101,-1.015],"candidates":[{"id":"h2_080","coords":[[0,0,0],[0,0,0.8]],"charges":[1,1]},{"id":"h2_120","coords":[[0,0,0],[0,0,1.2]],"charges":[1,1]}],"top_k":2,"hidden":16}',
+    sample: '{"train_graphs":[{"id":"g_060","coords":[[0,0,0],[0,0,0.6]],"charges":[1,1]},{"id":"g_074","coords":[[0,0,0],[0,0,0.74]],"charges":[1,1]},{"id":"g_100","coords":[[0,0,0],[0,0,1.0]],"charges":[1,1]},{"id":"g_140","coords":[[0,0,0],[0,0,1.4]],"charges":[1,1]}],"train_energies":[-0.86,-0.98,-0.82,-0.71],"candidates":[{"id":"g_080","coords":[[0,0,0],[0,0,0.8]],"charges":[1,1]},{"id":"g_120","coords":[[0,0,0],[0,0,1.2]],"charges":[1,1]}],"top_k":2,"hidden":16}',
   },
   {
     kind: 'symbolic_regression',

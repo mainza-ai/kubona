@@ -1,23 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Forms';
-import { API_BASE, apiFetch, authHeaders } from '@/lib/api';
+import {
+  fetchLiteratureMapStatus,
+  proposeAlienHypotheses,
+  type LiteratureMapStatus,
+} from '@/lib/research-evidence';
 import { saveMission } from '@/lib/missions';
 
-interface MapStatus {
-  lacuna_enabled: boolean;
-  lacuna_env_opt_in: boolean;
-  air_gapped: boolean;
-  default_posture: string;
-  redaction_active: boolean;
-  cache_ttl_hours: number;
-  quantum_rerank: boolean;
-  alien_sampler_ready: boolean;
-  mcp_literature_tools: number;
-}
+type MapStatus = LiteratureMapStatus;
 
 interface AtomItem {
   atom_id: string;
@@ -61,24 +55,15 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
   const [vendi, setVendi] = useState<number | null>(null);
   const [collapseWarn, setCollapseWarn] = useState(false);
 
-  const loadStatus = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${API_BASE}/api/literature/map/status`, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: authHeaders(),
-      });
-      if (res.ok) {
-        setStatus((await res.json()) as MapStatus);
-      }
-    } catch {
-      // Leave status null on transport error
-    }
-  }, []);
-
   useEffect(() => {
-    void loadStatus();
-  }, [loadStatus]);
+    let cancelled = false;
+    void fetchLiteratureMapStatus().then((next) => {
+      if (!cancelled && next) setStatus(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSample = async () => {
     if (!sessionId) {
@@ -89,22 +74,17 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
     setError('');
     setNotice('');
     try {
-      const res = await apiFetch(`${API_BASE}/api/sampler/propose`, {
-        method: 'POST',
-        cache: 'no-store',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          session_id: sessionId,
-          k: Math.max(1, Math.min(10, Number(countK) || 5)),
-          beta: Math.max(0.2, Math.min(4.0, Number(beta) || 1.5)),
-          budget_usd: 0.0,
-          records: DEFAULT_SEED_RECORDS,
-        }),
+      const res = await proposeAlienHypotheses({
+        session_id: sessionId,
+        k: Math.max(1, Math.min(10, Number(countK) || 5)),
+        beta: Math.max(0.2, Math.min(4.0, Number(beta) || 1.5)),
+        budget_usd: 0.0,
+        records: DEFAULT_SEED_RECORDS,
       });
-      const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok) {
-        setError(String(payload.message ?? payload.error ?? `HTTP ${res.status}`));
+        setError(res.error);
       } else {
+        const payload = res.data;
         setAtoms(Array.isArray(payload.atoms) ? (payload.atoms as AtomItem[]) : []);
         setProposals(Array.isArray(payload.proposals) ? (payload.proposals as AlienProposalItem[]) : []);
         setVendi(typeof payload.vendi_diversity === 'number' ? payload.vendi_diversity : null);

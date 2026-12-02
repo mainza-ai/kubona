@@ -419,11 +419,12 @@ func (s *Server) emitMissionEvent(missionID, sessionID, eventType string, payloa
 }
 
 // handleMissionRoute serves the server-owned Autonomous Mission Control Plane:
-//   GET  /api/sessions/{sid}/missions
-//   POST /api/sessions/{sid}/missions
-//   GET  /api/sessions/{sid}/missions/{mid}
-//   POST /api/sessions/{sid}/missions/{mid}/{start|pause|resume|stop|approve|step|checkpoint}
-//   GET  /api/sessions/{sid}/missions/{mid}/{events|report}
+//
+//	GET  /api/sessions/{sid}/missions
+//	POST /api/sessions/{sid}/missions
+//	GET  /api/sessions/{sid}/missions/{mid}
+//	POST /api/sessions/{sid}/missions/{mid}/{start|pause|resume|stop|approve|step|checkpoint}
+//	GET  /api/sessions/{sid}/missions/{mid}/{events|report}
 func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sessionID, rest string) {
 	if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
 		return
