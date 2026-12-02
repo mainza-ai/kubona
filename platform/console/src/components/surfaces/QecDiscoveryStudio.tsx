@@ -229,17 +229,23 @@ export function QecDiscoveryStudio({
   const campaignId = sessionId || 'default-qec-campaign';
 
   const loadAuthoritative = useCallback(async () => {
+    if (!sessionId) {
+      setQecRuns([]);
+      setNotebookEntries([]);
+      setDiscoveryClaims([]);
+      return;
+    }
     setLoadingLedger(true);
     try {
       const [runs, notebook, claims] = await Promise.all([
         fetchQecRuns({
-          session_id: sessionId || undefined,
+          session_id: sessionId,
           code_family: runFilterFamily || undefined,
           q: runFilterQuery.trim() || undefined,
           limit: 100,
         }),
-        fetchQecNotebook(campaignId, 100, sessionId || undefined),
-        sessionId ? fetchSessionDiscoveryClaims(sessionId) : Promise.resolve([]),
+        fetchQecNotebook(campaignId, 100, sessionId),
+        fetchSessionDiscoveryClaims(sessionId),
       ]);
       setQecRuns(runs);
       if (!runFilterFamily && !runFilterQuery.trim()) {
@@ -385,11 +391,11 @@ export function QecDiscoveryStudio({
   const handleLintRun = async (run: QecRunRecord) => {
     const summaryMd = [
       `# QEC Run ${run.run_id}`,
-      `- Family: ${run.code_family || 'css'} [[${run.n}, ${run.k}, ${run.d_proved || '?'}]]`,
-      `- Schedule: ${run.schedule_id} | Decoder: ${run.decoder} | Noise: ${run.noise_model} (p=${run.p_physical}, r=${run.rounds}, basis=${run.basis})`,
+      `- Family: ${run.code_family || 'css'} [[${run.n}, ${run.k}, ${run.d_proved || '?'}]] (${run.run_id})`,
+      `- Schedule: ${run.schedule_id} | Decoder: ${run.decoder} | Noise: ${run.noise_model} (p=${run.p_physical}, r=${run.rounds}, basis=${run.basis}, ${run.run_id})`,
       run.shots > 0
-        ? `- Measured LER: ${run.logical_error_rate.toFixed(6)} (${run.errors}/${run.shots}), Wilson CI [${run.ci_low.toFixed(6)}, ${run.ci_high.toFixed(6)}]`
-        : `- Distance proof: d_proved=${run.d_proved || '?'}`,
+        ? `- Measured LER: ${run.logical_error_rate.toFixed(6)} (${run.errors}/${run.shots}), Wilson CI [${run.ci_low.toFixed(6)}, ${run.ci_high.toFixed(6)}] (${run.run_id})`
+        : `- Distance proof: d_proved=${run.d_proved || '?'} (${run.run_id})`,
       `- Status: ${run.execution_status} / ${run.measurement_status} / ${run.scientific_outcome}`,
     ].join('\n');
     setReportText(summaryMd);
