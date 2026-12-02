@@ -39,6 +39,7 @@ released, and verified — not the history of how it got there.
 | [`provenance-spool.md`](provenance-spool.md) | Receipt spool for irreversible side effects, replay semantics, operator backup notes |
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
+| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Schema 23 Mission Control Plane (ESTRA, Fold/Unfold, Blame-Before-Repair, oversight), default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 
 ## Engineering hygiene
 

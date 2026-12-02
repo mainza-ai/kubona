@@ -2,7 +2,7 @@
 type: concept
 name: Lean 4.36 migration audit (2026-11-29)
 date: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-02
 tags: [audit, lean4, comparator, mathlib, toolchain, migration, plan]
 sources: [source-lean-4-36-release-2026-11-29, source-external-dependencies-2026-11-29, source-openai-math-corpus, source-architecture-paper]
 status: tracked
@@ -28,6 +28,16 @@ status: tracked
   support; it is the **vendored corpus**: `openai/math` still pins 4.34.1 and
   Mathlib 4.34.1, the measured statement corpus is **405/405 with 0
   documented exclusions**, and the `OAI.*` solution build has not run.
+
+> ⚑ Update (2026-12-02, Wave 8 `1e459d79`): Production default stays pinned to
+> Lean **4.34.1** (`platform/contracts/lean-toolchain`, `Q-136`). On the opt-in
+> 4.36 rail, Kubona now ships the sandboxed Lean 4.36 prover service
+> (`platform/kubona/mission/lean_prover.py`: `verify_proof`, `sorry2lemma`,
+> `merge_proofs`, paranoid comparator bundle export, bridged via `pra_worker`
+> while `kubonad` stays Dockerless), Sparse PPR `PremiseGraphIndex` +
+> `GuidanceMemory`, `audit_formalization_deep`, and an expanded sorry-free
+> `platform/lean/KubonaLibrary/QecCore.lean` (`gf2Dot_comm`, `cssOrthogonal_symm`,
+> `hammingWeight_append`, `drat_unit_contradiction`) with `lakefile.toml`.
 - **Keep 4.34.1 as the production rail** until the OAI solution build closes. The 4.36 image, overlay, adapter, export replay,
   Lean Beam, rollback, and drift check are implemented as a parallel rail.
 

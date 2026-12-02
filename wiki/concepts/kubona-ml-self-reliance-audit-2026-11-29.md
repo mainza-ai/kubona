@@ -2,7 +2,7 @@
 type: concept
 name: Kubona ML/AI self-reliance audit and plan (2026-11-29)
 date: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-02
 tags: [audit, ml, ai, self-reliance, local-first, training, evaluation, plan]
 sources: [source-local-ai-stack-2026, source-alien-space-of-science-2026, source-lacuna-research-map-2026]
 status: tracked
@@ -43,6 +43,19 @@ returned locally. **The missing piece is orchestration and evaluation, not
 hardware.**
 
 ## Execution update (2026-11-29, R1a inference slice)
+
+> ⚑ Update (2026-12-02, Wave 7 `b9a97ce4`): The pure-NumPy Kubona ML
+> Self-Reliance Spine (`R2`–`R5`, zero PyTorch in `core`/`bridge`) now ships:
+> content-addressed tenant-isolated `DatasetManifest` builder with temporal
+> splits (`platform/kubona/ml/datasets.py`), eval-gated `ModelRegistry` with
+> SHA-256 tamper checks & rollback (`platform/kubona/ml/registry.py`), calibrated
+> advisory logistic predictors with Brier/ECE (`platform/kubona/ml/predictors.py`),
+> classical/PySCF-anchored `anchor_screen_graphs` (`platform/kubona/research/gnn_mlip.py`),
+> eval-gated sequence circuit proposer replacing the n-gram stand-in in
+> `platform/kubona/autoresearch/gqe.py`, unblocked `ml_step` in
+> `platform/kubona/mission/controller.py` (failing closed if `<4` labeled records),
+> and automatic Hindsight embedding reindex-on-model-change in
+> `platform/core/pkg/memory/hindsight.go`. See `docs/autonomous-missions-and-alien-sampler.md`.
 
 The audit baseline below is preserved. In the same pass, the **inference half of
 R1 landed and was verified live**:
