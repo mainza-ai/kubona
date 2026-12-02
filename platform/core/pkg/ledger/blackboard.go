@@ -200,7 +200,13 @@ func (l *Ledger) ListBlackboardMessages(sessionID, campaignID, msgType string, l
 		q += ` AND session_id = ?`
 		args = append(args, s)
 	}
-	q += fmt.Sprintf(` ORDER BY id DESC LIMIT %d`, limit*2)
+	// When filtering in Go by campaign_id or type, scan without a small SQL
+	// LIMIT so matching rows behind other campaigns/types are never dropped.
+	if strings.TrimSpace(campaignID) == "" && strings.TrimSpace(msgType) == "" {
+		q += fmt.Sprintf(` ORDER BY id DESC LIMIT %d`, limit)
+	} else {
+		q += ` ORDER BY id DESC LIMIT 5000`
+	}
 	rows, err := l.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -239,7 +245,7 @@ func (l *Ledger) EnqueueLabTask(task LabTask) (*LabTask, error) {
 	if task.TaskType == "" {
 		return nil, fmt.Errorf("task_type is required")
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := formatSortableUTC(time.Now())
 	if task.TaskID == "" {
 		h := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s", task.CampaignID, task.SessionID, task.TaskType, now)))
 		task.TaskID = "task_" + hex.EncodeToString(h[:])[:16]
@@ -317,8 +323,8 @@ func (l *Ledger) LeaseLabTaskForSession(sessionID string, taskTypes []string, ow
 		leaseDuration = 5 * time.Minute
 	}
 	nowTime := time.Now().UTC()
-	now := nowTime.Format(time.RFC3339Nano)
-	expires := nowTime.Add(leaseDuration).Format(time.RFC3339Nano)
+	now := formatSortableUTC(nowTime)
+	expires := formatSortableUTC(nowTime.Add(leaseDuration))
 
 	l.lock.Lock()
 	defer l.lock.Unlock()
@@ -391,13 +397,14 @@ func (l *Ledger) HeartbeatLabTask(taskID, owner string, extend time.Duration) er
 	if extend <= 0 {
 		extend = 5 * time.Minute
 	}
-	now := time.Now().UTC()
-	expires := now.Add(extend).Format(time.RFC3339Nano)
+	nowTime := time.Now().UTC()
+	now := formatSortableUTC(nowTime)
+	expires := formatSortableUTC(nowTime.Add(extend))
 	l.lock.Lock()
 	defer l.lock.Unlock()
 	res, err := l.db.Exec(`UPDATE lab_tasks SET lease_expires_at = ?, updated_at = ?, version = version + 1
-		WHERE task_id = ? AND lease_owner = ? AND status = 'leased'`,
-		expires, now.Format(time.RFC3339Nano), strings.TrimSpace(taskID), strings.TrimSpace(owner))
+		WHERE task_id = ? AND lease_owner = ? AND status = 'leased' AND lease_expires_at > ?`,
+		expires, now, strings.TrimSpace(taskID), strings.TrimSpace(owner), now)
 	if err != nil {
 		return err
 	}
@@ -419,13 +426,13 @@ func (l *Ledger) CompleteLabTask(taskID, owner, status string, result map[string
 		result = map[string]any{}
 	}
 	resRaw, _ := json.Marshal(result)
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := formatSortableUTC(time.Now())
 
 	l.lock.Lock()
 	defer l.lock.Unlock()
 	res, err := l.db.Exec(`UPDATE lab_tasks SET status = ?, result_json = ?, lease_expires_at = '', version = version + 1, updated_at = ?
-		WHERE task_id = ? AND lease_owner = ? AND status = 'leased'`,
-		status, string(resRaw), now, strings.TrimSpace(taskID), strings.TrimSpace(owner))
+		WHERE task_id = ? AND lease_owner = ? AND status = 'leased' AND lease_expires_at > ?`,
+		status, string(resRaw), now, strings.TrimSpace(taskID), strings.TrimSpace(owner), now)
 	if err != nil {
 		return err
 	}

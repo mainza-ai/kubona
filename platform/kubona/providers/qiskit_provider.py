@@ -856,6 +856,15 @@ class QiskitProvider(Provider):
             return 600
         return min(max(n, 1), 10800)
 
+    @staticmethod
+    def _make_sampler_v2(backend):
+        """Construct SamplerV2 compatible with qiskit-ibm-runtime >=0.29 (mode=) and legacy stubs (backend=)."""
+        from qiskit_ibm_runtime import SamplerV2
+        try:
+            return SamplerV2(mode=backend)
+        except TypeError:
+            return SamplerV2(backend=backend)
+
     def _submit_ibm_runtime(self, qc, shots: int, token: str,
                             on_hardware_job=None,
                             wait_for_result: bool = True,
@@ -871,8 +880,7 @@ class QiskitProvider(Provider):
                     sampler = Sampler(mode=backend)
                     sampler.options.max_execution_time = self._max_execution_seconds()
                 except (ImportError, ModuleNotFoundError):
-                    from qiskit_ibm_runtime import SamplerV2
-                    sampler = SamplerV2(backend=backend)
+                    sampler = self._make_sampler_v2(backend)
                 original = qc
                 chosen = self._calibrated_initial_layout(original, backend)
                 qc = self._transpile_for_backend(original, backend, chosen)
@@ -882,8 +890,7 @@ class QiskitProvider(Provider):
                 self._validate_job_limits(qc, shots, backend)
             else:
                 # Test/older stub that does not expose BackendV2.target.
-                from qiskit_ibm_runtime import SamplerV2
-                sampler = SamplerV2(backend=backend)
+                sampler = self._make_sampler_v2(backend)
                 layout = None
         else:
             service = service_factory(token)
@@ -899,8 +906,7 @@ class QiskitProvider(Provider):
             if hasattr(service, "sampler"):
                 sampler = service.sampler(backend)
             else:
-                from qiskit_ibm_runtime import SamplerV2
-                sampler = SamplerV2(backend=backend)
+                sampler = self._make_sampler_v2(backend)
         job = sampler.run([qc], shots=shots)
         job_id = str(job.job_id())
         # Durable pin before the result wait and before any ack. The

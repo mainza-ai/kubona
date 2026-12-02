@@ -1,6 +1,7 @@
 package research
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 )
@@ -15,22 +16,61 @@ func TestSplitConformalCoverageAndSmallSampleWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Quantile != 19 {
-		t.Fatalf("quantile = %v, want 19", out.Quantile)
+	if out.Unbounded || out.Quantile == nil || *out.Quantile != 19 {
+		t.Fatalf("quantile = %+v, want 19", out)
 	}
-	if len(out.Intervals) != 1 || out.Intervals[0].Lower != -9 || out.Intervals[0].Upper != 29 {
+	if len(out.Intervals) != 1 || out.Intervals[0].Lower == nil || out.Intervals[0].Upper == nil ||
+		*out.Intervals[0].Lower != -9 || *out.Intervals[0].Upper != 29 {
 		t.Fatalf("interval = %+v", out.Intervals)
 	}
 	if out.Coverage != 0.95 { // 19 of 20 <= 19
 		t.Fatalf("coverage = %v", out.Coverage)
 	}
 
-	small, err := SplitConformal(ConformalRequest{Residuals: []float64{1, 2, 3}, Alpha: 0.1})
+	small, err := SplitConformal(ConformalRequest{Residuals: []float64{1, 2, 3}, Predictions: []float64{5}, Alpha: 0.1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !math.IsInf(small.Quantile, 1) || small.Warning == "" {
-		t.Fatalf("small sample must be unbounded with a warning: %+v", small)
+	if !small.Unbounded || small.Quantile != nil || small.Warning == "" {
+		t.Fatalf("small sample must be unbounded with nil quantile and warning: %+v", small)
+	}
+	if _, err := json.Marshal(small); err != nil {
+		t.Fatalf("unbounded conformal result must marshal to valid JSON: %v", err)
+	}
+}
+
+// TestGPSelectorAnalyticalVariance pins P0-10: GP posterior variance is
+// k(x*,x*) - ks^T K^{-1} ks = 1 - dot(ks, zSolve) (never 1 - ||zSolve||^2).
+func TestGPSelectorAnalyticalVariance(t *testing.T) {
+	obs := []Observation{
+		{X: []float64{0.0}, Y: 1.0},
+		{X: []float64{2.0}, Y: 2.0},
+	}
+	// Query exactly at observed point x=0.0 vs far away x=50.0.
+	atObs, err := SelectExperiment(obs, []Candidate{{ID: "near", X: []float64{0.0}}}, 0.0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	far, err := SelectExperiment(obs, []Candidate{{ID: "far", X: []float64{50.0}}}, 0.0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// At an observed point with jitter=1e-6, exact posterior std is ~sqrt(1e-6 / (1 + 1e-6)) ≈ 0.001.
+	if math.Abs(atObs.PredictedStd-0.001) > 1e-4 {
+		t.Fatalf("posterior std at observed point = %g, want ~0.001 (jitter=1e-6)", atObs.PredictedStd)
+	}
+	// Midpoint between two nearby observations: the old 1-||zSolve||^2 bug produced
+	// negative variance (clamped to 1e-6); exact 1-dot(ks, zSolve) gives ~0.18.
+	mid, err := SelectExperiment(obs, []Candidate{{ID: "mid", X: []float64{1.0}}}, 0.0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mid.PredictedStd < 0.05 || mid.PredictedStd >= 1.0 {
+		t.Fatalf("posterior std at midpoint = %g, want in (0.05, 1.0)", mid.PredictedStd)
+	}
+	// Far from all observations, posterior std should approach prior std = 1.0.
+	if math.Abs(far.PredictedStd-1.0) > 1e-3 {
+		t.Fatalf("posterior std far from observations = %g, want ~1.0", far.PredictedStd)
 	}
 }
 

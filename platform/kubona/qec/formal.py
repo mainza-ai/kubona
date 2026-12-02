@@ -68,6 +68,128 @@ def build_qec_formal_attestation(
     return payload
 
 
+def _encode_xor_clauses(vars_list: list[int], target: int, next_var: list[int], clauses: list[list[int]]) -> None:
+    """Tseitin-encode XOR(vars_list) == target (0 or 1) into 3-CNF clauses."""
+    if not vars_list:
+        if target == 1:
+            clauses.append([])  # unsatisfiable
+        return
+    if len(vars_list) == 1:
+        v = vars_list[0]
+        clauses.append([v if target == 1 else -v])
+        return
+    cur = vars_list[0]
+    for nxt in vars_list[1:-1]:
+        aux = next_var[0]
+        next_var[0] += 1
+        # aux <=> cur XOR nxt
+        clauses.append([-cur, -nxt, -aux])
+        clauses.append([-cur, nxt, aux])
+        clauses.append([cur, -nxt, aux])
+        clauses.append([cur, nxt, -aux])
+        cur = aux
+    last = vars_list[-1]
+    if target == 0:
+        # cur XOR last == 0  <=>  cur == last
+        clauses.append([-cur, last])
+        clauses.append([cur, -last])
+    else:
+        # cur XOR last == 1  <=>  cur != last
+        clauses.append([-cur, -last])
+        clauses.append([cur, last])
+
+
+def _encode_at_most_k_sinz(xs: list[int], bound: int, next_var: list[int], clauses: list[list[int]]) -> None:
+    """Sinz (2005) sequential counter encoding of sum(xs) <= bound."""
+    n = len(xs)
+    if bound < 0:
+        clauses.append([])
+        return
+    if bound == 0:
+        for x in xs:
+            clauses.append([-x])
+        return
+    if bound >= n:
+        return
+    # s[i][j] for i in 0..n-2, j in 0..bound-1
+    s: list[list[int]] = []
+    for _ in range(n - 1):
+        row = []
+        for _ in range(bound):
+            row.append(next_var[0])
+            next_var[0] += 1
+        s.append(row)
+    # Initial clauses
+    clauses.append([-xs[0], s[0][0]])
+    for j in range(1, bound):
+        clauses.append([-s[0][j]])
+    # Transition clauses
+    for i in range(1, n - 1):
+        clauses.append([-xs[i], s[i][0]])
+        clauses.append([-s[i - 1][0], s[i][0]])
+        for j in range(1, bound):
+            clauses.append([-xs[i], -s[i - 1][j - 1], s[i][j]])
+            clauses.append([-s[i - 1][j], s[i][j]])
+        clauses.append([-xs[i], -s[i - 1][bound - 1]])
+    # Final variable overflow guard
+    clauses.append([-xs[n - 1], -s[n - 2][bound - 1]])
+
+
+def build_css_distance_dimacs_cnf(
+    hx: Any,
+    hz: Any,
+    max_weight: int,
+    *,
+    error_type: str = "x",
+) -> tuple[str, int, int]:
+    """Emit a real DIMACS-CNF formula that is UNSAT iff no non-trivial logical
+    operator of Hamming weight <= max_weight exists (for X-logicals: H_Z x = 0
+    and at least one L_Z x = 1; for Z-logicals: H_X z = 0 and at least one L_X z = 1).
+    """
+    import numpy as np
+    from kubona.qec.gf2 import css_logicals, css_validate
+
+    Hx, Hz = css_validate(hx, hz)
+    lx, lz = css_logicals(Hx, Hz)
+    n = int(Hx.shape[1])
+    checks = Hz if error_type.lower() == "x" else Hx
+    logicals = lz if error_type.lower() == "x" else lx
+
+    next_var = [n + 1]  # variables 1..n are error bits x_1..x_n
+    clauses: list[list[int]] = []
+    # 1. Zero-syndrome constraints: checks @ x == 0 mod 2
+    for row in checks:
+        supp = [int(i) + 1 for i in np.flatnonzero(row)]
+        if supp:
+            _encode_xor_clauses(supp, 0, next_var, clauses)
+    # 2. Non-trivial logical: at least one logical row has odd overlap with x
+    trigger_vars: list[int] = []
+    for row in logicals:
+        supp = [int(i) + 1 for i in np.flatnonzero(row)]
+        if not supp:
+            continue
+        tv = next_var[0]
+        next_var[0] += 1
+        # tv == XOR(supp)  <=>  XOR(supp + [tv]) == 0
+        _encode_xor_clauses(supp + [tv], 0, next_var, clauses)
+        trigger_vars.append(tv)
+    if trigger_vars:
+        clauses.append(trigger_vars)
+    else:
+        clauses.append([])
+    # 3. Cardinality constraint: sum(x_1..x_n) <= max_weight
+    _encode_at_most_k_sinz(list(range(1, n + 1)), int(max_weight), next_var, clauses)
+
+    num_vars = next_var[0] - 1
+    lines = [
+        f"c Kubona CSS {error_type.upper()}-distance refutation (UNSAT => d_{error_type.upper()} > {max_weight})",
+        f"p cnf {num_vars} {len(clauses)}",
+    ]
+    for cl in clauses:
+        lines.append(" ".join(str(lit) for lit in cl) + " 0")
+    return "\n".join(lines) + "\n", num_vars, len(clauses)
+
+
 def export_drat_distance_certificate(
     hx: Any,
     hz: Any,
@@ -75,9 +197,10 @@ def export_drat_distance_certificate(
     *,
     claim_id: str = "",
 ) -> dict[str, Any]:
-    """Phase Q5: Export a deterministic DIMACS-CNF distance-refutation problem
-    (no non-trivial logical of weight <= d_proved - 1) and bundle SHA-256 ready
-    for CaDiCaL/Kissat DRAT proof generation and Lean 4 ``bv_decide`` replay.
+    """Phase Q5: Export a real deterministic DIMACS-CNF distance-refutation
+    problem (Tseitin XOR + Sinz sequential counter; UNSAT iff no non-trivial
+    logical of weight <= d_proved - 1 exists) ready for CaDiCaL/Kissat DRAT
+    proof generation and Lean 4 ``bv_decide`` replay.
     """
     import numpy as np
     from kubona.qec.gf2 import css_logicals, css_validate
@@ -88,14 +211,16 @@ def export_drat_distance_certificate(
     k = int(lx.shape[0])
     target_lt = max(0, int(d_proved) - 1)
 
-    # Encode exact parity-check supports + cardinality bound header in DIMACS-compatible JSON/CNF metadata
+    dimacs_x, nvars_x, nclauses_x = build_css_distance_dimacs_cnf(Hx, Hz, target_lt, error_type="x")
+    dimacs_z, nvars_z, nclauses_z = build_css_distance_dimacs_cnf(Hx, Hz, target_lt, error_type="z")
+
     x_checks = [np.flatnonzero(row).tolist() for row in Hx]
     z_checks = [np.flatnonzero(row).tolist() for row in Hz]
     lx_supports = [np.flatnonzero(row).tolist() for row in lx]
     lz_supports = [np.flatnonzero(row).tolist() for row in lz]
 
     problem_spec = {
-        "schema": "kubona-drat-distance-problem-v1",
+        "schema": "kubona-drat-distance-problem-v2",
         "claim_id": claim_id,
         "n": n,
         "k": k,
@@ -104,17 +229,26 @@ def export_drat_distance_certificate(
         "z_checks": z_checks,
         "lx_supports": lx_supports,
         "lz_supports": lz_supports,
+        "dimacs_x_vars": nvars_x,
+        "dimacs_x_clauses": nclauses_x,
+        "dimacs_z_vars": nvars_z,
+        "dimacs_z_clauses": nclauses_z,
     }
-    raw = json.dumps(problem_spec, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    cnf_sha256 = hashlib.sha256(raw).hexdigest()
+    cnf_sha256 = hashlib.sha256(dimacs_x.encode("utf-8")).hexdigest()
+    cnf_z_sha256 = hashlib.sha256(dimacs_z.encode("utf-8")).hexdigest()
     return {
-        "schema": "kubona-drat-certificate-bundle-v1",
+        "schema": "kubona-drat-certificate-bundle-v2",
         "claim_id": claim_id,
         "n": n,
         "k": k,
         "d_proved": int(d_proved),
         "refute_weight_le": target_lt,
         "cnf_problem_sha256": cnf_sha256,
+        "cnf_z_problem_sha256": cnf_z_sha256,
+        "dimacs_cnf": dimacs_x,
+        "dimacs_cnf_z": dimacs_z,
+        "dimacs_num_vars": nvars_x,
+        "dimacs_num_clauses": nclauses_x,
         "lean_tactic_target": "bv_decide",
         "solver_command": f"cadical --binary=false problem_{cnf_sha256[:12]}.cnf proof_{cnf_sha256[:12]}.drat",
         "problem_spec": problem_spec,

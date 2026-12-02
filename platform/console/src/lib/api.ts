@@ -5215,11 +5215,51 @@ export async function downloadManuscriptArchive(
 
 export interface FormalVerificationEntry {
   event_id?: number;
+  event_type?: string;
   timestamp?: string;
   proof_hash?: string;
   theorem_names?: string[];
   axioms_used?: string[];
   verdict?: string;
+  sorry_ax?: number;
+  challenge?: string;
+  toolchain?: string;
+  kernel_isolated?: boolean;
+  sandbox_isolated?: boolean;
+  payload?: Record<string, unknown>;
+}
+
+function normalizeFormalVerificationEntry(raw: Record<string, unknown>): FormalVerificationEntry {
+  const inner = (raw.payload && typeof raw.payload === 'object' && !Array.isArray(raw.payload))
+    ? (raw.payload as Record<string, unknown>)
+    : raw;
+  const pickStrings = (...vals: unknown[]): string[] | undefined => {
+    for (const v of vals) {
+      if (Array.isArray(v)) return v.map((x) => String(x));
+    }
+    return undefined;
+  };
+  const eventId = typeof raw.id === 'number'
+    ? raw.id
+    : (typeof raw.event_id === 'number' ? raw.event_id : undefined);
+  const sorryVal = typeof inner.sorry_ax === 'number'
+    ? inner.sorry_ax
+    : (typeof inner.sorry_count === 'number' ? inner.sorry_count : undefined);
+  return {
+    event_id: eventId,
+    event_type: typeof raw.event_type === 'string' ? raw.event_type : undefined,
+    timestamp: typeof raw.timestamp === 'string' ? raw.timestamp : undefined,
+    proof_hash: typeof inner.proof_hash === 'string' ? inner.proof_hash : undefined,
+    theorem_names: pickStrings(inner.theorem_names, inner.target_theorems, inner.theorems),
+    axioms_used: pickStrings(inner.axioms_used, inner.axioms),
+    verdict: typeof inner.verdict === 'string' ? inner.verdict : undefined,
+    sorry_ax: sorryVal,
+    challenge: typeof inner.challenge === 'string' ? inner.challenge : undefined,
+    toolchain: typeof inner.toolchain === 'string' ? inner.toolchain : undefined,
+    kernel_isolated: typeof inner.kernel_isolated === 'boolean' ? inner.kernel_isolated : undefined,
+    sandbox_isolated: typeof inner.sandbox_isolated === 'boolean' ? inner.sandbox_isolated : undefined,
+    payload: inner,
+  };
 }
 
 export async function fetchFormalVerifications(
@@ -5232,7 +5272,12 @@ export async function fetchFormalVerifications(
     );
     if (!res.ok) return null;
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    return contract('formal.list', payload) as unknown as { verifications: FormalVerificationEntry[] };
+    const checked = contract('formal.list', payload) as unknown as {
+      verifications: Array<Record<string, unknown>>;
+    };
+    return {
+      verifications: (checked.verifications ?? []).map(normalizeFormalVerificationEntry),
+    };
   } catch {
     return null;
   }
@@ -5240,16 +5285,21 @@ export async function fetchFormalVerifications(
 
 export async function submitFormalVerification(
   sessionId: string,
-  body: { payload: Record<string, unknown>; signature: string; pubkey_hex: string },
+  body: { payload: Record<string, unknown>; signature_hex?: string; signature?: string; pubkey_hex: string },
 ): Promise<ManuscriptResult<{ ok: boolean; proof_hash?: string; event_id?: number; entry_hash?: string }>> {
   try {
+    const wireBody = {
+      payload: body.payload,
+      signature_hex: body.signature_hex ?? body.signature ?? '',
+      pubkey_hex: body.pubkey_hex,
+    };
     const res = await apiFetch(
       `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/formal-verifications`,
       {
         method: 'POST',
         cache: 'no-store',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(body),
+        body: JSON.stringify(wireBody),
       },
     );
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;

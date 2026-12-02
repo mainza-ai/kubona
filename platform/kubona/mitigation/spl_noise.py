@@ -136,12 +136,12 @@ def run_estimator_spl_mitigation(
     if noise_learner_factory is not None:
         learner = noise_learner_factory(backend)
     else:
-        try:
-            from qiskit_ibm_runtime.noise_learner_v3 import NoiseLearnerV3
-            learner = NoiseLearnerV3(mode=backend)
-        except Exception:
-            from qiskit_ibm_runtime import NoiseLearner
-            learner = NoiseLearner(mode=backend)
+        # Use Qiskit Runtime v2 NoiseLearner directly: NoiseLearnerV3 in
+        # qiskit-ibm-runtime 0.52.1 requires boxed CircuitInstructions and
+        # returns NoiseLearnerV3Results, which is incompatible with
+        # EstimatorV2 ResilienceOptionsV2.layer_noise_model (expects LayerError).
+        from qiskit_ibm_runtime import NoiseLearner
+        learner = NoiseLearner(mode=backend)
 
     nl_job = learner.run([isa_qc])
     nl_job_id = str(nl_job.job_id())

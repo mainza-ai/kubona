@@ -404,18 +404,7 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			// Fallback ONLY to an existing genuine settled qec_run for this code.
-			if existing, qerr := s.ledger.QueryQecRuns(ledger.QecRunFilter{
-				SessionID:         req.SessionID,
-				CodeCanonicalHash: p.CodeCanonicalHash,
-				Limit:             1,
-			}); qerr == nil && len(existing) > 0 && existing[0].Shots > 0 {
-				rec := existing[0]
-				rec.RunID = fmt.Sprintf("qec_cycle_ref_%d_%d", time.Now().UTC().UnixMilli(), seq)
-				rec.Notes = "grounded reference to settled run " + existing[0].RunID
-				return rec, nil
-			}
-			return ledger.QecRunRecord{}, fmt.Errorf("bridge unavailable and no settled qec_run for %s — refusing to fabricate LER", p.CodeCanonicalHash)
+			return ledger.QecRunRecord{}, fmt.Errorf("bridge unavailable for %s — refusing to fabricate or clone historical LER", p.CodeCanonicalHash)
 		},
 	}
 	rep, err := coord.RunCycle(props)

@@ -977,7 +977,16 @@ export const RESPONSE_SCHEMAS = {
     prov_json: any,
     credit: any,
   }),
-  'formal.list': obj({ verifications: arr(any) }),
+  'formal.list': obj({
+    session_id: str,
+    verifications: arr(obj({
+      id: num,
+      event_id: num,
+      event_type: str,
+      timestamp: str,
+      payload: any,
+    }, [])),
+  }, ['verifications']),
   'formal.record': obj({ ok: bool, proof_hash: any, event_id: num, entry_hash: str }, ['ok']),
   'hypotheses.list': obj({ hypotheses: arr(any) }),
   'hypotheses.generate': obj({ hypotheses: arr(any), llm: any }, ['hypotheses']),
