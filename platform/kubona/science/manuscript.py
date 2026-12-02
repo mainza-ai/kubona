@@ -277,6 +277,8 @@ class ScientificManuscript:
         out.append(r"\captionsetup{font=small,labelfont=bf,skip=6pt}")
         out.append(r"\setlength{\parskip}{0.45em}")
         out.append(r"\setlength{\parindent}{0pt}")
+        if layout == "twocolumn":
+            out.append(r"\setlength{\columnsep}{18pt}")
         out.append(r"\setlength{\headheight}{14pt}")
         out.append(r"\pagestyle{fancy}")
         out.append(r"\fancyhf{}")
@@ -348,7 +350,7 @@ class ScientificManuscript:
         # Abstract / Executive Summary
         if doc_type == "white_paper":
             out.append(
-                r"\noindent\colorbox{kubonaTint}{\parbox{\dimexpr\textwidth-2\fboxsep\relax}{"
+                r"\noindent\colorbox{kubonaTint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{"
                 r"\vspace{0.5em}\textbf{\color{kubonaNavy}Executive Summary}\par\vspace{0.3em}"
                 f"{self.abstract}"
                 r"\vspace{0.5em}}}\vspace{0.8em}"
