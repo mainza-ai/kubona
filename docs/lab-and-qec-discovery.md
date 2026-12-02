@@ -142,7 +142,7 @@ The ledger conformance tests assert that every event type is present in
 
 - A QEC claim is not created from a raw simulator number alone: it needs a
   recorded `qec_run`, a valid `experiment_key`, and the applicable G0–G7 gates.
-- `report-lint` refuses a report whose LER does not match the recorded run.
-- Superseded/retracted claims do not appear in default retrieval.
+- `report-lint` refuses a report whose LER does not match the recorded run, and runs automatically inside manuscript verification (`POST /api/sessions/{sid}/manuscripts/{mid}/verify`) as well as per-row from **QEC Discovery Studio → Lint Run**.
+- Superseded/retracted claims do not appear in default retrieval; open `lab_disputes` block manuscript verification signoff until resolved.
 - The Blackboard refuses unsupported message types and ungrounded verdicts.
-- Replay is read-only and does not dispatch QPU work.
+- Replay is read-only and does not dispatch QPU work. Pass `--artifacts-dir <dir>` to `kubonad replay` to verify the manifest hash and every content-addressed artifact file SHA-256 on disk (failing closed on missing, tampered, or path-traversal entries).

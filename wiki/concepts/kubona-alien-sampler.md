@@ -2,10 +2,10 @@
 type: concept
 name: Kubona Alien Sampler (in-house, experiments/data)
 date: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-02
 tags: [program, sampler, alien-space, experiments, ledger, ml, availability, evaluation]
 sources: [source-alien-space-of-science-2026, source-lacuna-research-map-2026]
-status: candidate
+status: adopted
 ---
 
 # Kubona Alien Sampler (in-house, experiments/data)
@@ -20,6 +20,18 @@ directions grounded in what Kubona can actually run and has actually measured.
 This is the **dual-track** decision: Track A = consume Lacuna; Track B = own
 sampler. Neither blocks the other; they share the evaluation harness and the
 hypothesis/plan rail.
+
+> ⚑ Update (2026-12-02, Wave 6 `2d415a1e`): Both tracks now ship and are
+> verified live (`$0.00` QPU spend). **Track A:** default-off read-only Lacuna
+> sidecar (`KUBONA_LACUNA_ENABLED=0`, `Q-70`) with query redaction, 24h SQLite
+> TTL cache, circuit breaker, quantum-domain reranker (`platform/kubona/literature/lacuna.py`),
+> and 10 `literature:read` MCP tools (`platform/kubona/mcp/servers/literature.py`).
+> **Track B:** per-tenant (`Q-81`) Experiment Atom extractor over jobs/QEC/claims
+> (including failed/contested records) + PPMI coherence + $A_{\text{cog}}$ /
+> $A_{\text{exec}}$ + $F_\beta$ triple sampler + Vendi diversity monitor +
+> temporal holdout (`platform/kubona/sampler/`), wired to `POST /api/sampler/propose`
+> and `ResearchMapPanel.tsx` (verified live: 19 atoms, Vendi diversity `4.41`,
+> one-click Mission Draft promotion). See `docs/autonomous-missions-and-alien-sampler.md`.
 
 ## Why Kubona's own data is a legitimate corpus
 

@@ -6700,7 +6700,8 @@ export async function runMissionAction(
     );
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    return { ok: true, data: payload };
+    const checked = contract('missions.action', payload) as Record<string, unknown>;
+    return { ok: true, data: checked };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }
