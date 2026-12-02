@@ -102,10 +102,12 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // (Phase 1 CircuitClaim); 19 = durable calibration_snapshots table (M0 / Gap #3);
 // 20 = authoritative qec_runs attempt store, qec_search_checkpoints, and
 // campaign_notebook (M1); 21 = bitemporal lab_claims + lab_disputes (M3);
-// 22 = durable leased lab_tasks queue + typed blackboard envelopes (M4).
+// 22 = durable leased lab_tasks queue + typed blackboard envelopes (M4);
+// 23 = server-owned missions, mission_steps, mission_events, mission_checkpoints
+// (ESTRA), experiment_atoms, literature_cache, and alien_proposals (Waves 5-6).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 22
+const CurrentSchemaVersion = 23
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -714,7 +716,7 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_calibration_snapshots_backend ON calibration_snapshots(backend, created_at DESC);
-	` + obligationSchema + scoresSchema + manuscriptsSchema + hypothesesSchema + plansSchema + autonomySchema + knowledgeSchema + tenantAgenticSchema + toolApprovalsSchema + discoveryClaimsSchema + codesignRunsSchema + qecRunsSchema + labClaimsSchema + blackboardSchema
+	` + obligationSchema + scoresSchema + manuscriptsSchema + hypothesesSchema + plansSchema + autonomySchema + knowledgeSchema + tenantAgenticSchema + toolApprovalsSchema + discoveryClaimsSchema + codesignRunsSchema + qecRunsSchema + labClaimsSchema + blackboardSchema + missionsSchema
 
 	if _, err := db.Exec(initSchema); err != nil {
 		db.Close()
