@@ -39,7 +39,7 @@ func resolveOpenAPIPath() string {
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	p := resolveOpenAPIPath()
@@ -72,7 +72,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	mcpURL := strings.TrimSpace(os.Getenv("KUBONA_MCP_PUBLIC_URL"))
@@ -125,7 +125,7 @@ func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	mcpURL := strings.TrimSpace(os.Getenv("KUBONA_MCP_PUBLIC_URL"))

@@ -13,7 +13,7 @@ import (
 // heuristic-labeled); no spend mutation, no secrets.
 func (s *Server) handleCostSummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed: refusing", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed: refusing", nil)
 		return
 	}
 	spent, byProvider, unmetered, err := s.llmSpendSummary()

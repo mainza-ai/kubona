@@ -6,6 +6,7 @@ Qiskit/Aer are NOT hard dependencies — import only when this plugin is used.
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import time
@@ -16,6 +17,16 @@ from kubona.circuits import Circuit
 from kubona.schema import ProviderCapability
 
 from .base import Provider, ProviderError
+
+logger = logging.getLogger("kubona.providers.qiskit")
+
+
+def _record_warning(warnings_out: list[str] | None, context: str, exc: Exception) -> None:
+    """Log a non-fatal provider degradation and optionally attach to result warnings[]."""
+    msg = f"{context}: {exc}"
+    logger.warning("qiskit_provider %s", msg)
+    if warnings_out is not None:
+        warnings_out.append(msg)
 
 
 def _aer_memory_mb() -> int:
@@ -78,8 +89,8 @@ def _extract_usage_seconds(
                 raw_usage = float(u)
                 if raw_usage > 0.0:
                     return raw_usage
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("qiskit_provider job.usage() failed (attempt %d): %s", attempt + 1, exc)
         try:
             metrics = job.metrics() if callable(getattr(job, "metrics", None)) else None
             if isinstance(metrics, dict):
@@ -102,8 +113,8 @@ def _extract_usage_seconds(
                 ns = metrics.get("circuits_execution_time_ns")
                 if ns is not None and float(ns) > 0.0:
                     exec_ns_fallback = round(float(ns) / 1e9, 3)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("qiskit_provider job.metrics() failed (attempt %d): %s", attempt + 1, exc)
 
     if exec_ns_fallback is not None and exec_ns_fallback > 0.0:
         return exec_ns_fallback
@@ -121,7 +132,8 @@ def _snapshot_from_properties(props: Any, backend_name: str) -> dict[str, Any] |
         for q in range(n):
             try:
                 v = fn(q)
-            except Exception:
+            except Exception as exc:
+                logger.debug("qiskit_provider property read failed for qubit %d: %s", q, exc)
                 continue
             if v is not None:
                 out.append(v)
@@ -154,20 +166,20 @@ def _snapshot_from_properties(props: Any, backend_name: str) -> dict[str, Any] |
             v_t1 = props.t1(q)
             if v_t1 is not None:
                 entry["t1_us"] = round(float(v_t1 * 1e6), 3)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("qiskit_provider t1(%d) read failed: %s", q, exc)
         try:
             v_t2 = props.t2(q)
             if v_t2 is not None:
                 entry["t2_us"] = round(float(v_t2 * 1e6), 3)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("qiskit_provider t2(%d) read failed: %s", q, exc)
         try:
             v_ro = props.readout_error(q)
             if v_ro is not None:
                 entry["readout_error"] = round(float(v_ro), 6)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("qiskit_provider readout_error(%d) read failed: %s", q, exc)
         if q in sx_by_q:
             entry["sx_error"] = sx_by_q[q]
         if entry:
@@ -223,12 +235,14 @@ def _snapshot_from_target(target: Any, backend_name: str) -> dict[str, Any] | No
     if not meas_map and hasattr(target, "__contains__"):
         try:
             meas_map = target["measure"] if "measure" in target else {}
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider target['measure'] fallback failed: %s", exc)
             meas_map = {}
     if not sx_map and hasattr(target, "__contains__"):
         try:
             sx_map = target["sx"] if "sx" in target else {}
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider target['sx'] fallback failed: %s", exc)
             sx_map = {}
 
     for q in range(n):
@@ -477,8 +491,8 @@ class QiskitProvider(Provider):
             return backend
         try:
             return service.least_busy(operational=True, simulator=False)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("qiskit_provider service.least_busy() failed, falling back to alphabetical backend: %s", exc)
         candidates = sorted(
             (b for b in service.backends(simulator=False, operational=True)),
             key=lambda b: getattr(b, "name", ""),
@@ -527,12 +541,14 @@ class QiskitProvider(Provider):
         props = None
         try:
             props = backend.properties() if hasattr(backend, "properties") else None
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider backend.properties() failed during layout selection: %s", exc)
             props = None
         target = getattr(backend, "target", None)
         try:
             nphys = int(backend.num_qubits)
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider backend.num_qubits unreadable during layout selection: %s", exc)
             return None
         if n > nphys:
             return None
@@ -549,14 +565,16 @@ class QiskitProvider(Provider):
                     t1_us.append(float(t1) * 1e6 if t1 is not None else 150.0)
                     t2 = props.t2(q) if hasattr(props, "t2") else None
                     t2_us.append(float(t2) * 1e6 if t2 is not None else 100.0)
-            except Exception:
+            except Exception as exc:
+                logger.warning("qiskit_provider props qubit calibration parse failed, falling back to target: %s", exc)
                 readout, t1_us, t2_us = [], [], []
         if not readout and target is not None:
             qprops = getattr(target, "qubit_properties", None) or []
             meas_map = {}
             try:
                 meas_map = target["measure"] if "measure" in target else {}
-            except Exception:
+            except Exception as exc:
+                logger.warning("qiskit_provider target['measure'] read failed during layout selection: %s", exc)
                 meas_map = {}
             for q in range(nphys):
                 mp = meas_map.get((q,)) if isinstance(meas_map, dict) else None
@@ -574,7 +592,8 @@ class QiskitProvider(Provider):
         if coupling is None and target is not None:
             try:
                 coupling = target.build_coupling_map()
-            except Exception:
+            except Exception as exc:
+                logger.warning("qiskit_provider target.build_coupling_map() failed: %s", exc)
                 coupling = None
         edges: dict[frozenset[int], float] = {}
         edge_dur_ns: dict[frozenset[int], float] = {}
@@ -595,13 +614,15 @@ class QiskitProvider(Provider):
                     if props is not None:
                         try:
                             err = float(props.gate_error(gate, [ia, ib]))
-                        except Exception:
+                        except Exception as exc:
+                            logger.debug("qiskit_provider gate_error(%s, [%d,%d]) unavailable: %s", gate, ia, ib, exc)
                             err = None
                         try:
                             d_sec = props.gate_length(gate, [ia, ib])
                             if d_sec is not None:
                                 dur = float(d_sec) * 1e9
-                        except Exception:
+                        except Exception as exc:
+                            logger.debug("qiskit_provider gate_length(%s, [%d,%d]) unavailable: %s", gate, ia, ib, exc)
                             dur = None
                     if err is None and target is not None:
                         try:
@@ -612,7 +633,8 @@ class QiskitProvider(Provider):
                                     err = float(gp.error)
                                 if dur is None and getattr(gp, "duration", None) is not None:
                                     dur = float(gp.duration) * 1e9
-                        except Exception:
+                        except Exception as exc:
+                            logger.debug("qiskit_provider target[%s] lookup failed: %s", gate, exc)
                             err = None
                     if err is not None:
                         best = min(best, err)
@@ -722,7 +744,8 @@ class QiskitProvider(Provider):
             if coupling is None and target is not None:
                 try:
                     coupling = target.build_coupling_map()
-                except Exception:
+                except Exception as exc:
+                    logger.warning("qiskit_provider target.build_coupling_map() failed for 4q permutation: %s", exc)
                     coupling = None
             if coupling is not None:
                 edge_set = {frozenset((int(u), int(v))) for u, v in coupling}
@@ -761,7 +784,8 @@ class QiskitProvider(Provider):
                         t2 = props.t2(q)
                         if t2 is not None:
                             t2s.append(round(float(t2) * 1e6, 3))
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider layout quality readout parse failed: %s", exc)
             readouts = {}
         if not readouts:
             return None
@@ -798,13 +822,15 @@ class QiskitProvider(Provider):
                 out["initial"][str(i)] = phys
                 physical.append(phys)
             out["physical_qubits"] = physical
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider initial_layout summary extraction failed: %s", exc)
             return None
         try:
             if getattr(layout, "final_layout", None) is not None:
                 for i, q in enumerate(original.qubits):
                     out["final"][str(i)] = int(layout.final_layout[q])
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider final_layout summary extraction failed: %s", exc)
             out["final"] = {}
         return out
 
@@ -834,7 +860,8 @@ class QiskitProvider(Provider):
                 self._pricing_type = str(inst.get("pricing_type") or "").strip().lower() or None
                 if self._plan:
                     return
-        except Exception:  # noqa: BLE001 — unknown plan keeps list-price estimates
+        except Exception as exc:  # noqa: BLE001 — unknown plan keeps list-price estimates
+            logger.warning("qiskit_provider plan detection failed; retaining list-price card: %s", exc)
             return
 
     def _actual_usd(self, usage_seconds: float) -> float | None:
@@ -939,6 +966,7 @@ class QiskitProvider(Provider):
             "job_id": job_id, "hardware": True,
             "channel": self._channel(), "layout": layout,
         }
+        warnings: list[str] = []
         try:
             cal_snap = _snapshot_from_properties(
                 backend.properties(),
@@ -946,8 +974,8 @@ class QiskitProvider(Provider):
             )
             if cal_snap:
                 out["calibration"] = cal_snap
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_warning(warnings, "calibration_snapshot", exc)
         try:
             usage = _extract_usage_seconds(job, retry_attempts=0 if service_factory is not None else 4)
             if usage is not None:
@@ -955,8 +983,10 @@ class QiskitProvider(Provider):
                 actual = self._actual_usd(float(usage))
                 if actual is not None:
                     out["actual_usd"] = actual
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_warning(warnings, "usage_seconds", exc)
+        if warnings:
+            out["warnings"] = warnings
         return out
 
     def submit_batch(self, qasm_list: list[str], shots: int = 4096,
@@ -1017,6 +1047,7 @@ class QiskitProvider(Provider):
         # G2 + Phase 0: explicitly configure XY4 ALAP dynamical decoupling and
         # active-accum gate + measurement Pauli twirling with deterministic
         # randomization counts so Runtime never falls back to unconfigured defaults.
+        batch_warnings: list[str] = []
         error_suppression: dict[str, Any] = {
             "dynamical_decoupling": False,
             "dynamical_decoupling_sequence": None,
@@ -1043,8 +1074,8 @@ class QiskitProvider(Provider):
                         error_suppression["dynamical_decoupling_slack"] = "middle"
                     error_suppression["dynamical_decoupling"] = True
                     error_suppression["dynamical_decoupling_sequence"] = "XY4"
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _record_warning(batch_warnings, "dynamical_decoupling_options", exc)
             tw = getattr(opts, "twirling", None)
             if tw is not None:
                 try:
@@ -1063,8 +1094,8 @@ class QiskitProvider(Provider):
                         n_rand = 32 if int(shots) >= 1024 else 16
                         tw.num_randomizations = n_rand
                         error_suppression["twirling_num_randomizations"] = n_rand
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _record_warning(batch_warnings, "twirling_options", exc)
         circuits = []
         layout = None
         layout_quality = None
@@ -1118,8 +1149,8 @@ class QiskitProvider(Provider):
                         "transpiled_two_qubit_gates": int(_twoq(qc)),
                         "transpiled_one_qubit_pulses": int(_oneq_pulses(qc)),
                     })
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _record_warning(batch_warnings, f"transpile_metrics_circuit_{idx_c}", exc)
             circuit_shots = resolved_shots[idx_c] if resolved_shots is not None else shots
             self._validate_job_limits(qc, circuit_shots, backend)
             circuits.append(qc)
@@ -1223,8 +1254,8 @@ class QiskitProvider(Provider):
                     cal_snap["per_qubit"] = t_snap["per_qubit"]
             if cal_snap:
                 out["calibration"] = cal_snap
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_warning(batch_warnings, "batch_calibration_snapshot", exc)
         try:
             usage = _extract_usage_seconds(job, retry_attempts=0 if service_factory is not None else 4)
             if usage is not None:
@@ -1232,8 +1263,10 @@ class QiskitProvider(Provider):
                 actual = self._actual_usd(float(usage))
                 if actual is not None:
                     out["actual_usd"] = actual
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_warning(batch_warnings, "batch_usage_seconds", exc)
+        if batch_warnings:
+            out["warnings"] = batch_warnings
         return out
 
     def poll_hardware_job(self, hardware_job_id: str, service_factory=None) -> dict[str, Any]:
@@ -1268,14 +1301,15 @@ class QiskitProvider(Provider):
                 raise ProviderError(
                     f"ibm job {hardware_job_id!r} reported {status_str} but result read failed: {e}"
                 )
+            poll_warnings: list[str] = []
             backend_name = self.backend_name
             try:
                 backend_obj = getattr(job, "backend", None)
                 if callable(backend_obj):
                     backend_obj = backend_obj()
                 backend_name = getattr(backend_obj, "name", backend_name)
-            except Exception:  # noqa: BLE001 — a display label must not fail settlement
-                pass
+            except Exception as exc:  # noqa: BLE001 — a display label must not fail settlement
+                _record_warning(poll_warnings, "poll_backend_label", exc)
             result = {
                 "status": "completed",
                 "vendor_status": status_str,
@@ -1295,8 +1329,10 @@ class QiskitProvider(Provider):
                     actual = self._actual_usd(float(usage))
                     if actual is not None:
                         result["result"]["actual_usd"] = actual
-            except Exception:
-                pass
+            except Exception as exc:
+                _record_warning(poll_warnings, "poll_usage_seconds", exc)
+            if poll_warnings:
+                result["warnings"] = poll_warnings
             return result
         if status_str in ("error", "failed"):
             err_fn = getattr(job, "error_message", None)
@@ -1307,12 +1343,7 @@ class QiskitProvider(Provider):
                 "hardware_job_id": hardware_job_id,
                 "error": str(err_msg or f"ibm runtime job {hardware_job_id} failed ({status_str})"),
             }
-            # Failure/cancel usage reporting: the vendor meter ran even
-            # though the job produced no counts. Report usage_seconds (and
-            # the priced actual_usd) on the failure/cancel envelope so
-            # settlement can reconcile measured usage instead of keeping the
-            # full estimate blindly. Best-effort: an unreadable meter leaves
-            # the envelope without usage (unknown), never a fabricated zero.
+            fail_warnings: list[str] = []
             try:
                 usage = _extract_usage_seconds(job)
                 if usage is not None:
@@ -1320,8 +1351,10 @@ class QiskitProvider(Provider):
                     actual = self._actual_usd(float(usage))
                     if actual is not None:
                         out["actual_usd"] = actual
-            except Exception:
-                pass
+            except Exception as exc:
+                _record_warning(fail_warnings, "failed_job_usage_seconds", exc)
+            if fail_warnings:
+                out["warnings"] = fail_warnings
             return out
         if status_str in ("cancelled", "canceled"):
             out = {
@@ -1329,6 +1362,7 @@ class QiskitProvider(Provider):
                 "vendor_status": status_str,
                 "hardware_job_id": hardware_job_id,
             }
+            cancel_warnings: list[str] = []
             try:
                 usage = _extract_usage_seconds(job)
                 if usage is not None:
@@ -1336,8 +1370,10 @@ class QiskitProvider(Provider):
                     actual = self._actual_usd(float(usage))
                     if actual is not None:
                         out["actual_usd"] = actual
-            except Exception:
-                pass
+            except Exception as exc:
+                _record_warning(cancel_warnings, "cancelled_job_usage_seconds", exc)
+            if cancel_warnings:
+                out["warnings"] = cancel_warnings
             return out
         return {
             "status": "running",
@@ -1366,7 +1402,8 @@ class QiskitProvider(Provider):
                 return None
             return {"plan": self._plan, "pricing_type": self._pricing_type,
                     "free": self._plan in ("open", "free") or self._pricing_type == "free"}
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider vendor_plan lookup failed: %s", exc)
             return None
 
     def queue_snapshot(self) -> dict[str, Any] | None:
@@ -1392,7 +1429,8 @@ class QiskitProvider(Provider):
                 "eta_reason": "vendor does not expose a public job ETA",
                 "source": "live-backend-status",
             }
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider queue_snapshot lookup failed: %s", exc)
             return None
 
     def calibration_snapshot(self) -> dict[str, Any] | None:
@@ -1412,5 +1450,6 @@ class QiskitProvider(Provider):
             if props is None:
                 return None
             return _snapshot_from_properties(props, backend.name)
-        except Exception:
+        except Exception as exc:
+            logger.warning("qiskit_provider calibration_snapshot lookup failed: %s", exc)
             return None
