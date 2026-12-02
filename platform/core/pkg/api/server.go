@@ -661,6 +661,8 @@ func (s *Server) registerRoutes() {
 	s.route("/api/research/capabilities", s.handleResearchCapabilities)
 	s.route("/api/research/run", s.requireBearer(s.handleResearchRun))
 	s.route("/api/research/lacuna", s.requireBearer(s.handleLiteratureSearch))
+	s.route("/api/literature/map/status", s.handleLiteratureMapStatus)
+	s.route("/api/sampler/propose", s.handleAlienSamplerPropose)
 	s.route("/api/access", s.handleAccess)
 	s.route("/api/sessions", s.handleSessions)
 	s.route("/api/sessions/refund", s.requireBearer(s.handleSessionRefund))

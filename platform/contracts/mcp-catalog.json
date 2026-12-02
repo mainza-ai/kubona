@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "fb2e45f6646f58c2a226f6cb83b8cf95c3f9c6391ecdd65c189ea87a5b7afbca",
+  "digest": "a1bb9715a1465a74729113d87dae72ee9f7eade03f64338761f5bb20113b9e82",
   "tools": [
     {
       "name": "compile_circuit",
@@ -1642,6 +1642,316 @@
         "forbidden",
         "unauthorized",
         "internal"
+      ]
+    },
+    {
+      "name": "literature_get_author_context",
+      "description": "Retrieve an author's research-direction context.",
+      "inputSchema": {
+        "properties": {
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author_id"
+        ],
+        "title": "literature_get_author_contextArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_author_contextDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_benchmark_results",
+      "description": "Fetch quantitative results recorded for a benchmark ID.",
+      "inputSchema": {
+        "properties": {
+          "benchmark_id": {
+            "title": "Benchmark Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "benchmark_id"
+        ],
+        "title": "literature_get_benchmark_resultsArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_benchmark_resultsDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_direction",
+      "description": "Fetch a research direction node from the Lacuna literature map.",
+      "inputSchema": {
+        "properties": {
+          "direction_id": {
+            "title": "Direction Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction_id"
+        ],
+        "title": "literature_get_directionArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_directionDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_direction_papers",
+      "description": "List key papers belonging to a research direction.",
+      "inputSchema": {
+        "properties": {
+          "direction_id": {
+            "title": "Direction Id",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "direction_id"
+        ],
+        "title": "literature_get_direction_papersArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_direction_papersDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_hypothesis",
+      "description": "Inspect a research hypothesis record and its citations.",
+      "inputSchema": {
+        "properties": {
+          "hypothesis_id": {
+            "title": "Hypothesis Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hypothesis_id"
+        ],
+        "title": "literature_get_hypothesisArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_hypothesisDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_paper",
+      "description": "Fetch metadata and claims for a scientific paper ID.",
+      "inputSchema": {
+        "properties": {
+          "paper_id": {
+            "title": "Paper Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id"
+        ],
+        "title": "literature_get_paperArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_paperDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_paper_benchmarks",
+      "description": "List benchmarks reported by a given scientific paper.",
+      "inputSchema": {
+        "properties": {
+          "paper_id": {
+            "title": "Paper Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id"
+        ],
+        "title": "literature_get_paper_benchmarksArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_paper_benchmarksDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_get_resource",
+      "description": "Inspect a dataset, benchmark, or code resource in the literature map.",
+      "inputSchema": {
+        "properties": {
+          "resource_id": {
+            "title": "Resource Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_id"
+        ],
+        "title": "literature_get_resourceArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_get_resourceDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_search",
+      "description": "Search scientific papers, directions, or hypotheses in the read-only Lacuna sidecar.",
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "search_type": {
+            "default": "paper",
+            "title": "Search Type",
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "literature_searchArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_searchDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "literature_search_benchmarks",
+      "description": "Search quantitative scientific benchmarks matching a quantum/chemistry query.",
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "literature_search_benchmarksArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "literature_search_benchmarksDictOutput",
+        "type": "object"
+      },
+      "server": "literature",
+      "verdict": "keep",
+      "trust_property": "read-only Lacuna sidecar; default-off (KUBONA_LACUNA_ENABLED=0) and air-gap enforced; outbound queries redacted; SQLite TTL cached",
+      "error_codes": [
+        "forbidden",
+        "bridge_unavailable"
       ]
     },
     {
