@@ -19,7 +19,9 @@ import httpx
 
 from .frontier import MapElitesFrontier
 
-PARKED_PROVIDERS = frozenset({"omlx", "opencode", "ollama", "lmstudio", "lm-studio", "mlx", "llama.cpp"})
+# Local-first engines (strata, omlx, ollama) are actively supported; only
+# unintegrated third-party shims remain parked.
+PARKED_PROVIDERS = frozenset({"opencode", "lmstudio", "lm-studio", "mlx", "llama.cpp"})
 
 
 class FamilySearch:

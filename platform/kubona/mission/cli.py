@@ -49,14 +49,22 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--manifest", required=True)
     bench.add_argument("--min-accuracy", type=float, default=0.5)
     bench.add_argument("--max-cost", type=float, default=100.0)
+    pbench = sub.add_parser("proof-benchmark")
+    pbench.add_argument("--manifest", required=True)
+    pbench.add_argument("--min-proved", type=int, default=1)
+    pbench.add_argument("--max-false-proofs", type=int, default=0)
 
     args = ap.parse_args(argv)
     store = MissionStore()
     client = KubonaClient()
 
     if args.cmd == "start":
+        created_new = not bool(args.session_id)
         sid = args.session_id or client.create_session(f"mission: {args.objective[:60]}")
-        client.set_autonomy(sid, args.budget)
+        # P1-01: never silently escalate an existing session's autonomy to 'act';
+        # only configure autonomy on freshly created mission sessions.
+        if created_new:
+            client.set_autonomy(sid, args.budget)
         mission = Mission(
             mission_id="mis_" + uuid.uuid4().hex[:12],
             session_id=sid,
@@ -99,6 +107,28 @@ def main(argv: list[str] | None = None) -> int:
                           max_cost_usd=args.max_cost)
         _print(report.__dict__)
         return 0 if report.pass_gate else 1
+    if args.cmd == "proof-benchmark":
+        from pathlib import Path
+        from kubona.mission.math_service import LeanCLI, audit_formalization
+        from kubona.mission.proof_benchmark import ProofTask, run_proof_benchmark
+
+        raw = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        version = str(raw.get("version") or "v1")
+        tasks = [ProofTask(**t) for t in raw.get("tasks", [])]
+        cli = LeanCLI()
+
+        def prove_task(t: ProofTask):
+            verdict = audit_formalization(t.statement, t.lean_source)
+            if not verdict.pass_audit:
+                return {"ok": False, "source": t.lean_source, "error": "; ".join(verdict.reasons)}
+            comp = cli.compile(t.lean_source)
+            return {"ok": comp.ok, "source": t.lean_source, "error": comp.errors}
+
+        rep = run_proof_benchmark(version, tasks, prove_task,
+                                  min_proved=args.min_proved,
+                                  max_false_proofs=args.max_false_proofs)
+        _print(rep.__dict__)
+        return 0 if rep.pass_gate else 1
     if args.cmd == "resume":
         m = store.load(args.mission_id)
         if m.status in ("completed", "aborted"):

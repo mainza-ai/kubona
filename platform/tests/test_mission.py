@@ -133,11 +133,16 @@ def test_experiment_adapter_respects_risk_approval(tmp_path):
 
 def test_advantage_certificate_separates_and_blocks_easy():
     from kubona.mission.advantage import AdvantageInstance, MetricResult, certify
-    inst = AdvantageInstance("adv_x", "hash", "ibm", "line", 1000, "xeb", ["pauli noise"])
+    # Unclassified boundary must stay inconclusive (never claim advantage).
+    unclass = AdvantageInstance("adv_u", "hash", "ibm", "line", 1000, "xeb", ["pauli noise"])
+    assert certify(unclass, MetricResult(0.9, 0.85, 0.95, 10), MetricResult(0.2, 0.1, 0.3, 20)).verdict == "inconclusive"
+    inst = AdvantageInstance("adv_x", "hash", "ibm", "line", 1000, "xeb", ["pauli noise"], boundary="certifiable")
     adv = certify(inst, MetricResult(0.9, 0.85, 0.95, 10), MetricResult(0.2, 0.1, 0.3, 20))
     assert adv.verdict == "advantage" and adv.certificate_sha256
     no = certify(inst, MetricResult(0.2, 0.1, 0.3, 10), MetricResult(0.9, 0.85, 0.95, 20))
     assert no.verdict == "no_advantage"
+    lower = AdvantageInstance("adv_l", "hash", "ibm", "line", 1000, "energy_error_mha", ["pauli noise"], boundary="certifiable", direction="lower")
+    assert certify(lower, MetricResult(0.8, 0.5, 1.1, 10), MetricResult(5.0, 4.0, 6.0, 20)).verdict == "advantage"
     easy = AdvantageInstance("adv_y", "hash", "ibm", "line", 1000, "xeb", ["a"], boundary="classically_easy")
     assert certify(easy, MetricResult(1, 1, 1, 1), MetricResult(1, 1, 1, 1)).verdict == "no_advantage"
 
