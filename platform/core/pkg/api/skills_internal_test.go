@@ -90,8 +90,8 @@ func TestSkillsEndpointReturnsCatalogueWithoutBodies(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"faults":[]`) {
 		t.Fatalf("faults must be an empty array, not null: %s", rec.Body.String())
 	}
-	if len(body.Skills) != 6 {
-		t.Fatalf("skills = %d, want 6", len(body.Skills))
+	if len(body.Skills) != 9 {
+		t.Fatalf("skills = %d, want 9", len(body.Skills))
 	}
 	if len(body.Faults) != 0 {
 		t.Fatalf("faults = %v", body.Faults)
