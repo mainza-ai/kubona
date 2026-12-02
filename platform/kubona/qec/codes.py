@@ -103,30 +103,30 @@ def build_pbb_code(
         Hx_full = np.vstack([Hx_css, np.zeros_like(Hz_css)]).astype(np.uint8)
         Hz_full = np.vstack([np.zeros_like(Hx_css), Hz_css]).astype(np.uint8)
         is_css = True
+        local_s_equivalent = False
     else:
-        # Symmetrize C = P + P^T (or use symmetric polynomial) on right block of X-checks
-        # and matching Z-check correction so symplectic commutation holds identically:
-        # Row 1: X=[A | B], Z=[C | 0]   (commutes with self iff A C^T + C A^T = 0)
-        # Row 2: X=[0 | C^T], Z=[B^T | A^T] (commutes with Row 1 iff A B + B A + C C = 0 mod 2 -> hold when C=0 or C is self-orthogonal)
-        # More generally, local phase-gate S conjugation on a subset of qubits (e.g.
-        # support of C) maps X_i -> Y_i (Z_i unchanged), preserving exact commutation
-        # while turning CSS checks into genuine non-CSS Y-bearing checks.
+        # Attempt genuine non-local symmetric perturbation first (Row 1: X=[A|B],
+        # Z=[C|0]; Row 2: X=[0|0], Z=[B^T|A^T]) when A C^T + C A^T = 0 mod 2 and
+        # C != 0. Fall back to local phase-gate S conjugation on support of
+        # c_terms (flagging local_s_equivalent=True honestly so callers never
+        # mistake a local Clifford image for a non-local non-CSS code).
         C = _poly_matrix(ell, m, c_terms)
-        # Apply phase-gate S on data qubits where diagonal of C (or row 0 of C) is 1,
-        # or on block-1 qubits indexed by support of c_terms.
-        s_mask = np.zeros(n, dtype=np.uint8)
-        for a, b in c_terms:
-            idx = (int(a) % ell) * m + (int(b) % m)
-            s_mask[idx] = 1
-        # Under transversal S on mask: Hx stays Hx, Hz_part_of_X_checks gets Hx & s_mask
         Hx_css = np.hstack([A, B]).astype(np.uint8)
         Hz_css = np.hstack([B.T, A.T]).astype(np.uint8)
         Hx_full = np.vstack([Hx_css, np.zeros_like(Hz_css)]).astype(np.uint8)
-        Hz_from_x = (Hx_css * s_mask[np.newaxis, :]).astype(np.uint8)
-        Hz_full = np.vstack([Hz_from_x, Hz_css]).astype(np.uint8)
-        # Also allow commuting symmetric perturbation when A@C.T == C@A.T and B@C == C@B
-        if np.all(((A @ C.T + C @ A.T) % 2) == 0) and not np.any(Hz_from_x):
-            Hz_full[:n_half, :n_half] ^= C
+        Hz_full = np.vstack([np.zeros_like(Hx_css), Hz_css]).astype(np.uint8)
+        # Check whether C is symmetric (C == C^T) and commutes with A on block 0:
+        if np.any(C) and np.all(((A @ C.T + C @ A.T) % 2) == 0):
+            Hz_full[:n_half, :n_half] = C.astype(np.uint8)
+            local_s_equivalent = False
+        else:
+            s_mask = np.zeros(n, dtype=np.uint8)
+            for a, b in c_terms:
+                idx = (int(a) % ell) * m + (int(b) % m)
+                s_mask[idx] = 1
+            Hz_from_x = (Hx_css * s_mask[np.newaxis, :]).astype(np.uint8)
+            Hz_full[:n_half, :] = Hz_from_x
+            local_s_equivalent = bool(np.any(Hz_from_x))
         is_css = not bool(np.any(Hx_full & Hz_full))
 
     symp = ((Hx_full.astype(np.int32) @ Hz_full.T.astype(np.int32)) + (Hz_full.astype(np.int32) @ Hx_full.T.astype(np.int32))) % 2
@@ -134,13 +134,20 @@ def build_pbb_code(
         raise ValueError("PBB stabilizer matrix violates symplectic commutation")
     H_symp = np.hstack([Hx_full, Hz_full]).astype(np.uint8)
     k = int(n - gf2_rank(H_symp))
+    import hashlib
+    symp_hash = hashlib.sha256(
+        np.ascontiguousarray(H_symp, dtype=np.uint8).tobytes()
+        + f"|n={n}|k={k}|css={int(is_css)}".encode("utf-8")
+    ).hexdigest()
     return {
         "Hx_full": Hx_full,
         "Hz_full": Hz_full,
         "n": n,
         "k": k,
         "is_css": is_css,
+        "local_s_equivalent": local_s_equivalent,
         "symplectic_valid": True,
+        "symplectic_fingerprint": symp_hash,
         "max_weight": int(np.max(np.sum((Hx_full | Hz_full), axis=1))),
     }
 

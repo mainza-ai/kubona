@@ -81,7 +81,7 @@ class Mission:
     spent_usd: float | None = None
     budget_committed_usd: float = 0.0
     measured_spend_usd: float | None = None
-    spend_baseline_usd: float = 0.0
+    spend_baseline_usd: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

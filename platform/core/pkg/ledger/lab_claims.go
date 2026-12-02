@@ -181,6 +181,12 @@ type LabClaimStore interface {
 	RetractLabClaim(claimID, reason string) error
 }
 
+const sortableTimeLayout = "2006-01-02T15:04:05.000000000Z"
+
+func formatSortableUTC(t time.Time) string {
+	return t.UTC().Format(sortableTimeLayout)
+}
+
 func computeLineageHash(evidenceRunIDs []string, fallbackAuthor string) string {
 	ids := make([]string, 0, len(evidenceRunIDs))
 	for _, id := range evidenceRunIDs {
@@ -291,9 +297,10 @@ func ClassifyClaimRelation(existing, incoming LabClaim) (relation string, reason
 		}
 	} else if existing.HasValue && incoming.HasValue {
 		// Without CIs, a >25% relative value divergence under matching conditions
-		// without a newer validity window is a contradiction.
+		// without an explicit newer regime validity window is a contradiction.
 		denom := math.Max(1e-12, math.Max(math.Abs(existing.Value), math.Abs(incoming.Value)))
-		if math.Abs(existing.Value-incoming.Value)/denom > 0.25 && incoming.ValidFrom <= existing.ValidFrom {
+		newerRegime := incoming.ValidFrom != "" && existing.ValidFrom != "" && incoming.ValidFrom > existing.ValidFrom
+		if math.Abs(existing.Value-incoming.Value)/denom > 0.25 && !newerRegime {
 			return ClaimRelContradicts, fmt.Sprintf("incompatible scalar measurements (%.4e vs %.4e) under matching conditions", existing.Value, incoming.Value)
 		}
 	}
@@ -343,13 +350,14 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 	if !validLabClaimStatuses[claim.Status] {
 		return nil, fmt.Errorf("invalid claim status %q", claim.Status)
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := formatSortableUTC(time.Now())
 	if claim.RecordedAt == "" {
 		claim.RecordedAt = now
 	}
-	if claim.ValidFrom == "" {
-		claim.ValidFrom = now
-	}
+	// Keep ValidFrom strictly caller-supplied (explicit scientific regime epoch)
+	// so wall-clock ingestion order (RecordedAt) never falsely triggers
+	// supersession or masks non-CI contradictions (P0-06).
+	claim.ValidFrom = strings.TrimSpace(claim.ValidFrom)
 	if claim.LineageHash == "" {
 		claim.LineageHash = computeLineageHash(claim.EvidenceRunIDs, claim.Author)
 	}
@@ -380,7 +388,7 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 	}
 
 	l.lock.Lock()
-	existingList, err := l.queryActiveClaimsBySubjectPredicateLocked(claim.CampaignID, claim.Subject, claim.Predicate)
+	existingList, err := l.queryActiveClaimsBySubjectPredicateLocked(claim.SessionID, claim.CampaignID, claim.Subject, claim.Predicate)
 	if err != nil {
 		l.lock.Unlock()
 		return nil, err
@@ -440,14 +448,21 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 		return result, nil
 	}
 
-	// 2. Contradicts -> mark both contested, insert incoming, open dispute + discriminating spec.
+	// 2. Contradicts -> mark both contested, insert incoming, open dispute + discriminating spec atomically.
 	if contradictTarget != nil {
 		claim.Status = "contested"
-		if err := l.insertLabClaimLocked(claim); err != nil {
+		tx, err := l.db.Begin()
+		if err != nil {
 			l.lock.Unlock()
 			return nil, err
 		}
-		if _, err := l.db.Exec(`UPDATE lab_claims SET status = 'contested', version = version + 1 WHERE claim_id = ?`, contradictTarget.ClaimID); err != nil {
+		if err := insertLabClaimExec(tx, claim); err != nil {
+			_ = tx.Rollback()
+			l.lock.Unlock()
+			return nil, err
+		}
+		if _, err := tx.Exec(`UPDATE lab_claims SET status = 'contested', version = version + 1 WHERE claim_id = ?`, contradictTarget.ClaimID); err != nil {
+			_ = tx.Rollback()
 			l.lock.Unlock()
 			return nil, fmt.Errorf("mark existing claim contested: %w", err)
 		}
@@ -490,14 +505,19 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 			CreatedAt:          now,
 		}
 		specRaw, _ := json.Marshal(disp.DiscriminatingSpec)
-		if _, err := l.db.Exec(`INSERT INTO lab_disputes (
+		if _, err := tx.Exec(`INSERT INTO lab_disputes (
 			dispute_id, session_id, campaign_id, claim_a_id, claim_b_id,
 			subject, predicate, reason, discriminating_spec_json, status, created_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
 			disp.DisputeID, disp.SessionID, disp.CampaignID, disp.ClaimAID, disp.ClaimBID,
 			disp.Subject, disp.Predicate, disp.Reason, string(specRaw), disp.CreatedAt); err != nil {
+			_ = tx.Rollback()
 			l.lock.Unlock()
 			return nil, fmt.Errorf("insert lab_dispute: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			l.lock.Unlock()
+			return nil, fmt.Errorf("commit contradiction dispute: %w", err)
 		}
 		emit(claim.SessionID, "dispute_opened", map[string]any{
 			"dispute_id": disp.DisputeID, "claim_a_id": disp.ClaimAID, "claim_b_id": disp.ClaimBID,
@@ -512,16 +532,23 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 		return result, nil
 	}
 
-	// 3. Supersedes -> insert incoming as active, close valid_to on old claim(s).
+	// 3. Supersedes -> insert incoming as active, close valid_to on old claim(s) atomically.
 	if len(supersedeTargets) > 0 {
-		if err := l.insertLabClaimLocked(claim); err != nil {
+		tx, err := l.db.Begin()
+		if err != nil {
+			l.lock.Unlock()
+			return nil, err
+		}
+		if err := insertLabClaimExec(tx, claim); err != nil {
+			_ = tx.Rollback()
 			l.lock.Unlock()
 			return nil, err
 		}
 		supIDs := make([]string, 0, len(supersedeTargets))
 		for _, old := range supersedeTargets {
-			if _, err := l.db.Exec(`UPDATE lab_claims SET status = 'superseded', valid_to = ?, superseded_by = ?, version = version + 1 WHERE claim_id = ?`,
+			if _, err := tx.Exec(`UPDATE lab_claims SET status = 'superseded', valid_to = ?, superseded_by = ?, version = version + 1 WHERE claim_id = ?`,
 				now, claim.ClaimID, old.ClaimID); err != nil {
+				_ = tx.Rollback()
 				l.lock.Unlock()
 				return nil, fmt.Errorf("supersede claim %s: %w", old.ClaimID, err)
 			}
@@ -529,6 +556,10 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 			emit(claim.SessionID, "lab_claim_superseded", map[string]any{
 				"old_claim_id": old.ClaimID, "new_claim_id": claim.ClaimID, "subject": claim.Subject,
 			})
+		}
+		if err := tx.Commit(); err != nil {
+			l.lock.Unlock()
+			return nil, fmt.Errorf("commit claim supersession: %w", err)
 		}
 		l.lock.Unlock()
 		flushEvents()
@@ -540,20 +571,31 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 	}
 
 	// 4. Supports -> independent lineage corroborates existing claim (+1 corroboration,
-	// promote executed -> reproduced).
+	// promote executed -> reproduced) atomically.
 	if supportTarget != nil {
 		newStatus := supportTarget.Status
 		if newStatus == "executed" || newStatus == "proposed" {
 			newStatus = "reproduced"
 		}
-		if _, err := l.db.Exec(`UPDATE lab_claims SET corroboration_count = corroboration_count + 1, status = ?, version = version + 1 WHERE claim_id = ?`,
+		tx, err := l.db.Begin()
+		if err != nil {
+			l.lock.Unlock()
+			return nil, err
+		}
+		if _, err := tx.Exec(`UPDATE lab_claims SET corroboration_count = corroboration_count + 1, status = ?, version = version + 1 WHERE claim_id = ?`,
 			newStatus, supportTarget.ClaimID); err != nil {
+			_ = tx.Rollback()
 			l.lock.Unlock()
 			return nil, fmt.Errorf("corroborate claim %s: %w", supportTarget.ClaimID, err)
 		}
-		if err := l.insertLabClaimLocked(claim); err != nil {
+		if err := insertLabClaimExec(tx, claim); err != nil {
+			_ = tx.Rollback()
 			l.lock.Unlock()
 			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			l.lock.Unlock()
+			return nil, fmt.Errorf("commit claim corroboration: %w", err)
 		}
 		emit(claim.SessionID, "lab_claim_recorded", map[string]any{
 			"claim_id": claim.ClaimID, "relation": ClaimRelSupports, "corroborated_id": supportTarget.ClaimID,
@@ -588,6 +630,12 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 }
 
 func (l *Ledger) insertLabClaimLocked(c LabClaim) error {
+	return insertLabClaimExec(l.db, c)
+}
+
+func insertLabClaimExec(execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}, c LabClaim) error {
 	condRaw, _ := json.Marshal(c.Conditions)
 	evRaw, _ := json.Marshal(c.EvidenceRunIDs)
 	hasVal := 0
@@ -598,7 +646,7 @@ func (l *Ledger) insertLabClaimLocked(c LabClaim) error {
 	if c.HasCI {
 		hasCI = 1
 	}
-	_, err := l.db.Exec(`INSERT INTO lab_claims (
+	_, err := execer.Exec(`INSERT INTO lab_claims (
 		claim_id, session_id, campaign_id, subject, predicate, conditions_json,
 		value, has_value, ci_low, ci_high, has_ci, shots, polarity,
 		evidence_run_ids_json, lineage_hash, corroboration_count, author,
@@ -648,9 +696,13 @@ const labClaimSelectCols = `claim_id, session_id, campaign_id, subject, predicat
 	evidence_run_ids_json, lineage_hash, corroboration_count, author,
 	status, valid_from, valid_to, recorded_at, superseded_by, retract_reason, version`
 
-func (l *Ledger) queryActiveClaimsBySubjectPredicateLocked(campaignID, subject, predicate string) ([]LabClaim, error) {
+func (l *Ledger) queryActiveClaimsBySubjectPredicateLocked(sessionID, campaignID, subject, predicate string) ([]LabClaim, error) {
 	q := `SELECT ` + labClaimSelectCols + ` FROM lab_claims WHERE subject = ? AND predicate = ? AND status NOT IN ('superseded', 'retracted') AND valid_to = ''`
 	args := []any{subject, predicate}
+	if sid := strings.TrimSpace(sessionID); sid != "" {
+		q += ` AND session_id = ?`
+		args = append(args, sid)
+	}
 	if strings.TrimSpace(campaignID) != "" {
 		q += ` AND (campaign_id = ? OR campaign_id = '')`
 		args = append(args, campaignID)
@@ -850,9 +902,15 @@ func (l *Ledger) ResolveLabDispute(disputeID, resolution, winningClaimID, resolv
 		l.lock.Unlock()
 		return err
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := l.db.Exec(`UPDATE lab_disputes SET status = 'resolved', resolution = ?, winning_claim_id = ?, resolved_by = ?, resolved_at = ? WHERE dispute_id = ?`,
+	now := formatSortableUTC(time.Now())
+	tx, err := l.db.Begin()
+	if err != nil {
+		l.lock.Unlock()
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE lab_disputes SET status = 'resolved', resolution = ?, winning_claim_id = ?, resolved_by = ?, resolved_at = ? WHERE dispute_id = ?`,
 		strings.TrimSpace(resolution), strings.TrimSpace(winningClaimID), strings.TrimSpace(resolvedBy), now, strings.TrimSpace(disputeID)); err != nil {
+		_ = tx.Rollback()
 		l.lock.Unlock()
 		return err
 	}
@@ -861,8 +919,20 @@ func (l *Ledger) ResolveLabDispute(disputeID, resolution, winningClaimID, resolv
 		if winningClaimID == claimB {
 			loser = claimA
 		}
-		_, _ = l.db.Exec(`UPDATE lab_claims SET status = 'accepted', version = version + 1 WHERE claim_id = ?`, winningClaimID)
-		_, _ = l.db.Exec(`UPDATE lab_claims SET status = 'superseded', valid_to = ?, superseded_by = ?, version = version + 1 WHERE claim_id = ?`, now, winningClaimID, loser)
+		if _, err := tx.Exec(`UPDATE lab_claims SET status = 'accepted', version = version + 1 WHERE claim_id = ?`, winningClaimID); err != nil {
+			_ = tx.Rollback()
+			l.lock.Unlock()
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE lab_claims SET status = 'superseded', valid_to = ?, superseded_by = ?, version = version + 1 WHERE claim_id = ?`, now, winningClaimID, loser); err != nil {
+			_ = tx.Rollback()
+			l.lock.Unlock()
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		l.lock.Unlock()
+		return err
 	}
 	l.lock.Unlock()
 	_ = l.AppendEvent(sessionID, "dispute_resolved", map[string]any{

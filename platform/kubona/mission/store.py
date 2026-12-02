@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import time
 from pathlib import Path
 
@@ -34,9 +35,20 @@ class MissionStore:
 
     def save(self, mission: Mission) -> None:
         mission.updated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        tmp = self.root / f".{mission.mission_id}.tmp"
-        tmp.write_text(json.dumps(mission.to_dict(), indent=2, sort_keys=True))
-        os.replace(tmp, self.path(mission.mission_id))
+        payload = json.dumps(mission.to_dict(), indent=2, sort_keys=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(self.root), prefix=f".{mission.mission_id}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_name, self.path(mission.mission_id))
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
 
     def load(self, mission_id: str) -> Mission:
         raw = json.loads(self.path(mission_id).read_text())
