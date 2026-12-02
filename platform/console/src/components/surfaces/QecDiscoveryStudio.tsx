@@ -177,6 +177,7 @@ export function QecDiscoveryStudio({
   const [runFilterQuery, setRunFilterQuery] = useState('');
   const [runFilterFamily, setRunFilterFamily] = useState('');
   const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
+  const [copiedFullId, setCopiedFullId] = useState<string | null>(null);
   const [discoveryClaims, setDiscoveryClaims] = useState<Array<Record<string, unknown>>>([]);
   const [notebookEntries, setNotebookEntries] = useState<QecNotebookEntry[]>([]);
   const [loadingLedger, setLoadingLedger] = useState(false);
@@ -531,6 +532,53 @@ export function QecDiscoveryStudio({
     } finally {
       setGate7Busy(false);
     }
+  };
+
+  const eligibleGate7Options = useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [
+      { value: '', label: 'Select settled QEC eval run (or paste below)…' },
+    ];
+    const seen = new Set<string>();
+    for (const p of parsed) {
+      if (p.job.job_type !== 'qec_code_eval' && p.job.job_type !== 'qec_distance') continue;
+      if (seen.has(p.job.id)) continue;
+      seen.add(p.job.id);
+      const dims = p.n != null && p.k != null ? ` [[${p.n},${p.k},${p.d ?? '?'}]]` : '';
+      opts.push({
+        value: p.job.id,
+        label: `${p.codeName}${dims} · ${p.job.id.slice(0, 10)} (${p.job.job_type})`,
+      });
+    }
+    for (const r of qecRuns) {
+      const stripped = r.run_id.startsWith('qec_') ? r.run_id.slice(4) : r.run_id;
+      if (seen.has(stripped) || seen.has(r.run_id)) continue;
+      if (r.shots > 0) continue; // distance / code_eval proofs have shots == 0
+      seen.add(r.run_id);
+      opts.push({
+        value: r.run_id,
+        label: `${r.code_family || 'css'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.run_id.slice(0, 14)}`,
+      });
+    }
+    return opts;
+  }, [parsed, qecRuns]);
+
+  const handleCopyFullId = async (runId: string) => {
+    try {
+      await navigator.clipboard.writeText(runId);
+      setCopiedFullId(runId);
+      setTimeout(() => setCopiedFullId((prev) => (prev === runId ? null : prev)), 2000);
+    } catch {
+      setStatusMsg(`Full run_id: ${runId}`);
+    }
+  };
+
+  const handleUseInGate7 = (run: QecRunRecord) => {
+    setClaimRunId(run.run_id);
+    if (!claimTitle.trim()) {
+      setClaimTitle(`${run.code_family || 'css'}_${run.n}_${run.k}_${run.d_proved || 0}`);
+    }
+    setSection('gate7');
+    setStatusMsg(`Selected ${run.run_id} as Gate-7 evidence run.`);
   };
 
   const handleAppendNotebook = async () => {
@@ -989,14 +1037,14 @@ export function QecDiscoveryStudio({
                       <th className="px-3 py-2 border-b border-border font-semibold">LER ± Wilson CI</th>
                       <th className="px-3 py-2 border-b border-border font-semibold">Runtime / shot</th>
                       <th className="px-3 py-2 border-b border-border font-semibold">3-Axis Status</th>
-                      <th className="px-3 py-2 border-b border-border font-semibold">Replay</th>
+                      <th className="px-3 py-2 border-b border-border font-semibold">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {qecRuns.map((run) => (
                       <tr key={run.run_id} className="hover:bg-fill-hover text-text">
                         <th scope="row" className="px-2 py-2 border-b border-border font-medium whitespace-nowrap">
-                          <div>{run.run_id.slice(0, 12)}</div>
+                          <div title={run.run_id}>{run.run_id.slice(0, 12)}</div>
                           <div className="text-muted" title={run.experiment_key}>key {run.experiment_key.slice(0, 10)}…</div>
                         </th>
                         <td className="px-2 py-2 border-b border-border whitespace-nowrap">
@@ -1042,9 +1090,17 @@ export function QecDiscoveryStudio({
                           </div>
                         </td>
                         <td className="px-2 py-2 border-b border-border whitespace-nowrap pr-3 text-right">
-                          <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleCopyReplay(run.run_id)}>
-                            {copiedRunId === run.run_id ? 'Copied' : 'Copy replay'}
-                          </Button>
+                          <div className="inline-flex items-center gap-1">
+                            <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleCopyFullId(run.run_id)}>
+                              {copiedFullId === run.run_id ? 'ID copied' : 'Copy ID'}
+                            </Button>
+                            <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => handleUseInGate7(run)}>
+                              Gate-7
+                            </Button>
+                            <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleCopyReplay(run.run_id)}>
+                              {copiedRunId === run.run_id ? 'Copied' : 'Copy replay'}
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1312,18 +1368,31 @@ export function QecDiscoveryStudio({
                 value={claimSummary}
                 onChange={(e) => setClaimSummary(e.target.value)}
               />
-              <div className="flex items-end gap-1.5">
-                <Field
-                  label="Evidence run ID"
-                  hideLabel
-                  placeholder="Evidence run_id (optional)"
-                  value={claimRunId}
-                  onChange={(e) => setClaimRunId(e.target.value)}
-                  className="flex-1 min-w-0"
-                />
-                <Button size="compact" variant="primary" pending={gate7Busy} disabled={!sessionId} onClick={() => void handleCreateDiscoveryClaim()}>
-                  Create Claim
-                </Button>
+              <div className="flex flex-col gap-1.5">
+                {eligibleGate7Options.length > 1 && (
+                  <Select
+                    label="Pick settled QEC evaluation job"
+                    hideLabel
+                    value={eligibleGate7Options.some((o) => o.value === claimRunId) ? claimRunId : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setClaimRunId(e.target.value);
+                    }}
+                    options={eligibleGate7Options}
+                  />
+                )}
+                <div className="flex items-end gap-1.5">
+                  <Field
+                    label="Evidence run ID"
+                    hideLabel
+                    placeholder="Evidence run_id or qec_<id> (optional)"
+                    value={claimRunId}
+                    onChange={(e) => setClaimRunId(e.target.value)}
+                    className="flex-1 min-w-0"
+                  />
+                  <Button size="compact" variant="primary" pending={gate7Busy} disabled={!sessionId} onClick={() => void handleCreateDiscoveryClaim()}>
+                    Create Claim
+                  </Button>
+                </div>
               </div>
             </div>
 

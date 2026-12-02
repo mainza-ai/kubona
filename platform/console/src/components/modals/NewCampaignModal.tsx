@@ -2,14 +2,19 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Sparkles, DollarSign } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { TextArea } from '@/components/ui/Forms';
 import { useFocusTrap } from '@/lib/useFocusTrap';
 
 interface NewCampaignModalProps {
   isOpen: boolean;
   onClose: () => void;
+  authRequired?: boolean;
+  onOpenLabs?: () => void;
   onCreate: (params: {
     title: string;
     targetMolecule: string;
+    researchGoal?: string;
     spendLimitUSD: number;
     fresh: boolean;
   }) => Promise<void>;
@@ -100,15 +105,16 @@ const PRESETS: MoleculePreset[] = [
   },
 ];
 
-export function NewCampaignModal({ isOpen, onClose, onCreate }: NewCampaignModalProps) {
+export function NewCampaignModal({ isOpen, onClose, authRequired, onOpenLabs, onCreate }: NewCampaignModalProps) {
   if (!isOpen) return null;
-  return <NewCampaignModalBody onClose={onClose} onCreate={onCreate} />;
+  return <NewCampaignModalBody onClose={onClose} authRequired={authRequired} onOpenLabs={onOpenLabs} onCreate={onCreate} />;
 }
 
-function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps, 'isOpen'>) {
+function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: Omit<NewCampaignModalProps, 'isOpen'>) {
   const [selectedMolecule, setSelectedMolecule] = useState<string>('H2');
   const [customMolecule, setCustomMolecule] = useState<string>('');
   const [title, setTitle] = useState<string>('H2 Ground State Potential Energy Surface');
+  const [researchGoal, setResearchGoal] = useState<string>('');
   const [spendLimit, setSpendLimit] = useState<number>(100);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   // Inline validation state: invalid input blocks onCreate (never a silent
@@ -184,6 +190,7 @@ function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps,
       await onCreate({
         title: finalTitle,
         targetMolecule: finalMolecule,
+        researchGoal: researchGoal.trim() || undefined,
         spendLimitUSD: spendLimit,
         fresh: true,
       });
@@ -243,6 +250,24 @@ function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps,
             </p>
           </div>
 
+          {authRequired && (
+            <div role="status" data-testid="campaign-auth-notice" className="p-3 rounded-row bg-warning-wash border border-warning-edge text-warning-ink text-label flex flex-wrap items-center justify-between gap-2">
+              <span>Sign in to a Lab first to create campaigns in multi-lab mode.</span>
+              {onOpenLabs && (
+                <Button
+                  size="compact"
+                  variant="secondary"
+                  onClick={() => {
+                    onClose();
+                    onOpenLabs();
+                  }}
+                >
+                  Open Labs Sign-In
+                </Button>
+              )}
+            </div>
+          )}
+
           {/* Campaign Title / Hypothesis */}
           <div className="space-y-1.5">
             <label htmlFor="new-campaign-title-input" className="block text-label font-semibold text-text">
@@ -268,6 +293,15 @@ function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps,
               </p>
             )}
           </div>
+
+          {/* Optional Research Goal */}
+          <TextArea
+            label="Research Goal / Success Criterion (optional)"
+            rows={2}
+            value={researchGoal}
+            onChange={(e) => setResearchGoal(e.target.value)}
+            placeholder="e.g., Verify H2 chemical accuracy (|Δ| ≤ 1.6 mHa) or prove distance d≥3 for weight-5 BB qLDPC codes"
+          />
 
           {/* Molecule Target Presets */}
           <div className="space-y-2">
@@ -358,18 +392,28 @@ function NewCampaignModalBody({ onClose, onCreate }: Omit<NewCampaignModalProps,
 
             <input
               type="range"
-              min="25"
+              min="1"
               max="250"
-              step="25"
+              step="1"
               value={spendLimit}
               onChange={(e) => setSpendLimit(parseFloat(e.target.value))}
               className="w-full h-2 bg-fill rounded-control-compact appearance-none cursor-pointer accent-success focus:outline-none"
             />
 
-            <div className="flex justify-between text-[12px] text-muted font-mono">
-              <span>$25.00</span>
-              <span>$100.00 (Standard)</span>
-              <span>$250.00</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted font-mono">
+              <div className="flex items-center gap-1.5">
+                {[5, 25, 100, 250].map((preset) => (
+                  <Button
+                    key={preset}
+                    size="compact"
+                    variant={spendLimit === preset ? 'primary' : 'ghost'}
+                    onClick={() => setSpendLimit(preset)}
+                  >
+                    ${preset}
+                  </Button>
+                ))}
+              </div>
+              <span>$1.00 – $250.00</span>
             </div>
           </div>
 

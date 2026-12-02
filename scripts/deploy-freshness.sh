@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EXPECTED_COMMIT="${KUBONA_EXPECTED_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
-API_URL="${KUBONA_API_URL:-http://127.0.0.1:8080}"
+API_URL="${KUBONA_API_URL:-http://localhost:8080}"
 
 if [[ "$EXPECTED_COMMIT" == "unknown" ]]; then
   echo "deploy-freshness: could not resolve git HEAD" >&2
