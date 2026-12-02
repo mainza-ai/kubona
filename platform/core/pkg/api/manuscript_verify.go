@@ -18,7 +18,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,13 +89,84 @@ func (s *Server) handleManuscriptVerification(w http.ResponseWriter, r *http.Req
 // verifyManuscript computes the report for the manuscript's current content.
 func (s *Server) verifyManuscript(ctx context.Context, sessionID string, ms *ledger.Manuscript) (verify.Report, error) {
 	evidence := s.manuscriptVerificationEvidence(sessionID, ms)
-	numbers := verify.VerifyNumbers(manuscriptText(ms), evidence)
+	text := manuscriptText(ms)
+	numbers := verify.VerifyNumbers(text, evidence)
 	citations := make([]verify.Citation, 0, len(ms.Citations))
 	for _, c := range ms.Citations {
 		citations = append(citations, verify.Citation{Key: c.Key, Title: c.Title, DOI: c.DOI})
 	}
 	findings := verify.VerifyCitations(ctx, citations, bridgeCitationResolver{client: s.bridgeClient()})
-	return verify.BuildReport(ms.ContentHash, numbers, findings, time.Now()), nil
+	rep := verify.BuildReport(ms.ContentHash, numbers, findings, time.Now())
+
+	// AUD-06: block signoff if unresolved lab_disputes exist in this session,
+	// and run deterministic QEC report-lint over any explicit ler=/run_id= lines.
+	var openDisputes []verify.DisputeFinding
+	if disputes, derr := s.ledger.ListLabDisputes(ledger.LabDisputeFilter{
+		SessionID: sessionID, Status: "open", Limit: 50,
+	}); derr == nil {
+		for _, d := range disputes {
+			if strings.EqualFold(strings.TrimSpace(d.Status), "open") {
+				openDisputes = append(openDisputes, verify.DisputeFinding{
+					DisputeID: d.DisputeID,
+					Subject:   d.Subject,
+					Predicate: d.Predicate,
+					Reason:    d.Reason,
+				})
+			}
+		}
+	}
+	qecViolations := s.lintManuscriptQecClaims(sessionID, text)
+
+	// F-05: attach atomic claim decomposition telemetry grounded against ledger facts.
+	var facts []string
+	for _, doc := range evidence.Documents {
+		facts = append(facts, doc.ID+" "+doc.JSON)
+	}
+	atomicRep := verify.DecomposeAtomicClaims(text, facts)
+	rep.ApplyLabChecks(openDisputes, qecViolations, &atomicRep)
+	return rep, nil
+}
+
+// lintManuscriptQecClaims runs the deterministic M1 QEC report-lint check over
+// manuscript prose lines carrying explicit `ler=` / `logical_error_rate=` assertions.
+func (s *Server) lintManuscriptQecClaims(sessionID, text string) []verify.QecLintFinding {
+	var out []verify.QecLintFinding
+	for idx, line := range strings.Split(text, "\n") {
+		numMatch := reportNumericClaimRE.FindStringSubmatch(line)
+		if len(numMatch) < 2 {
+			continue
+		}
+		reportedVal, err := strconv.ParseFloat(numMatch[1], 64)
+		if err != nil {
+			out = append(out, verify.QecLintFinding{
+				Line: idx + 1, Reason: "unparseable_numeric_claim", Text: strings.TrimSpace(line),
+			})
+			continue
+		}
+		refMatch := reportRunRefRE.FindStringSubmatch(line)
+		if len(refMatch) < 2 {
+			out = append(out, verify.QecLintFinding{
+				Line: idx + 1, Reason: "missing_run_id_citation", Text: strings.TrimSpace(line),
+			})
+			continue
+		}
+		runRec, err := s.ledger.GetQecRun(refMatch[1])
+		if err != nil || (sessionID != "" && runRec.SessionID != sessionID) {
+			out = append(out, verify.QecLintFinding{
+				Line: idx + 1, Reason: "unknown_run_id:" + refMatch[1], Text: strings.TrimSpace(line),
+			})
+			continue
+		}
+		relTol := math.Max(1e-6, math.Abs(runRec.LogicalErrorRate)*0.02)
+		if math.Abs(reportedVal-runRec.LogicalErrorRate) > relTol {
+			out = append(out, verify.QecLintFinding{
+				Line:   idx + 1,
+				Reason: fmt.Sprintf("value_mismatch (reported=%g, recorded=%g, run_id=%s)", reportedVal, runRec.LogicalErrorRate, runRec.RunID),
+				Text:   strings.TrimSpace(line),
+			})
+		}
+	}
+	return out
 }
 
 // manuscriptVerificationEvidence collects the recorded numbers a manuscript is

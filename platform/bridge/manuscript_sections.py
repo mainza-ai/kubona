@@ -783,16 +783,21 @@ def _clean_cell_text(cell: str) -> str:
     c = re.sub(r"\\textbf\{([^}]*)\}", r"\1", c)
     c = re.sub(r"\\textit\{([^}]*)\}", r"\1", c)
     c = re.sub(r"\\ensuremath\{([^}]*)\}", r"\1", c)
-    c = re.sub(r"\\footnotesize\s*|\\scriptsize\s*|\\small\s*|\\allowbreak\s*", "", c)
+    c = re.sub(r"\\(?:footnotesize|scriptsize|small|raggedright|centering|noindent)\b\s*", "", c)
+    c = re.sub(r"\\allowbreak(?:\{\})?\s*", "", c)
     c = re.sub(r"\\multicolumn\{\d+\}\{[^}]*\}\{(.*)\}", r"\1", c)
     c = _clean_math_symbols(c)
     c = c.replace(r"\%", "%").replace(r"\_", "_").replace(r"\&", "&").replace(r"\$", "$").replace("~", " ")
     c = c.replace(r"\textless{}", "<").replace(r"\textgreater{}", ">").replace(r"\AA{}", "Å")
+    c = c.replace("{}", "")
     return re.sub(r"\s+", " ", c).strip()
 
 
 def _clean_math_symbols(s: str) -> str:
     """Convert common LaTeX math tokens into clean Unicode for MD/HTML."""
+    # Unwrap LaTeX font/operator wrappers inside math/prose before stripping braces
+    # so $d_{\mathrm{circ}}=3$ becomes d_circ=3 instead of d_\mathrmcirc=3 (AUD-13).
+    s = re.sub(r"\\(?:mathrm|text|textit|textbf|mathit|mathbf|mathsf|mathtt|operatorname)\{([^{}]*)\}", r"\1", s)
     repl = (
         (r"$\Delta$", "Δ"), (r"\Delta", "Δ"),
         (r"$\gamma$", "γ"), (r"\gamma", "γ"),
@@ -813,8 +818,11 @@ def _clean_math_symbols(s: str) -> str:
         s = s.replace(k, v)
     # Match \to only as a standalone control word (never corrupting \toprule -> →prule).
     s = re.sub(r"\\to(?![A-Za-z])", "→", s)
-    # Unwrap simple inline $...$ spans cleanly
-    s = re.sub(r"\$([^$\n]{1,64})\$", lambda m: m.group(1).replace("_{", "_").replace("}", "").replace("{", ""), s)
+    # Unwrap simple inline $...$ spans cleanly (second pass handles nested wrappers).
+    def _unwrap_math(m: re.Match[str]) -> str:
+        inner = re.sub(r"\\(?:mathrm|text|textit|textbf|mathit|mathbf|mathsf|mathtt|operatorname)\{([^{}]*)\}", r"\1", m.group(1))
+        return inner.replace("_{", "_").replace("^{", "^").replace("}", "").replace("{", "")
+    s = re.sub(r"\$([^$\n]{1,64})\$", _unwrap_math, s)
     return s
 
 
@@ -898,7 +906,9 @@ def _strip_latex_for_markdown(latex: str) -> str:
     s = re.sub(r"Table~?\\ref\{[^}]*\}", "the corresponding table", s)
     s = re.sub(r"Figure~?\\ref\{[^}]*\}", "the corresponding figure", s)
     s = re.sub(r"\\ref\{[^}]*\}", "", s)
-    s = re.sub(r"\\begin\{sloppypar\}|\\end\{sloppypar\}|\\FloatBarrier|\\allowbreak\s*|\\footnotesize\s*|\\scriptsize\s*|\\small\s*", "", s)
+    s = re.sub(r"\\begin\{sloppypar\}|\\end\{sloppypar\}|\\FloatBarrier", "", s)
+    s = re.sub(r"\\allowbreak(?:\{\})?\s*", "", s)
+    s = re.sub(r"\\(?:footnotesize|scriptsize|small|raggedright|centering|noindent)\b\s*", "", s)
     s = re.sub(r"\\subsection\*?\{([^}]*)\}", r"\n### \1\n", s)
     s = re.sub(r"\\seqsplit\{([^}]*)\}", r"\1", s)
     s = re.sub(r"\\nolinkurl\{([^}]*)\}", r"\1", s)
@@ -912,6 +922,7 @@ def _strip_latex_for_markdown(latex: str) -> str:
     s = _clean_math_symbols(s)
     s = s.replace(r"\%", "%").replace(r"\_", "_").replace(r"\&", "&").replace(r"\$", "$").replace("~", " ")
     s = s.replace(r"\textless{}", "<").replace(r"\textgreater{}", ">").replace(r"\AA{}", "Å")
+    s = s.replace("{}", "")
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
