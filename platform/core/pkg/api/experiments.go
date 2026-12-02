@@ -199,12 +199,12 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 	}
 	sid, serr := s.requireSession(req.SessionID)
 	if serr != nil {
-		http.Error(w, serr.Error(), http.StatusNotFound)
+		WriteAPIError(w, "not_found", serr.Error(), nil)
 		return
 	}
 	req.SessionID = sid
 	if err := s.requireDispatchAutonomy(req.SessionID); err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {

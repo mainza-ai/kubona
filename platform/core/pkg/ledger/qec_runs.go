@@ -753,19 +753,30 @@ func (l *Ledger) AppendNotebookEntry(entry NotebookEntry) (*NotebookEntry, error
 
 // ListNotebookEntries returns chronological notebook entries for a campaign.
 func (l *Ledger) ListNotebookEntries(campaignID string, limit int) ([]NotebookEntry, error) {
+	return l.ListNotebookEntriesForSession("", campaignID, limit)
+}
+
+// ListNotebookEntriesForSession returns chronological notebook entries for a
+// campaign, optionally scoped to sessionID.
+func (l *Ledger) ListNotebookEntriesForSession(sessionID, campaignID string, limit int) ([]NotebookEntry, error) {
 	if l == nil || l.db == nil {
 		return nil, errors.New("ledger not initialized")
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	rows, err := l.db.Query(`
+	q := `
 		SELECT entry_id, campaign_id, session_id, entry_type, author, body, evidence_run_ids_json, created_at
 		FROM campaign_notebook
-		WHERE campaign_id = ?
-		ORDER BY created_at ASC
-		LIMIT ?
-	`, strings.TrimSpace(campaignID), limit)
+		WHERE campaign_id = ?`
+	args := []any{strings.TrimSpace(campaignID)}
+	if sid := strings.TrimSpace(sessionID); sid != "" {
+		q += ` AND session_id = ?`
+		args = append(args, sid)
+	}
+	q += ` ORDER BY created_at ASC LIMIT ?`
+	args = append(args, limit)
+	rows, err := l.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

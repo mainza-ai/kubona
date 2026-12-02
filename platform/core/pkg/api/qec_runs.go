@@ -6,12 +6,65 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
+
+func kubonaStateDir() string {
+	dir := strings.TrimSpace(os.Getenv("KUBONA_STATE_DIR"))
+	if dir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir = filepath.Join(home, ".kubona")
+		}
+	}
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	return dir
+}
+
+// confineSpoolPath resolves rawPath strictly inside $KUBONA_STATE_DIR/spools
+// after symlink evaluation, refusing traversal, symlinks escaping the spool
+// directory, and directory targets.
+func confineSpoolPath(rawPath string) (string, error) {
+	rawPath = strings.TrimSpace(rawPath)
+	if rawPath == "" {
+		return "", errors.New("spool_path is required")
+	}
+	if strings.ContainsRune(rawPath, 0) {
+		return "", errors.New("invalid spool_path")
+	}
+	baseDir, err := filepath.Abs(filepath.Join(kubonaStateDir(), "spools"))
+	if err != nil {
+		return "", fmt.Errorf("resolve spool base: %w", err)
+	}
+	if evalBase, err := filepath.EvalSymlinks(baseDir); err == nil {
+		baseDir = evalBase
+	}
+	candidate := rawPath
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(baseDir, candidate)
+	}
+	candidate = filepath.Clean(candidate)
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", fmt.Errorf("spool_path must refer to an existing file under %s", baseDir)
+	}
+	rel, err := filepath.Rel(baseDir, resolved)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", errors.New("spool_path escapes server spool directory: refused")
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || info.IsDir() {
+		return "", errors.New("spool_path must be a regular file inside the spool directory")
+	}
+	return resolved, nil
+}
 
 // handleQecRuns serves:
 //
@@ -26,6 +79,9 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "method_not_allowed", "GET required for /api/qec/runs/{run_id}", nil)
 			return
 		}
+		if _, ok := s.ensureMultiLabCallerAuth(w, r); !ok {
+			return
+		}
 		rec, err := s.ledger.GetQecRun(path)
 		if err != nil {
 			if errors.Is(err, ledger.ErrRunNotFound) {
@@ -35,10 +91,8 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "internal", err.Error(), nil)
 			return
 		}
-		if rec.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, rec.SessionID); !ok {
-				return
-			}
+		if !s.authorizeLabResourceOwner(w, r, rec.SessionID) {
+			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": rec})
 		return
@@ -47,11 +101,9 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
-		sid := strings.TrimSpace(q.Get("session_id"))
-		if sid != "" {
-			if _, ok := s.authorizeKnownSession(w, r, sid); !ok {
-				return
-			}
+		sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+		if !ok {
+			return
 		}
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		pMin, _ := strconv.ParseFloat(q.Get("p_min"), 64)
@@ -85,10 +137,8 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid qec_run JSON: %v", err), nil)
 			return
 		}
-		if rec.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, rec.SessionID); !ok {
-				return
-			}
+		if _, ok := s.authorizeLabWrite(w, r, rec.SessionID); !ok {
+			return
 		}
 		saved, err := s.ledger.RecordQecRun(rec)
 		if err != nil {
@@ -113,11 +163,11 @@ func (s *Server) handleQecHaveWeTried(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid have-we-tried JSON: %v", err), nil)
 		return
 	}
-	if req.SessionID != "" {
-		if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
-			return
-		}
+	sid, ok := s.authorizeLabReadScope(w, r, req.SessionID)
+	if !ok {
+		return
 	}
+	req.SessionID = sid
 	res, err := s.ledger.HaveWeTried(req)
 	if err != nil {
 		WriteAPIError(w, "internal", err.Error(), nil)
@@ -130,13 +180,18 @@ func (s *Server) handleQecHaveWeTried(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleQecNotebook(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		cid := strings.TrimSpace(r.URL.Query().Get("campaign_id"))
+		q := r.URL.Query()
+		sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+		if !ok {
+			return
+		}
+		cid := strings.TrimSpace(q.Get("campaign_id"))
 		if cid == "" {
 			WriteAPIError(w, "bad_request", "campaign_id query parameter is required", nil)
 			return
 		}
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		entries, err := s.ledger.ListNotebookEntries(cid, limit)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		entries, err := s.ledger.ListNotebookEntriesForSession(sid, cid, limit)
 		if err != nil {
 			WriteAPIError(w, "internal", err.Error(), nil)
 			return
@@ -149,10 +204,8 @@ func (s *Server) handleQecNotebook(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid notebook entry JSON: %v", err), nil)
 			return
 		}
-		if entry.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, entry.SessionID); !ok {
-				return
-			}
+		if _, ok := s.authorizeLabWrite(w, r, entry.SessionID); !ok {
+			return
 		}
 		saved, err := s.ledger.AppendNotebookEntry(entry)
 		if err != nil {
@@ -181,12 +234,15 @@ func (s *Server) handleQecSpoolIngest(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid spool ingest JSON: %v", err), nil)
 		return
 	}
-	if req.SessionID != "" {
-		if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
-			return
-		}
+	if _, ok := s.authorizeLabWrite(w, r, req.SessionID); !ok {
+		return
 	}
-	receipt, err := s.ledger.IngestPythonSpool(req.SessionID, req.RunID, req.SpoolPath)
+	safePath, err := confineSpoolPath(req.SpoolPath)
+	if err != nil {
+		WriteAPIError(w, "bad_request", err.Error(), nil)
+		return
+	}
+	receipt, err := s.ledger.IngestPythonSpool(req.SessionID, req.RunID, safePath)
 	if err != nil {
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
@@ -205,10 +261,15 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		SessionID      string `json:"session_id,omitempty"`
 		ReportMarkdown string `json:"report_markdown"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024)).Decode(&req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid report-lint JSON: %v", err), nil)
+		return
+	}
+	sid, ok := s.authorizeLabReadScope(w, r, req.SessionID)
+	if !ok {
 		return
 	}
 	type violation struct {
@@ -235,7 +296,7 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		runRec, err := s.ledger.GetQecRun(refMatch[1])
-		if err != nil {
+		if err != nil || !s.checkLabResourceOwnerSilent(r, runRec.SessionID) || (sid != "" && runRec.SessionID != sid) {
 			violations = append(violations, violation{Line: idx + 1, Reason: "unknown_run_id:" + refMatch[1], Text: strings.TrimSpace(line)})
 			continue
 		}

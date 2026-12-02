@@ -836,7 +836,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/qec/runs/", s.handleQecRuns)
 	s.route("/api/qec/have-we-tried", s.handleQecHaveWeTried)
 	s.route("/api/qec/notebook", s.handleQecNotebook)
-	s.route("/api/qec/spool/ingest", s.requireBearer(s.handleQecSpoolIngest))
+	s.route("/api/qec/spool/ingest", s.requireOperatorBearer(s.handleQecSpoolIngest))
 	s.route("/api/qec/report-lint", s.handleQecReportLint)
 	// M3: Bitemporal structured claims & scientific dispute resolution.
 	s.route("/api/qec/claims", s.handleQecClaims)

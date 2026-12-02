@@ -64,7 +64,7 @@ func (s *Server) checkCallerAuth(w http.ResponseWriter, r *http.Request) (tenant
 		case http.StatusForbidden:
 			WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
 		case http.StatusServiceUnavailable:
-			http.Error(w, "operator token not configured: cannot authenticate reads", http.StatusServiceUnavailable)
+			WriteAPIError(w, "server_misconfigured", "operator token not configured: cannot authenticate reads", nil)
 		default:
 			WriteAPIError(w, "unauthorized", "session required: log in or present the operator token", nil)
 		}
@@ -114,7 +114,7 @@ func (s *Server) authorizeSessionRead(w http.ResponseWriter, r *http.Request, se
 		return true
 	}
 	if code == http.StatusServiceUnavailable {
-		http.Error(w, msg, code)
+		WriteAPIError(w, "server_misconfigured", msg, nil)
 		return false
 	}
 	if code == http.StatusForbidden {
@@ -157,11 +157,92 @@ func (s *Server) authorizeKnownSession(w http.ResponseWriter, r *http.Request, s
 			WriteAPIError(w, "ghost_session", fmt.Sprintf("unknown session %q: refusing to read another session", sessionID), nil)
 			return nil, false
 		}
-		http.Error(w, "session lookup failed", http.StatusInternalServerError)
+		WriteAPIError(w, "internal", "session lookup failed", nil)
 		return nil, false
 	}
 	if !s.authorizeSessionRead(w, r, sess) {
 		return nil, false
 	}
 	return sess, true
+}
+
+// ensureMultiLabCallerAuth enforces valid caller credentials before an ID-based
+// lookup in multi-lab mode so unauthenticated callers cannot probe row existence.
+func (s *Server) ensureMultiLabCallerAuth(w http.ResponseWriter, r *http.Request) (tenant string, ok bool) {
+	if hasNoCredentials(r) {
+		if s.singleTenantStore() {
+			return "", true
+		}
+		WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token", nil)
+		return "", false
+	}
+	return s.checkCallerAuth(w, r)
+}
+
+// authorizeLabWrite requires a known session_id and binds caller to its tenant.
+func (s *Server) authorizeLabWrite(w http.ResponseWriter, r *http.Request, sessionID string) (*session.Session, bool) {
+	return s.authorizeKnownSession(w, r, strings.TrimSpace(sessionID))
+}
+
+// authorizeLabReadScope binds caller to sessionID when supplied, or enforces
+// operator-only access for cross-session reads in multi-lab mode.
+func (s *Server) authorizeLabReadScope(w http.ResponseWriter, r *http.Request, sessionID string) (string, bool) {
+	sid := strings.TrimSpace(sessionID)
+	if sid != "" {
+		if _, ok := s.authorizeKnownSession(w, r, sid); !ok {
+			return "", false
+		}
+		return sid, true
+	}
+	tenant, ok := s.ensureMultiLabCallerAuth(w, r)
+	if !ok {
+		return "", false
+	}
+	if !s.singleTenantStore() && tenant != "" {
+		WriteAPIError(w, "bad_request", "session_id is required for lab-scoped queries", nil)
+		return "", false
+	}
+	return "", true
+}
+
+// authorizeLabResourceOwner authorizes access to an ID-addressed lab row using
+// its owning session_id (never trusting a caller-supplied session_id).
+func (s *Server) authorizeLabResourceOwner(w http.ResponseWriter, r *http.Request, ownerSessionID string) bool {
+	sid := strings.TrimSpace(ownerSessionID)
+	if sid != "" {
+		_, ok := s.authorizeKnownSession(w, r, sid)
+		return ok
+	}
+	tenant, ok := s.ensureMultiLabCallerAuth(w, r)
+	if !ok {
+		return false
+	}
+	if !s.singleTenantStore() && tenant != "" {
+		WriteAPIError(w, "forbidden", "operator authority required for unscoped lab resource", nil)
+		return false
+	}
+	return true
+}
+
+// checkLabResourceOwnerSilent checks whether caller may view a row owned by
+// ownerSessionID without writing an HTTP response (used by report-lint so
+// cross-tenant run IDs cannot be probed as an existence/LER oracle).
+func (s *Server) checkLabResourceOwnerSilent(r *http.Request, ownerSessionID string) bool {
+	sid := strings.TrimSpace(ownerSessionID)
+	if sid == "" {
+		if hasNoCredentials(r) {
+			return s.singleTenantStore()
+		}
+		tenant, _, code := s.checkAuth(r)
+		return code == http.StatusOK && (tenant == "" || s.singleTenantStore())
+	}
+	if s.sessionMgr == nil {
+		return false
+	}
+	sess, err := s.sessionMgr.GetSession(sid)
+	if err != nil || sess == nil {
+		return false
+	}
+	allow, _, _ := s.checkSessionTenant(r, sess)
+	return allow
 }

@@ -1069,8 +1069,10 @@ def render_companion_html(
     fig_data_uris: Dict[str, str] = {}
     for fname, fbytes in (figures or []):
         ext = fname.lower().rsplit(".", 1)[-1] if "." in fname else "png"
-        if ext in ("png", "jpg", "jpeg", "svg"):
-            mime = "image/svg+xml" if ext == "svg" else f"image/{'jpeg' if ext == 'jpg' else ext}"
+        # Disallow inline image/svg+xml data URIs in HTML5 companion reader
+        # (SVGs can carry active script/foreignObject payloads); raster PNG/JPG only.
+        if ext in ("png", "jpg", "jpeg"):
+            mime = f"image/{'jpeg' if ext == 'jpg' else ext}"
             uri = f"data:{mime};base64,{base64.b64encode(fbytes).decode('ascii')}"
             fig_data_uris[fname] = uri
             fig_data_uris[f"figures/{fname}"] = uri
@@ -1126,6 +1128,7 @@ def render_companion_html(
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{html.escape(title)}</title>
 <style>

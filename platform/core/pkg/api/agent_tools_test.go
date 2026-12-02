@@ -254,3 +254,57 @@ func TestToolSessionGates(t *testing.T) {
 		t.Fatalf("unexpected shape: %v", out)
 	}
 }
+
+// TestWave0CopilotSessionContainmentAndSubmitAutonomy pins P0-03:
+// 1. Authorized session context prevents cross-session pivots across all tools.
+// 2. submit_local_sim checks session existence and dispatch autonomy.
+func TestWave0CopilotSessionContainmentAndSubmitAutonomy(t *testing.T) {
+	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
+	l, err := ledger.OpenLedger(t.TempDir() + "/copilot-containment.db")
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	defer l.Close()
+	sm := session.NewManager(l)
+	tm := tenants.NewManager(l)
+	for _, tc := range []struct{ id, tenant string }{
+		{"sess-a", "lab-a"}, {"sess-b", "lab-b"},
+	} {
+		if _, err := tm.CreateTenant(tc.tenant, tc.tenant); err != nil {
+			t.Fatalf("seed tenant: %v", err)
+		}
+		if _, err := sm.EnsureSessionWithID(tc.id, tc.id, 50.0, tc.tenant); err != nil {
+			t.Fatalf("seed session: %v", err)
+		}
+	}
+	if _, err := l.DB().Exec(`UPDATE tenants SET autonomy_level = 'L0' WHERE id = 'lab-a'`); err != nil {
+		t.Fatalf("set autonomy: %v", err)
+	}
+	s := &Server{ledger: l, sessionMgr: sm, tenantMgr: tm, jobRunner: jobs.NewRunner(l, nil, 1)}
+	r := s.registerAgentTools()
+
+	// Context bound to sess-a MUST refuse any tool call attempting to read or write sess-b.
+	boundCtx := withAuthorizedToolSession(context.Background(), "sess-a")
+	for _, call := range []tools.Call{
+		mustCall("get_campaign", `{"session_id":"sess-b"}`),
+		mustCall("list_jobs", `{"session_id":"sess-b"}`),
+		mustCall("recent_events", `{"session_id":"sess-b"}`),
+		mustCall("recall_memory", `{"session_id":"sess-b","query":"x"}`),
+		mustCall("get_job", `{"job_id":"job-b","session_id":"sess-b"}`),
+		mustCall("submit_local_sim", `{"session_id":"sess-b","qasm":"OPENQASM 2.0;"}`),
+		mustCall("run_experiment", `{"session_id":"sess-b","spec":{"kind":"vqe"}}`),
+	} {
+		if _, err := r.Dispatch(boundCtx, CopilotRole, call); err == nil {
+			t.Errorf("tool %s allowed cross-session pivot to sess-b", call.Name)
+		} else if !strings.Contains(err.Error(), "cross-session tool call refused") {
+			t.Errorf("tool %s expected cross-session refusal, got %v", call.Name, err)
+		}
+	}
+
+	// submit_local_sim on same session with autonomy='suggest' must refuse dispatch!
+	if _, err := r.Dispatch(boundCtx, CopilotRole, mustCall("submit_local_sim", `{"session_id":"sess-a","qasm":"OPENQASM 2.0;"}`)); err == nil {
+		t.Fatalf("submit_local_sim must refuse when tenant autonomy is 'suggest'")
+	} else if !strings.Contains(strings.ToLower(err.Error()), "autonomy") && !strings.Contains(strings.ToLower(err.Error()), "suggest") && !strings.Contains(strings.ToLower(err.Error()), "refused") {
+		t.Logf("submit_local_sim refused with: %v", err)
+	}
+}

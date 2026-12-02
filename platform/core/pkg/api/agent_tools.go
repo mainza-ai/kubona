@@ -18,17 +18,37 @@ import (
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
-// requireToolSession gates tool-rail reads on session existence (W0.6): a
-// ghost id never resolves to the default tenant (recall_memory did exactly
-// that), and unscoped reads never cross tenant boundaries. Nil-safe for
-// dependency-free unit tests — without a session manager no session exists.
-func (s *Server) requireToolSession(tool, sessionID string) (*session.Session, error) {
-	if s.sessionMgr == nil {
-		return nil, fmt.Errorf("unknown session %q: tool %q refuses ghosts", sessionID, tool)
+type toolSessionCtxKey struct{}
+
+// withAuthorizedToolSession binds the caller's already-authorized session ID
+// to ctx so tool handlers refuse any model-supplied cross-session pivot.
+func withAuthorizedToolSession(ctx context.Context, sessionID string) context.Context {
+	return context.WithValue(ctx, toolSessionCtxKey{}, strings.TrimSpace(sessionID))
+}
+
+func authorizedToolSession(ctx context.Context) (string, bool) {
+	if ctx == nil {
+		return "", false
 	}
-	sess, err := s.sessionMgr.GetSession(sessionID)
+	sid, ok := ctx.Value(toolSessionCtxKey{}).(string)
+	return strings.TrimSpace(sid), ok && strings.TrimSpace(sid) != ""
+}
+
+// requireToolSession gates tool-rail reads and writes on session existence
+// (W0.6) AND authorized-session containment (P0-03): a ghost id never resolves
+// to the default tenant, and a model-supplied session_id cannot pivot outside
+// the caller's authorized session.
+func (s *Server) requireToolSession(ctx context.Context, tool, sessionID string) (*session.Session, error) {
+	sid := strings.TrimSpace(sessionID)
+	if authSID, ok := authorizedToolSession(ctx); ok && sid != authSID {
+		return nil, fmt.Errorf("cross-session tool call refused: tool %q is bound to session %q, not %q", tool, authSID, sid)
+	}
+	if s.sessionMgr == nil {
+		return nil, fmt.Errorf("unknown session %q: tool %q refuses ghosts", sid, tool)
+	}
+	sess, err := s.sessionMgr.GetSession(sid)
 	if err != nil {
-		return nil, fmt.Errorf("unknown session %q: tool %q refuses ghosts", sessionID, tool)
+		return nil, fmt.Errorf("unknown session %q: tool %q refuses ghosts", sid, tool)
 	}
 	return sess, nil
 }
@@ -104,14 +124,14 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability: "campaign:read",
 		ReadOnly:   true,
-		Handler: func(_ context.Context, args json.RawMessage) (any, error) {
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
 			var a struct {
 				SessionID string `json:"session_id"`
 			}
 			if err := json.Unmarshal(args, &a); err != nil {
 				return nil, err
 			}
-			if _, err := s.requireToolSession("get_campaign", a.SessionID); err != nil {
+			if _, err := s.requireToolSession(ctx, "get_campaign", a.SessionID); err != nil {
 				return nil, err
 			}
 			raw, err := s.ledger.GetCampaignState(a.SessionID)
@@ -158,14 +178,14 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability: "jobs:read",
 		ReadOnly:   true,
-		Handler: func(_ context.Context, args json.RawMessage) (any, error) {
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
 			var a struct {
 				SessionID string `json:"session_id"`
 			}
 			if err := json.Unmarshal(args, &a); err != nil {
 				return nil, err
 			}
-			if _, err := s.requireToolSession("list_jobs", a.SessionID); err != nil {
+			if _, err := s.requireToolSession(ctx, "list_jobs", a.SessionID); err != nil {
 				return nil, err
 			}
 			list, err := s.jobRunner.ListJobs(a.SessionID, 30)
@@ -198,7 +218,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability: "jobs:read",
 		ReadOnly:   true,
-		Handler: func(_ context.Context, args json.RawMessage) (any, error) {
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
 			var a struct {
 				JobID     string `json:"job_id"`
 				SessionID string `json:"session_id"`
@@ -211,7 +231,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			// W0.6: session membership first — an unscoped job id is a
 			// cross-tenant read primitive. Ghost sessions refuse; a job
 			// from another session refuses even when the id is known.
-			if _, err := s.requireToolSession("get_job", a.SessionID); err != nil {
+			if _, err := s.requireToolSession(ctx, "get_job", a.SessionID); err != nil {
 				return nil, err
 			}
 			j, err := s.jobRunner.GetJob(a.JobID)
@@ -261,7 +281,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability: "ledger:read",
 		ReadOnly:   true,
-		Handler: func(_ context.Context, args json.RawMessage) (any, error) {
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
 			var a struct {
 				SessionID string `json:"session_id"`
 				Limit     int    `json:"limit"`
@@ -272,7 +292,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if a.Limit <= 0 || a.Limit > 25 {
 				a.Limit = 10
 			}
-			if _, err := s.requireToolSession("recent_events", a.SessionID); err != nil {
+			if _, err := s.requireToolSession(ctx, "recent_events", a.SessionID); err != nil {
 				return nil, err
 			}
 			events, err := s.ledger.GetRecentEvents(a.SessionID, a.Limit)
@@ -370,6 +390,12 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if a.Shots > 4096 {
 				return nil, fmt.Errorf("shots capped at 4096 for tool dispatch (got %d)", a.Shots)
 			}
+			if _, err := s.requireToolSession(ctx, "submit_local_sim", a.SessionID); err != nil {
+				return nil, err
+			}
+			if err := s.requireDispatchAutonomy(a.SessionID); err != nil {
+				return nil, err
+			}
 			if s.jobRunner == nil {
 				return nil, fmt.Errorf("job runner unavailable")
 			}
@@ -431,7 +457,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if a.Spec == nil || len(a.Spec) == 0 {
 				return nil, fmt.Errorf("spec is required: include kind and the experiment fields")
 			}
-			if _, err := s.requireToolSession("run_experiment", a.SessionID); err != nil {
+			if _, err := s.requireToolSession(ctx, "run_experiment", a.SessionID); err != nil {
 				return nil, err
 			}
 			if err := s.requireDispatchAutonomy(a.SessionID); err != nil {
@@ -509,7 +535,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability: "memory:read",
 		ReadOnly:   true,
-		Handler: func(_ context.Context, args json.RawMessage) (any, error) {
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
 			var a struct {
 				SessionID string `json:"session_id"`
 				Query     string `json:"query"`
@@ -520,7 +546,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			// W0.6: ghost sessions refuse — previously they resolved to
 			// the default tenant, leaking one lab's memories to another's
 			// probe. Empty stores still read empty (no memories ≠ refusal).
-			sess, err := s.requireToolSession("recall_memory", a.SessionID)
+			sess, err := s.requireToolSession(ctx, "recall_memory", a.SessionID)
 			if err != nil {
 				return nil, err
 			}
@@ -665,6 +691,7 @@ func (s *Server) resolveWithTools(ctx context.Context, sessionID string, base []
 	if len(toolsForLLM) == 0 {
 		return base, nil
 	}
+	ctx = withAuthorizedToolSession(ctx, sessionID)
 	hist := append([]llm.ChatMessage(nil), base...)
 	hist = append(hist, llm.ChatMessage{Role: "system", Content: toolContextPreamble(sessionID)})
 	// An explicit experiment request is not satisfied by read-only inspection.
@@ -727,15 +754,25 @@ loop:
 		}
 		hist = append(hist, llm.ChatMessage{Role: "assistant", Content: "", ToolCalls: calls})
 		// Independent read-only calls run concurrently; every effectful or
-		// tainted batch stays sequential. Permission gates run before the
-		// parallel dispatch, so a denied tool is never executed early.
+		// tainted batch stays sequential. Permission gates run BEFORE the
+		// parallel dispatch, so a denied tool is NEVER executed.
 		var parallel []toolExecResult
 		if !tainted && s.allToolCallsReadOnly(calls) {
-			parallel = s.dispatchReadOnlyTools(ctx, calls)
+			parallel = make([]toolExecResult, len(calls))
+			allowedIdx := make([]int, 0, len(calls))
+			allowedCalls := make([]llm.ToolCall, 0, len(calls))
 			for i, c := range calls {
 				if gerr := s.gateToolDispatch(sessionID, policy, policyErr, c.Name, c.Arguments); gerr != nil {
-					parallel[i].err = gerr
-					parallel[i].blocked = true
+					parallel[i] = toolExecResult{err: gerr, blocked: true}
+					continue
+				}
+				allowedIdx = append(allowedIdx, i)
+				allowedCalls = append(allowedCalls, c)
+			}
+			if len(allowedCalls) > 0 {
+				ran := s.dispatchReadOnlyTools(ctx, allowedCalls)
+				for j, origIdx := range allowedIdx {
+					parallel[origIdx] = ran[j]
 				}
 			}
 		}
