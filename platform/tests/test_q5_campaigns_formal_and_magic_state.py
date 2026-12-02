@@ -70,6 +70,7 @@ def test_q5_drat_certificate_and_magic_state_search():
 
     ms = search_magic_state_parity_matrix(n=15, r=4, seed=7)
     assert ms["verified"] is True
-    assert ms["k"] == 11
+    assert ms["triorthogonal"] is True
+    assert ms["k"] == 1
     assert ms["d_lower_bound"] == 3
     assert ms["gamma"] > 0

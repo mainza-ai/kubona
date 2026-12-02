@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from kubona.mission.controller import OWNER, _success, qec_step, run_mission
+from kubona.mission.controller import _success, qec_step, run_mission
 from kubona.mission.models import Constraints, Mission, MissionStep, SuccessCriteria
 from kubona.mission.store import MissionStore
 from kubona.qec.codes import build_pbb_code

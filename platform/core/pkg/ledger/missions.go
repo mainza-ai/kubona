@@ -149,20 +149,20 @@ type MissionRow struct {
 
 // MissionStepRow is one bounded mission execution step with optional Blame and Folded Card.
 type MissionStepRow struct {
-	StepID         string          `json:"step_id"`
-	MissionID      string          `json:"mission_id"`
-	StepIndex      int             `json:"step_index"`
-	Action         string          `json:"action"`
-	Status         string          `json:"status"`
-	Summary        string          `json:"summary"`
-	Reason         string          `json:"reason,omitempty"`
-	JobID          string          `json:"job_id,omitempty"`
-	PlanID         string          `json:"plan_id,omitempty"`
-	Blame          json.RawMessage `json:"blame,omitempty"`
-	Evidence       json.RawMessage `json:"evidence,omitempty"`
-	FoldedCard     json.RawMessage `json:"folded_card,omitempty"`
-	StartedAt      string          `json:"started_at"`
-	EndedAt        string          `json:"ended_at,omitempty"`
+	StepID     string          `json:"step_id"`
+	MissionID  string          `json:"mission_id"`
+	StepIndex  int             `json:"step_index"`
+	Action     string          `json:"action"`
+	Status     string          `json:"status"`
+	Summary    string          `json:"summary"`
+	Reason     string          `json:"reason,omitempty"`
+	JobID      string          `json:"job_id,omitempty"`
+	PlanID     string          `json:"plan_id,omitempty"`
+	Blame      json.RawMessage `json:"blame,omitempty"`
+	Evidence   json.RawMessage `json:"evidence,omitempty"`
+	FoldedCard json.RawMessage `json:"folded_card,omitempty"`
+	StartedAt  string          `json:"started_at"`
+	EndedAt    string          `json:"ended_at,omitempty"`
 }
 
 // MissionEventRow is an append-only mission event for SSE streaming and audit.

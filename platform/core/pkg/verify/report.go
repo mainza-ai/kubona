@@ -18,19 +18,19 @@ const ReportVersion = "verification-v1"
 
 // Summary is the count-and-verdict projection of a report.
 type Summary struct {
-	Status                string `json:"status"`
-	NumbersChecked        int    `json:"numbers_checked"`
-	NumbersMatched        int    `json:"numbers_matched"`
-	NumbersUnmatched      int    `json:"numbers_unmatched"`
-	NumbersUnverifiable   int    `json:"numbers_unverifiable"`
-	CitationsChecked      int    `json:"citations_checked"`
-	CitationsVerified     int    `json:"citations_verified"`
-	CitationsBlocking     int    `json:"citations_blocking"`
-	CitationsUnverified   int    `json:"citations_unverified"`
-	OpenDisputes          int    `json:"open_disputes,omitempty"`
-	QecLintViolations     int    `json:"qec_lint_violations,omitempty"`
-	Blocking              int    `json:"blocking"`
-	Unverified            int    `json:"unverified"`
+	Status              string `json:"status"`
+	NumbersChecked      int    `json:"numbers_checked"`
+	NumbersMatched      int    `json:"numbers_matched"`
+	NumbersUnmatched    int    `json:"numbers_unmatched"`
+	NumbersUnverifiable int    `json:"numbers_unverifiable"`
+	CitationsChecked    int    `json:"citations_checked"`
+	CitationsVerified   int    `json:"citations_verified"`
+	CitationsBlocking   int    `json:"citations_blocking"`
+	CitationsUnverified int    `json:"citations_unverified"`
+	OpenDisputes        int    `json:"open_disputes,omitempty"`
+	QecLintViolations   int    `json:"qec_lint_violations,omitempty"`
+	Blocking            int    `json:"blocking"`
+	Unverified          int    `json:"unverified"`
 }
 
 // DisputeFinding records an unresolved lab_disputes row blocking signoff (AUD-06).

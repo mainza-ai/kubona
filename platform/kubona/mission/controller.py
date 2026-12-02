@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 
 from kubona.mission.advantage import AdvantageInstance, MetricResult, certify as certify_advantage
 from kubona.mission.client import KubonaClient
-from kubona.mission.math_service import audit_formalization
 from kubona.mission.models import Mission, MissionStep
 from kubona.mission.oversight import OversightEvent, measure as measure_oversight
 from kubona.mission.portfolio import PortfolioCandidate, rank_portfolio

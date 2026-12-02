@@ -30,7 +30,7 @@ test('research evidence kernel is live and persistent', async ({ page }) => {
   }, apiUrl);
   expect(caps.status).toBe(200);
   expect(caps.body.go).toHaveLength(24);
-  expect(caps.body.python).toHaveLength(6);
+  expect(caps.body.python).toHaveLength(10);
 
   const conformal = await call('conformal', {
     residuals: Array.from({ length: 20 }, (_, i) => i + 1), alpha: 0.1, predictions: [10],
@@ -150,10 +150,11 @@ test('research evidence LLM rails are live and persistent', async ({ page }) => 
 test('Research Evidence panel is live and read-only', async ({ page }) => {
   await page.goto('/?surface=proofs&tab=research');
   await expect(page.getByRole('heading', { name: 'Research Evidence' })).toBeVisible();
-  const cards = page.getByTestId('research-capabilities').getByRole('article');
+  const capSection = page.getByTestId('research-capabilities');
+  const cards = capSection.getByRole('article');
   await expect(cards).toHaveCount(24);
-  await expect(page.getByText('PRA-24')).toBeVisible();
-  await expect(page.getByText('PRA-01')).toBeVisible();
+  await expect(capSection.getByText('PRA-24')).toBeVisible();
+  await expect(capSection.getByText('PRA-01')).toBeVisible();
 });
 
 test('Mission Control surface is live', async ({ page }) => {

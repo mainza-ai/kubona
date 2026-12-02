@@ -78,14 +78,14 @@ func (s *Server) handleLiteratureMapStatus(w http.ResponseWriter, r *http.Reques
 	}
 	enabled := lacunaEnabledByEnv() && !airGapped
 	writeJSON(w, http.StatusOK, map[string]any{
-		"lacuna_enabled":      enabled,
-		"lacuna_env_opt_in":   lacunaEnabledByEnv(),
-		"air_gapped":          airGapped,
-		"default_posture":     "off",
-		"redaction_active":    true,
-		"cache_ttl_hours":     24,
-		"quantum_rerank":      true,
-		"alien_sampler_ready": s.bridgeClient() != nil,
+		"lacuna_enabled":       enabled,
+		"lacuna_env_opt_in":    lacunaEnabledByEnv(),
+		"air_gapped":           airGapped,
+		"default_posture":      "off",
+		"redaction_active":     true,
+		"cache_ttl_hours":      24,
+		"quantum_rerank":       true,
+		"alien_sampler_ready":  s.bridgeClient() != nil,
 		"mcp_literature_tools": 10,
 	})
 }

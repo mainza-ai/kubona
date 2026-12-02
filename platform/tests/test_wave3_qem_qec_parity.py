@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from bridge import experiments as exp_mod
 from kubona.mitigation.ansatz import build_lucj_ansatz

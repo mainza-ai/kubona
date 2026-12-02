@@ -306,13 +306,12 @@ test.describe('real experiment scenarios', () => {
         session_id: sessionId,
         objective: 'Scenario: verify Mission Control renders a durable signed mission',
         domain: 'experiment',
-        status: 'completed',
+        status: 'draft',
         constraints: { budget_usd: 1, max_steps: 1 },
         steps: [{ index: 0, status: 'completed', reason: 'scenario step' }],
         evidence_refs: ['clm-scenario-0001'],
         measured_spend_usd: 0,
         budget_committed_usd: 1,
-        report: { signed: true, success: 'scenario' },
       };
       const res = await fetch(`${base}/api/sessions/${sessionId}/missions`, {
         method: 'POST',
@@ -320,17 +319,26 @@ test.describe('real experiment scenarios', () => {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ mission }),
       });
-      return { status: res.status, body: await res.json() };
+      if (!res.ok) return { status: res.status, body: await res.json() };
+      const stopped = await fetch(`${base}/api/sessions/${sessionId}/missions/${missionId}/stop`, {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      });
+      return { status: stopped.status, body: await stopped.json() };
     }, { base, token, sessionId, missionId });
     expect(wrote.status, JSON.stringify(wrote.body)).toBe(200);
+    expect(wrote.body.report?.signed).toBe(true);
 
     await page.getByTestId('dock-proofs').click();
     await page.getByRole('button', { name: 'Mission Control' }).click();
     await expect(page.getByRole('heading', { name: 'Mission Control' })).toBeVisible();
     const list = page.getByTestId('mission-list');
     await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
-    await expect(list.getByText(/signed report/)).toBeVisible();
-    await expect(list.getByText(/measured \$0\.00 · committed \$1\.00/)).toBeVisible();
+    await expect(list.getByText(/Ed25519 verified/)).toBeVisible();
+    await expect(list.getByText(/measured \$0\.00/)).toBeVisible();
+    await expect(list.getByText(/committed \$1\.00/)).toBeVisible();
   });
 
   test('live copilot uses the structured run_experiment tool for a VQE request', async ({ page }) => {

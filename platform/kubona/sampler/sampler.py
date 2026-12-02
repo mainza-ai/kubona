@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .atoms import AtomDocument, ExperimentAtom, extract_experiment_atoms
+from .atoms import ExperimentAtom, extract_experiment_atoms
 from .scoring import (
     build_ppmi_index,
     compute_cognitive_availability,
