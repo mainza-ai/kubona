@@ -10,8 +10,11 @@ import subprocess
 import time
 from datetime import datetime, timezone
 
+from kubona.mission.advantage import AdvantageInstance, MetricResult, certify as certify_advantage
 from kubona.mission.client import KubonaClient
+from kubona.mission.math_service import audit_formalization
 from kubona.mission.models import Mission, MissionStep
+from kubona.mission.oversight import OversightEvent, measure as measure_oversight
 from kubona.mission.portfolio import PortfolioCandidate, rank_portfolio
 from kubona.mission.store import MissionStore
 
@@ -302,7 +305,29 @@ def advantage_step(mission: Mission, client: KubonaClient) -> MissionStep:
         step.status, step.reason = "blocked", f"challenger output unreadable: {e}"
         return step
     step.evidence["challenger"] = out
-    if out.get("advantage") is True and out.get("classical_challenged") is True:
+    # Wire advantage.certify() whenever structured hardware/classical intervals are provided.
+    if isinstance(out.get("hardware"), dict) and isinstance(out.get("classical"), dict):
+        inst = AdvantageInstance(
+            instance_id=str(out.get("instance_id") or f"adv_{mission.mission_id}"),
+            circuit_hash=str(out.get("circuit_hash") or "unspecified"),
+            backend=str(out.get("backend") or "unknown"),
+            layout=str(out.get("layout") or "default"),
+            shots=max(1, int(out.get("shots") or 1024)),
+            metric=str(out.get("metric") or "score"),
+            assumptions=list(out.get("assumptions") or ["measured hardware vs classical challenger"]),
+            boundary=str(out.get("boundary") or "unclassified"),
+            direction=str(out.get("direction") or "higher"),
+        )
+        hw = MetricResult(**out["hardware"])
+        cl = MetricResult(**out["classical"])
+        cert = certify_advantage(inst, hw, cl)
+        step.evidence["certificate"] = cert.__dict__
+        if cert.verdict == "advantage":
+            step.status = "completed"
+        else:
+            step.status = "blocked"
+            step.reason = cert.reason
+    elif out.get("advantage") is True and out.get("classical_challenged") is True:
         step.status = "completed"
     else:
         step.status = "blocked"
@@ -490,13 +515,26 @@ def run_mission(mission: Mission, *, store: MissionStore | None = None, client: 
             mission.report["spend_basis"] = "unavailable"
         mission.report["budget_committed_usd"] = mission.budget_committed_usd
         mission.report["spent_usd"] = mission.spent_usd
-        mission.report.setdefault("elapsed_seconds", round(time.time() - started, 3))
-        mission.report.setdefault("oversight", {
-            "approvals_required": sum(1 for st in mission.steps if st.reason.startswith("human approval required")),
+        elapsed = round(time.time() - started, 3)
+        mission.report.setdefault("elapsed_seconds", elapsed)
+        oversight_events = [
+            OversightEvent(kind="approval", minutes=0.0, decision="required", at_step=st.index)
+            for st in mission.steps
+            if st.reason.startswith("human approval required")
+        ]
+        ov_rep = measure_oversight(oversight_events, steps=len(mission.steps), elapsed_seconds=max(elapsed, 0.001))
+        mission.report["oversight"] = {
+            "events": ov_rep.events,
+            "approvals_required": ov_rep.approvals,
+            "overrides": ov_rep.overrides,
+            "integrity_failures": ov_rep.integrity_failures,
+            "approvals_per_hour": ov_rep.approvals_per_hour,
+            "stop_triggered": ov_rep.stop,
+            "stop_reasons": ov_rep.reasons,
             "human_minutes": None,
             "measured": False,
-            "note": "human minutes are not instrumented yet; approval count is measured",
-        })
+            "note": "approval counts and rates are measured via oversight.measure; human minutes remain uninstrumented (null)",
+        }
         _sign_report(mission.report)
         store.save(mission)
         store.release(mission.mission_id, OWNER)

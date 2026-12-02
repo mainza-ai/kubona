@@ -15,6 +15,8 @@ import numpy as np
 
 
 def _graph(coords: np.ndarray, charges: np.ndarray, hidden: int, seed: int) -> np.ndarray:
+    """E(3)-invariant radial-basis GCN molecular descriptor (rotation,
+    translation, and permutation invariant; never uses raw Cartesian coords)."""
     coords = np.asarray(coords, dtype=float)
     if coords.ndim != 2 or coords.shape[1] != 3:
         raise ValueError("coords must be (n_atoms, 3)")
@@ -25,15 +27,22 @@ def _graph(coords: np.ndarray, charges: np.ndarray, hidden: int, seed: int) -> n
     if len(charges) != n:
         raise ValueError("charges must match atoms")
     d = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=2)
-    np.fill_diagonal(d, 1.0)
-    a = np.exp(-d)
-    np.fill_diagonal(a, 1.0)
-    a = a / np.maximum(a.sum(axis=1, keepdims=True), 1e-9)
+    # E(3)-invariant radial Gaussian basis functions over interatomic distances
+    centers = np.array([0.75, 1.25, 2.0, 3.0, 4.5], dtype=float)
+    rbf = np.exp(-((d[:, :, None] - centers[None, None, :]) ** 2) / 0.5)
+    # Zero self-interaction in RBF sum so single-atom / multi-atom features stay clean
+    for i in range(n):
+        rbf[i, i, :] = 0.0
+    rbf_node = rbf.sum(axis=1)  # (n, 5) strictly E(3)-invariant
+    a_raw = np.exp(-d)
+    np.fill_diagonal(a_raw, 1.0)
+    a = a_raw / np.maximum(a_raw.sum(axis=1, keepdims=True), 1e-9)
+    centroid_dist = np.linalg.norm(coords - coords.mean(axis=0), axis=1)
     feat = np.column_stack([
         charges,
-        a.sum(axis=1),
-        coords,
-        np.linalg.norm(coords - coords.mean(axis=0), axis=1),
+        a_raw.sum(axis=1) - 1.0,
+        centroid_dist,
+        rbf_node,
     ])
     rng = np.random.default_rng(seed)
     w1 = rng.normal(0, 1 / np.sqrt(feat.shape[1]), size=(feat.shape[1], hidden))
@@ -49,6 +58,7 @@ class GraphMLIP:
         self.ridge = ridge
         self.seed = seed
         self._x: np.ndarray | None = None
+        self._k_inv: np.ndarray | None = None
         self._alpha: np.ndarray | None = None
         self._mean = 0.0
         self._std = 1.0
@@ -66,17 +76,20 @@ class GraphMLIP:
         k = np.exp(-((x[:, None, :] - x[None, :, :]) ** 2).sum(axis=2) / x.shape[1])
         k += self.ridge * np.eye(len(x))
         self._x = x
-        self._alpha = np.linalg.solve(k, yn)
+        self._k_inv = np.linalg.inv(k)
+        self._alpha = self._k_inv @ yn
         return self
 
     def predict(self, graphs: list[dict[str, Any]]) -> tuple[np.ndarray, np.ndarray]:
-        if self._x is None or self._alpha is None:
+        if self._x is None or self._alpha is None or self._k_inv is None:
             raise RuntimeError("fit before predict")
         x = self._features(graphs)
-        k = np.exp(-((x[:, None, :] - self._x[None, :, :]) ** 2).sum(axis=2) / x.shape[1])
-        mean = (k @ self._alpha) * self._std + self._mean
-        d = np.sqrt(np.min(((x[:, None, :] - self._x[None, :, :]) ** 2).sum(axis=2), axis=1))
-        return mean, self._std * (1.0 + d)
+        ks = np.exp(-((x[:, None, :] - self._x[None, :, :]) ** 2).sum(axis=2) / x.shape[1])
+        mean = (ks @ self._alpha) * self._std + self._mean
+        # Exact GP posterior std: sigma_y * sqrt(max(1e-12, 1 - k_*^T K^{-1} k_*))
+        proj = np.einsum("ij,jk,ik->i", ks, self._k_inv, ks)
+        var = np.maximum(1e-12, 1.0 - proj)
+        return mean, self._std * np.sqrt(var)
 
 
 def screen_graphs(

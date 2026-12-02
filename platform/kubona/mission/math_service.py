@@ -90,25 +90,62 @@ class FormalizationVerdict:
 _QUANTIFIERS = ("forall", "∀", "exists", "∃")
 
 
+def _strip_lean_comments(src: str) -> str:
+    """Remove Lean 4 line comments (`-- ...`) and nested block comments (`/- ... -/`)."""
+    out: list[str] = []
+    i, n, depth = 0, len(src), 0
+    while i < n:
+        if depth == 0 and src[i:i + 2] == "--":
+            nl = src.find("\n", i)
+            if nl == -1:
+                break
+            out.append("\n")
+            i = nl + 1
+            continue
+        if src[i:i + 2] == "/-":
+            depth += 1
+            i += 2
+            continue
+        if depth > 0 and src[i:i + 2] == "-/":
+            depth -= 1
+            i += 2
+            continue
+        if depth == 0:
+            out.append(src[i])
+        i += 1
+    return "".join(out)
+
+
+_FORBIDDEN_LEAN_TOKENS = (
+    ("sorry", r"\bsorry\b"),
+    ("admit", r"\badmit\b"),
+    ("axiom", r"\baxiom\b"),
+    ("native_decide", r"\bnative_decide\b"),
+    ("unsafe", r"\bunsafe\b"),
+    ("implemented_by", r"\bimplemented_by\b"),
+)
+
+
 def audit_formalization(informal: str, lean_source: str) -> FormalizationVerdict:
     """Conservative formalization-faithfulness audit.
 
-    Kernel acceptance does not prove the intended statement. This audit refuses
-    missing statements, empty Lean, `sorry`, and obvious quantifier/operator
-    mismatches. It is a guard, not a semantic proof; a reviewer still owns the
-    final mapping.
+    Strips Lean comments before checking so commented-out keywords or axioms
+    cannot spoof the audit, and refuses sorry/admit/axiom/native_decide/unsafe/
+    implemented_by as well as quantifier/operator mismatches.
     """
     reasons = []
     if not informal.strip():
         reasons.append("informal claim is empty")
-    if not lean_source.strip():
+    code = _strip_lean_comments(lean_source)
+    if not code.strip():
         reasons.append("Lean statement is empty")
-    if re.search(r"\bsorry\b", lean_source):
-        reasons.append("Lean source contains sorry")
-    if "theorem" not in lean_source and "lemma" not in lean_source:
+    for label, pat in _FORBIDDEN_LEAN_TOKENS:
+        if re.search(pat, code):
+            reasons.append(f"Lean source contains forbidden construct {label}")
+    if "theorem" not in code and "lemma" not in code:
         reasons.append("Lean source has no theorem/lemma statement")
     inf = informal.lower()
-    lean = (lean_source.lower().replace("≥", ">=").replace("≤", "<=")
+    lean = (code.lower().replace("≥", ">=").replace("≤", "<=")
             .replace("≠", "!=").replace("→", "->"))
     if any(q in inf for q in ("for all", "every", "all ")) and not any(q in lean for q in _QUANTIFIERS):
         reasons.append("informal claim is universal but Lean has no forall/∀")

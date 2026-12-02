@@ -175,7 +175,7 @@ func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleChemistryAnchor(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "POST required", nil)
 		return
 	}
 	var req struct {
@@ -216,6 +216,14 @@ func (s *Server) handleChemistryAnchor(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	basis := strings.ToLower(strings.TrimSpace(req.Basis))
+	if basis == "" {
+		basis = "sto-3g"
+	}
+	if basis != "sto-3g" {
+		WriteAPIError(w, "bad_request", "unsupported basis "+basis+": classical anchor RPC currently computes in sto-3g only", nil)
+		return
+	}
 	bridge := s.bridgeClient()
 	if bridge == nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{
@@ -246,10 +254,6 @@ func (s *Server) handleChemistryAnchor(w http.ResponseWriter, r *http.Request) {
 			"error": resp.ErrorMessage,
 		})
 		return
-	}
-	basis := strings.TrimSpace(req.Basis)
-	if basis == "" {
-		basis = "sto-3g"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                     true,

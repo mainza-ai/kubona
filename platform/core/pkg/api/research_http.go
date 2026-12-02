@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,9 +9,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/research"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
+	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
 var safeTenantDirRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -25,7 +28,7 @@ func (s *Server) handleResearchCapabilities(w http.ResponseWriter, r *http.Reque
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"go":     research.Capabilities(),
-		"python": []string{"PRA-10", "PRA-14", "PRA-16", "PRA-19", "PRA-21", "PRA-23"},
+		"python": []string{"PRA-10", "PRA-16", "PRA-19", "PRA-21", "PRA-23"},
 	})
 }
 
@@ -149,6 +152,45 @@ func (s *Server) handleResearchRun(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var ext *research.ExternalWorkerError
 		if errors.As(err, &ext) {
+			// Dispatch Python PRA workers through the live gRPC bridge when
+			// connected; fail closed with 501 external_worker if bridge is offline.
+			if req.Kind == "lacuna" && s.llmSettings != nil && s.llmSettings.GetPublicSnapshot().AirGapped {
+				WriteAPIError(w, "forbidden", "lacuna search is blocked by the sovereign air-gap", nil)
+				return
+			}
+			if bc := s.bridgeClient(); bc != nil {
+				payloadObj := map[string]any{}
+				if len(strings.TrimSpace(string(req.Payload))) > 0 {
+					_ = json.Unmarshal(req.Payload, &payloadObj)
+				}
+				specBytes, _ := json.Marshal(map[string]any{
+					"kind":        "pra_worker",
+					"worker_kind": req.Kind,
+					"payload":     payloadObj,
+				})
+				cctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+				resp, berr := bc.RunExperiment(cctx, &pb.ExperimentRequest{SpecJson: string(specBytes)})
+				cancel()
+				if berr != nil {
+					WriteAPIError(w, "bridge_unavailable", "python research worker RPC failed: "+berr.Error(), map[string]any{"kind": ext.Kind})
+					return
+				}
+				if resp == nil || !resp.Ok {
+					msg := "python research worker failed"
+					if resp != nil && resp.ErrorMessage != "" {
+						msg = resp.ErrorMessage
+					}
+					WriteAPIError(w, "bad_request", msg, map[string]any{"kind": ext.Kind})
+					return
+				}
+				var parsed any
+				if uerr := json.Unmarshal([]byte(resp.ResultJson), &parsed); uerr != nil {
+					WriteAPIError(w, "internal", "python research worker returned invalid JSON", map[string]any{"kind": ext.Kind})
+					return
+				}
+				writeJSON(w, http.StatusOK, parsed)
+				return
+			}
 			WriteAPIError(w, "external_worker", ext.Error(), map[string]any{"kind": ext.Kind})
 			return
 		}

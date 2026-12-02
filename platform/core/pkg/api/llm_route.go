@@ -14,7 +14,11 @@ import (
 func (s *Server) handleLLMRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "POST required", nil)
+		return
+	}
+	if s.llmSettings == nil {
+		WriteAPIError(w, "server_misconfigured", "LLM routing settings unavailable", nil)
 		return
 	}
 	var req struct {
@@ -59,9 +63,15 @@ func (s *Server) handleLLMRoute(w http.ResponseWriter, r *http.Request) {
 		if score < 0 {
 			score = 0
 		}
+		costPerMTok := 0.0
+		if !pc.IsLocal {
+			// Conservative non-zero cost tie-breaker for cloud providers when
+			// comparing equal-scoring evaluated models (local stays 0.0).
+			costPerMTok = 3.0
+		}
 		cards = append(cards, research.ModelCard{
 			Model: model, Provider: string(provider), Scores: map[string]float64{req.Role: score},
-			CostPerMTok: 0, Local: pc.IsLocal, EvalRevision: report.FixturesSHA256,
+			CostPerMTok: costPerMTok, Local: pc.IsLocal, EvalRevision: report.FixturesSHA256,
 		})
 	}
 	if len(cards) == 0 {

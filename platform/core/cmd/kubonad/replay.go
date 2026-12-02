@@ -58,15 +58,19 @@ func runReplay(args []string) int {
 	)
 	keyValid := rec.ExperimentKey == expectedKey
 	seedsValid := len(rec.Seeds) > 0
+	faults, chainErr := l.VerifyChain(rec.SessionID)
+	chainValid := chainErr == nil && len(faults) == 0
 
 	out := map[string]any{
-		"ok":                     keyValid && seedsValid,
-		"run_id":                 rec.RunID,
-		"session_id":             rec.SessionID,
-		"campaign_id":            rec.CampaignID,
-		"experiment_key":         rec.ExperimentKey,
-		"experiment_key_valid":   keyValid,
-		"seeds_present":          seedsValid,
+		"ok":                   keyValid && seedsValid && chainValid,
+		"run_id":               rec.RunID,
+		"session_id":           rec.SessionID,
+		"campaign_id":          rec.CampaignID,
+		"experiment_key":       rec.ExperimentKey,
+		"experiment_key_valid": keyValid,
+		"ledger_chain_valid":   chainValid,
+		"ledger_chain_faults":  len(faults),
+		"seeds_present":        seedsValid,
 		"seeds":                  rec.Seeds,
 		"code_canonical_hash":    rec.CodeCanonicalHash,
 		"code_family":            rec.CodeFamily,
@@ -90,7 +94,7 @@ func runReplay(args []string) int {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(out)
-	if !keyValid || !seedsValid {
+	if !keyValid || !seedsValid || !chainValid {
 		return 1
 	}
 	return 0

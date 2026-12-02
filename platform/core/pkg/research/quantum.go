@@ -154,22 +154,23 @@ type MitigationChoice struct {
 	Reasons []string `json:"reasons"`
 }
 
-// SelectMitigation chooses a method from measured calibration. It refuses to
-// name ZNE when drift is high (the historical failure) and prefers readout
-// correction when readout dominates.
+// SelectMitigation chooses a Frontier QEM method from measured calibration,
+// aligned with kubona/mitigation/power_gate.py. Raw ZNE is never recommended
+// by default (failed R2 model adequacy on IBM Heron); prefer ISA-RZ CDR,
+// readout M3, or Virtual Distillation + M3.
 func SelectMitigation(c MitigationCalibration) (MitigationChoice, error) {
 	if c.TwoQubitError < 0 || c.ReadoutError < 0 || c.Drift < 0 || c.Depth < 0 {
 		return MitigationChoice{}, errors.New("mitigation: calibration values must be non-negative")
 	}
 	switch {
 	case c.Drift > 0.15:
-		return MitigationChoice{Method: "cdr", Reasons: []string{"high drift makes extrapolation unstable; use calibration data"}}, nil
+		return MitigationChoice{Method: "cdr", Reasons: []string{"high drift makes extrapolation unstable; use Compile-Once ISA-RZ CDR with calibration data"}}, nil
 	case c.ReadoutError > 0.05:
-		return MitigationChoice{Method: "readout_correction", Reasons: []string{"readout error dominates; correct measurement first"}}, nil
+		return MitigationChoice{Method: "readout_correction", Reasons: []string{"readout error dominates; apply matrix-free M3/TREX measurement correction first"}}, nil
 	case c.TwoQubitError > 0.01 && c.Depth > 40:
-		return MitigationChoice{Method: "virtual_distillation", Reasons: []string{"deep circuit with high two-qubit error"}}, nil
+		return MitigationChoice{Method: "virtual_distillation", Reasons: []string{"deep circuit with high two-qubit error; use Transversal Virtual Distillation + M3"}}, nil
 	case c.TwoQubitError > 0.005:
-		return MitigationChoice{Method: "zne", Reasons: []string{"moderate error, stable calibration; extrapolation defensible"}}, nil
+		return MitigationChoice{Method: "cdr", Reasons: []string{"moderate two-qubit error; ISA-RZ CDR + QWC + Z2 symmetry outperforms raw ZNE on Heron"}}, nil
 	default:
 		return MitigationChoice{Method: "none", Reasons: []string{"calibration below mitigation threshold"}}, nil
 	}

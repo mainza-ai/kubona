@@ -1775,6 +1775,66 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         "measured": True,
                         "hardware": False,
                     }
+            elif kind == "pra_worker":
+                worker_kind = str(spec.get("worker_kind") or "").strip().lower()
+                payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
+                if worker_kind == "qec_lab":
+                    from kubona.research.qec_lab import run_decoder_lab
+                    result = run_decoder_lab(
+                        distances=[int(d) for d in (payload.get("distances") or [3, 5])],
+                        rounds=int(payload.get("rounds", 3)),
+                        shots=int(payload.get("shots", 100)),
+                        physical_error=float(payload.get("physical_error", 0.001)),
+                        seed=int(payload.get("seed", 7)),
+                        decoder=str(payload.get("decoder") or "pymatching"),
+                    )
+                elif worker_kind == "barren_plateau":
+                    from kubona.research.barren_plateau import gradient_variance
+                    result = gradient_variance(
+                        n_qubits=int(payload.get("n_qubits", 4)),
+                        depth=int(payload.get("depth", 3)),
+                        samples=int(payload.get("samples", 24)),
+                        seed=int(payload.get("seed", 7)),
+                        qasm=payload.get("qasm"),
+                        pauli=payload.get("pauli"),
+                    )
+                elif worker_kind == "symbolic_regression":
+                    import numpy as _np
+                    from kubona.research.symbolic_regression import discover_law
+                    result = discover_law(
+                        _np.asarray(payload.get("x") or [], dtype=float),
+                        _np.asarray(payload.get("y") or [], dtype=float),
+                        max_terms=int(payload.get("max_terms", 4)),
+                        threshold=float(payload.get("threshold", 0.05)),
+                        holdout=float(payload.get("holdout", 0.25)),
+                    )
+                elif worker_kind == "mlip":
+                    from kubona.research.gnn_mlip import screen_graphs
+                    result = screen_graphs(
+                        train_graphs=list(payload.get("train_graphs") or []),
+                        train_energies=[float(v) for v in (payload.get("train_energies") or [])],
+                        candidates=list(payload.get("candidates") or []),
+                        top_k=int(payload.get("top_k", 5)),
+                        hidden=int(payload.get("hidden", 16)),
+                    )
+                elif worker_kind == "benchmark_eval":
+                    from kubona.research.benchmark_eval import generate_tasks
+                    tasks = generate_tasks(
+                        seed=int(payload.get("seed", 7)),
+                        n=int(payload.get("n", 5)),
+                        domain=str(payload.get("domain") or "quantum"),
+                    )
+                    result = {"schema_version": 1, "kind": "dynamic_benchmark_tasks", "tasks": tasks, "measured": False}
+                elif worker_kind == "lacuna":
+                    import os as _os
+                    from kubona.research.literature_kg import search_lacuna
+                    result = search_lacuna(
+                        query=str(payload.get("query") or ""),
+                        limit=int(payload.get("limit", 5)),
+                        endpoint=_os.environ.get("KUBONA_LACUNA_ENDPOINT", ""),
+                    )
+                else:
+                    raise ValueError(f"unknown pra_worker kind {worker_kind!r}")
             else:
                 reset_vendor_pin(pin_token)
                 return kubona_pb2.ExperimentResponse(
