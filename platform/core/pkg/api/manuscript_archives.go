@@ -135,7 +135,7 @@ func (s *Server) serveArxivTarGZ(w http.ResponseWriter, sessionID string, ms *le
 		return err
 	}
 
-	_ = writeTar("00README.XXX", []byte("main.tex toplevelfile\nnohypertex\n"))
+	_ = writeTar("00README.XXX", []byte("main.tex toplevelfile\n"))
 	names := make([]string, 0, len(ms.Artifacts))
 	for _, a := range ms.Artifacts {
 		if a.Name == "" {

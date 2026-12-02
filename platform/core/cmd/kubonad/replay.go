@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -11,19 +13,79 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
-// M4: `kubonad replay <run_id> [--db <path>]`
+type runManifestFile struct {
+	Files map[string]string `json:"files"`
+}
+
+// verifyArtifactManifest checks the content-addressed artifact manifest on disk
+// (and every declared artifact file's SHA-256) whenever a qec_run records an
+// ArtifactManifestHash (AUD-05). Fails closed on missing or tampered files.
+func verifyArtifactManifest(artifactsDir, runID, wantManifestHash string) (bool, string) {
+	want := strings.ToLower(strings.TrimSpace(wantManifestHash))
+	if want == "" {
+		return true, "none_recorded"
+	}
+	if strings.TrimSpace(artifactsDir) == "" {
+		return false, "artifacts_dir_unconfigured"
+	}
+	candidates := []string{
+		filepath.Join(artifactsDir, runID, "manifest.json"),
+		filepath.Join(artifactsDir, want+".manifest.json"),
+		filepath.Join(artifactsDir, want+".json"),
+	}
+	var manifestPath string
+	var raw []byte
+	for _, c := range candidates {
+		if b, err := os.ReadFile(c); err == nil {
+			manifestPath = c
+			raw = b
+			break
+		}
+	}
+	if len(raw) == 0 {
+		return false, "manifest_not_found"
+	}
+	sum := sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:]) != want {
+		return false, "manifest_hash_mismatch"
+	}
+	var mf runManifestFile
+	if err := json.Unmarshal(raw, &mf); err != nil {
+		return false, "manifest_invalid_json"
+	}
+	baseDir := filepath.Dir(manifestPath)
+	for rel, expectedHash := range mf.Files {
+		cleanRel := filepath.Clean(rel)
+		if filepath.IsAbs(cleanRel) || strings.HasPrefix(cleanRel, "..") {
+			return false, "manifest_path_traversal:" + rel
+		}
+		target := filepath.Join(baseDir, cleanRel)
+		b, err := os.ReadFile(target)
+		if err != nil {
+			return false, "artifact_missing:" + rel
+		}
+		fsum := sha256.Sum256(b)
+		if !strings.EqualFold(hex.EncodeToString(fsum[:]), strings.TrimSpace(expectedHash)) {
+			return false, "artifact_hash_mismatch:" + rel
+		}
+	}
+	return true, "verified"
+}
+
+// M4: `kubonad replay <run_id> [--db <path>] [--artifacts-dir <dir>]`
 // Loads an authoritative qec_runs attempt from the SQLite ledger, verifies its
-// deterministic experiment_key integrity and required seed provenance, and
-// emits the reproducible replay manifest JSON (exit 0 = verified replayable,
-// exit 1 = missing/corrupt, exit 2 = usage error).
+// deterministic experiment_key integrity, required seed provenance, hash chain,
+// and on-disk artifact manifest SHA-256s when recorded (exit 0 = verified
+// replayable, exit 1 = missing/corrupt, exit 2 = usage error).
 func runReplay(args []string) int {
 	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
 	dbFlag := fs.String("db", "", "Path to SQLite ledger")
+	artifactsFlag := fs.String("artifacts-dir", "", "Path to content-addressed artifacts directory")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: kubonad replay [--db <path>] <run_id>")
+		fmt.Fprintln(os.Stderr, "usage: kubonad replay [--db <path>] [--artifacts-dir <dir>] <run_id>")
 		return 2
 	}
 	runID := strings.TrimSpace(fs.Arg(0))
@@ -39,6 +101,14 @@ func runReplay(args []string) int {
 	if !filepath.IsAbs(dbPath) {
 		fmt.Fprintln(os.Stderr, "kubonad replay: --db must be an absolute path")
 		return 1
+	}
+	artifactsDir := strings.TrimSpace(*artifactsFlag)
+	if artifactsDir == "" {
+		if sd := strings.TrimSpace(os.Getenv("KUBONA_STATE_DIR")); sd != "" {
+			artifactsDir = filepath.Join(sd, "artifacts")
+		} else {
+			artifactsDir = filepath.Join(filepath.Dir(dbPath), "artifacts")
+		}
 	}
 	l, err := ledger.OpenLedgerReadOnly(dbPath)
 	if err != nil {
@@ -60,41 +130,44 @@ func runReplay(args []string) int {
 	seedsValid := len(rec.Seeds) > 0
 	faults, chainErr := l.VerifyChain(rec.SessionID)
 	chainValid := chainErr == nil && len(faults) == 0
+	manifestValid, manifestDetail := verifyArtifactManifest(artifactsDir, rec.RunID, rec.ArtifactManifestHash)
 
 	out := map[string]any{
-		"ok":                   keyValid && seedsValid && chainValid,
-		"run_id":               rec.RunID,
-		"session_id":           rec.SessionID,
-		"campaign_id":          rec.CampaignID,
-		"experiment_key":       rec.ExperimentKey,
-		"experiment_key_valid": keyValid,
-		"ledger_chain_valid":   chainValid,
-		"ledger_chain_faults":  len(faults),
-		"seeds_present":        seedsValid,
-		"seeds":                  rec.Seeds,
-		"code_canonical_hash":    rec.CodeCanonicalHash,
-		"code_family":            rec.CodeFamily,
-		"n":                      rec.N,
-		"k":                      rec.K,
-		"d_proved":               rec.DProved,
-		"schedule_id":            rec.ScheduleID,
-		"noise_model":            rec.NoiseModel,
-		"decoder":                rec.Decoder,
-		"p_physical":             rec.PPhysical,
-		"rounds":                 rec.Rounds,
-		"basis":                  rec.Basis,
-		"shots":                  rec.Shots,
-		"errors":                 rec.Errors,
-		"logical_error_rate":     rec.LogicalErrorRate,
-		"artifact_manifest_hash": rec.ArtifactManifestHash,
-		"execution_status":       rec.ExecutionStatus,
-		"measurement_status":     rec.MeasurementStatus,
-		"scientific_outcome":     rec.ScientificOutcome,
+		"ok":                        keyValid && seedsValid && chainValid && manifestValid,
+		"run_id":                    rec.RunID,
+		"session_id":                rec.SessionID,
+		"campaign_id":               rec.CampaignID,
+		"experiment_key":            rec.ExperimentKey,
+		"experiment_key_valid":      keyValid,
+		"ledger_chain_valid":        chainValid,
+		"ledger_chain_faults":       len(faults),
+		"seeds_present":             seedsValid,
+		"seeds":                     rec.Seeds,
+		"code_canonical_hash":       rec.CodeCanonicalHash,
+		"code_family":               rec.CodeFamily,
+		"n":                         rec.N,
+		"k":                         rec.K,
+		"d_proved":                  rec.DProved,
+		"schedule_id":               rec.ScheduleID,
+		"noise_model":               rec.NoiseModel,
+		"decoder":                   rec.Decoder,
+		"p_physical":                rec.PPhysical,
+		"rounds":                    rec.Rounds,
+		"basis":                     rec.Basis,
+		"shots":                     rec.Shots,
+		"errors":                    rec.Errors,
+		"logical_error_rate":        rec.LogicalErrorRate,
+		"artifact_manifest_hash":    rec.ArtifactManifestHash,
+		"artifact_manifest_valid":   manifestValid,
+		"artifact_manifest_status":  manifestDetail,
+		"execution_status":          rec.ExecutionStatus,
+		"measurement_status":        rec.MeasurementStatus,
+		"scientific_outcome":        rec.ScientificOutcome,
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(out)
-	if !keyValid || !seedsValid || !chainValid {
+	if !keyValid || !seedsValid || !chainValid || !manifestValid {
 		return 1
 	}
 	return 0

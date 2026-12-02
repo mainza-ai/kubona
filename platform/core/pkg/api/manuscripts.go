@@ -538,7 +538,7 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 	s.recordManuscriptReview(sessionID, ms)
 
 	if body.Build {
-		if err := s.buildStoredManuscript(r.Context(), ms); err != nil {
+		if err := s.buildStoredManuscript(r.Context(), ms, false); err != nil {
 			s.writeManuscriptError(w, err)
 			return
 		}
@@ -695,15 +695,21 @@ func (s *Server) handleManuscriptBuild(w http.ResponseWriter, r *http.Request, s
 		WriteAPIError(w, "internal", "manuscript read failed", nil)
 		return
 	}
-	if ms.State == ledger.ManuscriptStateDepositReady {
-		WriteAPIError(w, "manuscript_immutable", "deposit-ready manuscript artifacts are immutable; clone a revision to rebuild", nil)
+	if ms.State == ledger.ManuscriptStateSigned || ms.State == ledger.ManuscriptStateDepositReady || ms.Signoff != nil {
+		WriteAPIError(w, "manuscript_immutable", "signed and deposit-ready manuscript artifacts are immutable; clone a revision to rebuild", nil)
 		return
 	}
 	if len(ms.Sections) == 0 {
 		WriteAPIError(w, "bad_request", "manuscript has no sections", nil)
 		return
 	}
-	if err := s.buildStoredManuscript(r.Context(), ms); err != nil {
+	var buildReq struct {
+		ResyncTemplate bool `json:"resync_template"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&buildReq)
+	}
+	if err := s.buildStoredManuscript(r.Context(), ms, buildReq.ResyncTemplate); err != nil {
 		s.writeManuscriptError(w, err)
 		return
 	}
@@ -711,8 +717,9 @@ func (s *Server) handleManuscriptBuild(w http.ResponseWriter, r *http.Request, s
 }
 
 // buildStoredManuscript recomposes from the stored snapshot, refuses a
-// changed source, and installs the artifact set.
-func (s *Server) buildStoredManuscript(ctx context.Context, ms *ledger.Manuscript) (err error) {
+// changed source (unless resyncTemplate is explicitly requested on an unsigned
+// draft), and installs the artifact set.
+func (s *Server) buildStoredManuscript(ctx context.Context, ms *ledger.Manuscript, resyncTemplate bool) (err error) {
 	started := time.Now()
 	defer func() { s.observeManuscriptBuild(err, time.Since(started)) }()
 	req, err := s.storedManuscriptRequest(ms, true)
@@ -728,7 +735,21 @@ func (s *Server) buildStoredManuscript(ctx context.Context, ms *ledger.Manuscrip
 	}
 	hash := manuscriptContentHash(resp.Title, resp.Abstract, resp.Sections, ms.Citations, req.Figures, resp.FigureSHA)
 	if hash != ms.ContentHash {
-		return errManuscriptSourceChanged
+		// Default stays strictly fail-closed so a drifted bridge cannot silently
+		// mutate manuscript text. Only an explicit resync_template=true request
+		// on an unsigned draft re-syncs stored sections and content hash (AUD-01).
+		if resyncTemplate && ms.State == ledger.ManuscriptStateDraft && ms.Signoff == nil {
+			ms.Title = resp.Title
+			ms.Abstract = resp.Abstract
+			ms.Sections = manuscriptSections(resp.Sections)
+			ms.ContentHash = hash
+			ms.ReviewJSON = nonEmptyJSON(resp.Review)
+			if uerr := s.ledger.UpdateManuscriptDraft(ms); uerr != nil {
+				return uerr
+			}
+		} else {
+			return errManuscriptSourceChanged
+		}
 	}
 	if resp.Build == nil {
 		return &manuscriptRefusal{code: "build_failed", message: "bridge returned no build metadata"}
@@ -1074,7 +1095,7 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 		bibCount = bytes.Count(bbl, []byte(`\bibitem`))
 	}
 	comp := verify.CheckPublicationCompleteness(ms.CampaignJSON, ms.EvidenceJSON, len(ms.Citations), bibCount, artIndex)
-	if !comp.Complete && (empiricalTrack || comp.HardwareJobs > 0) {
+	if !comp.Complete {
 		WriteAPIError(w, "incomplete_manuscript",
 			"deposit refused: "+strings.Join(comp.Blocking, "; "),
 			map[string]any{"completeness": comp})
