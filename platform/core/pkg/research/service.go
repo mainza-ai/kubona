@@ -484,7 +484,7 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		}
 		return f.Check(req.Requester, req.Scope, req.Hash)
 	case "qec_lab", "barren_plateau", "symbolic_regression", "mlip", "lacuna",
-		"coset_ensemble", "mission_blame", "circuit_prover", "cut_gnn_qem", "mcweeny_purify":
+		"coset_ensemble", "mission_blame", "circuit_prover", "cut_gnn_qem", "mcweeny_purify", "alien_sampler":
 		return nil, &ExternalWorkerError{Kind: kind}
 	default:
 		return nil, fmt.Errorf("research: unknown kind %q", kind)

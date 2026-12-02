@@ -1954,6 +1954,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         )
                         purified = _np.asarray(raw_out.pop("purified_rdm1")).tolist()
                         result = {"mode": "1rdm", "purified": purified, "diagnostics": raw_out}
+                elif worker_kind == "alien_sampler":
+                    from kubona.sampler.sampler import sample_alien_hypotheses
+                    result = sample_alien_hypotheses(
+                        records=list(payload.get("records") or []),
+                        tenant_id=str(payload.get("tenant_id") or "default"),
+                        k=int(payload.get("k", 5)),
+                        beta=float(payload.get("beta", 1.5)),
+                        budget_usd=float(payload.get("budget_usd", 0.0)),
+                        max_qubits=int(payload.get("max_qubits", 16)),
+                    )
                 else:
                     raise ValueError(f"unknown pra_worker kind {worker_kind!r}")
                 if isinstance(result, dict):

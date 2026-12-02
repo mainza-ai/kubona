@@ -14,7 +14,7 @@ from typing import Any
 from kubona.mcp.gateway import KubonaGateway
 from kubona.mcp.approval import approval_secret_from_env
 
-from . import compiler, control, cost, execution, provenance, science, world
+from . import compiler, control, cost, execution, literature, provenance, science, world
 
 
 def build_gateway(*, require_auth: bool = True, auth: Any | None = None,
@@ -88,6 +88,18 @@ def build_gateway(*, require_auth: bool = True, auth: Any | None = None,
         "retain_memory": science.retain_memory,
         "verify_manuscript": science.verify_manuscript,
         "get_session_autonomy": science.get_session_autonomy,
+    })
+    gw.mount("literature", {
+        "literature_search": literature.literature_search,
+        "literature_get_paper": literature.literature_get_paper,
+        "literature_get_direction": literature.literature_get_direction,
+        "literature_get_direction_papers": literature.literature_get_direction_papers,
+        "literature_get_hypothesis": literature.literature_get_hypothesis,
+        "literature_get_resource": literature.literature_get_resource,
+        "literature_get_author_context": literature.literature_get_author_context,
+        "literature_search_benchmarks": literature.literature_search_benchmarks,
+        "literature_get_benchmark_results": literature.literature_get_benchmark_results,
+        "literature_get_paper_benchmarks": literature.literature_get_paper_benchmarks,
     })
     # Phase-0 money rail: paid dispatches behind human approval. Free-tier
     # simulators auto-allow inside the builders; anything that can spend > 0

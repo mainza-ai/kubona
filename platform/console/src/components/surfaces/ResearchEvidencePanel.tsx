@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Select, TextArea } from '@/components/ui/Forms';
+import { ResearchMapPanel } from './ResearchMapPanel';
 import {
   fetchAllResearchCapabilities,
   runResearchEvidenceOp,
@@ -53,9 +54,27 @@ const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'
     runtime: 'python',
     sample: '{"x":[0.2,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0],"y":[0.04,0.16,0.36,0.64,1.0,1.44,1.96,2.56,3.24,4.0],"max_terms":3,"threshold":0.05,"holdout":0.25}',
   },
+  {
+    kind: 'coset_ensemble',
+    label: 'F-03 · Coset-Ensemble QEC Decoder (Python gRPC)',
+    runtime: 'python',
+    sample: '{"distance":3,"rounds":2,"shots":64,"physical_error":0.003,"seed":7}',
+  },
+  {
+    kind: 'mission_blame',
+    label: 'F-01 · Blame-Before-Repair Classifier (Python gRPC)',
+    runtime: 'python',
+    sample: '{"reason":"request timed out after 30s","completed_cleanly":false}',
+  },
+  {
+    kind: 'mcweeny_purify',
+    label: 'QEM-RDM · McWeeny 1-RDM Purification (Python gRPC)',
+    runtime: 'python',
+    sample: '{"mode":"1rdm","rdm1":[[0.95,0.05],[0.05,0.05]],"n_electrons":1}',
+  },
 ];
 
-export function ResearchEvidencePanel() {
+export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}) {
   const [caps, setCaps] = useState<ResearchCapability[]>([]);
   const [pythonCaps, setPythonCaps] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -155,6 +174,8 @@ export function ResearchEvidencePanel() {
           </pre>
         )}
       </div>
+
+      <ResearchMapPanel sessionId={sessionId} />
 
       {error ? (
         <p role="alert" className="text-body text-danger">Research evidence unavailable: {error}</p>
