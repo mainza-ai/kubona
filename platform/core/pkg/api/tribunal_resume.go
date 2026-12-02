@@ -172,14 +172,14 @@ func (s *Server) finishTribunalRun(w http.ResponseWriter, r *http.Request, tribI
 // history is never rewritten — linkage lives in evidence parents).
 func (s *Server) handleTribunalResume(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if s.refuseIfDiskBlocked(w) {
 		return
 	}
 	if err := s.checkLLMBudget(); err != nil {
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		WriteAPIError(w, "rate_limited", err.Error(), nil)
 		return
 	}
 	var req struct {
@@ -209,11 +209,11 @@ func (s *Server) handleTribunalResume(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		http.Error(w, "missing session_id: tribunal calls must name an existing session", http.StatusNotFound)
+		WriteAPIError(w, "not_found", "missing session_id: tribunal calls must name an existing session", nil)
 		return
 	}
 	if err := s.requireDispatchAutonomy(req.SessionID); err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	// T-09c: resumed runs spend on the session's lab — bind the caller
