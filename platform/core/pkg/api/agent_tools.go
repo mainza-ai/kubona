@@ -861,6 +861,47 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			return map[string]any{"count": len(out), "missions": out}, nil
 		},
 	})
+	_ = r.Register(tools.Definition{
+		Name:        "remaining_budget",
+		Description: "Read the remaining USD budget, spend limit, and spent/reserved totals for the active campaign session (SciMARS budget awareness).",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "campaign:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+			}
+			_ = json.Unmarshal(raw, &a)
+			if _, err := s.requireToolSession(ctx, "remaining_budget", a.SessionID); err != nil {
+				return nil, err
+			}
+			if s.sessionMgr == nil {
+				return map[string]any{"error": "session manager unavailable"}, nil
+			}
+			sess, err := s.sessionMgr.GetSession(a.SessionID)
+			if err != nil || sess == nil {
+				return nil, fmt.Errorf("session %q not found", a.SessionID)
+			}
+			limit := sess.SpendLimitUSD
+			spent := sess.CurrentSpendUSD
+			rem := limit - spent
+			if rem < 0 {
+				rem = 0
+			}
+			return map[string]any{
+				"session_id":      a.SessionID,
+				"spend_limit_usd": limit,
+				"spent_usd":       spent,
+				"remaining_usd":   rem,
+			}, nil
+		},
+	})
 
 	_ = r.Allow(CopilotRole,
 		"get_anchor", "get_campaign", "list_jobs", "get_job",
@@ -868,6 +909,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		"recall_memory", "load_skill",
 		"list_qec_runs", "have_we_tried", "list_lab_claims",
 		"list_lab_disputes", "list_blackboard", "list_missions",
+		"remaining_budget",
 	)
 	// Tribunal specialist roles observe through the same read-only set.
 	// Turns never write: submit_local_sim is copilot-only.
