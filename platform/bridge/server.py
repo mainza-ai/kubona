@@ -1958,6 +1958,55 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     raise ValueError(f"unknown pra_worker kind {worker_kind!r}")
                 if isinstance(result, dict):
                     result.setdefault("success", True)
+            elif kind == "mission_step":
+                from kubona.mission.blame import classify_failure
+                domain = str(spec.get("domain") or "experiment").strip().lower()
+                action = str(spec.get("action") or domain).strip().lower()
+                objective = str(spec.get("objective") or "").strip()
+                step_index = int(spec.get("step_index", 1))
+                payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
+                fail_reason = str(payload.get("simulate_failure") or "").strip()
+                if fail_reason:
+                    verdict = classify_failure(
+                        reason=fail_reason,
+                        completed_cleanly=bool(payload.get("completed_cleanly", False)),
+                    )
+                    result = {
+                        "success": True,
+                        "status": "failed",
+                        "summary": f"{domain} step #{step_index} failed ({verdict.layer})",
+                        "reason": fail_reason,
+                        "blame": {
+                            "layer": verdict.layer,
+                            "action": verdict.action,
+                            "confidence": verdict.confidence,
+                            "matched_rule": verdict.matched_rule,
+                            "should_mutate_code": verdict.should_mutate_code,
+                            "should_retry_identical": verdict.should_retry_identical,
+                        },
+                        "folded_card": {
+                            "folded": True,
+                            "step_index": step_index,
+                            "domain": domain,
+                            "outcome": "failed",
+                            "blame_layer": verdict.layer,
+                            "repair_action": verdict.action,
+                        },
+                    }
+                else:
+                    result = {
+                        "success": True,
+                        "status": "completed",
+                        "summary": f"Executed {domain}/{action} step #{step_index} for {objective[:80]}",
+                        "evidence": {"domain": domain, "action": action, "step_index": step_index},
+                        "folded_card": {
+                            "folded": True,
+                            "step_index": step_index,
+                            "domain": domain,
+                            "action": action,
+                            "outcome": "completed",
+                        },
+                    }
             else:
                 reset_vendor_pin(pin_token)
                 return kubona_pb2.ExperimentResponse(

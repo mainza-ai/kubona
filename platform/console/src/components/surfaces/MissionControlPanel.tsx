@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select } from '@/components/ui/Forms';
-import { fetchMissions, saveMission, type Mission } from '@/lib/missions';
+import { fetchMissions, missionAction, saveMission, type Mission } from '@/lib/missions';
 
 function missionTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
   const s = status.toLowerCase();
@@ -22,7 +22,9 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [newObjective, setNewObjective] = useState('');
-  const [newDomain, setNewDomain] = useState<'qec' | 'chemistry' | 'math' | 'discovery'>('qec');
+  const [newDomain, setNewDomain] = useState<'qec' | 'experiment' | 'math' | 'advantage' | 'ml'>('qec');
+  const [newNovelty, setNewNovelty] = useState<'reproduction' | 'incremental_optimization' | 'frontier_hypothesis' | 'formal_proof'>('reproduction');
+  const viewedAtRef = useRef<number>(Date.now());
   const visibleMissions = sessionId ? missions : [];
 
   const load = useCallback(async () => {
@@ -38,6 +40,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     if (!sessionId) return;
+    viewedAtRef.current = Date.now();
     const timer = setTimeout(() => { void load(); }, 0);
     return () => clearTimeout(timer);
   }, [load, sessionId]);
@@ -53,6 +56,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       session_id: sessionId,
       objective: newObjective.trim(),
       domain: newDomain,
+      novelty_class: newNovelty,
       status: 'draft',
       budget_committed_usd: 0,
       measured_spend_usd: null,
@@ -63,26 +67,33 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       setError(res.error);
     } else {
       setNewObjective('');
-      setNotice(`Saved mission draft ${res.mission_id}.`);
+      setNotice(`Saved mission draft ${res.mission_id} (${newDomain} · ${newNovelty}).`);
       await load();
     }
     setBusy(false);
   };
 
-  const handleTransition = async (m: Mission, nextStatus: 'paused' | 'aborted') => {
+  const handleServerAction = async (
+    m: Mission,
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint',
+    body?: Record<string, unknown>,
+  ) => {
     if (!sessionId) return;
     setBusy(true);
     setError('');
     setNotice('');
-    const res = await saveMission(sessionId, {
-      ...m,
-      session_id: sessionId,
-      status: nextStatus,
-    });
+    const payload = action === 'approve'
+      ? {
+          ...body,
+          human_minutes: Math.max(0.1, Number(((Date.now() - viewedAtRef.current) / 60000).toFixed(2))),
+        }
+      : body;
+    const res = await missionAction(sessionId, m.mission_id, action, payload);
     if (!res.ok) {
       setError(res.error);
     } else {
-      setNotice(`Mission ${m.mission_id} updated to ${nextStatus}.`);
+      viewedAtRef.current = Date.now();
+      setNotice(`Mission ${m.mission_id}: ${action} applied.`);
       await load();
     }
     setBusy(false);
@@ -94,8 +105,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
         <div>
           <h1 id="mission-control-title" className="text-title font-semibold text-text">Mission Control</h1>
           <p className="text-body text-muted">
-            Durable server-owned mission state, blockers, measured vs committed spend, oversight receipts,
-            and Ed25519-verified reports. Missions run under the session autonomy policy; high-risk steps wait for approval.
+            Server-owned autonomous research missions with SQLite lease control, ESTRA workspace checkpoints,
+            Fold/Unfold step cards, Blame-Before-Repair routing, measured oversight time, and Ed25519-signed reports.
           </p>
         </div>
         {sessionId && (
@@ -111,8 +122,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
       {sessionId && (
         <div className="rounded-row border border-border bg-card p-3 space-y-2">
-          <div className="text-label font-semibold text-text">Register Mission Draft</div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+          <div className="text-label font-semibold text-text">Register Autonomous Mission</div>
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
             <div className="sm:col-span-2">
               <Field
                 label="Objective"
@@ -127,9 +138,21 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
               onChange={(e) => setNewDomain(e.target.value as typeof newDomain)}
               options={[
                 { value: 'qec', label: 'qec' },
-                { value: 'chemistry', label: 'chemistry' },
+                { value: 'experiment', label: 'experiment' },
                 { value: 'math', label: 'math' },
-                { value: 'discovery', label: 'discovery' },
+                { value: 'advantage', label: 'advantage' },
+                { value: 'ml', label: 'ml' },
+              ]}
+            />
+            <Select
+              label="Novelty class"
+              value={newNovelty}
+              onChange={(e) => setNewNovelty(e.target.value as typeof newNovelty)}
+              options={[
+                { value: 'reproduction', label: 'reproduction' },
+                { value: 'incremental_optimization', label: 'incremental_optimization' },
+                { value: 'frontier_hypothesis', label: 'frontier_hypothesis' },
+                { value: 'formal_proof', label: 'formal_proof' },
               ]}
             />
             <Button size="compact" variant="primary" pending={busy} disabled={!newObjective.trim()} onClick={() => void handleCreateMission()}>
@@ -143,13 +166,16 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
         {visibleMissions.map((m) => {
           const isOpen = expandedId === m.mission_id;
           const steps = Array.isArray(m.steps) ? m.steps : [];
+          const checkpoints = Array.isArray(m.checkpoints) ? m.checkpoints : [];
           return (
             <article key={m.mission_id} className="rounded-row border border-border bg-surface p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono text-label text-text">{m.mission_id}</span>
                   <Badge tone="neutral">{m.domain}</Badge>
+                  {m.novelty_class && <Badge tone="neutral">{m.novelty_class}</Badge>}
                   <Badge tone={missionTone(m.status)}>{m.status}</Badge>
+                  {m.risk_level && m.risk_level !== 'low' && <Badge tone="warning">risk: {m.risk_level}</Badge>}
                   {m.report?.signed ? (
                     <Badge tone="success">
                       Ed25519 verified{m.report.report_sha256 ? ` · ${m.report.report_sha256.slice(0, 10)}` : ''}
@@ -158,15 +184,43 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                     <Badge tone="neutral">unsigned report</Badge>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {(m.status === 'running' || m.status === 'draft') && (
-                    <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleTransition(m, 'paused')}>
-                      Pause
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {m.status === 'draft' && (
+                    <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleServerAction(m, 'start')}>
+                      Start
                     </Button>
                   )}
+                  {(m.status === 'paused' || m.status === 'blocked') && (
+                    <Button
+                      size="compact"
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => void handleServerAction(m, 'resume', checkpoints[0] ? { checkpoint_id: checkpoints[0].checkpoint_id } : undefined)}
+                    >
+                      Resume
+                    </Button>
+                  )}
+                  {m.status === 'waiting_approval' && (
+                    <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleServerAction(m, 'approve')}>
+                      Approve
+                    </Button>
+                  )}
+                  {m.status === 'running' && (
+                    <>
+                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleServerAction(m, 'step', { action: m.domain })}>
+                        Run Step
+                      </Button>
+                      <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'checkpoint', { branch_label: `cp-${steps.length + 1}` })}>
+                        Checkpoint
+                      </Button>
+                      <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'pause')}>
+                        Pause
+                      </Button>
+                    </>
+                  )}
                   {m.status !== 'aborted' && m.status !== 'completed' && (
-                    <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleTransition(m, 'aborted')}>
-                      Abort
+                    <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'stop')}>
+                      Stop
                     </Button>
                   )}
                   <Button
@@ -184,13 +238,14 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
               <div className="flex flex-wrap gap-3 text-caption font-code text-muted">
                 <span>steps {steps.length}</span>
+                <span>checkpoints {checkpoints.length}</span>
                 <span>measured {typeof m.measured_spend_usd === 'number' ? `$${m.measured_spend_usd.toFixed(2)}` : '—'}</span>
                 <span>committed {typeof m.budget_committed_usd === 'number' ? `$${m.budget_committed_usd.toFixed(2)}` : '—'}</span>
                 {m.spend_basis && <span>basis {m.spend_basis}</span>}
                 {m.oversight && (
                   <span>
                     approvals {m.oversight.approvals_granted ?? 0}/{m.oversight.approvals_required ?? 0}
-                    {typeof m.oversight.human_minutes === 'number' ? ` · ${m.oversight.human_minutes.toFixed(1)} min` : ''}
+                    {typeof m.oversight.human_minutes === 'number' ? ` · ${m.oversight.human_minutes.toFixed(2)} min` : ''}
                   </span>
                 )}
               </div>
@@ -198,21 +253,43 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
               {m.blocker && <p className="text-caption text-danger">{m.blocker}</p>}
 
               {isOpen && (
-                <div className="rounded-control border border-border bg-page p-2.5 space-y-1.5 text-caption">
-                  <div className="font-semibold text-text">Step Timeline &amp; Report Receipt</div>
+                <div className="rounded-control border border-border bg-page p-2.5 space-y-2 text-caption">
+                  <div className="font-semibold text-text">Step Timeline, Folded Cards &amp; Blame-Before-Repair</div>
                   {steps.length === 0 ? (
                     <p className="text-muted">No steps executed yet for this mission.</p>
                   ) : (
-                    <ol className="space-y-1">
+                    <ol className="space-y-1.5">
                       {steps.map((step, idx) => (
-                        <li key={idx} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1 last:border-0">
-                          <span className="font-code text-text">
-                            #{step.index ?? idx + 1} · {step.kind || 'step'} {step.summary ? `— ${step.summary}` : ''}
-                          </span>
-                          <Badge tone={missionTone(step.status || 'neutral')}>{step.status || 'recorded'}</Badge>
+                        <li key={step.step_id ?? idx} className="space-y-1 border-b border-border pb-1.5 last:border-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-code text-text">
+                              #{step.index ?? idx + 1} · {step.kind || 'step'} {step.summary ? `— ${step.summary}` : ''}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {step.blame?.layer && (
+                                <Badge tone={step.blame.layer === 'execution_fault' ? 'warning' : 'danger'}>
+                                  blame: {step.blame.layer} → {step.blame.action}
+                                </Badge>
+                              )}
+                              <Badge tone={missionTone(step.status || 'neutral')}>{step.status || 'recorded'}</Badge>
+                            </div>
+                          </div>
+                          {step.reason && <div className="text-warning-ink font-code">{step.reason}</div>}
                         </li>
                       ))}
                     </ol>
+                  )}
+                  {checkpoints.length > 0 && (
+                    <div className="pt-1 border-t border-border space-y-1">
+                      <div className="font-semibold text-text">ESTRA Checkpoints ({checkpoints.length})</div>
+                      <div className="flex flex-wrap gap-1.5 font-code text-muted">
+                        {checkpoints.slice(0, 6).map((cp) => (
+                          <span key={cp.checkpoint_id} className="px-2 py-0.5 rounded-chip border border-border bg-surface">
+                            {cp.branch_label}@{cp.step_index} ({cp.checkpoint_id.slice(0, 14)})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   )}
                   {m.report?.report_sha256 && (
                     <div className="font-code text-muted break-all">

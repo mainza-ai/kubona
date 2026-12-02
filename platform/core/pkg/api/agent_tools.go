@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -838,25 +836,9 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if _, err := s.requireToolSession(ctx, "list_missions", a.SessionID); err != nil {
 				return nil, err
 			}
-			sdir, err := missionSessionDir(a.SessionID)
-			if err != nil {
-				return nil, err
-			}
-			entries, err := os.ReadDir(sdir)
+			out, err := s.listSessionMissions(a.SessionID)
 			if err != nil {
 				return map[string]any{"count": 0, "missions": []any{}}, nil
-			}
-			out := make([]map[string]any, 0, len(entries))
-			for _, e := range entries {
-				if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-					continue
-				}
-				var m map[string]any
-				if raw, rerr := os.ReadFile(filepath.Join(sdir, e.Name())); rerr == nil && json.Unmarshal(raw, &m) == nil {
-					if sid, _ := m["session_id"].(string); sid == a.SessionID {
-						out = append(out, m)
-					}
-				}
 			}
 			return map[string]any{"count": len(out), "missions": out}, nil
 		},
