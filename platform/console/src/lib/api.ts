@@ -6584,14 +6584,35 @@ export async function ingestQecSpool(body: {
 }
 
 export interface MissionStepRecord {
+  step_id?: string;
   index?: number;
   kind?: string;
   status?: string;
   summary?: string;
+  reason?: string;
   started_at?: string;
   finished_at?: string;
+  ended_at?: string;
   budget_usd?: number;
   error?: string;
+  blame?: {
+    layer?: string;
+    action?: string;
+    confidence?: number;
+    should_mutate_code?: boolean;
+    should_retry_identical?: boolean;
+  };
+  folded_card?: Record<string, unknown>;
+}
+
+export interface MissionCheckpointRecord {
+  checkpoint_id: string;
+  mission_id: string;
+  parent_checkpoint_id?: string;
+  step_index: number;
+  branch_label: string;
+  artifact_digest?: string;
+  created_at: string;
 }
 
 export interface MissionRecord {
@@ -6600,6 +6621,10 @@ export interface MissionRecord {
   objective: string;
   domain: string;
   status: string;
+  novelty_class?: string;
+  risk_level?: string;
+  checkpoint?: number;
+  lease_owner?: string;
   blocker?: string;
   spent_usd?: number | null;
   budget_committed_usd?: number;
@@ -6609,9 +6634,11 @@ export interface MissionRecord {
     approvals_required?: number;
     approvals_granted?: number;
     human_minutes?: number | null;
+    measured?: boolean;
     autonomy_mode?: string;
   };
   steps?: MissionStepRecord[];
+  checkpoints?: MissionCheckpointRecord[];
   report?: {
     signed?: boolean;
     success?: string;
@@ -6650,6 +6677,30 @@ export async function saveSessionMission(
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
     const checked = contract('missions.save', payload) as { ok: boolean; mission_id: string };
     return { ok: true, mission_id: checked.mission_id };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function runMissionAction(
+  sessionId: string,
+  missionId: string,
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint',
+  body?: Record<string, unknown>,
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions/${encodeURIComponent(missionId)}/${action}`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body ?? {}),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    return { ok: true, data: payload };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }
