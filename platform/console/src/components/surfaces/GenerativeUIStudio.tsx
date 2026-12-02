@@ -210,8 +210,8 @@ export function GenerativeUIStudio({
 
           {(showAll || view === 'circuit') && (
             <QuantumCircuitQIREditorWidget
-              qubits={qf?.qubit_count}
-              circuitDepth={qf?.circuit_depth}
+              qubits={receipts.circuit ? (receipts.circuit.qubits ?? undefined) : qf?.qubit_count}
+              circuitDepth={receipts.circuit ? (receipts.circuit.depth ?? undefined) : qf?.circuit_depth}
               qasm={receipts.circuit?.language === 'qasm' ? receipts.circuit.source : undefined}
               qirCode={receipts.circuit?.language === 'qir' ? receipts.circuit.source : undefined}
               jobId={receipts.circuit?.jobId}

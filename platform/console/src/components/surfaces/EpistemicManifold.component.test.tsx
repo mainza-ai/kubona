@@ -90,4 +90,25 @@ describe('EpistemicManifold verification chrome in a real browser', () => {
     expect(text).not.toContain('Loading epistemics');
     expect(text).not.toContain('illustrative');
   });
+
+  it('guards sentinel -1 amplitudes so -100% and unnormalized bars never render (E2E-07)', async () => {
+    const sentinel = campaignWith('COLLAPSED_VERIFIED', -1);
+    sentinel.epistemics!.beta_contested = -1;
+    sentinel.epistemics!.gamma_unverified = -1;
+    const screen = await render(<EpistemicManifold campaign={sentinel} />);
+    const text = screen.container.textContent ?? '';
+    expect(text).not.toContain('-100%');
+    expect(text).toContain('Tripartite amplitudes (α, β, γ) have not been evaluated yet');
+  });
+
+  it('normalizes unnormalized non-negative amplitudes to unit probability sum (E2E-07)', async () => {
+    const unnorm = campaignWith('PROJECTED', 1);
+    unnorm.epistemics!.beta_contested = 1;
+    unnorm.epistemics!.gamma_unverified = 1;
+    const screen = await render(<EpistemicManifold campaign={unnorm} />);
+    const text = screen.container.textContent ?? '';
+    // 1 / sqrt(3) ≈ 0.5774 -> 58% α mass (never 100% for (1,1,1))
+    expect(text).toContain('58%');
+    expect(text).not.toContain('-100%');
+  });
 });

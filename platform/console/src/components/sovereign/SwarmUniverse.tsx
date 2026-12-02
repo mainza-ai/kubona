@@ -242,8 +242,8 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
           title="Belief State"
           body={campaign?.epistemics?.statement || 'Awaiting epistemic state.'}
           rows={[
-            ['Corroborated α', `${campaign?.epistemics?.alpha_corroborated ?? '—'}`],
-            ['Contested β', `${campaign?.epistemics?.beta_contested ?? '—'}`],
+            ['Corroborated α', typeof campaign?.epistemics?.alpha_corroborated === 'number' && campaign.epistemics.alpha_corroborated >= 0 ? campaign.epistemics.alpha_corroborated.toFixed(3) : 'pending'],
+            ['Contested β', typeof campaign?.epistemics?.beta_contested === 'number' && campaign.epistemics.beta_contested >= 0 ? campaign.epistemics.beta_contested.toFixed(3) : 'pending'],
             ['Literature drift', litDrift != null ? `${litDrift.toFixed(2)} mHa` : '—'],
           ]}
           forceOpen={openCard === 'formalist'}

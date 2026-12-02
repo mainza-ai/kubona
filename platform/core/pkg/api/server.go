@@ -1312,15 +1312,17 @@ func (s *Server) handleEpistemics(w http.ResponseWriter, r *http.Request) {
 			if cs.Epistemics != nil {
 				ep := cs.Epistemics
 				claimID := fmt.Sprintf("claim-%s", strings.ToLower(cs.QuantumFactors.TargetMolecule))
+				a, b, g, eval := normalizeEpistemicAmplitudes(ep.AlphaCorroborated, ep.BetaContested, ep.GammaUnverified)
 				active = []map[string]any{{
-					"claim_id":   claimID,
-					"record_id":  "",
-					"statement":  ep.Statement,
-					"alpha_corr": ep.AlphaCorroborated,
-					"beta_cont":  ep.BetaContested,
-					"gamma_unv":  ep.GammaUnverified,
-					"collapsed":  ep.Status == "COLLAPSED_VERIFIED",
-					"status":     ep.Status,
+					"claim_id":             claimID,
+					"record_id":            "",
+					"statement":            ep.Statement,
+					"alpha_corr":           a,
+					"beta_cont":            b,
+					"gamma_unv":            g,
+					"amplitudes_evaluated": eval,
+					"collapsed":            ep.Status == "COLLAPSED_VERIFIED",
+					"status":               ep.Status,
 				}}
 			}
 		}
@@ -1341,24 +1343,27 @@ func (s *Server) handleEpistemics(w http.ResponseWriter, r *http.Request) {
 				best = rank[r.Verdict]
 				recordID = r.ID
 				claimStatus = r.Verdict
+				a, b, g, eval := normalizeEpistemicAmplitudes(r.Alpha, r.Beta, r.Gamma)
 				if len(active) == 0 {
 					active = []map[string]any{{
-						"claim_id":   "claim-" + r.ID,
-						"record_id":  r.ID,
-						"statement":  r.Statement,
-						"alpha_corr": r.Alpha,
-						"beta_cont":  r.Beta,
-						"gamma_unv":  r.Gamma,
-						"collapsed":  r.Verdict == "verified",
-						"status":     strings.ToUpper(r.Verdict),
+						"claim_id":             "claim-" + r.ID,
+						"record_id":            r.ID,
+						"statement":            r.Statement,
+						"alpha_corr":           a,
+						"beta_cont":            b,
+						"gamma_unv":            g,
+						"amplitudes_evaluated": eval,
+						"collapsed":            r.Verdict == "verified",
+						"status":               strings.ToUpper(r.Verdict),
 					}}
 				} else {
 					active[0]["statement"] = r.Statement
 					active[0]["status"] = strings.ToUpper(r.Verdict)
 					active[0]["collapsed"] = r.Verdict == "verified"
-					active[0]["alpha_corr"] = r.Alpha
-					active[0]["beta_cont"] = r.Beta
-					active[0]["gamma_unv"] = r.Gamma
+					active[0]["alpha_corr"] = a
+					active[0]["beta_cont"] = b
+					active[0]["gamma_unv"] = g
+					active[0]["amplitudes_evaluated"] = eval
 				}
 			}
 		}
@@ -1376,6 +1381,23 @@ func (s *Server) handleEpistemics(w http.ResponseWriter, r *http.Request) {
 		"canonical_anchor":     canonicalAnchor,
 		"active_wavefunctions": active,
 	})
+}
+
+// normalizeEpistemicAmplitudes converts stored tripartite amplitudes into
+// JSON-safe unit-normalized values (|α|² + |β|² + |γ|² = 1). Sentinel negative
+// values (e.g. -1 written by VQE replans before claim_eval/Tribunal) return
+// nil values with evaluated=false so clients never render -100% or (-1)²=1.0.
+func normalizeEpistemicAmplitudes(a, b, g float64) (any, any, any, bool) {
+	if math.IsNaN(a) || math.IsInf(a, 0) || a < 0 ||
+		math.IsNaN(b) || math.IsInf(b, 0) || b < 0 ||
+		math.IsNaN(g) || math.IsInf(g, 0) || g < 0 {
+		return nil, nil, nil, false
+	}
+	norm := math.Sqrt(a*a + b*b + g*g)
+	if norm <= 1e-9 {
+		return 0.0, 0.0, 1.0, true
+	}
+	return a / norm, b / norm, g / norm, true
 }
 
 func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
@@ -4112,25 +4134,49 @@ func (s *Server) handleChatTribunal(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	flusher, _ := w.(http.Flusher)
+	var sseMu sync.Mutex
 	emit := func(event string, data any) {
 		raw, merr := json.Marshal(data)
 		if merr != nil {
 			return
 		}
+		sseMu.Lock()
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, raw)
 		if flusher != nil {
 			flusher.Flush()
 		}
+		sseMu.Unlock()
 	}
 	emit("start", map[string]any{
 		"session_id": req.SessionID,
 		"roles":      []string{"ansatz-scout", "disconfirmation-officer", "device-auditor", "epistemic-scribe"},
 	})
+	keepaliveDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-keepaliveDone:
+				return
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				sseMu.Lock()
+				_, _ = fmt.Fprint(w, ": keepalive\n\n")
+				if flusher != nil {
+					flusher.Flush()
+				}
+				sseMu.Unlock()
+			}
+		}
+	}()
 	onTurn := func(turn agents.TribunalTurn) {
 		baseOnTurn(turn)
 		emit("turn", turn)
 	}
 	res, err := s.collective.ExecuteTribunalWithSession(r.Context(), s.llmClient, s.bridgeClient(), s.memoryStore, req.SessionID, req.Prompt, onTurn)
+	close(keepaliveDone)
 	if err != nil {
 		if tribIdem != nil && tribIdem.active {
 			_, _ = s.ledger.IdemComplete(tribIdem.sessionID, tribIdem.requestID, http.StatusInternalServerError, "text", err.Error())
