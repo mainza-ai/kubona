@@ -599,12 +599,19 @@ func (s *Server) deriveServerSideDiscoveryClaim(
 	}
 	claimID := strings.TrimSpace(req.ClaimID)
 	codeName := strings.TrimSpace(req.CodeName)
-	evalJobID := strings.TrimSpace(req.EvalJobID)
-	simJobID := strings.TrimSpace(req.SimJobID)
-	baseSimJobID := strings.TrimSpace(req.BaselineSimJobID)
-	heldOutJobID := strings.TrimSpace(req.HeldOutSimJobID)
-	heldOutBaseJobID := strings.TrimSpace(req.HeldOutBaselineSimJob)
-	reproJobID := strings.TrimSpace(req.ReproSimJobID)
+	normalizeJobID := func(raw string) string {
+		id := strings.TrimSpace(raw)
+		if strings.HasPrefix(id, "qec_") {
+			return strings.TrimPrefix(id, "qec_")
+		}
+		return id
+	}
+	evalJobID := normalizeJobID(req.EvalJobID)
+	simJobID := normalizeJobID(req.SimJobID)
+	baseSimJobID := normalizeJobID(req.BaselineSimJobID)
+	heldOutJobID := normalizeJobID(req.HeldOutSimJobID)
+	heldOutBaseJobID := normalizeJobID(req.HeldOutBaselineSimJob)
+	reproJobID := normalizeJobID(req.ReproSimJobID)
 
 	evalJob, err := s.jobRunner.GetJob(evalJobID)
 	if err != nil || evalJob == nil || evalJob.SessionID != sessionID {

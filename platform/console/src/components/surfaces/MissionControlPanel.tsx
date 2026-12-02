@@ -47,7 +47,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     setBusy(true);
     setError('');
     setNotice('');
-    const missionId = `msn_${Date.now().toString(36)}`;
+    const missionId = `mis_${Date.now().toString(36)}`;
     const res = await saveMission(sessionId, {
       mission_id: missionId,
       session_id: sessionId,
