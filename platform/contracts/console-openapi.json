@@ -11452,7 +11452,9 @@
       }
     }
   },
-  "x-kubona-unmodeled-functions": [],
+  "x-kubona-unmodeled-functions": [
+    "runMissionAction"
+  ],
   "x-kubona-client-only-functions": [
     "apiFetch",
     "configureApiBase",
