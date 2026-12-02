@@ -93,7 +93,7 @@ class PremiseGraphIndex:
             idx.add_node(
                 PremiseNode(
                     name=name,
-                    module=str(l.get("module") or "KubonaLibrary.QecCore"),
+                    module=str(lemma.get("module") or "KubonaLibrary.QecCore"),
                     statement=stmt,
                     guidance=guid,
                     dependencies=tuple(dict.fromkeys(explicit_deps + inferred)),
