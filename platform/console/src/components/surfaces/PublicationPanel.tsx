@@ -37,6 +37,7 @@ import {
 } from '@/domain/publication';
 import type { LiteratureRecord } from '@/types';
 import { signManuscriptWithCustody } from '@/lib/mandates';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { PublicationPreview } from './PublicationPreview';
 
 interface PublicationPanelProps {
@@ -97,6 +98,10 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [affiliation, setAffiliation] = useState('');
   const [correspondingAuthor, setCorrespondingAuthor] = useState('');
   const [authorOrcid, setAuthorOrcid] = useState('');
+  const [primaryCreditRoles, setPrimaryCreditRoles] = useState('Conceptualization, Methodology, Software');
+  const [coAuthors, setCoAuthors] = useState<Array<{ name: string; affiliation: string; orcid: string; creditRoles: string }>>([]);
+  const [sectionOverrides, setSectionOverrides] = useState<Record<string, string>>({});
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [competingInterests, setCompetingInterests] = useState('');
   const [funding, setFunding] = useState('');
   const [license, setLicense] = useState('CC-BY-4.0 / Apache-2.0');
@@ -349,16 +354,30 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   };
 
   const buildStructuredAuthors = (): StructuredAuthor[] | undefined => {
+    const out: StructuredAuthor[] = [];
     const name = correspondingAuthor.trim().replace(/\s*<[^>]+>\s*$/, '').trim();
-    if (!name && !authorOrcid.trim()) return undefined;
-    const emailMatch = correspondingAuthor.match(/<([^>]+)>/);
-    return [{
-      name: name || 'Kubona Operator',
-      ...(affiliation.trim() ? { affiliation: affiliation.trim() } : {}),
-      ...(authorOrcid.trim() ? { orcid: authorOrcid.trim() } : {}),
-      ...(emailMatch?.[1] ? { email: emailMatch[1].trim() } : {}),
-      corresponding: true,
-    }];
+    if (name || authorOrcid.trim()) {
+      const roles = primaryCreditRoles.split(',').map((r) => r.trim()).filter(Boolean);
+      out.push({
+        name: name || 'Kubona Operator',
+        ...(affiliation.trim() ? { affiliation: affiliation.trim() } : {}),
+        ...(authorOrcid.trim() ? { orcid: authorOrcid.trim() } : {}),
+        ...(roles.length > 0 ? { credit_roles: roles } : {}),
+        corresponding: true,
+      });
+    }
+    for (const co of coAuthors) {
+      const coName = co.name.trim();
+      if (!coName) continue;
+      const roles = co.creditRoles.split(',').map((r) => r.trim()).filter(Boolean);
+      out.push({
+        name: coName,
+        ...(co.affiliation.trim() ? { affiliation: co.affiliation.trim() } : {}),
+        ...(co.orcid.trim() ? { orcid: co.orcid.trim() } : {}),
+        ...(roles.length > 0 ? { credit_roles: roles } : {}),
+      });
+    }
+    return out.length > 0 ? out : undefined;
   };
 
   const downloadArtifact = async (name: string) => {
@@ -454,14 +473,67 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       </div>
 
       <details className="rounded-control border border-border bg-surface px-3 py-2 text-label">
-        <summary className="cursor-pointer font-medium text-text">Scholarly metadata &amp; ORCID (required for empirical hardware deposit)</summary>
+        <summary className="cursor-pointer font-medium text-text">Scholarly metadata, ORCID &amp; CRediT authors (required for empirical hardware deposit)</summary>
+        <p id="pub-scholarly-help" className="mt-1 text-caption text-muted">
+          Enter institution affiliation, ORCID (0000-0000-0000-0000), and comma-separated CRediT roles (e.g. Conceptualization, Investigation, Writing).
+        </p>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Field label="Affiliation" value={affiliation} onChange={(e) => setAffiliation(e.target.value)} placeholder="Institution / Lab" />
-          <Field label="Corresponding author" value={correspondingAuthor} onChange={(e) => setCorrespondingAuthor(e.target.value)} placeholder="Name <email>" />
-          <Field label="Author ORCID" value={authorOrcid} onChange={(e) => setAuthorOrcid(e.target.value)} placeholder="0000-0002-1825-0097" />
+          <Field label="Affiliation" aria-describedby="pub-scholarly-help" value={affiliation} onChange={(e) => setAffiliation(e.target.value)} placeholder="Institution / Lab" />
+          <Field label="Corresponding author" aria-describedby="pub-scholarly-help" value={correspondingAuthor} onChange={(e) => setCorrespondingAuthor(e.target.value)} placeholder="Name <email>" />
+          <Field label="Author ORCID" aria-describedby="pub-scholarly-help" value={authorOrcid} onChange={(e) => setAuthorOrcid(e.target.value)} placeholder="0000-0002-1825-0097" />
+          <Field label="CRediT roles" aria-describedby="pub-scholarly-help" value={primaryCreditRoles} onChange={(e) => setPrimaryCreditRoles(e.target.value)} placeholder="Conceptualization, Methodology, Software" />
           <Field label="Competing interests" value={competingInterests} onChange={(e) => setCompetingInterests(e.target.value)} placeholder="None declared" />
           <Field label="Funding" value={funding} onChange={(e) => setFunding(e.target.value)} placeholder="Grant / infrastructure" />
           <Field label="License" value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0 / Apache-2.0" />
+        </div>
+        <div className="mt-3 space-y-2 border-t border-border pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-caption font-semibold text-muted">Additional co-authors ({coAuthors.length})</span>
+            <Button
+              size="compact"
+              variant="ghost"
+              onClick={() => setCoAuthors((prev) => [...prev, { name: '', affiliation: '', orcid: '', creditRoles: 'Investigation, Validation' }])}
+            >
+              Add co-author
+            </Button>
+          </div>
+          {coAuthors.map((co, idx) => (
+            <div key={`coauthor-${idx}`} className="grid grid-cols-1 gap-2 rounded-row border border-border bg-card p-2 sm:grid-cols-4">
+              <Field
+                label={`Co-author ${idx + 1} name`}
+                value={co.name}
+                onChange={(e) => setCoAuthors((prev) => prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)))}
+                placeholder="Full name"
+              />
+              <Field
+                label={`Co-author ${idx + 1} affiliation`}
+                value={co.affiliation}
+                onChange={(e) => setCoAuthors((prev) => prev.map((row, i) => (i === idx ? { ...row, affiliation: e.target.value } : row)))}
+                placeholder="Institution"
+              />
+              <Field
+                label={`Co-author ${idx + 1} ORCID`}
+                value={co.orcid}
+                onChange={(e) => setCoAuthors((prev) => prev.map((row, i) => (i === idx ? { ...row, orcid: e.target.value } : row)))}
+                placeholder="0000-0000-0000-0000"
+              />
+              <div className="flex items-end gap-1">
+                <Field
+                  label={`Co-author ${idx + 1} CRediT`}
+                  value={co.creditRoles}
+                  onChange={(e) => setCoAuthors((prev) => prev.map((row, i) => (i === idx ? { ...row, creditRoles: e.target.value } : row)))}
+                  placeholder="Investigation, Validation"
+                />
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => setCoAuthors((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  Remove
+                </Button>
+              </div>
+            </div>
+          ))}
         </div>
         {selected && (selected.manuscript.state === 'draft' || selected.manuscript.state === 'reviewed') && (
           <div className="mt-2 flex items-center gap-2">
@@ -618,6 +690,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               size="compact"
               variant={selected.manuscript.state === 'draft' || selected.manuscript.state === 'reviewed' ? 'primary' : 'secondary'}
               pending={busy === 'build'}
+              disabled={selected.manuscript.state === 'signed' || selected.manuscript.state === 'deposit_ready'}
+              title={
+                selected.manuscript.state === 'signed' || selected.manuscript.state === 'deposit_ready'
+                  ? 'Signed manuscripts are immutable; create a new editable revision to rebuild.'
+                  : undefined
+              }
               onClick={() => void run('build', async () => {
                 const res = await buildManuscript(sessionId, selected.manuscript.id);
                 return res.ok ? res : { ok: false as const, error: res.error };
@@ -625,6 +703,19 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             >
               Build PDF
             </Button>
+            {selected.manuscript.state === 'draft' && error && /source_changed|source changed/i.test(error) && (
+              <Button
+                size="compact"
+                variant="secondary"
+                pending={busy === 'build-resync'}
+                onClick={() => void run('build-resync', async () => {
+                  const res = await buildManuscript(sessionId, selected.manuscript.id, { resyncTemplate: true });
+                  return res.ok ? res : { ok: false as const, error: res.error };
+                }, 'Resynced draft hash to latest template and built PDF.')}
+              >
+                Resync &amp; rebuild
+              </Button>
+            )}
             <Button
               size="compact"
               pending={busy === 'export-rocrate'}
@@ -661,7 +752,18 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   size="compact"
                   variant="ghost"
                   pending={busy === 'delete'}
-                  onClick={() => void (async () => {
+                  onClick={() => setDeleteConfirmOpen(true)}
+                >
+                  Delete draft
+                </Button>
+                <ConfirmDialog
+                  open={deleteConfirmOpen}
+                  title="Delete unsigned manuscript draft?"
+                  body={`Permanently delete draft "${selected.manuscript.title}" (${selected.manuscript.id}) and its local draft artifacts?`}
+                  confirmLabel="Delete draft"
+                  danger
+                  busy={busy === 'delete'}
+                  onConfirm={() => void (async () => {
                     setBusy('delete');
                     setError(null);
                     setNotice(null);
@@ -669,6 +771,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     if (!res.ok) {
                       setError(res.error);
                     } else {
+                      setDeleteConfirmOpen(false);
                       setSelected(null);
                       setVerification(null);
                       setDepositManifest(null);
@@ -677,9 +780,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     }
                     setBusy(null);
                   })()}
-                >
-                  Delete draft
-                </Button>
+                  onCancel={() => { if (busy !== 'delete') setDeleteConfirmOpen(false); }}
+                />
               </>
             )}
             {selected.manuscript.state !== 'draft' && (
@@ -857,6 +959,23 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 <Field label="Funding" value={funding} onChange={(e) => setFunding(e.target.value)} placeholder="Grant / infrastructure" />
                 <Field label="License" value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0 / Apache-2.0" />
               </div>
+              <details className="rounded-row border border-border bg-card px-2.5 py-2">
+                <summary className="cursor-pointer text-caption font-semibold text-text">
+                  Narrative section overrides (optional)
+                </summary>
+                <div className="mt-2 space-y-2">
+                  {(['methodology', 'discussion', 'limitations'] as const).map((secKey) => (
+                    <TextArea
+                      key={secKey}
+                      label={`Override: ${secKey}`}
+                      value={sectionOverrides[secKey] ?? ''}
+                      onChange={(e) => setSectionOverrides((prev) => ({ ...prev, [secKey]: e.target.value }))}
+                      rows={2}
+                      placeholder={`Optional custom ${secKey} prose (leave blank to use deterministic ledger synthesis)`}
+                    />
+                  ))}
+                </div>
+              </details>
               <div className="flex gap-2">
                 <Button
                   size="compact"
@@ -869,9 +988,16 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
                     if (funding.trim()) scholarly.funding = funding.trim();
                     if (license.trim()) scholarly.license = license.trim();
+                    const cleanedOverrides: Record<string, string> = {};
+                    for (const [k, v] of Object.entries(sectionOverrides)) {
+                      if (v.trim()) cleanedOverrides[k] = v.trim();
+                    }
+                    const structuredAuthors = buildStructuredAuthors();
                     const res = await updateManuscriptDraft(sessionId, selected.manuscript.id, {
                       title: draftTitle,
                       abstract: draftAbstract,
+                      ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
+                      ...(Object.keys(cleanedOverrides).length > 0 ? { section_overrides: cleanedOverrides } : {}),
                       ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
                     });
                     if (res.ok) setEditingDraft(false);

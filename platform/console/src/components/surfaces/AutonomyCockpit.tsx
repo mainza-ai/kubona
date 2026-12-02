@@ -476,7 +476,7 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
         <OversightGovernancePanel sessionId={session?.id ?? ''} />
         <AutoresearchPanel sessionId={session?.id ?? ''} />
         <WorkflowPanel sessionId={session?.id ?? ''} />
-        <ObligationsPanel />
+        <ObligationsPanel sessionId={session?.id ?? ''} />
       </div>
 
       {/* Bottom Footer: Emergency Pause & Progressive Disclosure */}

@@ -369,16 +369,32 @@ export function QecDiscoveryStudio({
     }
   };
 
-  const handleLintReport = async () => {
+  const handleLintReport = async (overrideMarkdown?: string) => {
     setLintBusy(true);
     setErrorMsg(null);
     try {
-      const res = await lintQecReport(reportText, sessionId || undefined);
+      const targetText = typeof overrideMarkdown === 'string' ? overrideMarkdown : reportText;
+      const res = await lintQecReport(targetText, sessionId || undefined);
       setLintResult(res);
       if (res.error) setErrorMsg(res.error);
     } finally {
       setLintBusy(false);
     }
+  };
+
+  const handleLintRun = async (run: QecRunRecord) => {
+    const summaryMd = [
+      `# QEC Run ${run.run_id}`,
+      `- Family: ${run.code_family || 'css'} [[${run.n}, ${run.k}, ${run.d_proved || '?'}]]`,
+      `- Schedule: ${run.schedule_id} | Decoder: ${run.decoder} | Noise: ${run.noise_model} (p=${run.p_physical}, r=${run.rounds}, basis=${run.basis})`,
+      run.shots > 0
+        ? `- Measured LER: ${run.logical_error_rate.toFixed(6)} (${run.errors}/${run.shots}), Wilson CI [${run.ci_low.toFixed(6)}, ${run.ci_high.toFixed(6)}]`
+        : `- Distance proof: d_proved=${run.d_proved || '?'}`,
+      `- Status: ${run.execution_status} / ${run.measurement_status} / ${run.scientific_outcome}`,
+    ].join('\n');
+    setReportText(summaryMd);
+    setSection('preflight');
+    await handleLintReport(summaryMd);
   };
 
   const handleSpoolIngest = async () => {
@@ -1096,6 +1112,9 @@ export function QecDiscoveryStudio({
                             </Button>
                             <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => handleUseInGate7(run)}>
                               Gate-7
+                            </Button>
+                            <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleLintRun(run)}>
+                              Lint Run
                             </Button>
                             <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleCopyReplay(run.run_id)}>
                               {copiedRunId === run.run_id ? 'Copied' : 'Copy replay'}
