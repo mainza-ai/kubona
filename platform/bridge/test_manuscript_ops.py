@@ -427,5 +427,36 @@ def test_discovery_dossier_compiles_with_escaped_ampersand_and_conjecture_run():
     assert "conj-1" in results
 
 
+@requires_tex
+@pytest.mark.parametrize("layout_profile", ["twocolumn", "single"])
+def test_twocolumn_and_single_tables_never_overflow_hbox(layout_profile: str):
+    """Multi-column tables must use table* + \\linewidth so twocolumn and single
+    PDFs compile with zero Overfull \\hbox warnings across all sections."""
+    campaign = {
+        "target_system": "Multi-Domain Quantum & QEC Verification",
+        "experiments": [
+            {"job_id": "fe1c7377-1111-4444-8888-aaaaaaaaaaaa", "kind": "spin_chain", "model": "tfim", "n_sites": 4, "energy": -4.767041, "energy_exact": -4.758770, "delta_mha": 8.271, "ci95_mha": 1.2, "measured": True, "shots": 4096, "seed": 7, "two_qubit_gate_count": 12, "backend": "qiskit-aer-simulator"},
+            {"job_id": "1f4b9983-3333-4444-8888-cccccccccccc", "kind": "vqe", "molecule": "H2", "bond_distance": 0.7414, "energy": -1.139620, "fci_exact_energy": -1.137270, "delta_mha": 2.350, "ci95_mha": 2.8, "measured": True, "shots": 16384, "seed": 7, "two_qubit_gate_count": 4, "circuit_sha256": "deadbeef1234567890", "counts_sha256": "cafebabe1234567890", "backend": "qiskit-aer-simulator"},
+            {"job_id": "6b3b2879-cbcf-421c-a7ea-257e802f3b09", "kind": "qec_code_eval", "code_name": "steane_7_1_3", "n": 7, "k": 1, "d": 3, "d_kind": "proved", "fom": 1.2857, "measured": True, "backend": "HiGHS MILP / GF(2)"},
+            {"job_id": "ea747596-4444-4444-8888-dddddddddddd", "kind": "qec_memory_sim", "code_name": "surface_d3", "n": 17, "k": 1, "d": 3, "d_circ": 3, "ler": 0.0135, "ci_low": 0.0093, "ci_high": 0.0196, "decoder": "pymatching", "decoder_latency_us": 1.8, "shots": 2000, "p_physical": 0.003, "rounds": 3, "basis": "z", "measured": True, "backend": "Stim + PyMatching"},
+            {"job_id": "b5bb4c1d-6666-4444-8888-ffffffffffff", "kind": "qaoa_run", "measured_cut": 8.8992, "optimal_cut": 10, "approximation_ratio": 0.8899, "ratio_ci95": [0.875, 0.905], "shots": 16384, "seed": 7, "measured": True, "backend": "qiskit-aer-simulator"},
+        ],
+    }
+    resp = manuscript_ops.run(_req(
+        campaign=campaign,
+        layout_profile=layout_profile,
+        build=True,
+        source_date_epoch=1700000000,
+    ))
+    assert resp["ok"], resp
+    all_latex = "\n".join(s["latex"] for s in resp["sections"])
+    assert r"\begin{table}[" not in all_latex, "non-starred table float overflows twocolumn"
+    assert r"\begin{tabularx}{\textwidth}" not in all_latex, "tabularx must use \\linewidth, not \\textwidth"
+    log = resp["build"].get("log") or ""
+    overfulls = [line for line in log.splitlines() if r"Overfull \hbox" in line]
+    assert overfulls == [], f"{layout_profile} had Overfull \\hbox warnings: {overfulls}"
+
+
+
 
 

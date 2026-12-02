@@ -320,9 +320,10 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
     if has_hw and cal_by_backend:
         tlines = [
             r"\subsection*{Quantum Processor Calibration Profile}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}lXlccc@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlccc@{}}",
             r"\toprule",
             r"Processor & Snapshot / Version & Calibrated (UTC) & Fresh & 2Q Error & Readout Err. \\",
             r"\midrule",
@@ -338,7 +339,7 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
             r"\end{tabularx}",
             r"\caption{Live quantum hardware calibration metadata recorded at execution time.}",
             r"\label{tab:methods-calibration}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         parts.append("\n".join(tlines))
 
@@ -470,9 +471,10 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
     if isinstance(admet_rows, list) and admet_rows:
         alines = [
             r"\subsection*{ADMET \& PAINS Candidate Triage}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}Xrrrrl@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrrr>{\raggedright\arraybackslash}X@{}}",
             r"\toprule",
             r"Scaffold & MW & cLogP & TPSA & QED & PAINS Alerts \\",
             r"\midrule",
@@ -494,7 +496,7 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             r"\end{tabularx}",
             r"\caption{ADMET and PAINS screening prior to quantum resource allocation.}",
             r"\label{tab:admet-pains}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         paragraphs.append("\n".join(alines))
 
@@ -509,9 +511,10 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(hyps, list) and hyps:
         hlines = [
             r"\subsection*{Hypothesis Registry \& Elo Tournament}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}lXlr@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlr@{}}",
             r"\toprule",
             r"ID & Hypothesis Statement & Status & Elo \\",
             r"\midrule",
@@ -529,7 +532,7 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
             r"\end{tabularx}",
             r"\caption{Persisted campaign hypotheses and evidence-gated Elo tournament outcomes.}",
             r"\label{tab:hypotheses}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         parts.append("\n".join(hlines))
 
@@ -538,9 +541,10 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(preds, list) and preds:
         plines = [
             r"\subsection*{Pre-Registered Prediction Vault \& Calibration}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}Xrrr@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrr@{}}",
             r"\toprule",
             r"Pre-Registered Claim & Predicted & Observed & Status / $z$ \\",
             r"\midrule",
@@ -558,7 +562,7 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
             r"\end{tabularx}",
             r"\caption{Pre-registered quantitative predictions evaluated against measured outcomes.}",
             r"\label{tab:predictions}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         parts.append("\n".join(plines))
 
@@ -702,9 +706,10 @@ def build_economics_governance_section(rows: List[Dict[str, Any]], evidence: Dic
     lines = [
         "For enterprise, industrial, and funding-agency evaluation (e.g., DARPA QBI utility-scale V\\&V), "
         "scientific accuracy must be weighed alongside execution cost and governance integrity.",
-        r"\begin{table}[tbp]",
+        r"\begin{table*}[tp]",
         r"\centering\small",
-        r"\begin{tabularx}{\textwidth}{@{}lX@{}}",
+        r"\setlength{\tabcolsep}{5pt}",
+        r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}",
         r"\toprule",
         r"Governance / Economic Dimension & Verified Campaign Measurement \\",
         r"\midrule",
@@ -718,7 +723,7 @@ def build_economics_governance_section(rows: List[Dict[str, Any]], evidence: Dic
         r"\end{tabularx}",
         r"\caption{Utility-vs-cost accounting and sovereign governance certification matrix.}",
         r"\label{tab:economics-governance}",
-        r"\end{table}",
+        r"\end{table*}",
     ]
     return "\n".join(lines)
 
@@ -738,9 +743,10 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
         part_label = "" if len(rows) <= chunk_size else f" (Part {chunk_idx // chunk_size + 1})"
         lbl_tex = r"\label{tab:full-provenance}" if chunk_idx == 0 else ""
         lines = [
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}lXllllr@{}}",
+            r"\setlength{\tabcolsep}{3.5pt}",
+            r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xlr@{}}",
             r"\toprule",
             r"Short ID & Full Ledger Job UUID & Vendor Ref & Req. Backend & Actual Backend & Calib. Snapshot & Shots \\",
             r"\midrule",
@@ -763,7 +769,7 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
             r"\bottomrule",
             r"\end{tabularx}",
             rf"\caption{{Complete ledger and hardware provenance manifest{part_label}.}}{lbl_tex}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         out_blocks.append("\n".join(lines))
     return "\n\n".join(out_blocks)

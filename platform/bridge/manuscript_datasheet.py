@@ -404,11 +404,12 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         f"and measurement histograms in {_breakable_path('supplement/counts/<job_id>.json')} when "
         "shot-level counts are emitted.",
         "",
-        r"\begin{table}[tbp]",
+        r"\begin{table*}[tp]",
         r"\centering\scriptsize",
-        r"\begin{tabularx}{\textwidth}{@{}lXrrrrll@{}}",
+        r"\setlength{\tabcolsep}{3.5pt}",
+        r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrrrrll@{}}",
         r"\toprule",
-        r"Job & Backend & Seed & Shots & 2Q Gates & Usage (s) & Circuit SHA-256 & Counts SHA-256 \\",
+        r"Job & Backend & Seed & Shots & 2Q Gates & Usage (s) & Circuit SHA & Counts SHA \\",
         r"\midrule",
     ]
     from manuscript_ops import _infer_row_backend
@@ -434,7 +435,7 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         r"\end{tabularx}",
         r"\caption{Experiment Datasheet summary (seeds, shots, two-qubit gate counts, QPU usage, and content-addressed circuit/counts checksums).}",
         r"\label{tab:experiment-datasheet}",
-        r"\end{table}",
+        r"\end{table*}",
     ])
 
     # R4: Hardware layout & per-qubit calibration summary when physical layout or calibration exists
@@ -446,9 +447,10 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         lines.extend([
             "",
             r"\subsection*{Hardware Layout and Calibration Provenance}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}llXlrrr@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xlrrr@{}}",
             r"\toprule",
             r"Job & Backend & Qubits & T1/T2 (us) & RO Err & 2Q Err & Snapshot \\",
             r"\midrule",
@@ -493,7 +495,7 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
             r"\end{tabularx}",
             r"\caption{Hardware layout, used physical qubits, and calibration snapshot mapping. T1/T2 and readout are per used qubit when the snapshot captured them; otherwise device medians are marked (device).}",
             r"\label{tab:hw-calibration}",
-            r"\end{table}",
+            r"\end{table*}",
         ])
 
     # R5: Classical reference & solver settings table (per-molecule / DMRG / QEC parameters)
@@ -506,9 +508,10 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         lines.extend([
             "",
             r"\subsection*{Classical Reference and Solver Settings}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}lXlll@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xl@{}}",
             r"\toprule",
             r"Job & Target / Model & Basis / Decoder & Space / Parameters & Depth / Shots \\",
             r"\midrule",
@@ -551,7 +554,7 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
             r"\end{tabularx}",
             r"\caption{Classical anchor, QEC decoder, and solver configuration per settled job (software lock hash archived in \texttt{supplement/environment.json}).}",
             r"\label{tab:solver-settings}",
-            r"\end{table}",
+            r"\end{table*}",
         ])
     return "\n".join(lines)
 
@@ -581,9 +584,10 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
         "Entries without a retained shot-level interval are explicitly tagged \\texttt{point estimate} "
         "and must not be read as statistically separated claims.",
         "",
-        r"\begin{table}[tbp]",
+        r"\begin{table*}[tp]",
         r"\centering\scriptsize",
-        r"\begin{tabularx}{\textwidth}{@{}lXlrrrl@{}}",
+        r"\setlength{\tabcolsep}{4pt}",
+        r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
         r"\toprule",
         r"Job & Experiment & Mode & Value & Reference & Metric (Unit) & Interval / Status \\",
         r"\midrule",
@@ -657,7 +661,7 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
         r"\end{tabularx}",
         r"\caption{Uncertainty, QAOA count-derived 95\% ratio CI, QEC Wilson CI, and error-mitigation (ZNE/CDR/VD) audit table. Mitigated points remain explicitly separated from raw measurements.}",
         r"\label{tab:uncertainty-audit}",
-        r"\end{table}",
+        r"\end{table*}",
     ])
     ablation_rows = [
         r for r in relevant
@@ -667,9 +671,10 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
         lines.extend([
             "",
             r"\subsection*{Same-Batch Error-Mitigation Ablation (Raw $\to$ Readout $\to$ Z2 Symmetry $\to$ CDR)}",
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}lXrrr@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrrr@{}}",
             r"\toprule",
             r"Job & Layer & Energy (Ha) & $|\Delta|$ (mHa) & 95\% CI (mHa) \\",
             r"\midrule",
@@ -695,7 +700,7 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
             r"\end{tabularx}",
             r"\caption{Same-batch four-layer ablation computed from one hardware batch (zero extra QPU jobs for baseline comparisons).}",
             r"\label{tab:qem-ablation}",
-            r"\end{table}",
+            r"\end{table*}",
         ])
     return "\n".join(lines)
 
