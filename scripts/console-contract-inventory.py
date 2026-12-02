@@ -78,6 +78,9 @@ def normalize(path: str) -> str:
     path = re.sub(r"\$\{encodeURIComponent\(([^)]*)\)\}", r":\1", path)
     path = re.sub(r"\$\{([^}]*)\}", r":\1", path)
     path = re.sub(r"\{([^}]+)\}", r":\1", path)
+    # Strip trailing query-string template variables like :qs or :qstr so they
+    # never leak into OpenAPI path parameter keys.
+    path = re.sub(r":(?:qs|qstr|query|queryString)$", "", path)
     path = re.sub(r"//+", "/", path)
     path = re.sub(r"(?<!/):id", "", path)
     return path.rstrip("/") if not path.endswith("/") else path

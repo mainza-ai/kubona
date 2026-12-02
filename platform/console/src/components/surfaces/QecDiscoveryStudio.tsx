@@ -13,6 +13,7 @@ import {
   fetchQecNotebook,
   fetchQecRuns,
   fetchSessionDiscoveryClaims,
+  ingestQecSpool,
   lintQecReport,
   reverifySessionDiscoveryClaims,
   runExperiment,
@@ -214,12 +215,15 @@ export function QecDiscoveryStudio({
   const [signSig, setSignSig] = useState('');
   const [gate7Busy, setGate7Busy] = useState(false);
 
-  // Notebook append state
+  // Notebook append + air-gapped spool ingest state
   const [nbType, setNbType] = useState<'decision' | 'observation' | 'question' | 'lesson-candidate'>('observation');
   const [nbAuthor, setNbAuthor] = useState('researcher');
   const [nbBody, setNbBody] = useState('');
   const [nbRunIds, setNbRunIds] = useState('');
   const [nbBusy, setNbBusy] = useState(false);
+  const [spoolRunId, setSpoolRunId] = useState('');
+  const [spoolPath, setSpoolPath] = useState('');
+  const [spoolBusy, setSpoolBusy] = useState(false);
 
   const campaignId = sessionId || 'default-qec-campaign';
 
@@ -368,11 +372,36 @@ export function QecDiscoveryStudio({
     setLintBusy(true);
     setErrorMsg(null);
     try {
-      const res = await lintQecReport(reportText);
+      const res = await lintQecReport(reportText, sessionId || undefined);
       setLintResult(res);
       if (res.error) setErrorMsg(res.error);
     } finally {
       setLintBusy(false);
+    }
+  };
+
+  const handleSpoolIngest = async () => {
+    if (!sessionId || !spoolPath.trim()) {
+      setErrorMsg('Select a campaign session and provide a spool file path under $KUBONA_STATE_DIR/spools.');
+      return;
+    }
+    setSpoolBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await ingestQecSpool({
+        session_id: sessionId,
+        run_id: spoolRunId.trim() || `spool_${Date.now().toString(36)}`,
+        spool_path: spoolPath.trim(),
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else {
+        setStatusMsg(`Ingested air-gapped spool into session ${sessionId.slice(0, 8)}.`);
+        setSpoolPath('');
+        await loadAuthoritative();
+      }
+    } finally {
+      setSpoolBusy(false);
     }
   };
 
@@ -1428,6 +1457,30 @@ export function QecDiscoveryStudio({
             <Button size="compact" variant="primary" pending={nbBusy} onClick={() => void handleAppendNotebook()}>
               Append Entry
             </Button>
+          </div>
+
+          <div className="rounded-row border border-border bg-card p-3 space-y-2" data-testid="qec-spool-ingest">
+            <div className="text-label font-semibold text-text">Air-Gapped JSONL Spool Ingest (Operator)</div>
+            <p className="text-caption text-muted">
+              Anchor offline Python worker JSONL spool files confined under <code>$KUBONA_STATE_DIR/spools</code> into the session ledger.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+              <Field
+                label="Run ID"
+                placeholder="run_offline_001"
+                value={spoolRunId}
+                onChange={(e) => setSpoolRunId(e.target.value)}
+              />
+              <Field
+                label="Spool file path"
+                placeholder="spools/run_offline_001.jsonl"
+                value={spoolPath}
+                onChange={(e) => setSpoolPath(e.target.value)}
+              />
+              <Button size="compact" variant="secondary" pending={spoolBusy} disabled={!sessionId || !spoolPath.trim()} onClick={() => void handleSpoolIngest()}>
+                Ingest Spool
+              </Button>
+            </div>
           </div>
 
           {notebookEntries.length === 0 ? (

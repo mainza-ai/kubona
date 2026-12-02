@@ -16,6 +16,7 @@ export {
   fetchManuscripts,
   replaceManuscriptCitations,
   reviewManuscript,
+  searchLacuna,
   searchLiterature,
   setManuscriptAnnotationStatus,
   signoffManuscript,
@@ -26,6 +27,7 @@ export {
 } from '@/lib/api';
 export type {
   FormalVerificationEntry,
+  LacunaSearchRecord,
   ManuscriptCompletenessCheck,
   ManuscriptCompletenessReport,
   ManuscriptDetail,

@@ -442,19 +442,57 @@ export interface HardwarePrepareResult {
   pricing?: Record<string, unknown>;
 }
 
+export interface FrontierQemOptions {
+  cdrMode?: 'global' | 'per_group';
+  ansatzFamily?: 'givens' | 'lucj' | 'hea';
+  liveReadoutCal?: boolean;
+  symmetryVerification?: boolean;
+  qwcGrouping?: boolean;
+  mitigationScales?: number[];
+}
+
+function buildMitigationPayload(
+  mitigation: boolean | string | undefined,
+  options?: FrontierQemOptions,
+): Record<string, unknown> {
+  const method = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation === true ? 'ZNE' : '');
+  const out: Record<string, unknown> = {};
+  if (method && method !== 'NONE' && method !== 'OFF') {
+    out.mitigation = method;
+    if (method === 'ZNE' || method === 'VNCDR' || method === 'PEA') {
+      out.mitigation_scales = options?.mitigationScales?.length ? options.mitigationScales : [1, 3, 5];
+    }
+  }
+  if (options?.cdrMode && (method === 'CDR' || method === 'VNCDR' || method === 'AUTO')) {
+    out.cdr_mode = options.cdrMode;
+  }
+  if (options?.ansatzFamily) out.ansatz_family = options.ansatzFamily;
+  if (typeof options?.liveReadoutCal === 'boolean') out.live_readout_cal = options.liveReadoutCal;
+  if (typeof options?.symmetryVerification === 'boolean') out.symmetry_verification = options.symmetryVerification;
+  if (typeof options?.qwcGrouping === 'boolean') out.qwc_grouping = options.qwcGrouping;
+  return out;
+}
+
 export async function preparePESHardware(
   sessionId: string,
   sourceJobId: string,
   backend: string,
   shots: number,
-  mitigation: boolean,
+  mitigation: boolean | string,
 ): Promise<HardwarePrepareResult> {
+  const mitMethod = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation ? 'ZNE' : '');
   const res = await apiFetch(`${API_BASE}/api/experiments/pes/hardware/prepare`, {
     method: 'POST', cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       session_id: sessionId, source_job_id: sourceJobId, backend, shots,
-      ...(mitigation ? { mitigation: 'ZNE', mitigation_scales: [1, 3, 5] } : {}),
+      ...(mitMethod && mitMethod !== 'NONE'
+        ? { mitigation: mitMethod, ...(mitMethod === 'ZNE' || mitMethod === 'VNCDR' ? { mitigation_scales: [1, 3, 5] } : {}) }
+        : {}),
     }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -466,15 +504,20 @@ export async function preparePESHardware(
 export async function launchPESHardware(
   sessionId: string, sourceJobId: string, mandateRef: string, backend: string,
   shots: number, budgetUsd: number, requestId: string, jurisdiction: string,
-  mitigation: boolean,
+  mitigation: boolean | string,
 ): Promise<Job | null> {
+  const mitMethod = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation ? 'ZNE' : '');
   const res = await apiFetch(`${API_BASE}/api/experiments/pes/hardware`, {
     method: 'POST', cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       session_id: sessionId, source_job_id: sourceJobId, mandate_ref: mandateRef,
       backend, shots, budget_usd: budgetUsd, request_id: requestId,
-      ...(mitigation ? { mitigation: 'ZNE', mitigation_scales: [1, 3, 5] } : {}),
+      ...(mitMethod && mitMethod !== 'NONE'
+        ? { mitigation: mitMethod, ...(mitMethod === 'ZNE' || mitMethod === 'VNCDR' ? { mitigation_scales: [1, 3, 5] } : {}) }
+        : {}),
       caller_jurisdictions: [jurisdiction], caller_export_class: 'public', export_reviewed: true,
     }),
   });
@@ -532,14 +575,15 @@ export async function prepareVQEHardware(
   backend: string,
   shots: number,
   loop: boolean,
-  mitigation = false,
+  mitigation: boolean | string = false,
+  options?: FrontierQemOptions,
 ): Promise<HardwarePrepareResult> {
   const res = await apiFetch(`${API_BASE}/api/experiments/vqe/hardware/prepare`, {
     method: 'POST', cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       session_id: sessionId, source_job_id: sourceJobId, backend, shots, loop, max_iterations: 8,
-      ...(mitigation ? { mitigation: 'ZNE', mitigation_scales: [1, 3, 5] } : {}),
+      ...buildMitigationPayload(mitigation, options),
     }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -551,7 +595,8 @@ export async function prepareVQEHardware(
 export async function launchVQEHardware(
   sessionId: string, sourceJobId: string, mandateRef: string, backend: string,
   shots: number, budgetUsd: number, requestId: string, jurisdiction: string, loop: boolean,
-  mitigation = false,
+  mitigation: boolean | string = false,
+  options?: FrontierQemOptions,
 ): Promise<Job | null> {
   const res = await apiFetch(`${API_BASE}/api/experiments/vqe/hardware`, {
     method: 'POST', cache: 'no-store',
@@ -559,7 +604,7 @@ export async function launchVQEHardware(
     body: JSON.stringify({
       session_id: sessionId, source_job_id: sourceJobId, mandate_ref: mandateRef,
       backend, shots, budget_usd: budgetUsd, request_id: requestId, loop, max_iterations: 8,
-      ...(mitigation ? { mitigation: 'ZNE', mitigation_scales: [1, 3, 5] } : {}),
+      ...buildMitigationPayload(mitigation, options),
       caller_jurisdictions: [jurisdiction], caller_export_class: 'public', export_reviewed: true,
     }),
   });
@@ -6094,7 +6139,7 @@ export async function appendQecNotebook(entry: {
   }
 }
 
-export async function lintQecReport(reportMarkdown: string): Promise<{
+export async function lintQecReport(reportMarkdown: string, sessionId?: string): Promise<{
   ok: boolean;
   claims_checked: number;
   violation_count: number;
@@ -6106,7 +6151,10 @@ export async function lintQecReport(reportMarkdown: string): Promise<{
       method: 'POST',
       cache: 'no-store',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ report_markdown: reportMarkdown }),
+      body: JSON.stringify({
+        report_markdown: reportMarkdown,
+        ...(sessionId ? { session_id: sessionId } : {}),
+      }),
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
@@ -6272,12 +6320,14 @@ export async function postLabBoardMessage(
 }
 
 export async function fetchLabTasks(params: {
+  session_id?: string;
   campaign_id?: string;
   status?: string;
   limit?: number;
 } = {}): Promise<LabTaskRecord[]> {
   try {
     const qs = new URLSearchParams();
+    if (params.session_id) qs.set('session_id', params.session_id);
     if (params.campaign_id) qs.set('campaign_id', params.campaign_id);
     if (params.status) qs.set('status', params.status);
     if (params.limit) qs.set('limit', String(params.limit));
@@ -6321,6 +6371,7 @@ export async function enqueueLabTask(task: {
 }
 
 export async function leaseLabTask(body: {
+  session_id?: string;
   action: 'lease' | 'heartbeat' | 'complete';
   owner: string;
   task_id?: string;
@@ -6487,6 +6538,189 @@ export async function reverifySessionDiscoveryClaims(
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
     const checked = contract('discovery_claims.reverify', payload) as { results: Array<Record<string, unknown>> };
     return { ok: true, results: checked.results };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function ingestQecSpool(body: {
+  session_id: string;
+  run_id: string;
+  spool_path: string;
+}): Promise<{ ok: true; receipt: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/spool/ingest`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('qec.spool.ingest', payload) as { ok: boolean; receipt?: Record<string, unknown> };
+    return { ok: true, receipt: checked.receipt ?? {} };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface MissionStepRecord {
+  index?: number;
+  kind?: string;
+  status?: string;
+  summary?: string;
+  started_at?: string;
+  finished_at?: string;
+  budget_usd?: number;
+  error?: string;
+}
+
+export interface MissionRecord {
+  mission_id: string;
+  session_id?: string;
+  objective: string;
+  domain: string;
+  status: string;
+  blocker?: string;
+  spent_usd?: number | null;
+  budget_committed_usd?: number;
+  measured_spend_usd?: number | null;
+  spend_basis?: string;
+  oversight?: {
+    approvals_required?: number;
+    approvals_granted?: number;
+    human_minutes?: number | null;
+    autonomy_mode?: string;
+  };
+  steps?: MissionStepRecord[];
+  report?: {
+    signed?: boolean;
+    success?: string;
+    report_sha256?: string;
+    signer_pubkey_hex?: string;
+  };
+}
+
+export async function fetchSessionMissions(sessionId: string): Promise<MissionRecord[]> {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(String(body.message ?? body.error ?? `HTTP ${res.status}`));
+  }
+  const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const checked = contract('missions.list', payload) as { missions?: MissionRecord[] };
+  return Array.isArray(checked.missions) ? checked.missions : [];
+}
+
+export async function saveSessionMission(
+  sessionId: string,
+  mission: Record<string, unknown>,
+): Promise<{ ok: true; mission_id: string } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ mission }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('missions.save', payload) as { ok: boolean; mission_id: string };
+    return { ok: true, mission_id: checked.mission_id };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface ResearchCapabilityRecord {
+  id: string;
+  name: string;
+  phase: string;
+  status: string;
+  description: string;
+}
+
+export async function fetchResearchCatalog(): Promise<{
+  go: ResearchCapabilityRecord[];
+  python: string[];
+}> {
+  const res = await apiFetch(`${API_BASE}/api/research/capabilities`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(String(body.message ?? body.error ?? `HTTP ${res.status}`));
+  }
+  const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const checked = contract('research.capabilities', payload) as {
+    go?: ResearchCapabilityRecord[];
+    python?: string[];
+  };
+  return {
+    go: Array.isArray(checked.go) ? checked.go : [],
+    python: Array.isArray(checked.python) ? checked.python : [],
+  };
+}
+
+export async function runResearchOperation(
+  kind: string,
+  payloadBody: Record<string, unknown>,
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/research/run`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ kind, payload: payloadBody }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('research.run', payload) as Record<string, unknown>;
+    return { ok: true, data: checked };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface LacunaSearchRecord {
+  id?: string;
+  title?: string;
+  summary?: string;
+  url?: string;
+  kind?: string;
+  year?: number;
+  authors?: string;
+}
+
+export async function searchLacuna(
+  query: string,
+  searchType = 'papers',
+  limit = 5,
+): Promise<{ ok: true; results: LacunaSearchRecord[]; source: string } | { ok: false; error: string; airGapped?: boolean }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/research/lacuna`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ query, search_type: searchType, limit }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      const msg = String(payload.message ?? payload.error ?? `HTTP ${res.status}`);
+      return { ok: false, error: msg, airGapped: res.status === 403 && /air-gap/i.test(msg) };
+    }
+    const checked = contract('research.lacuna', payload) as { results?: LacunaSearchRecord[]; source?: string };
+    return {
+      ok: true,
+      results: Array.isArray(checked.results) ? checked.results : [],
+      source: checked.source || 'lacuna',
+    };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }

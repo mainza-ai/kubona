@@ -944,6 +944,16 @@ export default function Home() {
         setSurface('proofs'); setProofsTab('manuscripts'); break;
       case 'circuits':
         setSurface('proofs'); setProofsTab('circuits'); break;
+      case 'qec':
+        setSurface('proofs'); setProofsTab('qec'); break;
+      case 'claims':
+        setSurface('proofs'); setProofsTab('claims'); break;
+      case 'board':
+        setSurface('proofs'); setProofsTab('board'); break;
+      case 'research':
+        setSurface('proofs'); setProofsTab('research'); break;
+      case 'missions':
+        setSurface('proofs'); setProofsTab('missions'); break;
       case 'arena-workbench':
         setSurface('arena'); setMoleculeObjectViewOpen(false); setArenaView('workbench'); break;
       case 'arena-orbital':

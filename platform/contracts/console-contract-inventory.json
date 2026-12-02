@@ -138,6 +138,8 @@
     "messages.list",
     "metasearch.change",
     "metasearch.proposals",
+    "missions.list",
+    "missions.save",
     "notebooks.list",
     "notifications.list",
     "notifications.preferences",
@@ -165,6 +167,7 @@
     "qec.report_lint",
     "qec.run.record",
     "qec.runs.list",
+    "qec.spool.ingest",
     "qir.compile",
     "quantum.backends",
     "quantum.canary",
@@ -175,6 +178,9 @@
     "radar",
     "receipts.list",
     "receipts.undo",
+    "research.capabilities",
+    "research.lacuna",
+    "research.run",
     "research_graph.detail",
     "runAllowance.mint",
     "runAllowance.revoke",
@@ -357,6 +363,8 @@
     "messages.list",
     "metasearch.change",
     "metasearch.proposals",
+    "missions.list",
+    "missions.save",
     "notebooks.list",
     "notifications.list",
     "notifications.preferences",
@@ -384,6 +392,7 @@
     "qec.report_lint",
     "qec.run.record",
     "qec.runs.list",
+    "qec.spool.ingest",
     "qir.compile",
     "quantum.backends",
     "quantum.canary",
@@ -394,6 +403,9 @@
     "radar",
     "receipts.list",
     "receipts.undo",
+    "research.capabilities",
+    "research.lacuna",
+    "research.run",
     "research_graph.detail",
     "runAllowance.mint",
     "runAllowance.revoke",
@@ -933,7 +945,7 @@
     },
     {
       "function": "fetchLabKnowledge",
-      "path": "/api/sessions/:sessionId/lab-knowledge:qs",
+      "path": "/api/sessions/:sessionId/lab-knowledge",
       "method": "GET",
       "contract": "lab_knowledge.list"
     },
@@ -1005,7 +1017,7 @@
     },
     {
       "function": "fetchManuscriptDiff",
-      "path": "/api/sessions/:sessionId/manuscripts/:id/diff:qs",
+      "path": "/api/sessions/:sessionId/manuscripts/:id/diff",
       "method": "GET",
       "contract": "manuscripts.diff"
     },
@@ -1130,6 +1142,12 @@
       "contract": "radar"
     },
     {
+      "function": "fetchResearchCatalog",
+      "path": "/api/research/capabilities",
+      "method": "GET",
+      "contract": "research.capabilities"
+    },
+    {
       "function": "fetchResearchGraph",
       "path": "/api/sessions/:sessionId/research-graph",
       "method": "GET",
@@ -1170,6 +1188,12 @@
       "path": "/api/sessions/:sessionId/discovery-claims",
       "method": "GET",
       "contract": "discovery_claims.list"
+    },
+    {
+      "function": "fetchSessionMissions",
+      "path": "/api/sessions/:sessionId/missions",
+      "method": "GET",
+      "contract": "missions.list"
     },
     {
       "function": "fetchSessionROCrate",
@@ -1254,6 +1278,12 @@
       "path": "/api/sessions/import",
       "method": "POST",
       "contract": "session.import"
+    },
+    {
+      "function": "ingestQecSpool",
+      "path": "/api/qec/spool/ingest",
+      "method": "POST",
+      "contract": "qec.spool.ingest"
     },
     {
       "function": "installSkill",
@@ -1616,6 +1646,12 @@
       "contract": "quantum.canary"
     },
     {
+      "function": "runResearchOperation",
+      "path": "/api/research/run",
+      "method": "POST",
+      "contract": "research.run"
+    },
+    {
       "function": "runTribunal",
       "path": "/api/chat/tribunal",
       "method": "POST",
@@ -1652,6 +1688,12 @@
       "contract": "settings.update"
     },
     {
+      "function": "saveSessionMission",
+      "path": "/api/sessions/:sessionId/missions",
+      "method": "POST",
+      "contract": "missions.save"
+    },
+    {
       "function": "saveWorkbenchLayout",
       "path": "/api/workbench/layout",
       "method": "PUT",
@@ -1680,6 +1722,12 @@
       "path": "/api/hf/search",
       "method": "GET",
       "contract": "hf.search"
+    },
+    {
+      "function": "searchLacuna",
+      "path": "/api/research/lacuna",
+      "method": "POST",
+      "contract": "research.lacuna"
     },
     {
       "function": "searchLiterature",

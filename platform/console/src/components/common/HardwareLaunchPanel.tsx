@@ -13,14 +13,32 @@ import {
   preparePESHardware,
   prepareSpinChainHardware,
   prepareVQEHardware,
+  type FrontierQemOptions,
   type HardwarePrepareResult,
 } from '@/lib/api';
 import { createSignedSpendMandateWithCustody } from '@/lib/mandates';
 import { verifySpendMandate } from '@/lib/api';
 import { publishInvalidation } from '@/domain/invalidation';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import type { Job } from '@/types';
 
-/** Operator-facing governed launch for a measured spin-chain source job.
+const FRONTIER_QEM_OPTIONS = [
+  { value: 'NONE', label: 'None (raw baseline)' },
+  { value: 'AUTO', label: 'AUTO (autonomous power-gated advisor)' },
+  { value: 'CDR', label: 'CDR (ISA virtual-RZ Clifford regression)' },
+  { value: 'VNCDR', label: 'vnCDR (variable-noise CDR)' },
+  { value: 'VD', label: 'VD + M3 (transversal virtual distillation)' },
+  { value: 'EV', label: 'EV + M3 (echo verification)' },
+  { value: 'SQD', label: 'SQD (sample-based quantum diagonalization)' },
+  { value: 'QSE', label: 'QSE (quantum subspace expansion)' },
+  { value: 'PEA', label: 'PEA (probabilistic error amplification)' },
+  { value: 'PEC', label: 'PEC (probabilistic error cancellation)' },
+  { value: 'ZNE', label: 'ZNE (legacy stratified folding)' },
+];
+
+/** Operator-facing governed launch for a measured source job.
  * Preparation returns the exact parent binding; the browser key signs only
  * that binding, and the Go rail remains the authority on mandate admission,
  * fidelity, spend, and settlement. */
@@ -38,7 +56,12 @@ export function HardwareLaunchPanel({
   const [budget, setBudget] = useState('1.00');
   const [shots, setShots] = useState('1024');
   const [loop, setLoop] = useState(false);
-  const [mitigation, setMitigation] = useState(false);
+  const [mitigation, setMitigation] = useState('NONE');
+  const [cdrMode, setCdrMode] = useState<'global' | 'per_group'>('global');
+  const [ansatzFamily, setAnsatzFamily] = useState<'' | 'givens' | 'lucj' | 'hea'>('');
+  const [liveReadoutCal, setLiveReadoutCal] = useState(false);
+  const [symmetryVerification, setSymmetryVerification] = useState(false);
+  const [qwcGrouping, setQwcGrouping] = useState(false);
   const [prepared, setPrepared] = useState<HardwarePrepareResult | null>(null);
   const [launched, setLaunched] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,17 +84,32 @@ export function HardwareLaunchPanel({
   const maxBudget = Number(budget);
   const canPrepare = Boolean(sessionId && backend.trim() && Number.isFinite(maxBudget) && maxBudget > 0 && Number(shots) >= 128);
   const canSign = Boolean(prepared && tenantId && sessionId && canPrepare);
+  const effectiveMitigation = loop || mitigation === 'NONE' ? false : mitigation;
+
+  const qemOptions = (): FrontierQemOptions | undefined => {
+    if (sourceKind !== 'vqe_run' || loop) return undefined;
+    const opts: FrontierQemOptions = {};
+    if (effectiveMitigation && (mitigation === 'CDR' || mitigation === 'VNCDR' || mitigation === 'AUTO') && cdrMode !== 'global') {
+      opts.cdrMode = cdrMode;
+    }
+    if (ansatzFamily) opts.ansatzFamily = ansatzFamily;
+    if (liveReadoutCal) opts.liveReadoutCal = true;
+    if (symmetryVerification) opts.symmetryVerification = true;
+    if (qwcGrouping) opts.qwcGrouping = true;
+    return Object.keys(opts).length > 0 ? opts : undefined;
+  };
 
   const prepare = async () => {
     if (!sessionId || !canPrepare) return;
     setBusy(true); setNote(null); setLaunched(null);
     try {
+      const opts = qemOptions();
       const prep = sourceKind === 'vqe_run'
-        ? prepareVQEHardware(sessionId, sourceJob.id, backend.trim(), Number(shots), loop, mitigation)
+        ? prepareVQEHardware(sessionId, sourceJob.id, backend.trim(), Number(shots), loop, effectiveMitigation, opts)
         : sourceKind === 'qaoa_run'
           ? prepareQAOAHardware(sessionId, sourceJob.id, backend.trim(), Number(shots), loop)
           : sourceKind === 'vqe_pes'
-            ? preparePESHardware(sessionId, sourceJob.id, backend.trim(), Number(shots), mitigation)
+            ? preparePESHardware(sessionId, sourceJob.id, backend.trim(), Number(shots), effectiveMitigation)
             : prepareSpinChainHardware(sessionId, sourceJob.id, backend.trim(), Number(shots));
       setPrepared(await prep);
     } catch (err) {
@@ -92,12 +130,13 @@ export function HardwareLaunchPanel({
       if (!verified.valid || !verified.receipt) {
         throw new Error(verified.error || 'mandate verification returned no ledger receipt');
       }
+      const opts = qemOptions();
       const launch = sourceKind === 'vqe_run'
-        ? launchVQEHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-vqe-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', loop, mitigation)
+        ? launchVQEHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-vqe-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', loop, effectiveMitigation, opts)
         : sourceKind === 'qaoa_run'
           ? launchQAOAHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-qaoa-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', loop)
           : sourceKind === 'vqe_pes'
-            ? launchPESHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-pes-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', mitigation)
+            ? launchPESHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-pes-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', effectiveMitigation)
             : launchSpinChainHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-spin-hw-${Date.now()}`, jurisdiction.trim() || 'ZM');
       const job = await launch;
       if (!job) throw new Error('launch returned no job');
@@ -119,49 +158,97 @@ export function HardwareLaunchPanel({
     }
   };
 
+  const launchedResult = launched?.result_json && typeof launched.result_json === 'object'
+    ? launched.result_json as Record<string, unknown>
+    : null;
+  const powerGate = launchedResult?.power_gate && typeof launchedResult.power_gate === 'object'
+    ? launchedResult.power_gate as Record<string, unknown>
+    : null;
+
   return (
     <div className="rounded-card border border-warning-edge bg-warning-wash p-4 space-y-3" aria-label="Governed hardware launch">
-      <div className="flex items-center gap-2">
-        <Radio className="w-4 h-4 text-warning-ink" />
-        <span className="text-label font-semibold text-text">Governed QPU launch</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Radio className="w-4 h-4 text-warning-ink" />
+          <span className="text-label font-semibold text-text">Governed QPU launch</span>
+        </div>
+        {effectiveMitigation && <Badge tone="info">QEM: {effectiveMitigation}</Badge>}
       </div>
       <p className="text-[12px] text-muted">Prepares the exact {sourceKind === 'vqe_run' ? 'VQE' : sourceKind === 'qaoa_run' ? 'QAOA' : sourceKind === 'vqe_pes' ? 'PES' : 'spin-chain'} parent binding, signs it with the browser WebCrypto key, then submits through mandate, fidelity, reservation, and settlement gates. Nothing here bypasses the Go rail.</p>
       <div className="grid grid-cols-2 gap-2 text-[12px]">
-        <label className="space-y-1 text-label-secondary">Backend
-          <input aria-label="Hardware backend" value={backend} onChange={(e) => setBackend(e.target.value)} className="w-full rounded-chip bg-field border border-border text-text px-2 py-1" />
-        </label>
-        <label className="space-y-1 text-label-secondary">Max budget USD
-          <input aria-label="Hardware max budget" value={budget} onChange={(e) => setBudget(e.target.value)} className="w-full rounded-chip bg-field border border-border text-text px-2 py-1" />
-        </label>
-        <label className="space-y-1 text-label-secondary">Shots
-          <input aria-label="Hardware shots" value={shots} onChange={(e) => setShots(e.target.value)} className="w-full rounded-chip bg-field border border-border text-text px-2 py-1" />
-        </label>
-        <label className="space-y-1 text-label-secondary">Jurisdiction
-          <input aria-label="Hardware jurisdiction" value={jurisdiction} onChange={(e) => setJurisdiction(e.target.value)} className="w-full rounded-chip bg-field border border-border text-text px-2 py-1" />
-        </label>
+        <Field label="Backend" aria-label="Hardware backend" value={backend} onChange={(e) => setBackend(e.target.value)} />
+        <Field label="Max budget USD" aria-label="Hardware max budget" value={budget} onChange={(e) => setBudget(e.target.value)} />
+        <Field label="Shots" aria-label="Hardware shots" value={shots} onChange={(e) => setShots(e.target.value)} />
+        <Field label="Jurisdiction" aria-label="Hardware jurisdiction" value={jurisdiction} onChange={(e) => setJurisdiction(e.target.value)} />
         {sourceKind !== 'spin_chain' && sourceKind !== 'vqe_pes' && (
-          <label className="col-span-2 flex items-center gap-2 text-[12px] text-muted">
-            <input type="checkbox" aria-label="Hardware loop" checked={loop} onChange={(e) => { setLoop(e.target.checked); if (e.target.checked) setMitigation(false); }} />
-            Hardware-in-the-loop optimizer (bounded)
-          </label>
+          <div className="col-span-2">
+            <Checkbox
+              label="Hardware-in-the-loop optimizer (bounded)"
+              aria-label="Hardware loop"
+              checked={loop}
+              onChange={(e) => {
+                setLoop(e.target.checked);
+                if (e.target.checked) setMitigation('NONE');
+              }}
+            />
+          </div>
         )}
         {sourceKind !== 'spin_chain' && sourceKind !== 'qaoa_run' && (
-          <label className="col-span-2 flex items-center gap-2 text-[12px] text-muted">
-            <input type="checkbox" aria-label="Hardware ZNE mitigation" checked={mitigation} disabled={loop} onChange={(e) => setMitigation(e.target.checked)} />
-            Zero-noise extrapolation (ZNE, scales 1/3/5; result stays measured=false)
-          </label>
+          <div className="col-span-2 space-y-2">
+            <Select
+              label="Frontier QEM strategy"
+              aria-label="Frontier QEM strategy"
+              value={mitigation}
+              disabled={loop}
+              onChange={(e) => setMitigation(e.target.value)}
+              options={FRONTIER_QEM_OPTIONS}
+            />
+            {sourceKind === 'vqe_run' && !loop && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Select
+                  label="Ansatz family"
+                  aria-label="Hardware ansatz family"
+                  value={ansatzFamily}
+                  onChange={(e) => setAnsatzFamily(e.target.value as '' | 'givens' | 'lucj' | 'hea')}
+                  options={[
+                    { value: '', label: 'Source job ansatz (default)' },
+                    { value: 'givens', label: 'Givens (2-CX minimal H2)' },
+                    { value: 'lucj', label: 'LUCJ (fermionic active space)' },
+                    { value: 'hea', label: 'HEA (hardware-efficient)' },
+                  ]}
+                />
+                {(mitigation === 'CDR' || mitigation === 'VNCDR' || mitigation === 'AUTO') && (
+                  <Select
+                    label="CDR regression mode"
+                    aria-label="CDR regression mode"
+                    value={cdrMode}
+                    onChange={(e) => setCdrMode(e.target.value as 'global' | 'per_group')}
+                    options={[
+                      { value: 'global', label: 'Global ODR CDR' },
+                      { value: 'per_group', label: 'Per-QWC-group CDR' },
+                    ]}
+                  />
+                )}
+                <div className="sm:col-span-2 flex flex-wrap gap-3 pt-1">
+                  <Checkbox label="Live 4×4 readout cal" checked={liveReadoutCal} onChange={(e) => setLiveReadoutCal(e.target.checked)} />
+                  <Checkbox label="Z2 symmetry filter" checked={symmetryVerification} onChange={(e) => setSymmetryVerification(e.target.checked)} />
+                  <Checkbox label="QWC Pauli grouping" checked={qwcGrouping} onChange={(e) => setQwcGrouping(e.target.checked)} />
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
       <p className="text-[12px] text-muted">Vendor price is not exposed before dispatch. Set the operator max budget explicitly; the parent rail enforces it against the signed mandate, reserving it before any QPU batch.</p>
       {!tenantId && <p role="alert" className="text-[12px] text-warning-ink">No lab tenant on this session: signing is disabled.</p>}
       {note && <p role="alert" className="text-[12px] text-danger-ink">{note}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => void prepare()} disabled={busy || !canPrepare} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-fill border border-border text-accent text-[12px] disabled:opacity-40">
+        <Button size="compact" variant="secondary" onClick={() => void prepare()} disabled={busy || !canPrepare}>
           <Radio className="w-3.5 h-3.5" /> Prepare binding
-        </button>
-        <button type="button" onClick={() => void signAndLaunch()} disabled={busy || !canSign} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-warning-wash border border-warning-edge text-warning-ink text-[12px] disabled:opacity-40">
+        </Button>
+        <Button size="compact" variant="primary" onClick={() => void signAndLaunch()} disabled={busy || !canSign}>
           <KeyRound className="w-3.5 h-3.5" /> Sign &amp; launch
-        </button>
+        </Button>
       </div>
       {prepared && (
         <div className="rounded-row bg-card border border-border p-2 text-[12px] font-code space-y-1 break-all">
@@ -178,9 +265,20 @@ export function HardwareLaunchPanel({
       )}
       {launched && (
         <div className="rounded-row bg-card border border-border p-2 text-[12px] space-y-0.5">
-          <div>hardware job {launched.id.slice(0, 8)} · {launched.status}</div>
-          {jobStatusLabel(launched.status) === 'COMPLETED' && typeof (launched.result_json as Record<string, unknown>)?.hardware_job_id === 'string' && (
-            <div>vendor job {String((launched.result_json as Record<string, unknown>).hardware_job_id)}</div>
+          <div>
+            hardware job {launched.id.slice(0, 8)} · {launched.status}
+            {typeof launchedResult?.mitigation_method === 'string' && launchedResult.mitigation_method
+              ? ` · ${launchedResult.mitigation_method}`
+              : ''}
+          </div>
+          {jobStatusLabel(launched.status) === 'COMPLETED' && typeof launchedResult?.hardware_job_id === 'string' && (
+            <div>vendor job {String(launchedResult.hardware_job_id)}</div>
+          )}
+          {powerGate && (
+            <div className="font-code text-muted">
+              power gate: {String(powerGate.verdict ?? (powerGate.sufficient ? 'PASS' : 'UNDERPOWERED'))}
+              {typeof powerGate.estimated_se_mha === 'number' ? ` · est SE ${powerGate.estimated_se_mha.toFixed(2)} mHa` : ''}
+            </div>
           )}
           {jobStatusLabel(launched.status) === 'FAILED' && <div className="text-danger-ink">failed — see the job record</div>}
           {jobStatusLabel(launched.status) === 'INTERRUPTED' && <div className="text-warning-ink">interrupted — this host stopped before the run finished</div>}
