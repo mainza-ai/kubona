@@ -1,0 +1,61 @@
+name: Dependency Freshness & Next-Gen Canaries
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-freshness:
+    name: Weekly Dependency Freshness Audit (U12)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: platform/core/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Go module updates
+        working-directory: platform/core
+        run: go list -u -m -f '{{if .Update}}{{.Path}}: {{.Version}} -> {{.Update.Version}}{{end}}' all | head -n 40
+      - name: Check Console outdated packages
+        working-directory: platform/console
+        run: corepack enable && pnpm outdated || true
+
+  python-313-canary:
+    name: Python 3.13 Compatibility Canary (U9)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Run pure-Python core unit canary
+        working-directory: platform
+        run: |
+          python -m pip install --upgrade pip pytest numpy
+          PYTHONPATH=. pytest -q tests/test_wave6_lacuna_and_alien_sampler.py tests/test_wave7_ml_spine.py tests/test_wave8_lean_prover.py tests/test_wave9_asb_adapter.py
+
+  ts-eslint-canary:
+    name: Console TypeScript & Lint Canary (U16)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install & typecheck Console
+        working-directory: platform/console
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm lint
