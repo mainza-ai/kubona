@@ -1039,6 +1039,13 @@ export const RESPONSE_SCHEMAS = {
   'discovery_claims.create': obj({ claim: any }, ['claim']),
   'discovery_claims.sign': obj({ claim: any }, ['claim']),
   'discovery_claims.reverify': obj({ results: arr(any) }, ['results']),
+  // Wave 4 contracts: QEC spool ingest, Missions, Research Evidence & Lacuna
+  'qec.spool.ingest': obj({ ok: bool, receipt: any }, ['ok']),
+  'missions.list': obj({ session_id: str, missions: arr(any) }, ['missions']),
+  'missions.save': obj({ ok: bool, mission_id: str }, ['ok', 'mission_id']),
+  'research.capabilities': obj({ go: arr(any), python: arr(any) }, ['go']),
+  'research.run': obj({}, []),
+  'research.lacuna': obj({ query: str, source: str, results: arr(any) }, ['results']),
 } satisfies Record<string, ResponseSchema>;
 
 export type ContractName = keyof typeof RESPONSE_SCHEMAS;

@@ -209,7 +209,10 @@ function main() {
   const operations = [];
   for (const fn of inventory.modeled_functions) {
     if (!fn.path || !fn.method) continue;
-    const openapiPath = fn.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+    const rawPath = String(fn.path)
+      .split('?')[0]
+      .replace(/(?::|\$\{|\{)(?:qs|qstr|query|queryString)\}?$/g, '');
+    const openapiPath = rawPath.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
     paths[openapiPath] ??= {};
     const key = `${fn.method} ${openapiPath}`;
     if (used.has(key)) {

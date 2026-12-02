@@ -2735,7 +2735,7 @@
         }
       }
     },
-    "/api/sessions/{sessionId}/lab-knowledge{qs}": {
+    "/api/sessions/{sessionId}/lab-knowledge": {
       "get": {
         "operationId": "fetchLabKnowledge",
         "tags": [
@@ -2744,14 +2744,6 @@
         "parameters": [
           {
             "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "qs",
             "in": "path",
             "required": true,
             "schema": {
@@ -2931,7 +2923,7 @@
         }
       }
     },
-    "/api/sessions/{sessionId}/manuscripts/{id}/diff{qs}": {
+    "/api/sessions/{sessionId}/manuscripts/{id}/diff": {
       "get": {
         "operationId": "fetchManuscriptDiff",
         "tags": [
@@ -2948,14 +2940,6 @@
           },
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "qs",
             "in": "path",
             "required": true,
             "schema": {
@@ -3415,6 +3399,26 @@
         }
       }
     },
+    "/api/research/capabilities": {
+      "get": {
+        "operationId": "fetchResearchCatalog",
+        "tags": [
+          "research"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: research.capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/research.capabilities"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/research-graph": {
       "get": {
         "operationId": "fetchResearchGraph",
@@ -3574,6 +3578,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/session.context"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/missions": {
+      "get": {
+        "operationId": "fetchSessionMissions",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: missions.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/missions.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveSessionMission",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: missions.save",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/missions.save"
                 }
               }
             }
@@ -3916,6 +3978,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/session.import"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/spool/ingest": {
+      "post": {
+        "operationId": "ingestQecSpool",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.spool.ingest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.spool.ingest"
                 }
               }
             }
@@ -5257,6 +5339,26 @@
         }
       }
     },
+    "/api/research/run": {
+      "post": {
+        "operationId": "runResearchOperation",
+        "tags": [
+          "research"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: research.run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/research.run"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/tribunal": {
       "post": {
         "operationId": "runTribunal",
@@ -5350,6 +5452,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/hf.search"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/lacuna": {
+      "post": {
+        "operationId": "searchLacuna",
+        "tags": [
+          "research"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: research.lacuna",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/research.lacuna"
                 }
               }
             }
@@ -10549,9 +10671,30 @@
           "verifications"
         ],
         "properties": {
+          "session_id": {
+            "type": "string"
+          },
           "verifications": {
             "type": "array",
-            "items": {}
+            "items": {
+              "type": "object",
+              "required": [],
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "event_id": {
+                  "type": "number"
+                },
+                "event_type": {
+                  "type": "string"
+                },
+                "timestamp": {
+                  "type": "string"
+                },
+                "payload": {}
+              }
+            }
           }
         }
       },
@@ -11220,6 +11363,87 @@
           "results"
         ],
         "properties": {
+          "results": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "qec.spool.ingest": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "receipt": {}
+        }
+      },
+      "missions.list": {
+        "type": "object",
+        "required": [
+          "missions"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "missions": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "missions.save": {
+        "type": "object",
+        "required": [
+          "ok",
+          "mission_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mission_id": {
+            "type": "string"
+          }
+        }
+      },
+      "research.capabilities": {
+        "type": "object",
+        "required": [
+          "go"
+        ],
+        "properties": {
+          "go": {
+            "type": "array",
+            "items": {}
+          },
+          "python": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "research.run": {
+        "type": "object",
+        "required": [],
+        "properties": {}
+      },
+      "research.lacuna": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
           "results": {
             "type": "array",
             "items": {}

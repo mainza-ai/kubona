@@ -17,6 +17,8 @@ interface QuantumCircuitQIREditorWidgetProps {
   jobId?: string;
   backend?: string;
   jobType?: string;
+  /** Set when a recorded circuit exceeded the inline 60 KB display cap. */
+  oversizedCircuit?: { jobId: string; byteLength: number } | null;
   onOpenResults?: () => void;
 }
 
@@ -52,6 +54,7 @@ export function QuantumCircuitQIREditorWidget({
   jobId,
   backend,
   jobType,
+  oversizedCircuit,
   onOpenResults,
 }: QuantumCircuitQIREditorWidgetProps) {
   const [copied, setCopied] = useState(false);
@@ -95,9 +98,9 @@ export function QuantumCircuitQIREditorWidget({
               )}
             </div>
             <p className="text-label text-muted">
-              {displayQubits != null ? displayQubits : '—'} Qubits • Depth {displayDepth != null ? displayDepth : '—'}
-              {jobId ? ` • job ${jobId.slice(0, 8)}` : ''}
-              {backend ? ` • ${backend}` : ''}
+              {hasSource
+                ? `${displayQubits != null ? displayQubits : '—'} Qubits • Depth ${displayDepth != null ? displayDepth : '—'}${jobId ? ` • job ${jobId.slice(0, 8)}` : ''}${jobType ? ` • ${jobType}` : ''}${backend ? ` • ${backend}` : ''}`
+                : `Proposal: ${displayQubits != null ? displayQubits : '—'} Qubits • Depth ${displayDepth != null ? displayDepth : '—'}`}
             </p>
           </div>
         </div>
@@ -105,11 +108,24 @@ export function QuantumCircuitQIREditorWidget({
 
       {!hasSource ? (
         <div className="rounded-row border border-border bg-card p-5 text-center space-y-1.5">
-          <p className="text-label font-medium text-text">No compiled circuit is recorded for this campaign.</p>
-          <p className="text-caption text-muted">
-            A circuit appears after a completed job records OpenQASM (or a backend returns QIR);
-            no schematic circuit is substituted.
-          </p>
+          {oversizedCircuit ? (
+            <>
+              <p className="text-label font-medium text-warning-ink">
+                Recorded circuit exceeds inline 60 KB cap ({Math.round(oversizedCircuit.byteLength / 1024)} KB · job {oversizedCircuit.jobId.slice(0, 8)}).
+              </p>
+              <p className="text-caption text-muted">
+                Kubona never truncates a recorded circuit silently. Download the full artifact from Results Studio.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-label font-medium text-text">No compiled circuit is recorded for this campaign.</p>
+              <p className="text-caption text-muted">
+                A circuit appears after a completed job records OpenQASM (or a backend returns QIR);
+                no schematic circuit is substituted.
+              </p>
+            </>
+          )}
           {onOpenResults && (
             <Button size="compact" variant="secondary" onClick={onOpenResults}>Open Results Studio</Button>
           )}
