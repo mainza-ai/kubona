@@ -29,7 +29,7 @@ func (s *Server) trustRoots() (map[string]string, error) {
 // to dispatch-time verification (same function, no second rule).
 func (s *Server) handleGrantRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.grantLimiter.allow(clientKey(r)) {
@@ -40,22 +40,22 @@ func (s *Server) handleGrantRegister(w http.ResponseWriter, r *http.Request) {
 		Chain []string `json:"chain"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	chain, err := grants.DecodeChainB64(req.Chain)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
 	roots, err := s.trustRoots()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		WriteAPIError(w, "internal", err.Error(), nil)
 		return
 	}
 	revoked, rerr := grants.RevokedCIDs(s.ledger.DB())
 	if rerr != nil {
-		http.Error(w, rerr.Error(), http.StatusServiceUnavailable)
+		WriteAPIError(w, "not_ready", rerr.Error(), nil)
 		return
 	}
 	vg, err := grants.VerifyChain(chain, grants.VerifyOptions{
@@ -72,7 +72,7 @@ func (s *Server) handleGrantRegister(w http.ResponseWriter, r *http.Request) {
 		"max_budget_usd": vg.MaxBudgetUSD, "scopes": vg.Scopes, "command": vg.Command,
 	}, s.signerPrivKey)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		WriteAPIError(w, "internal", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -91,7 +91,7 @@ func (s *Server) handleGrantRegister(w http.ResponseWriter, r *http.Request) {
 // Revocation is a ledger event, effective on next dispatch.
 func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.grantLimiter.allow(clientKey(r)) {
@@ -105,17 +105,17 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 		Action  tenants.AdminAction `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	// Exactly one target: revoking "everything" is not an operation.
 	if (req.RootCID == "") == (req.LeafCID == "") {
-		http.Error(w, "exactly one of root_cid, leaf_cid is required", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "exactly one of root_cid, leaf_cid is required", nil)
 		return
 	}
 	granting, err := s.grantingTenantFor(req.RootCID, req.LeafCID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		WriteAPIError(w, "not_found", err.Error(), nil)
 		return
 	}
 	params := map[string]string{"reason": req.Reason}
@@ -126,7 +126,7 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	bound, err := s.bindAdminActionOrSession(r, granting, "revoke_grant", params, req.Action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	// Cryptographic verification against the granting lab's CURRENT admin key
@@ -137,7 +137,7 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			msg = err.Error()
 		}
-		http.Error(w, msg, http.StatusForbidden)
+		WriteAPIError(w, "forbidden", msg, nil)
 		return
 	}
 	rec, err := s.ledger.AppendSignedEvent(granting, "grant_revoked", map[string]any{
@@ -145,7 +145,7 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 		"reason": req.Reason, "revoked_by": req.Action.PubkeyHex,
 	}, s.signerPrivKey)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		WriteAPIError(w, "internal", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

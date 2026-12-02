@@ -321,20 +321,49 @@ func TestWave0MissionIsolationAndSignatureVerification(t *testing.T) {
 	}
 }
 
-// TestWave0NoRawHTTPErrorInAuditedHandlers guards P1-13 part 1.
+// TestWave0NoRawHTTPErrorInAuditedHandlers enforces a full-directory ratchet
+// across pkg/api/*.go (AUD-08): audited and newly added files must have 0 raw
+// http.Error() calls (using WriteAPIError), and legacy files may never increase
+// above their pinned ceiling.
 func TestWave0NoRawHTTPErrorInAuditedHandlers(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
 	dir := filepath.Dir(thisFile)
-	for _, name := range []string{"research_http.go", "literature_http.go", "experiments.go", "tenant_reads.go"} {
+	// Legacy ceilings only — zero-tolerance everywhere else (including all new files).
+	legacyMax := map[string]int{
+		"server.go":           189,
+		"skills_http.go":      16,
+		"provenance.go":       14,
+		"loop_settle.go":      8,
+		"codesign_eval.go":    5,
+		"auth_session.go":     5,
+		"codesign.go":         4,
+		"idempotency.go":      3,
+		"typerrors.go":        2,
+		"quantum_settings.go": 2,
+		"notifications.go":    2,
+		"flight_recorder.go":  2,
+		"ledger_verify.go":    1,
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir %s: %v", dir, err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
 		src, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		if strings.Contains(string(src), "http.Error(") {
-			t.Errorf("%s still calls raw http.Error(); use WriteAPIError()", name)
+		count := strings.Count(string(src), "http.Error(")
+		limit := legacyMax[name]
+		if count > limit {
+			t.Errorf("%s calls raw http.Error() %d times (ratchet ceiling %d); use WriteAPIError()", name, count, limit)
 		}
 	}
 }

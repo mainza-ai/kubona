@@ -13,7 +13,7 @@ import (
 func (s *Server) handleEvalLLM(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	role := strings.TrimSpace(r.URL.Query().Get("role"))

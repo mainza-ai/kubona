@@ -591,7 +591,7 @@ func parseRecallParams(r *http.Request) (recallParams, error) {
 // recall_memory tool — the HTTP surface observes, never widens.
 func (s *Server) handleMemoryRecall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if s.memoryStore == nil {
@@ -600,7 +600,7 @@ func (s *Server) handleMemoryRecall(w http.ResponseWriter, r *http.Request) {
 	}
 	sessionID := r.URL.Query().Get("session_id")
 	if sessionID == "" {
-		http.Error(w, "session_id required", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "session_id required", nil)
 		return
 	}
 	if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
@@ -608,12 +608,12 @@ func (s *Server) handleMemoryRecall(w http.ResponseWriter, r *http.Request) {
 	}
 	tenant, err := s.resolveMemoryTenant(sessionID)
 	if err != nil {
-		http.Error(w, "session not found", http.StatusNotFound)
+		WriteAPIError(w, "not_found", "session not found", nil)
 		return
 	}
 	params, err := parseRecallParams(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
 	bank := params.bank
@@ -711,14 +711,14 @@ func (s *Server) handleMemoryRecall(w http.ResponseWriter, r *http.Request) {
 // are recallable through the same IFC check and invisible elsewhere.
 func (s *Server) handleMemoryRetain(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if s.refuseIfDiskBlocked(w) {
 		return
 	}
 	if s.memoryStore == nil {
-		http.Error(w, "memory store unavailable", http.StatusServiceUnavailable)
+		WriteAPIError(w, "not_ready", "memory store unavailable", nil)
 		return
 	}
 	var req struct {
@@ -731,11 +731,11 @@ func (s *Server) handleMemoryRetain(w http.ResponseWriter, r *http.Request) {
 		Supersedes string `json:"supersedes,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	if req.SessionID == "" {
-		http.Error(w, "session_id required", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "session_id required", nil)
 		return
 	}
 	if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
@@ -743,16 +743,16 @@ func (s *Server) handleMemoryRetain(w http.ResponseWriter, r *http.Request) {
 	}
 	tenant, err := s.resolveMemoryTenant(req.SessionID)
 	if err != nil {
-		http.Error(w, "session not found", http.StatusNotFound)
+		WriteAPIError(w, "not_found", "session not found", nil)
 		return
 	}
 	content := strings.TrimSpace(req.Content)
 	if content == "" {
-		http.Error(w, "content must not be empty", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "content must not be empty", nil)
 		return
 	}
 	if len([]rune(content)) > maxRetainChars {
-		http.Error(w, "content exceeds 4000 characters", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "content exceeds 4000 characters", nil)
 		return
 	}
 	// B10: never store a credential shape. The value is replaced by a visible
@@ -760,7 +760,7 @@ func (s *Server) handleMemoryRetain(w http.ResponseWriter, r *http.Request) {
 	content, redactionKinds := secret.Redact(content)
 	bank, ok := memoryBankOrDefault(req.Bank)
 	if !ok {
-		http.Error(w, "bank must be experiences, world-facts, or mental-models", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "bank must be experiences, world-facts, or mental-models", nil)
 		return
 	}
 	// Pointer distinguishes absent (default 0.5) from explicit 0: an

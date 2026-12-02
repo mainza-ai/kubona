@@ -13,7 +13,7 @@ import (
 func writeJSONCached(w http.ResponseWriter, r *http.Request, status int, data any) {
 	raw, err := json.Marshal(data)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		WriteAPIError(w, "internal", err.Error(), nil)
 		return
 	}
 	sum := sha256.Sum256(raw)
