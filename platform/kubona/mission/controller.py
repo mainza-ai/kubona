@@ -166,8 +166,17 @@ def qec_step(mission: Mission, client: KubonaClient) -> MissionStep:
         committed += per_run_ceiling
         settled = client.wait_job(mission.session_id, job_id)
         if str(settled.get("status", "")).lower() != "completed":
+            from kubona.mission.blame import classify_failure
+
             step.status = "failed"
             step.reason = f"QEC job {job_id} ended {settled.get('status')}"
+            verdict = classify_failure(step.reason, completed_cleanly=False)
+            step.evidence["blame"] = {
+                "layer": verdict.layer,
+                "action": verdict.action,
+                "should_mutate_code": verdict.should_mutate_code,
+                "should_retry_identical": verdict.should_retry_identical,
+            }
             step.evidence["budget_committed_usd"] = committed
             step.ended_at = _now()
             return step

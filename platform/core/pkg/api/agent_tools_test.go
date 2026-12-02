@@ -27,6 +27,7 @@ func TestCopilotToolRegistration(t *testing.T) {
 		"submit_local_sim": false, "run_experiment": false, "recall_memory": false, "load_skill": false,
 		"list_qec_runs": false, "have_we_tried": false, "list_lab_claims": false,
 		"list_lab_disputes": false, "list_blackboard": false, "list_missions": false,
+		"remaining_budget": false,
 	}
 	for _, d := range defs {
 		fn, _ := d["function"].(map[string]any)

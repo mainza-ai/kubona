@@ -85,9 +85,13 @@ def proof_loop(
 class FormalizationVerdict:
     pass_audit: bool
     reasons: list[str] = field(default_factory=list)
+    conditions: dict[str, bool] = field(default_factory=dict)
+    counterexample_checked: bool = False
 
 
 _QUANTIFIERS = ("forall", "∀", "exists", "∃")
+_EXISTENTIAL_QUANTIFIERS = ("exists", "∃")
+_UNIVERSAL_QUANTIFIERS = ("forall", "∀")
 
 
 def _strip_lean_comments(src: str) -> str:
@@ -126,33 +130,82 @@ _FORBIDDEN_LEAN_TOKENS = (
 )
 
 
-def audit_formalization(informal: str, lean_source: str) -> FormalizationVerdict:
-    """Conservative formalization-faithfulness audit.
-
-    Strips Lean comments before checking so commented-out keywords or axioms
-    cannot spoof the audit, and refuses sorry/admit/axiom/native_decide/unsafe/
-    implemented_by as well as quantifier/operator mismatches.
-    """
-    reasons = []
+def _check_pistis_five_conditions(informal: str, code: str) -> tuple[dict[str, bool], list[str]]:
+    """Pistis 5-condition formalization faithfulness audit (arXiv:2608.15432)."""
+    reasons: list[str] = []
+    conds = {
+        "forbidden_constructs": True,
+        "theorem_declaration": True,
+        "quantifier_polarity": True,
+        "domain_type_fidelity": True,
+        "non_vacuous_hypothesis": True,
+    }
     if not informal.strip():
         reasons.append("informal claim is empty")
-    code = _strip_lean_comments(lean_source)
+        conds["theorem_declaration"] = False
     if not code.strip():
         reasons.append("Lean statement is empty")
+        conds["theorem_declaration"] = False
+        return conds, reasons
+
     for label, pat in _FORBIDDEN_LEAN_TOKENS:
         if re.search(pat, code):
+            conds["forbidden_constructs"] = False
             reasons.append(f"Lean source contains forbidden construct {label}")
-    if "theorem" not in code and "lemma" not in code:
-        reasons.append("Lean source has no theorem/lemma statement")
+
+    if not re.search(r"\b(?:theorem|lemma)\s+[A-Za-z_][A-Za-z0-9_']*", code):
+        conds["theorem_declaration"] = False
+        reasons.append("Lean source has no named theorem/lemma statement")
+
     inf = informal.lower()
-    lean = (code.lower().replace("≥", ">=").replace("≤", "<=")
-            .replace("≠", "!=").replace("→", "->"))
-    if any(q in inf for q in ("for all", "every", "all ")) and not any(q in lean for q in _QUANTIFIERS):
+    lean = (
+        code.lower()
+        .replace("≥", ">=")
+        .replace("≤", "<=")
+        .replace("≠", "!=")
+        .replace("→", "->")
+    )
+    if any(q in inf for q in ("for all", "every", "all ")) and not any(q in lean for q in _UNIVERSAL_QUANTIFIERS):
+        conds["quantifier_polarity"] = False
         reasons.append("informal claim is universal but Lean has no forall/∀")
-    if any(q in inf for q in ("there exists", "some ")) and not any(q in lean for q in _QUANTIFIERS):
+    if any(q in inf for q in ("there exists", "some ", "exists ")) and not any(q in lean for q in _EXISTENTIAL_QUANTIFIERS):
+        conds["quantifier_polarity"] = False
         reasons.append("informal claim is existential but Lean has no exists/∃")
-    # Reject an obviously different leading relation/constant set.
     for op in ("<=", ">=", "=", "<", ">"):
         if op in informal and op not in lean:
+            conds["domain_type_fidelity"] = False
             reasons.append(f"operator {op!r} appears informal but not in Lean")
-    return FormalizationVerdict(not reasons, reasons)
+    if ("real" in inf or "ℝ" in informal) and not any(tok in code for tok in ("Real", "ℝ", "Rat", "ℚ", "Float")):
+        conds["domain_type_fidelity"] = False
+        reasons.append("informal claim specifies real numbers but Lean omits Real/ℝ domain")
+    if re.search(r"\bFalse\s*(?:→|->)", code) or re.search(r":\s*True\s*:=", code):
+        conds["non_vacuous_hypothesis"] = False
+        reasons.append("Lean statement is vacuously true (False -> ... or : True)")
+    if re.search(r":\s*0\s*=\s*0\b", code) and "0 = 0" not in informal:
+        conds["non_vacuous_hypothesis"] = False
+        reasons.append("Lean statement collapses to trivial 0 = 0")
+    return conds, reasons
+
+
+def audit_formalization(
+    informal: str,
+    lean_source: str,
+    *,
+    counterexample_probe: Callable[[str], str | None] | None = None,
+) -> FormalizationVerdict:
+    """Pistis 5-condition formalization-faithfulness audit + optional counterexample hook."""
+    code = _strip_lean_comments(lean_source)
+    conds, reasons = _check_pistis_five_conditions(informal, code)
+    ce_checked = False
+    if counterexample_probe is not None and code.strip():
+        ce_checked = True
+        witness = counterexample_probe(code)
+        if witness:
+            conds["non_vacuous_hypothesis"] = False
+            reasons.append(f"counterexample refutation found: {witness}")
+    return FormalizationVerdict(
+        pass_audit=len(reasons) == 0,
+        reasons=reasons,
+        conditions=conds,
+        counterexample_checked=ce_checked,
+    )

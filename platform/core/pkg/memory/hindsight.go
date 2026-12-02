@@ -52,6 +52,11 @@ type MemoryItem struct {
 	// importance instead of leaving it frozen at turn-shape heuristics.
 	HelpfulCount int `json:"helpful_count,omitempty"`
 	HarmfulCount int `json:"harmful_count,omitempty"`
+	// MemRL (NeurIPS 2026): learned runtime utility Q-value in [0, 1] and
+	// explicit strategic-failure tag so high-utility negative results are
+	// retained and ranked cleanly in two-phase retrieval.
+	QValue           float64 `json:"q_value,omitempty"`
+	StrategicFailure bool    `json:"strategic_failure,omitempty"`
 }
 
 type StoreConfig struct {

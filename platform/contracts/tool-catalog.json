@@ -1,5 +1,5 @@
 {
-  "digest": "c475a4a11eaec635c6f61708d90ecbee2953f96f8c21e8c019948db97b9467c7",
+  "digest": "09e8a2fc2ab2c8f621907f2db2a8145ecaf39ce81c1bfbcc7c5225040512b457",
   "generated_by": "go test ./pkg/api/ -run TestToolCatalogMatchesCheckedIn -update",
   "tools": [
     {
@@ -50,6 +50,22 @@
       ]
     },
     {
+      "name": "have_we_tried",
+      "capability": "qec:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "list_blackboard",
+      "capability": "blackboard:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
       "name": "list_jobs",
       "capability": "jobs:read",
       "read_only": true,
@@ -59,6 +75,38 @@
         "device-auditor",
         "disconfirmation-officer",
         "epistemic-scribe"
+      ]
+    },
+    {
+      "name": "list_lab_claims",
+      "capability": "claims:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "list_lab_disputes",
+      "capability": "claims:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "list_missions",
+      "capability": "missions:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "list_qec_runs",
+      "capability": "qec:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
       ]
     },
     {
@@ -103,6 +151,14 @@
         "device-auditor",
         "disconfirmation-officer",
         "epistemic-scribe"
+      ]
+    },
+    {
+      "name": "remaining_budget",
+      "capability": "campaign:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
       ]
     },
     {
