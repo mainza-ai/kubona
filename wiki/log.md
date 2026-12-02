@@ -1,7 +1,7 @@
 ---
 type: log
 date: 2026-08-16
-updated: 2026-11-11
+updated: 2026-12-02
 tags: [log]
 status: living
 ---
@@ -8056,3 +8056,5 @@ skipped is the exact failure this incident is about:
     - Autorubric 3-cycle transitivity diagnostics + conformal `CANNOT_ASSESS` abstention (`pkg/research/judge.go`; https://lacuna.tiptreesystems.com/work/autorubric-a-unifying-framework-for-rubric-based-llm) and atomic prose-claim verification (`pkg/verify/atomic.go`).
     - Pistis 5-condition formalization faithfulness + counterexample hook (`kubona/mission/math_service.py`; https://lacuna.tiptreesystems.com/work/does-the-proof-prove-it-that-way-faithful) and sorry-free Lean 4.36 `KubonaLibrary/QecCore.lean` + guidance index (`platform/lean/KubonaLibrary/`; https://lacuna.tiptreesystems.com/work/circuitprover-agentic-lean-4-theorem-proving-with-reusable).
     - Coset Ensemble QEC decoder benchmark + accuracy-vs-p99-latency Pareto frontier (`kubona/research/qec_lab.py`; https://lacuna.tiptreesystems.com/work/coset-ensemble-decoder-for-quantum-error-correction/version/art_51478ac33ac6ff60d10311f78228fd0c), Decision-Aware BO Expected Value of Claimability (`pkg/research/selector.go`; https://lacuna.tiptreesystems.com/direction/decision-aware-bayesian-experimental-design-1938), and offline 4-qubit Cut-GNN + Drift-Subspace Adversarial QEM mitigator (`kubona/mitigation/cut_gnn_qem.py`; https://lacuna.tiptreesystems.com/work/mitigating-large-circuits-with-a-learned-small-circuit, https://lacuna.tiptreesystems.com/hypothesis/drift-subspace-adversarial-training-for-neural-quantum-error-mitigation-9e234176dc30384a).
+
+## [2026-12-02] verification | Live E2E audit remediation Waves A–D (`a70108d2`, `348c9330`, `d4f6b607`) — closed all 14 live browser findings (`E2E-01`–`E2E-14`, `$0.00` QPU spend): `frame-src 'self' blob:` CSP & PDF preview width clamp, `mis_` mission ID prefix, multi-lab `session_id` forwarding on QEC notebook reads, `qec_` run-ID prefix resolution on Gate-7 discovery claims, `pra_worker` `success=True` default + aligned 7/7 PRA presets (`PRA-01/04/16/19/20/21/23`), duplicate `compose.prod.yml` YAML key removal + CI `compose config -q` check, unit-normalized epistemic amplitudes & negative-sentinel guards (`handleEpistemics`, `EpistemicManifold`, `SwarmUniverse`), OpenQASM recorded qubit/depth parsing (`gallery.ts`), QAOA `optimal_cut` anchor alignment (`replan.go`), PES `underpowered (σ > 1.6 mHa)` verdict (`ResultsStudio`), Tribunal SSE keepalive + bounded transient retry (`server.go`, `collective.go`), Orbital probe spacing + Guardrails bottom clearance, `WriteAPIError` migration in `tenants.go`, `NewCampaignModal` Research Goal + `$1–$250` presets + multi-lab sign-in CTA, QEC `qec_runs` Copy ID / Gate-7 picker, and pre-auth 401 suppression in `LabsView`. Rebuilt `kubona-prod` (`d4f6b607`) and re-verified 14/14 checks live in Chromium on Lab `frontier-ult-2026` with zero CSP/console errors and `$0.00` QPU spend.
