@@ -285,11 +285,29 @@ test.describe('Kubona console against the real local stack', () => {
     // A multi-size scaling plan can run several real jobs; keep the live
     // acceptance test above the per-step timeout without weakening asserts.
     test.setTimeout(240_000);
-    const sessionId = await ensureOperatorLoggedIn(page);
+    const baseSessionId = await ensureOperatorLoggedIn(page);
     const apiUrl = await page.evaluate(async () => {
       const config = await (await fetch('/api/config')).json() as { apiUrl?: string };
       return config.apiUrl || 'http://localhost:8080';
     });
+    // D10: isolate spin-chain + conjecture jobs in their own fresh session so
+    // parallel or repeated runs never collide with the shared smoke session.
+    const isolatedSessionId = await page.evaluate(async ({ base }) => {
+      const res = await fetch(`${base}/api/sessions`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `e2e-spin-isolated-${Date.now()}`,
+          target_system: 'TFIM 3-site spin chain',
+          spend_limit_usd: 5,
+        }),
+      });
+      if (!res.ok) return '';
+      const body = await res.json() as { session?: { id?: string }; id?: string };
+      return body.session?.id || body.id || '';
+    }, { base: apiUrl });
+    const sessionId = isolatedSessionId || baseSessionId;
     const submit = async (spec: Record<string, unknown>, requestId: string) => {
       const out = await page.evaluate(async ({ base, sid, body, reqId }) => {
         const res = await fetch(`${base}/api/experiments`, {

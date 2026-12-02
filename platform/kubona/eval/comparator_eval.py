@@ -483,67 +483,11 @@ class ComparatorChallengeRegistry:
             if res is not None:
                 return res
 
-        lake_bin = os.getenv("LAKE_BIN") or shutil.which("lake")
-
-        if lake_bin and lean_dir.exists():
-            try:
-                cmd = [lake_bin, "exe", "comparator", challenge_name]
-                proc = subprocess.run(
-                    cmd,
-                    cwd=str(lean_dir),
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_seconds,
-                )
-                stdout = proc.stdout
-                stderr = proc.stderr
-                has_sorry = "sorryAx" in stdout or "sorryAx" in stderr
-                ok = proc.returncode == 0 and not has_sorry
-                err_msg = None if ok else f"Lake execution returned {proc.returncode}: {stderr[:300]}"
-
-                ledger_ref = None
-                if ledger:
-                    rec = ledger.append(
-                        kind="comparator_live_kernel_verification",
-                        payload={
-                            "challenge_name": challenge_name,
-                            "solution_module": spec.solution_module,
-                            "ok": ok,
-                            "verification_mode": "live_kernel_proven",
-                            "exit_code": proc.returncode,
-                        },
-                    )
-                    ledger_ref = rec.record_hash
-
-                return VerificationResult(
-                    challenge_name=challenge_name,
-                    ok=ok,
-                    axioms_used=list(spec.permitted_axioms),
-                    unpermitted_axioms=["sorryAx"] if has_sorry else [],
-                    theorem_names=spec.theorem_names,
-                    error_message=err_msg,
-                    ledger_ref=ledger_ref,
-                    verification_mode="live_kernel_proven",
-                    kernel_execution_skipped=False,
-                )
-            except subprocess.TimeoutExpired:
-                return VerificationResult(
-                    challenge_name=challenge_name,
-                    ok=False,
-                    axioms_used=[],
-                    unpermitted_axioms=[],
-                    theorem_names=spec.theorem_names,
-                    error_message=f"Lake execution timed out after {timeout_seconds}s",
-                    ledger_ref=None,
-                    verification_mode="live_kernel_proven",
-                    kernel_execution_skipped=False,
-                )
-            except (FileNotFoundError, PermissionError):
-                pass
-
-        # Toolchain absent: no proof was checked. Never synthesize the
-        # permitted axiom list and never report ok=True (2026-10-26 audit
-        # P0-9: the old fallback passed every challenge without reading it).
+        # Wave 5 (P1-11): Never fall back to unsandboxed host `lake` execution
+        # claiming `live_kernel_proven`. Unsandboxed host builds can execute
+        # arbitrary Lean metaprograms with user privileges; on hosts without
+        # bwrap/landrun (e.g. macOS Docker Desktop), callers must use the
+        # hardened two-stage export replay (`verify_challenge_export`).
         return VerificationResult(
             challenge_name=challenge_name,
             ok=False,
@@ -551,8 +495,9 @@ class ComparatorChallengeRegistry:
             unpermitted_axioms=[],
             theorem_names=spec.theorem_names,
             error_message=(
-                "live kernel unavailable (no sandbox image/daemon or host "
-                "toolchain); verification unavailable — no proof was checked"),
+                "live kernel unavailable (sandbox container/daemon absent; "
+                "unsandboxed host lake fallback disabled — use hardened "
+                "verify_challenge_export on macOS Docker Desktop)"),
             ledger_ref=None,
             verification_mode="verification_unavailable",
             kernel_execution_skipped=True,
