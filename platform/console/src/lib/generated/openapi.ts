@@ -1576,6 +1576,12 @@ export type MissionsSave = {
   "mission_id": string;
 };
 
+export type MissionsAction = {
+  "ok": boolean;
+  "mission_id"?: string;
+  "status"?: string;
+};
+
 export type ResearchCapabilities = {
   "go": unknown[];
   "python"?: unknown[];
@@ -1788,6 +1794,7 @@ export type ApiOperationResponse = {
   runFamilySearch: CodesignFamilies;
   runHypothesisTournament: HypothesesTournament;
   runLabCycle: LabCycle;
+  runMissionAction: MissionsAction;
   runQuantumCanary: QuantumCanary;
   runResearchOperation: ResearchRun;
   runTribunal: TribunalRun;
@@ -2044,6 +2051,7 @@ export const API_OPERATIONS = {
   runFamilySearch: { method: "post", path: "/api/codesign/families", response: "codesign.families" },
   runHypothesisTournament: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/tournament", response: "hypotheses.tournament" },
   runLabCycle: { method: "post", path: "/api/lab/cycle", response: "lab.cycle" },
+  runMissionAction: { method: "post", path: "/api/sessions/{sessionId}/missions/{missionId}/{action}", response: "missions.action" },
   runQuantumCanary: { method: "get", path: "/api/quantum/canary", response: "quantum.canary" },
   runResearchOperation: { method: "post", path: "/api/research/run", response: "research.run" },
   runTribunal: { method: "post", path: "/api/chat/tribunal", response: "tribunal.run" },

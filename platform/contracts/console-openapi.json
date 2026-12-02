@@ -5319,6 +5319,52 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/missions/{missionId}/{action}": {
+      "post": {
+        "operationId": "runMissionAction",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: missions.action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/missions.action"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/quantum/canary": {
       "get": {
         "operationId": "runQuantumCanary",
@@ -11411,6 +11457,23 @@
           }
         }
       },
+      "missions.action": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mission_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "research.capabilities": {
         "type": "object",
         "required": [
@@ -11452,9 +11515,7 @@
       }
     }
   },
-  "x-kubona-unmodeled-functions": [
-    "runMissionAction"
-  ],
+  "x-kubona-unmodeled-functions": [],
   "x-kubona-client-only-functions": [
     "apiFetch",
     "configureApiBase",

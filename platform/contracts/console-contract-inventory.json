@@ -138,6 +138,7 @@
     "messages.list",
     "metasearch.change",
     "metasearch.proposals",
+    "missions.action",
     "missions.list",
     "missions.save",
     "notebooks.list",
@@ -363,6 +364,7 @@
     "messages.list",
     "metasearch.change",
     "metasearch.proposals",
+    "missions.action",
     "missions.list",
     "missions.save",
     "notebooks.list",
@@ -1640,6 +1642,12 @@
       "contract": "lab.cycle"
     },
     {
+      "function": "runMissionAction",
+      "path": "/api/sessions/:sessionId/missions/:missionId/:action",
+      "method": "POST",
+      "contract": "missions.action"
+    },
+    {
       "function": "runQuantumCanary",
       "path": "/api/quantum/canary",
       "method": "GET",
@@ -2044,12 +2052,5 @@
       "reason": "auth timing helper"
     }
   ],
-  "unmodeled_functions": [
-    {
-      "function": "runMissionAction",
-      "path": "/api/sessions/:sessionId/missions/:missionId/:action",
-      "method": "POST",
-      "contract": null
-    }
-  ]
+  "unmodeled_functions": []
 }

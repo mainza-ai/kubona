@@ -1043,6 +1043,7 @@ export const RESPONSE_SCHEMAS = {
   'qec.spool.ingest': obj({ ok: bool, receipt: any }, ['ok']),
   'missions.list': obj({ session_id: str, missions: arr(any) }, ['missions']),
   'missions.save': obj({ ok: bool, mission_id: str }, ['ok', 'mission_id']),
+  'missions.action': obj({ ok: bool, mission_id: str, status: str }, ['ok']),
   'research.capabilities': obj({ go: arr(any), python: arr(any) }, ['go']),
   'research.run': obj({}, []),
   'research.lacuna': obj({ query: str, source: str, results: arr(any) }, ['results']),

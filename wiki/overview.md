@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-11-30
+updated: 2026-12-02
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -50,6 +50,21 @@ ledger receipt, a cited anchor), never to an assertion.
 > local by default (no telemetry; Sentry/OTLP opt-in). Runbook:
 > `docs/local-deployment.md`; evidence and residual operator items:
 > [[remaining-work]] and [[audit-topology-map]].
+>
+> ⚑ Update (2026-12-02): Waves 1–9 (`4816fa34`..`526b9101`) landed the
+> server-owned Autonomous Mission Control Plane on Ledger Schema **23**
+> (SQLite leases, dual-use screen, ESTRA checkpoints, Fold/Unfold step cards,
+> Blame-Before-Repair, measured `human_minutes` + fatigue pause), the
+> default-off read-only Lacuna sidecar (`KUBONA_LACUNA_ENABLED=0`, 10
+> `literature:read` MCP tools → **8 MCP servers / 64 tools**), per-tenant
+> Experiment Atoms & Kubona's own $F_\beta$ + Vendi-diversity Alien Sampler
+> (`ResearchMapPanel.tsx`), the pure-NumPy Kubona ML Self-Reliance Spine
+> (Datasets, eval-gated Model Registry + rollback, calibrated advisory
+> predictors, anchored GNN-MLIP, eval-gated GQE sequence proposer, Hindsight
+> auto-reindex), the opt-in sandboxed Lean 4.36 prover service (`sorry2lemma`,
+> `merge_proofs`, Sparse PPR premise search, `KubonaLibrary/QecCore.lean` while
+> production default stays `4.34.1`), and `kubonad replay --artifacts-dir`.
+> See `docs/autonomous-missions-and-alien-sampler.md` and `docs/repo-counts.md`.
 
 ## The fifteen sources ingested
 
@@ -83,7 +98,7 @@ ledger receipt, a cited anchor), never to an assertion.
 2. **The architecture decouples peripheral protocols from a Capability Core** — [[protocol-strategy]]:
    the core houses hardware cost governance, provider federation, QIR compilation, and the
    provenance ledger. External access is provided via thin edge adapters: [[mcp-and-context-flooding|MCP]]
-   (2026-07-28 stateless core; 7 servers / 49 tools over unified `stdio` and standard Streamable HTTP
+   (2026-07-28 stateless core; 8 servers / 64 tools over unified `stdio` and standard Streamable HTTP
    `POST /mcp?profile=...` with server `instructions`, `kubona://` Resources, and workflow Prompts,
    paired with 6 CI-verified external skills under `skills/kubona*`), [[a2a|A2A]] for inter-agent
    delegation (advertised at `/.well-known/agent.json`, alongside `/api/openapi.json` and `/llms.txt`),

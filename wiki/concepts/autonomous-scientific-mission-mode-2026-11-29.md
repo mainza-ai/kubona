@@ -2,7 +2,7 @@
 type: concept
 name: Autonomous scientific mission mode (2026-11-29)
 date: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-02
 tags: [autonomy, mission, research, discovery, control-plane, plan, gaps]
 sources: [source-architecture-paper, source-agent-protocol-landscape-2026, source-lacuna-research-map-2026, source-autonomous-science-frontier-2026]
 status: tracked
@@ -21,6 +21,18 @@ status: tracked
 > object and no continuous controller that spans hypothesize → plan → execute →
 > verify → report for an arbitrary scientific goal. This page records the gap,
 > the target mission control plane, and the implementation plan.
+>
+> ⚑ Update (2026-12-02, Wave 5 `d82bc4b1`): The server-owned Autonomous Mission
+> Control Plane now ships on Ledger **Schema 23** (`missions`, `mission_steps`,
+> `mission_events`, `mission_checkpoints` in `platform/core/pkg/ledger/missions.go`).
+> `platform/core/pkg/api/missions.go` implements SQLite lease acquisition,
+> canonical domains (`experiment|qec|math|advantage|ml`), mandatory
+> `novelty_class`, fail-closed dual-use screening, ESTRA workspace checkpointing
+> & re-anchoring, Fold/Unfold step cards, Blame-Before-Repair verdicts, real
+> measured `human_minutes` + oversight fatigue auto-pause, and full
+> `/start|pause|resume|stop|approve|step|checkpoint|events|report` routes,
+> wired into `MissionControlPanel.tsx` and verified live at `$0.00` QPU spend.
+> See `docs/autonomous-missions-and-alien-sampler.md`.
 
 ## Evidence
 
