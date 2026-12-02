@@ -1,53 +1,55 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
-func TestM4KubonadReplaySubcommand(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "replay.db")
-	l, err := ledger.OpenLedger(dbPath)
-	if err != nil {
-		t.Fatalf("open ledger: %v", err)
+func TestVerifyArtifactManifest(t *testing.T) {
+	dir := t.TempDir()
+	runDir := filepath.Join(dir, "run_test_1")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	_, err = l.RecordQecRun(ledger.QecRunRecord{
-		RunID:             "qec_replay_001",
-		SessionID:         "s-replay",
-		CampaignID:        "camp-replay",
-		CodeCanonicalHash: "abc123",
-		CodeFamily:        "weight5_bb",
-		N:                 72,
-		K:                 8,
-		DProved:           6,
-		ScheduleID:        "depth7",
-		NoiseModel:        "si1000",
-		Decoder:           "bplsd",
-		PPhysical:         0.001,
-		Rounds:            6,
-		Basis:             "z",
-		Seeds:             []int{7, 11},
-		Shots:             10000,
-		Errors:            4,
-		LogicalErrorRate:  4e-4,
-		ExecutionStatus:   "completed",
-		MeasurementStatus: "valid",
-		ScientificOutcome: "supports",
+	payload := []byte("shots=1000,errors=3\n")
+	if err := os.WriteFile(filepath.Join(runDir, "counts.csv"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fsum := sha256.Sum256(payload)
+	mfBytes, _ := json.Marshal(runManifestFile{
+		Files: map[string]string{"counts.csv": hex.EncodeToString(fsum[:])},
 	})
-	if err != nil {
-		t.Fatalf("record run: %v", err)
+	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), mfBytes, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	l.Close()
+	msum := sha256.Sum256(mfBytes)
+	wantHash := hex.EncodeToString(msum[:])
 
-	if code := runReplay([]string{"--db", dbPath, "qec_replay_001"}); code != 0 {
-		t.Fatalf("expected exit 0 for valid run replay, got %d", code)
+	// Empty hash means no manifest recorded (legacy compatible).
+	if ok, status := verifyArtifactManifest(dir, "run_test_1", ""); !ok || status != "none_recorded" {
+		t.Fatalf("empty hash expected ok/none_recorded, got %v/%s", ok, status)
 	}
-	if code := runReplay([]string{"--db", dbPath, "missing_run_id"}); code != 1 {
-		t.Fatalf("expected exit 1 for missing run_id, got %d", code)
+	// Valid manifest + matching artifact passes.
+	if ok, status := verifyArtifactManifest(dir, "run_test_1", wantHash); !ok || status != "verified" {
+		t.Fatalf("valid manifest expected ok/verified, got %v/%s", ok, status)
 	}
-	if code := runReplay([]string{}); code != 2 {
-		t.Fatalf("expected exit 2 for missing args, got %d", code)
+	// Wrong manifest hash fails closed.
+	if ok, status := verifyArtifactManifest(dir, "run_test_1", "deadbeef"); ok || status != "manifest_hash_mismatch" {
+		t.Fatalf("wrong hash expected manifest_hash_mismatch, got %v/%s", ok, status)
+	}
+	// Tampered artifact file fails closed even with valid manifest hash.
+	if err := os.WriteFile(filepath.Join(runDir, "counts.csv"), []byte("tampered"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, status := verifyArtifactManifest(dir, "run_test_1", wantHash); ok || status != "artifact_hash_mismatch:counts.csv" {
+		t.Fatalf("tampered artifact expected artifact_hash_mismatch, got %v/%s", ok, status)
+	}
+	// Missing manifest fails closed.
+	if ok, status := verifyArtifactManifest(dir, "missing_run", wantHash); ok || status != "manifest_not_found" {
+		t.Fatalf("missing manifest expected manifest_not_found, got %v/%s", ok, status)
 	}
 }

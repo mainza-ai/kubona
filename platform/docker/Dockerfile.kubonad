@@ -24,10 +24,6 @@ RUN cargo build --release --locked --manifest-path crates/qir-core/Cargo.toml
 
 FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
 
-ARG VERSION=dev
-ARG COMMIT=unknown
-ARG BUILT_AT=unknown
-
 WORKDIR /src
 COPY core/go.mod core/go.sum ./
 RUN go mod download
@@ -35,6 +31,11 @@ COPY core/ .
 # Shared contracts are runtime data (fidelity-devices.json, event types).
 # Copying them into the image is what makes the production boot real.
 COPY contracts ./contracts
+# Declare build-metadata ARGs after go mod download & COPY so changing COMMIT
+# or BUILT_AT never busts the Go module cache (AUD-03).
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
 # Trimpath for reproducible builds; CGO required (sqlite + FTS5 for M1 qec_runs_fts).
 RUN CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath \
     -ldflags "-X github.com/mainza-ai/kubona/core/pkg/version.Version=${VERSION} -X github.com/mainza-ai/kubona/core/pkg/version.Commit=${COMMIT} -X github.com/mainza-ai/kubona/core/pkg/version.BuiltAt=${BUILT_AT}" \
