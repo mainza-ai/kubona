@@ -1964,6 +1964,44 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         budget_usd=float(payload.get("budget_usd", 0.0)),
                         max_qubits=int(payload.get("max_qubits", 16)),
                     )
+                elif worker_kind == "lean_verify_proof":
+                    from kubona.mission.lean_prover import LeanProverService, export_comparator_bundle
+                    svc = LeanProverService(
+                        image=str(payload.get("image") or "") or None,
+                        use_docker=payload.get("use_docker") if "use_docker" in payload else None,
+                    )
+                    src = str(payload.get("lean_source") or "")
+                    v = svc.verify_proof(src, allow_sorry=bool(payload.get("allow_sorry", False)))
+                    thm = str(payload.get("theorem_name") or "").strip()
+                    if thm:
+                        v["comparator_bundle"] = export_comparator_bundle(thm, src)
+                    result = v
+                elif worker_kind == "lean_sorry2lemma":
+                    from kubona.mission.lean_prover import sorry2lemma
+                    result = sorry2lemma(str(payload.get("lean_source") or ""))
+                elif worker_kind == "lean_merge":
+                    from kubona.mission.lean_prover import merge_proofs
+                    merged = merge_proofs(
+                        str(payload.get("skeleton") or ""),
+                        dict(payload.get("lemma_proofs") or {}),
+                    )
+                    result = {"merged_source": merged}
+                elif worker_kind == "lean_premise_search":
+                    from kubona.mission.lean_prover import PremiseGraphIndex
+                    idx = PremiseGraphIndex.from_kubona_library()
+                    result = {
+                        "goal": str(payload.get("goal") or ""),
+                        "premises": idx.retrieve(
+                            str(payload.get("goal") or ""),
+                            top_k=int(payload.get("top_k", 5)),
+                        ),
+                    }
+                elif worker_kind == "lean_audit_deep":
+                    from kubona.mission.lean_prover import audit_formalization_deep
+                    result = audit_formalization_deep(
+                        informal=str(payload.get("informal") or ""),
+                        lean_source=str(payload.get("lean_source") or ""),
+                    )
                 else:
                     raise ValueError(f"unknown pra_worker kind {worker_kind!r}")
                 if isinstance(result, dict):

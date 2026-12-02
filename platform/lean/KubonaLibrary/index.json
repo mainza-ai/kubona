@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "library": "KubonaLibrary",
   "toolchain": "leanprover/lean4:v4.36.0",
   "reference": "CircuitProver (arXiv:2607.27259) dual lemma + guidance library",
@@ -8,25 +8,64 @@
       "name": "KubonaLibrary.xor_comm_gf2",
       "module": "KubonaLibrary.QecCore",
       "statement": "forall a b : Bool, xor a b = xor b a",
-      "guidance": "Use `cases a <;> cases b <;> rfl` for small GF(2) Boolean identities before lifting to BitVec/ZMod 2."
+      "guidance": "Use `cases a <;> cases b <;> rfl` for small GF(2) Boolean identities before lifting to BitVec/ZMod 2.",
+      "dependencies": []
     },
     {
       "name": "KubonaLibrary.xor_self_gf2",
       "module": "KubonaLibrary.QecCore",
       "statement": "forall a : Bool, xor a a = false",
-      "guidance": "Eliminates duplicate Pauli-X or Pauli-Z terms in CSS stabilizer commutativity checks."
+      "guidance": "Eliminates duplicate Pauli-X or Pauli-Z terms in CSS stabilizer commutativity checks.",
+      "dependencies": []
     },
     {
       "name": "KubonaLibrary.xor_assoc_gf2",
       "module": "KubonaLibrary.QecCore",
       "statement": "forall a b c : Bool, xor (xor a b) c = xor a (xor b c)",
-      "guidance": "Reassociates multi-round syndrome parity folds."
+      "guidance": "Reassociates multi-round syndrome parity folds.",
+      "dependencies": []
+    },
+    {
+      "name": "KubonaLibrary.gf2Dot_comm",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall u v : List Bool, gf2Dot u v = gf2Dot v u",
+      "guidance": "Induct on u generalizing v; rewrite Bool.and_comm and apply inductive hypothesis for CSS check commutation.",
+      "dependencies": ["KubonaLibrary.xor_comm_gf2"]
+    },
+    {
+      "name": "KubonaLibrary.gf2Dot_zero_right",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall u : List Bool, forall n : Nat, gf2Dot u (List.replicate n false) = false",
+      "guidance": "Establishes trivial orthogonality against padded or zero syndrome rows.",
+      "dependencies": ["KubonaLibrary.gf2Dot_comm"]
+    },
+    {
+      "name": "KubonaLibrary.cssOrthogonal_symm",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall hx hz : List (List Bool), cssOrthogonal hx hz -> cssOrthogonal hz hx",
+      "guidance": "Rewrite with gf2Dot_comm to flip H_X H_Z^T = 0 into H_Z H_X^T = 0 for dual CSS distance proofs.",
+      "dependencies": ["KubonaLibrary.gf2Dot_comm"]
     },
     {
       "name": "KubonaLibrary.hammingWeight_le_length",
       "module": "KubonaLibrary.QecCore",
       "statement": "forall v : List Bool, hammingWeight v <= v.length",
-      "guidance": "Establishes finite upper bound on logical operator weight for [[n, k, d]] CSS codes."
+      "guidance": "Establishes finite upper bound on logical operator weight for [[n, k, d]] CSS codes.",
+      "dependencies": []
+    },
+    {
+      "name": "KubonaLibrary.hammingWeight_append",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall u v : List Bool, hammingWeight (u ++ v) = hammingWeight u + hammingWeight v",
+      "guidance": "Decomposes logical operator weight across bipartite/lifted-product code blocks.",
+      "dependencies": ["KubonaLibrary.hammingWeight_le_length"]
+    },
+    {
+      "name": "KubonaLibrary.drat_unit_contradiction",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall p : Bool, p = true -> p = false -> False",
+      "guidance": "Base contradiction kernel step for DRAT/SAT-certified QEC minimum distance refutations.",
+      "dependencies": []
     }
   ]
 }

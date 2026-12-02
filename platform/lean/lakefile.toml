@@ -1,0 +1,7 @@
+name = "KubonaLibrary"
+version = "0.2.0"
+defaultTargets = ["KubonaLibrary"]
+
+[[lean_lib]]
+name = "KubonaLibrary"
+roots = ["KubonaLibrary.QecCore"]
