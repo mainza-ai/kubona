@@ -151,10 +151,10 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
             <stop offset="100%" stopColor="var(--color-info)" stopOpacity="0.15" />
           </linearGradient>
         </defs>
-        <line x1="32%" y1="36%" x2="48%" y2="48%" stroke="url(#beamTheorist)" strokeWidth="1.5" strokeDasharray="4 4" className={atRest ? 'opacity-20' : 'opacity-70 animate-dash-drift'} />
-        <line x1="66%" y1="32%" x2="52%" y2="48%" stroke="url(#beamFormalist)" strokeWidth="1.5" className={atRest ? 'opacity-20' : 'opacity-80'} />
-        <line x1="68%" y1="65%" x2="52%" y2="52%" stroke="url(#beamCompiler)" strokeWidth="1.5" strokeDasharray="6 3" className={atRest ? 'opacity-20' : 'opacity-80 animate-dash-drift'} />
-        <line x1="34%" y1="68%" x2="48%" y2="52%" stroke="url(#beamCritic)" strokeWidth="1" className={atRest ? 'opacity-10' : 'opacity-50'} />
+        <line x1="20%" y1="26%" x2="46%" y2="46%" stroke="url(#beamTheorist)" strokeWidth="1.5" strokeDasharray="4 4" className={atRest ? 'opacity-20' : 'opacity-70 animate-dash-drift'} />
+        <line x1="80%" y1="26%" x2="54%" y2="46%" stroke="url(#beamFormalist)" strokeWidth="1.5" className={atRest ? 'opacity-20' : 'opacity-80'} />
+        <line x1="80%" y1="74%" x2="54%" y2="54%" stroke="url(#beamCompiler)" strokeWidth="1.5" strokeDasharray="6 3" className={atRest ? 'opacity-20' : 'opacity-80 animate-dash-drift'} />
+        <line x1="20%" y1="74%" x2="46%" y2="54%" stroke="url(#beamCritic)" strokeWidth="1" className={atRest ? 'opacity-10' : 'opacity-50'} />
       </svg>
 
       {/* Central target singularity (display-only: numbers already visible) */}
@@ -189,7 +189,7 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
       </div>
 
       {/* Probe α · Theorist */}
-      <button data-testid="probe-theorist" data-active={activeProbe === 'theorist' ? 'true' : undefined} style={{ animationDelay: '0s' }} onClick={() => toggleCard('theorist')} aria-expanded={openCard === 'theorist'} aria-label="Theorist probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} top-[32%] left-[28%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-110 ${activeProbe === 'theorist' ? 'scale-110' : ''} bg-transparent border-0 p-0 text-left`}>
+      <button data-testid="probe-theorist" data-active={activeProbe === 'theorist' ? 'true' : undefined} style={{ animationDelay: '0s' }} onClick={() => toggleCard('theorist')} aria-expanded={openCard === 'theorist'} aria-label="Theorist probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} top-[18%] left-[8%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-105 ${activeProbe === 'theorist' ? 'scale-105' : ''} bg-transparent border-0 p-0 text-left`}>
         <div className="relative flex items-center gap-2">
           <div className="w-9 h-9 rounded-row bg-surface-elev border border-warning-edge flex items-center justify-center shadow-[var(--shadow-card)] group-hover:border-warning">
             <Brain className="w-[18px] h-[18px] text-warning-ink" />
@@ -219,7 +219,7 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
       </button>
 
       {/* Probe β · Formalist */}
-      <button data-testid="probe-formalist" data-active={activeProbe === 'formalist' ? 'true' : undefined} style={{ animationDelay: '0.9s' }} onClick={() => toggleCard('formalist')} aria-expanded={openCard === 'formalist'} aria-label="Formalist probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} top-[28%] right-[30%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-110 ${activeProbe === 'formalist' ? 'scale-110' : ''} bg-transparent border-0 p-0 text-left`}>
+      <button data-testid="probe-formalist" data-active={activeProbe === 'formalist' ? 'true' : undefined} style={{ animationDelay: '0.9s' }} onClick={() => toggleCard('formalist')} aria-expanded={openCard === 'formalist'} aria-label="Formalist probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} top-[18%] right-[8%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-105 ${activeProbe === 'formalist' ? 'scale-105' : ''} bg-transparent border-0 p-0 text-left`}>
         <div className="relative flex items-center gap-2">
           <div className="bg-surface border border-border-strong rounded-control-compact px-2.5 py-1 flex flex-col text-right shadow-[var(--shadow-card)]">
             <div className="flex items-center justify-end gap-1.5">
@@ -251,7 +251,7 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
       </button>
 
       {/* Probe γ · Compiler */}
-      <button data-testid="probe-compiler" data-active={activeProbe === 'compiler' ? 'true' : undefined} style={{ animationDelay: '1.8s' }} onClick={() => toggleCard('compiler')} aria-expanded={openCard === 'compiler'} aria-label="Compiler probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} bottom-[30%] right-[28%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-110 ${activeProbe === 'compiler' ? 'scale-110' : ''} bg-transparent border-0 p-0 text-left`}>
+      <button data-testid="probe-compiler" data-active={activeProbe === 'compiler' ? 'true' : undefined} style={{ animationDelay: '1.8s' }} onClick={() => toggleCard('compiler')} aria-expanded={openCard === 'compiler'} aria-label="Compiler probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} bottom-[18%] right-[8%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-105 ${activeProbe === 'compiler' ? 'scale-105' : ''} bg-transparent border-0 p-0 text-left`}>
         <div className="relative flex items-center gap-2">
           <div className="bg-surface border border-border-strong rounded-control-compact px-2.5 py-1 flex flex-col text-right shadow-[var(--shadow-card)]">
             <div className="flex items-center justify-end gap-1.5">
@@ -282,7 +282,7 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
       </button>
 
       {/* Probe δ · Critic */}
-      <button data-testid="probe-critic" data-active={activeProbe === 'critic' ? 'true' : undefined} style={{ animationDelay: '2.7s' }} onClick={() => toggleCard('critic')} aria-expanded={openCard === 'critic'} aria-label="Critic probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} bottom-[28%] left-[30%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-110 ${activeProbe === 'critic' ? 'scale-110' : ''} bg-transparent border-0 p-0 text-left`}>
+      <button data-testid="probe-critic" data-active={activeProbe === 'critic' ? 'true' : undefined} style={{ animationDelay: '2.7s' }} onClick={() => toggleCard('critic')} aria-expanded={openCard === 'critic'} aria-label="Critic probe details" className={`absolute ${atRest ? "" : "animate-float-gentle"} bottom-[18%] left-[8%] group cursor-pointer z-10 transition-transform duration-300 hover:scale-105 ${activeProbe === 'critic' ? 'scale-105' : ''} bg-transparent border-0 p-0 text-left`}>
         <div className="relative flex items-center gap-2">
           <div className="w-9 h-9 rounded-row bg-surface-elev border border-danger-edge flex items-center justify-center shadow-[var(--shadow-card)] group-hover:border-danger">
             <Scale className="w-[18px] h-[18px] text-danger-ink" />
