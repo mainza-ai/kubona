@@ -237,7 +237,7 @@ export function QecDiscoveryStudio({
           q: runFilterQuery.trim() || undefined,
           limit: 100,
         }),
-        fetchQecNotebook(campaignId, 100),
+        fetchQecNotebook(campaignId, 100, sessionId || undefined),
         sessionId ? fetchSessionDiscoveryClaims(sessionId) : Promise.resolve([]),
       ]);
       setQecRuns(runs);

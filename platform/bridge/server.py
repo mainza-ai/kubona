@@ -1792,19 +1792,28 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
                 if worker_kind == "qec_lab":
                     from kubona.research.qec_lab import run_decoder_lab
+                    raw_dists = payload.get("distances")
+                    if not raw_dists and payload.get("distance") is not None:
+                        raw_dists = [int(payload["distance"])]
+                    phys_err = payload.get("physical_error")
+                    if phys_err is None:
+                        phys_err = payload.get("p", 0.001)
                     result = run_decoder_lab(
-                        distances=[int(d) for d in (payload.get("distances") or [3, 5])],
+                        distances=[int(d) for d in (raw_dists or [3, 5])],
                         rounds=int(payload.get("rounds", 3)),
                         shots=int(payload.get("shots", 100)),
-                        physical_error=float(payload.get("physical_error", 0.001)),
+                        physical_error=float(phys_err),
                         seed=int(payload.get("seed", 7)),
                         decoder=str(payload.get("decoder") or "pymatching"),
                     )
                 elif worker_kind == "barren_plateau":
                     from kubona.research.barren_plateau import gradient_variance
+                    depth_val = payload.get("depth")
+                    if depth_val is None:
+                        depth_val = payload.get("layers", 3)
                     result = gradient_variance(
                         n_qubits=int(payload.get("n_qubits", 4)),
-                        depth=int(payload.get("depth", 3)),
+                        depth=int(depth_val),
                         samples=int(payload.get("samples", 24)),
                         seed=int(payload.get("seed", 7)),
                         qasm=payload.get("qasm"),
@@ -1847,6 +1856,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     )
                 else:
                     raise ValueError(f"unknown pra_worker kind {worker_kind!r}")
+                if isinstance(result, dict):
+                    result.setdefault("success", True)
             else:
                 reset_vendor_pin(pin_token)
                 return kubona_pb2.ExperimentResponse(

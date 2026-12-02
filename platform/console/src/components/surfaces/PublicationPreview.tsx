@@ -303,7 +303,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
         )}
 
         {tab === 'pdf' && (
-          <div>
+          <div className="min-w-0 max-w-full overflow-hidden">
             {!hasPdf ? (
               <p className="text-label text-muted py-8 text-center">
                 No compiled PDF yet. Click <strong>Build PDF</strong> above to typeset with pdfLaTeX + BibTeX.
@@ -316,7 +316,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
               <iframe
                 title="Compiled PDF Preview"
                 src={pdfUrl}
-                className="w-full h-[600px] rounded-control border border-border bg-page"
+                className="block w-full max-w-full h-[600px] rounded-control border border-border bg-page"
               />
             ) : null}
           </div>

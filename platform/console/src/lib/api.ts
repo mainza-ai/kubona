@@ -6100,10 +6100,18 @@ export async function checkHaveWeTried(query: {
   }
 }
 
-export async function fetchQecNotebook(campaignId: string, limit = 100): Promise<QecNotebookEntry[]> {
+export async function fetchQecNotebook(
+  campaignId: string,
+  limit = 100,
+  sessionId?: string,
+): Promise<QecNotebookEntry[]> {
   try {
+    const qs = new URLSearchParams();
+    qs.set('campaign_id', campaignId);
+    qs.set('limit', String(limit));
+    if (sessionId) qs.set('session_id', sessionId);
     const res = await apiFetch(
-      `${API_BASE}/api/qec/notebook?campaign_id=${encodeURIComponent(campaignId)}&limit=${limit}`,
+      `${API_BASE}/api/qec/notebook?${qs.toString()}`,
       { method: 'GET', cache: 'no-store', headers: authHeaders() },
     );
     if (!res.ok) return [];
