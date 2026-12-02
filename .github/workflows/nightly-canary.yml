@@ -172,3 +172,47 @@ jobs:
       - name: Stop console
         if: always()
         run: kill "$(cat /tmp/console-perf.pid)" 2>/dev/null || true
+
+  disposable-scenarios:
+    name: Nightly disposable-compose E2E scenarios (D9)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+      - name: Sync locked Python environment
+        working-directory: platform
+        run: uv sync --locked --python 3.11 --extra dev --extra qiskit --extra qec
+      - name: Bring up disposable Compose stack
+        env:
+          KUBONA_BRIDGE_TOKEN: nightly-bridge-token
+          KUBONA_API_TOKEN: nightly-api-token
+          KUBONA_COMMIT: ${{ github.sha }}
+        run: |
+          bash scripts/ensure-docker-ram.sh
+          docker compose -f platform/docker/compose.prod.yml up --build -d kubonad bridge mcp
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/api/ready && break || sleep 5
+          done
+          curl -sf http://127.0.0.1:8080/api/ready
+          curl -sf http://127.0.0.1:8123/health
+      - name: Run scenario E2E suite (zero QPU spend)
+        env:
+          KUBONA_API_URL: http://127.0.0.1:8080
+          KUBONA_API_TOKEN: nightly-api-token
+        run: |
+          for script in scripts/kubona_pipeline_e2e.py scripts/research_e2e.py scripts/scenario_e2e_complex.py scripts/scenario_e2e_resilience.py; do
+            if [ -f "$script" ]; then
+              echo "=== Running $script ==="
+              PYTHONPATH=platform platform/.venv/bin/python "$script"
+            fi
+          done
+      - name: Tear down disposable Compose stack
+        if: always()
+        run: docker compose -f platform/docker/compose.prod.yml down -v --remove-orphans || true

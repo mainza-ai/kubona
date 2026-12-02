@@ -17,3 +17,16 @@ test('Blackboard & Agents renders the typed board', async ({ page }) => {
   await expect(page.getByText(/Typed Lab Blackboard/)).toBeVisible();
   await expect(page.getByText(/Post Typed Blackboard Envelope/)).toBeVisible();
 });
+
+test('Research Evidence renders Go/Python capabilities and interactive PRA runner', async ({ page }) => {
+  await page.goto('/?surface=proofs&tab=research');
+  await expect(page.getByRole('heading', { name: 'Research Evidence' })).toBeVisible();
+  await expect(page.getByTestId('research-runner')).toBeVisible();
+  await expect(page.getByTestId('research-capabilities')).toBeVisible();
+});
+
+test('Mission Control renders server-owned mission list and draft form', async ({ page }) => {
+  await page.goto('/?surface=proofs&tab=missions');
+  await expect(page.getByRole('heading', { name: 'Mission Control' })).toBeVisible();
+  await expect(page.getByTestId('mission-list')).toBeVisible();
+});

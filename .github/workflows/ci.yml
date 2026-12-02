@@ -376,6 +376,10 @@ jobs:
             curl -sf http://127.0.0.1:3000/ > /dev/null && break || sleep 10
           done
           curl -sf http://127.0.0.1:3000/ > /dev/null
+          for i in $(seq 1 15); do
+            curl -sf http://127.0.0.1:8123/health && break || sleep 4
+          done
+          curl -sf http://127.0.0.1:8123/health
           docker exec kubona-prod-bridge-1 python -c "import grpc; grpc.channel_ready_future(grpc.insecure_channel('unix:///run/kubona/bridge.sock')).result(timeout=10); print('bridge grpc ok (uds-exclusive, no TCP)')"
       - name: Scheduled backup profile produces a verified copy
         env:
