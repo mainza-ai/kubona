@@ -65,6 +65,7 @@ const nextConfig: NextConfig = {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
+      "frame-src 'self' blob:",
       "connect-src 'self' http: https: ws: wss:",
       "object-src 'none'",
       "base-uri 'self'",

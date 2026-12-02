@@ -259,4 +259,19 @@ func TestDiscoveryClaimsHTTPFlowAndEd25519Signoff(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("commissioned admin signed claim status = %d, want 200 (body=%s)", w.Code, w.Body.String())
 	}
+
+	// E2E-04: Authoritative qec_<job_id> run_id prefix MUST resolve cleanly on all job ID fields.
+	wPrefixed := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sidA+"/discovery-claims", "", map[string]any{
+		"claim_id":                     "dc_qec_prefix",
+		"code_name":                    "novel_bb_96",
+		"eval_job_id":                  "qec_job_eval_a",
+		"sim_job_id":                   "qec_job_sim_cand",
+		"baseline_sim_job_id":          "qec_job_sim_base",
+		"held_out_sim_job_id":          "qec_job_ho_cand",
+		"held_out_baseline_sim_job_id": "qec_job_ho_base",
+		"repro_sim_job_id":             "qec_job_sim_repro",
+	})
+	if wPrefixed.Code != http.StatusCreated {
+		t.Fatalf("qec_ prefixed claim status = %d, want 201 (body=%s)", wPrefixed.Code, wPrefixed.Body.String())
+	}
 }

@@ -353,6 +353,10 @@ jobs:
     needs: [wiki-lint, secret-scan]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate Compose YAML (prod + sandbox)
+        env:
+          KUBONA_BRIDGE_TOKEN: ci-bridge-token
+        run: docker compose -f platform/docker/compose.prod.yml -f platform/docker/compose.sandbox.yml config -q
       - name: Bring up the production stack
         env:
           # The bridge now refuses non-loopback without a token. Keep the
