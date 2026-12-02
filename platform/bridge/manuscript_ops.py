@@ -370,9 +370,10 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
     # Table A: Quantum Chemistry & Many-Body Energies
     if energy_rows:
         t = [
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}llXlrrl@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X@{}}",
             r"\toprule",
             r"Job & Protocol & Status & Measured / Value & Exact Reference & $\Delta$ / Summary & Solver \\",
             r"\midrule",
@@ -433,16 +434,17 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"\end{tabularx}",
             r"\caption{Quantum chemistry and many-body energy measurements anchored to exact classical references (short IDs map to full UUIDs in Appendix~A).}",
             r"\label{tab:results-energy}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         blocks.append("\n".join(t))
 
     # Table B: Quantum Error Correction (Codes, Distance Proofs, Memory & Magic-State Factories)
     if qec_rows:
         t = [
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}Xl>{\raggedright\arraybackslash}Xl@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
             r"\toprule",
             r"Job & QEC Protocol & Code / Schedule & Primary Metric & Verification / Detail & Solver \\",
             r"\midrule",
@@ -502,16 +504,17 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"\end{tabularx}",
             r"\caption{Quantum error correction code evaluations, MILP distance proofs, Stim circuit-level memory simulations, and magic-state factory benchmarks.}",
             r"\label{tab:results-qec}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         blocks.append("\n".join(t))
 
     # Table C: Combinatorial Optimization (QAOA), Quench Dynamics, Co-Design & Symbolic Conjecture
     if other_rows:
         t = [
-            r"\begin{table}[tbp]",
+            r"\begin{table*}[tp]",
             r"\centering\scriptsize",
-            r"\begin{tabularx}{\textwidth}{@{}llXllrl@{}}",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
             r"\toprule",
             r"Job & Protocol & Status & Primary Result & Reference / Bound & Summary & Solver \\",
             r"\midrule",
@@ -560,7 +563,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"\end{tabularx}",
             r"\caption{Combinatorial optimization (QAOA), non-equilibrium quench dynamics, circuit co-design, and symbolic conjecture benchmarks.}",
             r"\label{tab:results-other}",
-            r"\end{table}",
+            r"\end{table*}",
         ]
         blocks.append("\n".join(t))
 
