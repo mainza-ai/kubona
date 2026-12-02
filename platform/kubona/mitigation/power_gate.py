@@ -189,6 +189,8 @@ def advise_mitigation(
     tolerance_mha: float = 1.6,
     ru_budget: float = 1.0,
     available_physical_qubits: int = 156,
+    circuit_cut_fragments: int = 1,
+    purify_rdm: bool = False,
 ) -> dict[str, Any]:
     """Deterministically recommend the frontier mitigation & ansatz stack for any workload."""
     kind = str(problem_kind or "chemistry").strip().lower()
@@ -197,6 +199,35 @@ def advise_mitigation(
 
     # Readout tier: exact 2^n x 2^n for n <= 4, scalable M3 matrix-free for n >= 5
     readout_mode = "live_assignment_matrix" if n_q <= 4 else "m3_matrix_free"
+
+    if int(circuit_cut_fragments) > 1:
+        return {
+            "problem_kind": kind,
+            "recommended_ansatz": "cut_fragment_4q",
+            "recommended_readout": readout_mode,
+            "recommended_mitigation": "CUT_GNN",
+            "fallback_mitigation": "CDR",
+            "recommended_shots": 16384,
+            "rationale": (
+                f"Circuit split across {int(circuit_cut_fragments)} LOCC fragments: "
+                "DriftRobustCutGNNMitigator (F-07a) mitigates 4-qubit subcircuit fragments "
+                "under calibration drift before quasiprobability recombination."
+            ),
+        }
+
+    if purify_rdm and kind == "chemistry":
+        return {
+            "problem_kind": kind,
+            "recommended_ansatz": "givens" if n_q <= 2 else "uccsd_parity_tapered",
+            "recommended_readout": readout_mode,
+            "recommended_mitigation": "MCWEENY",
+            "fallback_mitigation": "CDR",
+            "recommended_shots": 16384,
+            "rationale": (
+                f"{n_q}-qubit chemistry RDM purification requested: McWeeny 1-RDM / "
+                "N-representable 2-RDM purification enforces idempotency and trace bounds."
+            ),
+        }
 
     if kind == "qaoa":
         return {

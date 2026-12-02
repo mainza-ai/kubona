@@ -39,6 +39,7 @@ type MetaProposal struct {
 	Rationale           string         `json:"rationale"`
 	ApprovedByHuman     bool           `json:"approved_by_human"`
 	ApprovedBy          string         `json:"approved_by,omitempty"`
+	ProbeDecision       *ProbeDecision `json:"probe_decision,omitempty"`
 	CreatedAt           time.Time      `json:"created_at"`
 	ResolvedAt          *time.Time     `json:"resolved_at,omitempty"`
 }
@@ -104,6 +105,30 @@ func (e *MetaSearchEngine) saveLocked(p *MetaProposal) {
 		`INSERT INTO metasearch_proposals (id, proposal_json, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
 		 ON CONFLICT(id) DO UPDATE SET proposal_json = excluded.proposal_json, updated_at = CURRENT_TIMESTAMP`,
 		p.ID, string(raw))
+}
+
+// AttachProbeEvaluation runs the SciMARS isolated Public Probe gate
+// (EvaluateHarnessEdit) against a pending meta-search proposal and persists
+// the decision so operators see measured pass-rate uplift and safety status
+// before approving (F-04).
+func (e *MetaSearchEngine) AttachProbeEvaluation(
+	proposalID string,
+	domain EditDomain,
+	baseline ProbeMetrics,
+	candidate ProbeMetrics,
+	minUplift float64,
+) (*MetaProposal, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p, ok := e.proposals[proposalID]
+	if !ok {
+		return nil, ErrProposalNotFound
+	}
+	dec := EvaluateHarnessEdit(domain, baseline, candidate, minUplift)
+	p.ProbeDecision = &dec
+	e.saveLocked(p)
+	cp := *p
+	return &cp, nil
 }
 
 // ProposeSearchRefinement creates a versioned, diff-reviewable update to search.md
