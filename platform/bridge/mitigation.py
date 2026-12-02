@@ -81,30 +81,34 @@ def _strip_to_unitary(qc: Any) -> Any:
 
 
 def _folded_counts(qc: Any, scale: float, sim: Any, shots: int, seed: int = 7) -> Dict[str, int]:
-    """Barrier-protected unitary/local folding preserving the ideal unitary action."""
+    """Stratified barrier-protected local folding preserving ideal unitary action
+    and scaling 1Q and 2Q gates proportionally without tail-slice kinks."""
     clean_u = _strip_to_unitary(qc)
-    folded = clean_u.copy()
-    if scale > 1.0 and len(clean_u.data) > 0:
-        full_folds = int((scale - 1.0) // 2.0)
-        rem_scale = (scale - 1.0) - 2.0 * full_folds
-        if full_folds > 0:
-            inv_u = clean_u.inverse()
-            for _ in range(full_folds):
-                folded.barrier()
-                folded.compose(inv_u, inplace=True)
-                folded.barrier()
-                folded.compose(clean_u, inplace=True)
-        n_gates = len(clean_u.data)
-        partial_gates = int(round((rem_scale / 2.0) * n_gates))
-        if partial_gates > 0:
-            tail = QuantumCircuit(clean_u.num_qubits)
-            for inst in clean_u.data[-partial_gates:]:
-                qargs = [clean_u.find_bit(q).index for q in inst.qubits]
-                tail.append(inst.operation, qargs)
-            folded.barrier()
-            folded.compose(tail.inverse(), inplace=True)
-            folded.barrier()
-            folded.compose(tail, inplace=True)
+    if scale <= 1.0 or len(clean_u.data) == 0:
+        out = clean_u.copy()
+        out.measure_all()
+        return dict(sim.run(out, shots=shots, seed_simulator=seed).result().get_counts())
+
+    full_folds = int((scale - 1.0) // 2.0)
+    rem_frac = ((scale - 1.0) - 2.0 * full_folds) / 2.0  # in [0, 1)
+    idx_1q = [i for i, inst in enumerate(clean_u.data) if len(inst.qubits) == 1]
+    idx_2q = [i for i, inst in enumerate(clean_u.data) if len(inst.qubits) >= 2]
+    n_extra_1q = int(round(rem_frac * len(idx_1q)))
+    n_extra_2q = int(round(rem_frac * len(idx_2q)))
+    extra_set = set(idx_1q[:n_extra_1q]) | set(idx_2q[:n_extra_2q])
+
+    folded = QuantumCircuit(clean_u.num_qubits)
+    for i, inst in enumerate(clean_u.data):
+        qargs = [clean_u.find_bit(q).index for q in inst.qubits]
+        folded.append(inst.operation, qargs)
+        repeats = full_folds + (1 if i in extra_set else 0)
+        if repeats > 0:
+            inv_op = inst.operation.inverse()
+            for _ in range(repeats):
+                folded.barrier(qargs)
+                folded.append(inv_op, qargs)
+                folded.barrier(qargs)
+                folded.append(inst.operation, qargs)
 
     folded.measure_all()
     return dict(sim.run(folded, shots=shots, seed_simulator=seed).result().get_counts())

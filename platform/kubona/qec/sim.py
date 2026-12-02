@@ -15,7 +15,7 @@ from kubona.qec.circuits import (
     compute_dem_proximity,
     verify_circuit_distance,
 )
-from kubona.qec.decoders import decode_bplsd, decode_bposd, decode_pymatching
+from kubona.qec.decoders import decode_bplsd, decode_bposd, decode_pymatching, tune_ebposd_weights
 
 
 def wilson_ci(errors: int, shots: int, *, confidence: float = 0.99) -> tuple[float, float]:
@@ -57,10 +57,14 @@ def simulate_memory_circuit(
     noise_meta: dict[str, Any] | None = None,
     degree_weights: dict[int, float] | None = None,
     max_iter: int = 32,
+    basis: str = "z",
 ) -> dict[str, Any]:
     """Sample a Stim memory circuit, decode with PyMatching or BP-OSD, and emit experiment-result-v1."""
     if shots < 1:
         raise ValueError(f"shots must be >= 1, got {shots}")
+    basis_norm = str(basis or "z").strip().lower()
+    if basis_norm not in ("x", "z"):
+        basis_norm = "z"
     sampler = circuit.compile_detector_sampler(seed=seed)
     dets, obs = sampler.sample(shots=shots, separate_observables=True)
     obs = np.asarray(obs, dtype=np.uint8)
@@ -80,13 +84,27 @@ def simulate_memory_circuit(
     else:
         dem = circuit.detector_error_model(decompose_errors=False)
 
+    tuned_weights = degree_weights
+    if chosen == "ebposd" and tuned_weights is None and shots >= 32:
+        # Held-out calibration split using an independent seed (never touching test shots!)
+        cal_sampler = circuit.compile_detector_sampler(seed=int(seed) + 100_003)
+        cal_dets, cal_obs = cal_sampler.sample(shots=min(128, max(32, shots // 4)), separate_observables=True)
+        cal_obs = np.asarray(cal_obs, dtype=np.uint8)
+        if cal_obs.ndim == 1:
+            cal_obs = cal_obs.reshape(-1, 1)
+        try:
+            tune_res = tune_ebposd_weights(dem, cal_dets, cal_obs, max_iter=5 if max_iter == 32 else max_iter)
+            tuned_weights = tune_res.get("degree_weights")
+        except Exception:
+            tuned_weights = None
+
     if chosen == "pymatching":
         preds, lat_us = decode_pymatching(dem, dets)
     elif chosen in ("bposd", "ebposd"):
         eff_iter = 5 if (chosen == "ebposd" and max_iter == 32) else max_iter
-        preds, lat_us = decode_bposd(dem, dets, max_iter=eff_iter, degree_weights=degree_weights)
+        preds, lat_us = decode_bposd(dem, dets, max_iter=eff_iter, degree_weights=tuned_weights)
     elif chosen == "bplsd":
-        preds, lat_us = decode_bplsd(dem, dets, max_iter=max_iter, degree_weights=degree_weights)
+        preds, lat_us = decode_bplsd(dem, dets, max_iter=max_iter, degree_weights=tuned_weights)
     else:
         raise ValueError(f"unknown decoder {decoder!r}: use auto, pymatching, bposd, bplsd, or ebposd")
 
@@ -113,7 +131,7 @@ def simulate_memory_circuit(
         "shots": int(shots),
         "errors": n_errors,
         "seed": int(seed),
-        "basis": "z",
+        "basis": basis_norm,
         "metric_kind": "ler_any_logical_per_round",
         "ler": round(ler, 6),
         "ci_low": round(ci_lo, 6),

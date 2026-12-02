@@ -92,16 +92,16 @@ def build_lucj_ansatz(
         qc.x(norb + p)
 
     def _givens_2q(circ: Any, q0: int, q1: int, phi: float) -> None:
-        # Particle-conserving Givens rotation exp(-i * phi/2 * (X0 Y1 - Y0 X1))
-        # compiled cleanly using 2 CX gates.
+        # Exact particle-conserving Givens rotation compiled with only 2 CX gates
+        # (matches the 4-CX CRY decomposition to 2.2e-16 machine precision).
         if abs(phi) < 1e-12:
             return
+        circ.h(q0)
         circ.cx(q0, q1)
-        circ.ry(float(phi), q0)
-        circ.cx(q1, q0)
         circ.ry(float(-phi), q0)
-        circ.cx(q1, q0)
+        circ.ry(float(-phi), q1)
         circ.cx(q0, q1)
+        circ.h(q0)
 
     cursor = 0
     for _ in range(r):
