@@ -806,6 +806,34 @@ func (l *Ledger) ListLabDisputes(filter LabDisputeFilter) ([]LabDispute, error) 
 	return out, rows.Err()
 }
 
+func (l *Ledger) GetLabDispute(disputeID string) (*LabDispute, error) {
+	if l == nil || l.db == nil {
+		return nil, fmt.Errorf("ledger not initialized")
+	}
+	l.lock.RLock()
+	defer l.lock.RUnlock()
+	var d LabDispute
+	var specRaw string
+	err := l.db.QueryRow(`SELECT dispute_id, session_id, campaign_id, claim_a_id, claim_b_id, subject, predicate,
+		reason, discriminating_spec_json, status, resolution, winning_claim_id, resolved_by, created_at, resolved_at
+		FROM lab_disputes WHERE dispute_id = ?`, strings.TrimSpace(disputeID)).Scan(
+		&d.DisputeID, &d.SessionID, &d.CampaignID, &d.ClaimAID, &d.ClaimBID,
+		&d.Subject, &d.Predicate, &d.Reason, &specRaw, &d.Status, &d.Resolution,
+		&d.WinningClaimID, &d.ResolvedBy, &d.CreatedAt, &d.ResolvedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDisputeNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.DiscriminatingSpec = map[string]any{}
+	if specRaw != "" {
+		_ = json.Unmarshal([]byte(specRaw), &d.DiscriminatingSpec)
+	}
+	return &d, nil
+}
+
 func (l *Ledger) ResolveLabDispute(disputeID, resolution, winningClaimID, resolvedBy string) error {
 	if l == nil || l.db == nil {
 		return fmt.Errorf("ledger not initialized")

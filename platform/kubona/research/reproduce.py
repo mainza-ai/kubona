@@ -16,17 +16,30 @@ from typing import Any
 
 
 def verify_manifest(manifest: dict[str, Any], root: str | Path) -> dict[str, Any]:
-    root = Path(root)
+    root = Path(root).resolve()
+    if not root.is_dir():
+        raise ValueError("root must be an existing directory")
     files: dict[str, str] = manifest.get("files") or {}
     if not files:
         raise ValueError("manifest has no files")
     missing, mismatched = [], []
     for rel, want in files.items():
-        path = root / rel
-        if not path.exists():
+        if not isinstance(rel, str) or not rel.strip() or "\x00" in rel:
+            raise ValueError(f"invalid manifest file path: {rel!r}")
+        rel_path = Path(rel)
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            raise ValueError(f"manifest file path escapes root: {rel!r}")
+        candidate = root / rel_path
+        if not candidate.exists() and not candidate.is_symlink():
             missing.append(rel)
             continue
-        if hashlib.sha256(path.read_bytes()).hexdigest() != want:
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root) or resolved == root:
+            raise ValueError(f"manifest file symlink escapes root: {rel!r}")
+        if not resolved.is_file():
+            missing.append(rel)
+            continue
+        if hashlib.sha256(resolved.read_bytes()).hexdigest() != want:
             mismatched.append(rel)
     return {"match": not missing and not mismatched, "missing": missing, "mismatched": mismatched}
 
@@ -44,8 +57,8 @@ def run_reproduction(
     command = manifest.get("command") or []
     if not command:
         raise ValueError("manifest has no command")
-    if not image:
-        raise ValueError("image is required")
+    if not image or "@sha256:" not in image:
+        raise ValueError("digest-pinned image (@sha256:...) is required")
     verified = verify_manifest(manifest, root)
     if not verified["match"]:
         return {**verified, "executed": False, "reason": "hash verification failed"}
@@ -72,4 +85,4 @@ def run_reproduction(
 
 
 def default_image() -> str:
-    return os.environ.get("KUBONA_RESEARCH_REPRO_IMAGE", "alpine:latest")
+    return os.environ.get("KUBONA_RESEARCH_REPRO_IMAGE", "").strip()

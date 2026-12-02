@@ -27,11 +27,9 @@ func (s *Server) handleLabBoard(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
-		sid := strings.TrimSpace(q.Get("session_id"))
-		if sid != "" {
-			if _, ok := s.authorizeKnownSession(w, r, sid); !ok {
-				return
-			}
+		sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+		if !ok {
+			return
 		}
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		msgs, err := s.ledger.ListBlackboardMessages(sid, q.Get("campaign_id"), q.Get("type"), limit)
@@ -47,10 +45,8 @@ func (s *Server) handleLabBoard(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid blackboard envelope: %v", err), nil)
 			return
 		}
-		if env.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, env.SessionID); !ok {
-				return
-			}
+		if _, ok := s.authorizeLabWrite(w, r, env.SessionID); !ok {
+			return
 		}
 		if env.TraceID == "" {
 			if span, ok := tracing.FromContext(r.Context()); ok {
@@ -73,8 +69,12 @@ func (s *Server) handleLabTasks(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
+		sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+		if !ok {
+			return
+		}
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		tasks, err := s.ledger.ListLabTasks(q.Get("campaign_id"), q.Get("status"), limit)
+		tasks, err := s.ledger.ListLabTasksForSession(sid, q.Get("campaign_id"), q.Get("status"), limit)
 		if err != nil {
 			WriteAPIError(w, "internal", err.Error(), nil)
 			return
@@ -87,10 +87,8 @@ func (s *Server) handleLabTasks(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid lab_task JSON: %v", err), nil)
 			return
 		}
-		if task.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, task.SessionID); !ok {
-				return
-			}
+		if _, ok := s.authorizeLabWrite(w, r, task.SessionID); !ok {
+			return
 		}
 		saved, err := s.ledger.EnqueueLabTask(task)
 		if err != nil {
@@ -111,6 +109,7 @@ func (s *Server) handleLabTaskLease(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Action    string         `json:"action"` // lease | heartbeat | complete
+		SessionID string         `json:"session_id,omitempty"`
 		Owner     string         `json:"owner"`
 		TaskID    string         `json:"task_id,omitempty"`
 		TaskTypes []string       `json:"task_types,omitempty"`
@@ -128,13 +127,32 @@ func (s *Server) handleLabTaskLease(w http.ResponseWriter, r *http.Request) {
 	}
 	switch strings.ToLower(strings.TrimSpace(req.Action)) {
 	case "", "lease":
-		task, err := s.ledger.LeaseLabTask(req.TaskTypes, req.Owner, dur)
+		sid, ok := s.authorizeLabReadScope(w, r, req.SessionID)
+		if !ok {
+			return
+		}
+		task, err := s.ledger.LeaseLabTaskForSession(sid, req.TaskTypes, req.Owner, dur)
 		if err != nil {
 			WriteAPIError(w, "bad_request", err.Error(), nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task": task})
 	case "heartbeat":
+		if _, ok := s.ensureMultiLabCallerAuth(w, r); !ok {
+			return
+		}
+		existing, err := s.ledger.GetLabTask(req.TaskID)
+		if err != nil {
+			if errors.Is(err, ledger.ErrTaskNotFound) {
+				WriteAPIError(w, "not_found", err.Error(), nil)
+				return
+			}
+			WriteAPIError(w, "internal", err.Error(), nil)
+			return
+		}
+		if !s.authorizeLabResourceOwner(w, r, existing.SessionID) {
+			return
+		}
 		if err := s.ledger.HeartbeatLabTask(req.TaskID, req.Owner, dur); err != nil {
 			if errors.Is(err, ledger.ErrLeaseNotOwned) {
 				WriteAPIError(w, "conflict", err.Error(), nil)
@@ -145,6 +163,21 @@ func (s *Server) handleLabTaskLease(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": req.TaskID})
 	case "complete":
+		if _, ok := s.ensureMultiLabCallerAuth(w, r); !ok {
+			return
+		}
+		existing, err := s.ledger.GetLabTask(req.TaskID)
+		if err != nil {
+			if errors.Is(err, ledger.ErrTaskNotFound) {
+				WriteAPIError(w, "not_found", err.Error(), nil)
+				return
+			}
+			WriteAPIError(w, "internal", err.Error(), nil)
+			return
+		}
+		if !s.authorizeLabResourceOwner(w, r, existing.SessionID) {
+			return
+		}
 		if err := s.ledger.CompleteLabTask(req.TaskID, req.Owner, req.Status, req.Result); err != nil {
 			if errors.Is(err, ledger.ErrLeaseNotOwned) {
 				WriteAPIError(w, "conflict", err.Error(), nil)
@@ -193,10 +226,8 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid lab cycle JSON: %v", err), nil)
 		return
 	}
-	if req.SessionID != "" {
-		if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
-			return
-		}
+	if _, ok := s.authorizeLabWrite(w, r, req.SessionID); !ok {
+		return
 	}
 	if req.CampaignID == "" {
 		req.CampaignID = req.SessionID
@@ -493,14 +524,26 @@ func (s *Server) handleMemoryLessonsReconcile(w http.ResponseWriter, r *http.Req
 		MinVotes   int    `json:"min_votes"`
 		MinHelpful int    `json:"min_helpful"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&req)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&req); err != nil {
+		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid lessons reconcile JSON: %v", err), nil)
+		return
+	}
 	tenant := "default"
 	if strings.TrimSpace(req.SessionID) != "" {
-		if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
+		if _, ok := s.authorizeLabWrite(w, r, req.SessionID); !ok {
 			return
 		}
 		if t, err := s.resolveMemoryTenant(req.SessionID); err == nil && t != "" {
 			tenant = t
+		}
+	} else {
+		callerTenant, ok := s.ensureMultiLabCallerAuth(w, r)
+		if !ok {
+			return
+		}
+		if !s.singleTenantStore() && callerTenant != "" {
+			WriteAPIError(w, "bad_request", "session_id is required to reconcile lab lessons", nil)
+			return
 		}
 	}
 	retired := s.memoryStore.RetireHarmfulLessons(tenant, req.MinVotes)

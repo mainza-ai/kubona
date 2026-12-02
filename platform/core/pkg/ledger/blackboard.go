@@ -269,9 +269,43 @@ func (l *Ledger) EnqueueLabTask(task LabTask) (*LabTask, error) {
 	return &task, nil
 }
 
+// GetLabTask returns one durable lab task by ID.
+func (l *Ledger) GetLabTask(taskID string) (*LabTask, error) {
+	if l == nil || l.db == nil {
+		return nil, fmt.Errorf("ledger not initialized")
+	}
+	l.lock.RLock()
+	defer l.lock.RUnlock()
+	var t LabTask
+	var payloadRaw, resultRaw string
+	err := l.db.QueryRow(`SELECT task_id, campaign_id, session_id, task_type, payload_json, result_json,
+		status, lease_owner, lease_expires_at, attempt_count, max_attempts, priority, version, created_at, updated_at
+		FROM lab_tasks WHERE task_id = ?`, strings.TrimSpace(taskID)).Scan(
+		&t.TaskID, &t.CampaignID, &t.SessionID, &t.TaskType, &payloadRaw, &resultRaw,
+		&t.Status, &t.LeaseOwner, &t.LeaseExpiresAt, &t.AttemptCount, &t.MaxAttempts, &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Payload = map[string]any{}
+	_ = json.Unmarshal([]byte(payloadRaw), &t.Payload)
+	t.Result = map[string]any{}
+	_ = json.Unmarshal([]byte(resultRaw), &t.Result)
+	return &t, nil
+}
+
 // LeaseLabTask atomically claims the highest-priority queued (or expired-lease)
 // task matching taskTypes using optimistic CAS on version.
 func (l *Ledger) LeaseLabTask(taskTypes []string, owner string, leaseDuration time.Duration) (*LabTask, error) {
+	return l.LeaseLabTaskForSession("", taskTypes, owner, leaseDuration)
+}
+
+// LeaseLabTaskForSession atomically claims the highest-priority queued task
+// optionally scoped to sessionID.
+func (l *Ledger) LeaseLabTaskForSession(sessionID string, taskTypes []string, owner string, leaseDuration time.Duration) (*LabTask, error) {
 	if l == nil || l.db == nil {
 		return nil, fmt.Errorf("ledger not initialized")
 	}
@@ -299,6 +333,10 @@ func (l *Ledger) LeaseLabTask(taskTypes []string, owner string, leaseDuration ti
 		status, lease_owner, lease_expires_at, attempt_count, max_attempts, priority, version, created_at, updated_at
 		FROM lab_tasks WHERE status = 'queued'`
 	var args []any
+	if sid := strings.TrimSpace(sessionID); sid != "" {
+		q += ` AND session_id = ?`
+		args = append(args, sid)
+	}
 	if len(taskTypes) > 0 {
 		ph := make([]string, len(taskTypes))
 		for i, tt := range taskTypes {
@@ -398,6 +436,10 @@ func (l *Ledger) CompleteLabTask(taskID, owner, status string, result map[string
 }
 
 func (l *Ledger) ListLabTasks(campaignID, status string, limit int) ([]LabTask, error) {
+	return l.ListLabTasksForSession("", campaignID, status, limit)
+}
+
+func (l *Ledger) ListLabTasksForSession(sessionID, campaignID, status string, limit int) ([]LabTask, error) {
 	if l == nil || l.db == nil {
 		return nil, fmt.Errorf("ledger not initialized")
 	}
@@ -412,6 +454,10 @@ func (l *Ledger) ListLabTasks(campaignID, status string, limit int) ([]LabTask, 
 		FROM lab_tasks`
 	var conds []string
 	var args []any
+	if s := strings.TrimSpace(sessionID); s != "" {
+		conds = append(conds, `session_id = ?`)
+		args = append(args, s)
+	}
 	if s := strings.TrimSpace(campaignID); s != "" {
 		conds = append(conds, `campaign_id = ?`)
 		args = append(args, s)

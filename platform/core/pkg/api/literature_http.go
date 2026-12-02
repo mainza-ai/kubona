@@ -15,7 +15,7 @@ import (
 func (s *Server) handleLiteratureSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "POST required", nil)
 		return
 	}
 	if s.llmSettings != nil && s.llmSettings.GetPublicSnapshot().AirGapped {

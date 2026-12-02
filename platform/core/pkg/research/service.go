@@ -138,6 +138,7 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		return g.InterventionCandidates(req.Target)
 	case "causal_save":
 		var req struct {
+			Path  string      `json:"path"`
 			ID    string      `json:"id"`
 			Nodes []string    `json:"nodes"`
 			Edges []CauseEdge `json:"edges"`
@@ -145,54 +146,86 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		store, err := NewCausalStore(CausalStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = CausalStorePath()
+		}
+		store, err := NewCausalStore(p)
 		if err != nil {
 			return nil, err
 		}
 		return store.Save(req.ID, req.Nodes, req.Edges)
 	case "causal_get":
 		var req struct {
-			ID string `json:"id"`
+			Path string `json:"path"`
+			ID   string `json:"id"`
 		}
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		store, err := NewCausalStore(CausalStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = CausalStorePath()
+		}
+		store, err := NewCausalStore(p)
 		if err != nil {
 			return nil, err
 		}
 		return store.Get(req.ID)
 	case "causal_list":
-		store, err := NewCausalStore(CausalStorePath())
+		var req struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(payload, &req)
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = CausalStorePath()
+		}
+		store, err := NewCausalStore(p)
 		if err != nil {
 			return nil, err
 		}
 		return store.List()
 	case "federated_add_claim":
-		var req SiloClaim
+		var req struct {
+			Path string `json:"path"`
+			SiloClaim
+		}
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		store, err := NewFederatedStore(FederatedStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = FederatedStorePath()
+		}
+		store, err := NewFederatedStore(p)
 		if err != nil {
 			return nil, err
 		}
-		return store.AddClaim(req)
+		return store.AddClaim(req.SiloClaim)
 	case "federated_grant":
-		var req Grant
+		var req struct {
+			Path string `json:"path"`
+			Grant
+		}
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		store, err := NewFederatedStore(FederatedStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = FederatedStorePath()
+		}
+		store, err := NewFederatedStore(p)
 		if err != nil {
 			return nil, err
 		}
-		if err := store.Grant(req); err != nil {
+		if err := store.Grant(req.Grant); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
 	case "federated_check":
 		var req struct {
+			Path      string `json:"path"`
 			Requester string `json:"requester"`
 			Scope     string `json:"scope"`
 			Hash      string `json:"hash"`
@@ -200,7 +233,11 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		store, err := NewFederatedStore(FederatedStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = FederatedStorePath()
+		}
+		store, err := NewFederatedStore(p)
 		if err != nil {
 			return nil, err
 		}
@@ -317,6 +354,7 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		return SelectMitigation(req)
 	case "twin":
 		var req struct {
+			Path  string    `json:"path"`
 			State TwinState `json:"state"`
 		}
 		if err := json.Unmarshal(payload, &req); err != nil {
@@ -325,7 +363,11 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		if req.State.UpdatedAt.IsZero() {
 			req.State.UpdatedAt = time.Now().UTC()
 		}
-		store, err := NewTwinStore(TwinStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = TwinStorePath()
+		}
+		store, err := NewTwinStore(p)
 		if err != nil {
 			return nil, err
 		}
@@ -341,12 +383,17 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 		return out, nil
 	case "twin_get":
 		var req struct {
+			Path    string `json:"path"`
 			Backend string `json:"backend"`
 		}
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, err
 		}
-		store, err := NewTwinStore(TwinStorePath())
+		p := strings.TrimSpace(req.Path)
+		if p == "" {
+			p = TwinStorePath()
+		}
+		store, err := NewTwinStore(p)
 		if err != nil {
 			return nil, err
 		}
