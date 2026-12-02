@@ -161,6 +161,46 @@ def _doctor_taxonomy() -> str:
         return f"unreadable: {e}"
 
 
+def _doctor_uv_lock_sync() -> tuple[str, bool]:
+    """Verify key installed Python SDK versions match platform/uv.lock (P3-01)."""
+    import importlib.metadata
+    import re
+    from pathlib import Path
+
+    import kubona
+
+    lock_path = Path(kubona.__file__).resolve().parents[1] / "uv.lock"
+    if not lock_path.exists():
+        return "uv.lock absent (package install)", True
+    try:
+        text = lock_path.read_text(encoding="utf-8")
+        locked: dict[str, str] = {}
+        for m in re.finditer(
+            r'\[\[package\]\]\s+name\s*=\s*"([^"]+)"\s+version\s*=\s*"([^"]+)"',
+            text,
+        ):
+            locked[m.group(1).lower()] = m.group(2)
+        tracked = ("qiskit", "qiskit-ibm-runtime", "stim", "pymatching")
+        drifts: list[str] = []
+        checked = 0
+        for pkg in tracked:
+            expected = locked.get(pkg)
+            if not expected:
+                continue
+            try:
+                installed = importlib.metadata.version(pkg)
+            except importlib.metadata.PackageNotFoundError:
+                continue
+            checked += 1
+            if installed != expected:
+                drifts.append(f"{pkg} installed={installed} != lock={expected}")
+        if drifts:
+            return "DRIFT — " + "; ".join(drifts), False
+        return f"{checked} locked packages match uv.lock", True
+    except Exception as e:  # noqa: BLE001
+        return f"unreadable: {e}", False
+
+
 def _load_dotenv_file(path: "Path") -> None:
     """Load KEY=VALUE lines without overriding the process environment."""
     from pathlib import Path
@@ -508,6 +548,7 @@ def _cli(argv: list[str] | None = None) -> int:
         print("skill:", _doctor_skill())
         print("taxonomy:", _doctor_taxonomy())
         report("rate card", _doctor_rate_card())
+        report("uv.lock sync", _doctor_uv_lock_sync())
         report("fk orphans", _doctor_fk())
         report("llm", _doctor_llm())
         report("backups", _doctor_backups())

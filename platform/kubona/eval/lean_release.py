@@ -30,10 +30,12 @@ class LeanPins:
     docker_amd64_sha: str
     docker_arm64_sha: str
     docker436_version: Optional[str]
-    overlay_toolchain: Optional[str]
-    mathlib_rev: Optional[str]
-    submodule_commit: Optional[str]
-    gitmodules_url: Optional[str]
+    docker436_amd64_sha: Optional[str] = None
+    docker436_arm64_sha: Optional[str] = None
+    overlay_toolchain: Optional[str] = None
+    mathlib_rev: Optional[str] = None
+    submodule_commit: Optional[str] = None
+    gitmodules_url: Optional[str] = None
 
 
 def _read(path: Path) -> Optional[str]:
@@ -96,6 +98,8 @@ def read_pins(root: Path) -> LeanPins:
         docker_amd64_sha=_docker_arg(docker, "LEAN_LINUX_AMD64_SHA256") or "",
         docker_arm64_sha=_docker_arg(docker, "LEAN_LINUX_ARM64_SHA256") or "",
         docker436_version=_docker_arg(docker436, "LEAN_VERSION"),
+        docker436_amd64_sha=_docker_arg(docker436, "LEAN_LINUX_AMD64_SHA256"),
+        docker436_arm64_sha=_docker_arg(docker436, "LEAN_LINUX_ARM64_SHA256"),
         overlay_toolchain=_toolchain_version(overlay),
         mathlib_rev=mathlib,
         submodule_commit=_submodule_commit(root),
@@ -130,6 +134,12 @@ def local_issues(pins: LeanPins) -> list[str]:
         if pins.docker436_version != "4.36.0":
             issues.append(
                 f"Dockerfile.lean436 ARG LEAN_VERSION={pins.docker436_version}, expected 4.36.0")
+        for name, digest in (
+            ("amd64", pins.docker436_amd64_sha),
+            ("arm64", pins.docker436_arm64_sha),
+        ):
+            if not _SHA256.fullmatch(digest or ""):
+                issues.append(f"Dockerfile.lean436 {name} SHA-256 is malformed")
         if pins.overlay_toolchain != "4.36.0":
             issues.append(
                 "platform/lean436/lean-toolchain "

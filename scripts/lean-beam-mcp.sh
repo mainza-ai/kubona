@@ -26,10 +26,13 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   exit 1
 fi
 
+USER_SPEC="${KUBONA_SANDBOX_USER:-$(id -u):$(id -g)}"
+
 exec docker run --rm -i \
   --read-only \
   --network none \
   --cap-drop ALL \
+  --user "$USER_SPEC" \
   --memory "${KUBONA_LEAN_BEAM_MEMORY:-4g}" \
   --memory-swap "${KUBONA_LEAN_BEAM_MEMORY:-4g}" \
   --cpus "${KUBONA_LEAN_BEAM_CPUS:-2.0}" \

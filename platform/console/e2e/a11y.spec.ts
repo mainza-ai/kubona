@@ -39,4 +39,29 @@ test('WCAG 2 A/AA automated audit on core surfaces', async ({ page }) => {
   await page.getByRole('button', { name: 'Circuit Codesign' }).click();
   await expect(page.getByText('Verified RS decoder', { exact: false })).toBeVisible();
   await audit(page, 'codesign');
+
+  // Wave 5 (P1-14): automated WCAG 2 A/AA coverage across all 6 lab & evidence surfaces.
+  await page.goto('/?surface=proofs&tab=manuscripts');
+  await expect(page.getByRole('heading', { name: /Publication/i })).toBeVisible();
+  await audit(page, 'manuscripts');
+
+  await page.goto('/?surface=proofs&tab=qec');
+  await expect(page.getByText(/Frontier QEC Discovery Rail/)).toBeVisible();
+  await audit(page, 'qec-discovery');
+
+  await page.goto('/?surface=proofs&tab=claims');
+  await expect(page.getByText(/Bitemporal Lab Claims Table/)).toBeVisible();
+  await audit(page, 'lab-claims');
+
+  await page.goto('/?surface=proofs&tab=board');
+  await expect(page.getByText(/Typed Lab Blackboard/)).toBeVisible();
+  await audit(page, 'blackboard-lab');
+
+  await page.goto('/?surface=proofs&tab=research');
+  await expect(page.getByRole('heading', { name: 'Research Evidence' })).toBeVisible();
+  await audit(page, 'research-evidence');
+
+  await page.goto('/?surface=proofs&tab=missions');
+  await expect(page.getByRole('heading', { name: 'Mission Control' })).toBeVisible();
+  await audit(page, 'mission-control');
 });
