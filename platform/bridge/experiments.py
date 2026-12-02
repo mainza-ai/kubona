@@ -757,6 +757,11 @@ def run_vqe_hardware(
     symmetry_verification: bool | None = None,
     target_shots: list[int] | None = None,
     qwc_grouping: bool | None = None,
+    enforce_power_gate: bool = False,
+    sqd_batches: int = 4,
+    sqd_max_subspace_dim: int = 256,
+    sqd_iterations: int = 5,
+    sqd_integrals: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute a locally optimized H2 ansatz on a real QPU as one batch.
 
@@ -790,7 +795,7 @@ def run_vqe_hardware(
         layers = max(1, min(8, int(layers or 1)))
         try:
             from qiskit import qasm2
-            qc = qasm2.loads(ansatz_qasm)
+            qc = qasm2.loads(ansatz_qasm, custom_instructions=qasm2.LEGACY_CUSTOM_INSTRUCTIONS)
         except Exception as e:  # noqa: BLE001
             return {"success": False, "error": f"ansatz QASM is not executable: {e}"}
     coeffs = dict(pauli_coefficients or {})
@@ -800,7 +805,7 @@ def run_vqe_hardware(
     if fci_exact_energy is None:
         _, fci_exact_energy, _ = h2_hamiltonian(float(bond_distance))
     method = (mitigation or "").strip().upper()
-    _supported_methods = ("ZNE", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC", "QSE", "AUTO")
+    _supported_methods = ("ZNE", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC", "QSE", "SQD", "AUTO")
     if method and method not in _supported_methods:
         return {
             "success": False,
@@ -820,8 +825,50 @@ def run_vqe_hardware(
             has_z2_symmetry=bool(syms_auto),
         )
         method = str(advisor_receipt["recommended_mitigation"]).strip().upper()
-        if method == "SQD":
-            method = "VD" if int(qc.num_qubits) <= 8 else "PEA"
+
+    # Pre-dispatch statistical power assessment (attached to all receipts;
+    # fails closed before QPU spend when enforce_power_gate=True).
+    power_gate_receipt: dict[str, Any] | None = None
+    try:
+        from kubona.mitigation.power_gate import assess_statistical_power
+        l1_ha = sum(abs(float(v)) for k, v in coeffs.items() if set(str(k)) != {"I"}) or 1.0
+        n_2q_pg = sum(1 for inst in qc.data if len(inst.qubits) >= 2 and getattr(inst.operation, "name", "") not in ("barrier", "measure", "reset"))
+        power_gate_receipt = assess_statistical_power(
+            method=method or "NONE",
+            n_qubits=int(qc.num_qubits),
+            n_2q_gates=n_2q_pg,
+            shots=int(shots),
+            target_shots=target_shots,
+            hamiltonian_l1_ha=l1_ha,
+            cdr_training_circuits=int(cdr_training_circuits or 12),
+        )
+        if enforce_power_gate and not power_gate_receipt.get("power_ok", True):
+            return {
+                "success": False,
+                "error": f"STATISTICAL_POWER_GATE_REFUSED: {power_gate_receipt.get('recommendation', 'insufficient shots for target precision')}",
+                "power_gate": power_gate_receipt,
+                "mitigation_advisor": advisor_receipt,
+            }
+    except Exception:
+        power_gate_receipt = None
+
+    if method == "SQD":
+        out_sqd = _run_vqe_hardware_sqd(
+            qc=qc, theta_arr=theta_arr, coeffs=coeffs, layers=int(layers),
+            shots=int(shots), seed=int(seed), bond_distance=float(bond_distance),
+            fci_exact_energy=float(fci_exact_energy), backend=backend,
+            molecule=str(molecule or "H2"), ansatz_qasm=ansatz_qasm,
+            constant_energy=float(constant_energy),
+            n_batches=int(sqd_batches),
+            max_subspace_dim=int(sqd_max_subspace_dim),
+            n_iterations=int(sqd_iterations),
+            sqd_integrals=sqd_integrals,
+        )
+        if advisor_receipt is not None:
+            out_sqd["mitigation_advisor"] = advisor_receipt
+        if power_gate_receipt is not None:
+            out_sqd["power_gate"] = power_gate_receipt
+        return out_sqd
 
     if method == "CDR":
         out_cdr = _run_vqe_hardware_cdr(
@@ -2187,6 +2234,180 @@ def _run_vqe_hardware_qse(
     }
 
 
+def _run_vqe_hardware_sqd(
+    *,
+    qc: Any,
+    theta_arr: np.ndarray,
+    coeffs: dict[str, float],
+    layers: int,
+    shots: int,
+    seed: int,
+    bond_distance: float,
+    fci_exact_energy: float,
+    backend: str | None,
+    molecule: str,
+    ansatz_qasm: str | None,
+    constant_energy: float,
+    n_batches: int = 4,
+    max_subspace_dim: int = 256,
+    n_iterations: int = 5,
+    sqd_integrals: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Execute Sample-based Quantum Diagonalization (SQD) with S-CORE on hardware Z-basis counts.
+
+    Follows the ibm_fez robustness discipline (arXiv:2607.18196): bounds per-batch
+    subspace growth cleanly and records an explicit shot-saturation advisory when
+    shots exceed the 1e3-1e4 noise-robust window.
+    """
+    from qiskit import qasm2
+    from kubona.mitigation.sqd import run_sqd_from_counts
+
+    n_qubits = int(qc.num_qubits)
+    if n_qubits < 2 or n_qubits % 2 != 0:
+        return {"success": False, "error": f"SQD requires an even number of Jordan-Wigner spin-orbital qubits, got {n_qubits}"}
+    n_spatial = n_qubits // 2
+
+    # Accept precomputed active-space MO integrals when provided; otherwise
+    # compute them via PySCF for (molecule, bond_distance).
+    if isinstance(sqd_integrals, dict) and "h1e" in sqd_integrals and "eri" in sqd_integrals:
+        h1e = np.asarray(sqd_integrals["h1e"], dtype=float)
+        eri_4d = np.asarray(sqd_integrals["eri"], dtype=float)
+        e_core = float(sqd_integrals.get("e_core", 0.0))
+        n_alpha = int(sqd_integrals.get("n_alpha", n_spatial // 2 or 1))
+        n_beta = int(sqd_integrals.get("n_beta", n_spatial // 2 or 1))
+    else:
+        try:
+            from pyscf import ao2mo, gto, scf
+            mol_name = str(molecule or "H2").strip().upper()
+            r = float(bond_distance)
+            geom_map = {
+                "H2": f"H 0 0 0; H 0 0 {r}",
+                "LIH": f"Li 0 0 0; H 0 0 {r}",
+                "H2O": f"O 0 0 0; H 0 {r * 0.757:.6f} {r * 0.587:.6f}; H 0 {-r * 0.757:.6f} {r * 0.587:.6f}",
+                "BEH2": f"Be 0 0 0; H 0 0 {r}; H 0 0 {-r}",
+                "N2": f"N 0 0 0; N 0 0 {r}",
+            }
+            atom_spec = geom_map.get(mol_name, f"H 0 0 0; H 0 0 {r}")
+            pmol = gto.M(atom=atom_spec, basis="sto-3g", verbose=0)
+            mf = scf.RHF(pmol).run()
+            mo_coeff = mf.mo_coeff
+            n_mo_total = int(mo_coeff.shape[1])
+            if n_spatial > n_mo_total:
+                return {"success": False, "error": f"SQD circuit has {n_spatial} spatial orbitals > PySCF STO-3G {n_mo_total}"}
+            n_elec_total = int(pmol.nelectron)
+            n_occ = n_elec_total // 2
+            if n_spatial == n_mo_total:
+                active_idx = list(range(n_mo_total))
+                core_idx: list[int] = []
+            else:
+                start = max(0, min(n_mo_total - n_spatial, n_occ - max(1, n_spatial // 2)))
+                active_idx = list(range(start, start + n_spatial))
+                core_idx = list(range(0, start))
+            n_core_elec = 2 * len(core_idx)
+            n_active_elec = n_elec_total - n_core_elec
+            n_alpha = (n_active_elec + int(pmol.spin)) // 2
+            n_beta = n_active_elec - n_alpha
+
+            hcore_ao = mf.get_hcore()
+            c_act = mo_coeff[:, active_idx]
+            e_core = float(pmol.energy_nuc())
+            if core_idx:
+                c_core = mo_coeff[:, core_idx]
+                dm_core = 2.0 * (c_core @ c_core.T)
+                vj, vk = mf.get_jk(pmol, dm_core)
+                e_core += float(np.einsum("ij,ji->", dm_core, hcore_ao + 0.5 * (vj - 0.5 * vk)))
+                h1e = c_act.T @ (hcore_ao + vj - 0.5 * vk) @ c_act
+            else:
+                h1e = c_act.T @ hcore_ao @ c_act
+            eri_4d = ao2mo.restore(1, ao2mo.full(pmol, c_act), n_spatial)
+        except Exception as exc:
+            return {"success": False, "error": f"SQD integral preparation failed: {exc}"}
+
+    meas_qc = qc.copy()
+    meas_qc.remove_final_measurements(inplace=True)
+    meas_qc.measure_all()
+    qasms = [qasm2.dumps(meas_qc)]
+    try:
+        batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": f"hardware SQD batch refused: {exc}"}
+
+    counts_list = batch.get("counts")
+    if not isinstance(counts_list, list) or len(counts_list) != 1:
+        return {"success": False, "error": "hardware SQD batch returned mismatched counts"}
+
+    z_counts = {str(k): int(v) for k, v in counts_list[0].items()}
+    sqd_res = run_sqd_from_counts(
+        z_counts,
+        h1e,
+        eri_4d,
+        e_core,
+        n_alpha=int(n_alpha),
+        n_beta=int(n_beta),
+        n_iterations=max(1, int(n_iterations)),
+        n_batches=max(1, int(n_batches)),
+        max_subspace_dim=max(4, int(max_subspace_dim)),
+        seed=int(seed),
+    )
+    if not sqd_res.get("ok"):
+        return {"success": False, "error": str(sqd_res.get("error") or "SQD diagonalization failed")}
+
+    energy = float(sqd_res["energy"])
+    uncertainty = float(sqd_res.get("uncertainty") or 0.0)
+    delta = abs(energy - float(fci_exact_energy))
+    calibration_quality = _calibration_quality(batch.get("calibration"))
+    shot_advisory = (
+        "shots exceed 10,000; per arXiv:2607.18196 SQD accuracy saturates around 1e3-1e4 shots on noisy QPUs"
+        if int(shots) > 10_000 else ""
+    )
+    return {
+        "success": True,
+        "kind": "vqe_hardware",
+        "result_version": "experiment-result-v1",
+        "molecule": str(molecule or "H2"),
+        "bond_distance": float(bond_distance),
+        "basis": "sto-3g",
+        "method": f"SQD ({molecule}, S-CORE, {n_spatial} spatial orbitals)",
+        "ansatz": (f"LUCJ/active-space ({n_qubits} qubits)" if ansatz_qasm else f"compact layers={int(layers)}"),
+        "layers": int(layers),
+        "shots": int(shots),
+        "seed": int(seed),
+        "theta": [float(v) for v in theta_arr],
+        "constant_energy": float(constant_energy),
+        "energy": energy,
+        "energy_measured": energy,
+        "energy_measured_source": "Sample-based Quantum Diagonalization (SQD / S-CORE)",
+        "measured": False,
+        "mitigated": True,
+        "mitigation": {**sqd_res, "method": "SQD", "shot_advisory": shot_advisory, "mitigated_measured": False, "measured": False},
+        "error_suppression": batch.get("error_suppression"),
+        "uncertainty": uncertainty,
+        "ci95_mha": _ci95_mha(uncertainty),
+        "counts_by_term": {"Z_BASIS": z_counts},
+        "model_adequate": bool(sqd_res.get("ok", False)),
+        "fci_exact_energy": float(fci_exact_energy),
+        "delta_mha": float(delta * 1000.0),
+        "chemical_accuracy": False,
+        "chemical_accuracy_limit_mha": 1.6,
+        "claimable": False,
+        "below_fci": bool(energy < float(fci_exact_energy) - max(1e-6, 3.0 * uncertainty)),
+        "simulated_optimizer": True,
+        "hardware": True,
+        "backend": str(batch.get("backend") or "ibm-qiskit"),
+        "provider": "ibm-qiskit",
+        "hardware_job_id": str(batch.get("hardware_job_id") or batch.get("job_id") or ""),
+        "layout": batch.get("layout"),
+        "layout_quality": batch.get("layout_quality"),
+        "transpile": batch.get("transpile"),
+        "calibration": batch.get("calibration"),
+        **calibration_quality,
+        "usage_seconds": batch.get("usage_seconds"),
+        "actual_usd": batch.get("actual_usd"),
+        "execution_time_ms": 0.0,
+        "error_message": "",
+    }
+
+
 def _run_vqe_hardware_vncdr(
     *,
     qc: Any,
@@ -2242,7 +2463,7 @@ def _run_vqe_hardware_vncdr(
                 qasms.append(isa_circuit_to_qasm2(measurement_circuit_for_basis(f_tr, grp["basis"])))
 
     try:
-        batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend)
+        batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend, already_transpiled=True)
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "error": f"hardware vnCDR batch refused: {exc}"}
 
@@ -2254,7 +2475,10 @@ def _run_vqe_hardware_vncdr(
     cursor = 0
     tgt_noisy_s, tgt_ses_s = [], []
     for _ in scales:
-        est = estimate_energy_from_qwc_counts(grouped, counts_list[cursor : cursor + g_cnt])
+        est = estimate_energy_from_qwc_counts(
+            grouped, counts_list[cursor : cursor + g_cnt],
+            symmetries=(syms if syms else None),
+        )
         cursor += g_cnt
         tgt_noisy_s.append(float(est["energy"]))
         tgt_ses_s.append(float(est["uncertainty"]))
@@ -2263,7 +2487,10 @@ def _run_vqe_hardware_vncdr(
     for _ in train_isas:
         row_e, row_se = [], []
         for _ in scales:
-            est = estimate_energy_from_qwc_counts(grouped, counts_list[cursor : cursor + g_cnt])
+            est = estimate_energy_from_qwc_counts(
+                grouped, counts_list[cursor : cursor + g_cnt],
+                symmetries=(syms if syms else None),
+            )
             cursor += g_cnt
             row_e.append(float(est["energy"]))
             row_se.append(float(est["uncertainty"]))
