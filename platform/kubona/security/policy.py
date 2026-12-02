@@ -77,6 +77,17 @@ TOOL_SCOPES: dict[str, str] = {
     "science/retain_memory": "science:write",
     "science/verify_manuscript": "science:read",
     "science/get_session_autonomy": "science:read",
+    # literature sidecar (Lacuna read-only, default-off under air-gap, Q-70)
+    "literature/literature_search": "literature:read",
+    "literature/literature_get_paper": "literature:read",
+    "literature/literature_get_direction": "literature:read",
+    "literature/literature_get_direction_papers": "literature:read",
+    "literature/literature_get_hypothesis": "literature:read",
+    "literature/literature_get_resource": "literature:read",
+    "literature/literature_get_author_context": "literature:read",
+    "literature/literature_search_benchmarks": "literature:read",
+    "literature/literature_get_benchmark_results": "literature:read",
+    "literature/literature_get_paper_benchmarks": "literature:read",
 }
 
 # Operator's default full scope set (dev principal).
@@ -86,7 +97,7 @@ OPERATOR_SCOPES = ("*",)
 AGENT_RESEARCHER_SCOPES = (
     "compiler:read", "execution:submit", "execution:read", "cost:read",
     "providers:read", "provenance:write", "provenance:read", "control:read",
-    "science:read", "science:write", "science:execute",
+    "science:read", "science:write", "science:execute", "literature:read",
 )
 
 
