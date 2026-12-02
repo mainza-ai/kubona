@@ -1136,7 +1136,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
             </div>
 
             <p className="text-[12px] text-muted leading-normal">
-              Highlight equations, sections, or proof tokens to leave targeted annotations. Prompt the agent swarm to re-verify specific derivations.
+              Prompt the agent swarm to re-verify specific derivations in session chat. This list is an ephemeral session dispatch view; durable, ledger-backed manuscript annotations live in the Publication tab.
             </p>
 
             <ClaimHistory sessionId={sessionId ?? null} />

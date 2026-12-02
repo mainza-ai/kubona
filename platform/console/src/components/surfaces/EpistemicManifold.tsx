@@ -127,6 +127,28 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
         }
       : undefined;
 
+  const claimBadgeLabel = (() => {
+    if (!hasLive || !isVerified) return 'No verified claim — run the swarm';
+    const stmt = active.statement.toLowerCase();
+    if (stmt.includes('pes') || stmt.includes('potential energy surface') || stmt.includes('dissociation')) {
+      return 'PES Protocol Verified';
+    }
+    if (stmt.includes('qec') || stmt.includes('surface') || stmt.includes('steane') || stmt.includes('logical error')) {
+      return 'QEC Protocol Verified';
+    }
+    if (stmt.includes('qaoa') || stmt.includes('maxcut')) {
+      return 'QAOA Protocol Verified';
+    }
+    if (stmt.includes('spin') || stmt.includes('tfim') || stmt.includes('heisenberg')) {
+      return 'Spin-Chain Protocol Verified';
+    }
+    return 'FCI Ground State Energy Verified';
+  })();
+  const showMolecularAnchorCopy =
+    anchorStated &&
+    !active.statement.toLowerCase().includes('qaoa') &&
+    !active.statement.toLowerCase().includes('qec');
+
   return (
     <div data-provenance={hasLive ? 'measured' : undefined} className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 select-none">
       {/* Ambient Radial Backlight */}
@@ -219,7 +241,7 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
         <div className="max-w-md text-center mt-6 space-y-2">
           <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-capsule bg-tile border border-border text-label text-label-secondary">
             <CheckCircle2 className="w-3.5 h-3.5 text-success-ink" />
-            <span>{hasLive && isVerified ? 'FCI Ground State Energy Verified' : 'No verified claim — run the swarm'}</span>
+            <span>{claimBadgeLabel}</span>
           </div>
           <h3 className="text-body-strong font-semibold text-text">
             &ldquo;{active.statement}&rdquo;
@@ -231,12 +253,14 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
             <p className="text-[12px] text-muted">No evaluated record yet.</p>
           )}
           <p className="text-label text-label-secondary leading-relaxed">
-            {anchorStated ? (
+            {showMolecularAnchorCopy ? (
               discrepancy! <= accuracyLimit ? (
                 <>Corroborated within chemical accuracy (<span className="text-success-ink font-mono font-semibold">{discrepancy!.toFixed(2)} mHa &le; {typeof accuracyLimit === 'number' && Number.isFinite(accuracyLimit) ? accuracyLimit.toFixed(1) : '—'} mHa</span>) against {anchorMethod} benchmarks.</>
               ) : (
                 <>Outside chemical accuracy (<span className="text-warning-ink font-mono font-semibold">{discrepancy!.toFixed(2)} mHa &gt; {typeof accuracyLimit === 'number' && Number.isFinite(accuracyLimit) ? accuracyLimit.toFixed(1) : '—'} mHa</span>) against {anchorMethod} benchmarks.</>
               )
+            ) : anchorStated ? (
+              <>Latest campaign anchor ({anchorMethod}, Δ={discrepancy!.toFixed(2)} mHa) belongs to the session&rsquo;s chemistry track; this claim&rsquo;s own evidence record governs its verdict.</>
             ) : (
               <>No anchor measured for this session — corroboration unattested.</>
             )}

@@ -53,6 +53,11 @@ export function EpistemicTribunalRoom({
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
   const [synthNotice, setSynthNotice] = useState<string | null>(null);
   const [turns, setTurns] = useState<TribunalTurn[] | null>(null);
+  const [praMeta, setPraMeta] = useState<{
+    debateConsensus?: string;
+    debateStopReason?: string;
+    processTraces?: Array<{ step?: string; score?: number; rationale?: string }>;
+  } | null>(null);
   // Wave-2 typed gate: the Merkle-ledger commit is single-click no more.
   // The outer button keeps the exact quorum gating below; it only stages
   // this dialog, which requires typing the target/session short-id.
@@ -235,6 +240,21 @@ export function EpistemicTribunalRoom({
         setDelibError('Tribunal unreachable (transport failure) — nothing deliberated, nothing recorded.');
       } else if (res?.tribunal?.turns?.length) {
         setTurns(res.tribunal.turns);
+        const tribAny = res.tribunal as unknown as Record<string, unknown>;
+        const rawTraces = (tribAny.process_traces ?? tribAny.step_traces) as
+          | Array<{ step?: string; score?: number; rationale?: string }>
+          | undefined;
+        const stopReason = typeof tribAny.debate_stop_reason === 'string'
+          ? tribAny.debate_stop_reason
+          : typeof tribAny.stop_reason === 'string'
+            ? tribAny.stop_reason
+            : undefined;
+        const consensus = typeof tribAny.consensus === 'string' ? tribAny.consensus : undefined;
+        setPraMeta(
+          rawTraces?.length || stopReason || consensus
+            ? { debateConsensus: consensus, debateStopReason: stopReason, processTraces: rawTraces }
+            : null,
+        );
         const corroborated = res.tribunal.turns.filter((t) =>
           classifyTribunalVerdict(t.verdict) === 'corroborated'
         ).length;
@@ -591,6 +611,42 @@ export function EpistemicTribunalRoom({
           <span className="text-label text-danger-ink">
             <strong>Ledger commit failed:</strong> {commitError} Nothing was recorded.
           </span>
+        </div>
+      )}
+
+      {/* PRA-06 Process Traces & PRA-12 Debate Consensus / Stop Reason */}
+      {praMeta && (
+        <div
+          data-testid="tribunal-pra-traces"
+          className="rounded-row border border-border bg-surface p-3.5 space-y-2 text-label"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-text">Process Supervision &amp; Debate Consensus (PRA-06 / PRA-12)</span>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px]">
+              {praMeta.debateConsensus && (
+                <span className="px-2 py-0.5 rounded-chip border border-info-edge bg-info-wash text-info-ink">
+                  consensus: {praMeta.debateConsensus}
+                </span>
+              )}
+              {praMeta.debateStopReason && (
+                <span className="px-2 py-0.5 rounded-chip border border-border bg-tile text-muted">
+                  stop: {praMeta.debateStopReason}
+                </span>
+              )}
+            </div>
+          </div>
+          {praMeta.processTraces && praMeta.processTraces.length > 0 && (
+            <ul className="space-y-1 text-[12px] font-mono text-label-secondary">
+              {praMeta.processTraces.map((tr, idx) => (
+                <li key={`trace-${idx}`} className="flex items-start justify-between gap-2 border-t border-border pt-1">
+                  <span>{tr.step || `Step ${idx + 1}`}{tr.rationale ? ` — ${tr.rationale}` : ''}</span>
+                  {typeof tr.score === 'number' && (
+                    <span className="shrink-0 text-info-ink">{tr.score.toFixed(2)}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

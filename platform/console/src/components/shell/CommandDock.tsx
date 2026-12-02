@@ -686,9 +686,10 @@ export const CommandDock = React.memo(function CommandDock({
               onClick={onStop}
               aria-label="Stop generation"
               title="Stop generation"
-              className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-row bg-danger text-on-accent hover:opacity-90"
+              className="mb-0.5 inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-row bg-danger px-2.5 text-caption font-semibold text-on-accent hover:opacity-90 transition-opacity"
             >
               <span className="h-2.5 w-2.5 rounded-[2px] bg-current" />
+              <span className="hidden sm:inline">Stop</span>
             </button>
           ) : (
             <button
