@@ -114,3 +114,78 @@ def screen_graphs(
         "claim": "random-feature GCN surrogate only; anchor to reference energies before a claim",
         "measured": True,
     }
+
+
+def _pyscf_hf_energy(coords: Any, charges: Any, basis: str = "sto-3g") -> float:
+    """Compute a real classical Hartree-Fock reference energy via PySCF (optional)."""
+    from pyscf import gto, scf  # type: ignore[import-not-found]
+
+    z_to_sym = {1: "H", 2: "He", 3: "Li", 4: "Be", 5: "B", 6: "C", 7: "N", 8: "O", 9: "F"}
+    atom_spec = []
+    for xyz, z in zip(coords, charges):
+        sym = z_to_sym.get(int(round(float(z))), "H")
+        atom_spec.append((sym, (float(xyz[0]), float(xyz[1]), float(xyz[2]))))
+    mol = gto.M(atom=atom_spec, basis=basis, verbose=0)
+    mf = scf.RHF(mol)
+    return float(mf.kernel())
+
+
+def anchor_screen_graphs(
+    train_graphs: list[dict[str, Any]],
+    train_energies: list[float],
+    candidates: list[dict[str, Any]],
+    *,
+    reference_fn: Any | None = None,
+    reference_energies: list[float] | None = None,
+    top_k: int = 3,
+    hidden: int = 16,
+    basis: str = "sto-3g",
+) -> dict[str, Any]:
+    """Screen candidates with GraphMLIP and anchor top-K against real classical reference
+    energies (supplied table, reference callable, or PySCF RHF), flipping ``anchored: True``
+    only when reference energies are actually evaluated (WIK-02 / PRA-21).
+    """
+    base = screen_graphs(train_graphs, train_energies, candidates, top_k=top_k, hidden=hidden)
+    ranked = base["ranked"]
+    anchored_rows: list[dict[str, Any]] = []
+    abs_errors_mha: list[float] = []
+
+    for entry in ranked:
+        idx = int(entry["index"])
+        cand = candidates[idx]
+        ref_e: float | None = None
+        ref_source = "uncomputed"
+        if reference_energies is not None and idx < len(reference_energies) and reference_energies[idx] is not None:
+            ref_e = float(reference_energies[idx])
+            ref_source = "reference_table"
+        elif callable(reference_fn):
+            ref_e = float(reference_fn(cand))
+            ref_source = "reference_callable"
+        else:
+            try:
+                ref_e = _pyscf_hf_energy(cand["coords"], cand.get("charges", [1] * len(cand["coords"])), basis=basis)
+                ref_source = f"pyscf_rhf_{basis}"
+            except Exception:
+                ref_e = None
+        row = dict(entry)
+        if ref_e is not None:
+            err_mha = abs(float(entry["predicted_energy"]) - ref_e) * 1000.0
+            abs_errors_mha.append(err_mha)
+            row["reference_energy"] = round(ref_e, 6)
+            row["abs_error_mha"] = round(err_mha, 3)
+            row["reference_source"] = ref_source
+        anchored_rows.append(row)
+
+    is_anchored = len(abs_errors_mha) == len(ranked) and len(ranked) > 0
+    mae_mha = round(float(np.mean(abs_errors_mha)), 3) if abs_errors_mha else None
+    max_err_mha = round(float(np.max(abs_errors_mha)), 3) if abs_errors_mha else None
+    return {
+        "schema_version": 1,
+        "kind": "gnn_mlip_anchored_screening",
+        "ranked": anchored_rows,
+        "anchored": is_anchored,
+        "mae_mha": mae_mha,
+        "max_error_mha": max_err_mha,
+        "chemical_accuracy_pass": bool(is_anchored and max_err_mha is not None and max_err_mha <= 1.6),
+        "measured": True,
+    }

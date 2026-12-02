@@ -1102,14 +1102,84 @@ func (s *HindsightStore) TemporalGraph(tenantID string) (TemporalGraph, error) {
 }
 
 // SetEmbedder configures the neural TextEmbedder used for Retain and Recall.
+// When existing memories were indexed under a different embedding model (R4),
+// SetEmbedder automatically reindexes stale vectors so cosine similarity stays
+// in one consistent embedding space.
 func (s *HindsightStore) SetEmbedder(e TextEmbedder) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.embedder = e
 	s.cacheMu.Lock()
 	s.embedCache = map[[32]byte]cachedEmbedding{}
 	s.embedOrder = nil
 	s.cacheMu.Unlock()
+	hasItems := len(s.items) > 0
+	s.mu.Unlock()
+	if hasItems {
+		_, _ = s.ReindexStaleEmbeddings(context.Background())
+	}
+}
+
+// ReindexStaleEmbeddings detects memories whose stored embedding_model differs
+// from the active embedder's model and re-embeds them in place (both in memory
+// and in SQLite hindsight_vectors). Returns the number of items reindexed and
+// the target embedding model name.
+func (s *HindsightStore) ReindexStaleEmbeddings(ctx context.Context) (int, string) {
+	s.mu.RLock()
+	embedder := s.embedder
+	if len(s.items) == 0 {
+		s.mu.RUnlock()
+		return 0, LexicalEmbeddingModel
+	}
+	type todo struct {
+		id      string
+		content string
+		model   string
+	}
+	snapshot := make([]todo, 0, len(s.items))
+	for _, it := range s.items {
+		snapshot = append(snapshot, todo{id: it.ID, content: it.Content, model: s.vectorModels[it.ID]})
+	}
+	s.mu.RUnlock()
+
+	targetModel := LexicalEmbeddingModel
+	if embedder != nil {
+		if _, m, err := embedder.Embed(ctx, snapshot[0].content); err == nil && m != "" {
+			targetModel = m
+		}
+	}
+
+	reindexed := 0
+	for _, item := range snapshot {
+		if item.model == targetModel {
+			continue
+		}
+		var vec []float32
+		var model string
+		if embedder != nil {
+			if v, m, err := embedder.Embed(ctx, item.content); err == nil && len(v) > 0 {
+				vec, model = v, m
+			}
+		}
+		if len(vec) == 0 {
+			vec, model = GenerateSemanticEmbedding(item.content), LexicalEmbeddingModel
+		}
+		q, scale := QuantizeEmbedding(vec)
+		s.mu.Lock()
+		s.vectors[item.id] = q
+		s.vectorScales[item.id] = scale
+		s.vectorModels[item.id] = model
+		db := s.db
+		s.mu.Unlock()
+		if db != nil {
+			_, _ = db.Exec(
+				`INSERT OR REPLACE INTO hindsight_vectors (memory_id, embedding, embedding_int8, embedding_scale, embedding_model, embedding_dim)
+				 VALUES (?, ?, ?, ?, ?, ?)`,
+				item.id, EncodeEmbedding(vec), q, scale, model, len(vec),
+			)
+		}
+		reindexed++
+	}
+	return reindexed, targetModel
 }
 
 func (s *HindsightStore) Decay(elapsedHours float64) {

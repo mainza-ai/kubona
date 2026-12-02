@@ -240,16 +240,94 @@ def qec_step(mission: Mission, client: KubonaClient) -> MissionStep:
 
 
 def ml_step(mission: Mission, client: KubonaClient) -> MissionStep:
-    """Fail closed: no ML training/eval adapter is configured.
+    """Execute a real, eval-gated Kubona ML Spine step (R2/R3).
 
-    The old mapping ran a VQE job and called it ML. That was a false label, not
-    a shortcut. Until the dataset/training/eval rail is wired, the mission
-    refuses with the exact missing capability instead of producing a
-    meaningless metric.
+    Fails closed when fewer than 4 labeled dataset records are supplied — never
+    relabeling a VQE run or fabricating synthetic metrics. When records are
+    available (via ``mission.success.value`` JSON or ``client.ml_records``),
+    builds a content-addressed temporal dataset, trains a calibrated advisory
+    predictor, registers its ModelCard, and promotes ONLY if Brier/ECE gates pass.
     """
-    step = MissionStep(index=mission.checkpoint + 1, action="ml", status="blocked", started_at=_now())
-    step.reason = ("no ML training/eval adapter is configured: the mission runner will not relabel a VQE run as ML. "
-                   "Configure the dataset/training/eval rail, or use --domain experiment/qec.")
+    import tempfile
+    from pathlib import Path
+
+    step = MissionStep(index=mission.checkpoint + 1, action="ml", status="running", started_at=_now())
+    records: list[dict] = []
+    task = "failure_probability"
+    registry_dir: str | None = None
+
+    if isinstance(mission.success.value, str) and mission.success.value.strip().startswith("{"):
+        try:
+            cfg = json.loads(mission.success.value)
+            if isinstance(cfg, dict):
+                if isinstance(cfg.get("records"), list):
+                    records = cfg["records"]
+                if isinstance(cfg.get("task"), str) and cfg["task"].strip():
+                    task = cfg["task"].strip()
+                if isinstance(cfg.get("registry_dir"), str) and cfg["registry_dir"].strip():
+                    registry_dir = cfg["registry_dir"].strip()
+        except json.JSONDecodeError:
+            pass
+    if not records and callable(getattr(client, "ml_records", None)):
+        try:
+            fetched = client.ml_records(mission.session_id)
+            if isinstance(fetched, list):
+                records = fetched
+        except Exception:
+            records = []
+
+    if len(records) < 4:
+        step.status = "blocked"
+        step.reason = (
+            "no ML training/eval adapter dataset configured (>=4 labeled session records required): "
+            "the mission runner will not relabel a VQE run as ML."
+        )
+        step.ended_at = _now()
+        return step
+
+    from kubona.ml import (
+        ModelRegistry,
+        PromotionRefusedError,
+        build_experiment_dataset,
+        train_advisory_predictor,
+    )
+
+    tenant_id = str(records[0].get("tenant_id") or mission.session_id or "default")
+    manifest = build_experiment_dataset(records, tenant_id=tenant_id, task=task)
+    model, metrics = train_advisory_predictor(manifest)
+
+    reg_path = Path(registry_dir) if registry_dir else Path(tempfile.gettempdir()) / "kubona-ml-registry" / tenant_id
+    registry = ModelRegistry(reg_path)
+    card = registry.register(
+        task=task,
+        tenant_id=tenant_id,
+        dataset_id=manifest.dataset_id,
+        dataset_sha256=manifest.content_sha256,
+        weights=model.to_weights_dict(),
+        brier_score=metrics["brier_score"],
+        ece=metrics["ece"],
+        accuracy=metrics["accuracy"],
+        advisory_only=True,
+        notes=f"mission {mission.mission_id} step {step.index}",
+    )
+    promoted = False
+    promo_note = "promoted"
+    try:
+        card = registry.promote(task, card.model_id)
+        promoted = True
+    except PromotionRefusedError as exc:
+        promo_note = str(exc)
+
+    step.status = "completed"
+    step.reason = "" if promoted else f"model registered as unpromoted candidate: {promo_note}"
+    step.evidence.update({
+        "dataset": manifest.to_metadata(),
+        "metrics": metrics,
+        "model_card": card.to_dict(),
+        "promoted": promoted,
+        "advisory_only": True,
+        "claims": [{"id": card.model_id, "verdict": "verified" if promoted else "contested"}],
+    })
     step.ended_at = _now()
     return step
 
