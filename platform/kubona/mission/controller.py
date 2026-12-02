@@ -52,8 +52,20 @@ def experiment_step(mission: Mission, client: KubonaClient) -> MissionStep:
     ranked_portfolio = rank_portfolio(pcs)
     tour = client.tournament(mission.session_id, rounds=3)
     tour_order = [r.get("id") for r in tour.get("ranking", []) if r.get("id")]
-    order = [r.candidate_id for r in ranked_portfolio]
-    order = [i for i in order if i in tour_order] + [i for i in order if i not in tour_order]
+    # Blend Elo tournament rank and availability-aware portfolio rank (P2-03)
+    # rather than silently discarding Elo ordering.
+    port_rank = {r.candidate_id: idx for idx, r in enumerate(ranked_portfolio)}
+    elo_rank = {cid: idx for idx, cid in enumerate(tour_order)}
+    all_ids = list(dict.fromkeys([r.candidate_id for r in ranked_portfolio] + tour_order))
+    fallback_rank = len(all_ids)
+    order = sorted(
+        all_ids,
+        key=lambda cid: (
+            0.5 * port_rank.get(cid, fallback_rank) + 0.5 * elo_rank.get(cid, fallback_rank),
+            elo_rank.get(cid, fallback_rank),
+            port_rank.get(cid, fallback_rank),
+        ),
+    )
     by_id = {h.get("id"): h for h in hyps}
     target = next((by_id[i] for i in order if i in by_id and by_id[i].get("spec_patch")), None)
     if target is None:
@@ -69,13 +81,15 @@ def experiment_step(mission: Mission, client: KubonaClient) -> MissionStep:
     if remaining <= 0:
         step.status, step.reason = "blocked", "mission budget exhausted"
         return step
-    code, created = client.create_plan(mission.session_id, target["id"], min(1.0, remaining))
+    plan_budget = min(1.0, remaining)
+    code, created = client.create_plan(mission.session_id, target["id"], plan_budget)
     plan = created.get("plan", {}) if isinstance(created, dict) else {}
     pid = plan.get("id")
     if code != 201 or not pid:
         step.status, step.reason = "blocked", f"plan create refused: {code} {created}"
         return step
     step.plan_id = pid
+    step.evidence["budget_committed_usd"] = plan_budget
     code, run = client.execute_plan(mission.session_id, pid)
     if code != 200:
         reason = str(run.get("code") or "")
@@ -127,21 +141,31 @@ def qec_step(mission: Mission, client: KubonaClient) -> MissionStep:
     runs: list[dict] = []
     job_ids: list[str] = []
     run_ids: list[str] = []
+    remaining = max(0.0, mission.constraints.budget_usd - mission.budget_committed_usd)
+    if remaining <= 0:
+        step.status, step.reason = "blocked", "mission budget exhausted"
+        step.ended_at = _now()
+        return step
+    per_run_ceiling = min(1.0, remaining / 2.0)
+    committed = 0.0
     for seed in (7, 11):
         job_spec = dict(spec)
         job_spec["seed"] = seed
-        code, created = client.experiment(mission.session_id, job_spec, 1.0)
+        code, created = client.experiment(mission.session_id, job_spec, per_run_ceiling)
         job = (created.get("job") or {}) if isinstance(created, dict) else {}
         job_id = job.get("id")
         if code not in (200, 201) or not job_id:
             step.status = "blocked"
             step.reason = f"QEC experiment refused: {code} {created}"
+            step.evidence["budget_committed_usd"] = committed
             step.ended_at = _now()
             return step
+        committed += per_run_ceiling
         settled = client.wait_job(mission.session_id, job_id)
         if str(settled.get("status", "")).lower() != "completed":
             step.status = "failed"
             step.reason = f"QEC job {job_id} ended {settled.get('status')}"
+            step.evidence["budget_committed_usd"] = committed
             step.ended_at = _now()
             return step
         run_id = f"qec_{job_id}"
@@ -150,36 +174,52 @@ def qec_step(mission: Mission, client: KubonaClient) -> MissionStep:
         runs.append({**result, **run})
         job_ids.append(job_id)
         run_ids.append(run_id)
-    lers = [float(r.get("ler") or 0.0) for r in runs]
-    los = [float(r.get("ci_low") or 0.0) for r in runs]
-    his = [float(r.get("ci_high") or 0.0) for r in runs]
+    # Fail closed if Wilson CIs or d_circ are missing (never coerce missing CIs to 0.0).
+    lers = [float(r["ler"]) for r in runs if r.get("ler") is not None]
+    raw_los = [r.get("ci_low") for r in runs]
+    raw_his = [r.get("ci_high") for r in runs]
+    has_both_cis = len(runs) >= 2 and all(v is not None for v in raw_los) and all(v is not None for v in raw_his)
+    los = [float(v) for v in raw_los] if has_both_cis else []
+    his = [float(v) for v in raw_his] if has_both_cis else []
     d_circ = runs[0].get("d_circ") if runs else None
-    overlap = not (los[0] > his[1] or los[1] > his[0])
-    reproduced = bool(d_circ and d_circ > 0 and overlap and len({r.get("seed") for r in runs}) >= 2)
+    overlap = bool(has_both_cis and not (los[0] > his[1] or los[1] > his[0]))
+    reproduced = bool(
+        has_both_cis
+        and len(lers) >= 2
+        and isinstance(d_circ, (int, float))
+        and d_circ > 0
+        and overlap
+        and len({r.get("seed") for r in runs}) >= 2
+    )
     claim_status = "reproduced" if reproduced else "executed"
     subject = f"code:{runs[0].get('code_canonical_hash') or spec.get('code_name')}"
-    claim_body = {
+    claim_body: dict = {
         "subject": subject, "predicate": "logical_error_rate", "polarity": "positive",
-        "value": lers[0], "ci_low": los[0], "ci_high": his[0],
+        "value": lers[0] if lers else 0.0,
         "evidence_run_ids": run_ids, "status": claim_status,
         "author": "mission-runner", "conditions": {"noise_model": spec.get("noise_model"), "rounds": spec.get("rounds")},
     }
+    if has_both_cis:
+        claim_body["ci_low"] = los[0]
+        claim_body["ci_high"] = his[0]
     code, claim_out = client.qec_claim(mission.session_id, claim_body)
     claim = ((claim_out.get("result") or {}).get("claim") or {}) if isinstance(claim_out, dict) else {}
     claim_id = claim.get("claim_id") or claim.get("id") or ""
     if code != 201 or not claim_id:
         step.status = "blocked"
         step.reason = f"QEC claim refused: {code} {claim_out}"
+        step.evidence["budget_committed_usd"] = committed
         step.ended_at = _now()
         return step
     step.job_id = job_ids[-1]
     step.claim_ids = [claim_id]
     step.evidence.update({
         "qec_runs": run_ids, "job_ids": job_ids, "seeds": [7, 11],
-        "lers": lers, "ci": list(zip(los, his)), "d_circ": d_circ,
+        "lers": lers, "ci": list(zip(los, his)) if has_both_cis else [], "d_circ": d_circ,
         "reproduced": reproduced, "claim_status": claim_status,
+        "budget_committed_usd": committed,
         "claims": [{"id": claim_id, "verdict": "verified" if reproduced else claim_status}],
-        "metric": {"name": "logical_error_rate", "value": lers[0], "target": mission.success.value if isinstance(mission.success.value, (int, float)) else None},
+        "metric": {"name": "logical_error_rate", "value": lers[0] if lers else None, "target": mission.success.value if isinstance(mission.success.value, (int, float)) else None},
     })
     step.status = "completed"
     step.reason = "" if reproduced else "one-shot QEC result recorded; reproduction gate not met"
@@ -292,7 +332,20 @@ def _success(mission: Mission) -> tuple[bool, str]:
     if kind == "advantage_certified":
         return any(s.action == "advantage" and s.status == "completed" for s in mission.steps), "advantage certified"
     if kind == "metric":
-        return False, "metric success is not configured"
+        target = mission.success.value
+        if not isinstance(target, (int, float)):
+            return False, "metric success requires numeric target value"
+        tol = mission.success.tolerance
+        for st in reversed(mission.steps):
+            m = st.evidence.get("metric")
+            if isinstance(m, dict) and isinstance(m.get("value"), (int, float)):
+                val = float(m["value"])
+                if tol is not None:
+                    if abs(val - float(target)) <= float(tol):
+                        return True, f"metric {m.get('name', 'value')}={val} within {tol} of {target}"
+                elif val <= float(target):
+                    return True, f"metric {m.get('name', 'value')}={val} <= {target}"
+        return False, "metric target not yet met"
     return False, "unknown success criterion"
 
 
@@ -324,13 +377,13 @@ def run_mission(mission: Mission, *, store: MissionStore | None = None, client: 
     if mission.status in ("paused", "aborted", "completed", "blocked"):
         return mission
     if not store.acquire(mission.mission_id, OWNER, ttl_seconds=max(60, mission.constraints.deadline_seconds)):
+        # P0-05: NEVER overwrite the active owner's mission state on failed lease!
         mission.status = "blocked"
         mission.blocker = "mission is leased by another runner"
-        store.save(mission)
         return mission
     started = time.time()
     mission.status = "running"
-    if mission.spend_baseline_usd <= 0 and mission.measured_spend_usd is None:
+    if mission.spend_baseline_usd is None and mission.measured_spend_usd is None:
         try:
             session = client.session(mission.session_id)
             mission.spend_baseline_usd = float(session.get("current_spend_usd") or 0.0)
@@ -345,10 +398,14 @@ def run_mission(mission: Mission, *, store: MissionStore | None = None, client: 
         return mission
     limit = max_steps if max_steps is not None else mission.constraints.max_steps
     no_progress = 0
+    externally_halted = False
     try:
         while mission.checkpoint < limit:
             cur = store.load(mission.mission_id)
             if cur.status in ("paused", "aborted", "blocked", "completed"):
+                # P0-05: sync mission = cur so finally: preserves external pause/abort!
+                mission = cur
+                externally_halted = True
                 return cur
             if time.time() - started > mission.constraints.deadline_seconds:
                 mission.status, mission.blocker = "blocked", "mission deadline exceeded"
@@ -356,7 +413,11 @@ def run_mission(mission: Mission, *, store: MissionStore | None = None, client: 
             step = adapter(mission, client)
             mission.steps.append(step)
             mission.checkpoint += 1
-            mission.budget_committed_usd += 1.0 if step.status in ("completed", "failed") and step.plan_id else 0.0
+            step_committed = step.evidence.get("budget_committed_usd")
+            if isinstance(step_committed, (int, float)) and step_committed > 0:
+                mission.budget_committed_usd = round(mission.budget_committed_usd + float(step_committed), 6)
+            elif step.status in ("completed", "failed") and step.plan_id:
+                mission.budget_committed_usd = round(mission.budget_committed_usd + 1.0, 6)
             if step.claim_ids:
                 mission.evidence_refs.extend(x for x in step.claim_ids if x not in mission.evidence_refs)
             if step.status in ("blocked", "failed"):
@@ -382,37 +443,53 @@ def run_mission(mission: Mission, *, store: MissionStore | None = None, client: 
                 mission.status = "blocked"
                 mission.blocker = "mission budget exhausted"
                 break
+            # Re-check disk status before saving so an external pause/abort
+            # issued while the step was running is never overwritten.
+            try:
+                latest = store.load(mission.mission_id)
+                if latest.status in ("paused", "aborted"):
+                    mission.status = latest.status
+                    mission.blocker = latest.blocker or mission.blocker
+                    externally_halted = True
+                    store.save(mission)
+                    return mission
+            except Exception:
+                pass
             store.save(mission)
             if on_step:
                 on_step(mission, step)
-        if mission.status == "running":
+        if not externally_halted and mission.status == "running":
             mission.status = "blocked"
             mission.blocker = "mission step cap reached without satisfying success criteria"
     finally:
         mission.report.setdefault("objective", mission.objective)
         mission.report.setdefault("domain", mission.domain)
-        mission.report.setdefault("status", mission.status)
-        mission.report.setdefault("blocker", mission.blocker)
-        mission.report.setdefault("steps", len(mission.steps))
+        mission.report["status"] = mission.status
+        mission.report["blocker"] = mission.blocker
+        mission.report["steps"] = len(mission.steps)
         # Spend is measured against the session ledger, not the admitted
         # ceiling. A killed or failed session read leaves None + the error;
         # it never reports zero as if measured.
         try:
             session = client.session(mission.session_id)
             current = float(session.get("current_spend_usd") or 0.0)
-            if mission.spend_baseline_usd <= 0:
-                mission.spend_baseline_usd = current
-            mission.measured_spend_usd = round(max(0.0, current - mission.spend_baseline_usd), 6)
-            mission.spent_usd = mission.measured_spend_usd
-            mission.report["measured_spend_usd"] = mission.measured_spend_usd
-            mission.report["spend_basis"] = "session_ledger_delta"
-            mission.report["spend_baseline_usd"] = mission.spend_baseline_usd
+            if mission.spend_baseline_usd is None:
+                # Baseline was unavailable at start; cannot compute delta accurately.
+                mission.report["measured_spend_usd"] = None
+                mission.report["spend_basis"] = "baseline_unavailable"
+                mission.report["session_spend_end_usd"] = current
+            else:
+                mission.measured_spend_usd = round(max(0.0, current - mission.spend_baseline_usd), 6)
+                mission.spent_usd = mission.measured_spend_usd
+                mission.report["measured_spend_usd"] = mission.measured_spend_usd
+                mission.report["spend_basis"] = "session_ledger_delta"
+                mission.report["spend_baseline_usd"] = mission.spend_baseline_usd
         except Exception as exc:  # noqa: BLE001 - report the failure, never fake $0
             mission.report["measured_spend_usd"] = None
             mission.report["spend_measurement_error"] = str(exc)[:200]
             mission.report["spend_basis"] = "unavailable"
-        mission.report.setdefault("budget_committed_usd", mission.budget_committed_usd)
-        mission.report.setdefault("spent_usd", mission.spent_usd)
+        mission.report["budget_committed_usd"] = mission.budget_committed_usd
+        mission.report["spent_usd"] = mission.spent_usd
         mission.report.setdefault("elapsed_seconds", round(time.time() - started, 3))
         mission.report.setdefault("oversight", {
             "approvals_required": sum(1 for st in mission.steps if st.reason.startswith("human approval required")),

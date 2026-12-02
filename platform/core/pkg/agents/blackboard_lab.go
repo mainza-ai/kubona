@@ -176,7 +176,7 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 			for _, role := range c.Roster.BlindedReviewers {
 				dec := c.Reviewer(role, blindInput)
 				rep.BlindedReviewsRun++
-				_, _ = c.Ledger.PostBlackboardMessage(ledger.BlackboardEnvelope{
+				if _, perr := c.Ledger.PostBlackboardMessage(ledger.BlackboardEnvelope{
 					SessionID:           c.SessionID,
 					CampaignID:          c.CampaignID,
 					Type:                "review",
@@ -187,10 +187,12 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 					EvidenceArtifactIDs: dec.Evidence,
 					BlindedFirstPass:    true,
 					Body:                map[string]any{"approve": dec.Approve},
-				})
+				}); perr != nil {
+					return rep, fmt.Errorf("post review message: %w", perr)
+				}
+				reviewEvidence = append(reviewEvidence, dec.Evidence...)
 				if dec.Approve {
 					approvals++
-					reviewEvidence = append(reviewEvidence, dec.Evidence...)
 				} else {
 					rejections++
 					rejectReasons = append(rejectReasons, fmt.Sprintf("%s: %s", role, dec.Reason))
@@ -200,7 +202,10 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 				if approvals > 0 {
 					rep.Disagreements++
 				}
-				_, _ = c.Ledger.PostBlackboardMessage(ledger.BlackboardEnvelope{
+				if len(reviewEvidence) == 0 {
+					reviewEvidence = []string{"blinded_review:" + prop.ProposalID}
+				}
+				if _, perr := c.Ledger.PostBlackboardMessage(ledger.BlackboardEnvelope{
 					SessionID:           c.SessionID,
 					CampaignID:          c.CampaignID,
 					Type:                "objection",
@@ -209,7 +214,9 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 					TargetID:            prop.ProposalID,
 					Reason:              strings.Join(rejectReasons, "; "),
 					EvidenceArtifactIDs: reviewEvidence,
-				})
+				}); perr != nil {
+					return rep, fmt.Errorf("post objection message: %w", perr)
+				}
 				continue
 			}
 		}
@@ -225,7 +232,7 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 		if err != nil {
 			return rep, err
 		}
-		leased, err := c.Ledger.LeaseLabTask([]string{"qec_verify_run"}, c.Roster.ExecutorName, 2*time.Minute)
+		leased, err := c.Ledger.LeaseLabTaskForSession(c.SessionID, []string{"qec_verify_run"}, c.Roster.ExecutorName, 2*time.Minute)
 		if err != nil || leased == nil {
 			return rep, fmt.Errorf("failed to lease enqueued task %s: %v", task.TaskID, err)
 		}
@@ -341,12 +348,16 @@ func RunEqualBudgetAblation(l *ledger.Ledger, proposals []CandidateProposal, bud
 	if singleRuns > 0 {
 		singleDupRate = float64(singleDups) / float64(singleRuns)
 	}
+	multiDupRate := 0.0
+	if multiRep.ExecutedRuns > 0 {
+		multiDupRate = 0.0 // exact duplicates are skipped before execution
+	}
 	return &AblationComparison{
 		BudgetRuns:               budgetRuns,
 		MultiAgentVerified:       multiRep.VerifiedResults,
-		MultiAgentDuplicateRate:  0.0, // exact duplicates are skipped before execution
+		MultiAgentDuplicateRate:  multiDupRate,
 		SingleAgentVerified:      singleVerified,
 		SingleAgentDuplicateRate: singleDupRate,
-		MultiAgentWinsPerBudget:  multiRep.VerifiedResults >= singleVerified && singleDupRate >= 0.0,
+		MultiAgentWinsPerBudget:  multiRep.VerifiedResults > singleVerified || (multiRep.VerifiedResults == singleVerified && multiDupRate < singleDupRate),
 	}, nil
 }

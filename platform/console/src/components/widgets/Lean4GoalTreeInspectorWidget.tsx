@@ -45,6 +45,7 @@ export function Lean4GoalTreeInspectorWidget({
   onOpenTribunal,
 }: Lean4GoalTreeInspectorWidgetProps) {
   const [selectedTacticIndex, setSelectedTacticIndex] = useState(0);
+  const [selectedReceiptIndex, setSelectedReceiptIndex] = useState(0);
   const hasTrace = theoremName != null && theoremSignature != null && astHash != null
     && Array.isArray(suppliedSteps) && suppliedSteps.length > 0;
 
@@ -132,7 +133,8 @@ export function Lean4GoalTreeInspectorWidget({
   }
 
   if (receipts.length > 0) {
-    const latest = receipts[0];
+    const safeIdx = Math.min(selectedReceiptIndex, receipts.length - 1);
+    const latest = receipts[safeIdx] ?? receipts[0];
     const verified = verdictTone(latest.verdict) === 'success';
     const names = latest.theorem_names ?? [];
     return (
@@ -151,12 +153,40 @@ export function Lean4GoalTreeInspectorWidget({
                 />
               </div>
               <p className="text-label text-muted">
-                {receipts.length} receipt{receipts.length === 1 ? '' : 's'} • latest {latest.timestamp ?? 'undated'}
+                {receipts.length} receipt{receipts.length === 1 ? '' : 's'} • {latest.timestamp ?? 'undated'}
+                {latest.toolchain ? ` • ${latest.toolchain}` : ''}
               </p>
             </div>
           </div>
-          <Badge tone={verdictTone(latest.verdict)}>{latest.verdict ?? 'verdict not recorded'}</Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {typeof latest.sorry_ax === 'number' && (
+              <Badge tone={latest.sorry_ax === 0 ? 'success' : 'warning'}>
+                {latest.sorry_ax === 0 ? '0 sorryAx' : `${latest.sorry_ax} sorryAx`}
+              </Badge>
+            )}
+            {typeof latest.kernel_isolated === 'boolean' && (
+              <Badge tone={latest.kernel_isolated ? 'success' : 'warning'}>
+                {latest.kernel_isolated ? 'kernel isolated' : 'unisolated kernel'}
+              </Badge>
+            )}
+            <Badge tone={verdictTone(latest.verdict)}>{latest.verdict ?? 'verdict not recorded'}</Badge>
+          </div>
         </div>
+
+        {receipts.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Formal verification receipts">
+            {receipts.map((rec, idx) => (
+              <Button
+                key={rec.event_id ?? rec.proof_hash ?? idx}
+                size="compact"
+                variant={idx === safeIdx ? 'primary' : 'ghost'}
+                onClick={() => setSelectedReceiptIndex(idx)}
+              >
+                {rec.challenge || (rec.theorem_names?.[0]) || `Receipt #${rec.event_id ?? idx + 1}`}
+              </Button>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-1.5">
           {names.length > 0 ? names.map((name) => (

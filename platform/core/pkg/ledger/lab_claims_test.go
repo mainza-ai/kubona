@@ -246,3 +246,60 @@ func TestSameAuthorDisjointCIContradictsNotDuplicate(t *testing.T) {
 		t.Fatal("expected ungrounded objection without evidence_artifact_ids to fail closed")
 	}
 }
+
+// TestWave1OmittedValidFromSupportsAndNonCIContradiction pins P0-06:
+// omitting ValidFrom must reach 'supports' for compatible independent lineages
+// AND trigger 'contradicts' for >25% non-CI scalar divergence.
+func TestWave1OmittedValidFromSupportsAndNonCIContradiction(t *testing.T) {
+	store, err := OpenLedger(filepath.Join(t.TempDir(), "wave1_claims.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer store.Close()
+
+	// 1. Compatible independent lineages without ValidFrom -> supports!
+	r1, err := store.ClassifyAndRecordClaim(LabClaim{
+		SessionID: "s1", CampaignID: "c1", Subject: "code_x", Predicate: "ler",
+		Conditions: map[string]any{"p": 0.003}, Value: 0.010, HasValue: true,
+		EvidenceRunIDs: []string{"run1"}, Status: "executed",
+	})
+	if err != nil || r1.Relation != ClaimRelNovel {
+		t.Fatalf("r1: %+v %v", r1, err)
+	}
+	r2, err := store.ClassifyAndRecordClaim(LabClaim{
+		SessionID: "s1", CampaignID: "c1", Subject: "code_x", Predicate: "ler",
+		Conditions: map[string]any{"p": 0.003}, Value: 0.011, HasValue: true,
+		EvidenceRunIDs: []string{"run2"}, Status: "executed",
+	})
+	if err != nil || r2.Relation != ClaimRelSupports {
+		t.Fatalf("omitted ValidFrom must reach supports, got rel=%q err=%v", r2.Relation, err)
+	}
+
+	// 2. >25% non-CI scalar divergence without ValidFrom -> contradicts!
+	r3, err := store.ClassifyAndRecordClaim(LabClaim{
+		SessionID: "s1", CampaignID: "c1", Subject: "code_y", Predicate: "ler",
+		Conditions: map[string]any{"p": 0.003}, Value: 0.010, HasValue: true,
+		EvidenceRunIDs: []string{"run3"}, Status: "accepted",
+	})
+	if err != nil || r3.Relation != ClaimRelNovel {
+		t.Fatalf("r3: %+v %v", r3, err)
+	}
+	r4, err := store.ClassifyAndRecordClaim(LabClaim{
+		SessionID: "s1", CampaignID: "c1", Subject: "code_y", Predicate: "ler",
+		Conditions: map[string]any{"p": 0.003}, Value: 0.050, HasValue: true,
+		EvidenceRunIDs: []string{"run4"}, Status: "accepted",
+	})
+	if err != nil || r4.Relation != ClaimRelContradicts || r4.Dispute == nil {
+		t.Fatalf("omitted ValidFrom >25%% non-CI divergence must contradict, got rel=%q dispute=%v err=%v", r4.Relation, r4.Dispute, err)
+	}
+
+	// 3. Session isolation: Lab B claim on same subject/predicate must NOT cross-classify Lab A.
+	r5, err := store.ClassifyAndRecordClaim(LabClaim{
+		SessionID: "s2", CampaignID: "c1", Subject: "code_y", Predicate: "ler",
+		Conditions: map[string]any{"p": 0.003}, Value: 0.090, HasValue: true,
+		EvidenceRunIDs: []string{"run5"}, Status: "accepted",
+	})
+	if err != nil || r5.Relation != ClaimRelNovel {
+		t.Fatalf("different session must classify as novel, got rel=%q err=%v", r5.Relation, err)
+	}
+}

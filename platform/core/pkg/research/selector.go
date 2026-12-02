@@ -118,9 +118,11 @@ func SelectExperiment(obs []Observation, candidates []Candidate, costWeight floa
 			meanPred += ks[i] * alpha[i]
 		}
 		zSolve := cholSolve(l, ks)
+		// cholSolve(l, ks) solves K * zSolve = ks, so the GP posterior variance
+		// is k(x*,x*) - ks^T K^{-1} ks = 1.0 - dot(ks, zSolve).
 		v := 1.0
-		for _, q := range zSolve {
-			v -= q * q
+		for i, q := range zSolve {
+			v -= ks[i] * q
 		}
 		if v < 1e-12 {
 			v = 1e-12
