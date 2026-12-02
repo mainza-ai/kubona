@@ -155,7 +155,7 @@ def _check_pistis_five_conditions(informal: str, code: str) -> tuple[dict[str, b
 
     if not re.search(r"\b(?:theorem|lemma)\s+[A-Za-z_][A-Za-z0-9_']*", code):
         conds["theorem_declaration"] = False
-        reasons.append("Lean source has no named theorem/lemma statement")
+        reasons.append("Lean source has no theorem/lemma statement")
 
     inf = informal.lower()
     lean = (
