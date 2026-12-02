@@ -1328,9 +1328,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         cdr_training_circuits=int(spec.get("cdr_training_circuits") or 12),
                         cdr_mode=str(spec.get("cdr_mode") or "global"),
                         live_readout_cal=spec.get("live_readout_cal"),
+                        readout_mitigation=bool(spec.get("readout_mitigation", True)),
                         symmetry_verification=spec.get("symmetry_verification"),
                         target_shots=spec.get("target_shots"),
                         qwc_grouping=spec.get("qwc_grouping"),
+                        enforce_power_gate=bool(spec.get("enforce_power_gate", False)),
+                        sqd_batches=int(spec.get("sqd_batches") or 4),
+                        sqd_max_subspace_dim=int(spec.get("sqd_max_subspace_dim") or 256),
+                        sqd_iterations=int(spec.get("sqd_iterations") or 5),
                     )
             elif kind == "qaoa_hardware":
                 from experiments import run_qaoa_hardware, run_qaoa_hardware_loop
@@ -1350,6 +1355,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         backend=spec.get("requested_backend"),
                     )
                 else:
+                    qaoa_kwargs = {}
+                    if spec.get("cvar_alpha") is not None:
+                        qaoa_kwargs["cvar_alpha"] = float(spec["cvar_alpha"])
+                    if spec.get("readout_mitigation") is not None:
+                        qaoa_kwargs["readout_mitigation"] = bool(spec["readout_mitigation"])
                     result = run_qaoa_hardware(
                         qasm=spec.get("qasm") or "",
                         optimal_cut=int(spec.get("optimal_cut", 0)),
@@ -1359,6 +1369,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         seed=int(spec.get("seed", 7)),
                         energy_exact=float(spec.get("energy_exact", 0.0)),
                         backend=spec.get("requested_backend"),
+                        **qaoa_kwargs,
                     )
             elif kind in ("qec_code_eval", "qec_distance"):
                 import numpy as _np
@@ -1629,6 +1640,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     seed=seed,
                     code_name=code_name,
                     noise_meta=meta["noise"],
+                    basis=basis,
                 )
                 result["code_canonical_hash"] = code_hash
                 result["code_family"] = family or "bb"
