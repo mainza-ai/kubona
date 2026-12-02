@@ -4802,11 +4802,20 @@ export async function createManuscript(
   }
 }
 
-export async function buildManuscript(sessionId: string, id: string): Promise<ManuscriptResult<ManuscriptDetail>> {
+export async function buildManuscript(
+  sessionId: string,
+  id: string,
+  options?: { resyncTemplate?: boolean },
+): Promise<ManuscriptResult<ManuscriptDetail>> {
   try {
     const res = await apiFetch(
       `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/build`,
-      { method: 'POST', cache: 'no-store', headers: authHeaders({ 'Content-Type': 'application/json' }) },
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        ...(options?.resyncTemplate ? { body: JSON.stringify({ resync_template: true }) } : {}),
+      },
     );
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return manuscriptFailure(res, payload);
