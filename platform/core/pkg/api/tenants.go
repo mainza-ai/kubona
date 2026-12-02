@@ -28,7 +28,7 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 			}
 			all, err := s.tenantMgr.ListTenants()
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				WriteAPIError(w, "internal", err.Error(), nil)
 				return
 			}
 			if len(all) > 1 {
@@ -45,7 +45,7 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 		if tenant != "" {
 			t, err := s.tenantMgr.GetTenant(tenant)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				WriteAPIError(w, "internal", err.Error(), nil)
 				return
 			}
 			// Phase-2 grants: a lab caller sees its own row plus the rows
@@ -68,14 +68,14 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 		}
 		all, err := s.tenantMgr.ListTenants()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			WriteAPIError(w, "internal", err.Error(), nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"tenants": all})
 		return
 	}
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	// R4: open provisioning is not unlimited provisioning.
@@ -115,13 +115,13 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.tenantMgr.CreateTenant(req.ID, req.DisplayName)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
 	if ceiling > 0 && ceiling != t.SpendCeilingUSD {
 		updated, serr := s.tenantMgr.SetInitialCeiling(t.ID, ceiling)
 		if serr != nil {
-			http.Error(w, serr.Error(), http.StatusBadRequest)
+			WriteAPIError(w, "bad_request", serr.Error(), nil)
 			return
 		}
 		if updated != nil {
@@ -133,12 +133,12 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTenantByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/api/tenants/")
 	if id == "" || strings.Contains(id, "/") {
-		http.Error(w, "missing tenant id", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "missing tenant id", nil)
 		return
 	}
 	// D-09 caller-vs-tenant binding (same rule as the list above): tenant
@@ -153,7 +153,7 @@ func (s *Server) handleTenantByID(w http.ResponseWriter, r *http.Request) {
 		}
 		all, err := s.tenantMgr.ListTenants()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			WriteAPIError(w, "internal", err.Error(), nil)
 			return
 		}
 		if len(all) > 1 {
@@ -175,7 +175,7 @@ func (s *Server) handleTenantByID(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.tenantMgr.GetTenant(id)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		WriteAPIError(w, "not_found", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
@@ -256,7 +256,7 @@ func httpError(msg string) error { return httpErr(msg) }
 
 func (s *Server) handleTenantAdminKey(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.tenantLimiter.allow(clientKey(r)) {
@@ -269,7 +269,7 @@ func (s *Server) handleTenantAdminKey(w http.ResponseWriter, r *http.Request) {
 		Action         *tenants.AdminAction `json:"action,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	var action *tenants.AdminAction
@@ -277,14 +277,14 @@ func (s *Server) handleTenantAdminKey(w http.ResponseWriter, r *http.Request) {
 		bound, err := bindAdminAction(req.TenantID, "set_admin_key",
 			map[string]string{"new_admin_pubkey_hex": req.NewAdminPubkey}, *req.Action)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
+			WriteAPIError(w, "forbidden", err.Error(), nil)
 			return
 		}
 		action = bound
 	}
 	t, err := s.tenantMgr.SetAdminKey(req.TenantID, req.NewAdminPubkey, action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
@@ -292,7 +292,7 @@ func (s *Server) handleTenantAdminKey(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTenantCeiling(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.tenantLimiter.allow(clientKey(r)) {
@@ -305,18 +305,18 @@ func (s *Server) handleTenantCeiling(w http.ResponseWriter, r *http.Request) {
 		Action   tenants.AdminAction `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	bound, err := s.bindAdminActionOrSession(r, req.TenantID, "set_ceiling",
 		map[string]float64{"ceiling_usd": req.Ceiling}, req.Action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	t, err := s.tenantMgr.SetCeiling(bound, req.Ceiling)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
@@ -360,7 +360,7 @@ func (s *Server) handleTenantRefund(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTenantAutonomy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.tenantLimiter.allow(clientKey(r)) {
@@ -373,18 +373,18 @@ func (s *Server) handleTenantAutonomy(w http.ResponseWriter, r *http.Request) {
 		Action   tenants.AdminAction `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	bound, err := s.bindAdminActionOrSession(r, req.TenantID, "grant_autonomy",
 		map[string]string{"level": req.Level}, req.Action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	t, err := s.tenantMgr.GrantAutonomy(bound, req.Level)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
@@ -394,7 +394,7 @@ func (s *Server) handleTenantAutonomy(w http.ResponseWriter, r *http.Request) {
 // other tenant mutations: bearer + limiter + admin-signed envelope.
 func (s *Server) handleTenantStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.tenantLimiter.allow(clientKey(r)) {
@@ -407,23 +407,23 @@ func (s *Server) handleTenantStatus(w http.ResponseWriter, r *http.Request) {
 		Action   tenants.AdminAction `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	bound, err := s.bindAdminActionOrSession(r, req.TenantID, "set_status",
 		map[string]string{"status": req.Status}, req.Action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	t, err := s.tenantMgr.SetStatus(bound, req.Status)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	if t.Status == "suspended" {
 		if _, err := s.jobRunner.CancelTenantJobs(t.ID, "tenant suspended: execution stops until reactivation"); err != nil {
-			http.Error(w, "tenant suspended but job cancellation failed: "+err.Error(), http.StatusInternalServerError)
+			WriteAPIError(w, "internal", "tenant suspended but job cancellation failed: "+err.Error(), nil)
 			return
 		}
 		// Pause every active autoresearch engine owned by this lab. The
@@ -451,7 +451,7 @@ func (s *Server) handleTenantStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTenantRevoke(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !s.tenantLimiter.allow(clientKey(r)) {
@@ -464,25 +464,25 @@ func (s *Server) handleTenantRevoke(w http.ResponseWriter, r *http.Request) {
 		Action   tenants.AdminAction `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
 	}
 	bound, err := s.bindAdminActionOrSession(r, req.TenantID, "revoke_autonomy",
 		map[string]string{"reason": req.Reason}, req.Action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	t, err := s.tenantMgr.RevokeAutonomy(bound, req.Reason)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
 	// Revocation propagates to execution: abort every unsettled job in the
 	// tenant's sessions so a revoked lab cannot keep burning budget.
 	aborted, err := s.jobRunner.CancelTenantJobs(t.ID, "tenant autonomy revoked: "+req.Reason)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		WriteAPIError(w, "internal", err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

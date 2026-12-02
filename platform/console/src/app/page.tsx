@@ -540,6 +540,7 @@ export default function Home() {
     async (params: {
       title: string;
       targetMolecule: string;
+      researchGoal?: string;
       spendLimitUSD: number;
       fresh: boolean;
     }) => {
@@ -556,7 +557,8 @@ export default function Home() {
           params.title,
           params.spendLimitUSD,
           params.targetMolecule,
-          params.fresh
+          params.fresh,
+          params.researchGoal
         );
         if (!newSess && (sessionListError || wasRecentAuthFailure())) {
           failure = 'Sign in to create a campaign in this multi-lab workspace. Nothing was created.';
@@ -1446,6 +1448,11 @@ export default function Home() {
       )}
       <NewCampaignModal
         isOpen={isNewCampaignModalOpen}
+        authRequired={access?.mode === 'multi_lab' && authPhase !== 'authenticated' && !hasOperatorBearer()}
+        onOpenLabs={() => {
+          setSurface('mesh');
+          setMeshTab('labs');
+        }}
         // A refused creation latches createFailedRef: the modal calls onClose
         // right after onCreate resolves, and closing there would swallow the
         // verbatim failure. Refuse the close; the error renders below.

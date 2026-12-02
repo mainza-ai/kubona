@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONSOLE_DIR="$ROOT/platform/console"
-API_URL="${KUBONA_API_URL:-http://127.0.0.1:8080}"
+API_URL="${KUBONA_API_URL:-http://localhost:8080}"
 CONSOLE_URL="${KUBONA_CONSOLE_URL:-http://127.0.0.1:3000}"
 
 if ! curl -fsS --max-time 5 "${API_URL}/api/health" >/dev/null 2>&1; then

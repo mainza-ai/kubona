@@ -691,7 +691,8 @@ export async function createSession(
   title: string,
   spendLimitUSD: number = 100,
   targetMolecule?: string,
-  fresh?: boolean
+  fresh?: boolean,
+  researchGoal?: string
 ): Promise<Session | null> {
   try {
     return (await requestOperation('createSession', {
@@ -699,6 +700,7 @@ export async function createSession(
         title,
         spend_limit_usd: spendLimitUSD,
         target_molecule: targetMolecule,
+        ...(researchGoal?.trim() ? { research_goal: researchGoal.trim() } : {}),
         fresh: fresh ?? false,
       },
     })) as unknown as Session;

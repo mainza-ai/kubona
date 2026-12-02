@@ -297,7 +297,7 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
   const sessionTenantLabel = (session?.tenant_id ?? '').trim() || 'unbound';
 
   return (
-    <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 select-none">
+    <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 pb-24 select-none">
       {/* Top Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
         <div className="flex items-center space-x-3.5">

@@ -2248,6 +2248,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			TenantID       string  `json:"tenant_id"`
 			SpendLimitUSD  float64 `json:"spend_limit_usd"`
 			TargetMolecule string  `json:"target_molecule,omitempty"`
+			ResearchGoal   string  `json:"research_goal,omitempty"`
 			Fresh          bool    `json:"fresh,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -2304,6 +2305,9 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		// Every campaign starts as a proposal. Measured fields stay absent
 		// until a real job/claim folds through ReplanWithJobResult.
 		campState.SessionID = sess.ID
+		if goal := strings.TrimSpace(req.ResearchGoal); goal != "" {
+			campState.ResearchGoal = goal
+		}
 		campBytes, _ := json.Marshal(campState)
 		s.ledger.SaveCampaignStateWithTrigger(sess.ID, campBytes, "session-create")
 		writeJSON(w, http.StatusCreated, sess)

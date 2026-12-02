@@ -39,25 +39,39 @@ export function LabsView() {
     let live = true;
     (async () => {
       try {
-        // Fetch the lab list immediately: a 401 must label the empty list as a
-        // refusal even when whoami is slow/never resolves. Role resolution runs
-        // alongside and only refines the authenticated/multi-lab state.
+        // E2E-14: Check deployment mode first when /api/access is available so
+        // signed-out multi-lab loads do not fire avoidable 401 calls to
+        // /api/tenants and /api/sessions. When /api/access is absent or single-lab,
+        // keep the immediate fetch behavior (including when whoami is slow).
+        const access = await fetchAccess().catch(() => null);
+        if (!live) return;
+        if (access?.mode === 'multi_lab' && !hasOperatorBearer()) {
+          const me = await authWhoami().catch(() => null);
+          if (!live) return;
+          const isAuthed = me?.authenticated === true;
+          setAuthed(isAuthed);
+          if (!isAuthed) {
+            setLabs([]);
+            setSessions([]);
+            setLoaded(true);
+            return;
+          }
+          const [l, s] = await Promise.all([fetchLabs(), fetchSessions()]);
+          if (!live) return;
+          setLabs(l);
+          setSessions(s);
+          setLoaded(true);
+          return;
+        }
         const [l, s] = await Promise.all([fetchLabs(), fetchSessions()]);
         if (!live) return;
         setLabs(l);
         setSessions(s);
         setLoaded(true);
-        const [me, access] = await Promise.all([
-          authWhoami().catch(() => null),
-          fetchAccess().catch(() => null),
-        ]);
+        const me = await authWhoami().catch(() => null);
         if (!live) return;
         const isAuthed = me?.authenticated === true;
         setAuthed(isAuthed);
-        if (access?.mode === 'multi_lab' && !isAuthed && !hasOperatorBearer()) {
-          setLabs([]);
-          setSessions([]);
-        }
       } catch (e) {
         if (!live) return;
         setError(e instanceof Error ? e.message : String(e));
