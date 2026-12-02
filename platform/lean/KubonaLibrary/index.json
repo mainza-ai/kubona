@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "library": "KubonaLibrary",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "reference": "CircuitProver (arXiv:2607.27259) dual lemma + guidance library",
+  "lemmas": [
+    {
+      "name": "KubonaLibrary.xor_comm_gf2",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall a b : Bool, xor a b = xor b a",
+      "guidance": "Use `cases a <;> cases b <;> rfl` for small GF(2) Boolean identities before lifting to BitVec/ZMod 2."
+    },
+    {
+      "name": "KubonaLibrary.xor_self_gf2",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall a : Bool, xor a a = false",
+      "guidance": "Eliminates duplicate Pauli-X or Pauli-Z terms in CSS stabilizer commutativity checks."
+    },
+    {
+      "name": "KubonaLibrary.xor_assoc_gf2",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall a b c : Bool, xor (xor a b) c = xor a (xor b c)",
+      "guidance": "Reassociates multi-round syndrome parity folds."
+    },
+    {
+      "name": "KubonaLibrary.hammingWeight_le_length",
+      "module": "KubonaLibrary.QecCore",
+      "statement": "forall v : List Bool, hammingWeight v <= v.length",
+      "guidance": "Establishes finite upper bound on logical operator weight for [[n, k, d]] CSS codes."
+    }
+  ]
+}

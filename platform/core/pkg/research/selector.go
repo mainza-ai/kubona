@@ -147,6 +147,148 @@ func SelectExperiment(obs []Observation, candidates []Candidate, costWeight floa
 	return bestSel, nil
 }
 
+// DecisionAwareSelection augments GP-EI with the posterior probability of
+// meeting a claimability threshold (e.g. <= 1.6 mHa chemical accuracy) and
+// Expected Value of Claimability per unit cost under a budget ceiling
+// (Decision-Aware Bayesian Experimental Design, Lacuna direction 1938).
+type DecisionAwareSelection struct {
+	Selection
+	ClaimabilityProb float64 `json:"claimability_prob"`
+	EVoCPerDollar    float64 `json:"evoc_per_dollar"`
+}
+
+// DecisionAwareSelect picks the affordable candidate (c.Cost <= budgetUSD when
+// budgetUSD > 0) maximizing Expected Value of Claimability:
+//
+//	EVoC = P(y meets claimThreshold) * (EI + 0.1 * std) / max(cost, 0.05)
+func DecisionAwareSelect(
+	obs []Observation,
+	candidates []Candidate,
+	claimThreshold float64,
+	budgetUSD float64,
+	maximize bool,
+) (DecisionAwareSelection, error) {
+	affordable := make([]Candidate, 0, len(candidates))
+	for _, c := range candidates {
+		if budgetUSD > 0 && c.Cost > budgetUSD {
+			continue
+		}
+		affordable = append(affordable, c)
+	}
+	if len(affordable) == 0 {
+		return DecisionAwareSelection{}, errors.New("selector: no candidate fits within budget_usd")
+	}
+	if len(obs) == 0 || len(obs) > 64 {
+		return DecisionAwareSelection{}, errors.New("selector: 1..64 observations required")
+	}
+	dim := len(obs[0].X)
+	if dim == 0 || dim > 16 {
+		return DecisionAwareSelection{}, errors.New("selector: 1..16 dimensions required")
+	}
+	xs := make([][]float64, len(obs))
+	for i, o := range obs {
+		if len(o.X) != dim || math.IsNaN(o.Y) || math.IsInf(o.Y, 0) {
+			return DecisionAwareSelection{}, errors.New("selector: inconsistent observation")
+		}
+		xs[i] = o.X
+	}
+	mean, std := normalizeX(xs)
+	nx := make([][]float64, len(xs))
+	for i, x := range xs {
+		nx[i] = applyNorm(x, mean, std)
+	}
+	mu := 0.0
+	best := obs[0].Y
+	for _, o := range obs {
+		mu += o.Y
+		if (maximize && o.Y > best) || (!maximize && o.Y < best) {
+			best = o.Y
+		}
+	}
+	mu /= float64(len(obs))
+	const noise = 1e-6
+	const length = 0.5
+	k := make([][]float64, len(nx))
+	for i := range nx {
+		k[i] = make([]float64, len(nx))
+		for j := range nx {
+			k[i][j] = rbf(nx[i], nx[j], length)
+			if i == j {
+				k[i][j] += noise
+			}
+		}
+	}
+	l, err := cholesky(k)
+	if err != nil {
+		return DecisionAwareSelection{}, err
+	}
+	centered := make([]float64, len(obs))
+	for i, o := range obs {
+		centered[i] = o.Y - mu
+	}
+	alpha := cholSolve(l, centered)
+
+	var winner DecisionAwareSelection
+	bestEVoC := math.Inf(-1)
+	for _, c := range affordable {
+		if len(c.X) != dim {
+			return DecisionAwareSelection{}, errors.New("selector: candidate dimension mismatch")
+		}
+		z := applyNorm(c.X, mean, std)
+		ks := make([]float64, len(nx))
+		for i := range nx {
+			ks[i] = rbf(z, nx[i], length)
+		}
+		meanPred := mu
+		for i := range ks {
+			meanPred += ks[i] * alpha[i]
+		}
+		zSolve := cholSolve(l, ks)
+		v := 1.0
+		for i, q := range zSolve {
+			v -= ks[i] * q
+		}
+		if v < 1e-12 {
+			v = 1e-12
+		}
+		stdPred := math.Sqrt(v)
+		improvement := best - meanPred
+		if maximize {
+			improvement = meanPred - best
+		}
+		ei := expectedImprovement(improvement, stdPred)
+		// Posterior probability of crossing claimThreshold.
+		var zThresh float64
+		if maximize {
+			zThresh = (meanPred - claimThreshold) / stdPred
+		} else {
+			zThresh = (claimThreshold - meanPred) / stdPred
+		}
+		probClaim := 0.5 * math.Erfc(-zThresh/math.Sqrt2)
+		denomCost := c.Cost
+		if denomCost < 0.05 {
+			denomCost = 0.05
+		}
+		evoc := probClaim * (ei + 0.1*stdPred) / denomCost
+		if evoc > bestEVoC {
+			bestEVoC = evoc
+			winner = DecisionAwareSelection{
+				Selection: Selection{
+					ID:                  c.ID,
+					PredictedMean:       meanPred,
+					PredictedStd:        stdPred,
+					ExpectedImprovement: ei,
+					CostPenalty:         c.Cost,
+					Score:               evoc,
+				},
+				ClaimabilityProb: probClaim,
+				EVoCPerDollar:    evoc,
+			}
+		}
+	}
+	return winner, nil
+}
+
 func rbf(a, b []float64, length float64) float64 {
 	d := 0.0
 	for i := range a {

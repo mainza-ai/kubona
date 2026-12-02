@@ -117,3 +117,106 @@ func CalibrateJudge(cases []JudgeCase) (JudgeReport, error) {
 	rep.Reliable = len(rep.Reasons) == 0
 	return rep, nil
 }
+
+// PairwiseComparison represents one directed tournament verdict (Winner > Loser)
+// for 3-cycle transitivity diagnostics (Autorubric / ICML 2026 LLM Judge Reliability).
+type PairwiseComparison struct {
+	Winner string `json:"winner"`
+	Loser  string `json:"loser"`
+}
+
+// TransitivityReport summarizes 3-cycle violations (A > B > C > A) over a
+// tournament graph. High cycle rates indicate inconsistent judge preferences.
+type TransitivityReport struct {
+	Items         int     `json:"items"`
+	Triples       int     `json:"triples"`
+	Cycles        int     `json:"cycles"`
+	ViolationRate float64 `json:"violation_rate"`
+}
+
+// AnalyzeTransitivity counts directed 3-cycles (A > B > C > A) among all
+// unordered triples where all three pairwise comparisons were decided.
+func AnalyzeTransitivity(comparisons []PairwiseComparison) TransitivityReport {
+	wins := make(map[string]map[string]int)
+	nodesMap := make(map[string]struct{})
+	for _, c := range comparisons {
+		if c.Winner == "" || c.Loser == "" || c.Winner == c.Loser {
+			continue
+		}
+		nodesMap[c.Winner] = struct{}{}
+		nodesMap[c.Loser] = struct{}{}
+		if wins[c.Winner] == nil {
+			wins[c.Winner] = make(map[string]int)
+		}
+		wins[c.Winner][c.Loser]++
+	}
+	nodes := make([]string, 0, len(nodesMap))
+	for k := range nodesMap {
+		nodes = append(nodes, k)
+	}
+	// Determine majority direction between every pair.
+	beats := func(a, b string) bool {
+		return wins[a][b] > wins[b][a]
+	}
+	triples := 0
+	cycles := 0
+	for i := 0; i < len(nodes); i++ {
+		for j := i + 1; j < len(nodes); j++ {
+			for k := j + 1; k < len(nodes); k++ {
+				a, b, c := nodes[i], nodes[j], nodes[k]
+				ab, ba := beats(a, b), beats(b, a)
+				bc, cb := beats(b, c), beats(c, b)
+				ca, ac := beats(c, a), beats(a, c)
+				if !(ab || ba) || !(bc || cb) || !(ca || ac) {
+					continue
+				}
+				triples++
+				if (ab && bc && ca) || (ba && cb && ac) {
+					cycles++
+				}
+			}
+		}
+	}
+	rate := 0.0
+	if triples > 0 {
+		rate = float64(cycles) / float64(triples)
+	}
+	return TransitivityReport{
+		Items:         len(nodes),
+		Triples:       triples,
+		Cycles:        cycles,
+		ViolationRate: rate,
+	}
+}
+
+// RubricDecision is an abstention-aware judge outcome (Autorubric / COLM 2026).
+type RubricDecision struct {
+	Verdict string   `json:"verdict"` // "ASSESS" or "CANNOT_ASSESS"
+	Abstain bool     `json:"abstain"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// EvaluateRubricDecision gates judge verdicts on calibration reliability,
+// 3-cycle transitivity violation rate (<= 0.10), and conformal prediction-set
+// width (<= maxWidth). Any failure returns Verdict="CANNOT_ASSESS".
+func EvaluateRubricDecision(
+	judge JudgeReport,
+	trans TransitivityReport,
+	conformalWidth float64,
+	maxWidth float64,
+) RubricDecision {
+	var reasons []string
+	if !judge.Reliable {
+		reasons = append(reasons, "judge calibration failed reliability gate")
+	}
+	if trans.Triples > 0 && trans.ViolationRate > 0.10 {
+		reasons = append(reasons, "3-cycle transitivity violation rate exceeds 0.10")
+	}
+	if math.IsNaN(conformalWidth) || math.IsInf(conformalWidth, 0) || (maxWidth > 0 && conformalWidth > maxWidth) {
+		reasons = append(reasons, "conformal prediction-set width exceeds abstention threshold")
+	}
+	if len(reasons) > 0 {
+		return RubricDecision{Verdict: "CANNOT_ASSESS", Abstain: true, Reasons: reasons}
+	}
+	return RubricDecision{Verdict: "ASSESS", Abstain: false}
+}
