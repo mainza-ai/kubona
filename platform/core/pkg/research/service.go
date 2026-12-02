@@ -7,6 +7,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/metasearch"
+	"github.com/mainza-ai/kubona/core/pkg/skills"
 )
 
 // ExternalWorkerError marks a capability implemented by the Python research
@@ -36,6 +39,54 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return CalibrateJudge(req)
+	case "judge_transitivity":
+		var req struct {
+			Comparisons []PairwiseComparison `json:"comparisons"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		return AnalyzeTransitivity(req.Comparisons), nil
+	case "judge_rubric":
+		var req struct {
+			Judge          JudgeReport        `json:"judge"`
+			Transitivity   TransitivityReport `json:"transitivity"`
+			ConformalWidth float64            `json:"conformal_width"`
+			MaxWidth       float64            `json:"max_width"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		return EvaluateRubricDecision(req.Judge, req.Transitivity, req.ConformalWidth, req.MaxWidth), nil
+	case "select_decision_aware":
+		var req struct {
+			Observations   []Observation `json:"observations"`
+			Candidates     []Candidate   `json:"candidates"`
+			ClaimThreshold float64       `json:"claim_threshold"`
+			BudgetUSD      float64       `json:"budget_usd"`
+			Maximize       bool          `json:"maximize"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		return DecisionAwareSelect(req.Observations, req.Candidates, req.ClaimThreshold, req.BudgetUSD, req.Maximize)
+	case "compile_trace_skill":
+		var req skills.TraceBundle
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		return skills.CompileTraceSkill(req)
+	case "probe_harness_edit":
+		var req struct {
+			Domain    metasearch.EditDomain   `json:"domain"`
+			Baseline  metasearch.ProbeMetrics `json:"baseline"`
+			Candidate metasearch.ProbeMetrics `json:"candidate"`
+			MinUplift float64                 `json:"min_uplift"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, err
+		}
+		return metasearch.EvaluateHarnessEdit(req.Domain, req.Baseline, req.Candidate, req.MinUplift), nil
 	case "precision":
 		var req PrecisionRequest
 		if err := json.Unmarshal(payload, &req); err != nil {
@@ -432,7 +483,8 @@ func Run(kind string, payload json.RawMessage) (any, error) {
 			}
 		}
 		return f.Check(req.Requester, req.Scope, req.Hash)
-	case "qec_lab", "barren_plateau", "symbolic_regression", "mlip", "lacuna":
+	case "qec_lab", "barren_plateau", "symbolic_regression", "mlip", "lacuna",
+		"coset_ensemble", "mission_blame", "circuit_prover", "cut_gnn_qem", "mcweeny_purify":
 		return nil, &ExternalWorkerError{Kind: kind}
 	default:
 		return nil, fmt.Errorf("research: unknown kind %q", kind)

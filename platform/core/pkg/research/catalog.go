@@ -54,3 +54,21 @@ func Capabilities() []Capability {
 	sort.Slice(caps, func(i, j int) bool { return caps[i].ID < caps[j].ID })
 	return caps
 }
+
+// FrontierCapabilities lists the Wave 6 Frontier & QEM extensions wired into
+// Run() and the Python bridge pra_worker rail (AUD-02, AUD-07).
+func FrontierCapabilities() []Capability {
+	return []Capability{
+		{"F-01", "memrl_recall", PhaseC, "go", "MemRL two-phase Q-utility retrieval & strategic failure protection"},
+		{"F-02", "compile_trace_skill", PhaseC, "go", "Wilson lower-bound trace-compiled skill promotion"},
+		{"F-03", "mission_blame", PhaseC, "python", "Blame-before-repair structured failure attribution"},
+		{"F-04", "probe_harness_edit", PhaseC, "go", "SciMARS isolated Public Probe harness edit gating"},
+		{"F-05a", "judge_transitivity", PhaseC, "go", "3-cycle pairwise transitivity violation detector"},
+		{"F-05b", "judge_rubric", PhaseC, "go", "Autorubric abstention-aware judge gate"},
+		{"F-06", "circuit_prover", PhaseC, "python", "Pistis 5-condition formalization faithfulness audit"},
+		{"F-07a", "cut_gnn_qem", PhaseC, "python", "4-qubit Cut-GNN + drift-subspace adversarial QEM mitigator"},
+		{"F-07b", "coset_ensemble", PhaseC, "python", "Degenerate QEC coset ensemble decoder benchmark"},
+		{"F-07c", "select_decision_aware", PhaseC, "go", "Decision-aware Bayesian experimental design (EVoC/$)"},
+		{"QEM-RDM", "mcweeny_purify", PhaseC, "python", "McWeeny 1-RDM & N-representable 2-RDM purification"},
+	}
+}

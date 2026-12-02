@@ -1854,6 +1854,106 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         limit=int(payload.get("limit", 5)),
                         endpoint=_os.environ.get("KUBONA_LACUNA_ENDPOINT", ""),
                     )
+                elif worker_kind == "coset_ensemble":
+                    from kubona.research.qec_lab import run_coset_ensemble_benchmark
+                    result = run_coset_ensemble_benchmark(
+                        distance=int(payload.get("distance", 3)),
+                        rounds=int(payload.get("rounds", 3)),
+                        shots=int(payload.get("shots", 100)),
+                        physical_error=float(payload.get("physical_error", payload.get("p", 0.003))),
+                        seed=int(payload.get("seed", 7)),
+                    )
+                elif worker_kind == "mission_blame":
+                    from kubona.mission.blame import classify_failure
+                    raw_exit = payload.get("exit_code")
+                    verdict = classify_failure(
+                        reason=str(payload.get("reason") or ""),
+                        completed_cleanly=bool(payload.get("completed_cleanly", False)),
+                        exit_code=int(raw_exit) if raw_exit is not None else None,
+                    )
+                    result = {
+                        "layer": verdict.layer,
+                        "action": verdict.action,
+                        "confidence": verdict.confidence,
+                        "matched_rule": verdict.matched_rule,
+                        "should_mutate_code": verdict.should_mutate_code,
+                        "should_retry_identical": verdict.should_retry_identical,
+                    }
+                elif worker_kind == "circuit_prover":
+                    from kubona.mission.math_service import audit_formalization
+                    verdict = audit_formalization(
+                        informal=str(payload.get("informal") or ""),
+                        lean_source=str(payload.get("lean_source") or ""),
+                    )
+                    result = {
+                        "pass_audit": verdict.pass_audit,
+                        "reasons": verdict.reasons,
+                        "conditions": verdict.conditions,
+                        "counterexample_checked": verdict.counterexample_checked,
+                    }
+                elif worker_kind == "cut_gnn_qem":
+                    import numpy as _np
+                    from kubona.mitigation.cut_gnn_qem import DriftRobustCutGNNMitigator, SubcircuitSample
+                    raw_train = list(payload.get("train_samples") or [])
+                    raw_eval = list(payload.get("eval_samples") or [])
+                    mit = DriftRobustCutGNNMitigator(
+                        hidden_dim=int(payload.get("hidden_dim", 8)),
+                        seed=int(payload.get("seed", 42)),
+                    )
+                    train_objs = [
+                        SubcircuitSample(
+                            node_features=_np.asarray(s["node_features"], dtype=float),
+                            adjacency=_np.asarray(s["adjacency"], dtype=float),
+                            noisy_expectation=float(s["noisy_expectation"]),
+                            ideal_expectation=float(s["ideal_expectation"]),
+                        )
+                        for s in raw_train
+                    ]
+                    fit_metrics = mit.fit(
+                        train_objs,
+                        drift_eps=float(payload.get("drift_eps", 0.05)),
+                        l2_reg=float(payload.get("l2_reg", 1e-2)),
+                    )
+                    preds = [
+                        float(mit.predict(
+                            SubcircuitSample(
+                                node_features=_np.asarray(s["node_features"], dtype=float),
+                                adjacency=_np.asarray(s["adjacency"], dtype=float),
+                                noisy_expectation=float(s["noisy_expectation"]),
+                            )
+                        ))
+                        for s in raw_eval
+                    ]
+                    result = {"fit": fit_metrics, "predictions": preds, "measured": False}
+                elif worker_kind == "mcweeny_purify":
+                    import numpy as _np
+                    from kubona.mitigation.rdm_purification import mcweeny_purify_1rdm, purify_2rdm_n_representable
+                    mode = str(payload.get("mode") or "1rdm").strip().lower()
+                    if mode == "2rdm":
+                        d2 = _np.asarray(payload.get("rdm2") or [], dtype=float)
+                        raw_out = purify_2rdm_n_representable(
+                            d2,
+                            n_spin_orbitals=int(payload.get("n_spin_orbitals", 4)),
+                            n_electrons=int(payload.get("n_electrons", 2)),
+                            max_iter=int(payload.get("max_iter", 80)),
+                        )
+                        purified = _np.asarray(raw_out.pop("purified_2rdm")).tolist()
+                        contracted = _np.asarray(raw_out.pop("contracted_1rdm")).tolist()
+                        result = {
+                            "mode": "2rdm",
+                            "purified": purified,
+                            "contracted_1rdm": contracted,
+                            "diagnostics": raw_out,
+                        }
+                    else:
+                        d1 = _np.asarray(payload.get("rdm1") or [], dtype=float)
+                        raw_out = mcweeny_purify_1rdm(
+                            d1,
+                            n_electrons=int(payload.get("n_electrons", max(1, round(float(_np.trace(d1)))))),
+                            max_iter=int(payload.get("max_iter", 25)),
+                        )
+                        purified = _np.asarray(raw_out.pop("purified_rdm1")).tolist()
+                        result = {"mode": "1rdm", "purified": purified, "diagnostics": raw_out}
                 else:
                     raise ValueError(f"unknown pra_worker kind {worker_kind!r}")
                 if isinstance(result, dict):
