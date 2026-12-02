@@ -455,6 +455,13 @@ def test_twocolumn_and_single_tables_never_overflow_hbox(layout_profile: str):
     log = resp["build"].get("log") or ""
     overfulls = [line for line in log.splitlines() if r"Overfull \hbox" in line]
     assert overfulls == [], f"{layout_profile} had Overfull \\hbox warnings: {overfulls}"
+    # Companion HTML5 Reader and Markdown must also convert table* cleanly (zero raw LaTeX / →prule).
+    import base64
+    arts = {a["name"]: base64.b64decode(a["content_b64"]).decode("utf-8", errors="ignore") for a in resp["build"]["artifacts"] if a["name"] in ("paper.html", "paper.md")}
+    assert "<table>" in arts["paper.html"], "paper.html missing converted HTML tables"
+    for bad in (r"\begin{table", r"\toprule", "→prule", r"\begin{tabularx"):
+        assert bad not in arts["paper.html"], f"raw LaTeX {bad!r} leaked into paper.html"
+        assert bad not in arts["paper.md"], f"raw LaTeX {bad!r} leaked into paper.md"
 
 
 

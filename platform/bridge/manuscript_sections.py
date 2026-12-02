@@ -800,7 +800,7 @@ def _clean_math_symbols(s: str) -> str:
         (r"$\pm$", "±"), (r"\pm", "±"),
         (r"$\le$", "≤"), (r"\le", "≤"), (r"\leq", "≤"),
         (r"$\ge$", "≥"), (r"\ge", "≥"), (r"\geq", "≥"),
-        (r"$\to$", "→"), (r"\to", "→"),
+        (r"$\to$", "→"),
         (r"$\times$", "×"), (r"\times", "×"),
         (r"$\in$", "∈"), (r"\in", "∈"),
         (r"$\langle$", "⟨"), (r"\langle", "⟨"),
@@ -811,6 +811,8 @@ def _clean_math_symbols(s: str) -> str:
     )
     for k, v in repl:
         s = s.replace(k, v)
+    # Match \to only as a standalone control word (never corrupting \toprule -> →prule).
+    s = re.sub(r"\\to(?![A-Za-z])", "→", s)
     # Unwrap simple inline $...$ spans cleanly
     s = re.sub(r"\$([^$\n]{1,64})\$", lambda m: m.group(1).replace("_{", "_").replace("}", "").replace("{", ""), s)
     return s
@@ -885,9 +887,9 @@ def _latex_table_to_html(table_tex: str) -> str:
 def _strip_latex_for_markdown(latex: str) -> str:
     """Clean conversion of Kubona's structured LaTeX sections to GFM Markdown (preserving tables & figures)."""
     s = latex
-    s = re.sub(r"\\begin\{table\}(?:\[[^\]]*\])?.*?\\end\{table\}", lambda m: _latex_table_to_markdown(m.group(0)), s, flags=re.S)
+    s = re.sub(r"\\begin\{table\*?\}(?:\[[^\]]*\])?.*?\\end\{table\*?\}", lambda m: _latex_table_to_markdown(m.group(0)), s, flags=re.S)
     s = re.sub(
-        r"\\begin\{figure\}(?:\[[^\]]*\])?.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{((?:[^{}]|\{[^{}]*\})*)\}.*?\\end\{figure\}",
+        r"\\begin\{figure\*?\}(?:\[[^\]]*\])?.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{((?:[^{}]|\{[^{}]*\})*)\}.*?\\end\{figure\*?\}",
         lambda m: f"\n![{_clean_cell_text(m.group(2))}]({m.group(1)})\n*{_clean_cell_text(m.group(2))}*\n",
         s,
         flags=re.S,
@@ -947,9 +949,9 @@ def _latex_section_to_html(latex: str, fig_data_uris: Dict[str, str]) -> str:
             blocks.append(f'<figure class="pub-figure"><figcaption>{html.escape(cap)} (<code>{html.escape(path)}</code>)</figcaption></figure>')
         return f"\n\n__KUBONA_BLOCK_{idx}__\n\n"
 
-    working = re.sub(r"\\begin\{table\}(?:\[[^\]]*\])?.*?\\end\{table\}", _stash_table, latex, flags=re.S)
+    working = re.sub(r"\\begin\{table\*?\}(?:\[[^\]]*\])?.*?\\end\{table\*?\}", _stash_table, latex, flags=re.S)
     working = re.sub(
-        r"\\begin\{figure\}(?:\[[^\]]*\])?.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{((?:[^{}]|\{[^{}]*\})*)\}.*?\\end\{figure\}",
+        r"\\begin\{figure\*?\}(?:\[[^\]]*\])?.*?\\includegraphics\[[^\]]*\]\{([^}]*)\}.*?\\caption\{((?:[^{}]|\{[^{}]*\})*)\}.*?\\end\{figure\*?\}",
         _stash_figure,
         working,
         flags=re.S,
