@@ -10,6 +10,7 @@ import {
   fetchLabBoard,
   fetchLabTasks,
   fetchQecRuns,
+  leaseLabTask,
   postLabBoardMessage,
   runLabCycle,
   type BlackboardEnvelopeRecord,
@@ -71,6 +72,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           limit: 100,
         }),
         fetchLabTasks({
+          session_id: sessionId || undefined,
           campaign_id: campaignId,
           limit: 50,
         }),
@@ -159,48 +161,17 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           k: r.k || 4,
           d_proved: r.d_proved || 3,
         }));
-      const proposals =
-        fromRuns.length >= 2
-          ? fromRuns
-          : [
-              {
-                proposal_id: `prop-${ts}-1`,
-                proposer: 'proposer-schedule',
-                code_canonical_hash: `w5bb_18_4_3_depth8_${ts}`,
-                code_family: 'weight5_bb',
-                schedule_id: 'interleaved_depth8',
-                noise_model: 'si1000',
-                decoder: 'bplsd',
-                p_physical: 0.003,
-                rounds: 2,
-                basis: 'z',
-                rung0_to_3_passed: true,
-                n: 18,
-                k: 4,
-                d_proved: 3,
-              },
-              {
-                proposal_id: `prop-${ts}-2`,
-                proposer: 'proposer-algebraic',
-                code_canonical_hash: `hgp_13_1_3_serial_${ts}`,
-                code_family: 'hgp',
-                schedule_id: 'serial',
-                noise_model: 'si1000',
-                decoder: 'bplsd',
-                p_physical: 0.003,
-                rounds: 2,
-                basis: 'z',
-                rung0_to_3_passed: true,
-                n: 13,
-                k: 1,
-                d_proved: 3,
-              },
-            ];
+      if (fromRuns.length < 2) {
+        setErrorMsg(
+          `Need at least 2 recorded QEC runs with canonical hashes in this campaign (found ${fromRuns.length}). Run QEC Discovery Studio first — synthetic fallback proposals are disabled.`,
+        );
+        return;
+      }
       const res = await runLabCycle({
         session_id: sessionId,
         campaign_id: campaignId,
         max_runs: 2,
-        proposals,
+        proposals: fromRuns,
       });
       if (!res.ok) {
         setErrorMsg(res.error);
@@ -229,6 +200,32 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         setErrorMsg(res.error);
       } else {
         setStatusMsg(`Enqueued leased task ${res.task.task_id.slice(0, 12)}.`);
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTaskAction = async (
+    action: 'lease' | 'heartbeat' | 'complete',
+    task?: LabTaskRecord,
+  ) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await leaseLabTask({
+        session_id: sessionId || undefined,
+        action,
+        owner: task?.lease_owner || 'console-operator',
+        task_id: task?.task_id,
+        ...(action === 'lease' && task?.task_type ? { task_types: [task.task_type] } : {}),
+        ...(action === 'complete' ? { status: 'completed', result: { completed_via: 'console' } } : {}),
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error || `task ${action} failed`);
+      } else {
+        setStatusMsg(`Task ${action} succeeded${res.task ? ` (${res.task.task_id.slice(0, 12)})` : ''}.`);
         await load();
       }
     } finally {
@@ -398,6 +395,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                   <th className="px-3 py-2 border-b border-border font-semibold">Lease Owner</th>
                   <th className="px-3 py-2 border-b border-border font-semibold">Attempts</th>
                   <th className="px-3 py-2 border-b border-border font-semibold">Priority</th>
+                  <th className="px-3 py-2 border-b border-border font-semibold">Lease Controls</th>
                 </tr>
               </thead>
               <tbody>
@@ -419,6 +417,25 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                       {t.attempt_count} / {t.max_attempts}
                     </td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">{t.priority}</td>
+                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        {t.status === 'queued' && (
+                          <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleTaskAction('lease', t)}>
+                            Lease
+                          </Button>
+                        )}
+                        {t.status === 'leased' && (
+                          <>
+                            <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleTaskAction('heartbeat', t)}>
+                              Heartbeat
+                            </Button>
+                            <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleTaskAction('complete', t)}>
+                              Complete
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -26,6 +26,9 @@ import {
   EpistemicManifoldSurfaceWidget,
   CryptographicMandateCardWidget,
   QecReceiptWidget,
+  MissionReceiptWidget,
+  ConformalIntervalWidget,
+  QemAblationWidget,
   type GateStatus,
 } from '../widgets';
 
@@ -147,6 +150,12 @@ export function GenerativeUIStudio({
         </div>
       </div>
 
+      {receipts.error && (
+        <div role="alert" className="rounded-row border border-danger-edge bg-danger-wash px-3 py-2 text-label text-danger-ink">
+          Gallery receipt read failed: {receipts.error}
+        </div>
+      )}
+
       {!campaign ? (
         <div className="rounded-sheet border border-border bg-page p-6">
           <EmptyState title="No campaign is selected.">
@@ -178,6 +187,17 @@ export function GenerativeUIStudio({
             <QecReceiptWidget runs={receipts.qecRuns} onOpenQec={onOpenQec} />
           )}
 
+          {(showAll || view === 'receipts') && (
+            <MissionReceiptWidget missions={receipts.missions} />
+          )}
+
+          {(showAll || view === 'receipts') && (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+              <ConformalIntervalWidget intervals={receipts.conformalIntervals} />
+              <QemAblationWidget ablations={receipts.qemAblations} />
+            </div>
+          )}
+
           {(showAll || view === 'molecule') && (
             <MolecularActiveSpaceWidget
               moleculeName={qf?.target_molecule || campaign.target_system || undefined}
@@ -197,6 +217,7 @@ export function GenerativeUIStudio({
               jobId={receipts.circuit?.jobId}
               jobType={receipts.circuit?.jobType}
               backend={receipts.circuit?.backend ?? undefined}
+              oversizedCircuit={receipts.oversizedCircuit}
               onOpenResults={onOpenResults}
             />
           )}
@@ -226,7 +247,7 @@ export function GenerativeUIStudio({
               tenantId={tenantId}
               sessionId={campaign.session_id}
               programQasm={qf?.qasm ?? undefined}
-              gateStatus={gateStatus ?? 'pending'}
+              gateStatus={gateStatus ?? (signed > 0 ? 'authorized' : 'pending')}
               onReviewAtGate={onReviewAtGate}
             />
           )}

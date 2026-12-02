@@ -177,12 +177,13 @@ export function MolecularActiveSpaceWidget({
               <input
                 type="range"
                 aria-label="Active electrons"
-                min="2"
-                max={Math.max(4, totalE)}
-                step="2"
+                min={Math.min(2, totalE)}
+                max={totalE}
+                step={totalE >= 2 ? 2 : 1}
+                disabled={totalE <= 2}
                 value={activeElectrons}
                 onChange={handleElectronsChange}
-                className="w-full accent-accent bg-fill rounded-control-compact h-1.5 cursor-pointer"
+                className="w-full accent-accent bg-fill rounded-control-compact h-1.5 cursor-pointer disabled:opacity-50"
               />
             </div>
             <div>
@@ -193,12 +194,13 @@ export function MolecularActiveSpaceWidget({
               <input
                 type="range"
                 aria-label="Active orbitals"
-                min="2"
-                max={Math.max(4, totalO)}
+                min={Math.min(2, totalO)}
+                max={totalO}
                 step="1"
+                disabled={totalO <= 2}
                 value={activeOrbitals}
                 onChange={handleOrbitalsChange}
-                className="w-full accent-accent bg-fill rounded-control-compact h-1.5 cursor-pointer"
+                className="w-full accent-accent bg-fill rounded-control-compact h-1.5 cursor-pointer disabled:opacity-50"
               />
             </div>
           </div>

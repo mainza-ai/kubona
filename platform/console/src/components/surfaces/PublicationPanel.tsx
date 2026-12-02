@@ -16,9 +16,11 @@ import {
   fetchFormalVerifications,
   fetchManuscript,
   fetchManuscriptCompleteness,
+  fetchManuscriptDiff,
   fetchManuscripts,
   replaceManuscriptCitations,
   reviewManuscript,
+  searchLacuna,
   searchLiterature,
   setManuscriptAnnotationStatus,
   signoffManuscript,
@@ -28,8 +30,10 @@ import {
   type FormalVerificationEntry,
   type ManuscriptCompletenessReport,
   type ManuscriptDetail,
+  type ManuscriptDiffReport,
   type ManuscriptSummary,
   type ManuscriptVerificationReport,
+  type StructuredAuthor,
 } from '@/domain/publication';
 import type { LiteratureRecord } from '@/types';
 import { signManuscriptWithCustody } from '@/lib/mandates';
@@ -88,12 +92,18 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftAbstract, setDraftAbstract] = useState('');
   const [documentType, setDocumentType] = useState<'academic_preprint' | 'white_paper' | 'discovery_dossier' | 'technical_report'>('academic_preprint');
+  const [layoutProfile, setLayoutProfile] = useState<'single' | 'twocolumn'>('twocolumn');
   const [formalProofs, setFormalProofs] = useState<FormalVerificationEntry[] | null>(null);
   const [affiliation, setAffiliation] = useState('');
   const [correspondingAuthor, setCorrespondingAuthor] = useState('');
+  const [authorOrcid, setAuthorOrcid] = useState('');
   const [competingInterests, setCompetingInterests] = useState('');
   const [funding, setFunding] = useState('');
   const [license, setLicense] = useState('CC-BY-4.0 / Apache-2.0');
+  const [litSource, setLitSource] = useState<'openalex' | 'lacuna'>('openalex');
+  const [diffBaseId, setDiffBaseId] = useState('');
+  const [diffReport, setDiffReport] = useState<ManuscriptDiffReport | null>(null);
+  const [diffBusy, setDiffBusy] = useState(false);
 
   const downloadJson = (filename: string, payload: unknown) => {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -167,8 +177,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     if (listed.ok) setItems(listed.data.manuscripts);
   }, [sessionId]);
 
-  // Hydrate verification from the selected detail and clear it when the
-  // manuscript changes, so Draft A's report can never leak onto Draft B.
+  // Hydrate verification, scholarly metadata, and layout from the selected detail
+  // and clear prior draft state when switching manuscripts so Draft A never leaks onto Draft B.
   const selectedManuscript = selected?.manuscript;
   useEffect(() => {
     let cancelled = false;
@@ -178,6 +188,23 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
         : null);
       setCompleteness(null);
       setDepositManifest(null);
+      setDiffReport(null);
+      if (selectedManuscript) {
+        const sch = selectedManuscript.scholarly ?? {};
+        if (typeof sch.affiliation === 'string') setAffiliation(sch.affiliation);
+        if (typeof sch.corresponding_author === 'string') setCorrespondingAuthor(sch.corresponding_author);
+        if (typeof sch.competing_interests === 'string') setCompetingInterests(sch.competing_interests);
+        if (typeof sch.funding === 'string') setFunding(sch.funding);
+        if (typeof sch.license === 'string' && sch.license.trim()) setLicense(sch.license);
+        if (selectedManuscript.layout_profile === 'single' || selectedManuscript.layout_profile === 'twocolumn') {
+          setLayoutProfile(selectedManuscript.layout_profile);
+        }
+        const firstAuthor = selectedManuscript.structured_authors?.[0];
+        if (firstAuthor?.orcid) setAuthorOrcid(firstAuthor.orcid);
+        if (selectedManuscript.parent_manuscript_id) {
+          setDiffBaseId(selectedManuscript.parent_manuscript_id);
+        }
+      }
       if (!sessionId || !selectedManuscript) return;
       void fetchManuscriptCompleteness(sessionId, selectedManuscript.id).then((res) => {
         if (!cancelled && res.ok) setCompleteness(res.data.completeness);
@@ -278,10 +305,60 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     if (!litQuery.trim()) return;
     setLitBusy(true);
     setError(null);
-    const res = await searchLiterature(litQuery.trim(), 5);
-    setLitResults(res.records);
-    if (res.records.length === 0) setError('No literature records found (the bridge may be offline).');
+    if (litSource === 'lacuna') {
+      const res = await searchLacuna(litQuery.trim(), 'papers', 5);
+      if (!res.ok) {
+        setLitResults([]);
+        setError(res.airGapped
+          ? 'Lacuna search blocked by the sovereign air-gap.'
+          : `Lacuna search unavailable: ${res.error}`);
+      } else {
+        setLitResults(
+          res.results.map((item, idx) => ({
+            id: item.id || `lacuna-${idx}`,
+            title: item.title || 'Untitled Lacuna work',
+            authors: item.authors || 'Lacuna Research',
+            publication_year: typeof item.year === 'number' ? item.year : 0,
+            citation_count: 0,
+            abstract: item.summary || '',
+            url: item.url || '',
+          })),
+        );
+        if (res.results.length === 0) setError('No Lacuna records matched this query.');
+      }
+    } else {
+      const res = await searchLiterature(litQuery.trim(), 5);
+      setLitResults(res.records);
+      if (res.records.length === 0) setError('No literature records found (the bridge may be offline).');
+    }
     setLitBusy(false);
+  };
+
+  const loadRevisionDiff = async () => {
+    if (!sessionId || !selected) return;
+    setDiffBusy(true);
+    setError(null);
+    const res = await fetchManuscriptDiff(
+      sessionId,
+      selected.manuscript.id,
+      diffBaseId.trim() || undefined,
+    );
+    if (!res.ok) setError(res.error);
+    else setDiffReport(res.data);
+    setDiffBusy(false);
+  };
+
+  const buildStructuredAuthors = (): StructuredAuthor[] | undefined => {
+    const name = correspondingAuthor.trim().replace(/\s*<[^>]+>\s*$/, '').trim();
+    if (!name && !authorOrcid.trim()) return undefined;
+    const emailMatch = correspondingAuthor.match(/<([^>]+)>/);
+    return [{
+      name: name || 'Kubona Operator',
+      ...(affiliation.trim() ? { affiliation: affiliation.trim() } : {}),
+      ...(authorOrcid.trim() ? { orcid: authorOrcid.trim() } : {}),
+      ...(emailMatch?.[1] ? { email: emailMatch[1].trim() } : {}),
+      corresponding: true,
+    }];
   };
 
   const downloadArtifact = async (name: string) => {
@@ -323,7 +400,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             Drafts are composed from the stored campaign projection and reviewed over ledger-resolved evidence.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select
             label="Document type"
             hideLabel
@@ -334,6 +411,16 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               { value: 'white_paper', label: 'Technical White Paper' },
               { value: 'discovery_dossier', label: 'Discovery Dossier' },
               { value: 'technical_report', label: 'Technical Report' },
+            ]}
+          />
+          <Select
+            label="Layout profile"
+            hideLabel
+            value={layoutProfile}
+            onChange={(e) => setLayoutProfile(e.target.value as 'single' | 'twocolumn')}
+            options={[
+              { value: 'twocolumn', label: 'Two-column (journal)' },
+              { value: 'single', label: 'Single-column (preprint)' },
             ]}
           />
           <Button
@@ -347,12 +434,15 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
               if (funding.trim()) scholarly.funding = funding.trim();
               if (license.trim()) scholarly.license = license.trim();
+              const structuredAuthors = buildStructuredAuthors();
               const created = await createManuscript(sessionId, {
                 request_id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
                   ? crypto.randomUUID()
                   : `ms-${Date.now()}`,
                 document_type: documentType,
+                layout_profile: layoutProfile,
                 auto_figures: true,
+                ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
                 ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
               });
               return created.ok ? created : { ok: false as const, error: created.error };
@@ -364,10 +454,11 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       </div>
 
       <details className="rounded-control border border-border bg-surface px-3 py-2 text-label">
-        <summary className="cursor-pointer font-medium text-text">Scholarly metadata (required for empirical hardware deposit)</summary>
+        <summary className="cursor-pointer font-medium text-text">Scholarly metadata &amp; ORCID (required for empirical hardware deposit)</summary>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Field label="Affiliation" value={affiliation} onChange={(e) => setAffiliation(e.target.value)} placeholder="Institution / Lab" />
           <Field label="Corresponding author" value={correspondingAuthor} onChange={(e) => setCorrespondingAuthor(e.target.value)} placeholder="Name <email>" />
+          <Field label="Author ORCID" value={authorOrcid} onChange={(e) => setAuthorOrcid(e.target.value)} placeholder="0000-0002-1825-0097" />
           <Field label="Competing interests" value={competingInterests} onChange={(e) => setCompetingInterests(e.target.value)} placeholder="None declared" />
           <Field label="Funding" value={funding} onChange={(e) => setFunding(e.target.value)} placeholder="Grant / infrastructure" />
           <Field label="License" value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0 / Apache-2.0" />
@@ -385,13 +476,16 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
                 if (funding.trim()) scholarly.funding = funding.trim();
                 if (license.trim()) scholarly.license = license.trim();
-                if (Object.keys(scholarly).length === 0) {
+                const structuredAuthors = buildStructuredAuthors();
+                if (Object.keys(scholarly).length === 0 && !structuredAuthors) {
                   return { ok: false as const, error: 'Enter at least one scholarly metadata field before saving.' };
                 }
                 const res = await updateManuscriptDraft(sessionId, selected.manuscript.id, {
                   title: selected.manuscript.title,
                   abstract: selected.manuscript.abstract,
-                  scholarly,
+                  layout_profile: layoutProfile,
+                  ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
+                  ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
                 });
                 return res.ok ? res : { ok: false as const, error: res.error };
               }, 'Scholarly metadata saved to manuscript.')}
@@ -601,12 +695,16 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
                   if (funding.trim()) scholarly.funding = funding.trim();
                   if (license.trim()) scholarly.license = license.trim();
+                  const structuredAuthors = buildStructuredAuthors();
                   const created = await createManuscript(sessionId, {
                     request_id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
                       ? crypto.randomUUID()
                       : `ms-rev-${Date.now()}`,
                     document_type: documentType,
+                    layout_profile: layoutProfile,
+                    parent_manuscript_id: selected.manuscript.id,
                     auto_figures: true,
+                    ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
                     ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
                   });
                   return created.ok ? created : { ok: false as const, error: created.error };
@@ -688,7 +786,9 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
           </div>
 
           <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-            <span className="w-full text-caption font-semibold uppercase tracking-wide text-muted">Archival bundles</span>
+            <span className="w-full text-caption font-semibold uppercase tracking-wide text-muted">
+              Archival bundles (manual upload to Zenodo / arXiv / OSF — never auto-published)
+            </span>
             {[
               { kind: 'zip' as const, label: 'RO-Crate ZIP' },
               { kind: 'arxiv-tar' as const, label: 'arXiv .tar.gz' },
@@ -877,13 +977,31 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               ))}
             </ul>
             {selected.manuscript.state === 'draft' && (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Reference search source">
+                  <Button
+                    size="compact"
+                    variant={litSource === 'openalex' ? 'primary' : 'ghost'}
+                    aria-pressed={litSource === 'openalex'}
+                    onClick={() => setLitSource('openalex')}
+                  >
+                    OpenAlex
+                  </Button>
+                  <Button
+                    size="compact"
+                    variant={litSource === 'lacuna' ? 'primary' : 'ghost'}
+                    aria-pressed={litSource === 'lacuna'}
+                    onClick={() => setLitSource('lacuna')}
+                  >
+                    Lacuna
+                  </Button>
+                </div>
                 <div className="flex gap-2">
                   <Field
                     label="Literature search"
                     value={litQuery}
                     onChange={(e) => setLitQuery(e.target.value)}
-                    placeholder="Search literature (OpenAlex)"
+                    placeholder={litSource === 'lacuna' ? 'Search frontier works on Lacuna' : 'Search literature (OpenAlex)'}
                     className="flex-1"
                   />
                   <Button size="compact" pending={litBusy} onClick={() => void searchReferences()}>
@@ -1027,6 +1145,62 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {items && items.length >= 2 && (
+            <div className="space-y-2 border-t border-border pt-3" data-testid="manuscript-revision-diff">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <Select
+                    label="Compare against revision"
+                    value={diffBaseId}
+                    onChange={(e) => setDiffBaseId(e.target.value)}
+                    options={[
+                      { value: '', label: 'Parent revision (auto)' },
+                      ...items
+                        .filter((m) => m.id !== selected.manuscript.id)
+                        .map((m) => ({ value: m.id, label: `${m.title.slice(0, 32)} (${m.state})` })),
+                    ]}
+                  />
+                  <Button size="compact" variant="secondary" pending={diffBusy} onClick={() => void loadRevisionDiff()}>
+                    Compare revisions
+                  </Button>
+                </div>
+              </div>
+              {diffReport && (
+                <div className="rounded-control border border-border bg-surface p-3 space-y-2 text-caption">
+                  <div className="font-mono text-muted">
+                    base {diffReport.against_id.slice(0, 12)} → target {diffReport.manuscript_id.slice(0, 12)}
+                    {' · '}{diffReport.sections_changed} section(s) changed
+                    {diffReport.title_changed ? ' · title changed' : ''}
+                    {diffReport.abstract_changed ? ' · abstract changed' : ''}
+                  </div>
+                  {diffReport.sections.map((sec) => (
+                    <details key={sec.slug} className="rounded-control border border-border bg-page px-2.5 py-1.5">
+                      <summary className="cursor-pointer flex items-center justify-between gap-2">
+                        <span className="font-medium text-text">{sec.cur_title || sec.base_title || sec.slug}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-muted">
+                            {sec.delta_chars >= 0 ? `+${sec.delta_chars}` : sec.delta_chars} chars
+                          </span>
+                          <Badge tone={sec.status === 'unchanged' ? 'neutral' : 'info'}>{sec.status}</Badge>
+                        </div>
+                      </summary>
+                      {(sec.base_excerpt || sec.cur_excerpt) && (
+                        <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                          <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap">
+                            {sec.base_excerpt || '—'}
+                          </pre>
+                          <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap">
+                            {sec.cur_excerpt || '—'}
+                          </pre>
+                        </div>
+                      )}
+                    </details>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

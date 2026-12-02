@@ -67,7 +67,13 @@ export function parseShellParams(search: string): ShellParams {
   try {
     const params = new URLSearchParams(search);
     const surface = params.get('surface');
-    if (surface === 'qec' || surface === 'claims' || surface === 'board') {
+    if (
+      surface === 'qec' ||
+      surface === 'claims' ||
+      surface === 'board' ||
+      surface === 'research' ||
+      surface === 'missions'
+    ) {
       out.surface = 'proofs';
       out.proofsTab = surface;
       return out;

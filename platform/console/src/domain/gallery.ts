@@ -1,7 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { fetchFormalVerifications, fetchQecRuns, type FormalVerificationEntry, type QecRunRecord } from '@/lib/api';
+import {
+  fetchFormalVerifications,
+  fetchQecRuns,
+  fetchSessionMissions,
+  type FormalVerificationEntry,
+  type MissionRecord,
+  type QecRunRecord,
+} from '@/lib/api';
 import { fetchJobs, jobStatusLabel } from '@/domain/jobs';
 import { asRecord } from '@/lib/guards';
 import { num, str, summarizeJob } from '@/lib/measured-summary';
@@ -36,22 +43,51 @@ export interface GalleryMeasuredRow {
   at: string;
 }
 
+export interface GalleryConformalItem {
+  jobId: string;
+  jobType: string;
+  estimate: number;
+  ciLow: number;
+  ciHigh: number;
+  unit: string;
+  label: string;
+}
+
+export interface GalleryQemAblation {
+  jobId: string;
+  method: string;
+  backend: string;
+  rawErrorMha: number | null;
+  mitigatedErrorMha: number | null;
+  powerGateVerdict: string | null;
+}
+
 export interface GalleryReceipts {
   loading: boolean;
+  error: string | null;
   jobs: Job[];
   formal: FormalVerificationEntry[];
   qecRuns: QecRunRecord[];
+  missions: MissionRecord[];
   circuit: GalleryCircuit | null;
+  oversizedCircuit: { jobId: string; byteLength: number } | null;
   measuredRows: GalleryMeasuredRow[];
+  conformalIntervals: GalleryConformalItem[];
+  qemAblations: GalleryQemAblation[];
 }
 
 export const EMPTY_GALLERY_RECEIPTS: GalleryReceipts = {
   loading: false,
+  error: null,
   jobs: [],
   formal: [],
   qecRuns: [],
+  missions: [],
   circuit: null,
+  oversizedCircuit: null,
   measuredRows: [],
+  conformalIntervals: [],
+  qemAblations: [],
 };
 
 const QASM_FIELDS = ['ansatz_qasm', 'circuit_qasm', 'qasm'] as const;
@@ -184,29 +220,110 @@ export function signedReceiptCount(campaign: CampaignState | null | undefined): 
   return (campaign?.result_receipts ?? []).filter((r) => r.result_receipt?.signed === true).length;
 }
 
-async function loadReceipts(sessionId: string): Promise<Omit<GalleryReceipts, 'loading'>> {
-  const [jobs, formal, qecRuns] = await Promise.all([
+export function detectOversizedCircuit(jobs: Job[]): { jobId: string; byteLength: number } | null {
+  let latest: { jobId: string; byteLength: number; at: string } | null = null;
+  for (const job of jobs) {
+    if (!isCompleted(job)) continue;
+    const result = asRecord(job.result_json);
+    let source = '';
+    for (const field of [...QIR_FIELDS, ...QASM_FIELDS]) {
+      const candidate = str(result[field]).trim();
+      if (candidate) { source = candidate; break; }
+    }
+    if (!source) continue;
+    const at = completedAt(job);
+    if (!latest || latest.at < at) {
+      latest = { jobId: job.id, byteLength: source.length, at };
+    }
+  }
+  return latest && latest.byteLength > 60000
+    ? { jobId: latest.jobId, byteLength: latest.byteLength }
+    : null;
+}
+
+export function extractConformalIntervals(jobs: Job[]): GalleryConformalItem[] {
+  const out: GalleryConformalItem[] = [];
+  for (const job of jobs) {
+    if (!isCompleted(job)) continue;
+    const r = asRecord(job.result_json);
+    const ciLow = num(r.ci_low);
+    const ciHigh = num(r.ci_high);
+    const ler = num(r.ler);
+    if (ciLow != null && ciHigh != null && ler != null) {
+      out.push({
+        jobId: job.id,
+        jobType: job.job_type,
+        estimate: ler,
+        ciLow,
+        ciHigh,
+        unit: 'LER',
+        label: str(r.code_name) || job.job_type,
+      });
+      continue;
+    }
+    const delta = num(r.delta_mha);
+    const ci95 = num(r.ci95_mha);
+    if (delta != null && ci95 != null) {
+      out.push({
+        jobId: job.id,
+        jobType: job.job_type,
+        estimate: delta,
+        ciLow: delta - ci95,
+        ciHigh: delta + ci95,
+        unit: 'mHa',
+        label: str(r.molecule) || job.job_type,
+      });
+    }
+  }
+  return out;
+}
+
+export function extractQemAblations(jobs: Job[]): GalleryQemAblation[] {
+  const out: GalleryQemAblation[] = [];
+  for (const job of jobs) {
+    if (!isCompleted(job)) continue;
+    const r = asRecord(job.result_json);
+    const method = str(r.mitigation_method) || str(r.mitigation);
+    if (!method) continue;
+    const pg = asRecord(r.power_gate);
+    out.push({
+      jobId: job.id,
+      method,
+      backend: str(r.backend) || str(r.resolved_backend) || 'simulator',
+      rawErrorMha: num(r.raw_delta_mha) ?? num(r.unmitigated_delta_mha),
+      mitigatedErrorMha: num(r.delta_mha) ?? num(r.mitigated_delta_mha),
+      powerGateVerdict: str(pg.verdict) || (typeof pg.sufficient === 'boolean' ? (pg.sufficient ? 'PASS' : 'UNDERPOWERED') : null),
+    });
+  }
+  return out;
+}
+
+async function loadReceipts(sessionId: string): Promise<Omit<GalleryReceipts, 'loading' | 'error'>> {
+  const [jobs, formal, qecRuns, missions] = await Promise.all([
     fetchJobs(sessionId),
     fetchFormalVerifications(sessionId),
     fetchQecRuns({ session_id: sessionId, limit: 25 }),
+    fetchSessionMissions(sessionId).catch(() => [] as MissionRecord[]),
   ]);
   return {
     jobs,
     formal: orderFormalReceipts(formal?.verifications ?? []),
     qecRuns: orderQecRuns(qecRuns),
+    missions,
     circuit: pickCircuitSource(jobs),
+    oversizedCircuit: detectOversizedCircuit(jobs),
     measuredRows: measuredRowsFromJobs(jobs),
+    conformalIntervals: extractConformalIntervals(jobs),
+    qemAblations: extractQemAblations(jobs),
   };
 }
 
 /**
  * Poll while the surface is visible so a job that settles updates the gallery
  * without a reload. Hidden tabs skip the fetch; the next visible tick catches
- * up. A failed read clears the receipts rather than keeping stale numbers.
+ * up. A failed read clears stale receipts and surfaces an explicit error banner.
  */
 export function useGalleryReceipts(sessionId: string | null): GalleryReceipts {
-  // State is keyed by session so a session change reads as "loading" without a
-  // synchronous setState inside the effect (React's cascading-render rule).
   const [state, setState] = useState<{ sessionId: string | null; data: GalleryReceipts }>({
     sessionId: null,
     data: EMPTY_GALLERY_RECEIPTS,
@@ -224,9 +341,10 @@ export function useGalleryReceipts(sessionId: string | null): GalleryReceipts {
       }
       try {
         const next = await loadReceipts(sessionId);
-        if (!cancelled) setState({ sessionId, data: { loading: false, ...next } });
-      } catch {
-        if (!cancelled) setState({ sessionId, data: { ...EMPTY_GALLERY_RECEIPTS } });
+        if (!cancelled) setState({ sessionId, data: { loading: false, error: null, ...next } });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'failed to read gallery receipts';
+        if (!cancelled) setState({ sessionId, data: { ...EMPTY_GALLERY_RECEIPTS, error: msg } });
       }
       if (!cancelled) timer = setTimeout(load, 15000);
     };

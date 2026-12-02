@@ -1,17 +1,29 @@
-import { API_BASE, apiFetch } from './api';
+import {
+  fetchResearchCatalog,
+  runResearchOperation,
+  type ResearchCapabilityRecord,
+} from './api';
 
-export type ResearchCapability = {
-  id: string;
-  name: string;
-  phase: string;
-  status: string;
-  description: string;
-};
+export type ResearchCapability = ResearchCapabilityRecord;
 
-/** Read the backend-measured research capability catalogue. */
+/** Read the backend-measured research capability catalogue (Go kernel). */
 export async function fetchResearchCapabilities(): Promise<ResearchCapability[]> {
-  const res = await apiFetch(`${API_BASE}/api/research/capabilities`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = (await res.json()) as { go?: ResearchCapability[] };
-  return body.go ?? [];
+  const { go } = await fetchResearchCatalog();
+  return go;
+}
+
+/** Read both Go kernel and Python bridged worker capability catalogues. */
+export async function fetchAllResearchCapabilities(): Promise<{
+  go: ResearchCapability[];
+  python: string[];
+}> {
+  return fetchResearchCatalog();
+}
+
+/** Execute a pure-computation Go or bridged Python PRA research operation. */
+export async function runResearchEvidenceOp(
+  kind: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+  return runResearchOperation(kind, payload);
 }

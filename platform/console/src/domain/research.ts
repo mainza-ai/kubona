@@ -21,6 +21,7 @@ export {
   fetchResearchGraph,
   fetchSessionDiscoveryClaims,
   generateHypotheses,
+  ingestQecSpool,
   leaseLabTask,
   lintQecReport,
   postLabBoardMessage,

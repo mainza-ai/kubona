@@ -1314,7 +1314,14 @@ export type ManuscriptsExport = {
 };
 
 export type FormalList = {
-  "verifications": unknown[];
+  "session_id"?: string;
+  "verifications": {
+  "id"?: number;
+  "event_id"?: number;
+  "event_type"?: string;
+  "timestamp"?: string;
+  "payload"?: unknown;
+}[];
 };
 
 export type FormalRecord = {
@@ -1554,6 +1561,34 @@ export type DiscoveryClaimsReverify = {
   "results": unknown[];
 };
 
+export type QecSpoolIngest = {
+  "ok": boolean;
+  "receipt"?: unknown;
+};
+
+export type MissionsList = {
+  "session_id"?: string;
+  "missions": unknown[];
+};
+
+export type MissionsSave = {
+  "ok": boolean;
+  "mission_id": string;
+};
+
+export type ResearchCapabilities = {
+  "go": unknown[];
+  "python"?: unknown[];
+};
+
+export type ResearchRun = Record<string, unknown>;
+
+export type ResearchLacuna = {
+  "query"?: string;
+  "source"?: string;
+  "results": unknown[];
+};
+
 export type ApiOperationResponse = {
   appendLedgerEvent: LedgerAppend;
   appendQecNotebook: QecNotebookAppend;
@@ -1670,6 +1705,7 @@ export type ApiOperationResponse = {
   fetchQuantumJob: QuantumJob;
   fetchQuantumSettings: QuantumSettings;
   fetchRadar: Radar;
+  fetchResearchCatalog: ResearchCapabilities;
   fetchResearchGraph: ResearchGraphDetail;
   fetchRunAllowances: RunAllowancesList;
   fetchScienceTelemetry: OpsScience;
@@ -1677,6 +1713,7 @@ export type ApiOperationResponse = {
   fetchSessionAgentic: SessionAgentic;
   fetchSessionContext: SessionContext;
   fetchSessionDiscoveryClaims: DiscoveryClaimsList;
+  fetchSessionMissions: MissionsList;
   fetchSessionROCrate: SessionRocrate;
   fetchSessionReceipts: ReceiptsList;
   fetchSessionsResult: SessionsList;
@@ -1691,6 +1728,7 @@ export type ApiOperationResponse = {
   getHFModelDetails: HfDetails;
   haltAutonomy: AutonomyHalt;
   importSession: SessionImport;
+  ingestQecSpool: QecSpoolIngest;
   installSkill: SkillsInstall;
   issueTenantGrant: TenantGrant;
   issueVaultLease: VaultLease;
@@ -1751,17 +1789,20 @@ export type ApiOperationResponse = {
   runHypothesisTournament: HypothesesTournament;
   runLabCycle: LabCycle;
   runQuantumCanary: QuantumCanary;
+  runResearchOperation: ResearchRun;
   runTribunal: TribunalRun;
   runWorkflow: WorkflowRun;
   saveCanvasLayout: CanvasSaved;
   saveLLMSettings: SettingsUpdate;
   saveNotificationPreferences: NotificationsPreferences;
   saveQuantumSettings: SettingsUpdate;
+  saveSessionMission: MissionsSave;
   saveWorkbenchLayout: WorkbenchSave;
   saveWorkbenchView: WorkbenchViewSave;
   scoreCodesignBudget: CodesignBudget;
   sealPrediction: PredictionSeal;
   searchHFModels: HfSearch;
+  searchLacuna: ResearchLacuna;
   searchLiterature: Literature;
   sendChatMessage: ChatSend;
   sendFeedback: ChatFeedback;
@@ -1887,7 +1928,7 @@ export const API_OPERATIONS = {
   fetchLabBoard: { method: "get", path: "/api/lab/board", response: "lab.board.list" },
   fetchLabClaims: { method: "get", path: "/api/qec/claims", response: "qec.claims.list" },
   fetchLabDisputes: { method: "get", path: "/api/qec/disputes", response: "qec.disputes.list" },
-  fetchLabKnowledge: { method: "get", path: "/api/sessions/{sessionId}/lab-knowledge{qs}", response: "lab_knowledge.list" },
+  fetchLabKnowledge: { method: "get", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.list" },
   fetchLabTasks: { method: "get", path: "/api/lab/tasks", response: "lab.tasks.list" },
   fetchLabs: { method: "get", path: "/api/tenants", response: "labs.list" },
   fetchLatestPrediction: { method: "get", path: "/api/vault/predictions/latest", response: "vault.latest" },
@@ -1899,7 +1940,7 @@ export const API_OPERATIONS = {
   fetchManuscript: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.detail" },
   fetchManuscriptAnnotations: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations", response: "manuscripts.annotations" },
   fetchManuscriptCompleteness: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/completeness", response: "manuscripts.completeness" },
-  fetchManuscriptDiff: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/diff{qs}", response: "manuscripts.diff" },
+  fetchManuscriptDiff: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/diff", response: "manuscripts.diff" },
   fetchManuscripts: { method: "get", path: "/api/sessions/{sessionId}/manuscripts", response: "manuscripts.list" },
   fetchMemoryRecall: { method: "get", path: "/api/memory/recall", response: "memory.recall" },
   fetchMessages: { method: "get", path: "/api/sessions/{id}/messages", response: "messages.list" },
@@ -1920,6 +1961,7 @@ export const API_OPERATIONS = {
   fetchQuantumJob: { method: "get", path: "/api/quantum/jobs/{id}", response: "quantum.job" },
   fetchQuantumSettings: { method: "get", path: "/api/quantum/settings", response: "quantum.settings" },
   fetchRadar: { method: "get", path: "/api/radar", response: "radar" },
+  fetchResearchCatalog: { method: "get", path: "/api/research/capabilities", response: "research.capabilities" },
   fetchResearchGraph: { method: "get", path: "/api/sessions/{sessionId}/research-graph", response: "research_graph.detail" },
   fetchRunAllowances: { method: "get", path: "/api/run-allowances", response: "runAllowances.list" },
   fetchScienceTelemetry: { method: "get", path: "/api/ops/science", response: "ops.science" },
@@ -1927,6 +1969,7 @@ export const API_OPERATIONS = {
   fetchSessionAgentic: { method: "get", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic" },
   fetchSessionContext: { method: "get", path: "/api/sessions/context", response: "session.context" },
   fetchSessionDiscoveryClaims: { method: "get", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.list" },
+  fetchSessionMissions: { method: "get", path: "/api/sessions/{sessionId}/missions", response: "missions.list" },
   fetchSessionROCrate: { method: "get", path: "/api/sessions/{sessionId}/rocrate", response: "session.rocrate" },
   fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },
   fetchSessionsResult: { method: "get", path: "/api/sessions", response: "sessions.list" },
@@ -1941,6 +1984,7 @@ export const API_OPERATIONS = {
   getHFModelDetails: { method: "get", path: "/api/hf/models/{id}", response: "hf.details" },
   haltAutonomy: { method: "post", path: "/api/sessions/{sessionId}/autonomy/halt", response: "autonomy.halt" },
   importSession: { method: "post", path: "/api/sessions/import", response: "session.import" },
+  ingestQecSpool: { method: "post", path: "/api/qec/spool/ingest", response: "qec.spool.ingest" },
   installSkill: { method: "post", path: "/api/skills", response: "skills.install" },
   issueTenantGrant: { method: "post", path: "/api/tenant-grants/issue", response: "tenant.grant" },
   issueVaultLease: { method: "post", path: "/api/vault/leases", response: "vault.lease" },
@@ -2001,17 +2045,20 @@ export const API_OPERATIONS = {
   runHypothesisTournament: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/tournament", response: "hypotheses.tournament" },
   runLabCycle: { method: "post", path: "/api/lab/cycle", response: "lab.cycle" },
   runQuantumCanary: { method: "get", path: "/api/quantum/canary", response: "quantum.canary" },
+  runResearchOperation: { method: "post", path: "/api/research/run", response: "research.run" },
   runTribunal: { method: "post", path: "/api/chat/tribunal", response: "tribunal.run" },
   runWorkflow: { method: "post", path: "/api/workflows/run", response: "workflow.run" },
   saveCanvasLayout: { method: "put", path: "/api/canvas/layout", response: "canvas.saved" },
   saveLLMSettings: { method: "post", path: "/api/llm/settings", response: "settings.update" },
   saveNotificationPreferences: { method: "put", path: "/api/notifications/preferences", response: "notifications.preferences" },
   saveQuantumSettings: { method: "put", path: "/api/quantum/settings", response: "settings.update" },
+  saveSessionMission: { method: "post", path: "/api/sessions/{sessionId}/missions", response: "missions.save" },
   saveWorkbenchLayout: { method: "put", path: "/api/workbench/layout", response: "workbench.save" },
   saveWorkbenchView: { method: "put", path: "/api/workbench/view", response: "workbench.view.save" },
   scoreCodesignBudget: { method: "post", path: "/api/codesign/budget", response: "codesign.budget" },
   sealPrediction: { method: "post", path: "/api/vault/predictions/seal", response: "prediction.seal" },
   searchHFModels: { method: "get", path: "/api/hf/search", response: "hf.search" },
+  searchLacuna: { method: "post", path: "/api/research/lacuna", response: "research.lacuna" },
   searchLiterature: { method: "get", path: "/api/literature", response: "literature" },
   sendChatMessage: { method: "post", path: "/api/chat/messages", response: "chat.send" },
   sendFeedback: { method: "post", path: "/api/chat/feedback", response: "chat.feedback" },

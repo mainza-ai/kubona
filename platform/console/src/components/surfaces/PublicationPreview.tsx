@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import {
@@ -20,8 +20,12 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   const { manuscript } = detail;
   const hasHtml = manuscript.artifacts.some((a) => a.name === 'paper.html');
   const hasPdf = manuscript.artifacts.some((a) => a.name === 'main.pdf');
-  const figureArtifacts = manuscript.artifacts.filter(
-    (a) => a.name.startsWith('figures/') && /\.(png|svg|jpg|jpeg)$/i.test(a.name),
+  const figureArtifacts = useMemo(
+    () =>
+      manuscript.artifacts.filter(
+        (a) => a.name.startsWith('figures/') && /\.(png|svg|jpg|jpeg)$/i.test(a.name),
+      ),
+    [manuscript.artifacts],
   );
 
   const [tab, setTab] = useState<PreviewTab>('reader');
@@ -34,8 +38,20 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   const [pdfLoading, setPdfLoading] = useState(false);
 
   const [figureUrls, setFigureUrls] = useState<Record<string, string>>({});
+  const [figureErrors, setFigureErrors] = useState<Record<string, string>>({});
   const [figuresLoading, setFiguresLoading] = useState(false);
   const [expandedFigure, setExpandedFigure] = useState<string | null>(null);
+
+  // Track latest Blob URLs in refs so unmount cleanup revokes current URLs
+  // rather than a stale initial closure.
+  const pdfUrlRef = useRef<string | null>(null);
+  const figureUrlsRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    pdfUrlRef.current = pdfUrl;
+  }, [pdfUrl]);
+  useEffect(() => {
+    figureUrlsRef.current = figureUrls;
+  }, [figureUrls]);
 
   // Reset preview cache when switching manuscripts or build hash changes
   useEffect(() => {
@@ -43,6 +59,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
       setReaderHtml(null);
       setReaderError(null);
       setPdfError(null);
+      setFigureErrors({});
       setExpandedFigure(null);
       setPdfUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -102,10 +119,12 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
     };
   }, [tab, hasPdf, pdfUrl, sessionId, manuscript.id, manuscript.build_hash]);
 
-  // Load figure PNG Blob URLs lazily when user opens the Figures tab
+  // Load figure PNG Blob URLs lazily when user opens the Figures tab.
+  // Skip artifacts already loaded OR recorded in figureErrors so a transient
+  // failure never causes an infinite re-fetch loop; the user can retry explicitly.
   useEffect(() => {
     if (tab !== 'figures' || figureArtifacts.length === 0) return;
-    const missing = figureArtifacts.filter((f) => !figureUrls[f.name]);
+    const missing = figureArtifacts.filter((f) => !figureUrls[f.name] && !figureErrors[f.name]);
     if (missing.length === 0) return;
     let cancelled = false;
     const timer = setTimeout(() => {
@@ -113,19 +132,26 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
       void Promise.all(
         missing.map(async (f) => {
           const res = await fetchManuscriptArtifactBlob(sessionId, manuscript.id, f.name);
-          return res.ok ? ([f.name, URL.createObjectURL(res.blob)] as const) : null;
+          return res.ok
+            ? ({ name: f.name, url: URL.createObjectURL(res.blob) } as const)
+            : ({ name: f.name, error: res.error || 'figure unavailable' } as const);
         }),
-      ).then((pairs) => {
+      ).then((results) => {
         if (cancelled) {
-          pairs.forEach((p) => { if (p) URL.revokeObjectURL(p[1]); });
+          results.forEach((r) => { if ('url' in r && r.url) URL.revokeObjectURL(r.url); });
           return;
         }
-        const next: Record<string, string> = {};
-        for (const p of pairs) {
-          if (p) next[p[0]] = p[1];
+        const nextUrls: Record<string, string> = {};
+        const nextErrors: Record<string, string> = {};
+        for (const r of results) {
+          if ('url' in r && r.url) nextUrls[r.name] = r.url;
+          else if ('error' in r && typeof r.error === 'string') nextErrors[r.name] = r.error;
         }
-        if (Object.keys(next).length > 0) {
-          setFigureUrls((prev) => ({ ...prev, ...next }));
+        if (Object.keys(nextUrls).length > 0) {
+          setFigureUrls((prev) => ({ ...prev, ...nextUrls }));
+        }
+        if (Object.keys(nextErrors).length > 0) {
+          setFigureErrors((prev) => ({ ...prev, ...nextErrors }));
         }
         setFiguresLoading(false);
       });
@@ -134,15 +160,14 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tab, figureArtifacts, figureUrls, sessionId, manuscript.id]);
+  }, [tab, figureArtifacts, figureUrls, figureErrors, sessionId, manuscript.id]);
 
-  // Revoke object URLs on unmount
+  // Revoke latest object URLs on unmount
   useEffect(() => {
     return () => {
-      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-      Object.values(figureUrls).forEach((u) => URL.revokeObjectURL(u));
+      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
+      Object.values(figureUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Download the self-contained HTML5 manuscript as a file rather than opening
@@ -333,6 +358,23 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
                           alt={fig.name}
                           className="w-full h-48 object-contain rounded-control bg-page"
                         />
+                      ) : figureErrors[fig.name] ? (
+                        <div className="w-full h-48 flex flex-col items-center justify-center gap-2 text-caption text-danger text-center px-2">
+                          <span role="alert">{figureErrors[fig.name]}</span>
+                          <Button
+                            size="compact"
+                            variant="ghost"
+                            onClick={() =>
+                              setFigureErrors((prev) => {
+                                const next = { ...prev };
+                                delete next[fig.name];
+                                return next;
+                              })
+                            }
+                          >
+                            Retry
+                          </Button>
+                        </div>
                       ) : (
                         <div className="w-full h-48 flex items-center justify-center text-caption text-muted">
                           Loading figure…
