@@ -259,6 +259,7 @@ func (s *Server) replanCampaignOnSettled(j *jobs.Job) {
 			}
 		}
 	}
+	s.recordTwinDriftFromSettledJob(j)
 	shortID := j.ID
 	if len(shortID) > 8 {
 		shortID = shortID[:8]
@@ -274,6 +275,52 @@ func (s *Server) replanCampaignOnSettled(j *jobs.Job) {
 		"job_type": j.JobType,
 		"note":     note,
 	})
+}
+
+// recordTwinDriftFromSettledJob closes the PRA-22 digital-twin feedback loop:
+// when a settled job reports a backend and measurable noise/accuracy telemetry,
+// update the backend's twin snapshot and record any drift onto the session ledger.
+func (s *Server) recordTwinDriftFromSettledJob(j *jobs.Job) {
+	if s.ledger == nil || j == nil || len(j.ResultJSON) == 0 {
+		return
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(j.ResultJSON, &payload); err != nil {
+		return
+	}
+	backend, _ := payload["backend"].(string)
+	backend = strings.TrimSpace(backend)
+	if backend == "" {
+		return
+	}
+	metrics := map[string]float64{}
+	for _, key := range []string{"delta_mha", "uncertainty", "logical_error_rate", "readout_error", "two_qubit_error", "chi2_red"} {
+		if v, ok := payload[key].(float64); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
+			metrics[key] = v
+		}
+	}
+	if len(metrics) == 0 {
+		return
+	}
+	store, err := research.NewTwinStore(research.TwinStorePath())
+	if err != nil {
+		return
+	}
+	rec, err := store.Save(research.TwinState{
+		Backend:   backend,
+		UpdatedAt: time.Now().UTC(),
+		Metrics:   metrics,
+	})
+	if err != nil {
+		return
+	}
+	if drift, derr := rec.Drift(); derr == nil && drift > 0 {
+		_ = s.ledger.AppendEvent(j.SessionID, "twin_drift_updated", map[string]any{
+			"job":     j.ID,
+			"backend": backend,
+			"drift":   drift,
+		})
+	}
 }
 
 func (s *Server) putCampaignAtRevision(w http.ResponseWriter, r *http.Request, sessionID string) {
@@ -385,6 +432,16 @@ func (s *Server) recordFailedJobResult(j *jobs.Job) {
 			SessionID: j.SessionID, JobID: j.ID, Cause: cause,
 			Summary: reason, Evidence: "job:" + j.JobType,
 		})
+	}
+	// F-01 (MemRL): retain a high-Q strategic failure lesson so two-phase
+	// retrieval protects negative-result warnings from premature eviction.
+	if s.memoryStore != nil {
+		if tenant, terr := s.resolveMemoryTenant(j.SessionID); terr == nil && tenant != "" {
+			msg := boundRunes(fmt.Sprintf("Strategic failure (%s job %s): %s", j.JobType, shortJob(j.ID), reason), 600)
+			if item := s.memoryStore.RetainScoped(tenant, tenant, memory.BankExperiences, msg, 0.85, nil); item != nil {
+				_ = s.memoryStore.MarkStrategicFailure(item.ID, 0.85)
+			}
+		}
 	}
 }
 
@@ -579,6 +636,30 @@ func (s *Server) handleMemoryRecall(w http.ResponseWriter, r *http.Request) {
 				"bank":       string(item.Bank),
 				"similarity": nil,
 				"created_at": item.CreatedAt,
+			})
+		}
+	} else if r.URL.Query().Get("use_memrl") == "1" || strings.EqualFold(r.URL.Query().Get("use_memrl"), "true") {
+		lambda := 0.5
+		if rawL := strings.TrimSpace(r.URL.Query().Get("lambda")); rawL != "" {
+			if parsed, perr := strconv.ParseFloat(rawL, 64); perr == nil && parsed >= 0 && parsed <= 1 {
+				lambda = parsed
+			}
+		}
+		for _, item := range s.memoryStore.RecallTwoPhase(bank, query, params.tokens, lambda) {
+			if item.TenantID != "" && item.TenantID != tenant {
+				continue
+			}
+			if len(out) >= params.limit {
+				break
+			}
+			out = append(out, map[string]any{
+				"id":                item.ID,
+				"content":           item.Content,
+				"bank":              string(item.Bank),
+				"q_value":           item.QValue,
+				"strategic_failure": item.StrategicFailure,
+				"similarity":        nil,
+				"created_at":        item.CreatedAt,
 			})
 		}
 	} else {
