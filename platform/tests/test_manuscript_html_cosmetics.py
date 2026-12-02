@@ -12,7 +12,6 @@ if str(BRIDGE_DIR) not in sys.path:
 
 from manuscript_sections import (  # noqa: E402
     _clean_cell_text,
-    _clean_math_symbols,
     _strip_latex_for_markdown,
     render_companion_html,
 )

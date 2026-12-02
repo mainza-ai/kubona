@@ -378,6 +378,17 @@ class ComparatorChallengeRegistry:
                 "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
                 "enable_nanoda": False,
             },
+            "ThreeStateSupercritical": {
+                "challenge_module": "ComparatorChallenges.ThreeStateSupercritical",
+                "solution_module": "OAI.Probability.ThreeState.Main",
+                "theorem_names": [
+                    "OAI.ThreeState.regular_supercritical",
+                    "OAI.ThreeState.poisson_supercritical",
+                ],
+                "definition_names": [],
+                "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
+                "enable_nanoda": False,
+            },
         }
         for name, data in builtins.items():
             self._specs[name] = ComparatorChallengeSpec.from_dict(name, data)

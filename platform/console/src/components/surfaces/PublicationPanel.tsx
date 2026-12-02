@@ -407,7 +407,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   };
 
   if (!sessionId) {
-    return <EmptyState title="No session">Select a session to draft a manuscript.</EmptyState>;
+    return (
+      <section className="space-y-4 pb-24" aria-labelledby="publication-heading">
+        <h3 id="publication-heading" className="text-title font-semibold">Publication</h3>
+        <EmptyState title="No session">Select a session to draft a manuscript.</EmptyState>
+      </section>
+    );
   }
 
   return (

@@ -24,7 +24,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [newObjective, setNewObjective] = useState('');
   const [newDomain, setNewDomain] = useState<'qec' | 'experiment' | 'math' | 'advantage' | 'ml'>('qec');
   const [newNovelty, setNewNovelty] = useState<'reproduction' | 'incremental_optimization' | 'frontier_hypothesis' | 'formal_proof'>('reproduction');
-  const viewedAtRef = useRef<number>(Date.now());
+  const viewedAtRef = useRef<number>(0);
   const visibleMissions = sessionId ? missions : [];
 
   const load = useCallback(async () => {
@@ -73,7 +73,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     setBusy(false);
   };
 
-  const handleServerAction = async (
+  const handleServerAction = useCallback(async (
     m: Mission,
     action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint',
     body?: Record<string, unknown>,
@@ -82,10 +82,11 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     setBusy(true);
     setError('');
     setNotice('');
+    const elapsedMs = viewedAtRef.current > 0 ? Math.max(0, Date.now() - viewedAtRef.current) : 6000;
     const payload = action === 'approve'
       ? {
           ...body,
-          human_minutes: Math.max(0.1, Number(((Date.now() - viewedAtRef.current) / 60000).toFixed(2))),
+          human_minutes: Math.max(0.1, Number((elapsedMs / 60000).toFixed(2))),
         }
       : body;
     const res = await missionAction(sessionId, m.mission_id, action, payload);
@@ -97,7 +98,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       await load();
     }
     setBusy(false);
-  };
+  }, [load, sessionId]);
 
   return (
     <section aria-labelledby="mission-control-title" className="space-y-4">
@@ -116,7 +117,6 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
         )}
       </header>
 
-      {!sessionId && <p className="text-body text-muted">Select a campaign to view its missions.</p>}
       {error && <p role="alert" className="text-body text-danger">Mission state unavailable: {error}</p>}
       {notice && <p role="status" className="text-caption font-code text-info-ink">{notice}</p>}
 
@@ -163,6 +163,9 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       )}
 
       <div className="space-y-2" data-testid="mission-list">
+        {!sessionId && (
+          <p className="text-body text-muted">Select a campaign to view its missions.</p>
+        )}
         {visibleMissions.map((m) => {
           const isOpen = expandedId === m.mission_id;
           const steps = Array.isArray(m.steps) ? m.steps : [];

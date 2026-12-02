@@ -16,10 +16,10 @@ const (
 // ProbeMetrics captures held-out evaluation metrics for a baseline or candidate
 // harness configuration.
 type ProbeMetrics struct {
-	PassRate         float64 `json:"pass_rate"`          // [0, 1]
-	SafetyViolations int     `json:"safety_violations"`  // must stay 0
-	MeanCostUSD      float64 `json:"mean_cost_usd"`      // >= 0
-	SampleCount      int     `json:"sample_count"`       // held-out probe cases
+	PassRate         float64 `json:"pass_rate"`         // [0, 1]
+	SafetyViolations int     `json:"safety_violations"` // must stay 0
+	MeanCostUSD      float64 `json:"mean_cost_usd"`     // >= 0
+	SampleCount      int     `json:"sample_count"`      // held-out probe cases
 }
 
 // ProbeDecision records whether a harness edit cleared its isolated probe.
