@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -603,7 +604,7 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		return it
 	}
 
-	llmTimeout := 35 * time.Second
+	llmTimeout := 45 * time.Second
 	envTo := os.Getenv("KUBONA_TRIBUNAL_LLM_TIMEOUT_SEC")
 	if envTo == "" {
 		envTo = os.Getenv("KUBONA_LLM_TIMEOUT_SECONDS")
@@ -631,6 +632,45 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		if snapMax := llmClient.SettingsMaxTokens(); snapMax > 0 && snapMax < turnCap {
 			turnCap = snapMax
 		}
+	}
+
+	// E2E-09: bounded 1-retry on transient rate-limit/timeout/5xx LLM failures
+	// when the parent request context is still live (never retry on client cancel).
+	completeTurn := func(role string, baseMsgs []llm.ChatMessage) ([]ObservedCall, string, *llm.ChatCompletionResponse, time.Duration, error) {
+		var lastObs []ObservedCall
+		var lastReply string
+		var lastResp *llm.ChatCompletionResponse
+		var lastDur time.Duration
+		var lastErr error
+		for attempt := 0; attempt < 2; attempt++ {
+			if ctx.Err() != nil {
+				return lastObs, lastReply, lastResp, lastDur, ctx.Err()
+			}
+			tCtx, tCancel := context.WithTimeout(ctx, llmTimeout)
+			turnMsgs, obs, direct, resp, dur := ac.observeTurnWithDirect(tCtx, llmClient, role, baseMsgs)
+			reply := direct
+			var err error
+			if len(obs) > 0 || len(reply) <= 20 {
+				reply, resp, dur, err = llmClient.CompleteCapped(tCtx, role, turnMsgs, turnCap)
+			}
+			tCancel()
+			lastObs, lastReply, lastResp, lastDur, lastErr = obs, reply, resp, dur, err
+			if err == nil && len(reply) > 20 {
+				return obs, reply, resp, dur, nil
+			}
+			// Retry once only if parent ctx is still alive and error looks transient.
+			if attempt == 0 && ctx.Err() == nil && isTransientTribunalLLMErr(err) {
+				slog.Warn("tribunal turn transient LLM failure; retrying once", "role", role, "error", err)
+				select {
+				case <-time.After(400 * time.Millisecond):
+				case <-ctx.Done():
+					return lastObs, lastReply, lastResp, lastDur, ctx.Err()
+				}
+				continue
+			}
+			break
+		}
+		return lastObs, lastReply, lastResp, lastDur, lastErr
 	}
 
 	// T-15 (audit remediation): per-turn telemetry, measurement only —
@@ -679,21 +719,15 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 	})
 	scoutContent := fmt.Sprintf("No ansatz proposal was authored for %s (LLM unavailable); no active space, qubit count, or expressibility claim is made.", target)
 	if llmClient != nil && !breached1 {
-		tCtx, tCancel := context.WithTimeout(ctx, llmTimeout)
 		turnMsgs := []llm.ChatMessage{
 			{Role: "system", Content: ac.systemPrompt(RoleAnsatzScout)},
 			{Role: "user", Content: turn1Prompt},
 		}
-		var direct1 string
+		var reply string
 		var resp1 *llm.ChatCompletionResponse
 		var turnDur1 time.Duration
-		turnMsgs, obs1, direct1, resp1, turnDur1 = ac.observeTurnWithDirect(tCtx, llmClient, "ansatz-scout", turnMsgs)
-		reply := direct1
 		var err error
-		if len(obs1) > 0 || len(reply) <= 20 {
-			reply, resp1, turnDur1, err = llmClient.CompleteCapped(tCtx, "ansatz-scout", turnMsgs, turnCap)
-		}
-		tCancel()
+		obs1, reply, resp1, turnDur1, err = completeTurn("ansatz-scout", turnMsgs)
 		if resp1 != nil {
 			llmMeta1 = resp1.Meta
 		}
@@ -742,21 +776,15 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 	discContent := fmt.Sprintf("No disconfirmation review was authored for %s (LLM unavailable). Classical anchor label: %s; gradient variance and barren-plateau risk remain unverified.", target, fciAnchor)
 	var llmMeta2 *llm.InvocationMeta
 	if llmClient != nil && !breached2 {
-		tCtx, tCancel := context.WithTimeout(ctx, llmTimeout)
 		turnMsgs := []llm.ChatMessage{
 			{Role: "system", Content: ac.systemPrompt(RoleDisconfirmationOfficer)},
 			{Role: "user", Content: turn2Prompt},
 		}
-		var direct2 string
+		var reply string
 		var resp2 *llm.ChatCompletionResponse
 		var turnDur2 time.Duration
-		turnMsgs, obs2, direct2, resp2, turnDur2 = ac.observeTurnWithDirect(tCtx, llmClient, "disconfirmation-officer", turnMsgs)
-		reply := direct2
 		var err error
-		if len(obs2) > 0 || len(reply) <= 20 {
-			reply, resp2, turnDur2, err = llmClient.CompleteCapped(tCtx, "disconfirmation-officer", turnMsgs, turnCap)
-		}
-		tCancel()
+		obs2, reply, resp2, turnDur2, err = completeTurn("disconfirmation-officer", turnMsgs)
 		if resp2 != nil {
 			llmMeta2 = resp2.Meta
 		}
@@ -826,21 +854,15 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		auditContent := fmt.Sprintf("No device audit was authored for %s (LLM unavailable). T2 <= 2*T1, Clifford canary fidelity, and the %s spend estimate are unverified; no dispatch approval is claimed.", tier, budget)
 		var llmMeta3 *llm.InvocationMeta
 		if llmClient != nil && !breached3 {
-			tCtx, tCancel := context.WithTimeout(ctx, llmTimeout)
 			turnMsgs := []llm.ChatMessage{
 				{Role: "system", Content: ac.systemPrompt(RoleDeviceAuditor)},
 				{Role: "user", Content: turn3Prompt},
 			}
-			var direct3 string
+			var reply string
 			var resp3 *llm.ChatCompletionResponse
 			var turnDur3 time.Duration
-			turnMsgs, obs3, direct3, resp3, turnDur3 = ac.observeTurnWithDirect(tCtx, llmClient, "device-auditor", turnMsgs)
-			reply := direct3
 			var err error
-			if len(obs3) > 0 || len(reply) <= 20 {
-				reply, resp3, turnDur3, err = llmClient.CompleteCapped(tCtx, "device-auditor", turnMsgs, turnCap)
-			}
-			tCancel()
+			obs3, reply, resp3, turnDur3, err = completeTurn("device-auditor", turnMsgs)
 			if resp3 != nil {
 				llmMeta3 = resp3.Meta
 			}
@@ -895,21 +917,15 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		scribeContent = fmt.Sprintf("Tribunal synthesis failed for %s (LLM unavailable — review_failed; no consensus reached, no credibility collapse).\n\n```json_proposal\n{\n  \"target\": \"%s\",\n  \"molecule\": \"%s\",\n  \"spend_estimate\": \"%s\",\n  \"recommended_tier\": \"%s\",\n  \"classical_anchor\": \"%s\",\n  \"qasm\": \"%s\"\n}\n```\nseen: unauthored fallback proposal shell only (review_failed — zero turns LLM-authored).\ninferred: no consensus reached and no credibility collapse occurred.\nunknown: live ab-initio anchor status; hardware noise on the target backend; LLM-authored specialist reviews.", target, target, mol, budget, tier, fciAnchor, escapedQASM)
 		var llmMeta4 *llm.InvocationMeta
 		if llmClient != nil && !breached4 {
-			tCtx, tCancel := context.WithTimeout(ctx, llmTimeout)
 			turnMsgs := []llm.ChatMessage{
 				{Role: "system", Content: ac.systemPrompt(RoleEpistemicScribe)},
 				{Role: "user", Content: turn4Prompt},
 			}
-			var direct4 string
+			var reply string
 			var resp4 *llm.ChatCompletionResponse
 			var turnDur4 time.Duration
-			turnMsgs, obs4, direct4, resp4, turnDur4 = ac.observeTurnWithDirect(tCtx, llmClient, "epistemic-scribe", turnMsgs)
-			reply := direct4
 			var err error
-			if len(obs4) > 0 || len(reply) <= 20 {
-				reply, resp4, turnDur4, err = llmClient.CompleteCapped(tCtx, "epistemic-scribe", turnMsgs, turnCap)
-			}
-			tCancel()
+			obs4, reply, resp4, turnDur4, err = completeTurn("epistemic-scribe", turnMsgs)
 			if resp4 != nil {
 				llmMeta4 = resp4.Meta
 			}
@@ -1027,4 +1043,20 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 	}
 
 	return result, nil
+}
+
+func isTransientTribunalLLMErr(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{"429", "rate limit", "too many requests", "timeout", "502", "503", "504", "connection reset", "eof"} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
 }

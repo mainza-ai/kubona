@@ -1181,10 +1181,14 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 		if raw, ok := present("optimal_cut"); ok {
 			_ = json.Unmarshal(raw, &optimal)
 		}
-		if exact == 0 && optimal > 0 {
-			exact = float64(optimal)
+		// E2E-10: QAOA classical anchor is the exact MaxCut optimum (optimal_cut)
+		// whenever recorded; energy_exact is the noiseless QAOA statevector cut,
+		// not the classical benchmark optimum.
+		anchorVal := exact
+		if optimal > 0 {
+			anchorVal = float64(optimal)
 		}
-		if value == 0 && exact == 0 {
+		if value == 0 && anchorVal == 0 {
 			return nil, false, "QAOA value absent"
 		}
 		for key, dst := range map[string]*string{
@@ -1211,7 +1215,7 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 			value, exact, optimal, ratio, citeSuffix(cite))
 		appendCampaignExperiment(&state, CampaignExperiment{
 			JobID: jobID, Kind: jobType, Model: "maxcut",
-			Energy: floatPtr(value), EnergyExact: floatPtr(exact),
+			Energy: floatPtr(value), EnergyExact: floatPtr(anchorVal),
 			Gap: floatPtr(ratio), Claimable: claimable, Measured: measuredFlag,
 			Hardware: hardware, Backend: backend, HardwareJobID: jobRef,
 			ResultVersion: resultVersion,

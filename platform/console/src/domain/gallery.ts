@@ -35,6 +35,10 @@ export interface GalleryCircuit {
   jobType: string;
   backend: string | null;
   completedAt: string | null;
+  /** Recorded qubit count from job result or parsed from OpenQASM qreg/qubit declarations. */
+  qubits: number | null;
+  /** Recorded circuit depth from job result or computed conservatively from OpenQASM gates. */
+  depth: number | null;
 }
 
 export interface GalleryMeasuredRow {
@@ -101,6 +105,45 @@ function isCompleted(job: Job): boolean {
   return jobStatusLabel(job.status) === 'COMPLETED';
 }
 
+function parseQasmMetrics(source: string): { qubits: number | null; depth: number | null } {
+  let qubits = 0;
+  // OpenQASM 2.0: qreg q[4];   OpenQASM 3.0: qubit[4] q;
+  for (const match of source.matchAll(/\bqreg\s+[A-Za-z_]\w*\s*\[\s*(\d+)\s*\]\s*;/g)) {
+    qubits += Number.parseInt(match[1], 10) || 0;
+  }
+  for (const match of source.matchAll(/\bqubit\s*\[\s*(\d+)\s*\]\s+[A-Za-z_]\w*\s*;/g)) {
+    qubits += Number.parseInt(match[1], 10) || 0;
+  }
+  // Compute per-qubit layer depth conservatively from non-directive statements.
+  const qubitLayer = new Map<string, number>();
+  let maxDepth = 0;
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.replace(/\/\/.*$/, '').trim();
+    if (
+      !line ||
+      /^(OPENQASM|include|qreg|creg|qubit|bit|gate|barrier|measure|reset|\{|\})\b/i.test(line)
+    ) {
+      continue;
+    }
+    const targets = [...line.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*\s*\[\s*\d+\s*\])/g)].map((m) =>
+      m[1].replace(/\s+/g, ''),
+    );
+    if (targets.length === 0) continue;
+    let nextLayer = 1;
+    for (const t of targets) {
+      nextLayer = Math.max(nextLayer, (qubitLayer.get(t) ?? 0) + 1);
+    }
+    for (const t of targets) {
+      qubitLayer.set(t, nextLayer);
+    }
+    if (nextLayer > maxDepth) maxDepth = nextLayer;
+  }
+  return {
+    qubits: qubits > 0 ? qubits : null,
+    depth: maxDepth > 0 ? maxDepth : null,
+  };
+}
+
 /** Latest completed job that recorded a circuit, labelled by its real dialect. */
 export function pickCircuitSource(jobs: Job[]): GalleryCircuit | null {
   let best: GalleryCircuit | null = null;
@@ -122,6 +165,12 @@ export function pickCircuitSource(jobs: Job[]): GalleryCircuit | null {
     if (!source) continue;
     const at = completedAt(job);
     if (best && (best.completedAt ?? '') >= at) continue;
+    const parsed =
+      language === 'qasm' && source.length <= 60000
+        ? parseQasmMetrics(source)
+        : { qubits: null, depth: null };
+    const recordedQubits = num(result.n_qubits) ?? num(result.qubits) ?? num(result.num_qubits) ?? parsed.qubits;
+    const recordedDepth = num(result.circuit_depth) ?? num(result.depth) ?? parsed.depth;
     best = {
       source,
       language,
@@ -129,6 +178,8 @@ export function pickCircuitSource(jobs: Job[]): GalleryCircuit | null {
       jobType: job.job_type,
       backend: str(result.backend) || str(result.resolved_backend) || str(result.measurement_backend) || null,
       completedAt: at || null,
+      qubits: recordedQubits != null && recordedQubits > 0 ? Math.round(recordedQubits) : null,
+      depth: recordedDepth != null && recordedDepth > 0 ? Math.round(recordedDepth) : null,
     };
   }
   if (best && best.source.length > 60000) {

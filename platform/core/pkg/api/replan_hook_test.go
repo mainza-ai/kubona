@@ -547,6 +547,22 @@ func TestFreshCampaignIsProposalOnly(t *testing.T) {
 	}
 }
 
+func TestNormalizeEpistemicAmplitudes(t *testing.T) {
+	a, b, g, ok := normalizeEpistemicAmplitudes(-1, -1, -1)
+	if ok || a != nil || b != nil || g != nil {
+		t.Fatalf("sentinel -1 must return nil/false, got (%v,%v,%v,%v)", a, b, g, ok)
+	}
+	a, b, g, ok = normalizeEpistemicAmplitudes(1, 1, 1)
+	if !ok {
+		t.Fatalf("expected ok=true for (1,1,1)")
+	}
+	af, bf, gf := a.(float64), b.(float64), g.(float64)
+	sum := af*af + bf*bf + gf*gf
+	if sum < 0.999999 || sum > 1.000001 {
+		t.Fatalf("expected unit norm sum=1, got %f (%f,%f,%f)", sum, af, bf, gf)
+	}
+}
+
 // An explicit synthesize request may refresh a proposal, but it must never
 // overwrite a campaign that already carries measured evidence.
 func TestCampaignSynthesizeRefusesToOverwriteMeasurement(t *testing.T) {
