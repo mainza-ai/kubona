@@ -129,4 +129,31 @@ describe('campaign claim summary', () => {
     expect(summarizeClaim(empty)).toBeNull();
     expect(summarizeClaim(null)).toBeNull();
   });
+
+  it('derives recorded qubit count and non-zero depth from OpenQASM source (E2E-08)', () => {
+    const qasm = [
+      'OPENQASM 2.0;',
+      'include "qelib1.inc";',
+      'qreg q[4];',
+      'ry(0.5) q[0];',
+      'ry(0.5) q[1];',
+      'cx q[0], q[1];',
+      'cx q[1], q[2];',
+      'rz(0.2) q[2];',
+    ].join('\n');
+    const picked = pickCircuitSource([
+      {
+        id: 'job-vqe-1',
+        session_id: 's1',
+        job_type: 'vqe_run',
+        status: 'COMPLETED',
+        params_json: '{}',
+        result_json: JSON.stringify({ ansatz_qasm: qasm, backend: 'qiskit-aer' }),
+        created_at: '2026-12-02T00:00:00Z',
+        completed_at: '2026-12-02T00:01:00Z',
+      } as unknown as Job,
+    ]);
+    expect(picked?.qubits).toBe(4);
+    expect(picked?.depth).toBe(4);
+  });
 });

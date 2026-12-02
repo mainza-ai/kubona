@@ -83,9 +83,17 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
   const alpha = active.alpha_corr;
   const beta = active.beta_cont;
   const gamma = active.gamma_unv;
-  const alphaNum = typeof alpha === 'number' && Number.isFinite(alpha) ? alpha : null;
-  const betaNum = typeof beta === 'number' && Number.isFinite(beta) ? beta : null;
-  const gammaNum = typeof gamma === 'number' && Number.isFinite(gamma) ? gamma : null;
+  const rawAlpha = typeof alpha === 'number' && Number.isFinite(alpha) && alpha >= 0 ? alpha : null;
+  const rawBeta = typeof beta === 'number' && Number.isFinite(beta) && beta >= 0 ? beta : null;
+  const rawGamma = typeof gamma === 'number' && Number.isFinite(gamma) && gamma >= 0 ? gamma : null;
+  const amplitudesEvaluated = rawAlpha != null && rawBeta != null && rawGamma != null;
+  // Normalize amplitudes to unit norm so |α|² + |β|² + |γ|² = 1.0 always holds
+  // and sentinel negative values (-1 from VQE replan before claim_eval) never
+  // render as -100% or (-1)² = 1.0000 bars.
+  const norm = amplitudesEvaluated ? Math.hypot(rawAlpha, rawBeta, rawGamma) : 0;
+  const alphaNum = amplitudesEvaluated ? (norm > 1e-9 ? rawAlpha / norm : 0) : null;
+  const betaNum = amplitudesEvaluated ? (norm > 1e-9 ? rawBeta / norm : 0) : null;
+  const gammaNum = amplitudesEvaluated ? (norm > 1e-9 ? rawGamma / norm : 1) : null;
   const discrepancy = campaign?.classical_anchor?.discrepancy_mha;
   const accuracyLimit = campaign?.classical_anchor?.chemical_accuracy_limit ?? 1.6;
   const anchorMethod = campaign?.classical_anchor?.method;
@@ -114,7 +122,7 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
           x: { label: 'Component', kind: 'category' },
           y: { label: 'Probability mass', format: 'number', min: 0, max: 1 },
           headline: { label: 'α²', value: (alphaNum * alphaNum).toFixed(4) },
-          basis: `Squared amplitudes from ${active.record_id ? `claim record ${active.record_id}` : 'the live campaign projection'}; not a fresh measurement of truth.`,
+          basis: `Normalized squared amplitudes (|α|²+|β|²+|γ|² = 1) from ${active.record_id ? `claim record ${active.record_id}` : 'the live campaign projection'}; not a fresh measurement of truth.`,
           detail: 'full',
         }
       : undefined;
@@ -189,10 +197,10 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
               Confidence · α mass
             </div>
             <div className="text-display-small font-extrabold tracking-tight font-mono mt-0.5">
-              {hasLive ? `${Math.round(alpha * 100)}%` : '—'}
+              {hasLive && alphaNum != null ? `${Math.round(alphaNum * 100)}%` : '—'}
             </div>
             <div className="text-[12px] font-medium opacity-95 mt-1">
-              {hasLive ? (isVerified ? 'Verified True' : 'Evaluating') : 'Unverified'}
+              {hasLive ? (isVerified ? 'Verified True' : amplitudesEvaluated ? 'Evaluating' : 'Amplitudes pending') : 'Unverified'}
             </div>
             {!hasLive && !epistemicsLoading && (
               <div className="mt-1 px-2 py-0.5 rounded-capsule bg-surface border border-border text-[12px] font-mono text-label-secondary">
@@ -237,11 +245,15 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
             <p className="text-[12px] font-code text-muted animate-pulse">Loading epistemics…</p>
           )}
         </div>
-        {epistemicSpec && (
+        {epistemicSpec ? (
           <div className="mt-6 w-full max-w-2xl rounded-card border border-border bg-surface p-4">
             <Chart spec={epistemicSpec} />
           </div>
-        )}
+        ) : hasLive && !amplitudesEvaluated ? (
+          <div className="mt-6 w-full max-w-2xl rounded-card border border-border bg-surface p-4 text-center text-label text-muted">
+            Tripartite amplitudes (α, β, γ) have not been evaluated yet for this anchor. Run a Claim Evaluation or Epistemic Tribunal to compute normalized credibility probabilities.
+          </div>
+        ) : null}
       </div>
 
       {/* Progressive Disclosure (button reveals deep math; the orb itself is display-only) */}
