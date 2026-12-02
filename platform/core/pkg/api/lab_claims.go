@@ -21,11 +21,9 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
-		sid := strings.TrimSpace(q.Get("session_id"))
-		if sid != "" {
-			if _, ok := s.authorizeKnownSession(w, r, sid); !ok {
-				return
-			}
+		sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+		if !ok {
+			return
 		}
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		claims, err := s.ledger.ListActiveClaims(ledger.LabClaimFilter{
@@ -70,10 +68,8 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if claim.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, claim.SessionID); !ok {
-				return
-			}
+		if _, ok := s.authorizeLabWrite(w, r, claim.SessionID); !ok {
+			return
 		}
 		res, err := s.ledger.ClassifyAndRecordClaim(claim)
 		if err != nil {
@@ -95,6 +91,9 @@ func (s *Server) handleQecDisputes(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "method_not_allowed", "POST required to resolve /api/qec/disputes/{id}", nil)
 			return
 		}
+		if _, ok := s.ensureMultiLabCallerAuth(w, r); !ok {
+			return
+		}
 		var req struct {
 			SessionID      string `json:"session_id,omitempty"`
 			Resolution     string `json:"resolution"`
@@ -105,10 +104,21 @@ func (s *Server) handleQecDisputes(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid dispute resolution JSON: %v", err), nil)
 			return
 		}
-		if req.SessionID != "" {
-			if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
+		dispute, err := s.ledger.GetLabDispute(id)
+		if err != nil {
+			if errors.Is(err, ledger.ErrDisputeNotFound) {
+				WriteAPIError(w, "not_found", err.Error(), nil)
 				return
 			}
+			WriteAPIError(w, "internal", err.Error(), nil)
+			return
+		}
+		if !s.authorizeLabResourceOwner(w, r, dispute.SessionID) {
+			return
+		}
+		if strings.TrimSpace(req.SessionID) != "" && dispute.SessionID != "" && strings.TrimSpace(req.SessionID) != dispute.SessionID {
+			WriteAPIError(w, "forbidden", "dispute belongs to another session", nil)
+			return
 		}
 		if strings.TrimSpace(req.Resolution) == "" {
 			WriteAPIError(w, "bad_request", "resolution is required", nil)
@@ -131,11 +141,9 @@ func (s *Server) handleQecDisputes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	sid := strings.TrimSpace(q.Get("session_id"))
-	if sid != "" {
-		if _, ok := s.authorizeKnownSession(w, r, sid); !ok {
-			return
-		}
+	sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+	if !ok {
+		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	disputes, err := s.ledger.ListLabDisputes(ledger.LabDisputeFilter{

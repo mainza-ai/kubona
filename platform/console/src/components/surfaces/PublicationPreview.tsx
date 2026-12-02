@@ -145,12 +145,19 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const openPrintableHtml = () => {
+  // Download the self-contained HTML5 manuscript as a file rather than opening
+  // an unsandboxed same-origin blob: tab (P0-11 XSS containment).
+  const downloadPrintableHtml = () => {
     if (!readerHtml) return;
     const blob = new Blob([readerHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    window.open(url, '_blank', 'noopener,noreferrer');
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${manuscript.id || 'manuscript'}-paper.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
   return (
@@ -196,8 +203,8 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
         </div>
         <div className="flex items-center gap-1.5">
           {tab === 'reader' && readerHtml && (
-            <Button size="compact" variant="ghost" onClick={openPrintableHtml}>
-              Open printable view
+            <Button size="compact" variant="ghost" onClick={downloadPrintableHtml}>
+              Download HTML5
             </Button>
           )}
           {hasPdf && (
@@ -226,7 +233,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
                 {readerHtml && (
                   <iframe
                     title="Publication HTML5 Reader"
-                    sandbox="allow-same-origin"
+                    sandbox=""
                     srcDoc={readerHtml}
                     className="w-full h-[540px] rounded-control border border-border bg-page"
                   />

@@ -68,7 +68,7 @@ describe('PublicationPreview', () => {
 
     await vi.waitFor(() => expect(screen.container.querySelector('iframe[title="Publication HTML5 Reader"]')).toBeTruthy());
     const iframe = screen.container.querySelector('iframe[title="Publication HTML5 Reader"]') as HTMLIFrameElement;
-    expect(iframe.getAttribute('sandbox')).toBe('allow-same-origin');
+    expect(iframe.getAttribute('sandbox')).toBe('');
     expect(iframe.getAttribute('srcdoc')).toContain('Reader body');
     expect(calls.some((p) => p.endsWith('/artifacts/paper.html'))).toBe(true);
   });
