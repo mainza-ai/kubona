@@ -628,7 +628,17 @@ func DefaultSettings() *Settings {
 			providers[ProviderNVIDIA].DefaultModel != "" {
 			active = ProviderNVIDIA
 		} else {
-			active = defaultActiveProvider(runtime.GOOS, providers)
+			effectiveOS := runtime.GOOS
+			if hostOS := strings.ToLower(strings.TrimSpace(os.Getenv("KUBONA_HOST_OS"))); hostOS != "" {
+				effectiveOS = hostOS
+			} else if effectiveOS == "linux" &&
+				strings.TrimSpace(providers[ProviderOMLX].DefaultModel) != "" &&
+				strings.TrimSpace(providers[ProviderOllama].DefaultModel) == "" {
+				// Docker Desktop on macOS runs a Linux container while routing
+				// host MLX inference via OMLX_MODEL / host.docker.internal.
+				effectiveOS = "darwin"
+			}
+			active = defaultActiveProvider(effectiveOS, providers)
 		}
 	}
 	activeModel := os.Getenv("KUBONA_LLM_MODEL")

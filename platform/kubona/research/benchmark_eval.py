@@ -12,21 +12,56 @@ import urllib.request
 from typing import Any, Callable
 
 
-def generate_tasks(seed: int, n: int) -> list[dict[str, Any]]:
+def generate_tasks(seed: int, n: int, *, domain: str = "quantum") -> list[dict[str, Any]]:
+    """Generate seeded benchmark tasks with exact ground-truth integer answers.
+
+    Defaults to Kubona quantum/QEC/chemistry domain tasks (surface-code qubit
+    counts, CSS logical qubit counts k = n - r_x - r_z, Hartree->mHa energy
+    gaps, and CNOT depth counts); pass ``domain="arithmetic"`` for legacy items.
+    """
     import random
 
     rng = random.Random(seed)
     tasks = []
     for i in range(n):
-        a, b = rng.randint(2, 19), rng.randint(2, 19)
-        variant = i % 3
-        if variant == 0:
-            prompt, answer = f"What is {a} * {b}?", str(a * b)
-        elif variant == 1:
-            prompt, answer = f"What is {a * b} - {a}?", str(a * b - a)
+        if domain == "arithmetic":
+            a, b = rng.randint(2, 19), rng.randint(2, 19)
+            variant = i % 3
+            if variant == 0:
+                prompt, answer = f"What is {a} * {b}?", str(a * b)
+            elif variant == 1:
+                prompt, answer = f"What is {a * b} - {a}?", str(a * b - a)
+            else:
+                prompt, answer = f"What is ({a} + {b}) * 2?", str((a + b) * 2)
         else:
-            prompt, answer = f"What is ({a} + {b}) * 2?", str((a + b) * 2)
-        tasks.append({"id": f"task-{seed}-{i}", "prompt": prompt, "answer": answer})
+            variant = i % 4
+            if variant == 0:
+                d = rng.choice([3, 5, 7, 9, 11, 13])
+                # Rotated surface code total physical qubits = 2*d^2 - 1
+                ans = 2 * d * d - 1
+                prompt = f"A rotated surface code has distance d={d} with d^2 data qubits and d^2-1 ancilla qubits. How many total physical qubits are required?"
+                answer = str(ans)
+            elif variant == 1:
+                n_q = rng.choice([12, 18, 36, 72, 90, 144])
+                rx = rng.randint(n_q // 4, n_q // 2 - 2)
+                rz = rng.randint(n_q // 4, n_q // 2 - 2)
+                ans = n_q - rx - rz
+                prompt = f"A CSS stabilizer code on n={n_q} physical qubits has rank(H_X)={rx} and rank(H_Z)={rz}. How many logical qubits k = n - rank(H_X) - rank(H_Z) does it encode?"
+                answer = str(ans)
+            elif variant == 2:
+                delta_mha = rng.randint(2, 45)
+                shots_per_group = rng.choice([1024, 2048, 4096])
+                groups = rng.randint(2, 6)
+                ans = shots_per_group * groups
+                prompt = f"A QWC-grouped VQE measurement uses {groups} commuting Pauli groups with {shots_per_group} shots per group (targeting {delta_mha} mHa). What is the total shot count?"
+                answer = str(ans)
+            else:
+                ell = rng.choice([3, 4, 6, 9, 12])
+                m = rng.choice([3, 4, 6])
+                ans = 2 * ell * m
+                prompt = f"A bivariate bicycle (BB) code has cyclic dimensions ell={ell} and m={m} with n = 2*ell*m data qubits. What is n?"
+                answer = str(ans)
+        tasks.append({"id": f"task-{domain}-{seed}-{i}", "domain": domain, "prompt": prompt, "answer": answer})
     return tasks
 
 

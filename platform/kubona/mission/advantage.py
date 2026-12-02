@@ -29,6 +29,7 @@ class AdvantageInstance:
     assumptions: list[str]
     classical_budget_seconds: int = 3600
     boundary: str = "unclassified"
+    direction: str = "higher"  # higher | lower (e.g. energy error / runtime)
 
     def validate(self) -> None:
         if not self.instance_id or not self.circuit_hash or not self.backend:
@@ -39,6 +40,8 @@ class AdvantageInstance:
             raise ValueError("metric and assumptions are required")
         if self.boundary not in {"unclassified", "classically_easy", "certifiable"}:
             raise ValueError("invalid boundary classification")
+        if self.direction not in {"higher", "lower"}:
+            raise ValueError("direction must be 'higher' or 'lower'")
 
 
 @dataclass
@@ -76,19 +79,33 @@ def certify(instance: AdvantageInstance, hardware: MetricResult, classical: Metr
         return Certificate(instance.instance_id, "no_advantage",
                            "pre-registered boundary marks this instance classically easy",
                            hw, cl, instance.assumptions, instance.boundary).seal()
+    if instance.boundary != "certifiable":
+        return Certificate(instance.instance_id, "inconclusive",
+                           "instance boundary is unclassified; mark 'certifiable' before certifying advantage",
+                           hw, cl, instance.assumptions, instance.boundary).seal()
     if classical.seconds <= 0:
         return Certificate(instance.instance_id, "inconclusive",
                            "classical challenger did not run", hw, cl,
                            instance.assumptions, instance.boundary).seal()
-    # Separate intervals: hardware lower bound must exceed classical upper bound.
-    if hardware.ci_low > classical.ci_high:
-        return Certificate(instance.instance_id, "advantage",
-                           "hardware interval separates above the classical challenger",
-                           hw, cl, instance.assumptions, instance.boundary).seal()
-    if classical.ci_low >= hardware.ci_high:
-        return Certificate(instance.instance_id, "no_advantage",
-                           "classical challenger interval meets or exceeds hardware",
-                           hw, cl, instance.assumptions, instance.boundary).seal()
+    # Directional interval separation: higher-is-better vs lower-is-better.
+    if instance.direction == "lower":
+        if hardware.ci_high < classical.ci_low:
+            return Certificate(instance.instance_id, "advantage",
+                               "hardware interval separates strictly below the classical challenger",
+                               hw, cl, instance.assumptions, instance.boundary).seal()
+        if classical.ci_high <= hardware.ci_low:
+            return Certificate(instance.instance_id, "no_advantage",
+                               "classical challenger interval meets or improves upon hardware",
+                               hw, cl, instance.assumptions, instance.boundary).seal()
+    else:
+        if hardware.ci_low > classical.ci_high:
+            return Certificate(instance.instance_id, "advantage",
+                               "hardware interval separates above the classical challenger",
+                               hw, cl, instance.assumptions, instance.boundary).seal()
+        if classical.ci_low >= hardware.ci_high:
+            return Certificate(instance.instance_id, "no_advantage",
+                               "classical challenger interval meets or exceeds hardware",
+                               hw, cl, instance.assumptions, instance.boundary).seal()
     return Certificate(instance.instance_id, "inconclusive",
                        "hardware and classical intervals overlap",
                        hw, cl, instance.assumptions, instance.boundary).seal()

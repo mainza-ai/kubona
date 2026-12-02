@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/memory"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -622,10 +625,249 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 	})
 
+	// Wave 2 (P2-04): Session-contained read-only tools for M1-M4 lab & missions.
+	_ = r.Register(tools.Definition{
+		Name:        "list_qec_runs",
+		Description: "List authoritative QEC experiment attempts (qec_runs) for this session, optionally filtered by code_family or decoder.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id":  map[string]any{"type": "string"},
+				"code_family": map[string]any{"type": "string"},
+				"decoder":     map[string]any{"type": "string"},
+				"limit":       map[string]any{"type": "integer"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "qec:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				SessionID  string `json:"session_id"`
+				CodeFamily string `json:"code_family"`
+				Decoder    string `json:"decoder"`
+				Limit      int    `json:"limit"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "list_qec_runs", a.SessionID); err != nil {
+				return nil, err
+			}
+			if a.Limit <= 0 || a.Limit > 50 {
+				a.Limit = 20
+			}
+			runs, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{
+				SessionID:  a.SessionID,
+				CodeFamily: a.CodeFamily,
+				Decoder:    a.Decoder,
+				Limit:      a.Limit,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"count": len(runs), "runs": runs}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "have_we_tried",
+		Description: "Check whether a QEC experiment configuration has already been tried in this session (exact, near, or text match).",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id":          map[string]any{"type": "string"},
+				"code_canonical_hash": map[string]any{"type": "string"},
+				"code_family":         map[string]any{"type": "string"},
+				"decoder":             map[string]any{"type": "string"},
+				"noise_model":         map[string]any{"type": "string"},
+				"p_physical":          map[string]any{"type": "number"},
+				"rounds":              map[string]any{"type": "integer"},
+				"text_query":          map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "qec:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var q ledger.HaveWeTriedQuery
+			if err := json.Unmarshal(args, &q); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "have_we_tried", q.SessionID); err != nil {
+				return nil, err
+			}
+			return s.ledger.HaveWeTried(q)
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "list_lab_claims",
+		Description: "List active bitemporal scientific claims for this session (0 superseded/retracted leakage by default).",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"subject":    map[string]any{"type": "string"},
+				"predicate":  map[string]any{"type": "string"},
+				"limit":      map[string]any{"type": "integer"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "claims:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				Subject   string `json:"subject"`
+				Predicate string `json:"predicate"`
+				Limit     int    `json:"limit"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "list_lab_claims", a.SessionID); err != nil {
+				return nil, err
+			}
+			if a.Limit <= 0 || a.Limit > 50 {
+				a.Limit = 25
+			}
+			claims, err := s.ledger.ListActiveClaims(ledger.LabClaimFilter{
+				SessionID: a.SessionID, Subject: a.Subject, Predicate: a.Predicate, Limit: a.Limit,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"count": len(claims), "claims": claims}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "list_lab_disputes",
+		Description: "List open or resolved scientific disputes for this session.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"status":     map[string]any{"type": "string"},
+				"limit":      map[string]any{"type": "integer"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "claims:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				Status    string `json:"status"`
+				Limit     int    `json:"limit"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "list_lab_disputes", a.SessionID); err != nil {
+				return nil, err
+			}
+			if a.Limit <= 0 || a.Limit > 50 {
+				a.Limit = 25
+			}
+			disputes, err := s.ledger.ListLabDisputes(ledger.LabDisputeFilter{
+				SessionID: a.SessionID, Status: a.Status, Limit: a.Limit,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"count": len(disputes), "disputes": disputes}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "list_blackboard",
+		Description: "Read recent typed Blackboard envelopes (proposals, blinded reviews, objections, verdicts, digests) for this session.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"type":       map[string]any{"type": "string"},
+				"limit":      map[string]any{"type": "integer"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "blackboard:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				Type      string `json:"type"`
+				Limit     int    `json:"limit"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "list_blackboard", a.SessionID); err != nil {
+				return nil, err
+			}
+			if a.Limit <= 0 || a.Limit > 50 {
+				a.Limit = 25
+			}
+			msgs, err := s.ledger.ListBlackboardMessages(a.SessionID, "", a.Type, a.Limit)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"count": len(msgs), "messages": msgs}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "list_missions",
+		Description: "List autonomous scientific mission documents stored for this session.",
+		Parameters: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"session_id": map[string]any{"type": "string"}},
+			"required":   []any{"session_id"},
+		},
+		Capability: "missions:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "list_missions", a.SessionID); err != nil {
+				return nil, err
+			}
+			sdir, err := missionSessionDir(a.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			entries, err := os.ReadDir(sdir)
+			if err != nil {
+				return map[string]any{"count": 0, "missions": []any{}}, nil
+			}
+			out := make([]map[string]any, 0, len(entries))
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+					continue
+				}
+				var m map[string]any
+				if raw, rerr := os.ReadFile(filepath.Join(sdir, e.Name())); rerr == nil && json.Unmarshal(raw, &m) == nil {
+					if sid, _ := m["session_id"].(string); sid == a.SessionID {
+						out = append(out, m)
+					}
+				}
+			}
+			return map[string]any{"count": len(out), "missions": out}, nil
+		},
+	})
+
 	_ = r.Allow(CopilotRole,
 		"get_anchor", "get_campaign", "list_jobs", "get_job",
 		"recent_events", "query_literature", "submit_local_sim", "run_experiment",
 		"recall_memory", "load_skill",
+		"list_qec_runs", "have_we_tried", "list_lab_claims",
+		"list_lab_disputes", "list_blackboard", "list_missions",
 	)
 	// Tribunal specialist roles observe through the same read-only set.
 	// Turns never write: submit_local_sim is copilot-only.
@@ -898,11 +1140,13 @@ func usageTokens(resp *llm.ChatCompletionResponse) int {
 
 func toolContextPreamble(sessionID string) string {
 	return "Live session state (session " + sessionID + "): you have read-only tools " +
-		"(get_anchor, get_campaign, list_jobs, get_job, recent_events, query_literature). " +
-		"Call get_anchor before citing any energy. Call get_campaign/list_jobs before " +
-		"describing campaign or job state. Never invent energies, fidelities, or job " +
-		"statuses — observe them. The only write tool is submit_local_sim " +
-		"(local simulator, admission-enforced, one dispatch per turn); hardware " +
+		"(get_anchor, get_campaign, list_jobs, get_job, recent_events, query_literature, " +
+		"recall_memory, load_skill, list_qec_runs, have_we_tried, list_lab_claims, " +
+		"list_lab_disputes, list_blackboard, list_missions). " +
+		"Call get_anchor before citing any energy. Call get_campaign/list_jobs/list_qec_runs before " +
+		"describing campaign, job, or QEC state. Never invent energies, fidelities, or job " +
+		"statuses — observe them. The local-only write tools are run_experiment (preferred structured rail) " +
+		"and submit_local_sim (local simulator, $0, admission-enforced, one dispatch per turn); hardware " +
 		"dispatch and mandates are not tools — route those through proposals " +
 		"and the approval gate as before."
 }

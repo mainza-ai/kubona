@@ -25,13 +25,17 @@ func writeSkill(t *testing.T, root, dir, content string) {
 
 func TestSeedsLoadWithOnlyNamesAndDescriptionsInPrompt(t *testing.T) {
 	store := Load(Options{})
-	if got := store.Len(); got != 6 {
-		t.Fatalf("seed count = %d, want 6", got)
+	if got := store.Len(); got != 9 {
+		t.Fatalf("seed count = %d, want 9", got)
 	}
 	if faults := store.Faults(); len(faults) != 0 {
 		t.Fatalf("seed faults = %v", faults)
 	}
-	names := []string{"classical-anchor-check", "hardware-readiness", "literature-review", "mitigation-choice", "pes-scan", "vqe-campaign"}
+	names := []string{
+		"classical-anchor-check", "hardware-readiness", "literature-review",
+		"mission-control", "mitigation-choice", "pes-scan",
+		"qec-discovery", "research-evidence", "vqe-campaign",
+	}
 	for i, skill := range store.ForRole("copilot") {
 		if skill.Name != names[i] {
 			t.Fatalf("skill[%d] = %q, want %q (sorted)", i, skill.Name, names[i])
@@ -62,8 +66,8 @@ func TestUserSkillLoadsAndBodyStaysPrivate(t *testing.T) {
 	dir := t.TempDir()
 	writeSkill(t, dir, "custom-check", validSkill("custom-check", "A custom check for this lab.", "BODY-SENTINEL"))
 	store := Load(Options{UserDir: dir})
-	if got := store.Len(); got != 7 {
-		t.Fatalf("count = %d, want 7", got)
+	if got := store.Len(); got != 10 {
+		t.Fatalf("count = %d, want 10", got)
 	}
 	body, fault := store.LoadBody("custom-check", "copilot")
 	if fault != nil {
@@ -94,7 +98,7 @@ func TestLoaderRefusesSymlinks(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	store := Load(Options{UserDir: dir})
-	if store.Len() != 6 {
+	if store.Len() != 9 {
 		t.Fatalf("symlinked skill loaded: count %d", store.Len())
 	}
 	found := false
@@ -136,7 +140,7 @@ func TestLoaderReportsClosedFaults(t *testing.T) {
 			t.Fatalf("expected fault %s; got %v", code, store.Faults())
 		}
 	}
-	if store.Len() != 6 {
+	if store.Len() != 9 {
 		t.Fatalf("malformed skills must not load: count %d", store.Len())
 	}
 }
