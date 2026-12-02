@@ -105,8 +105,8 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
   const criticCleared = qf ? bpRisk.includes('LOW') : false;
   const criticState = !qf ? '—' : criticCleared ? 'CLEARED' : 'WATCHING';
   const epistemics = campaign?.epistemics;
-  const pCorr = typeof epistemics?.p_correlated === 'number' && Number.isFinite(epistemics.p_correlated) ? epistemics.p_correlated : null;
-  const litDrift = typeof epistemics?.literature_drift_mha === 'number' && Number.isFinite(epistemics.literature_drift_mha) ? epistemics.literature_drift_mha : null;
+  const pCorr = typeof epistemics?.p_correlated === 'number' && Number.isFinite(epistemics.p_correlated) && epistemics.p_correlated >= 0 ? epistemics.p_correlated : null;
+  const litDrift = typeof epistemics?.literature_drift_mha === 'number' && Number.isFinite(epistemics.literature_drift_mha) && epistemics.literature_drift_mha >= 0 ? epistemics.literature_drift_mha : null;
   const meyerWallach = typeof qf?.meyer_wallach_q === 'number' && Number.isFinite(qf.meyer_wallach_q) ? qf.meyer_wallach_q : null;
   const estSpend = typeof qf?.estimated_spend_usd === 'number' && Number.isFinite(qf.estimated_spend_usd) ? qf.estimated_spend_usd : null;
   const canary = typeof qf?.clifford_fidelity === 'number' && Number.isFinite(qf.clifford_fidelity) ? qf.clifford_fidelity : null;
