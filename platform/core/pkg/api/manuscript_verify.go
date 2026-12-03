@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/secret"
 	"github.com/mainza-ai/kubona/core/pkg/verify"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -95,7 +96,7 @@ func (s *Server) verifyManuscript(ctx context.Context, sessionID string, ms *led
 	for _, c := range ms.Citations {
 		citations = append(citations, verify.Citation{Key: c.Key, Title: c.Title, DOI: c.DOI})
 	}
-	findings := verify.VerifyCitations(ctx, citations, bridgeCitationResolver{client: s.bridgeClient()})
+	findings := verify.VerifyCitations(ctx, citations, bridgeCitationResolver{client: s.bridgeClient(), airGapped: isEnvAirGapped()})
 	rep := verify.BuildReport(ms.ContentHash, numbers, findings, time.Now())
 
 	// AUD-06: block signoff if unresolved lab_disputes exist in this session,
@@ -261,17 +262,25 @@ func manuscriptText(ms *ledger.Manuscript) string {
 }
 
 type bridgeCitationResolver struct {
-	client pb.QuantumBridgeServiceClient
+	client    pb.QuantumBridgeServiceClient
+	airGapped bool
 }
 
 func (r bridgeCitationResolver) Resolve(ctx context.Context, query string) ([]verify.ResolvedWork, error) {
+	if r.airGapped {
+		return nil, fmt.Errorf("literature resolution blocked by sovereign air-gap")
+	}
 	if r.client == nil {
 		return nil, fmt.Errorf("literature bridge is not configured")
+	}
+	cleanQuery, _ := secret.RedactOutboundQuery(query)
+	if cleanQuery == "" {
+		return nil, fmt.Errorf("citation query is empty after redaction")
 	}
 	lookup, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	resp, err := r.client.GroundLiterature(lookup, &pb.LiteratureGroundingRequest{
-		Query: query, Limit: 5,
+		Query: cleanQuery, Limit: 5,
 	})
 	if err != nil {
 		return nil, err

@@ -305,11 +305,9 @@ test.describe('real experiment scenarios', () => {
         mission_id: missionId,
         session_id: sessionId,
         objective: 'Scenario: verify Mission Control renders a durable signed mission',
-        domain: 'experiment',
+        domain: 'qec',
         status: 'draft',
         constraints: { budget_usd: 1, max_steps: 1 },
-        steps: [{ index: 0, status: 'completed', reason: 'scenario step' }],
-        evidence_refs: ['clm-scenario-0001'],
         measured_spend_usd: 0,
         budget_committed_usd: 1,
       };
@@ -320,6 +318,20 @@ test.describe('real experiment scenarios', () => {
         body: JSON.stringify({ mission }),
       });
       if (!res.ok) return { status: res.status, body: await res.json() };
+      const started = await fetch(`${base}/api/sessions/${sessionId}/missions/${missionId}/start`, {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      });
+      if (!started.ok) return { status: started.status, body: await started.json() };
+      const stepped = await fetch(`${base}/api/sessions/${sessionId}/missions/${missionId}/step`, {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: 'qec', payload: { distance: 3, shots: 128 } }),
+      });
+      if (!stepped.ok) return { status: stepped.status, body: await stepped.json() };
       const stopped = await fetch(`${base}/api/sessions/${sessionId}/missions/${missionId}/stop`, {
         method: 'POST',
         credentials: 'omit',

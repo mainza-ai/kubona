@@ -73,7 +73,7 @@ services:
       - ${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}:${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/health"]
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/livez"]
       interval: 15s
       timeout: 5s
       retries: 3

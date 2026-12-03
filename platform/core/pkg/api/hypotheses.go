@@ -27,6 +27,8 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/hypotheses"
 	"github.com/mainza-ai/kubona/core/pkg/knowledge"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/safety"
+	"github.com/mainza-ai/kubona/core/pkg/secret"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
@@ -135,6 +137,12 @@ func (s *Server) handleHypothesisGenerate(w http.ResponseWriter, r *http.Request
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid hypothesis request: %v", err), nil)
+		return
+	}
+	if dualLevel, dualReason := safety.ScreenDualUse(strings.Join([]string{
+		body.Goal, body.Statement, body.Rationale, body.Falsifier, body.ExperimentHint,
+	}, " ")); dualLevel == "prohibited" {
+		WriteAPIError(w, "forbidden", dualReason, map[string]any{"risk_level": dualLevel})
 		return
 	}
 	var campaign agents.CampaignState
@@ -503,17 +511,24 @@ func (s *Server) handleHypothesisCollapse(w http.ResponseWriter, r *http.Request
 // hypothesisLiterature attaches real references when the bridge is available.
 // A failure is not fatal: novelty stays "unmeasured" and the probe says so.
 func (s *Server) hypothesisLiterature(r *http.Request, campaign agents.CampaignState, goal string) []hypotheses.PriorArt {
+	if s.isAirGapped() {
+		return nil
+	}
 	client := s.bridgeClient()
 	if client == nil {
 		return nil
 	}
-	query := strings.TrimSpace(goal)
-	if query == "" {
-		query = strings.TrimSpace(campaign.ResearchGoal)
+	rawQuery := strings.TrimSpace(goal)
+	if rawQuery == "" {
+		rawQuery = strings.TrimSpace(campaign.ResearchGoal)
 	}
-	if query == "" {
-		query = campaign.TargetSystem
+	if rawQuery == "" {
+		rawQuery = campaign.TargetSystem
 	}
+	if rawQuery == "" {
+		return nil
+	}
+	query, _ := secret.RedactOutboundQuery(rawQuery)
 	if query == "" {
 		return nil
 	}

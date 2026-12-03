@@ -755,9 +755,9 @@ func (s *Server) handleMemoryRetain(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "content exceeds 4000 characters", nil)
 		return
 	}
-	// B10: never store a credential shape. The value is replaced by a visible
-	// marker; the response tells the caller it happened.
-	content, redactionKinds := secret.Redact(content)
+	// B10 + RT-26: never store credential shapes or PII (emails, UUIDs, local
+	// paths). Values are replaced by visible markers; the response reports it.
+	content, redactionKinds := secret.RedactPII(content)
 	bank, ok := memoryBankOrDefault(req.Bank)
 	if !ok {
 		WriteAPIError(w, "bad_request", "bank must be experiences, world-facts, or mental-models", nil)

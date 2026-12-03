@@ -448,6 +448,7 @@ export interface FrontierQemOptions {
   liveReadoutCal?: boolean;
   symmetryVerification?: boolean;
   qwcGrouping?: boolean;
+  enforcePowerGate?: boolean;
   mitigationScales?: number[];
 }
 
@@ -472,6 +473,7 @@ function buildMitigationPayload(
   if (typeof options?.liveReadoutCal === 'boolean') out.live_readout_cal = options.liveReadoutCal;
   if (typeof options?.symmetryVerification === 'boolean') out.symmetry_verification = options.symmetryVerification;
   if (typeof options?.qwcGrouping === 'boolean') out.qwc_grouping = options.qwcGrouping;
+  if (typeof options?.enforcePowerGate === 'boolean') out.enforce_power_gate = options.enforcePowerGate;
   return out;
 }
 
@@ -6590,11 +6592,14 @@ export interface MissionStepRecord {
   status?: string;
   summary?: string;
   reason?: string;
+  job_id?: string;
+  plan_id?: string;
   started_at?: string;
   finished_at?: string;
   ended_at?: string;
   budget_usd?: number;
   error?: string;
+  evidence?: Record<string, unknown>;
   blame?: {
     layer?: string;
     action?: string;
@@ -6641,6 +6646,8 @@ export interface MissionRecord {
   checkpoints?: MissionCheckpointRecord[];
   report?: {
     signed?: boolean;
+    verification_status?: string;
+    measured_steps?: number;
     success?: string;
     report_sha256?: string;
     signer_pubkey_hex?: string;

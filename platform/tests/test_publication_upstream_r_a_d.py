@@ -182,7 +182,7 @@ def test_h1_vqe_hardware_retains_per_term_counts(monkeypatch):
     qasm = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\ncx q[0],q[1];\n'
     kw = dict(theta=[0.1, 0.2], pauli_coefficients={"XX": 0.5, "ZZ": 0.5}, layers=1,
               shots=1024, seed=7, bond_distance=0.735, fci_exact_energy=-0.5,
-              ansatz_qasm=qasm, constant_energy=0.0)
+              ansatz_qasm=qasm, constant_energy=0.0, enforce_power_gate=False)
     out = experiments.run_vqe_hardware(**kw)
     assert out["success"] is True
     assert set(out["counts_by_term"]) == {"XX", "ZZ"}
@@ -274,6 +274,7 @@ def test_g1_g2_g3_zne_barrier_folding_wls_and_readout_mitigation(monkeypatch):
         theta=[0.1, 0.2], pauli_coefficients={"XX": 0.5, "ZZ": 0.5}, layers=1,
         shots=1024, seed=7, bond_distance=0.735, fci_exact_energy=-0.5,
         ansatz_qasm=qasm, constant_energy=0.0, mitigation="ZNE", mitigation_scales=[1, 3, 5],
+        enforce_power_gate=False,
     )
     assert refused["success"] is False
     assert "collapsed" in refused["error"]
@@ -650,6 +651,7 @@ def test_p6_local_fractional_folding_and_actual_scale_guard(monkeypatch):
         shots=1024, seed=7, bond_distance=0.735, fci_exact_energy=-0.5,
         ansatz_qasm=qasm, constant_energy=0.0, mitigation="ZNE",
         mitigation_scales=[1.01, 1.02],
+        enforce_power_gate=False,
     )
     assert out["success"] is False
     assert "not strictly increasing" in out["error"]

@@ -27,32 +27,42 @@ var Commit = ""
 var BuiltAt = ""
 
 func init() {
-	if Version != "dev" {
-		return
-	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return
 	}
-	var rev string
+	var rev, vcsTime string
 	var dirty bool
 	for _, s := range info.Settings {
 		switch s.Key {
 		case "vcs.revision":
 			rev = s.Value
+		case "vcs.time":
+			vcsTime = s.Value
 		case "vcs.modified":
 			dirty = s.Value == "true"
 		}
 	}
-	if rev == "" {
+	if (Commit == "" || Commit == "unknown") && rev != "" {
+		if len(rev) > 12 {
+			Commit = rev[:12]
+		} else {
+			Commit = rev
+		}
+	}
+	if (BuiltAt == "" || BuiltAt == "unknown") && vcsTime != "" {
+		BuiltAt = vcsTime
+	}
+	if Version != "dev" || rev == "" {
 		return
 	}
-	if len(rev) > 8 {
-		rev = rev[:8]
+	short := rev
+	if len(short) > 8 {
+		short = short[:8]
 	}
 	if dirty {
-		Version = "dev-" + rev + "-dirty"
+		Version = "dev-" + short + "-dirty"
 	} else {
-		Version = "dev-" + rev
+		Version = "dev-" + short
 	}
 }

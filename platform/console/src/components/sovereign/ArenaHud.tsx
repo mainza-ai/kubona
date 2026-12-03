@@ -93,7 +93,7 @@ export const ArenaHud = React.memo(function ArenaHud({
               type="button"
               data-popover-trigger="campaigns"
               onClick={onOpenCampaigns}
-              aria-label="Switch campaign"
+              aria-label={`Switch campaign: ${campaignTitle || 'Campaigns'}`}
               title={campaignTitle ? `Campaign: ${campaignTitle}` : 'Switch campaign'}
               className="flex items-center gap-1 min-h-[24px] px-1.5 rounded-[var(--radius-inset)] text-label font-medium text-label-secondary hover:text-text hover:bg-fill-hover transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none max-w-[7rem] xl:max-w-[8.5rem]"
             >
@@ -172,7 +172,7 @@ export const ArenaHud = React.memo(function ArenaHud({
             }`}
           >
             <Zap className={`w-3.5 h-3.5 shrink-0 ${experimentLabOpen ? '' : 'text-accent-ink'}`} />
-            <span>Experiment Lab</span>
+            <span>Experiment &amp; Discovery Lab</span>
           </button>
         )}
         {onOpenMoleculeView && (

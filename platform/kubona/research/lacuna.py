@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+from kubona.literature.lacuna import is_lacuna_enabled
+from kubona.safety import is_airgapped, redact_outbound_text
 
 DEFAULT_ENDPOINT = "https://lacuna.tiptreesystems.com/api/mcp"
 
@@ -33,7 +35,7 @@ class LacunaClient:
         allow_network: bool | None = None,
     ):
         if allow_network is None:
-            allow_network = os.environ.get("KUBONA_AIR_GAPPED", "").lower() not in {"1", "true", "yes"}
+            allow_network = is_lacuna_enabled() and not is_airgapped()
         self.endpoint = endpoint.rstrip("/")
         self.allow_network = allow_network
         self.cache_path = Path(cache_path) if cache_path else None
@@ -95,12 +97,16 @@ class LacunaClient:
         return result or {}
 
     def call(self, tool: str, arguments: dict[str, Any] | None = None, *, use_cache: bool = True) -> Any:
-        arguments = arguments or {}
-        key = hashlib.sha256((tool + "\x00" + json.dumps(arguments, sort_keys=True)).encode()).hexdigest()
+        raw_args = arguments or {}
+        safe_args = {
+            k: (redact_outbound_text(v) if isinstance(v, str) else v)
+            for k, v in raw_args.items()
+        }
+        key = hashlib.sha256((tool + "\x00" + json.dumps(safe_args, sort_keys=True)).encode()).hexdigest()
         if use_cache and key in self._cache:
             return self._cache[key]
         self.initialize()
-        result = self._rpc("tools/call", {"name": tool, "arguments": arguments})
+        result = self._rpc("tools/call", {"name": tool, "arguments": safe_args})
         out = result
         if isinstance(result, dict) and isinstance(result.get("content"), list):
             texts = [c.get("text", "") for c in result["content"] if c.get("type") == "text"]

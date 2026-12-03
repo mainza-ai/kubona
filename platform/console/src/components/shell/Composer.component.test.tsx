@@ -64,7 +64,7 @@ describe('Composer in a real browser', () => {
     await expect.poll(() => screen.container.textContent).not.toContain('notes.txt');
 
     // Opening the model hub is not the same as leaving for LLM Settings.
-    await screen.getByRole('button', { name: 'Open Model Hub' }).click();
+    await screen.getByRole('button', { name: /^Open Model Hub/ }).click();
     expect(onOpenModel).not.toHaveBeenCalled();
     const settings = screen.getByRole('button', { name: /Open LLM Settings/ });
     await expect.element(settings).toBeVisible();

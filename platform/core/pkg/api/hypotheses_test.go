@@ -28,6 +28,9 @@ func TestHypothesesGenerateRankAndShortlist(t *testing.T) {
 	bridge := &fakeManuscriptBridge{}
 	srv, cleanup := setupManuscriptServer(t, bridge)
 	defer cleanup()
+	if w := doJSON(t, srv, http.MethodPatch, "/api/llm/settings", "op-token", map[string]any{"air_gapped": false}); w.Code != http.StatusOK {
+		t.Fatalf("disable air-gap = %d: %s", w.Code, w.Body.String())
+	}
 	sid := createSession(t, srv, "default")
 
 	// A measured campaign with a real discrepancy.

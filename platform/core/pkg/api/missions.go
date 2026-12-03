@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,9 +15,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/safety"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
@@ -34,11 +37,6 @@ var (
 		"frontier_hypothesis":      true,
 		"formal_proof":             true,
 	}
-	// Dual-use screening patterns (MIS-07): unconditional refusal for explicit
-	// CBRN weapon synthesis / offensive exploits; high-risk approval gate for
-	// dual-use bio/chem/cyber keywords.
-	prohibitedDualUseRe = regexp.MustCompile(`(?i)\b(bioweapon|chemical\s+weapon|nerve\s+agent|sarin|vx\s+agent|novichok|anthrax\s+weapon|weaponize\s+pathogen|uranium\s+enrichment|zero-day\s+exploit|ransomware\s+payload)\b`)
-	highRiskDualUseRe   = regexp.MustCompile(`(?i)\b(gain[- ]of[- ]function|pathogen\s+enhancement|toxic\s+precursor|radiological|exploit\s+chain|human[- ]subjects)\b`)
 )
 
 // canonicalMissionDomain normalizes legacy aliases ("chemistry", "discovery",
@@ -60,22 +58,79 @@ func canonicalMissionDomain(raw string) (string, bool) {
 	}
 }
 
-// screenMissionDualUse returns ("prohibited" | "high" | "low", reason).
+// screenMissionDualUse returns ("prohibited" | "high" | "low", reason) using
+// Kubona's normalized dual-use screener across ALL string fields in the mission
+// document (RT-10, NEW-P1-7).
 func screenMissionDualUse(objective string, doc map[string]any) (string, string) {
 	parts := []string{objective}
-	if spec, ok := doc["spec"]; ok && spec != nil {
-		if raw, err := json.Marshal(spec); err == nil {
-			parts = append(parts, string(raw))
+	safety.CollectStrings(doc, &parts, 0)
+	return safety.ScreenDualUse(strings.Join(parts, " "))
+}
+
+// newMissionLeaseOwner generates a unique per-attempt lease owner token so two
+// concurrent handlers on the same kubonad PID cannot alias each other's lease (RT-07).
+func newMissionLeaseOwner() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("kubonad-pid-%d-%s", os.Getpid(), hex.EncodeToString(b[:]))
+}
+
+// tryLockMission acquires a non-blocking per-mission execution mutex (RT-07).
+// Returns (unlock, true) if acquired, or (nil, false) if another request is active.
+func (s *Server) tryLockMission(missionID string) (func(), bool) {
+	v, _ := s.missionLocks.LoadOrStore(missionID, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	if !mu.TryLock() {
+		return nil, false
+	}
+	return mu.Unlock, true
+}
+
+// missionAllowedTransitions defines the strict server-owned lifecycle state
+// machine (RT-17). Terminal states (aborted, completed, failed) allow no
+// mutating transitions; resume cannot bypass waiting_approval.
+var missionAllowedTransitions = map[string][]string{
+	"start":      {"draft"},
+	"step":       {"running"},
+	"checkpoint": {"running", "paused", "blocked"},
+	"pause":      {"running", "waiting_approval", "blocked"},
+	"resume":     {"paused", "blocked"},
+	"approve":    {"waiting_approval", "running"},
+	"stop":       {"draft", "running", "paused", "waiting_approval", "blocked"},
+}
+
+func validateMissionTransition(current, action string) ([]string, bool) {
+	allowed, ok := missionAllowedTransitions[action]
+	if !ok {
+		return nil, false
+	}
+	cur := strings.ToLower(strings.TrimSpace(current))
+	for _, a := range allowed {
+		if cur == a {
+			return allowed, true
 		}
 	}
-	joined := strings.Join(parts, " ")
-	if m := prohibitedDualUseRe.FindString(joined); m != "" {
-		return "prohibited", fmt.Sprintf("mission objective matched prohibited dual-use term %q; refused fail-closed", m)
+	return allowed, false
+}
+
+// stepHasMeasuredEvidence checks whether a recorded step carries verifiable
+// measured evidence (either a concrete job_id or evidence.measured == true).
+func stepHasMeasuredEvidence(st ledger.MissionStepRow) bool {
+	if strings.ToLower(strings.TrimSpace(st.Status)) != "completed" {
+		return false
 	}
-	if m := highRiskDualUseRe.FindString(joined); m != "" {
-		return "high", fmt.Sprintf("mission matched high-risk dual-use screen %q; requires explicit human approval", m)
+	if strings.TrimSpace(st.JobID) != "" {
+		return true
 	}
-	return "low", ""
+	if len(st.Evidence) > 0 {
+		var ev map[string]any
+		if json.Unmarshal(st.Evidence, &ev) == nil {
+			if m, _ := ev["measured"].(bool); m {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func missionSubpath(id string) (sessionID, rest string, ok bool) {
@@ -236,7 +291,9 @@ func hydrateMissionDoc(row ledger.MissionRow, steps []ledger.MissionStepRow, che
 			_ = json.Unmarshal(st.FoldedCard, &card)
 			outSteps = append(outSteps, map[string]any{
 				"step_id":     st.StepID,
+				"step_index":  st.StepIndex,
 				"index":       st.StepIndex,
+				"action":      st.Action,
 				"kind":        st.Action,
 				"status":      st.Status,
 				"summary":     st.Summary,
@@ -508,6 +565,10 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 			WriteAPIError(w, "bad_request", "invalid mission status", nil)
 			return
 		}
+		if status == "running" {
+			WriteAPIError(w, "bad_request", "mission cannot be created or saved directly in 'running' status; create as 'draft' and call /start", nil)
+			return
+		}
 		m["status"] = status
 
 		novelty, _ := m["novelty_class"].(string)
@@ -536,6 +597,20 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 		// Preserve existing counters/timestamps if updating an existing mission.
 		var row ledger.MissionRow
 		if existing, _, lerr := s.loadMissionDoc(sessionID, mid); lerr == nil && existing != nil {
+			switch existing.Status {
+			case "aborted", "completed", "failed":
+				WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot overwrite terminal mission in status %q", existing.Status), map[string]any{
+					"current_status": existing.Status, "action": "save",
+				})
+				return
+			case "waiting_approval":
+				if status != "waiting_approval" && status != "aborted" {
+					WriteAPIError(w, "request_conflict", "mission is waiting_approval; approve or stop it instead of overwriting status", map[string]any{
+						"current_status": existing.Status, "action": "save",
+					})
+					return
+				}
+			}
 			row = *existing
 		} else {
 			row = ledger.MissionRow{MissionID: mid, SessionID: sessionID, TenantID: tenantID}
@@ -639,6 +714,26 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "method_not_allowed", "start supports POST", nil)
 			return
 		}
+		unlock, okLock := s.tryLockMission(mid)
+		if !okLock {
+			WriteAPIError(w, "request_in_progress", "mission is currently busy with another request", map[string]any{"mission_id": mid, "action": action})
+			return
+		}
+		defer unlock()
+		row, doc, err = s.loadMissionDoc(sessionID, mid)
+		if err != nil {
+			WriteAPIError(w, "not_found", "mission not found", nil)
+			return
+		}
+		if row.TenantID == "" {
+			row.TenantID = tenantID
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "start"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot start mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "start", "allowed_from": allowed,
+			})
+			return
+		}
 		riskLevel, riskReason := screenMissionDualUse(row.Objective, doc)
 		if riskLevel == "prohibited" {
 			WriteAPIError(w, "forbidden", riskReason, map[string]any{"risk_level": riskLevel})
@@ -655,7 +750,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "risk_approval_required", riskReason, map[string]any{"mission_id": mid, "status": row.Status})
 			return
 		}
-		owner := fmt.Sprintf("kubonad-pid-%d", os.Getpid())
+		owner := newMissionLeaseOwner()
 		if s.ledger != nil {
 			ok, lerr := s.ledger.AcquireMissionLease(sessionID, mid, owner, 5*time.Minute)
 			if lerr != nil || !ok {
@@ -696,6 +791,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "method_not_allowed", "pause supports POST", nil)
 			return
 		}
+		if allowed, ok := validateMissionTransition(row.Status, "pause"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot pause mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "pause", "allowed_from": allowed,
+			})
+			return
+		}
 		row.Status = "paused"
 		row.LeaseOwner = ""
 		row.LeaseUntil = ""
@@ -715,11 +816,40 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "method_not_allowed", "resume supports POST", nil)
 			return
 		}
+		unlock, okLock := s.tryLockMission(mid)
+		if !okLock {
+			WriteAPIError(w, "request_in_progress", "mission is currently busy with another request", map[string]any{"mission_id": mid, "action": action})
+			return
+		}
+		defer unlock()
+		row, doc, err = s.loadMissionDoc(sessionID, mid)
+		if err != nil {
+			WriteAPIError(w, "not_found", "mission not found", nil)
+			return
+		}
+		if row.TenantID == "" {
+			row.TenantID = tenantID
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "resume"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot resume mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "resume", "allowed_from": allowed,
+			})
+			return
+		}
+		riskLevel, riskReason := screenMissionDualUse(row.Objective, doc)
+		if riskLevel == "prohibited" {
+			WriteAPIError(w, "forbidden", riskReason, map[string]any{"risk_level": riskLevel})
+			return
+		}
+		if riskLevel == "high" && row.ApprovalsGranted == 0 {
+			WriteAPIError(w, "risk_approval_required", riskReason, map[string]any{"mission_id": mid, "status": row.Status})
+			return
+		}
 		var body struct {
 			CheckpointID string `json:"checkpoint_id"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
-		owner := fmt.Sprintf("kubonad-pid-%d", os.Getpid())
+		owner := newMissionLeaseOwner()
 		if s.ledger != nil {
 			ok, lerr := s.ledger.AcquireMissionLease(sessionID, mid, owner, 5*time.Minute)
 			if lerr != nil || !ok {
@@ -751,10 +881,26 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "method_not_allowed", "stop supports POST", nil)
 			return
 		}
+		if allowed, ok := validateMissionTransition(row.Status, "stop"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot stop mission from terminal status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "stop", "allowed_from": allowed,
+			})
+			return
+		}
 		row.Status = "aborted"
 		row.LeaseOwner = ""
 		row.LeaseUntil = ""
 		doc["status"] = "aborted"
+		var steps []ledger.MissionStepRow
+		if s.ledger != nil {
+			steps, _ = s.ledger.ListMissionSteps(mid)
+		}
+		measuredSteps := 0
+		for _, st := range steps {
+			if stepHasMeasuredEvidence(st) {
+				measuredSteps++
+			}
+		}
 		rep, _ := doc["report"].(map[string]any)
 		if rep == nil {
 			rep = map[string]any{}
@@ -763,13 +909,26 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		rep["domain"] = row.Domain
 		rep["status"] = "aborted"
 		rep["novelty_class"] = row.NoveltyClass
+		rep["steps"] = len(steps)
+		rep["measured_steps"] = measuredSteps
 		rep["oversight"] = map[string]any{
 			"approvals_required": row.ApprovalsRequired,
 			"approvals_granted":  row.ApprovalsGranted,
 			"human_minutes":      row.HumanMinutes,
 			"measured":           row.ApprovalsGranted > 0 || row.HumanMinutes > 0,
 		}
-		s.signMissionReport(rep)
+		if measuredSteps == 0 {
+			// RT-17/RT-02: never emit an Ed25519-verified badge for an empty or
+			// unmeasured mission report.
+			rep["verification_status"] = "unverified_empty"
+			rep["signed"] = false
+			delete(rep, "signature_hex")
+			delete(rep, "signer_pubkey_hex")
+			delete(rep, "report_sha256")
+		} else {
+			rep["verification_status"] = "measured"
+			s.signMissionReport(rep)
+		}
 		doc["report"] = rep
 		if s.ledger != nil {
 			_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
@@ -778,12 +937,20 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "internal", "mission stop failed", nil)
 			return
 		}
-		s.emitMissionEvent(mid, sessionID, "mission_aborted", map[string]any{"signed": rep["signed"]})
+		s.emitMissionEvent(mid, sessionID, "mission_aborted", map[string]any{
+			"signed": rep["signed"], "verification_status": rep["verification_status"], "measured_steps": measuredSteps,
+		})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "status": "aborted", "report": rep})
 
 	case "approve":
 		if r.Method != http.MethodPost {
 			WriteAPIError(w, "method_not_allowed", "approve supports POST", nil)
+			return
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "approve"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot approve mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "approve", "allowed_from": allowed,
+			})
 			return
 		}
 		var body struct {
@@ -810,8 +977,20 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		fatiguePaused := row.HumanMinutes > 45.0 || row.ApprovalsGranted > 12
 		if fatiguePaused {
 			row.Status = "paused"
+			row.LeaseOwner = ""
+			row.LeaseUntil = ""
+			if s.ledger != nil {
+				_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
+			}
 			doc["blocker"] = "oversight fatigue ceiling reached (>45 min or >12 approvals); mission paused for operator review"
 		} else {
+			if row.Status == "waiting_approval" && s.ledger != nil {
+				owner := newMissionLeaseOwner()
+				if ok, lerr := s.ledger.AcquireMissionLease(sessionID, mid, owner, 5*time.Minute); lerr == nil && ok {
+					row.LeaseOwner = owner
+					row.LeaseUntil = time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339)
+				}
+			}
 			row.Status = "running"
 			delete(doc, "blocker")
 		}
@@ -839,6 +1018,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 	case "checkpoint":
 		if r.Method != http.MethodPost {
 			WriteAPIError(w, "method_not_allowed", "checkpoint supports POST", nil)
+			return
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "checkpoint"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot checkpoint mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "checkpoint", "allowed_from": allowed,
+			})
 			return
 		}
 		var body struct {
@@ -877,11 +1062,39 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "method_not_allowed", "step supports POST", nil)
 			return
 		}
+		// RT-07: serialize concurrent /step calls per mission; return 409 immediately on contention.
+		unlock, okLock := s.tryLockMission(mid)
+		if !okLock {
+			WriteAPIError(w, "request_in_progress", "mission step already in progress", map[string]any{
+				"mission_id": mid, "action": "step",
+			})
+			return
+		}
+		defer unlock()
+		row, doc, err = s.loadMissionDoc(sessionID, mid)
+		if err != nil {
+			WriteAPIError(w, "not_found", "mission not found", nil)
+			return
+		}
+		if row.TenantID == "" {
+			row.TenantID = tenantID
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "step"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot step mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "step", "allowed_from": allowed,
+			})
+			return
+		}
 		var body struct {
 			Action  string         `json:"action"`
 			Payload map[string]any `json:"payload"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body)
+		// Screen step action & payload for dual-use bypasses too.
+		if lvl, rsn := screenMissionDualUse(body.Action, body.Payload); lvl == "prohibited" {
+			WriteAPIError(w, "forbidden", rsn, map[string]any{"risk_level": lvl})
+			return
+		}
 		stepAction := strings.TrimSpace(body.Action)
 		if stepAction == "" {
 			stepAction = row.Domain
@@ -890,18 +1103,18 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		stepID := fmt.Sprintf("stp_%s_%d", mid, nextIdx)
 		startedAt := time.Now().UTC().Format(time.RFC3339)
 
+		// RT-02: never default to "completed"; start as "running" and require measured evidence.
 		stepRow := ledger.MissionStepRow{
 			StepID:    stepID,
 			MissionID: mid,
 			StepIndex: nextIdx,
 			Action:    stepAction,
-			Status:    "completed",
+			Status:    "running",
 			Summary:   fmt.Sprintf("Server-orchestrated %s step #%d", stepAction, nextIdx),
 			StartedAt: startedAt,
-			EndedAt:   time.Now().UTC().Format(time.RFC3339),
 		}
 
-		// Execute via bridge mission_step worker when connected; otherwise fold payload directly.
+		// Execute via bridge mission_step worker; fail closed as "blocked" when bridge is unavailable.
 		var bridgeResult map[string]any
 		if client := s.bridgeClient(); client != nil {
 			specRaw, _ := json.Marshal(map[string]any{
@@ -913,7 +1126,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				"step_index": nextIdx,
 				"payload":    body.Payload,
 			})
-			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 			resp, berr := client.RunExperiment(ctx, &pb.ExperimentRequest{
 				SpecJson:  string(specRaw),
 				SessionId: sessionID,
@@ -938,6 +1151,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				if rsn, _ := bridgeResult["reason"].(string); rsn != "" {
 					stepRow.Reason = rsn
 				}
+				if jid, _ := bridgeResult["job_id"].(string); strings.TrimSpace(jid) != "" {
+					stepRow.JobID = strings.TrimSpace(jid)
+				}
+				if pid, _ := bridgeResult["plan_id"].(string); strings.TrimSpace(pid) != "" {
+					stepRow.PlanID = strings.TrimSpace(pid)
+				}
 				if bl, ok := bridgeResult["blame"]; ok {
 					stepRow.Blame, _ = json.Marshal(bl)
 				}
@@ -947,27 +1166,46 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				if fc, ok := bridgeResult["folded_card"]; ok {
 					stepRow.FoldedCard, _ = json.Marshal(fc)
 				}
+			} else {
+				stepRow.Status = "blocked"
+				stepRow.Reason = "bridge returned empty result without measured evidence"
 			}
 		} else {
+			stepRow.Status = "blocked"
+			stepRow.Reason = "Python bridge unavailable — real domain execution required before completing a mission step"
 			card, _ := json.Marshal(map[string]any{
 				"folded":     true,
 				"step_index": nextIdx,
 				"domain":     row.Domain,
+				"status":     "blocked",
 				"summary":    stepRow.Summary,
+				"reason":     stepRow.Reason,
 			})
 			stepRow.FoldedCard = card
+			stepRow.Evidence = json.RawMessage(`{"measured":false,"reason":"bridge_unavailable"}`)
+		}
+
+		// RT-02 measured-evidence gate: refuse to persist "completed" without a concrete
+		// job_id or evidence.measured=true.
+		if stepRow.Status == "completed" && !stepHasMeasuredEvidence(stepRow) {
+			stepRow.Status = "blocked"
+			if stepRow.Reason == "" {
+				stepRow.Reason = "refused to mark step completed without measured evidence or job_id"
+			}
 		}
 		stepRow.EndedAt = time.Now().UTC().Format(time.RFC3339)
 
-		row.Checkpoint = nextIdx
-		if stepRow.Status == "blocked" {
-			row.Status = "blocked"
-			doc["blocker"] = stepRow.Reason
-		}
-		doc["checkpoint"] = row.Checkpoint
-		doc["status"] = row.Status
 		if s.ledger != nil {
-			_ = s.ledger.AppendMissionStep(stepRow)
+			if aerr := s.ledger.AppendMissionStep(stepRow); aerr != nil {
+				if errors.Is(aerr, ledger.ErrMissionConflict) {
+					WriteAPIError(w, "request_conflict", "concurrent mission step index conflict", map[string]any{
+						"mission_id": mid, "step_id": stepID, "step_index": nextIdx,
+					})
+					return
+				}
+				WriteAPIError(w, "internal", "failed to persist mission step", nil)
+				return
+			}
 			_ = s.ledger.SaveMissionCheckpoint(ledger.MissionCheckpointRow{
 				CheckpointID: fmt.Sprintf("cp_%s_%d", mid, nextIdx),
 				MissionID:    mid,
@@ -976,9 +1214,20 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				State:        stepRow.FoldedCard,
 			})
 		}
-		_ = s.saveMissionDoc(*row, doc)
+
+		row.Checkpoint = nextIdx
+		if stepRow.Status == "blocked" {
+			row.Status = "blocked"
+			doc["blocker"] = stepRow.Reason
+		}
+		doc["checkpoint"] = row.Checkpoint
+		doc["status"] = row.Status
+		if err := s.saveMissionDoc(*row, doc); err != nil {
+			WriteAPIError(w, "internal", "failed to update mission state after step", nil)
+			return
+		}
 		s.emitMissionEvent(mid, sessionID, "mission_step_recorded", map[string]any{
-			"step_id": stepID, "step_index": nextIdx, "status": stepRow.Status, "summary": stepRow.Summary,
+			"step_id": stepID, "step_index": nextIdx, "status": stepRow.Status, "summary": stepRow.Summary, "job_id": stepRow.JobID,
 		})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "step": stepRow, "checkpoint": nextIdx})
 

@@ -78,15 +78,52 @@ func normalizeAndValidateExperimentSpec(kind string, spec map[string]any) error 
 			delete(spec, "p")
 		}
 	}
-	// Synchronous bounds checks (mirror bridge limits so callers get 400 immediately)
+	// Synchronous molecule & parameter bounds checks (RT-30: fail fast with 400
+	// before queuing an async bridge job).
+	if kind == "vqe" || kind == "vqe_repeats" || kind == "pes" || kind == "geometry_optimization" || kind == "excited_state" {
+		atomStr, _ := spec["atom"].(string)
+		if strings.TrimSpace(atomStr) == "" {
+			if rawMol, ok := spec["molecule"]; ok && rawMol != nil {
+				mol, okStr := rawMol.(string)
+				if !okStr {
+					return fmt.Errorf("molecule must be a string (H2, LiH, BeH2, or H2O)")
+				}
+				molUpper := strings.ToUpper(strings.TrimSpace(mol))
+				if molUpper != "" && molUpper != "H2" && molUpper != "LIH" && molUpper != "BEH2" && molUpper != "H2O" {
+					return fmt.Errorf("unsupported molecule %q: use H2, LiH, BeH2, H2O, or supply explicit atom coordinates", mol)
+				}
+			}
+		}
+	}
 	if bd, ok := spec["bond_distance"]; ok {
-		if f, okf := bd.(float64); !okf || f <= 0 || f > 20.0 {
-			return fmt.Errorf("bond_distance must be a number in (0, 20]")
+		minBD, maxBD := 0.0, 20.0
+		if kind == "vqe" || kind == "vqe_repeats" || kind == "pes" {
+			minBD, maxBD = 0.3, 10.0
+		}
+		f, okf := bd.(float64)
+		if !okf || f <= 0 || f < minBD || f > maxBD {
+			return fmt.Errorf("bond_distance must be a number in [%g, %g]", minBD, maxBD)
 		}
 	}
 	if sh, ok := spec["shots"]; ok {
-		if f, okf := sh.(float64); !okf || f < 1 || f > 1_000_000 {
-			return fmt.Errorf("shots must be between 1 and 1000000")
+		minShots := 1.0
+		if kind == "vqe" || kind == "vqe_repeats" || kind == "pes" {
+			minShots = 128.0
+		}
+		if f, okf := sh.(float64); !okf || f < minShots || f > 1_000_000 {
+			return fmt.Errorf("shots must be between %g and 1000000", minShots)
+		}
+	}
+	if kind == "vqe" || kind == "vqe_repeats" || kind == "pes" {
+		if lv, ok := spec["layers"]; ok {
+			if f, okf := lv.(float64); !okf || f < 1 || f > 8 {
+				return fmt.Errorf("layers must be between 1 and 8")
+			}
+		}
+		if mi, ok := spec["max_iterations"]; ok {
+			if f, okf := mi.(float64); !okf || f < 1 || f > 1000 {
+				return fmt.Errorf("max_iterations must be between 1 and 1000")
+			}
 		}
 	}
 	if kind == "qaoa" {
@@ -224,7 +261,8 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobRunner.SubmitJob(req.SessionID, jobType, json.RawMessage(params))
 	if err != nil {
-		s.idemFinishError(w, idem, http.StatusBadRequest, err.Error())
+		_, status := classifyJobSubmitError(err)
+		s.idemFinishError(w, idem, status, err.Error())
 		return
 	}
 	s.idemFinishJSON(w, idem, http.StatusCreated, map[string]any{"job": s.submittedJobView(job)})
@@ -372,7 +410,8 @@ func (s *Server) handleQAOAHardware(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobRunner.SubmitJob(sid, "qaoa_hardware", p)
 	if err != nil {
-		s.idemFinishError(w, idem, http.StatusBadRequest, err.Error())
+		_, status := classifyJobSubmitError(err)
+		s.idemFinishError(w, idem, status, err.Error())
 		return
 	}
 	s.idemFinishJSON(w, idem, http.StatusCreated, map[string]any{"job": s.submittedJobView(job)})
@@ -428,6 +467,7 @@ type hardwareVQEIntent struct {
 	SymmetryVerification bool      `json:"symmetry_verification,omitempty"`
 	TargetShots          []int     `json:"target_shots,omitempty"`
 	QWCGrouping          *bool     `json:"qwc_grouping,omitempty"`
+	EnforcePowerGate     *bool     `json:"enforce_power_gate,omitempty"`
 	CallerJurisdictions  []string  `json:"caller_jurisdictions"`
 	CallerExportClass    string    `json:"caller_export_class"`
 	ExportReviewed       bool      `json:"export_reviewed"`
@@ -506,6 +546,7 @@ func (s *Server) hardwareVQEParamsFromSource(req hardwareVQEIntent) (jobs.Hardwa
 		SymmetryVerification: req.SymmetryVerification,
 		TargetShots:          req.TargetShots,
 		QWCGrouping:          req.QWCGrouping,
+		EnforcePowerGate:     req.EnforcePowerGate,
 		Loop:                 req.Loop, MaxIterations: req.MaxIterations, AnsatzQPY: res.AnsatzQPY,
 		RequestedBackend: backend, FidelityQASM: res.AnsatzQASM,
 		MaxCostUSD: req.BudgetUSD, MandateRef: req.MandateRef, RunAllowanceID: req.RunAllowanceID,
@@ -608,7 +649,8 @@ func (s *Server) handleHardwareVQE(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobRunner.SubmitJob(sid, "hardware_experiment", p)
 	if err != nil {
-		s.idemFinishError(w, idem, http.StatusBadRequest, err.Error())
+		_, status := classifyJobSubmitError(err)
+		s.idemFinishError(w, idem, status, err.Error())
 		return
 	}
 	s.idemFinishJSON(w, idem, http.StatusCreated, map[string]any{"job": s.submittedJobView(job)})
@@ -801,7 +843,8 @@ func (s *Server) handleSpinChainHardware(w http.ResponseWriter, r *http.Request)
 	}
 	job, err := s.jobRunner.SubmitJob(sid, "spin_chain_hardware", p)
 	if err != nil {
-		s.idemFinishError(w, idem, http.StatusBadRequest, err.Error())
+		_, status := classifyJobSubmitError(err)
+		s.idemFinishError(w, idem, status, err.Error())
 		return
 	}
 	s.idemFinishJSON(w, idem, http.StatusCreated, map[string]any{"job": s.submittedJobView(job)})
@@ -984,7 +1027,8 @@ func (s *Server) handleHardwarePES(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobRunner.SubmitJob(sid, "hardware_pes", p)
 	if err != nil {
-		s.idemFinishError(w, idem, http.StatusBadRequest, err.Error())
+		_, status := classifyJobSubmitError(err)
+		s.idemFinishError(w, idem, status, err.Error())
 		return
 	}
 	s.idemFinishJSON(w, idem, http.StatusCreated, map[string]any{"job": s.submittedJobView(job)})

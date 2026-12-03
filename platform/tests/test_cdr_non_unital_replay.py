@@ -178,6 +178,7 @@ def test_phase0_stratified_folding_and_duplicate_2q_scale_refusal(monkeypatch):
         layers=2, shots=1024, seed=7, bond_distance=0.735,
         fci_exact_energy=H2_FCI_EXACT, mitigation="ZNE",
         mitigation_scales=[1.0, 1.5, 2.0, 3.0],
+        enforce_power_gate=False,
     )
     assert refused["success"] is False
     assert "2Q gates" in refused["error"]
@@ -205,6 +206,7 @@ def test_phase0_zne_receipt_separates_raw_and_trex_baselines(monkeypatch):
         theta=[0.1] * 8, pauli_coefficients=H2_COEFFS, layers=2,
         shots=1000, seed=7, bond_distance=0.735, fci_exact_energy=H2_FCI_EXACT,
         mitigation="ZNE", mitigation_scales=[1, 2, 3], readout_mitigation=True,
+        enforce_power_gate=False,
     )
     assert res["success"] is True
     mit = res["mitigation"]
@@ -406,6 +408,7 @@ def test_phase3_run_vqe_hardware_cdr_single_batch_with_per_pub_shots(monkeypatch
         live_readout_cal=True,
         symmetry_verification=True,
         target_shots=[65536, 40960],
+        enforce_power_gate=False,
     )
     assert res["success"] is True, res
     # Single governed hardware batch: 3 target QWC + 12*3 training QWC + 4 readout cal = 43 circuits!
@@ -585,6 +588,7 @@ def test_phase6_c_optimal_cdr_training_shots_cut_fit_se_below_1_3_mha(monkeypatc
             backend="ibm_fez", mitigation="CDR", cdr_training_circuits=12,
             live_readout_cal=True, symmetry_verification=True,
             target_shots=[65536, 40960],
+            enforce_power_gate=False,
         )
         assert res["success"] is True, res
         mit = res["mitigation"]
@@ -665,6 +669,7 @@ def test_phase6_native_slot_locking_preserves_heron_opt3_parity_and_refuses_coll
         layers=2, shots=1024, seed=7, bond_distance=0.735, fci_exact_energy=H2_FCI_EXACT,
         backend="ibm_fez", mitigation="CDR", cdr_training_circuits=8,
         live_readout_cal=True, symmetry_verification=True,
+        enforce_power_gate=False,
     )
     assert refused["success"] is False
     assert "2Q parity violated" in refused["error"]

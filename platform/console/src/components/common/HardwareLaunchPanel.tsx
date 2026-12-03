@@ -62,6 +62,7 @@ export function HardwareLaunchPanel({
   const [liveReadoutCal, setLiveReadoutCal] = useState(false);
   const [symmetryVerification, setSymmetryVerification] = useState(false);
   const [qwcGrouping, setQwcGrouping] = useState(false);
+  const [enforcePowerGate, setEnforcePowerGate] = useState(true);
   const [prepared, setPrepared] = useState<HardwarePrepareResult | null>(null);
   const [launched, setLaunched] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,6 +97,7 @@ export function HardwareLaunchPanel({
     if (liveReadoutCal) opts.liveReadoutCal = true;
     if (symmetryVerification) opts.symmetryVerification = true;
     if (qwcGrouping) opts.qwcGrouping = true;
+    if (!enforcePowerGate) opts.enforcePowerGate = false;
     return Object.keys(opts).length > 0 ? opts : undefined;
   };
 
@@ -233,6 +235,7 @@ export function HardwareLaunchPanel({
                   <Checkbox label="Live 4×4 readout cal" checked={liveReadoutCal} onChange={(e) => setLiveReadoutCal(e.target.checked)} />
                   <Checkbox label="Z2 symmetry filter" checked={symmetryVerification} onChange={(e) => setSymmetryVerification(e.target.checked)} />
                   <Checkbox label="QWC Pauli grouping" checked={qwcGrouping} onChange={(e) => setQwcGrouping(e.target.checked)} />
+                  <Checkbox label="Enforce statistical power gate" checked={enforcePowerGate} onChange={(e) => setEnforcePowerGate(e.target.checked)} />
                 </div>
               </div>
             )}
@@ -276,8 +279,17 @@ export function HardwareLaunchPanel({
           )}
           {powerGate && (
             <div className="font-code text-muted">
-              power gate: {String(powerGate.verdict ?? (powerGate.sufficient ? 'PASS' : 'UNDERPOWERED'))}
-              {typeof powerGate.estimated_se_mha === 'number' ? ` · est SE ${powerGate.estimated_se_mha.toFixed(2)} mHa` : ''}
+              power gate: {String(
+                powerGate.verdict
+                ?? (typeof powerGate.power_ok === 'boolean' ? (powerGate.power_ok ? 'PASS' : 'UNDERPOWERED')
+                  : (powerGate.sufficient ? 'PASS' : 'UNDERPOWERED')),
+              )}
+              {typeof (powerGate.predicted_se_mha ?? powerGate.estimated_se_mha) === 'number'
+                ? ` · est SE ${Number(powerGate.predicted_se_mha ?? powerGate.estimated_se_mha).toFixed(2)} mHa`
+                : ''}
+              {typeof powerGate.recommendation === 'string' && powerGate.recommendation
+                ? ` — ${powerGate.recommendation}`
+                : ''}
             </div>
           )}
           {jobStatusLabel(launched.status) === 'FAILED' && <div className="text-danger-ink">failed — see the job record</div>}

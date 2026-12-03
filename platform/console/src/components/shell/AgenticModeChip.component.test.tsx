@@ -45,7 +45,7 @@ describe('AgenticModeChip in a real browser', () => {
     stub({ puts });
     const screen = await render(<AgenticModeChip sessionId="s1" />);
     await expect.poll(() => screen.container.textContent).toContain('Auto');
-    const toggle = screen.getByRole('switch', { name: 'Auto agent mode' });
+    const toggle = screen.getByRole('switch', { name: /Auto agent mode/ });
     expect(toggle.element().getAttribute('aria-checked')).toBe('true');
     await toggle.click();
     await expect.poll(() => puts).toEqual(['{"enabled":false}']);
@@ -57,7 +57,7 @@ describe('AgenticModeChip in a real browser', () => {
     stub({ enabled: false, locked: true });
     const screen = await render(<AgenticModeChip sessionId="s1" />);
     await expect.poll(() => screen.container.textContent).toContain('Locked');
-    const toggle = screen.getByRole('switch', { name: 'Auto agent mode' }) as unknown as { element: () => HTMLButtonElement };
+    const toggle = screen.getByRole('switch', { name: /Auto agent mode/ }) as unknown as { element: () => HTMLButtonElement };
     expect(toggle.element().disabled).toBe(true);
   });
 

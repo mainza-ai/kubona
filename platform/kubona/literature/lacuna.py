@@ -28,17 +28,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+from kubona.safety import is_airgapped, redact_outbound_text
+
 DEFAULT_LACUNA_ENDPOINT = "https://lacuna.tiptreesystems.com/api/mcp"
 DEFAULT_TTL_SECONDS = 24 * 3600
-
-_REDACT_PATTERNS = (
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[redacted-email]"),
-    (re.compile(r"\b(?:sk|pk|tok|api|key|ghp|gho|xoxb)-[A-Za-z0-9_-]{10,}\b"), "[redacted-token]"),
-    (re.compile(r"\bBearer\s+[A-Za-z0-9._-]{8,}\b", re.IGNORECASE), "Bearer [redacted]"),
-    (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE), "[redacted-id]"),
-    (re.compile(r"\b(?:sess|ten|lab|mis|qec)_[A-Za-z0-9_-]{6,}\b"), "[redacted-id]"),
-    (re.compile(r"(?:/Users/|/home/|/var/|/tmp/)[^\s\"']+"), "[redacted-path]"),
-)
 
 _QUANTUM_TERMS = (
     "quantum", "qubit", "qec", "ldpc", "bivariate bicycle", "surface code",
@@ -61,8 +54,7 @@ class LacunaDisabledError(RuntimeError):
 
 def is_lacuna_enabled() -> bool:
     """Default-off policy (Q-70): requires explicit opt-in and air-gap off."""
-    air_gapped = (os.environ.get("KUBONA_AIR_GAPPED") or "").strip().lower() in ("1", "true", "yes")
-    if air_gapped:
+    if is_airgapped():
         return False
     enabled = (os.environ.get("KUBONA_LACUNA_ENABLED") or "0").strip().lower() in ("1", "true", "yes")
     return enabled
@@ -70,10 +62,7 @@ def is_lacuna_enabled() -> bool:
 
 def redact_query(query: str) -> str:
     """Strip PII, credentials, local paths, and tenant/session IDs from outbound queries."""
-    cleaned = str(query or "").strip()
-    for pat, repl in _REDACT_PATTERNS:
-        cleaned = pat.sub(repl, cleaned)
-    return cleaned[:400]
+    return redact_outbound_text(query, max_len=400)
 
 
 def quantum_domain_rerank(items: list[dict[str, Any]], query: str = "") -> list[dict[str, Any]]:

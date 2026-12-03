@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -34,18 +34,19 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // New claim form
-  const [subject, setSubject] = useState('weight5_bb_18_4_3');
-  const [predicate, setPredicate] = useState('ler_at_p003');
-  const [conditionsJson, setConditionsJson] = useState('{"noise":"si1000","decoder":"bplsd","rounds":2}');
-  const [valueStr, setValueStr] = useState('0.012');
-  const [ciLowStr, setCiLowStr] = useState('0.008');
-  const [ciHighStr, setCiHighStr] = useState('0.018');
-  const [shotsStr, setShotsStr] = useState('1000');
+  // New claim form (placeholders only — never pre-fill synthetic defaults, RT-23)
+  const [subject, setSubject] = useState('');
+  const [predicate, setPredicate] = useState('');
+  const [conditionsJson, setConditionsJson] = useState('');
+  const [valueStr, setValueStr] = useState('');
+  const [ciLowStr, setCiLowStr] = useState('');
+  const [ciHighStr, setCiHighStr] = useState('');
+  const [shotsStr, setShotsStr] = useState('');
   const [polarity, setPolarity] = useState<'positive' | 'negative'>('positive');
   const [evidenceRunIds, setEvidenceRunIds] = useState('');
-  const [author, setAuthor] = useState('researcher');
+  const [author, setAuthor] = useState('');
   const [lastRelation, setLastRelation] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   // Dispute resolution form
   const [resolvingId, setResolvingId] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [reconcileSummary, setReconcileSummary] = useState<{ retired: string[]; promoted: string[] } | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [c, d] = await Promise.all([
@@ -66,10 +68,15 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
           session_id: sessionId || undefined,
         }),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setClaims(c);
       setDisputes(d);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to load lab claims');
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [includeHistorical, includeProposed, sessionId]);
 
@@ -228,8 +235,8 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-caption">
-          <Field label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
-          <Field label="Predicate" value={predicate} onChange={(e) => setPredicate(e.target.value)} />
+          <Field label="Subject" placeholder="e.g. weight5_bb_18_4_3" value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <Field label="Predicate" placeholder="e.g. ler_at_p003" value={predicate} onChange={(e) => setPredicate(e.target.value)} />
           <Select
             label="Polarity"
             value={polarity}
@@ -239,16 +246,16 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
               { value: 'negative', label: 'negative' },
             ]}
           />
-          <Field label="Value" value={valueStr} onChange={(e) => setValueStr(e.target.value)} />
+          <Field label="Value" placeholder="e.g. 0.012" value={valueStr} onChange={(e) => setValueStr(e.target.value)} />
           <div className="grid grid-cols-2 gap-1.5">
-            <Field label="CI Low" value={ciLowStr} onChange={(e) => setCiLowStr(e.target.value)} />
-            <Field label="CI High" value={ciHighStr} onChange={(e) => setCiHighStr(e.target.value)} />
+            <Field label="CI Low" placeholder="0.008" value={ciLowStr} onChange={(e) => setCiLowStr(e.target.value)} />
+            <Field label="CI High" placeholder="0.018" value={ciHighStr} onChange={(e) => setCiHighStr(e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-1.5">
-            <Field label="Shots" value={shotsStr} onChange={(e) => setShotsStr(e.target.value)} />
-            <Field label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} />
+            <Field label="Shots" placeholder="1000" value={shotsStr} onChange={(e) => setShotsStr(e.target.value)} />
+            <Field label="Author" placeholder="researcher" value={author} onChange={(e) => setAuthor(e.target.value)} />
           </div>
-          <Field label="Conditions (JSON)" className="md:col-span-2" value={conditionsJson} onChange={(e) => setConditionsJson(e.target.value)} />
+          <Field label="Conditions (JSON)" placeholder='{"noise":"si1000","decoder":"bplsd","rounds":2}' className="md:col-span-2" value={conditionsJson} onChange={(e) => setConditionsJson(e.target.value)} />
           <Field label="Evidence Run IDs" placeholder="run_1, run_2" value={evidenceRunIds} onChange={(e) => setEvidenceRunIds(e.target.value)} />
         </div>
 

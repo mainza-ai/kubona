@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/secret"
 )
 
 // DefaultEndpoint is Lacuna's public MCP endpoint.
@@ -76,15 +78,38 @@ func (c *Client) initializeLocked(ctx context.Context) error {
 	return nil
 }
 
+func redactArgsValue(v any) any {
+	switch x := v.(type) {
+	case string:
+		clean, _ := secret.RedactOutboundQuery(x)
+		return clean
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			out[k] = redactArgsValue(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = redactArgsValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 // Call invokes one read-only tool and decodes the text content as JSON when
-// possible.
+// possible. All string arguments are redacted before leaving the host.
 func (c *Client) Call(ctx context.Context, tool string, args map[string]any) (any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.initializeLocked(ctx); err != nil {
 		return nil, err
 	}
-	raw, err := c.rpcLocked(ctx, "tools/call", map[string]any{"name": tool, "arguments": args})
+	safeArgs, _ := redactArgsValue(args).(map[string]any)
+	raw, err := c.rpcLocked(ctx, "tools/call", map[string]any{"name": tool, "arguments": safeArgs})
 	if err != nil {
 		return nil, err
 	}

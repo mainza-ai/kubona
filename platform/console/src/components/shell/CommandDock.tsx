@@ -624,7 +624,7 @@ export const CommandDock = React.memo(function CommandDock({
           {sessionId && (
             <button
               type="button"
-              aria-label="Session memory"
+              aria-label={rememberedCount > 0 ? `Session memory — Remembered (${rememberedCount})` : 'Session memory'}
               aria-expanded={morph === 'memory'}
               onClick={() => setMorph((prev) => (prev === 'memory' ? null : 'memory'))}
               className={`mb-0.5 inline-flex h-8 shrink-0 items-center gap-1 rounded-row px-2 text-[12px] transition-colors ${
@@ -643,7 +643,8 @@ export const CommandDock = React.memo(function CommandDock({
           <div className="mb-0.5 inline-flex items-center">
             <button
               type="button"
-              aria-label="Open Model Hub"
+              data-testid="open-model-hub"
+              aria-label={effectiveModelLabel === 'Model Hub' ? 'Open Model Hub' : `Open Model Hub — ${effectiveModelLabel}`}
               title={activeModelName ? `Active Copilot model: ${activeModelName}` : 'Switch active Copilot model or open LLM Settings'}
               onClick={() => {
                 if (morph === 'model') {

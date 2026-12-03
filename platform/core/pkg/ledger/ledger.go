@@ -844,6 +844,8 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE experiment_plans ADD COLUMN reviewed_at TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE experiment_plans ADD COLUMN risk_categories_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE discovery_claims ADD COLUMN kind TEXT NOT NULL DEFAULT 'qec_code'`,
+		`ALTER TABLE qec_runs ADD COLUMN circuit_qubits INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE qec_runs ADD COLUMN d_circ INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, stmt := range addColumns {
 		if err := execMigration(db, stmt, "duplicate column name"); err != nil {

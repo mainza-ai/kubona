@@ -185,7 +185,7 @@ describe('LLMSettings model management (M2) in a real browser', () => {
     });
 
     const screen = await mount();
-    const toggle = screen.getByLabelText('Toggle DSML tool-invocation fallback');
+    const toggle = screen.getByLabelText(/DSML fallback: .*toggle tool-invocation fallback/);
     await expect.element(toggle).toBeVisible();
     expect(bodyText(screen)).not.toContain('KILLED');
 
@@ -468,7 +468,7 @@ describe('LLMSettings Phase-2/3 discovery, verify race guard, failover, profiles
     });
 
     const screen = await mount();
-    const verify = screen.getByLabelText('Verify NVIDIA NIM');
+    const verify = screen.getByLabelText(/verify NVIDIA NIM/);
     await expect.element(verify).toBeVisible();
 
     // Two clicks in one task, before React commits `disabled`: the real
@@ -540,7 +540,7 @@ describe('LLMSettings Phase-2/3 discovery, verify race guard, failover, profiles
     await card.getByRole('button', { name: /attach/i }).click();
     await expect.element(screen.getByLabelText('Ollama default model')).toHaveValue('qwen2.5:14b');
     await expect
-      .poll(() => screen.getByLabelText('Toggle Ollama').element().textContent)
+      .poll(() => screen.getByLabelText(/toggle Ollama/).element().textContent)
       .toBe('ENABLED');
   });
 

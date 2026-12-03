@@ -80,7 +80,7 @@ export function AgenticModeChip({ sessionId }: { sessionId?: string | null }) {
       <Button
         role="switch"
         aria-checked={state?.enabled === true}
-        aria-label="Auto agent mode"
+        aria-label={`Auto agent mode: ${label}`}
         disabled={state === null || state.locked}
         title={title}
         onClick={() => void toggle()}

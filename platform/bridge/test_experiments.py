@@ -114,6 +114,7 @@ def test_hardware_vqe_uses_one_batch_and_measures_every_term(monkeypatch):
         bond_distance=0.7414,
         fci_exact_energy=-0.6,
         backend="ibm-test",
+        enforce_power_gate=False,
     )
     assert res["success"] is True
     assert res["hardware"] is True
@@ -206,6 +207,7 @@ def test_hardware_vqe_zne_extrapolates_energy_from_measured_terms(monkeypatch):
         layers=2, shots=512, seed=7, bond_distance=0.7414,
         fci_exact_energy=-0.75, backend="ibm-test",
         mitigation="ZNE", mitigation_scales=[1, 3, 5],
+        enforce_power_gate=False,
     )
     assert res["success"] is True
     assert res["mitigated"] is True
@@ -280,6 +282,7 @@ def test_hardware_vqe_can_measure_a_nature_ansatz_qasm(monkeypatch):
         molecule="LiH", ansatz_qasm=qasm, constant_energy=-7.0, layers=0,
         shots=512, seed=7, bond_distance=1.5, fci_exact_energy=-7.0,
         backend="ibm-test",
+        enforce_power_gate=False,
     )
     assert res["success"] is True
     assert res["molecule"] == "LiH"

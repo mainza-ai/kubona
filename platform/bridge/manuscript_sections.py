@@ -320,7 +320,7 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
     if has_hw and cal_by_backend:
         tlines = [
             r"\subsection*{Quantum Processor Calibration Profile}",
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlccc@{}}",
@@ -329,8 +329,9 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
             r"\midrule",
         ]
         for be, info in sorted(cal_by_backend.items()):
+            snap_tex = latex_escape(info["snap"]).replace(r"\_", r"\_\allowbreak ")
             tlines.append(
-                f"{latex_escape(be)} & \\texttt{{{latex_escape(info['snap'][:18])}}} & "
+                f"{latex_escape(be)} & \\texttt{{{snap_tex}}} & "
                 f"{latex_escape(info['calibrated_at'])} & {info['fresh']} & "
                 f"{fmt_num(info['two_q'], 5)} & {fmt_num(info['readout'], 4)} \\\\"
             )
@@ -471,7 +472,7 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
     if isinstance(admet_rows, list) and admet_rows:
         alines = [
             r"\subsection*{ADMET \& PAINS Candidate Triage}",
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrrr>{\raggedright\arraybackslash}X@{}}",
@@ -511,7 +512,7 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(hyps, list) and hyps:
         hlines = [
             r"\subsection*{Hypothesis Registry \& Elo Tournament}",
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlr@{}}",
@@ -541,7 +542,7 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(preds, list) and preds:
         plines = [
             r"\subsection*{Pre-Registered Prediction Vault \& Calibration}",
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrr@{}}",
@@ -706,7 +707,7 @@ def build_economics_governance_section(rows: List[Dict[str, Any]], evidence: Dic
     lines = [
         "For enterprise, industrial, and funding-agency evaluation (e.g., DARPA QBI utility-scale V\\&V), "
         "scientific accuracy must be weighed alongside execution cost and governance integrity.",
-        r"\begin{table*}[tp]",
+        r"\begin{table*}[htbp]",
         r"\centering\small",
         r"\setlength{\tabcolsep}{5pt}",
         r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}",
@@ -743,7 +744,7 @@ def build_appendix_provenance(rows: List[Dict[str, Any]]) -> str:
         part_label = "" if len(rows) <= chunk_size else f" (Part {chunk_idx // chunk_size + 1})"
         lbl_tex = r"\label{tab:full-provenance}" if chunk_idx == 0 else ""
         lines = [
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{3.5pt}",
             r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xlr@{}}",

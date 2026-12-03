@@ -46,6 +46,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/metasearch"
 	"github.com/mainza-ai/kubona/core/pkg/qir"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
+	"github.com/mainza-ai/kubona/core/pkg/secret"
 	"github.com/mainza-ai/kubona/core/pkg/session"
 	"github.com/mainza-ai/kubona/core/pkg/skills"
 	"github.com/mainza-ai/kubona/core/pkg/supervisor"
@@ -118,6 +119,7 @@ type Server struct {
 	// Edge rate limiters (B0-2): per-server instances so tests stay
 	// isolated; see edge_auth.go for budgets.
 	signLimiter   *rateLimiter
+	missionLocks  sync.Map // map[missionID]*sync.Mutex for fail-fast concurrent step exclusion (RT-07)
 	verifyLimiter *rateLimiter
 	// R4: the tenants/grants mutations had no limiter at all. Human-paced
 	// budgets — these are operator actions, never machine loops.
@@ -1174,7 +1176,18 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "not_ready", "database unavailable: "+err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ready": true})
+	resp := map[string]any{"ready": true}
+	if sock := strings.TrimSpace(os.Getenv(sandbox.SidecarSocketEnv)); sock != "" {
+		sbCtx, sbCancel := context.WithTimeout(r.Context(), 1*time.Second)
+		ok, reason := sandbox.NewSidecarClient(sock).Health(sbCtx)
+		sbCancel()
+		if !ok {
+			resp["degraded_capabilities"] = []map[string]any{
+				{"capability": "sandboxd", "available": false, "reason": reason},
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleCapabilities serves runtime discovery (I5) with the build-time
@@ -2134,14 +2147,16 @@ func (s *Server) handleHarnesses(w http.ResponseWriter, r *http.Request) {
 // record carries real year/citation values — never placeholders.
 func (s *Server) handleLiterature(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	query := r.URL.Query().Get("query")
-	if query == "" {
+	rawQuery := strings.TrimSpace(r.URL.Query().Get("query"))
+	if rawQuery == "" {
 		http.Error(w, "query is required", http.StatusBadRequest)
 		return
 	}
+	query, _ := secret.RedactOutboundQuery(rawQuery)
 	limit := 5
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 25 {
@@ -2151,6 +2166,10 @@ func (s *Server) handleLiterature(w http.ResponseWriter, r *http.Request) {
 	bridge := s.bridgeClient()
 	if bridge == nil {
 		writeBridgeUnavailable(w, "literature_grounding", "bridge client is nil.")
+		return
+	}
+	if s.isAirGapped() {
+		WriteAPIError(w, "forbidden", "literature grounding is blocked by the sovereign air-gap", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -2173,7 +2192,7 @@ func (s *Server) handleLiterature(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"records": records, "cached": resp.Cached, "query": query,
+		"records": records, "cached": resp.Cached, "query": query, "redacted": query != rawQuery,
 	})
 }
 
@@ -2627,6 +2646,11 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasSuffix(id, "/messages") {
 		sessionID := strings.TrimSuffix(id, "/messages")
+		if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+			w.Header().Set("Allow", "GET, DELETE")
+			WriteAPIError(w, "method_not_allowed", "messages supports GET and DELETE", nil)
+			return
+		}
 		// T-09b: known session — bind caller to session tenant. Ghosts
 		// keep legacy behavior; the clear-chat DELETE is destruction,
 		// so it takes the same gate as the read.
@@ -2653,6 +2677,11 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(id, "/campaign/synthesize") {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			WriteAPIError(w, "method_not_allowed", "campaign/synthesize supports POST", nil)
+			return
+		}
 		sessionID := strings.TrimSuffix(id, "/campaign/synthesize")
 		var req struct {
 			Prompt string `json:"prompt"`
@@ -2698,6 +2727,11 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 	// repair_required row means an executor was interrupted; it is never
 	// presented as completed.
 	if strings.HasSuffix(id, "/workflows") {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			WriteAPIError(w, "method_not_allowed", "workflows supports GET", nil)
+			return
+		}
 		sessionID := strings.TrimSuffix(id, "/workflows")
 		if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
 			return
@@ -2896,6 +2930,11 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(id, "/campaign/versions") {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			WriteAPIError(w, "method_not_allowed", "campaign/versions supports GET", nil)
+			return
+		}
 		sessionID := strings.TrimSuffix(id, "/campaign/versions")
 		// T-09b: ghosts resolve to an empty list (documented contract);
 		// known sessions bind caller to session tenant.
@@ -2923,6 +2962,11 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(id, "/campaign") {
+		if r.Method != http.MethodGet && r.Method != http.MethodPut {
+			w.Header().Set("Allow", "GET, PUT")
+			WriteAPIError(w, "method_not_allowed", "campaign supports GET and PUT", nil)
+			return
+		}
 		sessionID := strings.TrimSuffix(id, "/campaign")
 		// T-09b: known session — bind caller to session tenant. Ghosts
 		// keep legacy behavior below (state serve or synthesize path).
@@ -7675,7 +7719,8 @@ func (s *Server) runDirectComputeJob(w http.ResponseWriter, r *http.Request,
 	s.jobRunner.Start()
 	job, err := s.jobRunner.SubmitJob(sessionID, jobType, params)
 	if err != nil {
-		WriteAPIError(w, "bad_request", err.Error(), nil)
+		code, _ := classifyJobSubmitError(err)
+		WriteAPIError(w, code, err.Error(), nil)
 		return nil, false
 	}
 	deadline := time.Now().Add(30 * time.Second)

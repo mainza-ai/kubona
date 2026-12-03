@@ -25,6 +25,7 @@ const (
 	SidecarSocketEnv  = "KUBONA_SANDBOX_SOCKET"
 	SidecarRunPath    = "/v1/run"
 	SidecarHealthPath = "/health"
+	SidecarLivePath   = "/livez"
 	maxSidecarBody    = 8 << 20
 )
 
@@ -153,9 +154,27 @@ type SidecarServer struct {
 
 func (s *SidecarServer) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc(SidecarLivePath, s.handleLive)
 	mux.HandleFunc(SidecarHealthPath, s.handleHealth)
 	mux.HandleFunc(SidecarRunPath, s.handleRun)
 	return http.MaxBytesHandler(mux, maxSidecarBody)
+}
+
+// handleLive reports process liveness (200) separate from runtime readiness (/health).
+// /health and /v1/run remain strictly fail-closed 503 when runsc is absent (RT-20).
+func (s *SidecarServer) handleLive(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	available, reason := s.available()
+	writeSidecarJSON(w, http.StatusOK, map[string]any{
+		"alive":     true,
+		"available": available,
+		"reason":    reason,
+		"runtime":   s.Runtime,
+		"image":     s.Image,
+	})
 }
 
 func (s *SidecarServer) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +207,11 @@ func (s *SidecarServer) available() (bool, string) {
 	if err != nil {
 		return false, "Docker daemon is not reachable from sandboxd"
 	}
-	if !bytes.Contains(out, []byte(`"`+rt+`"`)) {
+	var runtimes map[string]any
+	if jerr := json.Unmarshal(bytes.TrimSpace(out), &runtimes); jerr != nil {
+		return false, "Docker daemon returned invalid runtimes JSON"
+	}
+	if _, ok := runtimes[rt]; !ok {
 		return false, fmt.Sprintf("Docker daemon does not advertise the %s runtime", rt)
 	}
 	return true, ""

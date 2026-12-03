@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/secret"
 )
 
 // Notify posts one operated alert to KUBONA_ALERT_WEBHOOK_URL. It is
@@ -19,8 +21,9 @@ func Notify(ctx context.Context, event, severity, detail string) {
 	if url == "" {
 		return
 	}
+	safeDetail, _ := secret.RedactPII(detail)
 	body, _ := json.Marshal(map[string]string{
-		"text":     "Kubona alert [" + severity + "] " + event + ": " + detail,
+		"text":     "Kubona alert [" + severity + "] " + event + ": " + safeDetail,
 		"event":    event,
 		"severity": severity,
 	})

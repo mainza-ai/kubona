@@ -57,6 +57,7 @@ services:
     <<: *default-hardening
     environment:
       KUBONA_ENV: "production"
+      KUBONA_AIR_GAPPED: ${KUBONA_AIR_GAPPED:-}
       HOME: /tmp
       XDG_CACHE_HOME: /tmp/.cache
       # The Python job store (jobs.jsonl) must survive bridge restarts. HOME
@@ -168,6 +169,7 @@ services:
     command: ["--bind", "0.0.0.0", "--port", "8080"]
     environment:
       KUBONA_ENV: "production"
+      KUBONA_AIR_GAPPED: ${KUBONA_AIR_GAPPED:-}
       # Bridge dial: --bridge flag intentionally left at its default
       # (localhost:50051) so KUBONA_BRIDGE_SOCKET takes precedence in
       # kubonad's dial logic — the Go side joins the same UDS, never TCP.

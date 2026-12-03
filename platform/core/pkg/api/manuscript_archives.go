@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/prov"
 )
 
 func manuscriptArtifactMIME(name string) string {
@@ -276,7 +277,7 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 	// the conservative default for a deposit bundle.
 	bundleTrack := "empirical"
 	if ev := parseManuscriptEvidence(ms.EvidenceJSON); ev != nil {
-		if rt, _ := ev["_review_track"].(string); strings.EqualFold(rt, "formal") {
+		if rt, _ := ev["_review_track"].(string); strings.EqualFold(rt, "formal") || strings.EqualFold(rt, "formal_proof") {
 			bundleTrack = "formal"
 		}
 	}
@@ -285,24 +286,71 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 		_ = writeEntry(".zenodo.json", raw)
 	}
 	names := make([]string, 0, len(ms.Artifacts))
+	seen := map[string]bool{".zenodo.json": true}
 	for _, a := range ms.Artifacts {
 		if a.Name != "" {
 			names = append(names, a.Name)
 		}
 	}
 	sort.Strings(names)
+	var hasParts []map[string]any
 	for _, name := range names {
 		raw, _, gerr := s.ledger.GetManuscriptArtifact(sessionID, id, name)
 		if gerr != nil {
 			continue
 		}
 		clean := path.Clean(strings.TrimPrefix(name, "/"))
-		// The deposit staging artifact already contains the same metadata;
-		// writing it again would create an ambiguous duplicate ZIP entry.
-		if clean == ".zenodo.json" {
+		if seen[clean] {
 			continue
 		}
+		seen[clean] = true
 		_ = writeEntry(clean, raw)
+		hasParts = append(hasParts, map[string]any{"@id": clean})
+	}
+	// RT-25: include RO-Crate / PROV-JSON / CRediT manifests in the deposit bundle
+	// so the Data Availability statement matches archived filenames verbatim.
+	pbBundle := s.buildManuscriptProvBundle(sessionID, ms)
+	if !seen["prov.json"] {
+		if raw, err := json.MarshalIndent(prov.BuildPROVJSON(pbBundle), "", "  "); err == nil {
+			_ = writeEntry("prov.json", raw)
+			hasParts = append(hasParts, map[string]any{"@id": "prov.json"})
+		}
+	}
+	if !seen["credit.json"] {
+		creditDoc := map[string]any{
+			"version":      "credit-v1",
+			"contributors": prov.Contributors(pbBundle),
+		}
+		if raw, err := json.MarshalIndent(creditDoc, "", "  "); err == nil {
+			_ = writeEntry("credit.json", raw)
+			hasParts = append(hasParts, map[string]any{"@id": "credit.json"})
+		}
+	}
+	if !seen["ro-crate-metadata.json"] {
+		roCrate := map[string]any{
+			"@context": "https://w3id.org/ro/crate/1.1/context",
+			"@graph": append([]map[string]any{
+				{
+					"@id":        "ro-crate-metadata.json",
+					"@type":      "CreativeWork",
+					"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
+					"about":      map[string]any{"@id": "./"},
+				},
+				{
+					"@id":           "./",
+					"@type":         "Dataset",
+					"name":          ms.Title,
+					"description":   ms.Abstract,
+					"datePublished": ms.CreatedAt,
+					"identifier":    ms.ID,
+					"contentHash":   ms.ContentHash,
+					"hasPart":       hasParts,
+				},
+			}, prov.ProvOGraph(pbBundle)...),
+		}
+		if raw, err := json.MarshalIndent(roCrate, "", "  "); err == nil {
+			_ = writeEntry("ro-crate-metadata.json", raw)
+		}
 	}
 	if err := zw.Close(); err != nil {
 		WriteAPIError(w, "internal", "deposit bundle ZIP failed: "+err.Error(), nil)

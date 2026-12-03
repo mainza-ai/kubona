@@ -257,8 +257,6 @@ class ScientificManuscript:
         out.append(r"\usepackage{seqsplit}")
         out.append(r"\usepackage{url}")
         out.append(r"\usepackage[numbers,sort&compress]{natbib}")
-        if self.structured_authors:
-            out.append(r"\usepackage{authblk}")
         out.append(r"\usepackage{xcolor}")
         out.append(r"\usepackage{colortbl}")
         out.append(r"\usepackage{caption}")
@@ -313,28 +311,44 @@ class ScientificManuscript:
         out.append(f"\\title{{{full_title}}}")
 
         if self.structured_authors:
+            # RT-03: render all structured authors in ONE deterministic \author{...} block
+            # (never relying on authblk, which dropped earlier authors under twocolumn).
             affil_index: Dict[str, int] = {}
             affil_order: List[str] = []
-            for idx, auth in enumerate(self.structured_authors):
-                name = _escape_latex(str(auth.get("name") or "Kubona Researcher"))
+            author_entries: List[str] = []
+            has_corresponding = False
+            for auth in self.structured_authors:
+                name = _escape_latex(str(auth.get("name") or "Kubona Researcher").strip())
                 affil = str(auth.get("affiliation") or "").strip()
                 orcid = str(auth.get("orcid") or "").strip()
-                star = r"$^*$" if auth.get("corresponding") else ""
-                orcid_tex = (
-                    rf" \href{{https://orcid.org/{orcid}}}{{\footnotesize\texttt{{[ORCID]}}}}"
-                    if orcid else ""
-                )
+                orcid_clean = orcid.removeprefix("https://orcid.org/").removeprefix("http://orcid.org/").strip()
+                is_corr = bool(auth.get("corresponding"))
+                if is_corr:
+                    has_corresponding = True
+                sup_parts: List[str] = []
                 if affil:
                     if affil not in affil_index:
                         affil_index[affil] = len(affil_order) + 1
                         affil_order.append(affil)
-                    out.append(rf"\author[{affil_index[affil]}]{{{name}{star}{orcid_tex}}}")
-                else:
-                    out.append(rf"\author{{{name}{star}{orcid_tex}}}")
-            for i, affil in enumerate(affil_order, 1):
-                out.append(rf"\affil[{i}]{{{_escape_latex(affil)}}}")
-            out.append(r"\renewcommand\Authfont{\normalsize}")
-            out.append(r"\renewcommand\Affilfont{\small\color{kubonaSlate}}")
+                    sup_parts.append(str(affil_index[affil]))
+                if is_corr:
+                    sup_parts.append("*")
+                sup_tex = rf"\textsuperscript{{{','.join(sup_parts)}}}" if sup_parts else ""
+                orcid_tex = (
+                    rf" \href{{https://orcid.org/{orcid_clean}}}{{\footnotesize\texttt{{({_escape_latex(orcid_clean)})}}}}"
+                    if orcid_clean else ""
+                )
+                author_entries.append(f"{name}{sup_tex}{orcid_tex}")
+            block_lines = [", ".join(author_entries)]
+            if affil_order:
+                affil_lines = [
+                    rf"\textsuperscript{{{i}}}{_escape_latex(affil)}"
+                    for i, affil in enumerate(affil_order, 1)
+                ]
+                block_lines.append(r"\small\color{kubonaSlate}" + r" \\ ".join(affil_lines))
+            if has_corresponding:
+                block_lines.append(r"\footnotesize\color{kubonaSlate}\textsuperscript{*}Corresponding author.")
+            out.append(r"\author{" + " \\\\[0.45em]\n".join(block_lines) + "}")
         else:
             author_str = " \\and ".join(self.authors)
             out.append(f"\\author{{{author_str}}}")

@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import itertools
-import re
 from dataclasses import dataclass
 from typing import Any
+
+from kubona.safety import screen_dual_use, screen_record_dual_use
 
 from .atoms import ExperimentAtom, extract_experiment_atoms
 from .scoring import (
@@ -24,11 +25,6 @@ from .scoring import (
     compute_execution_availability,
     f_beta_alienness,
     vendi_score,
-)
-
-_PROHIBITED_DUAL_USE = re.compile(
-    r"\b(bioweapon|chemical\s+weapon|nerve\s+agent|sarin|vx\s+agent|novichok|anthrax|uranium\s+enrichment|zero-day|ransomware)\b",
-    re.IGNORECASE,
 )
 
 
@@ -137,7 +133,9 @@ def _decode_triple_to_hypothesis(
     if not tractability:
         tractability.append("executable within local $0.00 simulator budget")
 
-    dual_use = "prohibited" if _PROHIBITED_DUAL_USE.search(statement) else "clear"
+    dual_use, _ = screen_dual_use(statement)
+    if dual_use != "prohibited":
+        dual_use = "clear"
     return AlienProposal(
         proposal_id=pid,
         tenant_id=tenant_id,
@@ -171,8 +169,42 @@ def sample_alien_hypotheses(
     Returns extracted atoms, top-K diverse Alien proposals (with greedy Vendi
     diversity maximization), Vendi Score, and collapse warning if diversity drops.
     """
-    atoms, docs = extract_experiment_atoms(records, tenant_id=tenant_id)
+    safe_records: list[dict[str, Any]] = []
+    rejected_dual_use: list[str] = []
+    for rec in records:
+        risk_level, reason = screen_record_dual_use(rec)
+        if risk_level == "prohibited":
+            rejected_dual_use.append(reason)
+            continue
+        safe_records.append(rec)
+
+    if records and not safe_records and rejected_dual_use:
+        return {
+            "tenant_id": tenant_id,
+            "atom_count": 0,
+            "document_count": 0,
+            "atoms": [],
+            "proposals": [],
+            "vendi_diversity": 0.0,
+            "mode_collapse_warning": False,
+            "dual_use_status": "prohibited",
+            "dual_use_reason": rejected_dual_use[0],
+            "note": f"Refused fail-closed: {rejected_dual_use[0]}",
+        }
+
+    atoms, docs = extract_experiment_atoms(safe_records, tenant_id=tenant_id)
+    doc_sigs = [
+        tuple(sorted(f"{a.atom_type}:{a.label}" for a in d.atoms))
+        for d in docs
+        if d.atoms
+    ]
+    unique_doc_ratio = (len(set(doc_sigs)) / len(doc_sigs)) if doc_sigs else 0.0
+    corpus_vendi = vendi_score([set(sig) for sig in doc_sigs]) if doc_sigs else 0.0
+
     if len(atoms) < 3:
+        collapse_reasons: list[str] = []
+        if len(doc_sigs) >= 3 and unique_doc_ratio <= 0.35:
+            collapse_reasons.append(f"redundant source corpus (unique_ratio={unique_doc_ratio:.2f})")
         return {
             "tenant_id": tenant_id,
             "atom_count": len(atoms),
@@ -183,7 +215,10 @@ def sample_alien_hypotheses(
             ],
             "proposals": [],
             "vendi_diversity": 0.0,
-            "mode_collapse_warning": False,
+            "corpus_vendi_diversity": round(corpus_vendi, 4),
+            "unique_document_ratio": round(unique_doc_ratio, 4),
+            "mode_collapse_warning": bool(collapse_reasons),
+            "mode_collapse_reasons": collapse_reasons,
             "note": "Need at least 3 distinct Experiment Atoms to sample alien triples.",
         }
 
@@ -243,7 +278,30 @@ def sample_alien_hypotheses(
         selected_sets.append(chosen_set)
 
     v_score = vendi_score(selected_sets)
-    collapse_warn = len(selected) >= 3 and v_score < (0.55 * len(selected))
+    mean_cog = (
+        sum(p.cognitive_availability for p in selected) / len(selected)
+        if selected
+        else 0.0
+    )
+    mean_alien = (
+        sum(p.alienness_score for p in selected) / len(selected)
+        if selected
+        else 0.0
+    )
+    all_exact_habit = bool(selected) and all(p.cognitive_availability >= 0.9 for p in selected)
+
+    collapse_reasons: list[str] = []
+    if len(selected) >= 3 and v_score < (0.55 * len(selected)):
+        collapse_reasons.append(f"proposal Vendi diversity {v_score:.2f} below {0.55 * len(selected):.2f}")
+    if len(doc_sigs) >= 3 and (corpus_vendi < 1.35 or unique_doc_ratio <= 0.35):
+        collapse_reasons.append(
+            f"source corpus redundancy (corpus_vendi={corpus_vendi:.2f}, unique_ratio={unique_doc_ratio:.2f})"
+        )
+    if selected and (all_exact_habit or mean_alien < 0.05):
+        collapse_reasons.append(
+            f"zero-novelty habit exhaustion (mean_cog={mean_cog:.2f}, mean_alienness={mean_alien:.3f})"
+        )
+    collapse_warn = bool(collapse_reasons)
 
     return {
         "tenant_id": tenant_id,
@@ -256,7 +314,11 @@ def sample_alien_hypotheses(
         ],
         "proposals": [p.to_dict() for p in selected],
         "vendi_diversity": v_score,
+        "corpus_vendi_diversity": round(corpus_vendi, 4),
+        "unique_document_ratio": round(unique_doc_ratio, 4),
+        "mean_cognitive_availability": round(mean_cog, 4),
         "mode_collapse_warning": collapse_warn,
+        "mode_collapse_reasons": collapse_reasons,
     }
 
 

@@ -195,7 +195,13 @@ var fallbackCatalog = []HFModelSummary{
 }
 
 func isHFAirGapped() bool {
-	return strings.TrimSpace(os.Getenv("KUBONA_AIRGAP")) == "1"
+	for _, name := range []string{"KUBONA_AIR_GAPPED", "KUBONA_AIRGAP", "KUBONA_OFFLINE"} {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+		case "1", "true", "yes", "on":
+			return true
+		}
+	}
+	return false
 }
 
 func isLoopbackResolveBase(raw string) bool {

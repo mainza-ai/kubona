@@ -42,7 +42,7 @@ describe('ArenaHud workbench kill switch in a real browser', () => {
       .element(screen.getByRole('tab', { name: 'Workbench' }))
       .toHaveAttribute('aria-selected', 'true');
 
-    const campaign = screen.getByRole('button', { name: 'Switch campaign' });
+    const campaign = screen.getByRole('button', { name: /^Switch campaign/ });
     await expect.element(campaign).toBeVisible();
     await expect.element(campaign).toHaveTextContent('Alpha Campaign');
     expect(campaign.element().getAttribute('title')).toBe('Campaign: Alpha Campaign');

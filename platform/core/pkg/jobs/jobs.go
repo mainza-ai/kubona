@@ -1412,15 +1412,41 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		// can expose a latency budget instead of silently dropping it.
 		runtimeS = decoderLatencyUs * float64(shots) / 1e6
 	}
+	codeN := int(numField(res, "code_n", "n"))
+	circuitQubits := int(numField(res, "circuit_qubits", "total_qubits"))
+	kVal := int(numField(res, "k"))
+	dCirc := int(numField(res, "d_circ"))
+	dKind := strings.ToLower(strings.TrimSpace(strField(res, "d_kind")))
+	verifiedMagic, _ := res["verified"].(bool)
+	dProved := 0
+	if dKind == "proved" {
+		dProved = int(numField(res, "d", "d_exact"))
+	} else if de := int(numField(res, "d_exact")); de > 0 {
+		dProved = de
+	} else if j.JobType == "qec_magic_state_search" && verifiedMagic {
+		dProved = int(numField(res, "d", "d_lower_bound"))
+	}
+	measStatus := "valid"
+	sciOutcome := "supports"
+	if kVal <= 0 {
+		measStatus = "invalid"
+		sciOutcome = "degenerate_k0"
+		dProved = 0
+	} else if j.JobType == "qec_magic_state_search" && !verifiedMagic {
+		sciOutcome = "inconclusive"
+		dProved = 0
+	}
 	rec := ledger.QecRunRecord{
 		RunID:                "qec_" + j.ID,
 		SessionID:            j.SessionID,
 		CampaignID:           j.SessionID,
 		CodeCanonicalHash:    codeHash,
 		CodeFamily:           family,
-		N:                    int(numField(res, "n", "total_qubits")),
-		K:                    int(numField(res, "k")),
-		DProved:              int(numField(res, "d", "d_exact", "d_lower_bound")),
+		N:                    codeN,
+		K:                    kVal,
+		DProved:              dProved,
+		CircuitQubits:        circuitQubits,
+		DCirc:                dCirc,
 		ScheduleID:           schedID,
 		NoiseModel:           noiseModel,
 		Decoder:              decoder,
@@ -1437,8 +1463,8 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		RuntimeS:             runtimeS,
 		ArtifactManifestHash: strField(res, "manifest_hash", "artifact_sha256"),
 		ExecutionStatus:      "completed",
-		MeasurementStatus:    "valid",
-		ScientificOutcome:    "supports",
+		MeasurementStatus:    measStatus,
+		ScientificOutcome:    sciOutcome,
 		Notes:                fmt.Sprintf("auto-recorded from job %s (%s); decoder_latency_us=%.3f", j.ID, j.JobType, decoderLatencyUs),
 	}
 	_, _ = r.ledger.RecordQecRun(rec)

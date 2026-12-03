@@ -169,6 +169,9 @@ func signAdminAction(t *testing.T, priv ed25519.PrivateKey, pubHex, tenantID, ac
 func TestConsoleProviderContracts(t *testing.T) {
 	srv, _, sessionID, cleanup := newProviderContractServer(t)
 	defer cleanup()
+	if _, _, err := srv.llmSettings.SetAirGapped(false, srv.ledger.DB()); err != nil {
+		t.Fatalf("disable air-gap for provider contract check: %v", err)
+	}
 	handler := srv.Handler()
 	rewriteMsg, err := srv.sessionMgr.AddMessage(sessionID, "user", "rewrite me", nil)
 	if err != nil {
