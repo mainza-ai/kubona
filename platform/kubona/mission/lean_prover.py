@@ -39,7 +39,40 @@ from kubona.mission.math_service import (
 DEFAULT_PROVER_IMAGE = "kubona-lean:4.36.0"
 DEFAULT_LIBRARY_INDEX = Path(__file__).resolve().parents[2] / "lean" / "KubonaLibrary" / "index.json"
 
-_FORBIDDEN_PROOF_AXIOMS = ("sorryAx", "sorry", "admit", "native_decide", "unsafe", "implemented_by")
+PERMITTED_KERNEL_AXIOMS = frozenset({"propext", "Quot.sound", "Classical.choice"})
+
+_FORBIDDEN_PROOF_AXIOMS = (
+    "sorryAx",
+    "sorry",
+    "admit",
+    "axiom",
+    "constant",
+    "native_decide",
+    "unsafe",
+    "implemented_by",
+    "extern",
+    "csimp",
+    "macro",
+    "elab",
+    "syntax",
+    "run_cmd",
+)
+
+_FORBIDDEN_DIRECTIVES_RE = (
+    ("eval_directive", re.compile(r"#eval\b")),
+    ("import_lean_meta", re.compile(r"(?m)^\s*import\s+Lean(?:\.|\b)")),
+)
+
+_THEOREM_DECL_RE = re.compile(
+    r"(?m)^\s*(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_'.]*)"
+)
+
+_AXIOMS_LINE_RE = re.compile(
+    r"^'([^']+)'\s+depends\s+on\s+axioms:\s*\[([^\]]*)\]\s*$"
+)
+_NO_AXIOMS_LINE_RE = re.compile(
+    r"^'([^']+)'\s+does\s+not\s+depend\s+on\s+any\s+axioms\s*$"
+)
 
 
 @dataclass
@@ -74,8 +107,21 @@ class PremiseGraphIndex:
 
     @classmethod
     def from_kubona_library(cls, index_path: str | Path | None = None) -> "PremiseGraphIndex":
-        p = Path(index_path) if index_path else DEFAULT_LIBRARY_INDEX
+        candidates: list[Path] = []
+        if index_path:
+            candidates.append(Path(index_path))
+        env_idx = (os.environ.get("KUBONA_LEAN_LIBRARY_INDEX") or "").strip()
+        if env_idx:
+            candidates.append(Path(env_idx))
+        candidates.extend([
+            DEFAULT_LIBRARY_INDEX,
+            Path("/app/lean/KubonaLibrary/index.json"),
+            Path.cwd() / "lean" / "KubonaLibrary" / "index.json",
+            Path.cwd().parent / "lean" / "KubonaLibrary" / "index.json",
+        ])
+        p = next((c for c in candidates if c.exists()), candidates[0])
         idx = cls()
+        idx.source_path = p
         if not p.exists():
             return idx
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -279,14 +325,36 @@ class LeanProverService:
         else:
             self.use_docker = bool(use_docker)
 
+    def _docker_image_present(self) -> bool:
+        try:
+            proc = subprocess.run(
+                ["docker", "image", "inspect", self.image],
+                capture_output=True, text=True, timeout=15,
+            )
+            return proc.returncode == 0
+        except Exception:
+            return False
+
     def verify_proof(self, source: str, *, allow_sorry: bool = False) -> dict[str, Any]:
-        """Verify Lean proof in sandboxed mode; refuses forbidden axioms unless allow_sorry=True."""
+        """Verify Lean proof in sandboxed mode with kernel-level axiom inspection
+        (RT-11, RT-12, NEW-P0-1, NEW-P0-2).
+
+        Refuses forbidden constructs (including custom `axiom`, `constant`,
+        `sorry`, `admit`, `native_decide`, `unsafe`, metaprogramming), requires
+        at least one declared theorem/lemma, compiles in an isolated read-only
+        `--network=none` container with `--entrypoint lean`, and verifies via
+        kernel `#print axioms` that EVERY declared theorem depends only on
+        `{propext, Quot.sound, Classical.choice}`.
+        """
         t0 = time.monotonic()
         clean = _strip_lean_comments(source)
         forbidden = [
             tok for tok in _FORBIDDEN_PROOF_AXIOMS
             if (not allow_sorry or tok != "sorry") and re.search(rf"\b{tok}\b", clean)
         ]
+        for label, pat in _FORBIDDEN_DIRECTIVES_RE:
+            if pat.search(clean):
+                forbidden.append(label)
         if forbidden:
             return {
                 "ok": False,
@@ -296,16 +364,51 @@ class LeanProverService:
                 "seconds": round(time.monotonic() - t0, 3),
             }
 
+        theorems = list(dict.fromkeys(_THEOREM_DECL_RE.findall(clean)))
+        if not theorems and not allow_sorry:
+            return {
+                "ok": False,
+                "kernel_verified": False,
+                "verified_theorems": [],
+                "axioms_by_theorem": {},
+                "errors": "no theorem or lemma declaration found in submitted Lean source",
+                "seconds": round(time.monotonic() - t0, 3),
+            }
+
+        # Server-owned axiom audit appendix evaluated by the Lean kernel after
+        # the submitted file compiles. Because `#print axioms` is run by the
+        # kernel over every declared theorem, custom axioms / trustCompiler /
+        # sorryAx cannot slip past exit code 0 (RT-12).
+        audit_lines = ["", "-- KUBONA_SERVER_AXIOM_AUDIT"]
+        for thm in theorems:
+            audit_lines.append(f"#print axioms {thm}")
+        combined_source = source.rstrip() + "\n" + "\n".join(audit_lines) + "\n"
+
+        cid = f"kubona-lean-{hashlib.sha256(f'{time.time_ns()}:{len(source)}'.encode()).hexdigest()[:12]}"
         with tempfile.TemporaryDirectory(prefix="kubona-lean436-") as td:
             src_path = Path(td) / "Main.lean"
-            src_path.write_text(source, encoding="utf-8")
+            src_path.write_text(combined_source, encoding="utf-8")
             if self.use_docker:
+                if shutil.which("docker") is None or not self._docker_image_present():
+                    return {
+                        "ok": False,
+                        "kernel_verified": False,
+                        "unavailable": True,
+                        "sandboxed_docker": True,
+                        "errors": f"pinned Lean sandbox image {self.image!r} is unavailable locally (fail-closed, no pull)",
+                        "seconds": round(time.monotonic() - t0, 3),
+                    }
                 cmd = [
-                    "docker", "run", "--rm", "--network=none", "--read-only",
+                    "docker", "run", "--rm",
+                    "--name", cid,
+                    "--entrypoint", "lean",
+                    "--network=none", "--read-only",
                     "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                    "--pids-limit=128", "--memory=2g",
+                    "--pids-limit=128", "--memory=2g", "--memory-swap=2g", "--cpus=2.0",
+                    "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+                    "-e", "HOME=/tmp",
                     "-v", f"{td}:/work:ro",
-                    self.image, "lean", "/work/Main.lean",
+                    self.image, "/work/Main.lean",
                 ]
             else:
                 if shutil.which(self.lean_bin) is None:
@@ -318,14 +421,90 @@ class LeanProverService:
                     }
                 cmd = [self.lean_bin, str(src_path)]
 
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout)
-            err = (proc.stderr or proc.stdout or "").strip()
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout)
+            except subprocess.TimeoutExpired:
+                if self.use_docker:
+                    subprocess.run(["docker", "rm", "-f", cid], capture_output=True, timeout=10)
+                return {
+                    "ok": False,
+                    "kernel_verified": False,
+                    "sandboxed_docker": self.use_docker,
+                    "timed_out": True,
+                    "errors": f"Lean kernel timed out after {self.timeout}s",
+                    "seconds": round(time.monotonic() - t0, 3),
+                }
+
+            stdout = (proc.stdout or "").strip()
+            stderr = (proc.stderr or "").strip()
+            err = (stderr or stdout).strip()
             goals = re.findall(r"unsolved goals\n(.+)", err, flags=re.S)
+
+            if proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "kernel_verified": False,
+                    "sandboxed_docker": self.use_docker,
+                    "verified_theorems": [],
+                    "axioms_by_theorem": {},
+                    "errors": err[-8000:],
+                    "goals": [goals[0].strip()] if goals else [],
+                    "seconds": round(time.monotonic() - t0, 3),
+                }
+
+            # Parse `#print axioms` lines emitted on stdout/stderr by the kernel.
+            axioms_by_theorem: dict[str, list[str]] = {}
+            unpermitted: list[str] = []
+            for raw_line in (stdout + "\n" + stderr).splitlines():
+                line = raw_line.strip()
+                m = _AXIOMS_LINE_RE.match(line)
+                if m:
+                    tname = m.group(1).strip()
+                    ax_list = [a.strip() for a in m.group(2).split(",") if a.strip()]
+                    axioms_by_theorem[tname] = ax_list
+                    for ax in ax_list:
+                        if ax not in PERMITTED_KERNEL_AXIOMS and ax not in unpermitted:
+                            unpermitted.append(ax)
+                    continue
+                m0 = _NO_AXIOMS_LINE_RE.match(line)
+                if m0:
+                    axioms_by_theorem[m0.group(1).strip()] = []
+
+            if not allow_sorry:
+                if len(axioms_by_theorem) < len(theorems):
+                    return {
+                        "ok": False,
+                        "kernel_verified": False,
+                        "sandboxed_docker": self.use_docker,
+                        "verified_theorems": list(axioms_by_theorem.keys()),
+                        "axioms_by_theorem": axioms_by_theorem,
+                        "unpermitted_axioms": unpermitted,
+                        "errors": (
+                            f"kernel axiom audit incomplete: expected {len(theorems)} theorem(s) "
+                            f"{theorems}, observed {list(axioms_by_theorem.keys())}"
+                        ),
+                        "seconds": round(time.monotonic() - t0, 3),
+                    }
+                if unpermitted:
+                    return {
+                        "ok": False,
+                        "kernel_verified": False,
+                        "sandboxed_docker": self.use_docker,
+                        "verified_theorems": [],
+                        "axioms_by_theorem": axioms_by_theorem,
+                        "unpermitted_axioms": unpermitted,
+                        "errors": f"unpermitted kernel axioms detected: {', '.join(unpermitted)}",
+                        "seconds": round(time.monotonic() - t0, 3),
+                    }
+
             return {
-                "ok": proc.returncode == 0,
-                "kernel_verified": proc.returncode == 0,
+                "ok": True,
+                "kernel_verified": not allow_sorry and not unpermitted and bool(axioms_by_theorem),
                 "sandboxed_docker": self.use_docker,
-                "errors": err[-8000:],
+                "verified_theorems": list(axioms_by_theorem.keys()),
+                "axioms_by_theorem": axioms_by_theorem,
+                "unpermitted_axioms": unpermitted,
+                "errors": stderr[-8000:],
                 "goals": [goals[0].strip()] if goals else [],
                 "seconds": round(time.monotonic() - t0, 3),
             }

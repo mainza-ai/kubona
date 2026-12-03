@@ -884,7 +884,7 @@ export function LLMSettings() {
                 disable_dsml_fallback: !settings.disable_dsml_fallback,
               })
             }
-            aria-label="Toggle DSML tool-invocation fallback"
+            aria-label={`DSML fallback: ${settings.disable_dsml_fallback ? 'KILLED' : 'ON'} — toggle tool-invocation fallback`}
             title="When on, model text is never parsed as tool calls. Save to apply."
             className={`px-3.5 py-1.5 rounded-row text-label font-semibold flex items-center space-x-2 border transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-sm active:scale-95 ${
               settings.disable_dsml_fallback
@@ -1070,7 +1070,7 @@ export function LLMSettings() {
                     <button
                       type="button"
                       disabled={verifyingFor === pt}
-                      aria-label={`Verify ${pc.name}`}
+                      aria-label={`${verifyingFor === pt ? 'Checking…' : pc.is_local ? 'Test Server' : 'Test Key'} — verify ${pc.name}`}
                       onClick={() => void handleVerifyProvider(pt)}
                       className="text-[11px] font-mono px-2 py-0.5 rounded-capsule border border-info-edge bg-info-wash text-info-ink hover:opacity-90 disabled:opacity-50"
                     >
@@ -1078,7 +1078,7 @@ export function LLMSettings() {
                     </button>
                     <button
                       onClick={() => setProvider(pt, { enabled: !pc.enabled })}
-                      aria-label={`Toggle ${pc.name}`}
+                      aria-label={`${pc.enabled ? (pt === 'omlx' ? 'ACTIVE :8787' : 'ENABLED') : 'OFF'} — toggle ${pc.name}`}
                       className={`text-[12px] font-mono px-2 py-0.5 rounded-capsule border transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
                         pc.enabled
                           ? 'text-success-ink bg-success-wash border-success-edge'

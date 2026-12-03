@@ -170,8 +170,8 @@ describe('CommandDock in a real browser', () => {
     const screen = await render(<CommandDock onSubmit={vi.fn()} />);
 
     const hubText = () =>
-      screen.container.querySelector('[aria-label="Open Model Hub"]')?.textContent ?? '';
-    await expect.element(screen.getByRole('button', { name: 'Open Model Hub', exact: true })).toBeVisible();
+      screen.container.querySelector('[data-testid="open-model-hub"]')?.textContent ?? '';
+    await expect.element(screen.getByRole('button', { name: /Open Model Hub/ })).toBeVisible();
     await expect.poll(hubText).toContain('nvidia/copilot-special');
     // The morph was never opened: the label came from the mount hydration.
     expect(screen.container.querySelector('[aria-label="Quick model switcher"]')).toBeNull();
@@ -182,7 +182,7 @@ describe('CommandDock in a real browser', () => {
     const onOpenModel = vi.fn();
     const screen = await render(<CommandDock onSubmit={vi.fn()} onOpenModel={onOpenModel} />);
 
-    await screen.getByRole('button', { name: 'Open Model Hub', exact: true }).click();
+    await screen.getByRole('button', { name: /Open Model Hub/ }).click();
     await expect
       .element(screen.getByRole('region', { name: 'Quick model switcher', exact: true }))
       .toBeVisible();
@@ -269,7 +269,7 @@ describe('CommandDock in a real browser', () => {
     const calls = installFetch();
     const screen = await render(<CommandDock onSubmit={vi.fn()} sessionId="s1" />);
 
-    const memToggle = () => screen.getByRole('button', { name: 'Session memory', exact: true });
+    const memToggle = () => screen.getByRole('button', { name: /^Session memory/ });
     await expect.element(memToggle()).toBeVisible();
     expect(memToggle().element().textContent).toContain('Memory');
     await memToggle().click();
@@ -322,7 +322,7 @@ describe('CommandDock in a real browser', () => {
     const screen = await render(<CommandDock onSubmit={vi.fn()} />);
 
     const hubText = () =>
-      screen.container.querySelector('[aria-label="Open Model Hub"]')?.textContent ?? '';
+      screen.container.querySelector('[data-testid="open-model-hub"]')?.textContent ?? '';
     await expect.poll(hubText).toContain('model-a');
 
     current = {

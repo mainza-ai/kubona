@@ -143,13 +143,13 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
       const settled = await fetchQecRuns({ session_id: sessionId, limit: 6 });
       const ts = Date.now().toString(36);
       const fromRuns = settled
-        .filter((r) => Boolean(r.code_canonical_hash))
+        .filter((r) => Boolean(r.code_canonical_hash) && r.n > 0 && r.k > 0 && r.scientific_outcome !== 'degenerate_k0')
         .slice(0, 2)
         .map((r, i) => ({
           proposal_id: `prop-${ts}-${i + 1}`,
           proposer: i === 0 ? 'proposer-schedule' : 'proposer-algebraic',
           code_canonical_hash: r.code_canonical_hash,
-          code_family: r.code_family || 'weight5_bb',
+          code_family: r.code_family || 'css',
           schedule_id: i === 0 ? `interleaved_depth8_${ts}` : `serial_verify_${ts}`,
           noise_model: r.noise_model || 'si1000',
           decoder: r.decoder && r.decoder !== 'exact_milp' ? r.decoder : 'bplsd',
@@ -157,9 +157,9 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           rounds: r.rounds > 0 ? r.rounds : 2,
           basis: r.basis || 'z',
           rung0_to_3_passed: true,
-          n: r.n || 18,
-          k: r.k || 4,
-          d_proved: r.d_proved || 3,
+          n: r.n,
+          k: r.k,
+          d_proved: r.d_proved ?? 0,
         }));
       if (fromRuns.length < 2) {
         setErrorMsg(

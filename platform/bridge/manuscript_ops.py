@@ -90,6 +90,16 @@ def _latex_escape(text: str) -> str:
     return _escape_latex(text)
 
 
+_CARET_EXP_RE = re.compile(r"([A-Za-z])\\textasciicircum\{\}(?:\\allowbreak\{\})?(\d+)")
+
+
+def _mathify_carets(escaped: str) -> str:
+    """Render x^3 as a real superscript after escaping (RT-24)."""
+    return _CARET_EXP_RE.sub(
+        lambda m: "\\ensuremath{" + m.group(1) + "^{" + m.group(2) + "}}", escaped
+    )
+
+
 def _breakable_cell(text: object) -> str:
     """Escape a short identifier for a narrow tabularx cell and add explicit
     break points. TeX neither hyphenates nor wraps \\texttt text, so a long
@@ -117,7 +127,7 @@ def _breakable_cell(text: object) -> str:
         else:
             out.append(_latex_escape(part))
             out.append(r"\allowbreak{}")
-    return "".join(out)
+    return _mathify_carets("".join(out))
 
 
 def _fmt(value: Optional[float], digits: int = 6) -> str:
@@ -370,7 +380,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
     # Table A: Quantum Chemistry & Many-Body Energies
     if energy_rows:
         t = [
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X@{}}",
@@ -439,9 +449,16 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
         blocks.append("\n".join(t))
 
     # Table B: Quantum Error Correction (Codes, Distance Proofs, Memory & Magic-State Factories)
-    if qec_rows:
+    # Exclude degenerate k=0 stabilizer states (NEW-P0-3) from primary benchmark table.
+    valid_qec_rows = [
+        r for r in qec_rows
+        if not bool(r.get("degenerate"))
+        and str(r.get("scientific_outcome") or "").lower() != "degenerate_k0"
+        and (r.get("k") is None or int(r.get("k") or 0) > 0)
+    ]
+    if valid_qec_rows:
         t = [
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
@@ -449,7 +466,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"Job & QEC Protocol & Code / Schedule & Primary Metric & Verification / Detail & Solver \\",
             r"\midrule",
         ]
-        for row in qec_rows:
+        for row in valid_qec_rows:
             kind_s = str(row.get("kind") or "--").replace("qec_", "").replace("_", " ")
             kind_l = str(row.get("kind") or "").lower()
             code_lbl = str(row.get("code_name") or row.get("best_schedule") or row.get("model") or "--")
@@ -491,9 +508,9 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
                 if n_q is not None and k_q is not None:
                     metric_s = f"$[[{int(n_q)},{int(k_q)},{d_q if d_q is not None else '?'}]]$"
                 g_v = row.get("gamma")
-                v_s = "verified" if row.get("verified") else "checked"
+                v_s = "verified triorthogonal" if row.get("verified") else "unverified (non-triorthogonal)"
                 detail_s = f"$\\gamma={float(g_v):.3f}$ ({v_s})" if g_v is not None else v_s
-            code_cell = _breakable_cell(code_lbl[:32])
+            code_cell = _breakable_cell(code_lbl)
             t.append(
                 f"\\texttt{{{_latex_escape(short_job_id(str(row.get('job_id') or '--')))}}} & "
                 f"{_latex_escape(kind_s)} & {code_cell} & "
@@ -511,7 +528,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
     # Table C: Combinatorial Optimization (QAOA), Quench Dynamics, Co-Design & Symbolic Conjecture
     if other_rows:
         t = [
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",

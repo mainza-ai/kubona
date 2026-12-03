@@ -53,6 +53,7 @@ type HardwareExperimentParams struct {
 	SymmetryVerification bool               `json:"symmetry_verification,omitempty"`
 	TargetShots          []int              `json:"target_shots,omitempty"`
 	QWCGrouping          *bool              `json:"qwc_grouping,omitempty"`
+	EnforcePowerGate     *bool              `json:"enforce_power_gate,omitempty"`
 	Loop                 bool               `json:"loop,omitempty"`
 	MaxIterations        int                `json:"max_iterations,omitempty"`
 	AnsatzQPY            string             `json:"ansatz_qpy,omitempty"`
@@ -106,6 +107,7 @@ func CanonicalHardwareJobBinding(jobType, sessionID string, p HardwareExperiment
 		SymmetryVerification bool               `json:"symmetry_verification,omitempty"`
 		TargetShots          []int              `json:"target_shots,omitempty"`
 		QWCGrouping          *bool              `json:"qwc_grouping,omitempty"`
+		EnforcePowerGate     *bool              `json:"enforce_power_gate,omitempty"`
 		Loop                 bool               `json:"loop,omitempty"`
 		MaxIterations        int                `json:"max_iterations,omitempty"`
 		AnsatzQPY            string             `json:"ansatz_qpy,omitempty"`
@@ -130,6 +132,7 @@ func CanonicalHardwareJobBinding(jobType, sessionID string, p HardwareExperiment
 		SymmetryVerification: p.SymmetryVerification,
 		TargetShots:          p.TargetShots,
 		QWCGrouping:          p.QWCGrouping,
+		EnforcePowerGate:     p.EnforcePowerGate,
 		Loop:                 p.Loop, MaxIterations: p.MaxIterations, AnsatzQPY: p.AnsatzQPY,
 		OptimalCut: p.OptimalCut, EnergyExact: p.EnergyExact,
 		Nodes: p.Nodes, Edges: p.Edges,
@@ -275,8 +278,8 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 				return "", 0, fmt.Errorf("cdr_mode %q must be global or per_group", p.CDRMode)
 			}
 		case "VD", "EV", "PEA", "PEC", "QSE", "SQD", "AUTO":
-			if jobType != "hardware_experiment" && jobType != "spin_chain_hardware" {
-				return "", 0, fmt.Errorf("%s mitigation is not supported for %q", mitUpper, jobType)
+			if jobType != "hardware_experiment" {
+				return "", 0, fmt.Errorf("%s mitigation is supported for hardware_experiment VQE only, not %q", mitUpper, jobType)
 			}
 		default:
 			return "", 0, fmt.Errorf("hardware_experiment mitigation %q is unsupported (use ZNE, CDR, VNCDR, VD, EV, PEA, PEC, QSE, SQD, or AUTO)", p.Mitigation)

@@ -343,7 +343,9 @@ export function extractQemAblations(jobs: Job[]): GalleryQemAblation[] {
       backend: str(r.backend) || str(r.resolved_backend) || 'simulator',
       rawErrorMha: num(r.raw_delta_mha) ?? num(r.unmitigated_delta_mha),
       mitigatedErrorMha: num(r.delta_mha) ?? num(r.mitigated_delta_mha),
-      powerGateVerdict: str(pg.verdict) || (typeof pg.sufficient === 'boolean' ? (pg.sufficient ? 'PASS' : 'UNDERPOWERED') : null),
+      powerGateVerdict: str(pg.verdict)
+        || (typeof pg.power_ok === 'boolean' ? (pg.power_ok ? 'PASS' : 'UNDERPOWERED') : null)
+        || (typeof pg.sufficient === 'boolean' ? (pg.sufficient ? 'PASS' : 'UNDERPOWERED') : null),
     });
   }
   return out;

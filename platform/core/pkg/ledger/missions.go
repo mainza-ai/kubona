@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS mission_steps (
 	ended_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_mission_steps_mission ON mission_steps(mission_id, step_index ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mission_steps_unique_idx ON mission_steps(mission_id, step_index);
 
 CREATE TABLE IF NOT EXISTS mission_events (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -300,7 +301,11 @@ func (l *Ledger) ListMissions(sessionID string) ([]MissionRow, error) {
 	return out, rows.Err()
 }
 
+var ErrMissionConflict = errors.New("mission lease or step conflict")
+
 // AcquireMissionLease atomically claims an expired or unowned mission lease.
+// Same-owner re-entry is intentionally refused (RT-07) so concurrent callers
+// cannot bypass mutual exclusion; use RenewMissionLease for explicit renewals.
 func (l *Ledger) AcquireMissionLease(sessionID, missionID, owner string, ttl time.Duration) (bool, error) {
 	if l == nil || l.db == nil {
 		return false, errors.New("ledger unavailable")
@@ -312,8 +317,29 @@ func (l *Ledger) AcquireMissionLease(sessionID, missionID, owner string, ttl tim
 		UPDATE missions
 		SET lease_owner = ?, lease_until = ?, updated_at = ?
 		WHERE mission_id = ? AND session_id = ?
-		  AND (lease_owner = '' OR lease_owner = ? OR lease_until = '' OR lease_until < ?)`,
-		owner, untilStr, nowStr, missionID, sessionID, owner, nowStr,
+		  AND (lease_owner = '' OR lease_until = '' OR lease_until < ?)`,
+		owner, untilStr, nowStr, missionID, sessionID, nowStr,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// RenewMissionLease extends an active lease held by the exact current owner.
+func (l *Ledger) RenewMissionLease(sessionID, missionID, owner string, ttl time.Duration) (bool, error) {
+	if l == nil || l.db == nil {
+		return false, errors.New("ledger unavailable")
+	}
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
+	untilStr := now.Add(ttl).Format(time.RFC3339)
+	res, err := l.db.Exec(`
+		UPDATE missions
+		SET lease_until = ?, updated_at = ?
+		WHERE mission_id = ? AND session_id = ? AND lease_owner = ? AND lease_until >= ?`,
+		untilStr, nowStr, missionID, sessionID, owner, nowStr,
 	)
 	if err != nil {
 		return false, err
@@ -355,13 +381,16 @@ func (l *Ledger) AppendMissionStep(step MissionStepRow) error {
 		step.FoldedCard = json.RawMessage(`{}`)
 	}
 	_, err := l.db.Exec(`
-		INSERT OR REPLACE INTO mission_steps (
+		INSERT INTO mission_steps (
 			step_id, mission_id, step_index, action, status, summary, reason,
 			job_id, plan_id, blame_json, evidence_json, folded_card_json, started_at, ended_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		step.StepID, step.MissionID, step.StepIndex, step.Action, step.Status, step.Summary, step.Reason,
 		step.JobID, step.PlanID, string(step.Blame), string(step.Evidence), string(step.FoldedCard), step.StartedAt, step.EndedAt,
 	)
+	if err != nil && (strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "PRIMARY KEY")) {
+		return fmt.Errorf("%w: %v", ErrMissionConflict, err)
+	}
 	return err
 }
 

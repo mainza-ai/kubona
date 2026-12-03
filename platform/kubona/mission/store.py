@@ -64,6 +64,7 @@ class MissionStore:
         return out
 
     def acquire(self, mission_id: str, owner: str, ttl_seconds: int = 60) -> bool:
+        """Atomically acquire a mission lease. Same-owner re-entry is refused (use renew)."""
         lease = self.lease_path(mission_id)
         now = time.time()
         payload = json.dumps({"owner": owner, "expires": now + ttl_seconds}).encode()
@@ -80,16 +81,23 @@ class MissionStore:
                     cur = json.loads(lease.read_text())
                 except Exception:
                     cur = {}
-                if cur.get("owner") == owner:
-                    lease.write_text(json.dumps({"owner": owner, "expires": now + ttl_seconds}))
-                    return True
                 if cur.get("expires", 0) > now:
                     return False
                 lease.unlink(missing_ok=True)
         return False
 
     def renew(self, mission_id: str, owner: str, ttl_seconds: int = 60) -> bool:
-        return self.acquire(mission_id, owner, ttl_seconds)
+        """Extend an active lease already held by owner."""
+        lease = self.lease_path(mission_id)
+        now = time.time()
+        try:
+            cur = json.loads(lease.read_text())
+        except Exception:
+            return False
+        if cur.get("owner") != owner or cur.get("expires", 0) <= now:
+            return False
+        lease.write_text(json.dumps({"owner": owner, "expires": now + ttl_seconds}))
+        return True
 
     def release(self, mission_id: str, owner: str) -> None:
         lease = self.lease_path(mission_id)

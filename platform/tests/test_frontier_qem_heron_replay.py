@@ -106,6 +106,7 @@ def test_phase0_universal_qwc_halves_zne_circuits(monkeypatch):
         theta=[0.1] * 8, pauli_coefficients=coeffs, layers=2, shots=1024, seed=7,
         bond_distance=0.735, fci_exact_energy=fci, backend="ibm_fez",
         mitigation="ZNE", mitigation_scales=[1.0, 2.0, 3.0],
+        enforce_power_gate=False,
     )
     assert res["success"] is True
     # 3 QWC groups (ZZ, XX, YY) * 3 scales = 9 circuits (previously 6 terms * 3 = 18!)
@@ -169,7 +170,6 @@ def test_phase1_givens_1cx_ansatz_and_z2_tapering_and_lucj():
 # ---------------------------------------------------------------------------
 
 def test_phase2_isa_rz_cdr_exact_4way_parity_and_cptp_and_vncdr():
-    from qiskit import transpile
     from qiskit_ibm_runtime.fake_provider import FakeFez
     import experiments
     from kubona.mitigation.cdr import (

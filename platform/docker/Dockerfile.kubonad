@@ -81,6 +81,14 @@ RUN mkdir -p /home/kubona/.kubona /backups \
 # the same path in its own image; either side mounting first wins safely.
 RUN mkdir -p /run/kubona /run/kubona-sandbox && chown kubona:kubona /run/kubona /run/kubona-sandbox
 
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
+LABEL org.opencontainers.image.title="kubonad" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.created="${BUILT_AT}"
+
 USER kubona
 EXPOSE 8080
 # State default is ~/.kubona/kubona.db — mount a volume there (compose does).

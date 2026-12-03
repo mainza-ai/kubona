@@ -36,6 +36,8 @@ const qecRunsSchema = `
 		n INTEGER NOT NULL DEFAULT 0,
 		k INTEGER NOT NULL DEFAULT 0,
 		d_proved INTEGER NOT NULL DEFAULT 0,
+		circuit_qubits INTEGER NOT NULL DEFAULT 0,
+		d_circ INTEGER NOT NULL DEFAULT 0,
 		generator_program_hash TEXT NOT NULL DEFAULT '',
 		schedule_id TEXT NOT NULL DEFAULT '',
 		noise_model TEXT NOT NULL DEFAULT '',
@@ -113,7 +115,7 @@ var validMeasurementStatuses = map[string]bool{
 }
 
 var validScientificOutcomes = map[string]bool{
-	"supports": true, "contradicts": true, "inconclusive": true, "not-assessed": true,
+	"supports": true, "contradicts": true, "inconclusive": true, "not-assessed": true, "degenerate_k0": true,
 }
 
 var validNotebookTypes = map[string]bool{
@@ -135,6 +137,8 @@ type QecRunRecord struct {
 	N                    int     `json:"n"`
 	K                    int     `json:"k"`
 	DProved              int     `json:"d_proved"`
+	CircuitQubits        int     `json:"circuit_qubits,omitempty"`
+	DCirc                int     `json:"d_circ,omitempty"`
 	GeneratorProgramHash string  `json:"generator_program_hash,omitempty"`
 	ScheduleID           string  `json:"schedule_id"`
 	NoiseModel           string  `json:"noise_model"`
@@ -375,7 +379,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 	_, err = l.db.Exec(`
 		INSERT INTO qec_runs (
 			run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
-			code_canonical_hash, code_family, n, k, d_proved, generator_program_hash, schedule_id,
+			code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
 			noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
 			git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 			shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
@@ -383,7 +387,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 			notes, experiment_key, version, created_at, updated_at
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?,
@@ -392,7 +396,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 		)
 	`,
 		rec.RunID, rec.SessionID, rec.PlanID, rec.HypothesisID, rec.CampaignID, rec.ParentRunID, rec.RetryOfRunID, rec.RequestedBy,
-		rec.CodeCanonicalHash, rec.CodeFamily, rec.N, rec.K, rec.DProved, rec.GeneratorProgramHash, rec.ScheduleID,
+		rec.CodeCanonicalHash, rec.CodeFamily, rec.N, rec.K, rec.DProved, rec.CircuitQubits, rec.DCirc, rec.GeneratorProgramHash, rec.ScheduleID,
 		rec.NoiseModel, rec.NoiseParamsJSON, rec.Decoder, rec.DecoderParamsJSON, rec.PPhysical, rec.Rounds, rec.Basis,
 		rec.GitSHA, rec.DirtyDiffHash, rec.EnvLockHash, rec.ContainerDigest, string(seedsRaw), rec.Host, rec.Cores,
 		rec.Shots, rec.Errors, rec.LogicalErrorRate, rec.CILow, rec.CIHigh, rec.CILevel, rec.RuntimeS, rec.CostUSD,
@@ -423,7 +427,7 @@ func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, 
 	var seedsRaw string
 	err := scanner.Scan(
 		&r.RunID, &r.SessionID, &r.PlanID, &r.HypothesisID, &r.CampaignID, &r.ParentRunID, &r.RetryOfRunID, &r.RequestedBy,
-		&r.CodeCanonicalHash, &r.CodeFamily, &r.N, &r.K, &r.DProved, &r.GeneratorProgramHash, &r.ScheduleID,
+		&r.CodeCanonicalHash, &r.CodeFamily, &r.N, &r.K, &r.DProved, &r.CircuitQubits, &r.DCirc, &r.GeneratorProgramHash, &r.ScheduleID,
 		&r.NoiseModel, &r.NoiseParamsJSON, &r.Decoder, &r.DecoderParamsJSON, &r.PPhysical, &r.Rounds, &r.Basis,
 		&r.GitSHA, &r.DirtyDiffHash, &r.EnvLockHash, &r.ContainerDigest, &seedsRaw, &r.Host, &r.Cores,
 		&r.Shots, &r.Errors, &r.LogicalErrorRate, &r.CILow, &r.CIHigh, &r.CILevel, &r.RuntimeS, &r.CostUSD,
@@ -439,7 +443,7 @@ func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, 
 
 const qecRunSelectCols = `
 	run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
-	code_canonical_hash, code_family, n, k, d_proved, generator_program_hash, schedule_id,
+	code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
 	noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
 	git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 	shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,

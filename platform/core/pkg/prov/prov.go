@@ -26,11 +26,24 @@ import (
 
 // Contributor is one CRediT-attributed participant.
 type Contributor struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Type  string   `json:"type"`
-	Roles []string `json:"credit_roles"`
-	Note  string   `json:"note,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Type          string   `json:"type"`
+	Affiliation   string   `json:"affiliation,omitempty"`
+	ORCID         string   `json:"orcid,omitempty"`
+	Corresponding bool     `json:"corresponding,omitempty"`
+	Roles         []string `json:"credit_roles"`
+	Note          string   `json:"note,omitempty"`
+}
+
+// StructuredAuthor carries declared scholarly metadata (affiliation, ORCID,
+// corresponding flag, and explicit CRediT roles) from manuscript creation (RT-28).
+type StructuredAuthor struct {
+	Name          string   `json:"name"`
+	Affiliation   string   `json:"affiliation,omitempty"`
+	ORCID         string   `json:"orcid,omitempty"`
+	Corresponding bool     `json:"corresponding,omitempty"`
+	CreditRoles   []string `json:"credit_roles,omitempty"`
 }
 
 // CRediT role names (the official vocabulary uses en dashes).
@@ -90,18 +103,19 @@ type Signoff struct {
 
 // Bundle is the ledger-derived input to the export.
 type Bundle struct {
-	SessionID    string
-	ManuscriptID string
-	Title        string
-	ContentHash  string
-	CreatedAt    string
-	Authors      []string
-	Claims       []Claim
-	Jobs         []Job
-	Hypotheses   []Hypothesis
-	Plans        []Plan
-	Verification *Verification
-	Signoff      *Signoff
+	SessionID         string
+	ManuscriptID      string
+	Title             string
+	ContentHash       string
+	CreatedAt         string
+	Authors           []string
+	StructuredAuthors []StructuredAuthor
+	Claims            []Claim
+	Jobs              []Job
+	Hypotheses        []Hypothesis
+	Plans             []Plan
+	Verification      *Verification
+	Signoff           *Signoff
 }
 
 func manuscriptID(b Bundle) string { return "kubona:manuscript/" + b.ManuscriptID }
@@ -124,17 +138,45 @@ const (
 
 // Contributors returns the attributed participants in stable order.
 func Contributors(b Bundle) []Contributor {
-	out := make([]Contributor, 0, len(b.Authors)+4)
-	for _, name := range b.Authors {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
+	out := make([]Contributor, 0, len(b.StructuredAuthors)+len(b.Authors)+4)
+	if len(b.StructuredAuthors) > 0 {
+		for _, sa := range b.StructuredAuthors {
+			name := strings.TrimSpace(sa.Name)
+			if name == "" {
+				continue
+			}
+			roles := make([]string, 0, len(sa.CreditRoles))
+			for _, r := range sa.CreditRoles {
+				if tr := strings.TrimSpace(r); tr != "" {
+					roles = append(roles, tr)
+				}
+			}
+			if len(roles) == 0 {
+				roles = []string{RoleConceptualization, RoleWritingOriginal}
+			}
+			out = append(out, Contributor{
+				ID:            "kubona:author/" + slug(name),
+				Name:          name,
+				Type:          "declared-author",
+				Affiliation:   strings.TrimSpace(sa.Affiliation),
+				ORCID:         strings.TrimSpace(sa.ORCID),
+				Corresponding: sa.Corresponding,
+				Roles:         roles,
+				Note:          "declared by the manuscript structured_authors metadata",
+			})
 		}
-		out = append(out, Contributor{
-			ID: "kubona:author/" + slug(name), Name: name, Type: "declared-author",
-			Roles: []string{RoleConceptualization, RoleWritingOriginal},
-			Note:  "declared by the manuscript author list; personhood is not asserted by the exporter",
-		})
+	} else {
+		for _, name := range b.Authors {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			out = append(out, Contributor{
+				ID: "kubona:author/" + slug(name), Name: name, Type: "declared-author",
+				Roles: []string{RoleConceptualization, RoleWritingOriginal},
+				Note:  "declared by the manuscript author list; personhood is not asserted by the exporter",
+			})
+		}
 	}
 	out = append(out, Contributor{
 		ID: agentCore, Name: "Kubona Core", Type: "software",
