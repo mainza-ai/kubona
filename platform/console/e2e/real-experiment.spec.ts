@@ -356,7 +356,7 @@ test.describe('real experiment scenarios', () => {
     const list = page.getByTestId('mission-list');
     await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
     await expect(list.getByText(/Ed25519 verified/)).toBeVisible();
-    await expect(list.getByText(/measured \$0\.00/)).toBeVisible();
+    await expect(list.getByText(/measured spend \$0\.00/)).toBeVisible();
     await expect(list.getByText(/committed \$1\.00/)).toBeVisible();
   });
 
