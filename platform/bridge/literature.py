@@ -7,15 +7,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
 import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 import httpx
 
 from kubona.config import state_path
+from kubona.safety import is_airgapped as _is_airgapped
+from kubona.safety import redact_outbound_text
 
 
 def _cache_db_path() -> Path:
@@ -24,13 +25,6 @@ def _cache_db_path() -> Path:
 
 # Keep module-level attribute for backwards compatibility in tests/callers.
 CACHE_DB_PATH = _cache_db_path()
-
-
-def _is_airgapped() -> bool:
-    return (
-        os.getenv("KUBONA_AIRGAP", "").strip() == "1"
-        or os.getenv("KUBONA_OFFLINE", "").strip() == "1"
-    )
 
 
 def _init_db():
@@ -57,7 +51,10 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     and caches results in local SQLite.
     """
     _init_db()
-    query_hash = hashlib.sha256(f"arxiv:{query}:{max_results}".encode()).hexdigest()
+    clean_query = redact_outbound_text(query)
+    if not clean_query:
+        return []
+    query_hash = hashlib.sha256(f"arxiv:{clean_query}:{max_results}".encode()).hexdigest()
 
     # Check cache first
     with sqlite3.connect(CACHE_DB_PATH) as conn:
@@ -74,7 +71,7 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
         return []
 
     # Live query (URL-encoded via urlencode while keeping httpx.get(url, timeout=) signature)
-    qs = urllib.parse.urlencode({"search_query": f"all:{query}", "max_results": max_results, "sortBy": "relevance"})
+    qs = urllib.parse.urlencode({"search_query": f"all:{clean_query}", "max_results": max_results, "sortBy": "relevance"})
     url = f"https://export.arxiv.org/api/query?{qs}"
     results = []
     try:
@@ -134,7 +131,7 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
         with sqlite3.connect(CACHE_DB_PATH) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json) VALUES (?, ?, ?, ?)",
-                (query_hash, "arxiv", query, json.dumps(results)),
+                (query_hash, "arxiv", clean_query, json.dumps(results)),
             )
             conn.commit()
 
@@ -147,7 +144,10 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     and caches results in local SQLite.
     """
     _init_db()
-    query_hash = hashlib.sha256(f"openalex:{query}:{max_results}".encode()).hexdigest()
+    clean_query = redact_outbound_text(query)
+    if not clean_query:
+        return []
+    query_hash = hashlib.sha256(f"openalex:{clean_query}:{max_results}".encode()).hexdigest()
 
     with sqlite3.connect(CACHE_DB_PATH) as conn:
         cursor = conn.cursor()
@@ -162,7 +162,8 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     if _is_airgapped():
         return []
 
-    url = f"https://api.openalex.org/works?search={query}&per-page={max_results}"
+    qs = urllib.parse.urlencode({"search": clean_query, "per-page": max_results})
+    url = f"https://api.openalex.org/works?{qs}"
     results = []
     try:
         resp = httpx.get(url, timeout=5.0)
@@ -199,7 +200,7 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
         with sqlite3.connect(CACHE_DB_PATH) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json) VALUES (?, ?, ?, ?)",
-                (query_hash, "openalex", query, json.dumps(results)),
+                (query_hash, "openalex", clean_query, json.dumps(results)),
             )
             conn.commit()
 

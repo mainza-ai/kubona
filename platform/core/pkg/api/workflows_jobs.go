@@ -67,7 +67,8 @@ func (s *Server) runJobOnlyWorkflow(w http.ResponseWriter, r *http.Request,
 			s.ledger.AppendEvent(sessID, "workflow_execution_failed", map[string]any{
 				"workflow_id": workflowID, "session_id": sessID, "step": step.ID, "error": err.Error(),
 			})
-			WriteAPIError(w, "bad_request", err.Error(), map[string]any{"workflow_id": workflowID, "step": step.ID})
+			code, _ := classifyJobSubmitError(err)
+			WriteAPIError(w, code, err.Error(), map[string]any{"workflow_id": workflowID, "step": step.ID})
 			return true
 		}
 		args, _ := rendered.(map[string]any)
@@ -120,7 +121,8 @@ func (s *Server) runJobOnlyWorkflow(w http.ResponseWriter, r *http.Request,
 			s.ledger.AppendEvent(sessID, "workflow_execution_failed", map[string]any{
 				"workflow_id": workflowID, "session_id": sessID, "step": step.ID, "error": err.Error(),
 			})
-			WriteAPIError(w, "bad_request", err.Error(), map[string]any{"workflow_id": workflowID, "step": step.ID})
+			code, _ := classifyJobSubmitError(err)
+			WriteAPIError(w, code, err.Error(), map[string]any{"workflow_id": workflowID, "step": step.ID})
 			return true
 		}
 		terminal, ok := waitForWorkflowJob(s.jobRunner, job.ID, 120*time.Second)

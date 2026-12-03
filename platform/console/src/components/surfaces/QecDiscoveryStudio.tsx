@@ -597,7 +597,7 @@ export function QecDiscoveryStudio({
   const handleUseInGate7 = (run: QecRunRecord) => {
     setClaimRunId(run.run_id);
     if (!claimTitle.trim()) {
-      setClaimTitle(`${run.code_family || 'css'}_${run.n}_${run.k}_${run.d_proved || 0}`);
+      setClaimTitle(`${run.code_family || 'css'}_${run.n}_${run.k}_${run.d_proved > 0 ? run.d_proved : 'unproved'}`);
     }
     setSection('gate7');
     setStatusMsg(`Selected ${run.run_id} as Gate-7 evidence run.`);
@@ -931,27 +931,38 @@ export function QecDiscoveryStudio({
                       );
                     })}
 
-                    {codeJobs.map((p) => {
-                      const cx = xCode(p.n ?? 0);
-                      const cy = yFom(p.fom ?? 0);
-                      const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
-                      const isSel = selected?.job.id === p.job.id;
-                      return (
-                        <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
-                          <circle
-                            cx={cx}
-                            cy={cy}
-                            r={isSel ? 6.5 : 5}
-                            fill={isProved ? 'var(--color-success-ink)' : 'none'}
-                            stroke={isProved ? 'var(--color-success-ink)' : 'var(--color-warning-ink)'}
-                            strokeWidth={isSel ? 2.5 : 1.8}
-                          />
-                          <text x={cx} y={cy - 9} textAnchor="middle" fontSize="9" fill="var(--color-text)">
-                            [[{p.n},{p.k},{p.d ?? '?'}]]
-                          </text>
-                        </g>
-                      );
-                    })}
+                    {(() => {
+                      const placed: Array<{ x: number; y: number }> = [];
+                      return codeJobs.map((p) => {
+                        const cx = xCode(p.n ?? 0);
+                        const cy = yFom(p.fom ?? 0);
+                        const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
+                        const isSel = selected?.job.id === p.job.id;
+                        let labelY = cy - 9;
+                        for (const prev of placed) {
+                          if (Math.abs(prev.x - cx) < 58 && Math.abs(prev.y - labelY) < 12) {
+                            labelY = labelY > PAD_T + 18 ? labelY - 12 : labelY + 20;
+                          }
+                        }
+                        placed.push({ x: cx, y: labelY });
+                        const anchor = cx > PAD_L + plotW * 0.85 ? 'end' : cx < PAD_L + plotW * 0.12 ? 'start' : 'middle';
+                        return (
+                          <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
+                            <circle
+                              cx={cx}
+                              cy={cy}
+                              r={isSel ? 6.5 : 5}
+                              fill={isProved ? 'var(--color-success-ink)' : 'none'}
+                              stroke={isProved ? 'var(--color-success-ink)' : 'var(--color-warning-ink)'}
+                              strokeWidth={isSel ? 2.5 : 1.8}
+                            />
+                            <text x={cx} y={labelY} textAnchor={anchor} fontSize="9" fill="var(--color-text)">
+                              [[{p.n},{p.k},{p.d ?? '?'}]]
+                            </text>
+                          </g>
+                        );
+                      });
+                    })()}
                   </>
                 ) : (
                   <>

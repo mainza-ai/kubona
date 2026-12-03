@@ -234,7 +234,10 @@ export function ModeRail({
           onClick={onOpenCampaigns}
           className="w-8 h-8 rounded-capsule bg-border-strong p-[1px] cursor-pointer hover:scale-105 transition-transform focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         >
-          <span className="w-full h-full rounded-capsule bg-raised flex items-center justify-center text-[12px] font-code font-bold text-text">KB</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="w-full h-full rounded-capsule bg-raised text-text p-1" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="10" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1.2" />
+            <path d="M7 8v8M7 12l4-4M9.5 10.5L12 16M14 8h2.6a1.7 1.7 0 0 1 0 3.4H14V8Zm0 3.4h2.9a1.8 1.8 0 0 1 0 3.6H14v-3.6Z" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
     </aside>

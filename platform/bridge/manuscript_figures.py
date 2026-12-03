@@ -176,7 +176,7 @@ def _render_energy_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, st
     labels = [p[0] for p in pts]
 
     pos_vals = [v for v in vals if v > 0]
-    use_log = bool(pos_vals) and (max(pos_vals) / max(min(pos_vals), 0.1) > 18.0)
+    use_log = bool(pos_vals) and (max(pos_vals) / max(min(pos_vals), 1e-3) > 18.0)
 
     ax.bar(xs, vals, width=0.52, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
     for x, v, ci in zip(xs, vals, cis):
@@ -184,12 +184,14 @@ def _render_energy_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, st
             lower = min(ci, v * 0.92) if use_log else min(ci, v)
             ax.errorbar(x, v, yerr=[[lower], [ci]], fmt="none", ecolor=HEX_INK, elinewidth=1.1, capsize=3.5, zorder=4)
         top_y = (v + ci) * (1.22 if use_log else 1.0) + (0.0 if use_log else max(vals) * 0.03)
-        ax.text(x, top_y, f"{v:.1f}", ha="center", va="bottom", fontsize=8, fontweight="bold", color=HEX_INK)
+        val_txt = f"{v:.3f}" if v < 0.1 else (f"{v:.2f}" if v < 1.0 else f"{v:.1f}")
+        ax.text(x, top_y, val_txt, ha="center", va="bottom", fontsize=8, fontweight="bold", color=HEX_INK)
 
     ax.axhline(1.6, color=HEX_RED, linestyle="--", linewidth=1.2, label="Chemical accuracy (1.6 mHa)", zorder=2)
     if use_log:
         ax.set_yscale("log")
-        ax.set_ylim(max(0.2, min(min(pos_vals) * 0.4, 0.8)), max(v + c for v, c in zip(vals, cis)) * 2.6)
+        y_floor = max(1e-3, min(min(pos_vals) * 0.35, 0.2))
+        ax.set_ylim(y_floor, max(v + c for v, c in zip(vals, cis)) * 2.8)
     else:
         ax.set_ylim(0.0, max(max(v + c for v, c in zip(vals, cis)) * 1.25, 3.0))
 
@@ -499,7 +501,10 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     codes = [
         r for r in rows
         if str(r.get("kind") or "").lower() in ("qec_code_eval", "qec_distance", "qec_campaign_a", "qec_magic_state_search")
-        and r.get("n") and r.get("k") and r.get("d")
+        and not bool(r.get("degenerate"))
+        and str(r.get("scientific_outcome") or "").lower() != "degenerate_k0"
+        and (str(r.get("kind") or "").lower() != "qec_magic_state_search" or bool(r.get("verified")))
+        and r.get("n") and int(r.get("k") or 0) > 0 and r.get("d") and int(r.get("d") or 0) > 0
     ]
     if len(codes) < 2:
         return None
@@ -514,8 +519,9 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
         return None
 
     _mpl_style()
-    fig, ax = plt.subplots(figsize=(7.2, 3.6))
-    for i, r in enumerate(uniq[:10]):
+    fig, ax = plt.subplots(figsize=(7.4, 3.8))
+    points_meta = []
+    for r in uniq[:10]:
         n, k, d = int(r["n"]), int(r["k"]), int(r["d"])
         rate = k / n
         rel_d = d / n
@@ -524,10 +530,38 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
         clr = HEX_ORANGE if is_ms else HEX_NAVY
         mk = "^" if is_ms else "o"
         ax.scatter([rate], [rel_d], s=max(55, min(260, fom * 45)), color=clr, marker=mk, edgecolor=HEX_INK, alpha=0.88, zorder=4)
-        lbl = f"{str(r.get('code_name') or 'code')[:18]} [[{n},{k},{d}]]"
+        raw_name = str(r.get("code_name") or "code").strip()
+        lbl = raw_name if "[[" in raw_name else f"{raw_name} [[{n},{k},{d}]]"
         if r.get("gamma") is not None:
             lbl += f" ($\\gamma$={float(r['gamma']):.2f})"
-        ax.annotate(lbl, (rate, rel_d), textcoords="offset points", xytext=(6, 4 if i % 2 == 0 else -10), fontsize=7.5, color=HEX_INK)
+        points_meta.append([rate, rel_d, lbl])
+
+    xs_all = [p[0] for p in points_meta]
+    ys_all = [p[1] for p in points_meta]
+    x_span = max(0.05, max(xs_all) - min(xs_all))
+    y_span = max(0.05, max(ys_all) - min(ys_all))
+    # 18% right & top padding so annotations never clip at axes boundary (RT-24).
+    ax.set_xlim(max(0.0, min(xs_all) - 0.10 * x_span), max(xs_all) + 0.35 * x_span)
+    ax.set_ylim(max(0.0, min(ys_all) - 0.14 * y_span), max(ys_all) + 0.22 * y_span)
+
+    # Collision-repulsion vertical offsets for nearby scatter labels.
+    placed: List[Tuple[float, float]] = []
+    for idx, (rx, ry, lbl) in enumerate(sorted(points_meta, key=lambda p: (p[0], p[1]))):
+        dy_pts = 7 if idx % 2 == 0 else -12
+        for px, py in placed:
+            if abs(rx - px) < 0.22 * x_span and abs(ry - py) < 0.14 * y_span:
+                dy_pts = dy_pts + 14 if dy_pts >= 0 else dy_pts - 14
+        placed.append((rx, ry))
+        ax.annotate(
+            lbl,
+            (rx, ry),
+            textcoords="offset points",
+            xytext=(6, dy_pts),
+            fontsize=7.3,
+            color=HEX_INK,
+            bbox={"boxstyle": "round,pad=0.15", "fc": "white", "ec": "none", "alpha": 0.78},
+            arrowprops={"arrowstyle": "-", "color": HEX_SLATE, "lw": 0.6} if abs(dy_pts) > 14 else None,
+        )
 
     ax.set_xlabel(r"Encoding Rate $k / n$")
     ax.set_ylabel(r"Relative Distance $d / n$")
@@ -535,8 +569,8 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     ax.grid(True, linestyle=":", zorder=0)
     fig.tight_layout()
     caption = (
-        f"Rate-distance profile across {len(uniq)} evaluated QEC codes and magic-state distillation "
-        "factories (circles: stabilizer/qLDPC codes sized by k d^2 / n; triangles: magic-state factories)."
+        f"Rate-distance profile across {len(uniq)} evaluated QEC codes and verified magic-state distillation "
+        "factories (circles: stabilizer/qLDPC codes sized by k d² / n; triangles: verified triorthogonal magic-state factories)."
     )
     return "fig_qec_code_pareto.png", _fig_to_png(fig), caption
 

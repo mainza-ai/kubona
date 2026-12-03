@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/literature"
 	"github.com/mainza-ai/kubona/core/pkg/secret"
 	pb "github.com/mainza-ai/kubona/core/proto"
@@ -19,16 +20,40 @@ func lacunaEnabledByEnv() bool {
 	return v == "1" || v == "true" || v == "yes"
 }
 
+func envTruthy(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+// isEnvAirGapped reports whether any air-gap environment variable is set.
+func isEnvAirGapped() bool {
+	return envTruthy("KUBONA_AIR_GAPPED") || envTruthy("KUBONA_AIRGAP") || envTruthy("KUBONA_OFFLINE")
+}
+
+// isAirGapped reports whether the sovereign air-gap is active via runtime
+// settings OR any historical environment variable (KUBONA_AIR_GAPPED,
+// KUBONA_AIRGAP, KUBONA_OFFLINE).
+func (s *Server) isAirGapped() bool {
+	if s.llmSettings != nil && s.llmSettings.GetPublicSnapshot().AirGapped {
+		return true
+	}
+	return isEnvAirGapped()
+}
+
 // handleLiteratureSearch is the read-only Lacuna sidecar surface. It refuses
 // under the sovereign air-gap OR when KUBONA_LACUNA_ENABLED is unset (Q-70
-// default-off posture) and redacts any secret shapes before leaving the host.
+// default-off posture) and redacts any secret/PII shapes before leaving the host.
 func (s *Server) handleLiteratureSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		WriteAPIError(w, "method_not_allowed", "POST required", nil)
 		return
 	}
-	if s.llmSettings != nil && s.llmSettings.GetPublicSnapshot().AirGapped {
+	if s.isAirGapped() {
 		WriteAPIError(w, "forbidden", "literature search is blocked by the sovereign air-gap", nil)
 		return
 	}
@@ -50,7 +75,8 @@ func (s *Server) handleLiteratureSearch(w http.ResponseWriter, r *http.Request) 
 	if req.Limit <= 0 || req.Limit > 20 {
 		req.Limit = 5
 	}
-	cleanQuery, _ := secret.Redact(strings.TrimSpace(req.Query))
+	rawQuery := strings.TrimSpace(req.Query)
+	cleanQuery, _ := secret.RedactOutboundQuery(rawQuery)
 	endpoint := strings.TrimSpace(os.Getenv("KUBONA_LACUNA_ENDPOINT"))
 	client := literature.NewClient(endpoint)
 	out, err := client.Search(r.Context(), cleanQuery, req.SearchType, req.Limit)
@@ -60,7 +86,7 @@ func (s *Server) handleLiteratureSearch(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"query": cleanQuery, "search_type": req.SearchType, "limit": req.Limit,
-		"source": "lacuna", "redacted": cleanQuery != strings.TrimSpace(req.Query), "results": out,
+		"source": "lacuna", "redacted": cleanQuery != rawQuery, "results": out,
 	})
 }
 
@@ -72,21 +98,21 @@ func (s *Server) handleLiteratureMapStatus(w http.ResponseWriter, r *http.Reques
 		WriteAPIError(w, "method_not_allowed", "GET required", nil)
 		return
 	}
-	airGapped := false
-	if s.llmSettings != nil {
-		airGapped = s.llmSettings.GetPublicSnapshot().AirGapped
-	}
+	airGapped := s.isAirGapped()
 	enabled := lacunaEnabledByEnv() && !airGapped
 	writeJSON(w, http.StatusOK, map[string]any{
-		"lacuna_enabled":       enabled,
-		"lacuna_env_opt_in":    lacunaEnabledByEnv(),
-		"air_gapped":           airGapped,
-		"default_posture":      "off",
-		"redaction_active":     true,
-		"cache_ttl_hours":      24,
-		"quantum_rerank":       true,
-		"alien_sampler_ready":  s.bridgeClient() != nil,
-		"mcp_literature_tools": 10,
+		"lacuna_enabled":             enabled,
+		"lacuna_env_opt_in":          lacunaEnabledByEnv(),
+		"air_gapped":                 airGapped,
+		"default_posture":            "off",
+		"lacuna_default_posture":     "off",
+		"redaction_active":           true,
+		"grounding_redaction_active": true,
+		"grounding_air_gap_enforced": true,
+		"cache_ttl_hours":            24,
+		"quantum_rerank":             true,
+		"alien_sampler_ready":        s.bridgeClient() != nil,
+		"mcp_literature_tools":       10,
 	})
 }
 
@@ -148,8 +174,8 @@ func (s *Server) handleAlienSamplerPropose(w http.ResponseWriter, r *http.Reques
 		records = append(records, cp)
 	}
 
-	// Augment from the session's live jobs & claims in the ledger so the sampler
-	// works immediately on any active Kubona campaign.
+	// Augment from the session's live jobs, QEC runs & claims in the ledger so
+	// the sampler works immediately on any active Kubona campaign.
 	if s.ledger != nil {
 		if claims, cerr := s.ledger.ListClaimRecords(sessionID, 100); cerr == nil {
 			for _, c := range claims {
@@ -159,6 +185,29 @@ func (s *Server) handleAlienSamplerPropose(w http.ResponseWriter, r *http.Reques
 					"source_kind": c.TurnKind,
 					"statement":   c.Statement,
 					"verdict":     c.Verdict,
+				})
+			}
+		}
+		if jobs, jerr := s.ledger.ListJobRecords(sessionID, 50); jerr == nil {
+			for _, j := range jobs {
+				records = append(records, map[string]any{
+					"id":          j.ID,
+					"tenant_id":   tenantID,
+					"source_kind": j.JobType,
+					"status":      j.Status,
+				})
+			}
+		}
+		if qruns, qerr := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 50}); qerr == nil {
+			for _, qr := range qruns {
+				records = append(records, map[string]any{
+					"id":          qr.RunID,
+					"tenant_id":   tenantID,
+					"source_kind": "qec_run",
+					"code_family": qr.CodeFamily,
+					"decoder":     qr.Decoder,
+					"noise_model": qr.NoiseModel,
+					"status":      qr.ExecutionStatus,
 				})
 			}
 		}

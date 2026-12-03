@@ -359,7 +359,8 @@ func (s *Server) handlePlanExecute(w http.ResponseWriter, r *http.Request, sessi
 	job, err := s.jobRunner.SubmitJob(sessionID, jobType, spec)
 	if err != nil {
 		_ = s.ledger.SetPlanResult(sessionID, id, ledger.PlanFailed, "", `{"error":"submission refused"}`)
-		WriteAPIError(w, "bad_request", "plan submission refused: "+err.Error(), nil)
+		code, _ := classifyJobSubmitError(err)
+		WriteAPIError(w, code, "plan submission refused: "+err.Error(), nil)
 		return
 	}
 	_ = s.recordManuscriptEvent(sessionID, "plan_started", map[string]any{

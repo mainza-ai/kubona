@@ -2327,23 +2327,27 @@ func (s *Server) handleManuscriptCitations(w http.ResponseWriter, r *http.Reques
 	s.writeManuscriptDetail(w, sessionID, id, http.StatusOK)
 }
 
-// handleManuscriptExport serves a read-only RO-Crate 1.1 + W3C PROV-JSON +
-// CRediT attribution bundle for a stored manuscript over HTTP so the Console
-// and external archival tools have parity with `kubonad manuscript-export`.
-func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, sessionID, id string) {
-	if r.Method != http.MethodGet {
-		WriteAPIError(w, "method_not_allowed", "manuscript export is GET-only", nil)
-		return
+func extractStructuredAuthors(evidenceJSON string) []prov.StructuredAuthor {
+	ev := parseManuscriptEvidence(evidenceJSON)
+	if ev == nil {
+		return nil
 	}
-	ms, err := s.ledger.GetManuscript(sessionID, id)
-	if errors.Is(err, ledger.ErrManuscriptNotFound) {
-		WriteAPIError(w, "not_found", "unknown manuscript", nil)
-		return
+	raw, ok := ev["_structured_authors"]
+	if !ok || raw == nil {
+		return nil
 	}
+	b, err := json.Marshal(raw)
 	if err != nil {
-		WriteAPIError(w, "internal", "manuscript lookup failed", nil)
-		return
+		return nil
 	}
+	var out []prov.StructuredAuthor
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func (s *Server) buildManuscriptProvBundle(sessionID string, ms *ledger.Manuscript) prov.Bundle {
 	bundle := prov.Bundle{
 		SessionID: sessionID, ManuscriptID: ms.ID, Title: ms.Title,
 		ContentHash: ms.ContentHash, CreatedAt: ms.CreatedAt,
@@ -2351,6 +2355,7 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 	if strings.TrimSpace(ms.AuthorsJSON) != "" {
 		_ = json.Unmarshal([]byte(ms.AuthorsJSON), &bundle.Authors)
 	}
+	bundle.StructuredAuthors = extractStructuredAuthors(ms.EvidenceJSON)
 	if claims, err := s.ledger.ListClaimRecords(sessionID, 200); err == nil {
 		for _, c := range claims {
 			var ref struct {
@@ -2404,6 +2409,27 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 			SignedAt: ms.Signoff.SignedAt, ContentHash: ms.Signoff.ContentHash,
 		}
 	}
+	return bundle
+}
+
+// handleManuscriptExport serves a read-only RO-Crate 1.1 + W3C PROV-JSON +
+// CRediT attribution bundle for a stored manuscript over HTTP so the Console
+// and external archival tools have parity with `kubonad manuscript-export`.
+func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, sessionID, id string) {
+	if r.Method != http.MethodGet {
+		WriteAPIError(w, "method_not_allowed", "manuscript export is GET-only", nil)
+		return
+	}
+	ms, err := s.ledger.GetManuscript(sessionID, id)
+	if errors.Is(err, ledger.ErrManuscriptNotFound) {
+		WriteAPIError(w, "not_found", "unknown manuscript", nil)
+		return
+	}
+	if err != nil {
+		WriteAPIError(w, "internal", "manuscript lookup failed", nil)
+		return
+	}
+	bundle := s.buildManuscriptProvBundle(sessionID, ms)
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "arxiv-tar") {
 		s.serveArxivTarGZ(w, sessionID, ms)
 		return
@@ -2572,6 +2598,7 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 			if strings.TrimSpace(full.AuthorsJSON) != "" {
 				_ = json.Unmarshal([]byte(full.AuthorsJSON), &bundle.Authors)
 			}
+			bundle.StructuredAuthors = extractStructuredAuthors(full.EvidenceJSON)
 			if full.Signoff != nil {
 				bundle.Signoff = &prov.Signoff{
 					Signer:      full.Signoff.SignerPubKey,

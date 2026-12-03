@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -252,10 +251,12 @@ def _external_literature_matches(law: str, timeout: float = 5.0) -> dict[str, An
     lookup ran, and any matching work titles/DOIs. A failed/offline lookup is
     ``unavailable``; it never becomes ``novel``.
     """
-    if os.getenv("KUBONA_AIRGAP", "").strip() == "1" or os.getenv("KUBONA_OFFLINE", "").strip() == "1":
+    from kubona.safety import is_airgapped, redact_outbound_text
+
+    if is_airgapped():
         return {"status": "unavailable", "source": "openalex", "error": "air-gap/offline mode active", "matches": []}
     query = urllib.parse.urlencode({
-        "search": f"sequence {law}",
+        "search": redact_outbound_text(f"sequence {law}"),
         "per-page": 5,
         "select": "id,title,doi,publication_year",
     })

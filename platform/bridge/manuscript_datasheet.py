@@ -15,6 +15,7 @@ the settled campaign rows passed in; declarations contain no fabricated numbers.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List
 
 from manuscript_sections import extract_anchor_energy, fmt_num, latex_escape, short_job_id
@@ -27,6 +28,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Peruzzo, Alberto and McClean, Jarrod and Shadbolt, Peter and Yung, Man-Hong and Zhou, Xiao-Qi and Love, Peter J. and Aspuru-Guzik, Al\\'an and O'Brien, Jeremy L.},\n"
         "  title = {A variational eigenvalue solver on a photonic quantum processor},\n"
         "  journal = {Nature Communications},\n"
+        "  volume = {5},\n"
+        "  pages = {4213},\n"
         "  year = {2014},\n"
         "  doi = {10.1038/ncomms5213}\n"
         "}"
@@ -36,6 +39,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Kandala, Abhinav and Mezzacapo, Antonio and Temme, Kristan and Takita, Maika and Brink, Markus and Chow, Jerry M. and Gambetta, Jay M.},\n"
         "  title = {Hardware-efficient variational quantum eigensolver for small molecules and quantum magnets},\n"
         "  journal = {Nature},\n"
+        "  volume = {549},\n"
+        "  pages = {242--246},\n"
         "  year = {2017},\n"
         "  doi = {10.1038/nature23879}\n"
         "}"
@@ -45,6 +50,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Kim, Youngseok and Eddins, Andrew and Anand, Sajant and Wei, Ken Xuan and van den Berg, Ewout and Rosenblatt, Sami and Nayfeh, Hasan and Wu, Yantao and Zaletel, Michael and Temme, Kristan and Kandala, Abhinav},\n"
         "  title = {Evidence for the utility of quantum computing before fault tolerance},\n"
         "  journal = {Nature},\n"
+        "  volume = {618},\n"
+        "  pages = {500--505},\n"
         "  year = {2023},\n"
         "  doi = {10.1038/s41586-023-06096-3}\n"
         "}"
@@ -54,6 +61,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Sun, Qiming and Berkelbach, Timothy C. and Blunt, Nick S. and Booth, George H. and Guo, Sheng and Li, Zhendong and Liu, Junzi and McClain, James D. and Sayfutyarova, Elvira R. and Sharma, Sandeep and Wouters, Sebastian and Chan, Garnet Kin-Lic},\n"
         "  title = {{PySCF}: the {Python}-based simulations of chemistry framework},\n"
         "  journal = {WIREs Computational Molecular Science},\n"
+        "  volume = {8},\n"
+        "  pages = {e1340},\n"
         "  year = {2018},\n"
         "  doi = {10.1002/wcms.1340}\n"
         "}"
@@ -63,6 +72,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {White, Steven R.},\n"
         "  title = {Density matrix formulation for quantum renormalization groups},\n"
         "  journal = {Physical Review Letters},\n"
+        "  volume = {69},\n"
+        "  pages = {2863--2866},\n"
         "  year = {1992},\n"
         "  doi = {10.1103/PhysRevLett.69.2863}\n"
         "}"
@@ -72,6 +83,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {O'Malley, P. J. J. and Babbush, R. and Kivlichan, I. D. and Romero, J. and McClean, J. R. and Barends, R. and Kelly, J. and Roushan, P. and Tranter, A. and Ding, N. and others},\n"
         "  title = {Scalable Quantum Simulation of Molecular Energies},\n"
         "  journal = {Physical Review X},\n"
+        "  volume = {6},\n"
+        "  pages = {031007},\n"
         "  year = {2016},\n"
         "  doi = {10.1103/PhysRevX.6.031007}\n"
         "}"
@@ -81,6 +94,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Bravyi, Sergey and Cross, Andrew W. and Gambetta, Jay M. and Maslov, Dmitri and Rall, Patrick and Yoder, Theodore J.},\n"
         "  title = {High-threshold and low-overhead fault-tolerant quantum memory},\n"
         "  journal = {Nature},\n"
+        "  volume = {627},\n"
+        "  pages = {778--782},\n"
         "  year = {2024},\n"
         "  doi = {10.1038/s41586-024-07107-7}\n"
         "}"
@@ -90,6 +105,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Baell, Jonathan B. and Holloway, Georgina A.},\n"
         "  title = {New Substructure Filters for Removal of Pan Assay Interference Compounds (PAINS) from Screening Libraries},\n"
         "  journal = {Journal of Medicinal Chemistry},\n"
+        "  volume = {53},\n"
+        "  pages = {2719--2740},\n"
         "  year = {2010},\n"
         "  doi = {10.1021/jm901137j}\n"
         "}"
@@ -99,6 +116,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Temme, Kristan and Bravyi, Sergey and Gambetta, Jay M.},\n"
         "  title = {Error Mitigation for Short-Depth Quantum Circuits},\n"
         "  journal = {Physical Review Letters},\n"
+        "  volume = {119},\n"
+        "  pages = {180509},\n"
         "  year = {2017},\n"
         "  doi = {10.1103/PhysRevLett.119.180509}\n"
         "}"
@@ -108,6 +127,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Li, Ying and Benjamin, Simon C.},\n"
         "  title = {Efficient Variational Quantum Simulator Incorporating Active Error Minimization},\n"
         "  journal = {Physical Review X},\n"
+        "  volume = {7},\n"
+        "  pages = {021050},\n"
         "  year = {2017},\n"
         "  doi = {10.1103/PhysRevX.7.021050}\n"
         "}"
@@ -170,6 +191,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Steane, Andrew M.},\n"
         "  title = {Error Correcting Codes in Quantum Theory},\n"
         "  journal = {Physical Review Letters},\n"
+        "  volume = {77},\n"
+        "  pages = {793--797},\n"
         "  year = {1996},\n"
         "  doi = {10.1103/PhysRevLett.77.793}\n"
         "}"
@@ -179,6 +202,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Bravyi, Sergey and Kitaev, Alexei},\n"
         "  title = {Universal quantum computation with ideal {Clifford} gates and noisy ancillas},\n"
         "  journal = {Physical Review A},\n"
+        "  volume = {71},\n"
+        "  pages = {022316},\n"
         "  year = {2005},\n"
         "  doi = {10.1103/PhysRevA.71.022316}\n"
         "}"
@@ -188,6 +213,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Gidney, Craig},\n"
         "  title = {{Stim}: a fast stabilizer circuit simulator},\n"
         "  journal = {Quantum},\n"
+        "  volume = {5},\n"
+        "  pages = {497},\n"
         "  year = {2021},\n"
         "  doi = {10.22331/q-2021-07-06-497}\n"
         "}"
@@ -197,6 +224,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Huangfu, Qi and Hall, J. A. Julian},\n"
         "  title = {Parallelizing the dual revised simplex method},\n"
         "  journal = {Mathematical Programming Computation},\n"
+        "  volume = {10},\n"
+        "  pages = {119--142},\n"
         "  year = {2018},\n"
         "  doi = {10.1007/s12532-017-0130-5}\n"
         "}"
@@ -214,6 +243,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Czarnik, Piotr and Arrasmith, Andrew and Coles, Patrick J. and Cincio, Lukasz},\n"
         "  title = {Error mitigation with Clifford quantum-circuit data},\n"
         "  journal = {Quantum},\n"
+        "  volume = {5},\n"
+        "  pages = {592},\n"
         "  year = {2021},\n"
         "  doi = {10.22331/q-2021-11-26-592}\n"
         "}"
@@ -223,6 +254,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Bonet-Monroig, Xavier and Sagastizabal, Ramiro and Singh, M. and O'Brien, Thomas E.},\n"
         "  title = {Low-cost error mitigation by symmetry verification},\n"
         "  journal = {Physical Review A},\n"
+        "  volume = {98},\n"
+        "  pages = {062339},\n"
         "  year = {2018},\n"
         "  doi = {10.1103/PhysRevA.98.062339}\n"
         "}"
@@ -232,6 +265,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Huggins, William J. and McArdle, Sam and O'Brien, Thomas E. and Lee, Joonho and Rubin, Nicholas C. and Boixo, Sergio and Whaley, K. Birgitta and Babbush, Ryan and McClean, Jarrod R.},\n"
         "  title = {Virtual Distillation for Quantum Error Mitigation},\n"
         "  journal = {Physical Review X},\n"
+        "  volume = {11},\n"
+        "  pages = {041036},\n"
         "  year = {2021},\n"
         "  doi = {10.1103/PhysRevX.11.041036}\n"
         "}"
@@ -241,6 +276,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {Koczor, B\\'alint},\n"
         "  title = {Exponential Error Suppression for Near-Term Quantum Devices},\n"
         "  journal = {Physical Review X},\n"
+        "  volume = {11},\n"
+        "  pages = {031057},\n"
         "  year = {2021},\n"
         "  doi = {10.1103/PhysRevX.11.031057}\n"
         "}"
@@ -250,6 +287,8 @@ CANONICAL_METHOD_REFERENCES: Dict[str, str] = {
         "  author = {O'Brien, Thomas E. and Polla, Stefano and Rubin, Nicholas C. and Huggins, William J. and McArdle, Sam and Boixo, Sergio and McClean, Jarrod R. and Babbush, Ryan},\n"
         "  title = {Error Mitigation via Verified Phase Estimation},\n"
         "  journal = {PRX Quantum},\n"
+        "  volume = {2},\n"
+        "  pages = {020317},\n"
         "  year = {2021},\n"
         "  doi = {10.1103/PRXQuantum.2.020317}\n"
         "}"
@@ -390,6 +429,27 @@ def _breakable_path(path: str) -> str:
     return rf"\texttt{{{escaped}}}"
 
 
+def _format_qec_target_label(r: Dict[str, Any]) -> str:
+    """Format a QEC or model target without duplicate [[n,k,d]] suffixes or mid-token slicing (RT-05)."""
+    kind_l = str(r.get("kind") or "").lower()
+    is_qec = kind_l.startswith("qec_")
+    tgt_s = str(r.get("code_name") or r.get("molecule") or r.get("model") or r.get("kind") or "--").strip()
+    if r.get("bond_distance") is not None:
+        tgt_s += f" R={float(r['bond_distance']):.3f}"
+    elif not is_qec and r.get("n_sites") is not None:
+        tgt_s += f" n={int(r['n_sites'])}"
+    elif is_qec and r.get("n") is not None and "[[" not in tgt_s:
+        d_val = r.get("d")
+        d_str = str(int(d_val)) if isinstance(d_val, (int, float)) and int(d_val) > 0 else "?"
+        tgt_s += f" [[{int(r['n'])},{int(r.get('k') or 0)},{d_str}]]"
+    escaped = latex_escape(tgt_s).replace(r"\_", r"\_\allowbreak ")
+    return re.sub(
+        r"([A-Za-z])\\textasciicircum\{\}(\d+)",
+        lambda m: "\\ensuremath{" + m.group(1) + "^{" + m.group(2) + "}}",
+        escaped,
+    )
+
+
 def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
     """Render Appendix B: Experiment Datasheet from settled campaign rows."""
     if not rows:
@@ -397,6 +457,28 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
             "No settled experiment rows are present in this campaign projection. "
             f"The machine-readable datasheet ({_breakable_path('supplement/datasheet.json')}) is empty."
         )
+    shown_rows = rows[:48]
+    has_twoq = any(r.get("two_qubit_gate_count") is not None for r in shown_rows)
+    has_usage = any(r.get("usage_seconds") is not None for r in shown_rows)
+    has_circuit_sha = any(bool(str(r.get("circuit_sha256") or "").strip()) for r in shown_rows)
+    has_counts_sha = any(bool(str(r.get("counts_sha256") or "").strip()) for r in shown_rows)
+
+    col_spec = "@{}l>{\\raggedright\\arraybackslash}Xrr"
+    headers = ["Job", "Backend", "Seed", "Shots"]
+    if has_twoq:
+        col_spec += "r"
+        headers.append("2Q Gates")
+    if has_usage:
+        col_spec += "r"
+        headers.append("Usage (s)")
+    if has_circuit_sha:
+        col_spec += "l"
+        headers.append("Circuit SHA")
+    if has_counts_sha:
+        col_spec += "l"
+        headers.append("Counts SHA")
+    col_spec += "@{}"
+
     lines = [
         "Every settled experiment row below is bound to its immutable ledger record and "
         f"archived in {_breakable_path('supplement/datasheet.json')} and {_breakable_path('supplement/jobs.csv')}. "
@@ -404,36 +486,41 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         f"and measurement histograms in {_breakable_path('supplement/counts/<job_id>.json')} when "
         "shot-level counts are emitted.",
         "",
-        r"\begin{table*}[tp]",
+        r"\begin{table*}[htbp]",
         r"\centering\scriptsize",
         r"\setlength{\tabcolsep}{3.5pt}",
-        r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrrrrll@{}}",
+        rf"\begin{{tabularx}}{{\linewidth}}{{{col_spec}}}",
         r"\toprule",
-        r"Job & Backend & Seed & Shots & 2Q Gates & Usage (s) & Circuit SHA & Counts SHA \\",
+        " & ".join(headers) + r" \\",
         r"\midrule",
     ]
     from manuscript_ops import _infer_row_backend
-    for r in rows[:48]:
+    for r in shown_rows:
         jid = rf"\texttt{{{latex_escape(short_job_id(str(r.get('job_id') or '--')))}}}"
         be = latex_escape(_infer_row_backend(r))
         seed_s = str(int(r["seed"])) if r.get("seed") is not None else "--"
         shots_s = str(int(r["shots"])) if r.get("shots") is not None else "--"
-        twoq_s = str(int(r["two_qubit_gate_count"])) if r.get("two_qubit_gate_count") is not None else "--"
-        usage_s = fmt_num(r.get("usage_seconds"), 2) if r.get("usage_seconds") is not None else "--"
-        ch = str(r.get("circuit_sha256") or "")
-        ch_s = rf"\texttt{{{latex_escape(ch[:12])}}}" if ch else "--"
-        cth = str(r.get("counts_sha256") or "")
-        cth_s = rf"\texttt{{{latex_escape(cth[:12])}}}" if cth else "--"
-        lines.append(f"{jid} & {be} & {seed_s} & {shots_s} & {twoq_s} & {usage_s} & {ch_s} & {cth_s} \\\\")
+        cells = [jid, be, seed_s, shots_s]
+        if has_twoq:
+            cells.append(str(int(r["two_qubit_gate_count"])) if r.get("two_qubit_gate_count") is not None else "--")
+        if has_usage:
+            cells.append(fmt_num(r.get("usage_seconds"), 2) if r.get("usage_seconds") is not None else "--")
+        if has_circuit_sha:
+            ch = str(r.get("circuit_sha256") or "")
+            cells.append(rf"\texttt{{{latex_escape(ch[:12])}}}" if ch else "--")
+        if has_counts_sha:
+            cth = str(r.get("counts_sha256") or "")
+            cells.append(rf"\texttt{{{latex_escape(cth[:12])}}}" if cth else "--")
+        lines.append(" & ".join(cells) + r" \\")
     if len(rows) > 48:
         lines.append(
-            rf"\multicolumn{{8}}{{l}}{{\textit{{Showing first 48 of {len(rows)} rows; "
+            rf"\multicolumn{{{len(headers)}}}{{l}}{{\textit{{Showing first 48 of {len(rows)} rows; "
             rf"complete record in {_breakable_path('supplement/datasheet.json')}.}}}} \\"
         )
     lines.extend([
         r"\bottomrule",
         r"\end{tabularx}",
-        r"\caption{Experiment Datasheet summary (seeds, shots, two-qubit gate counts, QPU usage, and content-addressed circuit/counts checksums).}",
+        r"\caption{Experiment Datasheet summary (seeds, shots, and recorded hardware/checksum provenance; omitted columns had no populated values in this campaign).}",
         r"\label{tab:experiment-datasheet}",
         r"\end{table*}",
     ])
@@ -446,8 +533,9 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
     if hw_cal_rows:
         lines.extend([
             "",
+            r"\FloatBarrier",
             r"\subsection*{Hardware Layout and Calibration Provenance}",
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xlrrr@{}}",
@@ -507,8 +595,8 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
     if classical_rows:
         lines.extend([
             "",
-            r"\subsection*{Classical Reference and Solver Settings}",
-            r"\begin{table*}[tp]",
+            r"\FloatBarrier",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xl@{}}",
@@ -520,14 +608,7 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
             jid = rf"\texttt{{{latex_escape(short_job_id(str(r.get('job_id') or '--')))}}}"
             kind_l = str(r.get("kind") or "").lower()
             is_qec = kind_l.startswith("qec_")
-            tgt_s = str(r.get("code_name") or r.get("molecule") or r.get("model") or r.get("kind") or "--")
-            if r.get("bond_distance") is not None:
-                tgt_s += f" R={float(r['bond_distance']):.3f}"
-            elif not is_qec and r.get("n_sites") is not None:
-                tgt_s += f" n={int(r['n_sites'])}"
-            elif is_qec and r.get("n") is not None:
-                tgt_s += f" [[{r.get('n')},{r.get('k', '?')},{r.get('d', '?')}]]"
-            tgt = latex_escape(tgt_s[:36])
+            tgt = _format_qec_target_label(r)
             if is_qec:
                 dec = str(r.get("decoder") or "stabilizer")
                 pbasis = str(r.get("basis") or "").upper()
@@ -552,7 +633,7 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
         lines.extend([
             r"\bottomrule",
             r"\end{tabularx}",
-            r"\caption{Classical anchor, QEC decoder, and solver configuration per settled job (software lock hash archived in \texttt{supplement/environment.json}).}",
+            r"\caption{Classical Reference and Solver Settings: classical anchor, QEC decoder, and solver configuration per settled job (software lock hash archived in \texttt{supplement/environment.json}).}",
             r"\label{tab:solver-settings}",
             r"\end{table*}",
         ])
@@ -584,7 +665,7 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
         "Entries without a retained shot-level interval are explicitly tagged \\texttt{point estimate} "
         "and must not be read as statistically separated claims.",
         "",
-        r"\begin{table*}[tp]",
+        r"\begin{table*}[htbp]",
         r"\centering\scriptsize",
         r"\setlength{\tabcolsep}{4pt}",
         r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
@@ -671,7 +752,7 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
         lines.extend([
             "",
             r"\subsection*{Same-Batch Error-Mitigation Ablation (Raw $\to$ Readout $\to$ Z2 Symmetry $\to$ CDR)}",
-            r"\begin{table*}[tp]",
+            r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrrr@{}}",
@@ -731,7 +812,7 @@ def build_data_availability_section(
         "All experiment parameters, classical anchor specifications, and reproducibility metadata are "
         f"archived in the {_breakable_path('supplement/')} bundle accompanying the Zenodo deposit manifest "
         f"({_breakable_path('zenodo_deposit.json')}) and the RO-Crate/PROV-JSON archive "
-        f"({_breakable_path('ro_crate.json')}). Specifically, this bundle archives: {artifact_summary}, "
+        f"({_breakable_path('ro-crate-metadata.json')}). Specifically, this bundle archives: {artifact_summary}, "
         f"together with the deterministic software environment manifest ({_breakable_path('supplement/environment.json')}) "
         f"and completeness audit ({_breakable_path('supplement/completeness_report.json')}).\n\n"
         "Source code is publicly available at "

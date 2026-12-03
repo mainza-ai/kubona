@@ -79,7 +79,7 @@ def test_lacuna_client_rpc_cache_and_airgap(tmp_path):
         }})
 
     cache = tmp_path / "lacuna.json"
-    client = LacunaClient(cache_path=cache, transport=httpx.MockTransport(handler))
+    client = LacunaClient(cache_path=cache, transport=httpx.MockTransport(handler), allow_network=True)
     assert client.search("surface code", limit=1)["results"][0]["title"] == "surface code"
     before = calls["n"]
     assert client.search("surface code", limit=1)["results"][0]["title"] == "surface code"

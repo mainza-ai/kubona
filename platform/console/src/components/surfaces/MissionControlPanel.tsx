@@ -101,7 +101,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   }, [load, sessionId]);
 
   return (
-    <section aria-labelledby="mission-control-title" className="space-y-4">
+    <section aria-labelledby="mission-control-title" className="space-y-4 pb-24">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 id="mission-control-title" className="text-title font-semibold text-text">Mission Control</h1>
@@ -183,6 +183,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                     <Badge tone="success">
                       Ed25519 verified{m.report.report_sha256 ? ` · ${m.report.report_sha256.slice(0, 10)}` : ''}
                     </Badge>
+                  ) : m.report?.verification_status === 'unverified_empty' ? (
+                    <Badge tone="warning">unverified (0 measured steps)</Badge>
                   ) : (
                     <Badge tone="neutral">unsigned report</Badge>
                   )}
@@ -269,6 +271,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                               #{step.index ?? idx + 1} · {step.kind || 'step'} {step.summary ? `— ${step.summary}` : ''}
                             </span>
                             <div className="flex items-center gap-1">
+                              {step.job_id && <Badge tone="info">job {step.job_id.slice(0, 14)}</Badge>}
                               {step.blame?.layer && (
                                 <Badge tone={step.blame.layer === 'execution_fault' ? 'warning' : 'danger'}>
                                   blame: {step.blame.layer} → {step.blame.action}

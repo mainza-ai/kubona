@@ -777,10 +777,15 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         )
 
     def GroundLiterature(self, request, context):
-        logger.info(f"GroundLiterature called for query '{request.query}'")
+        from kubona.safety import is_airgapped, redact_outbound_text
+        from kubona.safety.redaction import query_log_digest
+
+        raw_query = (request.query or "").strip()
+        query = redact_outbound_text(raw_query)
+        logger.info("GroundLiterature called (%s)", query_log_digest(query))
         limit = request.limit if request.limit > 0 else 5
-        query = (request.query or "").strip()
         raw_results = []
+        air_gapped = is_airgapped()
         # W3-07 / N-05: DOI-first Crossref resolution so canonical publisher DOIs
         # (e.g. Nature / PRL) resolve deterministically instead of being shadowed
         # by loose arXiv keyword hits.
@@ -789,15 +794,18 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             if doi_norm.lower().startswith(prefix):
                 doi_norm = doi_norm[len(prefix):].strip()
                 break
+        # Strictly validate DOI shape before contacting Crossref / DataCite.
+        import re as _re
+        doi_valid = bool(_re.match(r"^10\.\d{4,9}/[-._;()/:A-Za-z0-9]+$", doi_norm))
         # arXiv DOIs are DataCite, not Crossref. Extract the arXiv identifier
         # and query the arXiv API directly so the preprint record is returned
         # with its canonical title (the verifier accepts the arXiv↔publisher
         # version-of-record equivalence).
-        if doi_norm.lower().startswith("10.48550/arxiv."):
+        if doi_valid and doi_norm.lower().startswith("10.48550/arxiv."):
             arxiv_id = doi_norm.lower().split("arxiv.", 1)[1].strip()
-            if arxiv_id and os.getenv("KUBONA_AIR_GAPPED", "0") != "1":
+            if arxiv_id and not air_gapped:
                 raw_results = search_arxiv(arxiv_id, max_results=limit)
-        if not raw_results and doi_norm.startswith("10.") and "/" in doi_norm and os.getenv("KUBONA_AIR_GAPPED", "0") != "1":
+        if not raw_results and doi_valid and not air_gapped:
             try:
                 import json
                 import urllib.request
@@ -834,11 +842,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "cached": False,
                         }]
             except Exception as exc:  # noqa: BLE001 — fall back to arXiv/OpenAlex
-                logger.info(f"Crossref DOI lookup for '{doi_norm}' fell back: {exc}")
+                logger.info("Crossref DOI lookup fell back (%s, err_type=%s)", query_log_digest(doi_norm), type(exc).__name__)
         if not raw_results:
-            raw_results = search_arxiv(request.query, max_results=limit)
+            raw_results = search_arxiv(query, max_results=limit)
         if not raw_results:
-            raw_results = search_openalex(request.query, max_results=limit)
+            raw_results = search_openalex(query, max_results=limit)
 
         records = [
             kubona_pb2.LiteratureRecord(
@@ -1332,7 +1340,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         symmetry_verification=spec.get("symmetry_verification"),
                         target_shots=spec.get("target_shots"),
                         qwc_grouping=spec.get("qwc_grouping"),
-                        enforce_power_gate=bool(spec.get("enforce_power_gate", False)),
+                        enforce_power_gate=bool(spec.get("enforce_power_gate", True)),
+                        ansatz_family=spec.get("ansatz_family"),
                         sqd_batches=int(spec.get("sqd_batches") or 4),
                         sqd_max_subspace_dim=int(spec.get("sqd_max_subspace_dim") or 256),
                         sqd_iterations=int(spec.get("sqd_iterations") or 5),
@@ -1358,8 +1367,10 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     qaoa_kwargs = {}
                     if spec.get("cvar_alpha") is not None:
                         qaoa_kwargs["cvar_alpha"] = float(spec["cvar_alpha"])
-                    if spec.get("readout_mitigation") is not None:
-                        qaoa_kwargs["readout_mitigation"] = bool(spec["readout_mitigation"])
+                    if spec.get("live_readout_cal") is not None:
+                        qaoa_kwargs["live_readout_cal"] = bool(spec["live_readout_cal"])
+                    elif spec.get("readout_mitigation") is not None:
+                        qaoa_kwargs["live_readout_cal"] = bool(spec["readout_mitigation"])
                     result = run_qaoa_hardware(
                         qasm=spec.get("qasm") or "",
                         optimal_cut=int(spec.get("optimal_cut", 0)),
@@ -1530,6 +1541,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         result["drat_certificate"] = export_drat_distance_certificate(
                             hx_mat, hz_mat, int(result["d"]), claim_id=str(spec.get("code_name") or "")
                         )
+                result["code_n"] = int(result.get("n") or 0)
+                if int(result.get("k") or 0) <= 0:
+                    # NEW-P0-3: never present a k=0 degenerate stabilizer state as a valid error-correcting code.
+                    result["degenerate"] = True
+                    result["d"] = None
+                    result["d_kind"] = "degenerate_k0"
+                    result["measurement_status"] = "invalid"
+                    result["scientific_outcome"] = "degenerate_k0"
                 result["kind"] = kind
             elif kind == "qec_memory_sim":
                 import numpy as _np
@@ -1578,6 +1597,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 schedule = str(spec.get("schedule") or "serial").lower()
                 per_layer_idle = bool(spec.get("per_layer_idle", False))
                 family = str(spec.get("family") or "").lower()
+                resolved_family = family
+                code_n = 0
                 code_hash = ""
                 schedule_id = "css_serial_v1"
 
@@ -1586,11 +1607,15 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     circ, meta = build_surface_code_memory_circuit(dist, rounds=rounds, noise=nm)
                     code_name = str(spec.get("code_name") or f"surface_d{dist}")
                     hx_s, hz_s = build_rotated_surface_code(dist)
+                    code_n = int(hx_s.shape[1])
+                    resolved_family = "rotated_surface"
                     code_hash = canonical_fingerprint(hx_s, hz_s)
                     schedule_id = f"surface_d{dist}_memory"
                 elif family in ("color", "color_code_666"):
                     dist = int(spec.get("distance", 3))
                     hx, hz = build_color_code_666(dist)
+                    code_n = int(hx.shape[1])
+                    resolved_family = "color_code_666"
                     circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
                     code_name = str(spec.get("code_name") or f"color_666_d{dist}")
                     code_hash = canonical_fingerprint(hx, hz)
@@ -1598,6 +1623,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     h1 = _np.asarray(spec.get("h1") or [[1, 1, 0], [0, 1, 1]], dtype=_np.uint8)
                     h2 = _np.asarray(spec.get("h2") or [[1, 1, 0], [0, 1, 1]], dtype=_np.uint8)
                     hx, hz = build_hgp_code(h1, h2)
+                    code_n = int(hx.shape[1])
+                    resolved_family = "hgp"
                     circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
                     code_name = str(spec.get("code_name") or f"HGP({hx.shape[1]})")
                     code_hash = canonical_fingerprint(hx, hz)
@@ -1606,6 +1633,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     a_proto = spec.get("a_proto") or [[0, 1], [1, 2]]
                     b_proto = spec.get("b_proto") or [[0, 1], [2, 0]]
                     hx, hz = build_lifted_product_code(lift, a_proto, b_proto)
+                    code_n = int(hx.shape[1])
+                    resolved_family = "lifted_product"
                     circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
                     code_name = str(spec.get("code_name") or f"LP(L={lift})")
                     code_hash = canonical_fingerprint(hx, hz)
@@ -1616,6 +1645,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     a_terms = [tuple(int(x) for x in pair) for pair in (spec.get("a_terms") or default_a)]
                     b_terms = [tuple(int(x) for x in pair) for pair in (spec.get("b_terms") or default_b)]
                     hx, hz = build_weight5_bb_code(ell, m, a_terms, b_terms) if family == "weight5_bb" else build_bb_code(ell, m, a_terms, b_terms)
+                    code_n = int(hx.shape[1])
+                    resolved_family = "weight5_bb" if family == "weight5_bb" else "bb"
                     code_hash = canonical_fingerprint(hx, hz)
                     if schedule in ("interleaved", "interleaved_depth8", "depth8"):
                         circ, meta = build_bb_depth8_circuit(ell, m, a_terms, b_terms, rounds=rounds, noise=nm, basis=basis)
@@ -1626,6 +1657,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 elif "hx" in spec and "hz" in spec:
                     hx = _np.asarray(spec["hx"], dtype=_np.uint8)
                     hz = _np.asarray(spec["hz"], dtype=_np.uint8)
+                    code_n = int(hx.shape[1])
+                    resolved_family = family or "custom_css"
                     circ, meta = build_css_memory_circuit(hx, hz, rounds=rounds, noise=nm, basis=basis, per_layer_idle=per_layer_idle)
                     code_name = str(spec.get("code_name") or "custom_css")
                     code_hash = canonical_fingerprint(hx, hz)
@@ -1643,10 +1676,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     basis=basis,
                 )
                 result["code_canonical_hash"] = code_hash
-                result["code_family"] = family or "bb"
+                result["code_family"] = resolved_family
+                result["n"] = code_n
+                result["code_n"] = code_n
+                result["circuit_qubits"] = int(circ.num_qubits)
                 result["schedule_id"] = schedule_id
                 result["basis"] = basis
                 result["p_physical"] = p_err
+                if int(meta.get("k", 0)) <= 0:
+                    result["degenerate"] = True
+                    result["scientific_outcome"] = "degenerate_k0"
             elif kind == "qec_campaign_b":
                 from kubona.qec.campaigns import run_campaign_b_weight5_schedule_search
 
@@ -1750,15 +1789,20 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         "code_name": ms["code_name"],
                         "backend": "Exact Stabilizer Verifier",
                         "n": ms["n"],
+                        "code_n": ms["n"],
                         "k": ms["k"],
                         "r": ms["r"],
                         "d": ms["d_lower_bound"],
+                        "d_kind": "proved" if ms["verified"] else "lower_bound_classical",
                         "d_lower_bound": ms["d_lower_bound"],
                         "d_x": ms["d_x"],
                         "d_z": ms["d_z"],
                         "css_orthogonal": ms["css_orthogonal"],
+                        "triorthogonal": bool(ms.get("triorthogonal", False)),
+                        "triorthogonality": ms.get("triorthogonality"),
                         "gamma": ms["gamma"],
                         "verified": ms["verified"],
+                        "scientific_outcome": "supports" if ms["verified"] else "inconclusive",
                         "seed": int(spec.get("seed", 7)),
                         "measured": True,
                         "hardware": False,
@@ -1777,12 +1821,19 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         "code_name": f"MagicState[[{ms['n']},{ms['k']},>={ms['d_lower_bound']}]]",
                         "backend": "Exact Stabilizer Verifier",
                         "n": ms["n"],
+                        "code_n": ms["n"],
                         "k": ms["k"],
                         "r": ms["r"],
-                        "d": ms["d_lower_bound"],
+                        "d": ms["d_lower_bound"] if ms["verified"] else None,
+                        "d_kind": "proved" if ms["verified"] else "lower_bound_classical",
                         "d_lower_bound": ms["d_lower_bound"],
+                        "classical_distance_ge_3": bool(ms.get("classical_distance_ge_3", False)),
+                        "triorthogonal": bool(ms.get("triorthogonal", False)),
+                        "triorthogonality": ms.get("triorthogonality"),
                         "gamma": ms["gamma"],
                         "verified": ms["verified"],
+                        "scientific_outcome": "supports" if ms["verified"] else "inconclusive",
+                        "note": str(ms.get("note") or ""),
                         "seed": int(spec.get("seed", 7)),
                         "measured": True,
                         "hardware": False,
@@ -1966,10 +2017,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     )
                 elif worker_kind == "lean_verify_proof":
                     from kubona.mission.lean_prover import LeanProverService, export_comparator_bundle
-                    svc = LeanProverService(
-                        image=str(payload.get("image") or "") or None,
-                        use_docker=payload.get("use_docker") if "use_docker" in payload else None,
-                    )
+                    # NEW-P0-2: Never accept caller-supplied Docker image or
+                    # use_docker=False host execution overrides from API payloads.
+                    svc = LeanProverService(use_docker=True)
                     src = str(payload.get("lean_source") or "")
                     v = svc.verify_proof(src, allow_sorry=bool(payload.get("allow_sorry", False)))
                     thm = str(payload.get("theorem_name") or "").strip()
@@ -1989,13 +2039,25 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 elif worker_kind == "lean_premise_search":
                     from kubona.mission.lean_prover import PremiseGraphIndex
                     idx = PremiseGraphIndex.from_kubona_library()
-                    result = {
-                        "goal": str(payload.get("goal") or ""),
-                        "premises": idx.retrieve(
-                            str(payload.get("goal") or ""),
-                            top_k=int(payload.get("top_k", 5)),
-                        ),
-                    }
+                    if len(idx.nodes) == 0:
+                        result = {
+                            "ok": False,
+                            "success": False,
+                            "error": "premise_index_unavailable",
+                            "index_path": str(getattr(idx, "source_path", "")),
+                            "goal": str(payload.get("goal") or ""),
+                            "premises": [],
+                        }
+                    else:
+                        result = {
+                            "ok": True,
+                            "goal": str(payload.get("goal") or ""),
+                            "index_nodes": len(idx.nodes),
+                            "premises": idx.retrieve(
+                                str(payload.get("goal") or ""),
+                                top_k=int(payload.get("top_k", 5)),
+                            ),
+                        }
                 elif worker_kind == "lean_audit_deep":
                     from kubona.mission.lean_prover import audit_formalization_deep
                     result = audit_formalization_deep(
@@ -2007,14 +2069,15 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 if isinstance(result, dict):
                     result.setdefault("success", True)
             elif kind == "mission_step":
+                import hashlib
                 from kubona.mission.blame import classify_failure
+
                 domain = str(spec.get("domain") or "experiment").strip().lower()
-                action = str(spec.get("action") or domain).strip().lower()
                 objective = str(spec.get("objective") or "").strip()
                 step_index = int(spec.get("step_index", 1))
                 payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
                 fail_reason = str(payload.get("simulate_failure") or "").strip()
-                if fail_reason:
+                if fail_reason and os.getenv("KUBONA_ALLOW_SIMULATE_FAILURE", "0") == "1":
                     verdict = classify_failure(
                         reason=fail_reason,
                         completed_cleanly=bool(payload.get("completed_cleanly", False)),
@@ -2041,18 +2104,309 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "repair_action": verdict.action,
                         },
                     }
-                else:
+                elif domain == "ml":
+                    # RT-02: Fail closed honestly when no labeled dataset (>=4)
+                    # or external ML training/eval adapter is configured.
+                    records = payload.get("records") if isinstance(payload.get("records"), list) else []
+                    if len(records) < 4:
+                        reason = "no ML training/eval adapter configured (>=4 labeled dataset records required)"
+                        result = {
+                            "success": True,
+                            "status": "blocked",
+                            "summary": f"ml step #{step_index} blocked: {reason}",
+                            "reason": reason,
+                            "evidence": {"domain": "ml", "measured": False, "record_count": len(records)},
+                            "blame": {
+                                "layer": "adapter_missing",
+                                "action": "configure_ml_adapter",
+                                "confidence": 1.0,
+                                "should_mutate_code": False,
+                                "should_retry_identical": False,
+                            },
+                            "folded_card": {
+                                "folded": True,
+                                "step_index": step_index,
+                                "domain": "ml",
+                                "outcome": "blocked",
+                                "reason": reason,
+                            },
+                        }
+                    else:
+                        from kubona.config import state_path
+                        from kubona.ml.dataset import build_experiment_dataset
+                        from kubona.ml.registry import ModelRegistry
+                        from kubona.ml.trainer import train_advisory_predictor
+
+                        ds = build_experiment_dataset(records, tenant_id=str(spec.get("tenant_id") or "default"))
+                        trained = train_advisory_predictor(ds)
+                        reg = ModelRegistry(state_path("ml-registry"))
+                        card = reg.register(trained, promote=trained.brier_score <= 0.25)
+                        result = {
+                            "success": True,
+                            "status": "completed",
+                            "summary": f"Trained ML advisory model {card.model_id} (Brier={trained.brier_score:.4f}, ECE={trained.ece:.4f})",
+                            "evidence": {
+                                "domain": "ml",
+                                "measured": True,
+                                "model_id": card.model_id,
+                                "dataset_sha256": ds.dataset_sha256,
+                                "brier_score": trained.brier_score,
+                                "ece": trained.ece,
+                                "promoted": card.promoted,
+                            },
+                            "folded_card": {
+                                "folded": True,
+                                "step_index": step_index,
+                                "domain": "ml",
+                                "outcome": "completed",
+                                "model_id": card.model_id,
+                            },
+                        }
+                elif domain == "math":
+                    lean_src = str(payload.get("lean_source") or "").strip()
+                    if not lean_src:
+                        reason = "math step requires payload.lean_source or configured Lean comparator"
+                        result = {
+                            "success": True,
+                            "status": "blocked",
+                            "summary": f"math step #{step_index} blocked: {reason}",
+                            "reason": reason,
+                            "evidence": {"domain": "math", "measured": False},
+                            "blame": {
+                                "layer": "environment_missing",
+                                "action": "supply_lean_source",
+                                "confidence": 1.0,
+                                "should_mutate_code": False,
+                                "should_retry_identical": False,
+                            },
+                            "folded_card": {
+                                "folded": True,
+                                "step_index": step_index,
+                                "domain": "math",
+                                "outcome": "blocked",
+                                "reason": reason,
+                            },
+                        }
+                    else:
+                        from kubona.mission.lean_prover import LeanProverService, audit_formalization_deep
+
+                        svc = LeanProverService(use_docker=True)
+                        ver = svc.verify_proof(lean_src, allow_sorry=False)
+                        audit = audit_formalization_deep(informal=objective, lean_source=lean_src)
+                        proof_sha = hashlib.sha256(lean_src.encode("utf-8")).hexdigest()
+                        ok_math = bool(ver.get("kernel_verified")) and bool(audit.get("pass_audit"))
+                        st = "completed" if ok_math else "failed"
+                        reason = "" if ok_math else (ver.get("errors") or "; ".join(audit.get("reasons") or []) or "Lean verification failed")
+                        result = {
+                            "success": True,
+                            "status": st,
+                            "summary": f"Lean kernel verification {'passed' if ok_math else 'failed'} ({len(ver.get('verified_theorems') or [])} theorem(s))",
+                            "reason": reason,
+                            "evidence": {
+                                "domain": "math",
+                                "measured": ok_math,
+                                "proof_sha256": proof_sha,
+                                "kernel_verified": bool(ver.get("kernel_verified")),
+                                "verified_theorems": ver.get("verified_theorems") or [],
+                                "axioms_by_theorem": ver.get("axioms_by_theorem") or {},
+                                "audit_passed": bool(audit.get("pass_audit")),
+                            },
+                            "folded_card": {
+                                "folded": True,
+                                "step_index": step_index,
+                                "domain": "math",
+                                "outcome": st,
+                                "proof_sha256": proof_sha[:12],
+                            },
+                        }
+                elif domain == "advantage":
+                    inst = payload.get("instance") if isinstance(payload.get("instance"), dict) else None
+                    hw_m = payload.get("hardware") if isinstance(payload.get("hardware"), dict) else None
+                    cl_m = payload.get("classical") if isinstance(payload.get("classical"), dict) else None
+                    if not (inst and hw_m and cl_m):
+                        reason = "no advantage certifier / measured hardware & classical challenger intervals provided"
+                        result = {
+                            "success": True,
+                            "status": "blocked",
+                            "summary": f"advantage step #{step_index} blocked: {reason}",
+                            "reason": reason,
+                            "evidence": {"domain": "advantage", "measured": False},
+                            "blame": {
+                                "layer": "missing_challenger",
+                                "action": "supply_classical_challenger",
+                                "confidence": 1.0,
+                                "should_mutate_code": False,
+                                "should_retry_identical": False,
+                            },
+                            "folded_card": {
+                                "folded": True,
+                                "step_index": step_index,
+                                "domain": "advantage",
+                                "outcome": "blocked",
+                                "reason": reason,
+                            },
+                        }
+                    else:
+                        from kubona.mission.advantage import AdvantageInstance, MetricResult, certify as certify_advantage
+
+                        a_inst = AdvantageInstance(
+                            instance_id=str(inst.get("instance_id") or f"adv_{step_index}"),
+                            family=str(inst.get("family") or "custom"),
+                            size=int(inst.get("size", 1)),
+                            metric=str(inst.get("metric") or "energy"),
+                            lower_is_better=bool(inst.get("lower_is_better", True)),
+                        )
+                        hw_r = MetricResult(
+                            value=float(hw_m["value"]),
+                            ci_low=float(hw_m["ci_low"]),
+                            ci_high=float(hw_m["ci_high"]),
+                            wall_seconds=float(hw_m.get("wall_seconds", 0.0)),
+                            cost_usd=float(hw_m.get("cost_usd", 0.0)),
+                            backend=str(hw_m.get("backend") or "local_simulator"),
+                        )
+                        cl_r = MetricResult(
+                            value=float(cl_m["value"]),
+                            ci_low=float(cl_m["ci_low"]),
+                            ci_high=float(cl_m["ci_high"]),
+                            wall_seconds=float(cl_m.get("wall_seconds", 0.0)),
+                            cost_usd=float(cl_m.get("cost_usd", 0.0)),
+                            backend=str(cl_m.get("backend") or "classical"),
+                        )
+                        cert = certify_advantage(a_inst, hw_r, cl_r)
+                        cert_dict = cert.to_dict() if hasattr(cert, "to_dict") else vars(cert)
+                        cert_sha = hashlib.sha256(_json.dumps(cert_dict, sort_keys=True, default=str).encode()).hexdigest()
+                        verdict_s = str(cert_dict.get("verdict") or "")
+                        st = "completed" if verdict_s == "advantage" else "blocked"
+                        result = {
+                            "success": True,
+                            "status": st,
+                            "summary": f"Advantage certification verdict: {verdict_s}",
+                            "reason": "" if st == "completed" else f"classical challenger not outperformed (verdict={verdict_s})",
+                            "evidence": {
+                                "domain": "advantage",
+                                "measured": True,
+                                "verdict": verdict_s,
+                                "certificate_sha256": cert_sha,
+                                "certificate": cert_dict,
+                            },
+                            "folded_card": {
+                                "folded": True,
+                                "step_index": step_index,
+                                "domain": "advantage",
+                                "outcome": st,
+                                "verdict": verdict_s,
+                            },
+                        }
+                elif domain == "qec":
+                    # Real local Stim circuit-level QEC memory benchmark ($0.00 QPU spend)
+                    from kubona.qec.circuits import build_surface_code_memory_circuit, uniform_depolarizing_noise
+                    from kubona.qec.sim import simulate_memory_circuit
+
+                    dist = max(3, int(payload.get("distance", 3)))
+                    if dist % 2 == 0:
+                        dist += 1
+                    rounds = max(1, min(10, int(payload.get("rounds", 2))))
+                    shots = max(128, min(4096, int(payload.get("shots", 500))))
+                    p_err = float(payload.get("physical_error_rate", 0.003))
+                    seed = int(payload.get("seed", 7))
+                    circ, meta = build_surface_code_memory_circuit(
+                        distance=dist,
+                        rounds=rounds,
+                        noise=uniform_depolarizing_noise(p_err),
+                    )
+                    sim = simulate_memory_circuit(
+                        circ,
+                        shots=shots,
+                        decoder="pymatching",
+                        seed=seed,
+                        rounds=rounds,
+                        code_name=f"rotated_surface_d{dist}",
+                    )
+                    ler_val = float(sim["ler"])
+                    ci_lo = float(sim["ci_low"])
+                    ci_hi = float(sim["ci_high"])
+                    run_hash = hashlib.sha256(
+                        f"qec:{dist}:{rounds}:{shots}:{p_err}:{seed}:{ler_val}".encode()
+                    ).hexdigest()[:12]
+                    run_id = f"qec_step_{run_hash}"
                     result = {
                         "success": True,
                         "status": "completed",
-                        "summary": f"Executed {domain}/{action} step #{step_index} for {objective[:80]}",
-                        "evidence": {"domain": domain, "action": action, "step_index": step_index},
+                        "job_id": run_id,
+                        "summary": (
+                            f"Measured rotated_surface d={dist} (r={rounds}, {shots} shots): "
+                            f"LER={ler_val:.4f} [{ci_lo:.4f}, {ci_hi:.4f}]"
+                        ),
+                        "evidence": {
+                            "domain": "qec",
+                            "measured": True,
+                            "run_id": run_id,
+                            "code_family": "rotated_surface",
+                            "n": dist * dist,
+                            "k": 1,
+                            "d": dist,
+                            "circuit_qubits": int(circ.num_qubits),
+                            "d_circ": int(sim.get("d_circ") or dist),
+                            "ler": ler_val,
+                            "ci_low": ci_lo,
+                            "ci_high": ci_hi,
+                            "shots": shots,
+                            "decoder": "pymatching",
+                            "backend": "stim",
+                        },
+                        "folded_card": {
+                            "folded": True,
+                            "step_index": step_index,
+                            "domain": "qec",
+                            "outcome": "completed",
+                            "run_id": run_id,
+                            "ler": round(ler_val, 5),
+                        },
+                    }
+                else:
+                    # experiment domain: execute real local simulator VQE anchored to exact FCI ($0.00 QPU spend)
+                    from experiments import run_vqe_experiment
+
+                    mol = str(payload.get("molecule") or "H2").strip().upper()
+                    bond = float(payload.get("bond_distance", 0.735))
+                    shots = max(256, min(8192, int(payload.get("shots", 2048))))
+                    seed = int(payload.get("seed", 7))
+                    vqe_res = run_vqe_experiment(
+                        molecule=mol,
+                        bond_distance=bond,
+                        shots=shots,
+                        seed=seed,
+                        backend="local_simulator",
+                    )
+                    res_sha = hashlib.sha256(
+                        _json.dumps(vqe_res, sort_keys=True, default=str).encode()
+                    ).hexdigest()
+                    e_meas = float(vqe_res.get("energy", vqe_res.get("vqe_energy", 0.0)))
+                    e_exact = float(vqe_res.get("exact_energy", vqe_res.get("fci_energy", 0.0)))
+                    delta_mha = abs(e_meas - e_exact) * 1000.0
+                    result = {
+                        "success": True,
+                        "status": "completed",
+                        "summary": f"Measured {mol} VQE (R={bond:.3f} A, {shots} shots): E={e_meas:.6f} Ha vs exact {e_exact:.6f} Ha (|Δ|={delta_mha:.2f} mHa)",
+                        "evidence": {
+                            "domain": domain,
+                            "measured": True,
+                            "molecule": mol,
+                            "bond_distance": bond,
+                            "energy_ha": e_meas,
+                            "exact_energy_ha": e_exact,
+                            "delta_mha": round(delta_mha, 4),
+                            "shots": shots,
+                            "backend": "local_simulator",
+                            "result_sha256": res_sha,
+                        },
                         "folded_card": {
                             "folded": True,
                             "step_index": step_index,
                             "domain": domain,
-                            "action": action,
                             "outcome": "completed",
+                            "result_sha256": res_sha[:12],
+                            "delta_mha": round(delta_mha, 3),
                         },
                     }
             else:

@@ -70,16 +70,19 @@ def _claimable_against_anchor(energy: float, anchor: float, uncertainty: float,
 
     A point below the anchor by more than three standard errors is a
     contradiction, not a pass: it must not be promoted to chemical accuracy
-    merely because |delta| is small. The uncertainty must also fit inside the
-    claim tolerance.
+    merely because |delta| is small. The 95% confidence half-width
+    (1.96 * uncertainty) must also fit inside the claim tolerance (NEW-P2-6).
     """
     if not all(math.isfinite(v) for v in (float(energy), float(anchor), float(uncertainty))):
         return False
-    if float(uncertainty) > float(limit_ha):
+    u = float(uncertainty)
+    if u < 0.0:
+        return False
+    if 1.96 * u > float(limit_ha):
         return False
     if abs(float(energy) - float(anchor)) > float(limit_ha):
         return False
-    return float(energy) >= float(anchor) - 3.0 * float(uncertainty)
+    return float(energy) >= float(anchor) - 3.0 * u
 
 
 def _calibration_quality(calibration: Any, max_age_hours: float | None = None) -> dict[str, Any]:
@@ -757,7 +760,8 @@ def run_vqe_hardware(
     symmetry_verification: bool | None = None,
     target_shots: list[int] | None = None,
     qwc_grouping: bool | None = None,
-    enforce_power_gate: bool = False,
+    enforce_power_gate: bool = True,
+    ansatz_family: str | None = None,
     sqd_batches: int = 4,
     sqd_max_subspace_dim: int = 256,
     sqd_iterations: int = 5,
@@ -779,7 +783,10 @@ def run_vqe_hardware(
         return {"success": False, "error": f"shots {shots!r} outside [128,1000000]: refusing"}
     theta_arr = np.asarray(theta, dtype=float) if theta is not None else np.zeros(0, dtype=float)
     if ansatz_qasm is None:
-        if theta_arr.size == 1:
+        fam_norm = str(ansatz_family or "").strip().lower()
+        if theta_arr.size == 1 or fam_norm in ("givens", "uccsd_compact"):
+            if theta_arr.size != 1:
+                return {"success": False, "error": f"givens ansatz expects 1 theta parameter, got {theta_arr.size}"}
             qc = _ansatz(theta_arr, 1, ansatz_family="givens")
             layers = 1
         else:
@@ -812,45 +819,76 @@ def run_vqe_hardware(
             "error": f"hardware energy mitigation {method!r} is unsupported; use {'|'.join(_supported_methods)}",
         }
 
+    l1_ha = sum(abs(float(v)) for k, v in coeffs.items() if set(str(k)) != {"I"}) or 1.0
+    n_2q_pg = sum(1 for inst in qc.data if len(inst.qubits) >= 2 and getattr(inst.operation, "name", "") not in ("barrier", "measure", "reset"))
+    has_z2_pg = False
+    n_qwc_pg = 3
+    try:
+        from kubona.mitigation.symmetry import detect_z_symmetries
+        has_z2_pg = bool(detect_z_symmetries(coeffs, exact_circuit=qc))
+    except Exception:
+        has_z2_pg = False
+    try:
+        from kubona.mitigation.qwc import partition_paulis_qwc
+        n_qwc_pg = max(1, len(partition_paulis_qwc({k: v for k, v in coeffs.items() if set(str(k)) != {"I"}})))
+    except Exception:
+        n_qwc_pg = max(1, sum(1 for k in coeffs if set(str(k)) != {"I"}))
+
     advisor_receipt: dict[str, Any] | None = None
     if method == "AUTO":
         from kubona.mitigation.power_gate import advise_mitigation
-        from kubona.mitigation.symmetry import detect_z_symmetries
-        n_2q_auto = sum(1 for inst in qc.data if len(inst.qubits) >= 2 and getattr(inst.operation, "name", "") not in ("barrier", "measure", "reset"))
-        syms_auto = detect_z_symmetries(coeffs, exact_circuit=qc)
         advisor_receipt = advise_mitigation(
             problem_kind="chemistry",
             n_qubits=int(qc.num_qubits),
-            n_2q_gates=n_2q_auto,
-            has_z2_symmetry=bool(syms_auto),
+            n_2q_gates=n_2q_pg,
+            has_z2_symmetry=has_z2_pg,
+            hamiltonian_l1_ha=l1_ha,
+            n_qwc_groups=n_qwc_pg,
         )
         method = str(advisor_receipt["recommended_mitigation"]).strip().upper()
+        if target_shots is None and advisor_receipt.get("recommended_target_shots"):
+            target_shots = [int(s) for s in advisor_receipt["recommended_target_shots"]]
 
-    # Pre-dispatch statistical power assessment (attached to all receipts;
-    # fails closed before QPU spend when enforce_power_gate=True).
+    # Pre-dispatch statistical power assessment (RT-06): enforced by default on
+    # metered hardware; fail-closed on assessment errors when enforce_power_gate=True.
     power_gate_receipt: dict[str, Any] | None = None
     try:
         from kubona.mitigation.power_gate import assess_statistical_power
-        l1_ha = sum(abs(float(v)) for k, v in coeffs.items() if set(str(k)) != {"I"}) or 1.0
-        n_2q_pg = sum(1 for inst in qc.data if len(inst.qubits) >= 2 and getattr(inst.operation, "name", "") not in ("barrier", "measure", "reset"))
         power_gate_receipt = assess_statistical_power(
             method=method or "NONE",
             n_qubits=int(qc.num_qubits),
             n_2q_gates=n_2q_pg,
             shots=int(shots),
             target_shots=target_shots,
+            n_qwc_groups=n_qwc_pg,
             hamiltonian_l1_ha=l1_ha,
+            has_z2_symmetry=has_z2_pg,
             cdr_training_circuits=int(cdr_training_circuits or 12),
         )
-        if enforce_power_gate and not power_gate_receipt.get("power_ok", True):
+        power_gate_receipt["enforced"] = bool(enforce_power_gate)
+    except Exception as exc:  # noqa: BLE001
+        if enforce_power_gate:
             return {
                 "success": False,
-                "error": f"STATISTICAL_POWER_GATE_REFUSED: {power_gate_receipt.get('recommendation', 'insufficient shots for target precision')}",
-                "power_gate": power_gate_receipt,
+                "error": f"STATISTICAL_POWER_GATE_ERROR: {exc}",
                 "mitigation_advisor": advisor_receipt,
             }
-    except Exception:
         power_gate_receipt = None
+
+    if enforce_power_gate and power_gate_receipt is not None and not power_gate_receipt.get("power_ok", False):
+        return {
+            "success": False,
+            "error": f"STATISTICAL_POWER_GATE_REFUSED: {power_gate_receipt.get('recommendation', 'insufficient shots for target precision')}",
+            "power_gate": power_gate_receipt,
+            "mitigation_advisor": advisor_receipt,
+        }
+
+    def _attach_qem_receipts(out_dict: dict[str, Any]) -> dict[str, Any]:
+        if advisor_receipt is not None:
+            out_dict["mitigation_advisor"] = advisor_receipt
+        if power_gate_receipt is not None:
+            out_dict["power_gate"] = power_gate_receipt
+        return out_dict
 
     if method == "SQD":
         out_sqd = _run_vqe_hardware_sqd(
@@ -864,11 +902,7 @@ def run_vqe_hardware(
             n_iterations=int(sqd_iterations),
             sqd_integrals=sqd_integrals,
         )
-        if advisor_receipt is not None:
-            out_sqd["mitigation_advisor"] = advisor_receipt
-        if power_gate_receipt is not None:
-            out_sqd["power_gate"] = power_gate_receipt
-        return out_sqd
+        return _attach_qem_receipts(out_sqd)
 
     if method == "CDR":
         out_cdr = _run_vqe_hardware_cdr(
@@ -891,9 +925,7 @@ def run_vqe_hardware(
             symmetry_verification=(True if symmetry_verification is None else bool(symmetry_verification)),
             target_shots=target_shots,
         )
-        if advisor_receipt is not None:
-            out_cdr["mitigation_advisor"] = advisor_receipt
-        return out_cdr
+        return _attach_qem_receipts(out_cdr)
 
     if method == "VD":
         out_vd = _run_vqe_hardware_vd(
@@ -904,9 +936,7 @@ def run_vqe_hardware(
             constant_energy=float(constant_energy),
             symmetry_verification=(True if symmetry_verification is None else bool(symmetry_verification)),
         )
-        if advisor_receipt is not None:
-            out_vd["mitigation_advisor"] = advisor_receipt
-        return out_vd
+        return _attach_qem_receipts(out_vd)
 
     if method == "EV":
         out_ev = _run_vqe_hardware_ev(
@@ -917,9 +947,7 @@ def run_vqe_hardware(
             constant_energy=float(constant_energy),
             symmetry_verification=(True if symmetry_verification is None else bool(symmetry_verification)),
         )
-        if advisor_receipt is not None:
-            out_ev["mitigation_advisor"] = advisor_receipt
-        return out_ev
+        return _attach_qem_receipts(out_ev)
 
     if method in ("PEA", "PEC"):
         out_spl = _run_vqe_hardware_spl(
@@ -930,9 +958,7 @@ def run_vqe_hardware(
             constant_energy=float(constant_energy), method=method,
             noise_factors=[float(s) for s in mitigation_scales] if mitigation_scales else None,
         )
-        if advisor_receipt is not None:
-            out_spl["mitigation_advisor"] = advisor_receipt
-        return out_spl
+        return _attach_qem_receipts(out_spl)
 
     if method == "QSE":
         out_qse = _run_vqe_hardware_qse(
@@ -942,9 +968,7 @@ def run_vqe_hardware(
             molecule=str(molecule or "H2"), ansatz_qasm=ansatz_qasm,
             constant_energy=float(constant_energy),
         )
-        if advisor_receipt is not None:
-            out_qse["mitigation_advisor"] = advisor_receipt
-        return out_qse
+        return _attach_qem_receipts(out_qse)
 
     if method == "VNCDR":
         out_vn = _run_vqe_hardware_vncdr(
@@ -957,9 +981,7 @@ def run_vqe_hardware(
             scales=[float(s) for s in (mitigation_scales or [1.0, 2.0, 3.0])],
             symmetry_verification=(True if symmetry_verification is None else bool(symmetry_verification)),
         )
-        if advisor_receipt is not None:
-            out_vn["mitigation_advisor"] = advisor_receipt
-        return out_vn
+        return _attach_qem_receipts(out_vn)
 
     if method == "ZNE":
         if mitigation_scales is None:
@@ -1346,7 +1368,7 @@ def run_vqe_hardware(
     calibration_quality = _calibration_quality(batch.get("calibration"))
     if calibration_quality["calibration_fresh"] is False:
         claimable = False
-    return {
+    return _attach_qem_receipts({
         "success": True,
         "kind": "vqe_hardware",
         "result_version": "experiment-result-v1",
@@ -1402,7 +1424,7 @@ def run_vqe_hardware(
         "actual_usd": batch.get("actual_usd"),
         "execution_time_ms": 0.0,
         "error_message": "",
-    }
+    })
 
 
 def _run_vqe_hardware_cdr(
@@ -2427,7 +2449,6 @@ def _run_vqe_hardware_vncdr(
     symmetry_verification: bool,
 ) -> dict[str, Any]:
     """Execute Variable-Noise CDR (vnCDR) across ISA-RZ training circuits x scales."""
-    from qiskit import qasm2
     from kubona.mitigation.cdr import (
         fit_vncdr,
         generate_isa_rz_cdr_training_circuits,

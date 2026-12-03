@@ -95,27 +95,84 @@ _UNIVERSAL_QUANTIFIERS = ("forall", "∀")
 
 
 def _strip_lean_comments(src: str) -> str:
-    """Remove Lean 4 line comments (`-- ...`) and nested block comments (`/- ... -/`)."""
+    """Remove Lean 4 line comments (`-- ...`) and nested block comments (`/- ... -/`)
+    while properly lexing double-quoted strings, char literals, and guillemet
+    identifiers so `"/-"` inside a string can never hide subsequent axioms/sorry
+    (NEW-P0-1).
+    """
     out: list[str] = []
     i, n, depth = 0, len(src), 0
     while i < n:
-        if depth == 0 and src[i:i + 2] == "--":
+        ch = src[i]
+        # Inside a block comment, only track nested /- and closing -/.
+        if depth > 0:
+            if src[i:i + 2] == "/-":
+                depth += 1
+                i += 2
+                continue
+            if src[i:i + 2] == "-/":
+                depth -= 1
+                i += 2
+                continue
+            if ch == "\n":
+                out.append("\n")
+            i += 1
+            continue
+
+        # Outside comments: preserve string literals verbatim as placeholders so
+        # characters inside quotes never open comments or match keywords falsely.
+        if ch == '"':
+            out.append('"')
+            i += 1
+            while i < n:
+                c = src[i]
+                if c == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if c == '"':
+                    out.append('"')
+                    i += 1
+                    break
+                if c == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+
+        # Guillemet-escaped identifiers «...»
+        if ch == "«":
+            end = src.find("»", i + 1)
+            if end == -1:
+                out.append(src[i:])
+                break
+            out.append(src[i:end + 1])
+            i = end + 1
+            continue
+
+        # Char literals (e.g. 'a', '\n') — avoid swallowing Lean prime suffixes (x')
+        if ch == "'" and i + 2 < n and (src[i + 1] == "\\" or src[i + 2] == "'"):
+            if src[i + 1] == "\\" and i + 3 < n and src[i + 3] == "'":
+                out.append("'_'")
+                i += 4
+                continue
+            if src[i + 1] != "'" and src[i + 2] == "'":
+                out.append("'_'")
+                i += 3
+                continue
+
+        if src[i:i + 2] == "--":
             nl = src.find("\n", i)
             if nl == -1:
                 break
             out.append("\n")
             i = nl + 1
             continue
+
         if src[i:i + 2] == "/-":
             depth += 1
             i += 2
             continue
-        if depth > 0 and src[i:i + 2] == "-/":
-            depth -= 1
-            i += 2
-            continue
-        if depth == 0:
-            out.append(src[i])
+
+        out.append(ch)
         i += 1
     return "".join(out)
 

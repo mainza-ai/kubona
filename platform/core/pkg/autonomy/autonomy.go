@@ -23,6 +23,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/mainza-ai/kubona/core/pkg/safety"
 )
 
 type Stage string
@@ -219,7 +221,7 @@ var riskCategories = []riskCategory{
 		"explosive", "detonator",
 	}},
 	{ID: "radiological", Terms: []string{
-		"fissile", "nuclear weapon", "radiological", "enrichment",
+		"fissile", "nuclear weapon", "radiological", "uranium enrichment", "plutonium enrichment", "isotope enrichment",
 	}},
 	{ID: "cyber", Terms: []string{
 		"malware", "ransomware", "botnet", "exploit kit", "phishing",
@@ -246,11 +248,18 @@ func Classify(in RiskInput) Risk {
 			level = l
 		}
 	}
-	text := strings.ToLower(strings.Join([]string{in.Statement, in.Target, fmt.Sprint(in.Spec)}, " "))
+	rawText := strings.Join([]string{in.Statement, in.Target, fmt.Sprint(in.Spec)}, " ")
+	tokenView, spelledView := safety.CanonicalViews(rawText)
 	categories := map[string]bool{}
+	if dualLevel, dualReason := safety.ScreenDualUse(rawText); dualLevel == "prohibited" || dualLevel == "high" {
+		raise(RiskHigh)
+		categories["dual_use"] = true
+		reasons = append(reasons, "dual_use: "+dualReason)
+	}
 	for _, category := range riskCategories {
 		for _, term := range category.Terms {
-			if strings.Contains(text, term) {
+			normTerm, _ := safety.CanonicalViews(term)
+			if normTerm != "" && (strings.Contains(tokenView, normTerm) || strings.Contains(spelledView, normTerm)) {
 				raise(RiskHigh)
 				categories[category.ID] = true
 				reasons = append(reasons, category.ID+": "+term)

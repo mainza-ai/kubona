@@ -144,6 +144,7 @@ def assess_statistical_power(
 
     power_ok = bool(p_consec_2x >= float(min_consecutive_power))
     recommendation = None
+    recommended_min_target_shots: int | None = None
     if not power_ok:
         if predicted_bias_mha > 0.5 * tol:
             recommendation = (
@@ -151,17 +152,19 @@ def assess_statistical_power(
                 "switch to VD (quadratic suppression), compact Givens ansatz, or SQD."
             )
         else:
-            # Solve required shot multiplier so SE <= tol / 2.6
+            # Solve required shot multiplier so SE <= (tol - bias) / 2.6
             target_se = max(0.15, (tol - predicted_bias_mha) / 2.6)
             mult = (predicted_se_mha / target_se) ** 2
+            recommended_min_target_shots = int(math.ceil(eff_target_shots * mult / 1024.0) * 1024)
             recommendation = (
                 f"Underpowered: predicted SE={predicted_se_mha:.2f} mHa gives only "
                 f"{p_consec_2x*100:.1f}% consecutive 2x pass rate (< {min_consecutive_power*100:.0f}%). "
-                f"Increase effective target shots by ~{mult:.1f}x or switch to VD/SQD."
+                f"Increase effective target shots by ~{mult:.1f}x (to ~{recommended_min_target_shots}) or switch to VD/SQD."
             )
 
     return {
         "method": m,
+        "verdict": "PASS" if power_ok else "UNDERPOWERED",
         "tolerance_mha": tol,
         "predicted_se_mha": round(predicted_se_mha, 4),
         "predicted_ci95_mha": round(1.959963984540054 * predicted_se_mha, 4),
@@ -170,6 +173,7 @@ def assess_statistical_power(
         "predicted_consecutive_2x_pass_prob": round(p_consec_2x, 4),
         "min_consecutive_power": float(min_consecutive_power),
         "power_ok": power_ok,
+        "recommended_min_target_shots": recommended_min_target_shots,
         "estimated_circuits": int(n_circuits),
         "estimated_total_shots": int(total_shots),
         "estimated_qpu_seconds": est_seconds,
@@ -191,6 +195,9 @@ def advise_mitigation(
     available_physical_qubits: int = 156,
     circuit_cut_fragments: int = 1,
     purify_rdm: bool = False,
+    hamiltonian_l1_ha: float = 1.0,
+    n_qwc_groups: int = 3,
+    min_consecutive_power: float = 0.80,
 ) -> dict[str, Any]:
     """Deterministically recommend the frontier mitigation & ansatz stack for any workload."""
     kind = str(problem_kind or "chemistry").strip().lower()
@@ -246,8 +253,10 @@ def advise_mitigation(
     if kind == "chemistry" and n_q >= 8:
         pw = assess_statistical_power(
             method="SQD", n_qubits=n_q, n_2q_gates=n_2q, shots=16384,
+            n_qwc_groups=n_qwc_groups, hamiltonian_l1_ha=hamiltonian_l1_ha,
             tolerance_mha=tolerance_mha, two_qubit_error=two_qubit_error,
             readout_error=readout_error, has_z2_symmetry=has_z2_symmetry,
+            min_consecutive_power=min_consecutive_power,
         )
         return {
             "problem_kind": kind,
@@ -256,6 +265,7 @@ def advise_mitigation(
             "recommended_mitigation": "SQD",
             "fallback_mitigation": "PEA",
             "recommended_shots": 16384,
+            "recommended_target_shots": None,
             "power_assessment": pw,
             "rationale": (
                 f"{n_q}-qubit chemistry exceeds low-depth Pauli-grouping sweet spot: "
@@ -265,19 +275,26 @@ def advise_mitigation(
             ),
         }
 
-    # Small/medium chemistry or spin chains (n <= 7): compare VD, EV, ISA-RZ CDR, PEA
+    # Small/medium chemistry or spin chains (n <= 7): compare VD, EV, ISA-RZ CDR, PEA (plus SQD for n>=4 or deep circuits)
     candidates = ["VD", "EV", "CDR", "PEA"]
+    if kind == "chemistry" and (n_q >= 4 or n_2q >= 20):
+        candidates.append("SQD")
     if 2 * n_q > int(available_physical_qubits):
         candidates.remove("VD")
 
-    scored: list[tuple[float, str, dict[str, Any]]] = []
+    scored: list[tuple[float, str, dict[str, Any], int, list[int] | None]] = []
     rec_shots = 32768 if n_q <= 2 else 16384
+    g_cnt = max(1, int(n_qwc_groups))
     for cand in candidates:
         # C-optimal ISA-RZ CDR allocates high shots to the target PUBs and lean
         # c-optimal shots across training circuits (~0.75 RU instead of 2.7 RU).
         if cand == "CDR":
             c_shots = 4096
-            c_target_shots = [65536, 49152, 49152] if n_q <= 2 else [32768, 16384, 16384]
+            if n_q <= 2 and g_cnt == 3:
+                c_target_shots: list[int] | None = [65536, 49152, 49152]
+            else:
+                per_grp = 32768 if n_q <= 2 else 16384
+                c_target_shots = [per_grp] * g_cnt
         else:
             c_shots = rec_shots
             c_target_shots = None
@@ -287,18 +304,45 @@ def advise_mitigation(
             n_2q_gates=n_2q,
             shots=c_shots,
             target_shots=c_target_shots,
+            n_qwc_groups=g_cnt,
+            hamiltonian_l1_ha=hamiltonian_l1_ha,
             tolerance_mha=tolerance_mha,
             two_qubit_error=two_qubit_error,
             readout_error=readout_error,
             has_z2_symmetry=has_z2_symmetry,
+            min_consecutive_power=min_consecutive_power,
         )
+        # If underpowered purely due to shot variance (not bias floor), scale shots up to pass.
+        if not pw["power_ok"] and pw.get("recommended_min_target_shots"):
+            need_total = min(int(pw["recommended_min_target_shots"]), 131072 * g_cnt)
+            if cand == "CDR":
+                per_grp = max(4096, min(131072, int(math.ceil(need_total / g_cnt / 1024.0) * 1024)))
+                c_target_shots = [per_grp] * g_cnt
+            else:
+                c_shots = max(c_shots, min(131072, int(math.ceil(need_total / g_cnt / 1024.0) * 1024)))
+            pw = assess_statistical_power(
+                method=cand,
+                n_qubits=n_q,
+                n_2q_gates=n_2q,
+                shots=c_shots,
+                target_shots=c_target_shots,
+                n_qwc_groups=g_cnt,
+                hamiltonian_l1_ha=hamiltonian_l1_ha,
+                tolerance_mha=tolerance_mha,
+                two_qubit_error=two_qubit_error,
+                readout_error=readout_error,
+                has_z2_symmetry=has_z2_symmetry,
+                min_consecutive_power=min_consecutive_power,
+            )
         ru_pen = 0.0 if pw["estimated_ru"] <= float(ru_budget) else 0.5
         score = pw["predicted_consecutive_2x_pass_prob"] - 0.15 * pw["estimated_ru"] - ru_pen
-        scored.append((score, cand, pw))
+        scored.append((score, cand, pw, c_shots, c_target_shots))
 
     scored.sort(key=lambda item: -item[0])
     best_method = scored[0][1]
     best_pw = scored[0][2]
+    best_shots = scored[0][3]
+    best_target_shots = scored[0][4]
     fallback = scored[1][1] if len(scored) > 1 else "CDR"
 
     rec_ansatz = "givens" if (kind == "chemistry" and n_q == 2) else (
@@ -311,7 +355,8 @@ def advise_mitigation(
         "recommended_symmetry_verification": bool(has_z2_symmetry),
         "recommended_mitigation": best_method,
         "fallback_mitigation": fallback,
-        "recommended_shots": rec_shots,
+        "recommended_shots": best_shots,
+        "recommended_target_shots": best_target_shots,
         "power_assessment": best_pw,
         "ranked_candidates": [
             {
@@ -320,8 +365,9 @@ def advise_mitigation(
                 "consecutive_2x_pass_prob": pw["predicted_consecutive_2x_pass_prob"],
                 "predicted_se_mha": pw["predicted_se_mha"],
                 "estimated_ru": pw["estimated_ru"],
+                "power_ok": pw["power_ok"],
             }
-            for s, m, pw in scored
+            for s, m, pw, _, _ in scored
         ],
         "rationale": (
             f"Selected {best_method} + {readout_mode}"
