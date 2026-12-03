@@ -59,6 +59,96 @@ def test_rt02_math_and_advantage_steps_fail_closed_without_inputs():
     assert adv_out["evidence"]["measured"] is False
 
 
+def test_rt02_experiment_mission_step_runs_the_real_local_vqe():
+    """Mission experiment steps must use the same real VQE entry point.
+
+    Regression for the live mission failure "cannot import name
+    'run_vqe_experiment' from 'experiments'": the adapter named a function
+    that has never existed.
+    """
+    out = _run_bridge_spec({
+        "kind": "mission_step",
+        "mission_id": "mis_exp_01",
+        "domain": "experiment",
+        "action": "experiment",
+        "objective": "Verify H2 chemical accuracy",
+        "step_index": 1,
+        "payload": {"molecule": "H2", "bond_distance": 0.735, "shots": 256, "seed": 7, "max_iterations": 8},
+    })
+    assert out["status"] == "completed", out
+    ev = out["evidence"]
+    assert ev["measured"] is True
+    assert ev["molecule"] == "H2"
+    assert ev["shots"] == 256
+    assert ev["backend"] == "qiskit-aer-simulator"
+    assert ev["hardware"] is False
+    assert ev["energy_ha"] < 0.0
+    assert -1.2 < ev["exact_energy_ha"] < -1.1  # H2 STO-3G FCI at 0.735 A
+    assert ev["delta_mha"] >= 0.0
+    assert ev["chemical_accuracy_limit_mha"] == 1.6
+    assert isinstance(ev["claimable"], bool)
+    assert ev["result_sha256"]
+    # No fabricated ledger job id: the in-process adapter has no job row yet.
+    assert not out.get("job_id")
+
+
+def test_rt02_ml_mission_step_uses_the_real_dataset_registry_rail(tmp_path: Path, monkeypatch):
+    """A labeled step trains through datasets -> predictors -> registry.
+
+    The adapter previously imported `kubona.ml.dataset` / `kubona.ml.trainer`
+    (neither exists) and called `register()` with the wrong signature, so the
+    advertised ML rail could only ever raise ImportError.
+    """
+    monkeypatch.setenv("KUBONA_STATE_DIR", str(tmp_path))
+    records = [
+        {
+            "id": f"rec-{i}", "tenant_id": "default", "kind": "vqe_run",
+            "status": "completed" if i % 2 == 0 else "failed",
+            "n_qubits": 4, "depth": 6, "shots": 8192,
+            "physical_error": 0.003, "budget_usd": 0.0, "backend": "qiskit-aer-simulator",
+        }
+        for i in range(6)
+    ]
+    out = _run_bridge_spec({
+        "kind": "mission_step",
+        "mission_id": "mis_ml_02",
+        "domain": "ml",
+        "action": "ml",
+        "objective": "Train a failure predictor",
+        "step_index": 1,
+        "payload": {"records": records},
+    })
+    assert out["status"] == "completed", out
+    ev = out["evidence"]
+    assert ev["measured"] is True
+    assert ev["model_id"].startswith("mdl_")
+    assert ev["record_count"] == 6
+    assert ev["advisory_only"] is True
+    assert 0.0 <= ev["brier_score"] <= 1.0
+    assert isinstance(ev["promoted"], bool)
+    assert len(ev["dataset_sha256"]) == 64
+
+
+def test_lacuna_worker_fails_closed_without_network_policy(monkeypatch):
+    """The research worker must refuse (not ImportError, not egress) when off."""
+    monkeypatch.delenv("KUBONA_LACUNA_ENABLED", raising=False)
+    monkeypatch.delenv("KUBONA_AIR_GAPPED", raising=False)
+    svc = QuantumBridgeServicer()
+    req = SimpleNamespace(spec_json=json.dumps({
+        "kind": "pra_worker",
+        "worker_kind": "lacuna",
+        "payload": {"query": "surface code thresholds", "limit": 3},
+    }), session_id="w3-test")
+    resp = svc.RunExperiment(req, None)
+    # A policy refusal is a structured refusal, not a transport success.
+    assert resp.ok is False
+    out = json.loads(resp.result_json)
+    assert out["success"] is False, out
+    assert out["refused"] is True
+    assert out["measured"] is False
+    assert "disabled" in out["reason"].lower() or "air-gap" in out["reason"].lower()
+
+
 def test_rt02_qec_mission_step_executes_real_stim_measurement():
     out = _run_bridge_spec({
         "kind": "mission_step",

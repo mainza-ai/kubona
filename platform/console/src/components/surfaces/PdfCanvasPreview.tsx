@@ -1,0 +1,190 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { Button } from '@/components/ui/Button';
+import { downloadManuscriptArtifact, fetchManuscriptArtifactBlob } from '@/domain/publication';
+
+interface PdfCanvasPreviewProps {
+  sessionId: string;
+  manuscriptId: string;
+  buildHash: string;
+}
+
+type PreviewState = 'loading' | 'ready' | 'error';
+
+/**
+ * Deterministic PDF preview.
+ *
+ * The previous preview embedded the PDF as a `blob:` URL in an `<iframe>` and
+ * delegated rendering to the browser's native PDF plugin. When that plugin is
+ * absent (bundled Chromium, hardened browsers, embedded webviews) the frame
+ * navigation aborts and the user sees a silent blank rectangle: no error, no
+ * fallback, and no way to tell a failed render from an empty document. It also
+ * depended on `object-src`, which this console correctly sets to 'none'.
+ *
+ * PDF.js renders the fetched bytes onto same-origin canvases, so the preview is
+ * identical in every browser and a failure is always visible, stated, and
+ * retryable. The HTML5 reader remains the accessible text surface; this is a
+ * faithful visual proof of the compiled artifact.
+ */
+export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanvasPreviewProps) {
+  const [state, setState] = useState<PreviewState>('loading');
+  const [error, setError] = useState('');
+  const [pageCount, setPageCount] = useState(0);
+  const [renderedPages, setRenderedPages] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const downloadUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    downloadUrlRef.current = downloadUrl;
+  }, [downloadUrl]);
+
+  useEffect(() => () => {
+    if (downloadUrlRef.current) URL.revokeObjectURL(downloadUrlRef.current);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let doc: PDFDocumentProxy | null = null;
+    let destroyDoc: (() => Promise<void>) | null = null;
+    const host = hostRef.current;
+
+    const run = async () => {
+      const res = await fetchManuscriptArtifactBlob(sessionId, manuscriptId, 'main.pdf');
+      if (!res.ok) throw new Error(res.error || 'compiled PDF unavailable');
+      if (cancelled) return;
+      setDownloadUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(res.blob);
+      });
+
+      const data = new Uint8Array(await res.blob.arrayBuffer());
+      const pdfjs = await import('pdfjs-dist');
+      // The worker is copied out of the installed package by
+      // scripts/copy-pdf-worker.mjs (run from predev/prebuild), so it is always
+      // served same-origin and needs no CDN or blob worker.
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+      const task = pdfjs.getDocument({ data, useSystemFonts: true });
+      destroyDoc = () => task.destroy();
+      doc = await task.promise;
+      if (cancelled) return;
+      setPageCount(doc.numPages);
+
+      if (!host) throw new Error('PDF canvas host unavailable');
+      host.replaceChildren();
+      const available = host.clientWidth || 720;
+      const width = Math.max(280, Math.min(920, available));
+      const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+      // Cap the backing store, not just the CSS size: a 7-page letter PDF at
+      // 920 CSS px × DPR 2 would allocate ~120 MB of canvas. 1280 px of real
+      // pixels stays crisp and keeps a seven-page preview near ~60 MB.
+      const backingWidth = Math.min(1280, Math.round(width * dpr));
+
+      for (let index = 1; index <= doc.numPages; index += 1) {
+        if (cancelled) return;
+        const page = await doc.getPage(index);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: backingWidth / base.width });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        canvas.style.width = '100%';
+        canvas.style.height = 'auto';
+        canvas.className = 'block w-full h-auto rounded-control border border-border bg-white';
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `Compiled PDF page ${index} of ${doc.numPages}`);
+        canvas.dataset.pdfPage = String(index);
+        host.appendChild(canvas);
+        await page.render({ canvas, viewport }).promise;
+        if (cancelled) return;
+        setRenderedPages(index);
+      }
+      setState('ready');
+    };
+
+    const timer = setTimeout(() => {
+      setState('loading');
+      setError('');
+      setPageCount(0);
+      setRenderedPages(0);
+      void run().catch((reason: unknown) => {
+        if (cancelled) return;
+        setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
+        setState('error');
+      });
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (host) host.replaceChildren();
+      if (destroyDoc) void destroyDoc().catch(() => {});
+      else if (doc) void doc.cleanup().catch(() => {});
+    };
+  }, [sessionId, manuscriptId, buildHash, reloadKey]);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-caption font-code text-muted" aria-live="polite">
+          {state === 'loading' && pageCount > 0
+            ? `Rendering page ${Math.min(renderedPages + 1, pageCount)} of ${pageCount}…`
+            : state === 'ready'
+              ? `${pageCount} page${pageCount === 1 ? '' : 's'} rendered from the compiled PDF`
+              : 'Preparing the compiled PDF…'}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {downloadUrl && (
+            <a
+              className="text-caption underline text-accent rounded-control px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              href={downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open in new tab
+            </a>
+          )}
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => void downloadManuscriptArtifact(sessionId, manuscriptId, 'main.pdf')}
+          >
+            Download PDF
+          </Button>
+        </div>
+      </div>
+
+      {state === 'error' && (
+        <div role="alert" className="rounded-control border border-danger-edge bg-danger-wash p-3 space-y-2">
+          <p className="text-label font-semibold text-danger-ink">The compiled PDF could not be previewed.</p>
+          <p className="text-caption font-code text-danger-ink break-words">{error}</p>
+          <p className="text-caption text-muted">
+            The built artifact is unchanged; download it or retry the render.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="compact" variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+              Retry preview
+            </Button>
+            <Button
+              size="compact"
+              variant="ghost"
+              onClick={() => void downloadManuscriptArtifact(sessionId, manuscriptId, 'main.pdf')}
+            >
+              Download PDF
+            </Button>
+          </div>
+        </div>
+      )}
+      {/* Kept mounted in every state: the retry path needs the ref to exist
+          before React has re-rendered the loading state. */}
+      <div
+        ref={hostRef}
+        data-testid="pdf-canvas-preview"
+        className={`min-h-[120px] max-h-[640px] overflow-y-auto space-y-2 rounded-control bg-page p-1 ${state === 'error' ? 'hidden' : ''}`}
+      />
+    </div>
+  );
+}

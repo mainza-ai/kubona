@@ -32,6 +32,15 @@ at **0 USD** (2.3 s, 41.49 tok/s). `Inkling-2-Mini-oQ4e-mtp` (43.89 tok/s) and
 `Ternary-Bonsai` (15.9 tok/s) are measured fallbacks. Neural embeddings
 remain the next R1 slice.
 
+> ⚑ Correction (2026-12-03): the operator switched the oMLX default to
+> **`Inkling-2-Mini-Uncensored-MLX-oQ8`**. The live persisted settings (revision
+> 22) carry it as `providers.omlx.default_model` and as every role's oMLX
+> fallback; `.env`/`.env.example` and `scripts/research_e2e.py` name it too.
+> `/api/llm/test` returns `success:true` at `$0.00`. The 8-bit model remains a
+> measured fallback and the earlier 41.49 tok/s figure stays as history, not as
+> the current default's measurement. See
+> [[workbench-mission-control-audit-2026-12-03]].
+
 ## The seven layers
 
 | Layer | What self-reliance means | Kubona today |

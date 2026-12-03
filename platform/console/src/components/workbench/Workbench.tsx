@@ -389,12 +389,24 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
       return !areaId || !collapsedAreas[areaId];
     });
   }, [visibleObjects, filter, effectiveAssignments, collapsedAreas]);
-  const filterCounts = useMemo(() => ({
-    all: visibleObjects.length,
-    spine: filterWorkbenchObjects(visibleObjects, 'spine').length,
-    jobs: filterWorkbenchObjects(visibleObjects, 'jobs').length,
-    issues: filterWorkbenchObjects(visibleObjects, 'issues').length,
-  }), [visibleObjects]);
+  // The Jobs chip is a card filter, but a folded repeat series is one card for
+  // N ledger runs. Counting only cards made the chip read "Jobs 1" next to a
+  // card that said "Runs 5". Show both numbers so the chip never contradicts
+  // the card: `Jobs <cards> · <runs> runs` when a series is folded.
+  const filterCounts = useMemo(() => {
+    const jobCards = filterWorkbenchObjects(visibleObjects, 'jobs');
+    const jobRuns = jobCards.reduce(
+      (sum, object) => sum + Math.max(1, Math.floor(object.meta?.runCount ?? 1)),
+      0,
+    );
+    return {
+      all: visibleObjects.length,
+      spine: filterWorkbenchObjects(visibleObjects, 'spine').length,
+      jobs: jobCards.length,
+      jobRuns,
+      issues: filterWorkbenchObjects(visibleObjects, 'issues').length,
+    };
+  }, [visibleObjects]);
   const visibleObjectMap = useMemo(() => new Map(filteredObjects.map((object) => [object.id, object])), [filteredObjects]);
   const inlineGateOwned = useMemo(
     () => Boolean(confirmGate && viewMode === 'canvas' && filteredObjects.some((item) => item.kind === 'circuit')),
@@ -1780,20 +1792,29 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
         </Button>
         <div className="k-workbench-filters" role="group" aria-label="Filter workbench objects">
           {([
-            ['all', 'All', filterCounts.all],
-            ['spine', 'Spine', filterCounts.spine],
-            ['jobs', 'Jobs', filterCounts.jobs],
-            ['issues', 'Issues', filterCounts.issues],
-          ] as const).map(([key, label, count]) => (
+            ['all', `All ${filterCounts.all}`,
+              `${filterCounts.all} visible cards; folded repeat runs count once on the canvas`],
+            ['spine', `Spine ${filterCounts.spine}`,
+              `${filterCounts.spine} campaign-spine cards`],
+            ['jobs', filterCounts.jobRuns > filterCounts.jobs
+              ? `Jobs ${filterCounts.jobs} · ${filterCounts.jobRuns} runs`
+              : `Jobs ${filterCounts.jobs}`,
+              filterCounts.jobRuns > filterCounts.jobs
+                ? `${filterCounts.jobs} job cards folding ${filterCounts.jobRuns} ledger runs; open a card to see every run`
+                : `${filterCounts.jobRuns} job records`],
+            ['issues', `Issues ${filterCounts.issues}`,
+              `${filterCounts.issues} cards that need a human or declare a missing capability`],
+          ] as const).map(([key, text, hint]) => (
             <button
               key={key}
               type="button"
               className="k-workbench-filter-chip"
               data-filter={key}
               aria-pressed={filter === key}
+              title={hint}
               onClick={() => selectFilter(key)}
             >
-              {`${label} ${count}`}
+              {text}
             </button>
           ))}
         </div>

@@ -829,6 +829,26 @@ describe('Workbench in a real browser', () => {
     await expect.poll(() => viewport()!.getAttribute('data-held'), { timeout: 3000 }).toBeNull();
   });
 
+  it('counts folded repeat runs in the Jobs chip instead of only the card', async () => {
+    // The live bug: the chip read "Jobs 1" while the one card said "Runs 5".
+    // One folded card for N ledger runs must report both numbers.
+    const repeated: Job[] = [1, 2, 3].map((n) => ({
+      id: `vqe-${n}`,
+      session_id: 's1',
+      status: 'COMPLETED',
+      job_type: 'vqe_run',
+      params_json: { molecule: 'H2', shots: 8192 },
+      result_json: { energy: -1.1343 + n * 0.00001 },
+      created_at: `2026-12-03T02:4${n}:00Z`,
+    }));
+    const screen = await render(<Workbench campaign={campaign} sessionId="s1" jobs={repeated} />);
+    const jobsChip = q<HTMLElement>(screen.container, '[data-filter="jobs"]');
+    expect(jobsChip?.textContent).toBe('Jobs 1 · 3 runs');
+    expect(jobsChip?.getAttribute('title')).toContain('1 job cards folding 3 ledger runs');
+    // The single card still exposes every run.
+    expect(screen.container.textContent).toContain('3 (2 folded)');
+  });
+
   it('renders single-select NodeToolbar vs multi-select SelectionBar cleanly', async () => {
     const screen = await render(
       <Workbench campaign={campaign} sessionId="s1" onLiftObject={vi.fn()} onAskSelection={vi.fn()} />,

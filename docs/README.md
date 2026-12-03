@@ -40,6 +40,7 @@ released, and verified — not the history of how it got there.
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
 | [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Schema 23 Mission Control Plane (ESTRA, Fold/Unfold, Blame-Before-Repair, oversight), default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
+| [`workbench-mission-control-audit-2026-12-03.md`](workbench-mission-control-audit-2026-12-03.md) | Workbench card-vs-run counts, Mission Control experiment ImportError, deterministic PDF.js preview, latent ML/Lacuna imports, oMLX `oQ8` default; G-01…G-14 implementation plan |
 
 ## Engineering hygiene
 

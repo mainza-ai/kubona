@@ -38,6 +38,8 @@ platform/console/.next/
 platform/console/out/
 platform/console/.dart_tool/
 platform/console/build/
+# Copied from the installed pdfjs-dist package by scripts/copy-pdf-worker.mjs
+platform/console/public/pdf.worker.min.mjs
 platform/console/test-results/
 platform/console/playwright-report/
 platform/console/.vitest/
