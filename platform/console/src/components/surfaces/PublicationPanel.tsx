@@ -574,9 +574,14 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       </details>
 
       {error && (
-        <p role="alert" className="text-label text-danger border border-danger rounded-control px-3 py-2">
-          {error}
-        </p>
+        <div role="alert" className="text-label text-danger border border-danger rounded-control px-3 py-2 space-y-1">
+          <p>{error}</p>
+          {/rate.?limit|429|too many|busy/i.test(error) && (
+            <p className="text-caption text-warning-ink">
+              The build rail is rate-limited. Wait a few seconds and retry; the stored source is unchanged.
+            </p>
+          )}
+        </div>
       )}
       {notice && <p role="status" className="text-label text-muted">{notice}</p>}
 

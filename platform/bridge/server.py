@@ -2134,7 +2134,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "status": "blocked",
                             "summary": f"ml step #{step_index} blocked: {reason}",
                             "reason": reason,
-                            "evidence": {"domain": "ml", "measured": False, "record_count": len(records)},
+                            "evidence": {"domain": "ml", "measured": False, "record_count": len(records), "evidence_mode": "in_process"},
                             "blame": {
                                 "layer": "adapter_missing",
                                 "action": "configure_ml_adapter",
@@ -2198,6 +2198,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "evidence": {
                                 "domain": "ml",
                                 "measured": True,
+                                "evidence_mode": "in_process",
                                 "model_id": card.model_id,
                                 "task": card.task,
                                 "dataset_id": ds.dataset_id,
@@ -2228,7 +2229,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "status": "blocked",
                             "summary": f"math step #{step_index} blocked: {reason}",
                             "reason": reason,
-                            "evidence": {"domain": "math", "measured": False},
+                            "evidence": {"domain": "math", "measured": False, "evidence_mode": "in_process"},
                             "blame": {
                                 "layer": "environment_missing",
                                 "action": "supply_lean_source",
@@ -2287,7 +2288,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "status": "blocked",
                             "summary": f"advantage step #{step_index} blocked: {reason}",
                             "reason": reason,
-                            "evidence": {"domain": "advantage", "measured": False},
+                            "evidence": {"domain": "advantage", "measured": False, "evidence_mode": "in_process"},
                             "blame": {
                                 "layer": "missing_challenger",
                                 "action": "supply_classical_challenger",
@@ -2389,7 +2390,6 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     result = {
                         "success": True,
                         "status": "completed",
-                        "job_id": run_id,
                         "summary": (
                             f"Measured rotated_surface d={dist} (r={rounds}, {shots} shots): "
                             f"LER={ler_val:.4f} [{ci_lo:.4f}, {ci_hi:.4f}]"
@@ -2397,6 +2397,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         "evidence": {
                             "domain": "qec",
                             "measured": True,
+                            "evidence_mode": "in_process",
                             "run_id": run_id,
                             "code_family": "rotated_surface",
                             "n": dist * dist,

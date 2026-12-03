@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -55,4 +56,87 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestMissionClonePreservesSourceAndResetsHistory(t *testing.T) {
+	t.Setenv("KUBONA_MISSION_DIR", t.TempDir())
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	sid := memoryTestSession(t, srv, "mission clone", "")
+	mission := map[string]any{
+		"mission_id": "mis_clone_src", "session_id": sid, "objective": "retry H2 accuracy",
+		"domain": "experiment", "status": "draft", "novelty_class": "reproduction", "steps": []any{},
+		"constraints": map[string]any{"budget_usd": 2.0},
+	}
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions", "op-token", map[string]any{"mission": mission}); w.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", w.Code, w.Body.String())
+	}
+	// Terminal state first: stop is allowed from draft.
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_clone_src/stop", "op-token", map[string]any{}); w.Code != http.StatusOK {
+		t.Fatalf("stop = %d %s", w.Code, w.Body.String())
+	}
+	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_clone_src/clone", "op-token", map[string]any{"mission_id": "mis_clone_dst"})
+	if w.Code != http.StatusOK || !contains(w.Body.String(), "mis_clone_dst") {
+		t.Fatalf("clone = %d %s", w.Code, w.Body.String())
+	}
+	if w := doJSON(t, srv, http.MethodGet, "/api/sessions/"+sid+"/missions/mis_clone_dst", "", nil); w.Code != http.StatusOK {
+		t.Fatalf("get clone = %d %s", w.Code, w.Body.String())
+	} else if body := w.Body.String(); !contains(body, `"status":"draft"`) || !contains(body, `"cloned_from":"mis_clone_src"`) {
+		t.Fatalf("clone doc = %s", body)
+	}
+	// Source remains terminal and immutable.
+	if w := doJSON(t, srv, http.MethodGet, "/api/sessions/"+sid+"/missions/mis_clone_src", "", nil); !contains(w.Body.String(), `"status":"aborted"`) {
+		t.Fatalf("source mutated: %s", w.Body.String())
+	}
+	// Reusing the clone id is a conflict, not a silent overwrite.
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_clone_src/clone", "op-token", map[string]any{"mission_id": "mis_clone_dst"}); w.Code != http.StatusConflict {
+		t.Fatalf("duplicate clone = %d %s", w.Code, w.Body.String())
+	}
+	// A checkpoint that does not belong to the source is refused.
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_clone_src/clone", "op-token", map[string]any{"mission_id": "mis_clone_cp", "from_checkpoint": "cp_missing"}); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown checkpoint = %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMissionExperimentStepUsesJobRailAndReportsInputError(t *testing.T) {
+	t.Setenv("KUBONA_MISSION_DIR", t.TempDir())
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	sid := memoryTestSession(t, srv, "mission anchored step", "")
+	mission := map[string]any{
+		"mission_id": "mis_anchor_01", "session_id": sid, "objective": "measure H2",
+		"domain": "experiment", "status": "draft", "steps": []any{},
+	}
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions", "op-token", map[string]any{"mission": mission}); w.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", w.Code, w.Body.String())
+	}
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_anchor_01/start", "op-token", map[string]any{}); w.Code != http.StatusOK {
+		t.Fatalf("start = %d %s", w.Code, w.Body.String())
+	}
+	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_anchor_01/step", "op-token", map[string]any{
+		"action": "experiment", "payload": map[string]any{"shots": 8},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("step = %d %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !contains(body, `"status":"failed"`) || !contains(body, "input_error") || !contains(body, "shots") {
+		t.Fatalf("anchored input failure not reported honestly: %s", body)
+	}
+}
+
+func TestMissionObjectiveLengthIsBounded(t *testing.T) {
+	t.Setenv("KUBONA_MISSION_DIR", t.TempDir())
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	sid := memoryTestSession(t, srv, "mission objective cap", "")
+	long := strings.Repeat("x", 501)
+	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions", "op-token", map[string]any{
+		"mission": map[string]any{
+			"mission_id": "mis_long_obj", "session_id": sid, "objective": long, "domain": "experiment",
+		},
+	})
+	if w.Code != http.StatusBadRequest || !contains(w.Body.String(), "too long") {
+		t.Fatalf("long objective = %d %s", w.Code, w.Body.String())
+	}
 }

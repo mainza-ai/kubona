@@ -34,6 +34,8 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
   const [pageCount, setPageCount] = useState(0);
   const [renderedPages, setRenderedPages] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const downloadUrlRef = useRef<string | null>(null);
@@ -50,6 +52,7 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
     let cancelled = false;
     let doc: PDFDocumentProxy | null = null;
     let destroyDoc: (() => Promise<void>) | null = null;
+    let observer: IntersectionObserver | null = null;
     const host = hostRef.current;
 
     const run = async () => {
@@ -81,8 +84,18 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
       // Cap the backing store, not just the CSS size: a 7-page letter PDF at
       // 920 CSS px × DPR 2 would allocate ~120 MB of canvas. 1280 px of real
       // pixels stays crisp and keeps a seven-page preview near ~60 MB.
-      const backingWidth = Math.min(1280, Math.round(width * dpr));
+      const backingWidth = Math.min(1600, Math.round(width * dpr * zoom));
 
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const page = Number((entry.target as HTMLElement).dataset.pdfPage);
+            if (Number.isFinite(page) && page > 0) setCurrentPage(page);
+          }
+        },
+        { root: host, threshold: 0.55 },
+      );
       for (let index = 1; index <= doc.numPages; index += 1) {
         if (cancelled) return;
         const page = await doc.getPage(index);
@@ -98,6 +111,7 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
         canvas.setAttribute('aria-label', `Compiled PDF page ${index} of ${doc.numPages}`);
         canvas.dataset.pdfPage = String(index);
         host.appendChild(canvas);
+        observer.observe(canvas);
         await page.render({ canvas, viewport }).promise;
         if (cancelled) return;
         setRenderedPages(index);
@@ -121,10 +135,21 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
       cancelled = true;
       clearTimeout(timer);
       if (host) host.replaceChildren();
+      observer?.disconnect();
       if (destroyDoc) void destroyDoc().catch(() => {});
       else if (doc) void doc.cleanup().catch(() => {});
     };
-  }, [sessionId, manuscriptId, buildHash, reloadKey]);
+  }, [sessionId, manuscriptId, buildHash, reloadKey, zoom]);
+
+  const goToPage = (page: number) => {
+    const target = pageCount > 0 ? Math.max(1, Math.min(pageCount, page)) : 1;
+    setCurrentPage(target);
+    const host = hostRef.current;
+    const canvas = host?.querySelector<HTMLElement>(`[data-pdf-page="${target}"]`);
+    if (!host || !canvas) return;
+    const top = canvas.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
+    host.scrollTo({ top, behavior: 'smooth' });
+  };
 
   return (
     <div className="space-y-2">
@@ -137,6 +162,30 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
               : 'Preparing the compiled PDF…'}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
+          {state === 'ready' && pageCount > 0 && (
+            <>
+              <Button size="compact" variant="ghost" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}>
+                Previous
+              </Button>
+              <span className="text-caption font-code text-muted" aria-live="polite">Page {currentPage} of {pageCount}</span>
+              <Button size="compact" variant="ghost" disabled={currentPage >= pageCount} onClick={() => goToPage(currentPage + 1)}>
+                Next
+              </Button>
+              <label className="text-caption text-muted flex items-center gap-1">
+                <span className="sr-only">Preview zoom</span>
+                <select
+                  className="rounded-control border border-border bg-surface px-1 py-0.5 text-caption"
+                  value={String(zoom)}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                >
+                  <option value="0.75">75%</option>
+                  <option value="1">100%</option>
+                  <option value="1.25">125%</option>
+                  <option value="1.5">150%</option>
+                </select>
+              </label>
+            </>
+          )}
           {downloadUrl && (
             <a
               className="text-caption underline text-accent rounded-control px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"

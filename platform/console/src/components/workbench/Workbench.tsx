@@ -89,6 +89,8 @@ type Props = {
   sessionId?: string;
   loops?: Loop[];
   jobs?: Job[];
+  /** Server-side job total; `jobs` may be a capped page. */
+  jobsTotal?: number;
   obligations?: ObligationRow[];
   tasks?: Task[];
   sessionSpendUsd?: number;
@@ -159,7 +161,7 @@ function lodForZoom(zoom: number): WorkbenchViewLod {
 }
 
 export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(function Workbench({
-  campaign, error = null, onRetry, sessionId, loops = [], jobs: suppliedJobs, obligations: suppliedObligations, tasks: suppliedTasks, sessionSpendUsd, recenterSignal = 0, onTaskStatus, onCloseObligation, onSelectObject, onOpenObject, onLiftObject, onAskSelection, onNeedRemedy, onFactSource, onMakePlanTasks, planTaskBusy = false, onObjectsChange, onCreateCampaign, confirmGate = null, onGateSettled, onInlineGateVisibility, localMode = false, multiLab = false, authenticated = false, authError = false, onSignIn, access,
+  campaign, error = null, onRetry, sessionId, loops = [], jobs: suppliedJobs, jobsTotal, obligations: suppliedObligations, tasks: suppliedTasks, sessionSpendUsd, recenterSignal = 0, onTaskStatus, onCloseObligation, onSelectObject, onOpenObject, onLiftObject, onAskSelection, onNeedRemedy, onFactSource, onMakePlanTasks, planTaskBusy = false, onObjectsChange, onCreateCampaign, confirmGate = null, onGateSettled, onInlineGateVisibility, localMode = false, multiLab = false, authenticated = false, authError = false, onSignIn, access,
 }, ref) {
   const authPhase = useAuthPhase();
   const canPersistWorkbench =
@@ -407,6 +409,13 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
       issues: filterWorkbenchObjects(visibleObjects, 'issues').length,
     };
   }, [visibleObjects]);
+  const loadedJobLimit = Math.min(jobs.length, 160);
+  const totalJobs = Math.max(jobsTotal ?? jobs.length, jobs.length);
+  const jobCountNote = totalJobs > jobs.length
+    ? `Showing ${jobs.length} of ${totalJobs} jobs`
+    : jobs.length > 160
+      ? `Showing ${loadedJobLimit} of ${jobs.length} loaded jobs`
+      : null;
   const visibleObjectMap = useMemo(() => new Map(filteredObjects.map((object) => [object.id, object])), [filteredObjects]);
   const inlineGateOwned = useMemo(
     () => Boolean(confirmGate && viewMode === 'canvas' && filteredObjects.some((item) => item.kind === 'circuit')),
@@ -1740,6 +1749,7 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
       data-object-count={objects.length}
       data-loop-count={loops.length}
       data-job-count={jobs.length}
+      data-job-total={totalJobs}
       data-obligation-count={obligations.length}
       aria-label="Campaign workbench"
       tabIndex={0}
@@ -1818,6 +1828,15 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
             </button>
           ))}
         </div>
+        {jobCountNote && (
+          <span
+            role="status"
+            className="text-caption text-muted"
+            title="The job list route is capped; the ledger total is larger than this page"
+          >
+            {jobCountNote}
+          </span>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -2584,6 +2603,7 @@ function WorkCard({
 }) {
   const cardRef = useRef<HTMLElement>(null);
   const [factsExpanded, setFactsExpanded] = useState(false);
+  const [runsExpanded, setRunsExpanded] = useState(false);
   const [pointerInside, setPointerInside] = useState(false);
   const [focusInside, setFocusInside] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
@@ -2912,15 +2932,32 @@ function WorkCard({
         </button>
       )}
       {object.meta?.runs && object.meta.runs.length > 0 && (
-        <ul className="k-workbench-runs" aria-label={`Run timeline for ${object.title}`}>
-          {object.meta.runs.map((run) => (
-            <li key={run.id} className="k-workbench-part-row" data-status={run.status.toLowerCase()}>
-              <span className="k-workbench-part-id">{run.label}</span>
-              <span className="k-workbench-part-status">{run.status}</span>
-              {run.metric && <span className="k-workbench-part-metric" data-metric>{run.metric}</span>}
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="k-workbench-runs" aria-label={`Run timeline for ${object.title}`}>
+            {(runsExpanded ? object.meta.runs : object.meta.runs.slice(0, 6)).map((run) => (
+              <li key={run.id} className="k-workbench-part-row" data-status={run.status.toLowerCase()}>
+                <span className="k-workbench-part-id">{run.label}</span>
+                <span className="k-workbench-part-status">{run.status}</span>
+                {run.metric && <span className="k-workbench-part-metric" data-metric>{run.metric}</span>}
+              </li>
+            ))}
+          </ul>
+          {object.meta.runs.length > 6 && (
+            <Button
+              type="button"
+              size="compact"
+              variant="ghost"
+              className="k-workbench-facts-more"
+              aria-expanded={runsExpanded}
+              onClick={(event) => {
+                event.stopPropagation();
+                setRunsExpanded((prev) => !prev);
+              }}
+            >
+              {runsExpanded ? 'Show fewer runs' : `Show all ${object.meta.runs.length} runs`}
+            </Button>
+          )}
+        </>
       )}
       {object.meta?.comparison && object.meta.comparison.rows.length > 0 && (
         <CompareMatrix

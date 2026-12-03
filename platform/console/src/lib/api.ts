@@ -3341,10 +3341,20 @@ export async function rewriteChat(
 export { isOutcomeUnknown, isTerminalJobStatus, jobStatusLabel } from './job-status';
 
 // Jobs: session-scoped run list for inline launch tracking.
-export async function fetchJobsResult(sessionId: string): Promise<ApiResult<Job[]>> {
+export interface JobsPage {
+  jobs: Job[];
+  /** Server-side total for the session; `jobs` is capped by the list route. */
+  total: number;
+}
+
+export async function fetchJobsResult(sessionId: string): Promise<ApiResult<JobsPage>> {
   try {
     const data = await requestOperation('fetchJobsResult', { query: { session_id: sessionId } });
-    return { ok: true, data: (data.jobs || []) as unknown as Job[] };
+    const jobs = (data.jobs || []) as unknown as Job[];
+    return {
+      ok: true,
+      data: { jobs, total: typeof data.total === 'number' ? data.total : jobs.length },
+    };
   } catch (err) {
     console.error('Failed to fetch jobs:', err);
     return failedResult(err, '/api/jobs');
@@ -3353,7 +3363,7 @@ export async function fetchJobsResult(sessionId: string): Promise<ApiResult<Job[
 
 export async function fetchJobs(sessionId: string): Promise<Job[]> {
   const result = await fetchJobsResult(sessionId);
-  return result.ok ? result.data : [];
+  return result.ok ? result.data.jobs : [];
 }
 
 // Job detail: full params + result payloads for the click-through view.
@@ -6644,10 +6654,14 @@ export interface MissionRecord {
   };
   steps?: MissionStepRecord[];
   checkpoints?: MissionCheckpointRecord[];
+  evidence_basis?: string;
+  cloned_from?: string;
+  resumed_from_checkpoint?: string;
   report?: {
     signed?: boolean;
     verification_status?: string;
     measured_steps?: number;
+    evidence_basis?: string;
     success?: string;
     report_sha256?: string;
     signer_pubkey_hex?: string;
@@ -6692,7 +6706,7 @@ export async function saveSessionMission(
 export async function runMissionAction(
   sessionId: string,
   missionId: string,
-  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint',
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint' | 'clone',
   body?: Record<string, unknown>,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {
@@ -6708,6 +6722,63 @@ export async function runMissionAction(
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
     const checked = contract('missions.action', payload) as Record<string, unknown>;
+    return { ok: true, data: checked };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function cloneSessionMission(
+  sessionId: string,
+  missionId: string,
+  options?: { missionId?: string; fromCheckpoint?: string },
+): Promise<{ ok: true; mission_id: string; status: string } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions/${encodeURIComponent(missionId)}/clone`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          ...(options?.missionId ? { mission_id: options.missionId } : {}),
+          ...(options?.fromCheckpoint ? { from_checkpoint: options.fromCheckpoint } : {}),
+        }),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('missions.action', payload) as { mission_id?: string; status?: string };
+    return {
+      ok: true,
+      mission_id: String(checked.mission_id ?? ''),
+      status: String(checked.status ?? 'draft'),
+    };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface MissionReportBundle {
+  mission_id: string;
+  status: string;
+  report: Record<string, unknown>;
+  steps: Record<string, unknown>[];
+  checkpoints: Record<string, unknown>[];
+}
+
+export async function fetchSessionMissionReport(
+  sessionId: string,
+  missionId: string,
+): Promise<{ ok: true; data: MissionReportBundle } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions/${encodeURIComponent(missionId)}/report`,
+      { method: 'GET', cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('missions.report', payload) as unknown as MissionReportBundle;
     return { ok: true, data: checked };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };

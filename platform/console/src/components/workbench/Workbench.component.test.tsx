@@ -849,6 +849,25 @@ describe('Workbench in a real browser', () => {
     expect(screen.container.textContent).toContain('3 (2 folded)');
   });
 
+  it('states a capped job page and expands every folded run', async () => {
+    const repeated: Job[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `vqe-page-${i + 1}`,
+      session_id: 's1',
+      status: 'COMPLETED',
+      job_type: 'vqe_run',
+      params_json: { molecule: 'H2' },
+      result_json: { energy: -1.13 - i * 0.00001 },
+      created_at: `2026-12-03T02:4${i}:00Z`,
+    }));
+    const screen = await render(<Workbench campaign={campaign} sessionId="s1" jobs={repeated} jobsTotal={23} />);
+    expect(screen.container.textContent).toContain('Showing 8 of 23 jobs');
+    const toggle = Array.from(screen.container.querySelectorAll('button')).find((b) => b.textContent?.includes('Show all 8 runs'));
+    expect(toggle).toBeTruthy();
+    expect(screen.container.querySelectorAll('.k-workbench-part-row').length).toBe(6);
+    await click(toggle as HTMLElement);
+    expect(screen.container.querySelectorAll('.k-workbench-part-row').length).toBe(8);
+  });
+
   it('renders single-select NodeToolbar vs multi-select SelectionBar cleanly', async () => {
     const screen = await render(
       <Workbench campaign={campaign} sessionId="s1" onLiftObject={vi.fn()} onAskSelection={vi.fn()} />,

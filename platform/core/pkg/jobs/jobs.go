@@ -1892,6 +1892,27 @@ func (r *Runner) ActiveJobCount() int {
 	return n
 }
 
+// BridgeConfigured reports whether this runner has a bridge client at all.
+// Callers that would otherwise queue a job and wait for a result use it to fail
+// closed immediately instead of holding a request for the full wait window.
+func (r *Runner) BridgeConfigured() bool {
+	return r != nil && r.bridgeClient != nil
+}
+
+// CountJobs returns the number of job rows for one session. The list route is
+// capped (50 default, 200 max); this count lets the console say "showing N of M"
+// instead of presenting a truncated page as the whole history.
+func (r *Runner) CountJobs(sessionID string) (int, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return 0, fmt.Errorf("session_id is required: refusing unscoped job count (would cross tenants)")
+	}
+	var n int
+	if err := r.ledger.DB().QueryRow(`SELECT COUNT(*) FROM jobs WHERE session_id = ?`, sessionID).Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 func (r *Runner) ListJobs(sessionID string, limit int) ([]*Job, error) {
 	// W2.2: tenant scoping — an empty session would enumerate every lab's
 	// jobs (cross-tenant read). Refuse instead of listing all tenants;
