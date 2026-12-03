@@ -688,3 +688,36 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > while it still lists only the Lacuna MCP (the local Kubona MCP needs
 > `KUBONA_API_TOKEN` in the host environment; `kubona.run mcp-config` is the
 > supported path). No QPU spend.
+
+> ⚑ State update (2026-12-03, Workbench/Mission/PDF audit): the operator
+> reported three defects and the pass fixed all three plus the same class.
+> (1) The Workbench **Jobs** chip counted cards only, so one folded repeat card
+> read `Jobs 1` beside `Runs 5 (4 folded)`; it now reads `Jobs 1 · 5 runs` and
+> the tooltip explains cards vs ledger runs. (2) Mission `experiment` steps
+> failed with `cannot import name 'run_vqe_experiment'` — a function that never
+> existed; the adapter now calls the real `run_vqe()` (local simulator, `$0.00`)
+> and reports energy, FCI anchor, uncertainty, and `claimable` honestly. The
+> same static audit found and fixed `kubona.ml.dataset`/`ml.trainer` (real:
+> `datasets`/`predictors`, with the registry's separate eval-gated `promote`)
+> and `kubona.research.literature_kg` (real: `LacunaClient`); the ML and Lacuna
+> worker paths now have tests; the Go mission spec also passes the server-owned
+> tenant so the ML dataset builder no longer defaults to `default` and refuses
+> a real lab as a cross-tenant leak. (3) The compiled-PDF tab was blank in browsers
+> without a native PDF plugin: the `blob:` iframe navigation aborts silently
+> (`net::ERR_ABORTED`), and a rebuilt manuscript kept the old blob. PDF.js now
+> renders same-origin canvases with an explicit error/Retry/Download state and
+> resets on manuscript id/build hash; the worker is copied from the installed
+> package at dev/build and gitignored, and the 459 KiB lazy chunk is recorded in
+> the bundle contract. Live proof in plugin-less Chromium: 3 canvases. oMLX's
+> default model is now **`Inkling-2-Mini-Uncensored-MLX-oQ8`** in `.env`,
+> `.env.example`, the research E2E script, and the live persisted settings
+> (revision 22; all nine role fallbacks), verified by `/api/llm/test`
+> (`success:true`, `$0.00`). Residual gaps G-01…G-14 — mission clone/retry
+> from checkpoint, ledger-anchored mission jobs, typed step inputs, mission
+> SSE, report viewer, spend/oversight labels, objective validation, build-log
+> viewer, model-catalogue drift — are in
+> `docs/workbench-mission-control-audit-2026-12-03.md` and
+> [[workbench-mission-control-audit-2026-12-03]]. Gates: console 321 node /
+> 584 browser, `next build`, budgets and ratchets; Python fast lane 1279
+> passed / 36 skipped; bridge 174 passed (one host RDKit pin-drift failure);
+> live mission step completed with measured evidence; `$0.00` QPU spend.

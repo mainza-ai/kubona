@@ -1124,7 +1124,11 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				"action":     stepAction,
 				"objective":  row.Objective,
 				"step_index": nextIdx,
-				"payload":    body.Payload,
+				// The tenant is server-owned: the ML dataset builder refuses
+				// cross-tenant rows, so the bridge must receive the mission's
+				// tenant rather than defaulting to "default".
+				"tenant_id": row.TenantID,
+				"payload":   body.Payload,
 			})
 			ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 			resp, berr := client.RunExperiment(ctx, &pb.ExperimentRequest{

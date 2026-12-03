@@ -1898,13 +1898,32 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     )
                     result = {"schema_version": 1, "kind": "dynamic_benchmark_tasks", "tasks": tasks, "measured": False}
                 elif worker_kind == "lacuna":
+                    # The sidecar client is the only reviewed Lacuna path: it
+                    # redacts the query, refuses under air-gap, and carries the
+                    # cache/circuit breaker. `kubona.research.literature_kg`
+                    # never existed, so this worker failed at import.
                     import os as _os
-                    from kubona.research.literature_kg import search_lacuna
-                    result = search_lacuna(
-                        query=str(payload.get("query") or ""),
-                        limit=int(payload.get("limit", 5)),
-                        endpoint=_os.environ.get("KUBONA_LACUNA_ENDPOINT", ""),
-                    )
+                    from kubona.research.lacuna import DEFAULT_ENDPOINT, LacunaClient, LacunaRefused
+
+                    endpoint = _os.environ.get("KUBONA_LACUNA_ENDPOINT") or DEFAULT_ENDPOINT
+                    client = LacunaClient(endpoint=endpoint)
+                    try:
+                        result = client.search(
+                            str(payload.get("query") or ""),
+                            search_type=str(payload.get("search_type") or "paper"),
+                            limit=int(payload.get("limit", 5)),
+                        )
+                    except LacunaRefused as exc:
+                        result = {
+                            "success": False,
+                            "refused": True,
+                            "measured": False,
+                            "error": str(exc),
+                            "reason": str(exc),
+                            "endpoint": endpoint,
+                        }
+                    finally:
+                        client.close()
                 elif worker_kind == "coset_ensemble":
                     from kubona.research.qec_lab import run_coset_ensemble_benchmark
                     result = run_coset_ensemble_benchmark(
@@ -2132,27 +2151,64 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             },
                         }
                     else:
+                        # The real ML rail: datasets.build_experiment_dataset ->
+                        # predictors.train_advisory_predictor -> registry. The
+                        # adapter previously imported a nonexistent
+                        # `kubona.ml.dataset`/`kubona.ml.trainer` pair and
+                        # called register() with the wrong signature, so a
+                        # mission with enough records still failed at import.
                         from kubona.config import state_path
-                        from kubona.ml.dataset import build_experiment_dataset
-                        from kubona.ml.registry import ModelRegistry
-                        from kubona.ml.trainer import train_advisory_predictor
+                        from kubona.ml.datasets import build_experiment_dataset
+                        from kubona.ml.predictors import train_advisory_predictor
+                        from kubona.ml.registry import ModelRegistry, PromotionRefusedError
 
-                        ds = build_experiment_dataset(records, tenant_id=str(spec.get("tenant_id") or "default"))
-                        trained = train_advisory_predictor(ds)
+                        tenant = str(spec.get("tenant_id") or "default")
+                        task = str(payload.get("task") or "failure_probability").strip() or "failure_probability"
+                        ds = build_experiment_dataset(records, tenant_id=tenant, task=task)
+                        trained, metrics = train_advisory_predictor(ds)
                         reg = ModelRegistry(state_path("ml-registry"))
-                        card = reg.register(trained, promote=trained.brier_score <= 0.25)
+                        card = reg.register(
+                            task=str(metrics.get("task") or task),
+                            tenant_id=tenant,
+                            dataset_id=ds.dataset_id,
+                            dataset_sha256=ds.content_sha256,
+                            weights=trained.to_weights_dict(),
+                            brier_score=float(metrics["brier_score"]),
+                            ece=float(metrics["ece"]),
+                            accuracy=float(metrics["accuracy"]),
+                            advisory_only=True,
+                            notes="mission step (advisory only)",
+                        )
+                        promoted = False
+                        promote_reason = ""
+                        try:
+                            card = reg.promote(str(card.task), card.model_id)
+                            promoted = True
+                        except PromotionRefusedError as exc:
+                            promote_reason = str(exc)
                         result = {
                             "success": True,
                             "status": "completed",
-                            "summary": f"Trained ML advisory model {card.model_id} (Brier={trained.brier_score:.4f}, ECE={trained.ece:.4f})",
+                            "summary": (
+                                f"Trained ML advisory model {card.model_id} "
+                                f"(Brier={card.brier_score:.4f}, ECE={card.ece:.4f}, "
+                                f"{'promoted' if promoted else 'registered, not promoted'})"
+                            ),
+                            "reason": promote_reason,
                             "evidence": {
                                 "domain": "ml",
                                 "measured": True,
                                 "model_id": card.model_id,
-                                "dataset_sha256": ds.dataset_sha256,
-                                "brier_score": trained.brier_score,
-                                "ece": trained.ece,
-                                "promoted": card.promoted,
+                                "task": card.task,
+                                "dataset_id": ds.dataset_id,
+                                "dataset_sha256": ds.content_sha256,
+                                "record_count": ds.record_count,
+                                "brier_score": card.brier_score,
+                                "ece": card.ece,
+                                "accuracy": card.accuracy,
+                                "advisory_only": True,
+                                "promoted": promoted,
+                                "promotion_reason": promote_reason,
                             },
                             "folded_card": {
                                 "folded": True,
@@ -2160,6 +2216,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                                 "domain": "ml",
                                 "outcome": "completed",
                                 "model_id": card.model_id,
+                                "promoted": promoted,
                             },
                         }
                 elif domain == "math":
@@ -2364,30 +2421,49 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         },
                     }
                 else:
-                    # experiment domain: execute real local simulator VQE anchored to exact FCI ($0.00 QPU spend)
-                    from experiments import run_vqe_experiment
+                    # Experiment domain: run the real local-simulator VQE that
+                    # `kind == "vqe"` runs, anchored to the exact FCI value
+                    # ($0.00 QPU spend). This adapter previously called
+                    # `run_vqe_experiment`, which has never existed in
+                    # experiments.py, so every experiment mission step failed
+                    # with an ImportError. Keep the same validated entry point
+                    # as the manual rail.
+                    from experiments import run_vqe
 
+                    backend_req = str(payload.get("backend") or "local_simulator").strip().lower()
+                    if backend_req not in ("local_simulator", "local-simulator", "aer", "qiskit-aer-simulator"):
+                        raise ValueError(
+                            f"mission experiment step only runs the local simulator; refusing backend {backend_req!r}"
+                        )
                     mol = str(payload.get("molecule") or "H2").strip().upper()
                     bond = float(payload.get("bond_distance", 0.735))
                     shots = max(256, min(8192, int(payload.get("shots", 2048))))
                     seed = int(payload.get("seed", 7))
-                    vqe_res = run_vqe_experiment(
+                    layers = max(1, min(4, int(payload.get("layers", 2))))
+                    max_iterations = max(1, min(120, int(payload.get("max_iterations", 40))))
+                    vqe_res = run_vqe(
                         molecule=mol,
                         bond_distance=bond,
+                        layers=layers,
                         shots=shots,
                         seed=seed,
-                        backend="local_simulator",
+                        max_iterations=max_iterations,
+                        ansatz_family=str(payload.get("ansatz_family") or "hardware_efficient"),
                     )
+                    if not vqe_res.get("success"):
+                        raise RuntimeError(f"local VQE refused: {vqe_res.get('error') or 'unknown error'}")
                     res_sha = hashlib.sha256(
                         _json.dumps(vqe_res, sort_keys=True, default=str).encode()
                     ).hexdigest()
-                    e_meas = float(vqe_res.get("energy", vqe_res.get("vqe_energy", 0.0)))
-                    e_exact = float(vqe_res.get("exact_energy", vqe_res.get("fci_energy", 0.0)))
+                    e_meas = float(vqe_res.get("energy_measured", vqe_res.get("energy")))
+                    e_exact = float(vqe_res.get("fci_exact_energy", vqe_res.get("energy_exact")))
+                    uncertainty = float(vqe_res.get("uncertainty") or 0.0)
                     delta_mha = abs(e_meas - e_exact) * 1000.0
+                    claimable = bool(vqe_res.get("claimable"))
                     result = {
                         "success": True,
                         "status": "completed",
-                        "summary": f"Measured {mol} VQE (R={bond:.3f} A, {shots} shots): E={e_meas:.6f} Ha vs exact {e_exact:.6f} Ha (|Δ|={delta_mha:.2f} mHa)",
+                        "summary": f"Measured {mol} VQE (R={bond:.3f} A, {shots} shots): E={e_meas:.6f} Ha vs exact {e_exact:.6f} Ha (|Δ|={delta_mha:.2f} mHa, claimable={claimable})",
                         "evidence": {
                             "domain": domain,
                             "measured": True,
@@ -2395,9 +2471,17 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "bond_distance": bond,
                             "energy_ha": e_meas,
                             "exact_energy_ha": e_exact,
+                            "uncertainty_ha": uncertainty,
+                            "ci95_mha": vqe_res.get("ci95_mha"),
                             "delta_mha": round(delta_mha, 4),
+                            "claimable": claimable,
+                            "chemical_accuracy_limit_mha": 1.6,
                             "shots": shots,
-                            "backend": "local_simulator",
+                            "seed": seed,
+                            "layers": vqe_res.get("layers", layers),
+                            "ansatz_family": vqe_res.get("ansatz_family"),
+                            "backend": str(vqe_res.get("backend") or "qiskit-aer-simulator"),
+                            "hardware": False,
                             "result_sha256": res_sha,
                         },
                         "folded_card": {
@@ -2407,6 +2491,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "outcome": "completed",
                             "result_sha256": res_sha[:12],
                             "delta_mha": round(delta_mha, 3),
+                            "claimable": claimable,
                         },
                     }
             else:

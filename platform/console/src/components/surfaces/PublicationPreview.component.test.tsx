@@ -4,6 +4,22 @@ import React from 'react';
 import { PublicationPreview } from './PublicationPreview';
 import type { ManuscriptDetail } from '@/domain/publication';
 
+// Deterministic renderer double: the browser lane must prove the preview paints
+// canvases and reports failures, not that a third-party PDF parser works.
+vi.mock('pdfjs-dist', () => {
+  const page = {
+    getViewport: ({ scale }: { scale: number }) => ({ width: 612 * scale, height: 792 * scale }),
+    render: () => ({ promise: Promise.resolve() }),
+  };
+  return {
+    GlobalWorkerOptions: { workerSrc: '' },
+    getDocument: () => ({
+      promise: Promise.resolve({ numPages: 2, getPage: async () => page, cleanup: async () => {} }),
+      destroy: async () => {},
+    }),
+  };
+});
+
 function detail(over: Record<string, unknown> = {}): ManuscriptDetail {
   return {
     manuscript: {
@@ -102,14 +118,47 @@ describe('PublicationPreview', () => {
     expect(screen.container.textContent).toContain('Discussion');
   });
 
-  it('loads the compiled PDF only when the PDF tab is opened', async () => {
+  it('loads the compiled PDF only when the PDF tab is opened and paints canvases', async () => {
     const calls = installFetch();
     const screen = await render(<PublicationPreview sessionId="s1" detail={detail()} />);
     await vi.waitFor(() => expect(button(screen.container, 'PDF Preview')).toBeTruthy());
     expect(calls.some((p) => p.endsWith('/artifacts/main.pdf'))).toBe(false);
 
     button(screen.container, 'PDF Preview')!.click();
-    await vi.waitFor(() => expect(screen.container.querySelector('iframe[title="Compiled PDF Preview"]')).toBeTruthy());
+    await vi.waitFor(() => {
+      expect(screen.container.querySelectorAll('[data-testid="pdf-canvas-preview"] canvas').length).toBe(2);
+    });
+    expect(screen.container.textContent).toContain('2 pages rendered from the compiled PDF');
+    expect(screen.container.querySelector('iframe[title="Compiled PDF Preview"]')).toBeNull();
     expect(calls.some((p) => p.endsWith('/artifacts/main.pdf'))).toBe(true);
+  });
+
+  it('never leaves a silent blank PDF pane: a fetch failure is stated and retryable', async () => {
+    let failing = true;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/artifacts/main.pdf')) {
+        if (failing) {
+          return { ok: false, status: 401, json: async () => ({ message: 'lab session expired' }), text: async () => 'lab session expired' };
+        }
+        return { ok: true, status: 200, json: async () => ({}), blob: async () => new Blob(['%PDF-1.4'], { type: 'application/pdf' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}), blob: async () => new Blob(['<h1>Reader</h1>'], { type: 'text/html' }) };
+    });
+    const screen = await render(<PublicationPreview sessionId="s1" detail={detail()} />);
+    await vi.waitFor(() => expect(button(screen.container, 'PDF Preview')).toBeTruthy());
+    button(screen.container, 'PDF Preview')!.click();
+    await vi.waitFor(() => {
+      expect(screen.container.querySelector('[role="alert"]')?.textContent).toContain('could not be previewed');
+    });
+    expect(screen.container.textContent).toContain('lab session expired');
+
+    // Retry must re-render into the canvas host that the error state kept
+    // mounted; a null ref here was a real bug caught by live testing.
+    failing = false;
+    button(screen.container, 'Retry preview')!.click();
+    await vi.waitFor(() => {
+      expect(screen.container.querySelectorAll('[data-testid="pdf-canvas-preview"] canvas').length).toBe(2);
+    });
   });
 });
