@@ -1142,6 +1142,16 @@ export function LLMSettings() {
                       className="flex-1 min-w-0 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono focus:border-info-edge focus:outline-none"
                     />
                   </div>
+                  {(() => {
+                    const liveModels = omlxModels.filter((m) => m.provider === pt);
+                    if (!pc.default_model || liveModels.length === 0 || modelErrors[pt]) return null;
+                    if (liveModels.some((m) => m.id === pc.default_model)) return null;
+                    return (
+                      <p role="status" className="text-caption text-warning-ink">
+                        “{pc.default_model}” is not in this provider’s live model catalogue. Check the exact id from GET /v1/models.
+                      </p>
+                    );
+                  })()}
                   <div className="flex justify-between items-center text-muted font-mono text-[12px]">
                     <span>Last success:</span>
                     <span className="text-label-secondary" title="Process-lifetime signal: last completed call via this provider. Unknown until the next success after a restart.">

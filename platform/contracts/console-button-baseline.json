@@ -1,5 +1,5 @@
 {
-  "total": 362,
+  "total": 360,
   "files": {
     "platform/console/src/app/page.tsx": 13,
     "platform/console/src/components/AboutLabModal.tsx": 2,
@@ -17,7 +17,6 @@
     "platform/console/src/components/common/CreateLabPanel.tsx": 1,
     "platform/console/src/components/common/DiscoveryProtocolPanel.tsx": 2,
     "platform/console/src/components/common/ExperimentPanel.tsx": 1,
-    "platform/console/src/components/common/HardwareLaunchPanel.tsx": 2,
     "platform/console/src/components/common/JobProgress.tsx": 1,
     "platform/console/src/components/common/KeyRecoveryPanel.tsx": 1,
     "platform/console/src/components/common/LabOpsPanel.tsx": 6,

@@ -544,6 +544,44 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/missions/{missionId}/clone": {
+      "post": {
+        "operationId": "cloneSessionMission",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: missions.action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/missions.action"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/obligations/{id}": {
       "post": {
         "operationId": "closeObligation",
@@ -3578,6 +3616,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/session.context"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/missions/{missionId}/report": {
+      "get": {
+        "operationId": "fetchSessionMissionReport",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: missions.report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/missions.report"
                 }
               }
             }
@@ -8680,9 +8756,13 @@
       "jobs.list": {
         "type": "object",
         "required": [
+          "total",
           "jobs"
         ],
         "properties": {
+          "total": {
+            "type": "number"
+          },
           "jobs": {
             "type": "array",
             "items": {
@@ -11471,6 +11551,29 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "missions.report": {
+        "type": "object",
+        "required": [
+          "report"
+        ],
+        "properties": {
+          "mission_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "report": {},
+          "steps": {
+            "type": "array",
+            "items": {}
+          },
+          "checkpoints": {
+            "type": "array",
+            "items": {}
           }
         }
       },

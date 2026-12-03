@@ -3,8 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field, Select } from '@/components/ui/Forms';
-import { fetchMissions, missionAction, saveMission, type Mission } from '@/lib/missions';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
+import {
+  cloneMission,
+  fetchMissionReport,
+  fetchMissions,
+  missionAction,
+  missionEventsUrl,
+  saveMission,
+  type Mission,
+  type MissionReportBundle,
+} from '@/lib/missions';
 
 function missionTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
   const s = status.toLowerCase();
@@ -24,8 +33,28 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [newObjective, setNewObjective] = useState('');
   const [newDomain, setNewDomain] = useState<'qec' | 'experiment' | 'math' | 'advantage' | 'ml'>('qec');
   const [newNovelty, setNewNovelty] = useState<'reproduction' | 'incremental_optimization' | 'frontier_hypothesis' | 'formal_proof'>('reproduction');
+  const [stepDrafts, setStepDrafts] = useState<Record<string, Record<string, string>>>({});
+  const [report, setReport] = useState<{ missionId: string; bundle: MissionReportBundle } | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState('');
   const viewedAtRef = useRef<number>(0);
+  const missionsRef = useRef<Mission[]>([]);
   const visibleMissions = sessionId ? missions : [];
+  const expandedStatus = visibleMissions.find((m) => m.mission_id === expandedId)?.status;
+  const objectiveIssue = (() => {
+    const text = newObjective.trim();
+    if (!text) return '';
+    if (text.length > 500) return 'Objectives are capped at 500 characters.';
+    let depth = 0;
+    for (const ch of text) {
+      if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth < 0) return 'Unbalanced parentheses: close every "(" before saving.';
+      }
+    }
+    return depth !== 0 ? 'Unbalanced parentheses: close every "(" before saving.' : '';
+  })();
 
   const load = useCallback(async () => {
     if (!sessionId) return;
@@ -44,6 +73,36 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     const timer = setTimeout(() => { void load(); }, 0);
     return () => clearTimeout(timer);
   }, [load, sessionId]);
+
+  useEffect(() => {
+    missionsRef.current = missions;
+  }, [missions]);
+
+  // P1.5: tail the mission's ledger events while it is active. The endpoint
+  // streams a backlog and then new rows; Last-Event-ID/reconnect is handled by
+  // EventSource, and a short debounce coalesces bursts into one list refresh.
+  useEffect(() => {
+    if (!sessionId || !expandedId) return;
+    if (!expandedStatus || !['running', 'paused', 'waiting_approval', 'blocked'].includes(expandedStatus)) return;
+    let source: EventSource | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      source = new EventSource(missionEventsUrl(sessionId, expandedId), { withCredentials: true });
+    } catch {
+      return;
+    }
+    source.onmessage = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void load();
+      }, 400);
+    };
+    return () => {
+      source?.close();
+      if (timer) clearTimeout(timer);
+    };
+  }, [expandedId, expandedStatus, load, sessionId]);
 
   const handleCreateMission = async () => {
     if (!sessionId || !newObjective.trim()) return;
@@ -71,6 +130,106 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       await load();
     }
     setBusy(false);
+  };
+
+  const handleClone = async (m: Mission) => {
+    if (!sessionId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const checkpoints = [...(m.checkpoints ?? [])].sort((a, b) => b.step_index - a.step_index);
+    const res = await cloneMission(
+      sessionId,
+      m.mission_id,
+      checkpoints[0] ? { fromCheckpoint: checkpoints[0].checkpoint_id } : undefined,
+    );
+    if (!res.ok) {
+      setError(res.error);
+    } else {
+      setNotice(
+        `Cloned ${m.mission_id} → ${res.mission_id} (draft${checkpoints[0] ? `, resumes after ${checkpoints[0].checkpoint_id}` : ''}).`,
+      );
+      setExpandedId(res.mission_id);
+      await load();
+    }
+    setBusy(false);
+  };
+
+  const openReport = async (m: Mission) => {
+    if (!sessionId) return;
+    setReportBusy(true);
+    setReportError('');
+    const res = await fetchMissionReport(sessionId, m.mission_id);
+    if (!res.ok) setReportError(res.error);
+    else setReport({ missionId: m.mission_id, bundle: res.data });
+    setReportBusy(false);
+  };
+
+  const downloadReport = (bundle: MissionReportBundle) => {
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${bundle.mission_id}-report.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const draftFor = (m: Mission): Record<string, string> => {
+    if (stepDrafts[m.mission_id]) return stepDrafts[m.mission_id];
+    if (m.domain === 'qec') {
+      return { distance: '3', rounds: '2', shots: '500', physical_error_rate: '0.003' };
+    }
+    if (m.domain === 'experiment') {
+      return { molecule: 'H2', bond_distance: '0.735', shots: '2048', layers: '2', max_iterations: '40' };
+    }
+    return { payloadJson: '{}' };
+  };
+
+  const setDraftField = (m: Mission, key: string, value: string) => {
+    setStepDrafts((prev) => ({
+      ...prev,
+      [m.mission_id]: { ...draftFor(m), ...(prev[m.mission_id] ?? {}), [key]: value },
+    }));
+  };
+
+  const stepPayload = (m: Mission): Record<string, unknown> => {
+    const draft = draftFor(m);
+    if (m.domain === 'experiment') {
+      return {
+        molecule: draft.molecule || 'H2',
+        bond_distance: Number(draft.bond_distance),
+        shots: Number(draft.shots),
+        layers: Number(draft.layers),
+        max_iterations: Number(draft.max_iterations),
+      };
+    }
+    if (m.domain === 'qec') {
+      return {
+        distance: Number(draft.distance),
+        rounds: Number(draft.rounds),
+        shots: Number(draft.shots),
+        physical_error_rate: Number(draft.physical_error_rate),
+      };
+    }
+    const parsed = JSON.parse(draft.payloadJson || '{}') as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Step payload must be a JSON object');
+    }
+    return parsed as Record<string, unknown>;
+  };
+
+  const handleStep = async (m: Mission) => {
+    let payload: Record<string, unknown>;
+    try {
+      payload = stepPayload(m);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'invalid step payload');
+      return;
+    }
+    await handleServerAction(m, 'step', { action: m.domain, payload });
   };
 
   const handleServerAction = useCallback(async (
@@ -129,6 +288,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                 label="Objective"
                 placeholder="e.g. Benchmark Weight-5 BB [[18,4,3]] under SI1000 p=0.003"
                 value={newObjective}
+                maxLength={500}
+                error={objectiveIssue || undefined}
                 onChange={(e) => setNewObjective(e.target.value)}
               />
             </div>
@@ -155,7 +316,13 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                 { value: 'formal_proof', label: 'formal_proof' },
               ]}
             />
-            <Button size="compact" variant="primary" pending={busy} disabled={!newObjective.trim()} onClick={() => void handleCreateMission()}>
+            <Button
+              size="compact"
+              variant="primary"
+              pending={busy}
+              disabled={!newObjective.trim() || Boolean(objectiveIssue)}
+              onClick={() => void handleCreateMission()}
+            >
               Save Mission Draft
             </Button>
           </div>
@@ -170,6 +337,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
           const isOpen = expandedId === m.mission_id;
           const steps = Array.isArray(m.steps) ? m.steps : [];
           const checkpoints = Array.isArray(m.checkpoints) ? m.checkpoints : [];
+          const draft = draftFor(m);
           return (
             <article key={m.mission_id} className="rounded-row border border-border bg-surface p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -188,6 +356,17 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                   ) : (
                     <Badge tone="neutral">unsigned report</Badge>
                   )}
+                  {(() => {
+                    const basis = m.report?.evidence_basis ?? m.evidence_basis;
+                    if (!basis || basis === 'none') return null;
+                    const tone = basis === 'ledger_jobs' ? 'success' : basis === 'mixed' ? 'warning' : 'neutral';
+                    const label = basis === 'ledger_jobs'
+                      ? 'evidence: ledger jobs'
+                      : basis === 'in_process'
+                        ? 'evidence: in-process'
+                        : 'evidence: mixed';
+                    return <Badge tone={tone}>{label}</Badge>;
+                  })()}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {m.status === 'draft' && (
@@ -212,7 +391,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                   )}
                   {m.status === 'running' && (
                     <>
-                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleServerAction(m, 'step', { action: m.domain })}>
+                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleStep(m)}>
                         Run Step
                       </Button>
                       <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'checkpoint', { branch_label: `cp-${steps.length + 1}` })}>
@@ -228,6 +407,14 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                       Stop
                     </Button>
                   )}
+                  {['aborted', 'failed', 'completed'].includes(m.status) && (
+                    <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleClone(m)}>
+                      {m.status === 'completed' ? 'Clone mission' : 'Retry as new mission'}
+                    </Button>
+                  )}
+                  <Button size="compact" variant="ghost" pending={reportBusy} onClick={() => void openReport(m)}>
+                    Report
+                  </Button>
                   <Button
                     size="compact"
                     variant="secondary"
@@ -244,13 +431,17 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
               <div className="flex flex-wrap gap-3 text-caption font-code text-muted">
                 <span>steps {steps.length}</span>
                 <span>checkpoints {checkpoints.length}</span>
-                <span>measured {typeof m.measured_spend_usd === 'number' ? `$${m.measured_spend_usd.toFixed(2)}` : '—'}</span>
-                <span>committed {typeof m.budget_committed_usd === 'number' ? `$${m.budget_committed_usd.toFixed(2)}` : '—'}</span>
+                <span title={typeof m.measured_spend_usd === 'number' ? 'Settled spend recorded by the ledger' : 'No settled spend has been recorded for this mission yet'}>
+                  measured spend {typeof m.measured_spend_usd === 'number' ? `$${m.measured_spend_usd.toFixed(2)}` : 'not measured'}
+                </span>
+                <span title={typeof m.budget_committed_usd === 'number' ? 'Spend ceiling committed by the mission plan' : 'No plan has committed a ceiling yet'}>
+                  committed {typeof m.budget_committed_usd === 'number' ? `$${m.budget_committed_usd.toFixed(2)}` : 'not committed'}
+                </span>
                 {m.spend_basis && <span>basis {m.spend_basis}</span>}
                 {m.oversight && (
-                  <span>
+                  <span title="Approvals are counted from the ledger; human minutes are estimated from console time until a measured source exists">
                     approvals {m.oversight.approvals_granted ?? 0}/{m.oversight.approvals_required ?? 0}
-                    {typeof m.oversight.human_minutes === 'number' ? ` · ${m.oversight.human_minutes.toFixed(2)} min` : ''}
+                    {typeof m.oversight.human_minutes === 'number' ? ` · ${m.oversight.human_minutes.toFixed(2)} min (estimated)` : ''}
                   </span>
                 )}
               </div>
@@ -259,6 +450,49 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
               {isOpen && (
                 <div className="rounded-control border border-border bg-page p-2.5 space-y-2 text-caption">
+                  {m.status === 'running' && (
+                    <div className="rounded-control border border-border bg-surface p-2 space-y-1.5">
+                      <div className="font-semibold text-text">Next step inputs ({m.domain})</div>
+                      {m.domain === 'experiment' && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                          <Select
+                            label="Molecule"
+                            value={draft.molecule ?? 'H2'}
+                            onChange={(e) => setDraftField(m, 'molecule', e.target.value)}
+                            options={[
+                              { value: 'H2', label: 'H2' },
+                              { value: 'LiH', label: 'LiH' },
+                              { value: 'BeH2', label: 'BeH2' },
+                              { value: 'H2O', label: 'H2O' },
+                            ]}
+                          />
+                          <Field label="Bond (Å)" type="number" step="0.001" value={draft.bond_distance ?? ''} onChange={(e) => setDraftField(m, 'bond_distance', e.target.value)} />
+                          <Field label="Shots" type="number" min={128} max={8192} value={draft.shots ?? ''} onChange={(e) => setDraftField(m, 'shots', e.target.value)} />
+                          <Field label="Layers" type="number" min={1} max={4} value={draft.layers ?? ''} onChange={(e) => setDraftField(m, 'layers', e.target.value)} />
+                          <Field label="Max iterations" type="number" min={1} max={120} value={draft.max_iterations ?? ''} onChange={(e) => setDraftField(m, 'max_iterations', e.target.value)} />
+                          <p className="text-caption text-muted sm:col-span-3">Runs as a real local-simulator vqe_run job; the step records its job_id and $0.00 settlement.</p>
+                        </div>
+                      )}
+                      {m.domain === 'qec' && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                          <Field label="Distance" type="number" min={3} max={15} step={2} value={draft.distance ?? ''} onChange={(e) => setDraftField(m, 'distance', e.target.value)} />
+                          <Field label="Rounds" type="number" min={1} max={10} value={draft.rounds ?? ''} onChange={(e) => setDraftField(m, 'rounds', e.target.value)} />
+                          <Field label="Shots" type="number" min={128} max={4096} value={draft.shots ?? ''} onChange={(e) => setDraftField(m, 'shots', e.target.value)} />
+                          <Field label="Physical error" type="number" step="0.001" value={draft.physical_error_rate ?? ''} onChange={(e) => setDraftField(m, 'physical_error_rate', e.target.value)} />
+                          <p className="text-caption text-muted sm:col-span-3">Runs as a real qec_memory_sim job on the ledger (rotated surface, Stim, local).</p>
+                        </div>
+                      )}
+                      {!['experiment', 'qec'].includes(m.domain) && (
+                        <TextArea
+                          label="Payload (JSON)"
+                          rows={3}
+                          value={draft.payloadJson ?? '{}'}
+                          onChange={(e) => setDraftField(m, 'payloadJson', e.target.value)}
+                          hint="Domain adapter input; the step is labelled evidence:in-process for math/advantage/ml."
+                        />
+                      )}
+                    </div>
+                  )}
                   <div className="font-semibold text-text">Step Timeline, Folded Cards &amp; Blame-Before-Repair</div>
                   {steps.length === 0 ? (
                     <p className="text-muted">No steps executed yet for this mission.</p>
@@ -312,6 +546,41 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
           <p className="text-body text-muted">No missions for this campaign.</p>
         )}
       </div>
+
+      {reportError && <p role="alert" className="text-body text-danger">Report unavailable: {reportError}</p>}
+      {report && (
+        <section aria-label="Mission report" className="rounded-card border border-border bg-card p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 className="text-subtitle font-semibold text-text">Mission report · {report.missionId}</h2>
+              {typeof report.bundle.report?.evidence_basis === 'string' && (
+                <Badge tone={report.bundle.report.evidence_basis === 'ledger_jobs' ? 'success' : report.bundle.report.evidence_basis === 'mixed' ? 'warning' : 'neutral'}>
+                  evidence: {String(report.bundle.report.evidence_basis).replaceAll('_', ' ')}
+                </Badge>
+              )}
+              {report.bundle.report?.signed === true ? (
+                <Badge tone="success">Ed25519 signed</Badge>
+              ) : (
+                <Badge tone="warning">unsigned / unverified</Badge>
+              )}
+              {typeof report.bundle.report?.verification_status === 'string' && (
+                <Badge tone="neutral">{String(report.bundle.report.verification_status)}</Badge>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="compact" variant="secondary" onClick={() => downloadReport(report.bundle)}>
+                Download report.json
+              </Button>
+              <Button size="compact" variant="ghost" onClick={() => setReport(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+          <pre className="max-h-[420px] overflow-auto rounded-control border border-border bg-page p-2 text-caption font-code text-text whitespace-pre-wrap">
+            {JSON.stringify(report.bundle.report, null, 2)}
+          </pre>
+        </section>
+      )}
     </section>
   );
 }

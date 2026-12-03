@@ -140,6 +140,7 @@
     "metasearch.proposals",
     "missions.action",
     "missions.list",
+    "missions.report",
     "missions.save",
     "notebooks.list",
     "notifications.list",
@@ -366,6 +367,7 @@
     "metasearch.proposals",
     "missions.action",
     "missions.list",
+    "missions.report",
     "missions.save",
     "notebooks.list",
     "notifications.list",
@@ -566,6 +568,12 @@
       "path": "/api/sessions/:id/messages",
       "method": "DELETE",
       "contract": "messages.clear"
+    },
+    {
+      "function": "cloneSessionMission",
+      "path": "/api/sessions/:sessionId/missions/:missionId/clone",
+      "method": "POST",
+      "contract": "missions.action"
     },
     {
       "function": "closeObligation",
@@ -1190,6 +1198,12 @@
       "path": "/api/sessions/:sessionId/discovery-claims",
       "method": "GET",
       "contract": "discovery_claims.list"
+    },
+    {
+      "function": "fetchSessionMissionReport",
+      "path": "/api/sessions/:sessionId/missions/:missionId/report",
+      "method": "GET",
+      "contract": "missions.report"
     },
     {
       "function": "fetchSessionMissions",

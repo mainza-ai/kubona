@@ -292,6 +292,38 @@ bridge `174 passed` (one known host RDKit pin-drift failure); live mission step
 3. Keep the oQ8 default documented in `.env.example` and the wiki; keep the
    8-bit model as a measured fallback.
 
+## Execution update (2026-12-03, post-plan)
+
+The plan above was executed in phases after the audit commit (`0b10494b`). The
+mission work is the substantive part; the remaining deferrals are stated
+explicitly.
+
+| Item | Status | What landed |
+|---|---|---|
+| P1.1/P1.2 clone / retry from checkpoint | **Landed** | `POST /missions/{id}/clone` creates a new `draft` that links `cloned_from` and optionally `resumed_from_checkpoint`; terminal missions stay immutable. The console offers "Retry as new mission" / "Clone mission". Go tests cover source immutability, duplicate ids, and unknown checkpoints. |
+| P1.3 ledger-anchored steps | **Landed** (experiment/QEC) | `runMissionExperimentJob` derives a local-only spec, submits through the real job runner, waits bounded for completion, and records the job id + `evidence_mode:"ledger_job"`. The report now carries `evidence_basis` (`ledger_jobs`/`mixed`/`in_process`/`none`). QEC in-process evidence is labelled and no longer masquerades as a `job_id`. A nil/unconfigured bridge fails closed immediately. |
+| P1.4 typed step inputs | **Landed** | Mission Control exposes molecule/bond/shots/layers/iterations for experiment and distance/rounds/shots/physical error for QEC; math/advantage/ML get a JSON payload field. The step sends the payload it shows. |
+| P1.5 mission SSE | **Landed** | `/events` streams the backlog and then tails new rows (2-minute idle window); the console subscribes with `EventSource` while an active mission is expanded and refreshes the timeline. |
+| P1.6 report viewer | **Landed** | "Report" fetches the server report bundle, shows the signed/unverified badge, verification status, evidence basis, and JSON, and downloads `report.json`. |
+| P1.7 spend/oversight labels | **Landed** | `measured spend not measured` vs `$0.00`, `committed not committed`, and `(estimated)` on human minutes. |
+| P2.1 job totals / show all runs | **Landed** | `/api/jobs` returns `total`; the Workbench shows "Showing N of M jobs" when capped, and a folded card can expand every run (not just six). |
+| P2.2 objective validation | **Landed** (hints + cap) | The form warns on unbalanced parentheses and caps at 500 characters; the server rejects >500. |
+| P3.1 PDF navigation / zoom | **Landed** (text layer deferred) | The preview has page Prev/Next, a live page indicator, and 75–150% zoom. A selectable text layer is deferred: the HTML5 reader is already the accessible text surface, and layering PDF.js text over canvas is extra weight for no provenance gain. |
+| P3.2 build diagnostics | **Landed** | "Build log" fetches and shows `build.log` with a download action; rate-limit failures explain the `429` and the unchanged source. |
+| P4.1/P4.2 model drift | **Landed** (client) | The LLM settings surface warns when a provider's default model is absent from the live catalogue. Write-time server validation is deferred so a settings save is never blocked by a temporarily offline local engine; the warning is visible on the next read. |
+
+The live tests after the rebuild are the acceptance evidence. Mission
+`mis_anchor_1796273726` (two experiment steps) produced ledger jobs
+`cb136064-…` and `33d91796-…`, both `vqe_run`, and each step carried `job_id` +
+`evidence_mode:"ledger_job"`. The stopped report was Ed25519-signed with
+`measured_steps:2` and `evidence_basis:"ledger_jobs"`. The SSE stream delivered
+the `mission_step_recorded` event while the second step ran. Cloning from the
+latest checkpoint created `mis_anchor_1796273726_r1` as a draft with
+`cloned_from` and `resumed_from_checkpoint`; a duplicate id returned `409`. A
+live Playwright pass rendered the Mission Control report badge, "Retry as new
+mission", the PDF at 5 pages with page/zoom controls, and the build log. See the
+execution log entry in `wiki/log.md` for the exact run.
+
 ## Verification commands
 
 ```bash
