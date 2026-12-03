@@ -113,6 +113,48 @@ func validateMissionTransition(current, action string) ([]string, bool) {
 	return allowed, false
 }
 
+// missionStepLedgerAnchored reports whether a step's evidence can be replayed
+// from the job ledger. A concrete job_id is the strong form; evidence_mode
+// "ledger_job" is the explicit form written by the anchored adapters.
+func missionStepLedgerAnchored(st ledger.MissionStepRow) bool {
+	if strings.TrimSpace(st.JobID) != "" {
+		return true
+	}
+	if len(st.Evidence) == 0 {
+		return false
+	}
+	var ev map[string]any
+	if json.Unmarshal(st.Evidence, &ev) != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(fmt.Sprint(ev["evidence_mode"])), "ledger_job")
+}
+
+// missionEvidenceBasis names what backs a report's measured steps: replayable
+// job rows, in-process adapters, both, or nothing. A signed report never
+// pretends the last two are the first.
+func missionEvidenceBasis(ledgerAnchored, inProcess int) string {
+	switch {
+	case ledgerAnchored > 0 && inProcess == 0:
+		return "ledger_jobs"
+	case ledgerAnchored > 0:
+		return "mixed"
+	case inProcess > 0:
+		return "in_process"
+	default:
+		return "none"
+	}
+}
+
+// newMissionID mints a server-owned id that satisfies missionIDRe.
+func newMissionID() string {
+	buf := make([]byte, 6)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("mis_%d", time.Now().UTC().UnixNano())
+	}
+	return "mis_" + hex.EncodeToString(buf)
+}
+
 // stepHasMeasuredEvidence checks whether a recorded step carries verifiable
 // measured evidence (either a concrete job_id or evidence.measured == true).
 func stepHasMeasuredEvidence(st ledger.MissionStepRow) bool {
@@ -284,7 +326,15 @@ func hydrateMissionDoc(row ledger.MissionRow, steps []ledger.MissionStepRow, che
 	doc["created_at"] = row.CreatedAt
 	if len(steps) > 0 {
 		outSteps := make([]map[string]any, 0, len(steps))
+		ledgerAnchored, inProcess := 0, 0
 		for _, st := range steps {
+			if stepHasMeasuredEvidence(st) {
+				if missionStepLedgerAnchored(st) {
+					ledgerAnchored++
+				} else {
+					inProcess++
+				}
+			}
 			var blame, ev, card any
 			_ = json.Unmarshal(st.Blame, &blame)
 			_ = json.Unmarshal(st.Evidence, &ev)
@@ -308,6 +358,9 @@ func hydrateMissionDoc(row ledger.MissionRow, steps []ledger.MissionStepRow, che
 			})
 		}
 		doc["steps"] = outSteps
+		doc["evidence_basis"] = missionEvidenceBasis(ledgerAnchored, inProcess)
+	} else {
+		doc["evidence_basis"] = "none"
 	}
 	if len(checkpoints) > 0 {
 		doc["checkpoints"] = checkpoints
@@ -545,8 +598,13 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 			return
 		}
 		obj, _ := m["objective"].(string)
-		if strings.TrimSpace(obj) == "" {
+		obj = strings.TrimSpace(obj)
+		if obj == "" {
 			WriteAPIError(w, "bad_request", "mission objective is required", nil)
+			return
+		}
+		if len([]rune(obj)) > 500 {
+			WriteAPIError(w, "bad_request", "mission objective is too long (max 500 characters)", nil)
 			return
 		}
 		rawDom, _ := m["domain"].(string)
@@ -666,15 +724,56 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("Cache-Control", "no-cache")
-			flusher, _ := w.(http.Flusher)
-			for _, ev := range events {
-				raw, _ := json.Marshal(ev)
-				fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.Seq, ev.EventType, string(raw))
+			w.Header().Set("Connection", "keep-alive")
+			w.Header().Set("X-Accel-Buffering", "no")
+			flusher, ok := w.(http.Flusher)
+			if !ok {
+				WriteAPIError(w, "internal", "streaming is unavailable on this connection", nil)
+				return
 			}
-			if flusher != nil {
+			lastSeq := sinceSeq
+			writeEvents := func(list []ledger.MissionEventRow) {
+				for _, ev := range list {
+					raw, _ := json.Marshal(ev)
+					fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.Seq, ev.EventType, string(raw))
+					if ev.Seq > lastSeq {
+						lastSeq = ev.Seq
+					}
+				}
 				flusher.Flush()
 			}
-			return
+			writeEvents(events)
+			// The endpoint used to return after the backlog, so EventSource
+			// reconnected in a loop. Tail new events until the client leaves or
+			// a bounded idle window expires; the browser resumes with
+			// Last-Event-ID/since_seq after a reconnect.
+			ticker := time.NewTicker(1 * time.Second)
+			defer ticker.Stop()
+			idle := time.NewTimer(2 * time.Minute)
+			defer idle.Stop()
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-idle.C:
+					return
+				case <-ticker.C:
+					next, lerr := s.ledger.ListMissionEvents(mid, lastSeq, 200)
+					if lerr != nil {
+						return
+					}
+					if len(next) > 0 {
+						writeEvents(next)
+						if !idle.Stop() {
+							select {
+							case <-idle.C:
+							default:
+							}
+						}
+						idle.Reset(2 * time.Minute)
+					}
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"mission_id": mid, "events": events})
 
@@ -701,12 +800,32 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			"human_minutes":      row.HumanMinutes,
 			"measured":           row.ApprovalsGranted > 0 || row.HumanMinutes > 0,
 		}
+		ledgerAnchored, inProcess := 0, 0
+		for _, st := range steps {
+			if !stepHasMeasuredEvidence(st) {
+				continue
+			}
+			if missionStepLedgerAnchored(st) {
+				ledgerAnchored++
+			} else {
+				inProcess++
+			}
+		}
+		basis := missionEvidenceBasis(ledgerAnchored, inProcess)
+		// A signed report is immutable: adding a field to the map returned to
+		// the caller would make a recomputed hash differ from the signature.
+		// Signed reports already carry the basis because stop computed it
+		// before signing; unsigned/read-in-progress reports may be enriched.
+		if signed, _ := rep["signed"].(bool); !signed {
+			rep["evidence_basis"] = basis
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"mission_id":  mid,
-			"status":      row.Status,
-			"report":      rep,
-			"steps":       steps,
-			"checkpoints": cps,
+			"evidence_basis": basis,
+			"mission_id":     mid,
+			"status":         row.Status,
+			"report":         rep,
+			"steps":          steps,
+			"checkpoints":    cps,
 		})
 
 	case "start":
@@ -896,9 +1015,16 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			steps, _ = s.ledger.ListMissionSteps(mid)
 		}
 		measuredSteps := 0
+		ledgerAnchoredSteps := 0
+		inProcessSteps := 0
 		for _, st := range steps {
 			if stepHasMeasuredEvidence(st) {
 				measuredSteps++
+				if missionStepLedgerAnchored(st) {
+					ledgerAnchoredSteps++
+				} else {
+					inProcessSteps++
+				}
 			}
 		}
 		rep, _ := doc["report"].(map[string]any)
@@ -911,6 +1037,10 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		rep["novelty_class"] = row.NoveltyClass
 		rep["steps"] = len(steps)
 		rep["measured_steps"] = measuredSteps
+		// P1.3: state whether the measured evidence is replayable from the job
+		// ledger or only in-process. Signing a report is not a claim that every
+		// step is ledger-anchored; the basis makes the distinction explicit.
+		rep["evidence_basis"] = missionEvidenceBasis(ledgerAnchoredSteps, inProcessSteps)
 		rep["oversight"] = map[string]any{
 			"approvals_required": row.ApprovalsRequired,
 			"approvals_granted":  row.ApprovalsGranted,
@@ -941,6 +1071,121 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			"signed": rep["signed"], "verification_status": rep["verification_status"], "measured_steps": measuredSteps,
 		})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "status": "aborted", "report": rep})
+
+	case "clone":
+		// P1.1: a terminal mission is immutable, but the operator must be able
+		// to retry the same scientific question after a repair without editing
+		// the old record. A clone is a new mission that names its parent; the
+		// original status, steps, report and signature stay untouched.
+		if r.Method != http.MethodPost {
+			WriteAPIError(w, "method_not_allowed", "clone supports POST", nil)
+			return
+		}
+		var body struct {
+			MissionID      string `json:"mission_id"`
+			FromCheckpoint string `json:"from_checkpoint"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
+		newID := strings.TrimSpace(body.MissionID)
+		if newID == "" {
+			newID = newMissionID()
+		}
+		if !missionIDRe.MatchString(newID) {
+			WriteAPIError(w, "bad_request", "invalid clone mission_id", nil)
+			return
+		}
+		if newID == mid {
+			WriteAPIError(w, "bad_request", "clone mission_id must differ from the source mission", nil)
+			return
+		}
+		if _, _, cerr := s.loadMissionDoc(sessionID, newID); cerr == nil {
+			WriteAPIError(w, "request_conflict", "clone mission_id already exists", map[string]any{"mission_id": newID})
+			return
+		}
+		// Mission ids are globally unique in the ledger. A same-id mission in
+		// another session would otherwise be a silent ON CONFLICT no-op: this
+		// clone would return 200 and create nothing.
+		if s.ledger != nil {
+			var existing int
+			if qerr := s.ledger.DB().QueryRow(`SELECT COUNT(*) FROM missions WHERE mission_id = ?`, newID).Scan(&existing); qerr == nil && existing > 0 {
+				WriteAPIError(w, "request_conflict", "clone mission_id is already used by another session", map[string]any{"mission_id": newID})
+				return
+			}
+		}
+		now := time.Now().UTC().Format(time.RFC3339)
+		cloneDoc := map[string]any{}
+		// Carry the scientific definition and constraints, never the execution
+		// history (steps/checkpoints/report/signature/lease).
+		for _, key := range []string{"constraints", "target_system", "campaign_id", "hypothesis_id", "requested_by"} {
+			if v, ok := doc[key]; ok {
+				cloneDoc[key] = v
+			}
+		}
+		cloneDoc["mission_id"] = newID
+		cloneDoc["session_id"] = sessionID
+		cloneDoc["objective"] = row.Objective
+		cloneDoc["domain"] = row.Domain
+		cloneDoc["novelty_class"] = row.NoveltyClass
+		cloneDoc["risk_level"] = row.RiskLevel
+		cloneDoc["status"] = "draft"
+		cloneDoc["steps"] = []any{}
+		cloneDoc["checkpoints"] = []any{}
+		cloneDoc["report"] = map[string]any{}
+		cloneDoc["checkpoint"] = 0
+		cloneDoc["budget_committed_usd"] = 0
+		cloneDoc["measured_spend_usd"] = nil
+		cloneDoc["spend_basis"] = "unstarted"
+		cloneDoc["cloned_from"] = mid
+		cloneDoc["created_at"] = now
+		cloneDoc["updated_at"] = now
+		resumedFrom := strings.TrimSpace(body.FromCheckpoint)
+		if resumedFrom != "" {
+			var found *ledger.MissionCheckpointRow
+			if s.ledger != nil {
+				if cps, lerr := s.ledger.ListMissionCheckpoints(mid); lerr == nil {
+					for i := range cps {
+						if cps[i].CheckpointID == resumedFrom {
+							found = &cps[i]
+							break
+						}
+					}
+				}
+			}
+			if found == nil {
+				WriteAPIError(w, "not_found", "checkpoint not found on the source mission", map[string]any{"checkpoint_id": resumedFrom})
+				return
+			}
+			cloneDoc["resumed_from_checkpoint"] = found.CheckpointID
+			if len(found.State) > 0 {
+				var state any
+				if json.Unmarshal(found.State, &state) == nil {
+					cloneDoc["resumed_state"] = state
+				}
+			}
+		}
+		cloneRow := ledger.MissionRow{
+			MissionID:    newID,
+			SessionID:    sessionID,
+			TenantID:     row.TenantID,
+			Objective:    row.Objective,
+			Domain:       row.Domain,
+			Status:       "draft",
+			NoveltyClass: row.NoveltyClass,
+			RiskLevel:    row.RiskLevel,
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		}
+		if err := s.saveMissionDoc(cloneRow, cloneDoc); err != nil {
+			WriteAPIError(w, "internal", "mission clone failed", nil)
+			return
+		}
+		s.emitMissionEvent(newID, sessionID, "mission_cloned", map[string]any{
+			"cloned_from": mid, "resumed_from_checkpoint": resumedFrom, "source_status": row.Status,
+		})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "mission_id": newID, "status": "draft",
+			"cloned_from": mid, "resumed_from_checkpoint": resumedFrom,
+		})
 
 	case "approve":
 		if r.Method != http.MethodPost {
@@ -1114,9 +1359,28 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			StartedAt: startedAt,
 		}
 
-		// Execute via bridge mission_step worker; fail closed as "blocked" when bridge is unavailable.
+		// P1.3: experiment and QEC steps run on the real job rail so their
+		// evidence is replayable from the ledger. Math/advantage/ML keep the
+		// bridge adapter (no job type exists for them) and are labelled
+		// evidence_mode=in_process.
 		var bridgeResult map[string]any
-		if client := s.bridgeClient(); client != nil {
+		if anchored, handled := s.runMissionExperimentJob(r.Context(), sessionID, row.Domain, nextIdx, body.Payload); handled {
+			stepRow.Status = anchored.Status
+			if anchored.Summary != "" {
+				stepRow.Summary = anchored.Summary
+			}
+			stepRow.Reason = anchored.Reason
+			stepRow.JobID = anchored.JobID
+			if anchored.Evidence != nil {
+				stepRow.Evidence, _ = json.Marshal(anchored.Evidence)
+			}
+			if anchored.Blame != nil {
+				stepRow.Blame, _ = json.Marshal(anchored.Blame)
+			}
+			if anchored.FoldedCard != nil {
+				stepRow.FoldedCard, _ = json.Marshal(anchored.FoldedCard)
+			}
+		} else if client := s.bridgeClient(); client != nil {
 			specRaw, _ := json.Marshal(map[string]any{
 				"kind":       "mission_step",
 				"mission_id": mid,

@@ -704,6 +704,7 @@ export type MessagesList = {
 };
 
 export type JobsList = {
+  "total": number;
   "jobs": {
   "id": string;
   "session_id": string;
@@ -1582,6 +1583,14 @@ export type MissionsAction = {
   "status"?: string;
 };
 
+export type MissionsReport = {
+  "mission_id"?: string;
+  "status"?: string;
+  "report": unknown;
+  "steps"?: unknown[];
+  "checkpoints"?: unknown[];
+};
+
 export type ResearchCapabilities = {
   "go": unknown[];
   "python"?: unknown[];
@@ -1615,6 +1624,7 @@ export type ApiOperationResponse = {
   checkHaveWeTried: QecHaveWeTried;
   clearLLMProviderKey: LlmKeyDelete;
   clearMessages: MessagesClear;
+  cloneSessionMission: MissionsAction;
   closeObligation: ObligationsClose;
   collapseHypothesis: HypothesesCollapse;
   createCustomAgent: AgentOne;
@@ -1719,6 +1729,7 @@ export type ApiOperationResponse = {
   fetchSessionAgentic: SessionAgentic;
   fetchSessionContext: SessionContext;
   fetchSessionDiscoveryClaims: DiscoveryClaimsList;
+  fetchSessionMissionReport: MissionsReport;
   fetchSessionMissions: MissionsList;
   fetchSessionROCrate: SessionRocrate;
   fetchSessionReceipts: ReceiptsList;
@@ -1872,6 +1883,7 @@ export const API_OPERATIONS = {
   checkHaveWeTried: { method: "post", path: "/api/qec/have-we-tried", response: "qec.have_we_tried" },
   clearLLMProviderKey: { method: "delete", path: "/api/llm/providers/{provider}/key", response: "llm.key.delete" },
   clearMessages: { method: "delete", path: "/api/sessions/{id}/messages", response: "messages.clear" },
+  cloneSessionMission: { method: "post", path: "/api/sessions/{sessionId}/missions/{missionId}/clone", response: "missions.action" },
   closeObligation: { method: "post", path: "/api/obligations/{id}", response: "obligations.close" },
   collapseHypothesis: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/{id}/collapse", response: "hypotheses.collapse" },
   createCustomAgent: { method: "post", path: "/api/agents/custom", response: "agent.one" },
@@ -1976,6 +1988,7 @@ export const API_OPERATIONS = {
   fetchSessionAgentic: { method: "get", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic" },
   fetchSessionContext: { method: "get", path: "/api/sessions/context", response: "session.context" },
   fetchSessionDiscoveryClaims: { method: "get", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.list" },
+  fetchSessionMissionReport: { method: "get", path: "/api/sessions/{sessionId}/missions/{missionId}/report", response: "missions.report" },
   fetchSessionMissions: { method: "get", path: "/api/sessions/{sessionId}/missions", response: "missions.list" },
   fetchSessionROCrate: { method: "get", path: "/api/sessions/{sessionId}/rocrate", response: "session.rocrate" },
   fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },

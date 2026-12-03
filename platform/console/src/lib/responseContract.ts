@@ -425,6 +425,7 @@ export const RESPONSE_SCHEMAS = {
     messages: arr(obj({ id: str, role: str, content: str })),
   }),
   'jobs.list': obj({
+    total: num,
     jobs: arr(
       obj(
         {
@@ -1044,6 +1045,7 @@ export const RESPONSE_SCHEMAS = {
   'missions.list': obj({ session_id: str, missions: arr(any) }, ['missions']),
   'missions.save': obj({ ok: bool, mission_id: str }, ['ok', 'mission_id']),
   'missions.action': obj({ ok: bool, mission_id: str, status: str }, ['ok']),
+  'missions.report': obj({ mission_id: str, status: str, report: any, steps: arr(any), checkpoints: arr(any) }, ['report']),
   'research.capabilities': obj({ go: arr(any), python: arr(any) }, ['go']),
   'research.run': obj({}, []),
   'research.lacuna': obj({ query: str, source: str, results: arr(any) }, ['results']),

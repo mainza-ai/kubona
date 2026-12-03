@@ -1517,7 +1517,9 @@ export function buildWorkbench(
     const olderCount = Math.max(0, group.length - RUN_HISTORY_CAP);
     const historyTail = olderCount > 0 ? `+${olderCount} older runs · Recent: ${recentSlice.join(' → ')}` : `Recent runs: ${recentSlice.join(' → ')}`;
 
-    const runRows: WorkbenchRunItem[] = group.slice(-6).reverse().map((entry) => {
+    // Keep every run in the card; the UI collapses the list to six by default
+    // and can expand it. A silent six-row slice hid the rest of the history.
+    const runRows: WorkbenchRunItem[] = group.slice().reverse().map((entry) => {
       const energy = jobResultNumber(entry.result, ['energy', 'ground_energy', 'expected_cut', 'best_cut']);
       const delta = jobResultNumber(entry.result, ['delta_mha', 'discrepancy_mha']);
       const metric = energy !== null

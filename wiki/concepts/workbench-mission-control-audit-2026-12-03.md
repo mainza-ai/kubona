@@ -76,3 +76,17 @@ validation and drift badges.
 Acceptance criteria for each task are in the docs report; the first three phases
 are ordinary correctness work, while Phase 1's ledger anchoring is the one that
 protects a signed report from overclaiming.
+
+## Execution update (2026-12-03)
+
+The plan was executed after the audit commit `0b10494b`. Landed: mission
+clone/retry-from-checkpoint (`POST /missions/{id}/clone`; terminal records stay
+immutable), ledger-anchored experiment/QEC steps (`job_id` +
+`evidence_mode:"ledger_job"`; the report carries `evidence_basis`), typed step
+inputs, a live-tailing mission SSE endpoint plus console subscription, a report
+viewer/download, explicit spend labels, job totals with a "Showing N of M"
+notice, expandable run history, objective validation, PDF page navigation/zoom,
+a build-log viewer, `429` build guidance, and a live-catalogue model-drift
+warning. Deferred: PDF.js text layer (the HTML5 reader is the accessible text
+surface) and server-side write-time model validation (a settings save must not
+be blocked by an offline local engine; the warning appears on the next read).

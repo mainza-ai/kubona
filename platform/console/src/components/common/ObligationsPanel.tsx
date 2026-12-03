@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { appendLedgerEvent, closeObligation, runTribunal } from '@/lib/api';
 import { useObligationsProjection } from '@/domain/useObligationsProjection';
 import { acceptWrite, newWriteRequestId, settleWrite, writeSettlementLabel, IDLE_WRITE, type WriteSettlement } from '@/domain/write-settlement';
@@ -109,23 +110,25 @@ export function ObligationsPanel({ sessionId }: ObligationsPanelProps = {}) {
             <div className="flex items-center gap-1.5 shrink-0">
               {!ob.close_ready && (
                 <>
-                  <button
+                  <Button
                     type="button"
+                    size="compact"
+                    variant="secondary"
                     disabled={busy !== null || acknowledgedIds[ob.id]}
                     onClick={() => void acknowledgeAnomaly(ob.id, ob.subject_kind, ob.close_reasons)}
-                    className="px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-text disabled:opacity-40"
                   >
                     {acknowledgedIds[ob.id] ? 'Acknowledged' : busy === `ack-${ob.id}` ? 'Saving…' : 'Acknowledge Anomaly'}
-                  </button>
+                  </Button>
                   {sessionId && (ob.subject_kind.includes('tribunal') || ob.subject_kind.includes('claim')) && (
-                    <button
+                    <Button
                       type="button"
+                      size="compact"
+                      variant="secondary"
                       disabled={busy !== null}
                       onClick={() => void retryTribunal(ob.id, ob.subject_id)}
-                      className="px-2 py-1 rounded-control-compact bg-warning-wash border border-warning-edge text-warning-ink disabled:opacity-40"
                     >
                       {busy === `retry-${ob.id}` ? 'Retrying…' : 'Retry Tribunal'}
-                    </button>
+                    </Button>
                   )}
                 </>
               )}

@@ -105,7 +105,7 @@ export default function Home() {
   const [currentSessionId, setCurrentSessionId] = useState<string>('');
   const prevPhase = useRef<RunPhase>('idle');
   const { loops, setLoops, refresh: refreshLoops } = useLoopsProjection(currentSessionId || null);
-  const { jobs, status: jobsStatus, error: jobsError, refresh: refreshJobs } = useJobsProjection(currentSessionId || null);
+  const { jobs, total: jobsTotal, status: jobsStatus, error: jobsError, refresh: refreshJobs } = useJobsProjection(currentSessionId || null);
   const { obligations, status: obligationsStatus, refresh: refreshObligations } = useObligationsProjection(canReadObligations);
   // Reviewer inbox (report §3.1): open obligations projected into the shell.
   // The projection is pure; seen-state is device-local presentation state.
@@ -1723,6 +1723,7 @@ export default function Home() {
                 onRetry={reloadCampaign}
                 loops={loops}
                 jobs={jobs}
+                jobsTotal={jobsTotal}
                 obligations={obligations}
                 tasks={tasks}
                 sessionSpendUsd={session?.current_spend_usd}

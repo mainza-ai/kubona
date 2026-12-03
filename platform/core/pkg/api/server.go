@@ -4341,7 +4341,11 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		if jobsList == nil {
 			jobsList = []*jobs.Job{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobViews(jobsList)})
+		out := map[string]any{"jobs": jobViews(jobsList)}
+		if total, cerr := s.jobRunner.CountJobs(sessionID); cerr == nil {
+			out["total"] = total
+		}
+		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
 		// S2: disk guard freezes admission before any parse/spend.
 		if s.refuseIfDiskBlocked(w) {

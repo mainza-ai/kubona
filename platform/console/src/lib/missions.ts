@@ -1,13 +1,18 @@
+import { API_BASE } from './api';
 import {
+  cloneSessionMission,
+  fetchSessionMissionReport,
   fetchSessionMissions,
   runMissionAction,
   saveSessionMission,
   type MissionCheckpointRecord,
   type MissionRecord,
+  type MissionReportBundle,
   type MissionStepRecord,
 } from './api';
 
 export type Mission = MissionRecord;
+export type { MissionReportBundle };
 export type MissionStep = MissionStepRecord;
 export type MissionCheckpoint = MissionCheckpointRecord;
 
@@ -24,11 +29,33 @@ export async function saveMission(
   return saveSessionMission(sessionId, mission);
 }
 
+/** Same-origin/absolute URL for the mission event stream. */
+export function missionEventsUrl(sessionId: string, missionId: string): string {
+  return `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions/${encodeURIComponent(missionId)}/events`;
+}
+
+/** Clone a terminal (or any) mission into a fresh draft, optionally from a checkpoint. */
+export async function cloneMission(
+  sessionId: string,
+  missionId: string,
+  options?: { missionId?: string; fromCheckpoint?: string },
+): Promise<{ ok: true; mission_id: string; status: string } | { ok: false; error: string }> {
+  return cloneSessionMission(sessionId, missionId, options);
+}
+
+/** Read the server-signed mission report and its steps/checkpoints. */
+export async function fetchMissionReport(
+  sessionId: string,
+  missionId: string,
+): Promise<{ ok: true; data: MissionReportBundle } | { ok: false; error: string }> {
+  return fetchSessionMissionReport(sessionId, missionId);
+}
+
 /** Execute a server-owned mission lifecycle transition or step action. */
 export async function missionAction(
   sessionId: string,
   missionId: string,
-  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint',
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint' | 'clone',
   body?: Record<string, unknown>,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   return runMissionAction(sessionId, missionId, action, body);

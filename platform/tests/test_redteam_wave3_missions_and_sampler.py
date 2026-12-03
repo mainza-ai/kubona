@@ -160,7 +160,11 @@ def test_rt02_qec_mission_step_executes_real_stim_measurement():
         "payload": {"distance": 3, "shots": 128, "physical_error_rate": 0.005},
     })
     assert out["status"] == "completed", out
-    assert out["job_id"]
+    # In-process QEC evidence carries a run id and an explicit basis; it must
+    # never look like a ledger job.
+    assert "job_id" not in out
+    assert out["evidence"]["run_id"].startswith("qec_step_")
+    assert out["evidence"]["evidence_mode"] == "in_process"
     assert out["evidence"]["measured"] is True
     assert out["evidence"]["shots"] == 128
     assert 0.0 <= out["evidence"]["ler"] <= 1.0

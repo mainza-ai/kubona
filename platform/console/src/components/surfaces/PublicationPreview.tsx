@@ -21,6 +21,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   const { manuscript } = detail;
   const hasHtml = manuscript.artifacts.some((a) => a.name === 'paper.html');
   const hasPdf = manuscript.artifacts.some((a) => a.name === 'main.pdf');
+  const hasBuildLog = manuscript.artifacts.some((a) => a.name === 'build.log');
   const figureArtifacts = useMemo(
     () =>
       manuscript.artifacts.filter(
@@ -33,6 +34,10 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   const [readerHtml, setReaderHtml] = useState<string | null>(null);
   const [readerError, setReaderError] = useState<string | null>(null);
   const [readerLoading, setReaderLoading] = useState(false);
+  const [buildLogOpen, setBuildLogOpen] = useState(false);
+  const [buildLog, setBuildLog] = useState<string | null>(null);
+  const [buildLogError, setBuildLogError] = useState<string | null>(null);
+  const [buildLogLoading, setBuildLogLoading] = useState(false);
 
   const [figureUrls, setFigureUrls] = useState<Record<string, string>>({});
   const [figureErrors, setFigureErrors] = useState<Record<string, string>>({});
@@ -51,6 +56,9 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
     const timer = setTimeout(() => {
       setReaderHtml(null);
       setReaderError(null);
+      setBuildLogOpen(false);
+      setBuildLog(null);
+      setBuildLogError(null);
       setFigureErrors({});
       setExpandedFigure(null);
       setFigureUrls((prev) => {
@@ -134,6 +142,21 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
     };
   }, []);
 
+  const toggleBuildLog = async () => {
+    if (buildLogOpen) {
+      setBuildLogOpen(false);
+      return;
+    }
+    setBuildLogOpen(true);
+    if (buildLog !== null) return;
+    setBuildLogLoading(true);
+    setBuildLogError(null);
+    const res = await fetchManuscriptArtifactBlob(sessionId, manuscript.id, 'build.log');
+    if (!res.ok) setBuildLogError(res.error);
+    else setBuildLog(await res.blob.text());
+    setBuildLogLoading(false);
+  };
+
   // Download the self-contained HTML5 manuscript as a file rather than opening
   // an unsandboxed same-origin blob: tab (P0-11 XSS containment).
   const downloadPrintableHtml = () => {
@@ -194,6 +217,11 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
           {tab === 'reader' && readerHtml && (
             <Button size="compact" variant="ghost" onClick={downloadPrintableHtml}>
               Download HTML5
+            </Button>
+          )}
+          {hasBuildLog && (
+            <Button size="compact" variant="ghost" aria-expanded={buildLogOpen} onClick={() => void toggleBuildLog()}>
+              {buildLogOpen ? 'Hide build log' : 'Build log'}
             </Button>
           )}
           {hasPdf && (
@@ -384,6 +412,24 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
           </div>
         )}
       </div>
+
+      {buildLogOpen && (
+        <section aria-label="Manuscript build log" className="border-t border-border p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-label font-semibold text-text">Build log</h4>
+            <Button size="compact" variant="ghost" onClick={() => void downloadManuscriptArtifact(sessionId, manuscript.id, 'build.log')}>
+              Download build.log
+            </Button>
+          </div>
+          {buildLogLoading && <p className="text-caption text-muted">Loading build.log…</p>}
+          {buildLogError && <p role="alert" className="text-label text-danger">{buildLogError}</p>}
+          {buildLog !== null && (
+            <pre className="max-h-[360px] overflow-auto rounded-control border border-border bg-page p-2 text-caption font-code text-text whitespace-pre-wrap">
+              {buildLog}
+            </pre>
+          )}
+        </section>
+      )}
     </div>
   );
 }

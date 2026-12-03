@@ -114,7 +114,7 @@ func TestWave3MissionStateMachineAndEmptyReportHonesty(t *testing.T) {
 	_ = json.Unmarshal(stepRes.Body.Bytes(), &stepPayload)
 	stepObj := stepPayload["step"].(map[string]any)
 	if stepObj["status"] != "blocked" {
-		t.Fatalf("step without bridge must fail closed as blocked, got %v", stepObj["status"])
+		t.Fatalf("step without bridge must fail closed as blocked, got %v (%s)", stepObj["status"], stepRes.Body.String())
 	}
 
 	// 5. Stop with 0 measured steps must NOT emit signed=true; must mark unverified_empty.
@@ -163,7 +163,7 @@ func TestWave3ConcurrentStepReturns409AndPreservesRows(t *testing.T) {
 			"mission_id": "mis_w3_conc",
 			"session_id": sess,
 			"objective":  "Concurrent step exclusion test",
-			"domain":     "qec",
+			"domain":     "math",
 		},
 	}); r.Code != http.StatusOK {
 		t.Fatalf("create = %d %s", r.Code, r.Body.String())
@@ -177,13 +177,13 @@ func TestWave3ConcurrentStepReturns409AndPreservesRows(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		r := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_conc/step", "op-token", map[string]any{"action": "qec"})
+		r := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_conc/step", "op-token", map[string]any{"action": "math"})
 		firstCode = r.Code
 	}()
 
 	// Wait until the first /step is actively executing inside the bridge.
 	<-br.started
-	second := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_conc/step", "op-token", map[string]any{"action": "qec"})
+	second := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_conc/step", "op-token", map[string]any{"action": "math"})
 	close(br.release)
 	wg.Wait()
 
