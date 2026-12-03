@@ -365,8 +365,9 @@ def main() -> int:
                                                "prompt": "Reply with exactly: pra-e2e-ok"})
     check("live primary inference", code == 200 and out.get("success") is True,
           f"{provider}/{model} {str(out)[:300]}")
+    omlx_model = os.environ.get("OMLX_MODEL", "Inkling-2-Mini-Uncensored-MLX-oQ8")
     code, local = req("POST", "/api/llm/test", {"role": "copilot", "provider": "omlx",
-                                                 "model": "Inkling-2-Mini-MLX-8bit",
+                                                 "model": omlx_model,
                                                  "prompt": "Reply with exactly: pra-e2e-local-ok"})
     check("live local fallback inference", code == 200 and local.get("success") is True
           and local.get("cost_usd") == 0, str(local)[:300])

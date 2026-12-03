@@ -281,6 +281,13 @@ test.describe('real experiment scenarios', () => {
     expect((await built).status()).toBe(200);
     await expect(page.getByText(/Built the PDF from the stored source/i)).toBeVisible({ timeout: 120_000 });
 
+    // The compiled PDF must actually render, not delegate to a browser plugin
+    // that may be absent. PDF.js paints same-origin canvases, so this passes in
+    // the CI Chromium build that has no native PDF viewer.
+    await page.getByRole('tab', { name: /PDF Preview/ }).click();
+    await expect(page.locator('[data-testid="pdf-canvas-preview"] canvas').first()).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByText(/page(s)? rendered from the compiled PDF/)).toBeVisible({ timeout: 120_000 });
+
     const signed = page.waitForResponse((r) => (
       r.url().endsWith('/signoff') && r.request().method() === 'POST'));
     await page.getByRole('button', { name: 'Sign off (Ed25519)' }).click();

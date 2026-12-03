@@ -8,6 +8,7 @@ import {
   fetchManuscriptArtifactBlob,
   type ManuscriptDetail,
 } from '@/domain/publication';
+import { PdfCanvasPreview } from './PdfCanvasPreview';
 
 interface PublicationPreviewProps {
   sessionId: string;
@@ -33,10 +34,6 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   const [readerError, setReaderError] = useState<string | null>(null);
   const [readerLoading, setReaderLoading] = useState(false);
 
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
-  const [pdfError, setPdfError] = useState<string | null>(null);
-  const [pdfLoading, setPdfLoading] = useState(false);
-
   const [figureUrls, setFigureUrls] = useState<Record<string, string>>({});
   const [figureErrors, setFigureErrors] = useState<Record<string, string>>({});
   const [figuresLoading, setFiguresLoading] = useState(false);
@@ -44,11 +41,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
 
   // Track latest Blob URLs in refs so unmount cleanup revokes current URLs
   // rather than a stale initial closure.
-  const pdfUrlRef = useRef<string | null>(null);
   const figureUrlsRef = useRef<Record<string, string>>({});
-  useEffect(() => {
-    pdfUrlRef.current = pdfUrl;
-  }, [pdfUrl]);
   useEffect(() => {
     figureUrlsRef.current = figureUrls;
   }, [figureUrls]);
@@ -58,13 +51,8 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
     const timer = setTimeout(() => {
       setReaderHtml(null);
       setReaderError(null);
-      setPdfError(null);
       setFigureErrors({});
       setExpandedFigure(null);
-      setPdfUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
       setFigureUrls((prev) => {
         Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
         return {};
@@ -95,29 +83,6 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
       clearTimeout(timer);
     };
   }, [tab, hasHtml, readerHtml, sessionId, manuscript.id, manuscript.build_hash]);
-
-  // Load compiled main.pdf Blob URL lazily when user opens the PDF tab
-  useEffect(() => {
-    if (tab !== 'pdf' || !hasPdf || pdfUrl !== null) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      setPdfLoading(true);
-      setPdfError(null);
-      void fetchManuscriptArtifactBlob(sessionId, manuscript.id, 'main.pdf').then((res) => {
-        if (cancelled) return;
-        if (!res.ok) {
-          setPdfError(res.error);
-        } else {
-          setPdfUrl(URL.createObjectURL(res.blob));
-        }
-        setPdfLoading(false);
-      });
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [tab, hasPdf, pdfUrl, sessionId, manuscript.id, manuscript.build_hash]);
 
   // Load figure PNG Blob URLs lazily when user opens the Figures tab.
   // Skip artifacts already loaded OR recorded in figureErrors so a transient
@@ -165,7 +130,6 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   // Revoke latest object URLs on unmount
   useEffect(() => {
     return () => {
-      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
       Object.values(figureUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
@@ -308,17 +272,14 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
               <p className="text-label text-muted py-8 text-center">
                 No compiled PDF yet. Click <strong>Build PDF</strong> above to typeset with pdfLaTeX + BibTeX.
               </p>
-            ) : pdfLoading ? (
-              <p className="text-label text-muted py-8 text-center">Loading compiled PDF preview…</p>
-            ) : pdfError ? (
-              <p role="alert" className="text-label text-danger">{pdfError}</p>
-            ) : pdfUrl ? (
-              <iframe
-                title="Compiled PDF Preview"
-                src={pdfUrl}
-                className="block w-full max-w-full h-[600px] rounded-control border border-border bg-page"
+            ) : (
+              <PdfCanvasPreview
+                key={`${manuscript.id}:${manuscript.build_hash}`}
+                sessionId={sessionId}
+                manuscriptId={manuscript.id}
+                buildHash={manuscript.build_hash ?? ''}
               />
-            ) : null}
+            )}
           </div>
         )}
 
