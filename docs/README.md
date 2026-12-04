@@ -41,6 +41,9 @@ released, and verified — not the history of how it got there.
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
 | [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Schema 23 Mission Control Plane (ESTRA, Fold/Unfold, Blame-Before-Repair, oversight), default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 | [`workbench-mission-control-audit-2026-12-03.md`](workbench-mission-control-audit-2026-12-03.md) | Workbench card-vs-run counts, Mission Control experiment ImportError, deterministic PDF.js preview, latent ML/Lacuna imports, oMLX `oQ8` default; G-01…G-14 implementation plan |
+| [`kubona-ultimate-enhancement-plan-2026-12-04.md`](kubona-ultimate-enhancement-plan-2026-12-04.md) | Fresh full-core audit at `c3a95a84` + Althea synthesis: verified trust-signal defects, stage map, P0–P7 plan, statistical/novelty/closed-loop plan, visual UI/UX redesign, external benchmarks |
+| [`kubona-ultimate-plan-checklist-2026-12-04.md`](kubona-ultimate-plan-checklist-2026-12-04.md) | Checkbox execution board for P0–P7 with acceptance tests and operator decisions |
+| [`kubona-function-inventory-2026-12-03.md`](kubona-function-inventory-2026-12-03.md) | Machine-generated inventory: 2,944 Go functions (incl. unexported), 1,605 Python functions, 186 routes, 30 job types, 64 MCP tools, 29 surfaces; full JSON beside it |
 
 ## Engineering hygiene
 

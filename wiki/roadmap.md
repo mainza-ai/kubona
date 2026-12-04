@@ -58,6 +58,15 @@ status: living
 > > The 2026-08/09 phase-status blocks below are historical records of the
 > > Python-scaffold era, not current state.
 
+> ⚑ Plan update (2026-12-04): the fresh audit at `c3a95a84` found the biggest
+> problem is not a missing feature but client-settable trust signals, plus an
+> absent copilot lifecycle, missing statistical safeguards, and a toy science
+> target. The successor plan is [[kubona-ultimate-enhancement-plan-2026-12-04]]
+> (P0 trust → P1 lifecycle/reliability → P2 prereg/FDR/baseline/novelty → P3
+> EIG/beliefs/review→tasks/taste → P4 real target + external benchmarks → P5
+> provenance-first UI → P6 paper mission/publication → P7 safety/ops). Read this
+> roadmap as historical sequencing; execute that plan for the discovery era.
+
 The working implementation plan for Kubona. Phase content, exit criteria, and team shape
 trace to §§7–8 of [[source-gap-analysis-plan]], with the §11.5 (autoresearch engine) and
 §12.7 (x402) roadmap revisions folded in. **Task ordering, dependency chains, gate
