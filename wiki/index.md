@@ -262,6 +262,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[kubona-platform-research-audit-2026-11-29]] | Lacuna-informed platform audit + implementation: PRA-01…PRA-24 implemented end-to-end, live API/CLI + 54/54 scenario test + Playwright, residual limits, Q-93…Q-102 (`tracked`) |
 | [[red-team-audit-2026-11-29]] | Full-tree red-team audit: RT-01…RT-12 findings, fixed defects, adversarial checks, Phase D hardening plan (`tracked`) |
 | [[workbench-mission-control-audit-2026-12-03]] | Workbench job-count, Mission Control ImportError, blank PDF preview, latent ML/Lacuna imports, oMLX oQ8 default; fixes + G-01…G-14 plan (`tracked`) |
+| [[kubona-ultimate-enhancement-plan-2026-12-04]] | Fresh full-core audit at `c3a95a84` + Althea synthesis: verified trust-signal defects, stage map, P0 trust, P1 lifecycle, P2 statistics, P3 closed loop, P4 target/benchmarks, P5 UI redesign, P6 publication (`tracked`) |
 | [[autonomous-scientific-mission-mode-2026-11-29]] | Autonomy gap audit: mission control plane, domain readiness, AS-01…AS-20, M0–M5 plan, Q-103…Q-110 (`tracked`) |
 | [[mission-mode-honest-limits-2026-11-29]] | Deep dive on proof synthesis, advantage verification, Mission Control, availability portfolio, oversight capacity, external benchmarks; M8–M14 (`tracked`) |
 | [[external-dependencies-audit-2026-11-29]] | Lean 4 submodule/toolchain, IBM QPU spend, ASB/lab benchmark submodule/sidecar decisions (`tracked`) |
