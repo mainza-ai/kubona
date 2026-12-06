@@ -87,6 +87,7 @@ def _decode_triple_to_hypothesis(
         falsifier = "Disconfirmed if 2-seed Wilson 99% LER upper bound exceeds baseline surface_d3 or d_circ < 3."
         spec_patch = {
             "kind": "qec_memory_sim",
+            "family": code,
             "code_family": code,
             "decoder": decoder,
             "noise_model": noise,

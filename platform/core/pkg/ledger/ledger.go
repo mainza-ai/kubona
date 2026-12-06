@@ -107,10 +107,11 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // (ESTRA), experiment_atoms, literature_cache, and alien_proposals (Waves 5-6);
 // 24 = provenance_tier/job_id/baseline_run_id on qec_runs, provenance_tier/
 // verified_run_ids_json on lab_claims, and spec_sha256/approval_consumed_at on
-// experiment_plans (P0 trust gates).
+// experiment_plans (P0 trust gates);
+// 25 = preregistrations and alpha_wealth tables for P2 statistical rigor.
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 24
+const CurrentSchemaVersion = 25
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -719,7 +720,7 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_calibration_snapshots_backend ON calibration_snapshots(backend, created_at DESC);
-	` + obligationSchema + scoresSchema + manuscriptsSchema + hypothesesSchema + plansSchema + autonomySchema + knowledgeSchema + tenantAgenticSchema + toolApprovalsSchema + discoveryClaimsSchema + codesignRunsSchema + qecRunsSchema + labClaimsSchema + blackboardSchema + missionsSchema
+	` + obligationSchema + scoresSchema + manuscriptsSchema + hypothesesSchema + plansSchema + autonomySchema + knowledgeSchema + tenantAgenticSchema + toolApprovalsSchema + discoveryClaimsSchema + codesignRunsSchema + qecRunsSchema + labClaimsSchema + blackboardSchema + missionsSchema + preregSchema
 
 	if _, err := db.Exec(initSchema); err != nil {
 		db.Close()
