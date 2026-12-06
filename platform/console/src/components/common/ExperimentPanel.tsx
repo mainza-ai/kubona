@@ -489,7 +489,7 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
                   value={qecNoiseModel}
                   onChange={(e) => setQecNoiseModel(e.target.value as typeof qecNoiseModel)}
                   options={[
-                    { value: 'heron_calibration', label: 'IBM Heron r2 (cal_8f65e57d6f49 · Held-Out)' },
+                    { value: 'heron_calibration', label: 'IBM Heron r2 (recorded reference profile · non-live)' },
                     { value: 'si1000', label: 'SI1000 superconducting' },
                     { value: 'biased', label: 'Biased Z-dominant (eta)' },
                     { value: 'uniform_depolarizing', label: 'Uniform depolarizing' },

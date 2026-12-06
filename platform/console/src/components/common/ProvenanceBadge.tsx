@@ -2,13 +2,48 @@
 
 import React from 'react';
 
-export type ProvenanceKind = 'measured' | 'proposed' | 'recorded' | 'catalog' | 'model';
+export type ProvenanceKind =
+  | 'measured'
+  | 'computed'
+  | 'estimated'
+  | 'proposed'
+  | 'recorded'
+  | 'catalog'
+  | 'model'
+  | 'unverified'
+  | 'contested'
+  | 'reproduced';
 
 const META: Record<ProvenanceKind, { label: string; title: string; className: string }> = {
   measured: {
     label: 'MEASURED',
-    title: 'Folded from a recorded job, computed anchor, or evaluated claim.',
+    title: 'Measured from an executed quantum or simulator job recorded in the ledger.',
     className: 'bg-success-wash border-success-edge text-success-ink',
+  },
+  computed: {
+    label: 'COMPUTED',
+    title: 'Deterministically computed classical anchor or exact proof (not sampled from a QPU).',
+    className: 'bg-soft-sky-wash border-soft-sky-edge text-soft-sky-ink',
+  },
+  estimated: {
+    label: 'ESTIMATED',
+    title: 'Statistical estimate with finite-sample uncertainty bounds.',
+    className: 'bg-info-wash border-info-edge text-info-ink',
+  },
+  reproduced: {
+    label: 'REPRODUCED',
+    title: 'Independently reproduced across distinct seeds or decoders with non-overlapping CIs.',
+    className: 'bg-success-wash border-success-edge text-success-ink',
+  },
+  contested: {
+    label: 'CONTESTED',
+    title: 'Disputed by an incompatible measurement or open scientific contradiction.',
+    className: 'bg-danger-wash border-danger-edge text-danger-ink',
+  },
+  unverified: {
+    label: 'UNVERIFIED',
+    title: 'Not yet backed by verified ledger evidence or cryptographic proof.',
+    className: 'bg-warning-wash border-warning-edge text-warning-ink',
   },
   proposed: {
     label: 'PROPOSED',

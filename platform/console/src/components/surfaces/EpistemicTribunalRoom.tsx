@@ -197,8 +197,8 @@ export function EpistemicTribunalRoom({
   const phases = [
     { num: 1, label: 'Proposal Submission', desc: 'Hypothesis tuple H published' },
     { num: 2, label: 'Adversarial Challenge', desc: 'Barren plateau & counterexample stress' },
-    { num: 3, label: 'Formal Verification', desc: 'Lean 4 comparator check (0 sorryAx)' },
-    { num: 4, label: 'Analytical Anchor Audit', desc: 'Families 271/281 bounds verification' },
+    { num: 3, label: 'Formal Verification', desc: 'Lean 4 comparator check (reported per live run)' },
+    { num: 4, label: 'Analytical Anchor Audit', desc: 'Session classical anchor bounds verification' },
     { num: 5, label: 'Quorum Voting', desc: 'Supermajority consensus (>= 75%)' },
   ];
 

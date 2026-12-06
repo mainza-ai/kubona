@@ -5,6 +5,10 @@ import { reportError } from '@/lib/api';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
+  /** Optional surface/panel label shown in the isolated fallback card. */
+  label?: string;
+  /** When true, Retry resets only this surface boundary instead of reloading the shell. */
+  isolate?: boolean;
 }
 
 interface ErrorBoundaryState {
@@ -22,13 +26,18 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
-    reportError('ErrorBoundary', error instanceof Error ? error : new Error(String(error)));
+    const tag = this.props.label ? `ErrorBoundary:${this.props.label}` : 'ErrorBoundary';
+    reportError(tag, error instanceof Error ? error : new Error(String(error)));
     if (info?.componentStack) {
-      reportError('ErrorBoundary:componentStack', info.componentStack);
+      reportError(`${tag}:componentStack`, info.componentStack);
     }
   }
 
   private handleRetry = (): void => {
+    if (this.props.isolate) {
+      this.setState({ hasError: false });
+      return;
+    }
     // Fail-closed recovery: a full reload re-boots clean state. Guarded so
     // non-browser runtimes (tests) reset local state instead of crashing.
     if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
@@ -40,9 +49,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   render(): React.ReactNode {
     if (this.state.hasError) {
+      const scope = this.props.label ? `rendering ${this.props.label}` : 'rendering this view';
       return (
-        <div role="alert" className="p-6 rounded-card bg-danger-wash border border-danger-edge text-danger-ink space-y-3">
-          <p className="text-body-strong font-semibold">Something broke rendering this view — nothing loaded, nothing assumed.</p>
+        <div role="alert" data-testid="surface-error-boundary" className="p-6 rounded-card bg-danger-wash border border-danger-edge text-danger-ink space-y-3">
+          <p className="text-body-strong font-semibold">Something broke {scope} — nothing loaded, nothing assumed.</p>
           <button
             type="button"
             onClick={this.handleRetry}

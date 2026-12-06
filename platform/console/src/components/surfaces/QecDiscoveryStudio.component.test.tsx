@@ -113,6 +113,8 @@ describe('QecDiscoveryStudio in a real browser', () => {
     const spec = (post?.body as { spec?: Record<string, unknown> })?.spec;
     expect(spec?.kind).toBe('qec_memory_sim');
     expect(spec?.noise_model).toBe('heron_calibration');
-    expect(spec?.calibration_snapshot_id).toBe('cal_8f65e57d6f49');
+    // P5.0: never fabricate a hard-coded calibration_snapshot_id when no live snapshot exists.
+    expect(spec?.calibration_snapshot_id).toBeUndefined();
+    expect(screen.container.textContent ?? '').not.toContain('cal_8f65e57d6f49');
   });
 });

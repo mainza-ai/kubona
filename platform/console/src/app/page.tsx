@@ -46,6 +46,7 @@ import { ProofDagView } from '@/components/sovereign/ProofDagView';
 import { ActionGate } from '@/components/sovereign/ActionGate';
 import { Chart } from '@/components/data/LazyChart';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/Button';
 import { useDismissiblePopover } from '@/lib/useDismissiblePopover';
 import { AttentionProvider } from '@/lib/attention-context';
@@ -1768,12 +1769,16 @@ export default function Home() {
               <SwarmUniverse campaign={campaign} recenterSignal={recenterSignal} activeProbe={activeProbe} atRest={runPhase === 'idle'} />
             )}
             {arenaView === 'proof-dag' && !moleculeObjectViewOpen && (
-              <ProofDagView campaign={campaign} />
+              <ErrorBoundary key="arena-proof-dag" label="Proof DAG" isolate>
+                <ProofDagView campaign={campaign} />
+              </ErrorBoundary>
             )}
             {arenaView === 'hardware-qpu' && !moleculeObjectViewOpen && (
               <div className="h-full overflow-y-auto overscroll-contain p-4 sm:p-6">
                 <div className="max-w-6xl mx-auto">
-                  <FleetRadar campaign={campaign} />
+                  <ErrorBoundary key="arena-fleet" label="Hardware Fleet" isolate>
+                    <FleetRadar campaign={campaign} />
+                  </ErrorBoundary>
                 </div>
               </div>
             )}
@@ -1794,7 +1799,9 @@ export default function Home() {
                     <X className="w-3.5 h-3.5" /> Back to Workbench
                   </button>
                 </div>
-                <SpatialCanvas campaign={campaign} />
+                <ErrorBoundary key="arena-spatial-canvas" label="Spatial Canvas" isolate>
+                  <SpatialCanvas campaign={campaign} />
+                </ErrorBoundary>
               </div>
             )}
 
@@ -1910,6 +1917,7 @@ export default function Home() {
               (id) => setMeshTab(id as typeof meshTab)
             )}
             <div className="p-6 pb-20 max-w-6xl mx-auto">
+              <ErrorBoundary key={`${surface}:${proofsTab}:${meshTab}`} label={`${surface} surface`} isolate>
               {surface === 'recorder' && (
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
               )}
@@ -1991,6 +1999,7 @@ export default function Home() {
               {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} />}
               {surface === 'mesh' && meshTab === 'models' && <HuggingFaceModelHub />}
               {surface === 'mesh' && meshTab === 'labs' && <LabsView />}
+              </ErrorBoundary>
               {surface === 'mesh' && meshTab === 'settings' && (
                 <div className="mx-auto max-w-4xl space-y-4">
                   <nav className="k-settings-nav" aria-label="Settings sections" data-testid="settings-nav">
