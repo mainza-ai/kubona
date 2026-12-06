@@ -298,3 +298,178 @@ func (s *Server) runMissionExperimentJob(
 	}
 	return outcome, true
 }
+
+// paperMissionStages defines the 11-stage server-owned publication lifecycle
+// for domain="paper" missions (P1.6). Each stage validates real ledger
+// prerequisites before advancing and blocks honestly when evidence is missing.
+var paperMissionStages = []string{
+	"triage",
+	"literature",
+	"hypothesize",
+	"preregister",
+	"execute",
+	"verify",
+	"compose",
+	"review",
+	"revise",
+	"signoff",
+	"deposit",
+}
+
+func (s *Server) runPaperMissionStep(
+	sessionID string,
+	missionID string,
+	stepIndex int,
+	doc map[string]any,
+	payload map[string]any,
+) *missionJobOutcome {
+	stageIdx := 0
+	if cur, ok := doc["paper_stage_index"].(float64); ok && int(cur) >= 0 {
+		stageIdx = int(cur)
+	}
+	if reqStage, ok := payload["stage"].(string); ok && strings.TrimSpace(reqStage) != "" {
+		want := strings.ToLower(strings.TrimSpace(reqStage))
+		for i, st := range paperMissionStages {
+			if st == want {
+				stageIdx = i
+				break
+			}
+		}
+	}
+	if stageIdx >= len(paperMissionStages) {
+		stageIdx = len(paperMissionStages) - 1
+	}
+	stage := paperMissionStages[stageIdx]
+
+	var hypsCount, plansCount, completedJobs, manuscriptsCount int
+	var latestMSID, latestReview, latestVerifyStatus string
+	var hasSignoff bool
+	if s.ledger != nil {
+		if hyps, err := s.ledger.ListHypotheses(sessionID, 50); err == nil {
+			hypsCount = len(hyps)
+		}
+		if plans, err := s.ledger.ListPlans(sessionID, 50); err == nil {
+			plansCount = len(plans)
+		}
+		if jlist, err := s.ledger.ListJobRecords(sessionID, 50); err == nil {
+			for _, j := range jlist {
+				if j.Status == "completed" {
+					completedJobs++
+				}
+			}
+		}
+		if mlist, err := s.ledger.ListManuscripts(sessionID); err == nil {
+			manuscriptsCount = len(mlist)
+			if len(mlist) > 0 {
+				if full, gerr := s.ledger.GetManuscript(sessionID, mlist[0].ID); gerr == nil && full != nil {
+					latestMSID = full.ID
+					latestReview = reviewRecommendation(full.ReviewJSON)
+					hasSignoff = full.Signoff != nil && full.Signoff.ContentHash == full.ContentHash
+					var vr struct {
+						Summary struct {
+							Status   string `json:"status"`
+							Blocking int    `json:"blocking"`
+						} `json:"summary"`
+					}
+					if json.Unmarshal([]byte(full.VerificationJSON), &vr) == nil {
+						if vr.Summary.Blocking == 0 {
+							latestVerifyStatus = vr.Summary.Status
+						} else {
+							latestVerifyStatus = "blocked"
+						}
+					}
+				}
+			}
+		}
+	}
+
+	blockedReason := ""
+	switch stage {
+	case "triage", "literature":
+		// Ready once the mission objective is defined.
+	case "hypothesize":
+		if hypsCount == 0 {
+			blockedReason = "paper stage 'hypothesize' requires at least one recorded hypothesis in this session"
+		}
+	case "preregister":
+		if plansCount == 0 {
+			blockedReason = "paper stage 'preregister' requires at least one pre-registered experiment plan"
+		}
+	case "execute":
+		if completedJobs == 0 {
+			blockedReason = "paper stage 'execute' requires at least one completed experiment job in the ledger"
+		}
+	case "verify":
+		if completedJobs == 0 {
+			blockedReason = "paper stage 'verify' requires completed experiment evidence before verification"
+		}
+	case "compose":
+		if manuscriptsCount == 0 {
+			blockedReason = "paper stage 'compose' requires a drafted manuscript in this session"
+		}
+	case "review":
+		if latestMSID == "" || latestReview == "" {
+			blockedReason = "paper stage 'review' requires a peer-review record on the manuscript"
+		}
+	case "revise":
+		if latestMSID == "" {
+			blockedReason = "paper stage 'revise' requires an existing manuscript"
+		}
+	case "signoff":
+		if !hasSignoff || latestVerifyStatus != "verified" {
+			blockedReason = "paper stage 'signoff' requires verified evidence (0 blockers) and a matching Ed25519 signoff"
+		}
+	case "deposit":
+		if !hasSignoff || latestVerifyStatus != "verified" || latestReview == "REJECT" {
+			blockedReason = "paper stage 'deposit' requires verified evidence, non-REJECT review, and valid Ed25519 signoff"
+		}
+	}
+
+	ev := map[string]any{
+		"domain":            "paper",
+		"stage":             stage,
+		"stage_index":       stageIdx,
+		"total_stages":      len(paperMissionStages),
+		"hypotheses_count":  hypsCount,
+		"plans_count":       plansCount,
+		"completed_jobs":    completedJobs,
+		"manuscripts_count": manuscriptsCount,
+		"manuscript_id":     latestMSID,
+		"review":            latestReview,
+		"verification":      latestVerifyStatus,
+		"has_signoff":       hasSignoff,
+		"evidence_mode":     "in_process",
+		"measured":          blockedReason == "",
+	}
+	if blockedReason != "" {
+		return &missionJobOutcome{
+			Status:   "blocked",
+			Summary:  fmt.Sprintf("Paper mission %s blocked at stage '%s' (%d/%d)", missionID, stage, stageIdx+1, len(paperMissionStages)),
+			Reason:   blockedReason,
+			Evidence: ev,
+			Blame: map[string]any{
+				"layer": "prerequisite_missing", "action": "complete_stage_" + stage,
+				"should_mutate_code": false, "should_retry_identical": false,
+			},
+			FoldedCard: map[string]any{
+				"folded": true, "step_index": stepIndex, "domain": "paper",
+				"stage": stage, "outcome": "blocked", "reason": blockedReason,
+			},
+		}
+	}
+	nextStageIdx := stageIdx + 1
+	if nextStageIdx >= len(paperMissionStages) {
+		nextStageIdx = len(paperMissionStages) - 1
+	}
+	doc["paper_stage"] = stage
+	doc["paper_stage_index"] = nextStageIdx
+	return &missionJobOutcome{
+		Status:   "completed",
+		Summary:  fmt.Sprintf("Paper mission %s passed stage '%s' (%d/%d)", missionID, stage, stageIdx+1, len(paperMissionStages)),
+		Evidence: ev,
+		FoldedCard: map[string]any{
+			"folded": true, "step_index": stepIndex, "domain": "paper",
+			"stage": stage, "next_stage": paperMissionStages[nextStageIdx], "outcome": "completed",
+		},
+	}
+}
