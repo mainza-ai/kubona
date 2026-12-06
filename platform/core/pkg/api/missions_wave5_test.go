@@ -63,6 +63,17 @@ func TestWave5ServerOwnedMissionControlPlane(t *testing.T) {
 	}
 
 	// 4. Record step (Fold/Unfold card) + ESTRA branch checkpoint.
+	// P0.4: mission /step respects session execute autonomy (default is approve -> 409).
+	if denied := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_wave5_01/step", cookie, "", map[string]any{
+		"action": "experiment",
+	}); denied.Code != http.StatusConflict {
+		t.Fatalf("step without execute=act or approval expected 409, got %d (%s)", denied.Code, denied.Body.String())
+	}
+	if autoRes := drillDo(t, srv, http.MethodPut, "/api/sessions/"+sess+"/autonomy", "", "test-token", map[string]any{
+		"stages": map[string]any{"execute": "act"},
+	}); autoRes.Code != http.StatusOK {
+		t.Fatalf("set autonomy execute=act expected 200, got %d (%s)", autoRes.Code, autoRes.Body.String())
+	}
 	stepRes := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_wave5_01/step", cookie, "", map[string]any{
 		"action": "experiment",
 	})

@@ -59,7 +59,18 @@ func (s *Server) handleAutonomyRoute(w http.ResponseWriter, r *http.Request, ses
 	}
 	switch r.Method {
 	case http.MethodGet:
-		policy, source := s.loadAutonomyPolicy(sessionID)
+		policy, source, err := s.loadAutonomyPolicyStrict(sessionID)
+		if err != nil {
+			fc := failClosedAutonomyPolicy()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"session_id":     sessionID,
+				"policy":         fc,
+				"source":         "fail_closed",
+				"policy_corrupt": true,
+				"fault_reason":   err.Error(),
+			})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"session_id": sessionID, "policy": policy, "source": source,
 		})
@@ -81,7 +92,12 @@ func (s *Server) handleAutonomyRoute(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid autonomy policy: %v", err), nil)
 			return
 		}
-		previous, _ := s.loadAutonomyPolicy(sessionID)
+		previous, _, prevErr := s.loadAutonomyPolicyStrict(sessionID)
+		if prevErr != nil {
+			// Corrupt prior policy fails closed: preserve agentic-off / locked unless
+			// operator explicitly sets new flags in this PUT.
+			previous = failClosedAutonomyPolicy()
+		}
 		enabled, locked := previous.AgenticEnabled, previous.AgenticLocked
 		if body.AgenticEnabled != nil {
 			enabled = body.AgenticEnabled
@@ -145,7 +161,10 @@ func (s *Server) handleAutonomyHalt(w http.ResponseWriter, r *http.Request, sess
 	if !s.requireOperator(w, r) {
 		return
 	}
-	policy, _ := s.loadAutonomyPolicy(sessionID)
+	policy, _, pErr := s.loadAutonomyPolicyStrict(sessionID)
+	if pErr != nil {
+		policy = failClosedAutonomyPolicy()
+	}
 	disabled := false
 	halted := autonomy.Policy{
 		Stages:          map[autonomy.Stage]autonomy.Mode{},
@@ -371,21 +390,32 @@ func (s *Server) loadAutonomyPolicyStrict(sessionID string) (autonomy.Policy, st
 	return normalized, "session", nil
 }
 
+// failClosedAutonomyPolicy returns a locked, suggest-only policy used whenever
+// a stored autonomy policy row is corrupt or unreadable (P0.6).
+func failClosedAutonomyPolicy() autonomy.Policy {
+	disabled := false
+	p := autonomy.Policy{
+		Stages:          map[autonomy.Stage]autonomy.Mode{},
+		ToolPermissions: map[string]string{},
+		MaxActBudgetUSD: 0,
+		AgenticEnabled:  &disabled,
+		AgenticLocked:   true,
+	}
+	for _, stage := range autonomy.Stages {
+		p.Stages[stage] = autonomy.ModeSuggest
+	}
+	return p
+}
+
 // loadAutonomyPolicy returns the stored policy or the default, plus its source.
+// On corrupt or unreadable rows it fails closed (never restoring agentic-on
+// defaults). Enforcement paths should call loadAutonomyPolicyStrict directly.
 func (s *Server) loadAutonomyPolicy(sessionID string) (autonomy.Policy, string) {
-	raw, err := s.ledger.GetAutonomyPolicy(sessionID)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return s.defaultPolicyForSession(sessionID)
-	}
-	var policy autonomy.Policy
-	if err := json.Unmarshal([]byte(raw), &policy); err != nil {
-		return autonomy.DefaultPolicy(), "default"
-	}
-	normalized, err := autonomy.Normalize(policy)
+	policy, source, err := s.loadAutonomyPolicyStrict(sessionID)
 	if err != nil {
-		return autonomy.DefaultPolicy(), "default"
+		return failClosedAutonomyPolicy(), "fail_closed"
 	}
-	return normalized, "session"
+	return policy, source
 }
 
 // planRiskInput builds the classifier input from a stored plan and its spec.

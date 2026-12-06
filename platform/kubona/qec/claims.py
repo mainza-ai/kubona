@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -112,6 +113,14 @@ class DiscoveryClaim:
     second_decoder_ci_high: float | None = None
     second_decoder_baseline_ci_low: float | None = None
     require_independent_distance_crosscheck: bool = False
+    # P0.9 / M-P0-4: optional authoritative ledger run IDs for Gates 4, 5, and 6.
+    candidate_run_id: str | None = None
+    baseline_run_id: str | None = None
+    held_out_run_id: str | None = None
+    held_out_baseline_run_id: str | None = None
+    reproduction_run_ids: list[str] = field(default_factory=list)
+    second_decoder_run_id: str | None = None
+    second_decoder_baseline_run_id: str | None = None
     status: str = "candidate"  # candidate | verified | claimed | retracted
     operator_signoff: str | None = None
     operator_pubkey_hex: str | None = None
@@ -142,15 +151,62 @@ class DiscoveryClaim:
         return self.artifact_sha256
 
 
+def _resolve_trusted_pubkeys(trusted_pubkeys_hex: Sequence[str] | None) -> set[str]:
+    """Resolve pinned Ed25519 operator public keys from arg or env (P0.8)."""
+    keys: set[str] = set()
+    if trusted_pubkeys_hex is not None:
+        for k in trusted_pubkeys_hex:
+            norm = str(k or "").strip().lower()
+            if norm:
+                keys.add(norm)
+        return keys
+    env_raw = os.environ.get("KUBONA_TRUSTED_QEC_PUBKEYS_HEX", "").strip()
+    if env_raw:
+        for part in env_raw.split(","):
+            norm = part.strip().lower()
+            if norm:
+                keys.add(norm)
+    return keys
+
+
+def _lookup_verified_run(
+    run_store: Mapping[str, Mapping[str, Any]] | Callable[[str], Mapping[str, Any] | None] | None,
+    run_id: str | None,
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Fetch a run from run_store and verify it is completed, valid, and server_measured."""
+    rid = str(run_id or "").strip()
+    if not rid or run_store is None:
+        return None, "missing_run_id"
+    rec = run_store(rid) if callable(run_store) else run_store.get(rid)
+    if rec is None:
+        return None, f"run_not_found:{rid}"
+    if str(rec.get("execution_status", "completed")) != "completed":
+        return None, f"run_not_completed:{rid}"
+    if str(rec.get("measurement_status", "valid")) != "valid":
+        return None, f"run_invalid_measurement:{rid}"
+    tier = str(rec.get("provenance_tier", "server_measured")).strip()
+    if tier != "server_measured":
+        return None, f"run_untrusted_provenance:{rid}:{tier}"
+    return rec, None
+
+
 def evaluate_seven_gates(
     claim: DiscoveryClaim,
     *,
     catalog: Sequence[CatalogEntry] | None = None,
     milp_time_limit_s: float = 15.0,
+    trusted_pubkeys_hex: Sequence[str] | None = None,
+    run_store: Mapping[str, Mapping[str, Any]] | Callable[[str], Mapping[str, Any] | None] | None = None,
+    require_ledger_binding: bool = False,
 ) -> dict[str, Any]:
     """Run all deterministic gates (0-6) and verify Gate 7 Ed25519 sign-off. Fail-closed.
 
     N4: independent full-group MILP distance re-derivation is mandatory and cannot be disabled.
+    P0.8: Gate 7 pins signer public keys against ``trusted_pubkeys_hex`` (or
+          ``KUBONA_TRUSTED_QEC_PUBKEYS_HEX``) and rejects self-carried untrusted keys.
+    P0.9 / M-P0-4: When ``run_store`` is supplied or ``require_ledger_binding=True``,
+          Gates 4, 5, and 6 resolve candidate/baseline/held-out/reproduction CIs directly
+          from ``server_measured`` ledger runs rather than caller-supplied scalars.
     """
     gates: dict[str, dict[str, Any]] = {}
 
@@ -231,6 +287,29 @@ def evaluate_seven_gates(
 
     # Gate 4: better on declared 4-tuple (metric, noise_model, schedule_id, decoder)
     # at fixed qubit budget with non-overlapping CIs (default 99% CI).
+    # P0.9 / M-P0-4: when run_store is supplied or require_ledger_binding=True,
+    # pull candidate and baseline CIs directly from verified server_measured runs.
+    use_ledger = require_ledger_binding or run_store is not None
+    code_ci_high = float(claim.code_ci_high)
+    baseline_ci_low = float(claim.baseline_ci_low)
+    total_qubits = int(claim.total_qubits)
+    baseline_total_qubits = int(claim.baseline_total_qubits)
+    if use_ledger:
+        cand_run, c_err = _lookup_verified_run(run_store, claim.candidate_run_id)
+        base_run, b_err = _lookup_verified_run(run_store, claim.baseline_run_id)
+        if cand_run is None or base_run is None:
+            gates["gate4_frontier"] = {
+                "passed": False,
+                "code": "unverified_run_binding",
+                "reason": f"ledger binding failed: candidate={c_err}, baseline={b_err}",
+            }
+            return _finalize_report(claim, gates, failed_gate="gate4_frontier", failure_code="unverified_run_binding")
+        code_ci_high = float(cand_run["ci_high"])
+        baseline_ci_low = float(base_run["ci_low"])
+        if "circuit_qubits" in cand_run and cand_run["circuit_qubits"]:
+            total_qubits = int(cand_run["circuit_qubits"])
+        if "circuit_qubits" in base_run and base_run["circuit_qubits"]:
+            baseline_total_qubits = int(base_run["circuit_qubits"])
     declared_4tuple = {
         "metric": str(claim.declared_metric or "").strip(),
         "noise_model": str(claim.declared_noise_model or "").strip(),
@@ -244,18 +323,18 @@ def evaluate_seven_gates(
             "reason": f"declared 4-tuple must be non-empty: {declared_4tuple}",
         }
         return _finalize_report(claim, gates, failed_gate="gate4_frontier", failure_code="incomplete_4tuple")
-    if claim.total_qubits > claim.baseline_total_qubits:
+    if total_qubits > baseline_total_qubits:
         gates["gate4_frontier"] = {
             "passed": False,
             "code": "budget_exceeded",
-            "reason": f"total_qubits {claim.total_qubits} > baseline {claim.baseline_total_qubits}",
+            "reason": f"total_qubits {total_qubits} > baseline {baseline_total_qubits}",
         }
         return _finalize_report(claim, gates, failed_gate="gate4_frontier", failure_code="budget_exceeded")
-    if claim.code_ci_high >= claim.baseline_ci_low:
+    if code_ci_high >= baseline_ci_low:
         gates["gate4_frontier"] = {
             "passed": False,
             "code": "ci_overlap",
-            "reason": f"code_ci_high {claim.code_ci_high} >= baseline_ci_low {claim.baseline_ci_low}",
+            "reason": f"code_ci_high {code_ci_high} >= baseline_ci_low {baseline_ci_low}",
         }
         return _finalize_report(claim, gates, failed_gate="gate4_frontier", failure_code="ci_overlap")
     gates["gate4_frontier"] = {
@@ -263,33 +342,92 @@ def evaluate_seven_gates(
         "code": "ok",
         "ci_level": float(claim.ci_level),
         "declared_4tuple": declared_4tuple,
+        "ledger_bound": use_ledger,
     }
 
     # Gate 5: survives held-out conditions
-    if not claim.held_out_noise_is_held_out or claim.held_out_ci_high >= claim.held_out_baseline_ci_low:
+    held_out_ci_high = float(claim.held_out_ci_high)
+    held_out_baseline_ci_low = float(claim.held_out_baseline_ci_low)
+    held_out_distinct = bool(claim.held_out_noise_is_held_out)
+    if use_ledger:
+        ho_run, ho_err = _lookup_verified_run(run_store, claim.held_out_run_id)
+        ho_base, hob_err = _lookup_verified_run(run_store, claim.held_out_baseline_run_id)
+        if ho_run is None or ho_base is None:
+            gates["gate5_held_out"] = {
+                "passed": False,
+                "code": "unverified_held_out_binding",
+                "reason": f"held-out ledger binding failed: candidate={ho_err}, baseline={hob_err}",
+            }
+            return _finalize_report(claim, gates, failed_gate="gate5_held_out", failure_code="unverified_held_out_binding")
+        ho_noise = str(ho_run.get("noise_model", "")).strip().lower()
+        ho_base_noise = str(ho_base.get("noise_model", "")).strip().lower()
+        held_out_distinct = bool(ho_noise) and ho_noise != declared_4tuple["noise_model"].lower() and ho_noise == ho_base_noise
+        held_out_ci_high = float(ho_run["ci_high"])
+        held_out_baseline_ci_low = float(ho_base["ci_low"])
+    if not held_out_distinct or held_out_ci_high >= held_out_baseline_ci_low:
         gates["gate5_held_out"] = {
             "passed": False,
             "code": "held_out_failed",
-            "reason": f"held_out_ci_high {claim.held_out_ci_high} >= baseline {claim.held_out_baseline_ci_low}",
+            "reason": f"held_out_distinct={held_out_distinct}, held_out_ci_high {held_out_ci_high} >= baseline {held_out_baseline_ci_low}",
         }
         return _finalize_report(claim, gates, failed_gate="gate5_held_out", failure_code="held_out_failed")
-    gates["gate5_held_out"] = {"passed": True, "code": "ok"}
+    gates["gate5_held_out"] = {"passed": True, "code": "ok", "ledger_bound": use_ledger}
 
     # Gate 6: independently reproduced (>=2 distinct seeds + verified d_circ > 0 +
     # measured reproduction CI below baseline + optional second-decoder ranking invariance +
     # independent second exact distance solver cross-check).
+    repro_ler = claim.reproduction_ler
+    repro_ci_low = claim.reproduction_ci_low
+    repro_ci_high = claim.reproduction_ci_high
+    repro_d_circ = claim.d_circ
+    distinct_seeds: set[int] = set(claim.seeds)
+    reproduced_ok = bool(claim.reproduced)
+    if use_ledger:
+        if len(claim.reproduction_run_ids) < 2:
+            gates["gate6_reproduced"] = {
+                "passed": False,
+                "code": "unverified_reproduction_binding",
+                "reason": "ledger-bound Gate 6 requires >= 2 server_measured reproduction_run_ids",
+            }
+            return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="unverified_reproduction_binding")
+        distinct_seeds = set()
+        repro_highs: list[float] = []
+        repro_lows: list[float] = []
+        repro_lers: list[float] = []
+        d_circ_vals: list[int] = []
+        for rrid in claim.reproduction_run_ids:
+            rr, rerr = _lookup_verified_run(run_store, rrid)
+            if rr is None:
+                gates["gate6_reproduced"] = {
+                    "passed": False,
+                    "code": "unverified_reproduction_binding",
+                    "reason": f"reproduction run {rrid!r} failed validation: {rerr}",
+                }
+                return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="unverified_reproduction_binding")
+            for sd in rr.get("seeds") or []:
+                distinct_seeds.add(int(sd))
+            repro_lers.append(float(rr["logical_error_rate"]))
+            repro_lows.append(float(rr["ci_low"]))
+            repro_highs.append(float(rr["ci_high"]))
+            if rr.get("d_circ") is not None:
+                d_circ_vals.append(int(rr["d_circ"]))
+        repro_ler = max(repro_lers)
+        repro_ci_low = min(repro_lows)
+        repro_ci_high = max(repro_highs)
+        repro_d_circ = min(d_circ_vals) if d_circ_vals else claim.d_circ
+        reproduced_ok = all(h < baseline_ci_low for h in repro_highs)
     has_repro_ci = (
-        claim.reproduction_ler is not None
-        and claim.reproduction_ci_low is not None
-        and claim.reproduction_ci_high is not None
-        and claim.reproduction_ci_low <= claim.reproduction_ler <= claim.reproduction_ci_high
-        and claim.reproduction_ci_high < claim.baseline_ci_low
+        repro_ler is not None
+        and repro_ci_low is not None
+        and repro_ci_high is not None
+        and repro_ci_low <= repro_ler <= repro_ci_high
+        and repro_ci_high < baseline_ci_low
     )
-    if not claim.reproduced or not has_repro_ci or claim.d_circ is None or claim.d_circ <= 0 or len(set(claim.seeds)) < 2:
+    if not reproduced_ok or not has_repro_ci or repro_d_circ is None or repro_d_circ <= 0 or len(distinct_seeds) < 2:
         gates["gate6_reproduced"] = {
             "passed": False,
             "code": "not_reproduced",
-            "reason": f"reproduced={claim.reproduced}, has_repro_ci={has_repro_ci}, d_circ={claim.d_circ}, distinct_seeds={len(set(claim.seeds))}",
+            "reason": f"reproduced={reproduced_ok}, has_repro_ci={has_repro_ci}, d_circ={repro_d_circ}, distinct_seeds={len(distinct_seeds)}",
         }
         return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="not_reproduced")
 
@@ -302,10 +440,24 @@ def evaluate_seven_gates(
                 "reason": f"second_decoder {claim.second_decoder!r} must differ from primary {declared_4tuple['decoder']!r}",
             }
             return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="second_decoder_not_distinct")
+        sd_ci_high = claim.second_decoder_ci_high
+        sd_base_ci_low = claim.second_decoder_baseline_ci_low
+        if use_ledger and (claim.second_decoder_run_id or claim.second_decoder_baseline_run_id):
+            sd_run, sd_err = _lookup_verified_run(run_store, claim.second_decoder_run_id)
+            sd_base, sdb_err = _lookup_verified_run(run_store, claim.second_decoder_baseline_run_id)
+            if sd_run is None or sd_base is None:
+                gates["gate6_reproduced"] = {
+                    "passed": False,
+                    "code": "second_decoder_ranking_failed",
+                    "reason": f"second decoder ledger binding failed: cand={sd_err}, base={sdb_err}",
+                }
+                return _finalize_report(claim, gates, failed_gate="gate6_reproduced", failure_code="second_decoder_ranking_failed")
+            sd_ci_high = float(sd_run["ci_high"])
+            sd_base_ci_low = float(sd_base["ci_low"])
         if (
-            claim.second_decoder_ci_high is None
-            or claim.second_decoder_baseline_ci_low is None
-            or claim.second_decoder_ci_high >= claim.second_decoder_baseline_ci_low
+            sd_ci_high is None
+            or sd_base_ci_low is None
+            or sd_ci_high >= sd_base_ci_low
         ):
             gates["gate6_reproduced"] = {
                 "passed": False,
@@ -340,32 +492,51 @@ def evaluate_seven_gates(
     gates["gate6_reproduced"] = {
         "passed": True,
         "code": "ok",
-        "d_circ": claim.d_circ,
-        "distinct_seeds": len(set(claim.seeds)),
-        "reproduction_ler": claim.reproduction_ler,
+        "d_circ": repro_d_circ,
+        "distinct_seeds": len(distinct_seeds),
+        "reproduction_ler": repro_ler,
         "second_decoder": claim.second_decoder,
         "independent_distance_crosscheck": indep_solver_status,
+        "ledger_bound": use_ledger,
     }
 
-    # Gate 7 (Two-Speed):
+    # Gate 7 (Two-Speed + P0.8 Pinned Trust Root):
     # - Gates 0-6 passing -> status="verified", internal_campaign_usable=True
     #   (autonomous campaigns can immediately build on it).
-    # - Human Ed25519 sign-off -> status="claimed", external publication/deposit unlocked.
+    # - Human Ed25519 sign-off under a PINNED trusted operator public key ->
+    #   status="claimed", external publication/deposit unlocked. Self-carried
+    #   untrusted keys are rejected fail-closed.
     digest = claim.freeze_artifact_sha256()
     gates_digest = hashlib.sha256(
         json.dumps(gates, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     claim.gates_digest = gates_digest
-    signed = verify_discovery_claim_ed25519(
-        claim.claim_id,
-        digest,
-        gates_digest,
-        claim.operator_pubkey_hex or "",
-        claim.operator_signature_hex or "",
-    )
+    trusted_keys = _resolve_trusted_pubkeys(trusted_pubkeys_hex)
+    claimed_pk = str(claim.operator_pubkey_hex or "").strip().lower()
+    has_sig_material = bool(claimed_pk and str(claim.operator_signature_hex or "").strip())
+    key_trusted = bool(claimed_pk) and (claimed_pk in trusted_keys)
+    signed = False
+    gate7_code = "awaiting_ed25519_signoff"
+    if has_sig_material:
+        if not trusted_keys:
+            gate7_code = "no_trusted_pubkeys_configured"
+        elif not key_trusted:
+            gate7_code = "untrusted_operator_key"
+        elif verify_discovery_claim_ed25519(
+            claim.claim_id,
+            digest,
+            gates_digest,
+            claimed_pk,
+            claim.operator_signature_hex or "",
+        ):
+            signed = True
+            gate7_code = "ok"
+        else:
+            gate7_code = "invalid_ed25519_signature"
     gates["gate7_frozen_signed"] = {
         "passed": signed,
-        "code": "ok" if signed else "awaiting_ed25519_signoff",
+        "code": gate7_code,
+        "key_trusted": key_trusted,
         "artifact_sha256": digest,
         "gates_digest": gates_digest,
     }
@@ -421,12 +592,21 @@ def reverify_claims(
     claims: Sequence[DiscoveryClaim],
     *,
     catalog: Sequence[CatalogEntry],
+    trusted_pubkeys_hex: Sequence[str] | None = None,
+    run_store: Mapping[str, Mapping[str, Any]] | Callable[[str], Mapping[str, Any] | None] | None = None,
+    require_ledger_binding: bool = False,
 ) -> list[dict[str, Any]]:
     """Re-verify every stored claim against an updated catalog; auto-retract broken
     verified claims and flag broken human-signed claims for immediate escalation."""
     results: list[dict[str, Any]] = []
     for cl in claims:
-        rep = evaluate_seven_gates(cl, catalog=catalog)
+        rep = evaluate_seven_gates(
+            cl,
+            catalog=catalog,
+            trusted_pubkeys_hex=trusted_pubkeys_hex,
+            run_store=run_store,
+            require_ledger_binding=require_ledger_binding,
+        )
         results.append({
             "claim_id": cl.claim_id,
             "status": cl.status,

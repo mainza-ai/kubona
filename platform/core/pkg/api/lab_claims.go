@@ -71,6 +71,41 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.authorizeLabWrite(w, r, claim.SessionID); !ok {
 			return
 		}
+		// M-P0-2: clients cannot self-certify lab claims as accepted/reproduced/executed
+		// or cite nonexistent/external/cross-session evidence_run_ids. Force client-submitted
+		// claims to status="proposed" + provenance_tier="client_proposed" and validate every
+		// cited run against server_measured qec_runs owned by this session.
+		reqStatus := strings.ToLower(strings.TrimSpace(claim.Status))
+		if reqStatus != "" && reqStatus != "proposed" {
+			WriteAPIError(w, "forbidden", fmt.Sprintf("client POST /api/qec/claims cannot set status=%q; client claims must enter as 'proposed'", claim.Status), map[string]any{
+				"requested_status": claim.Status,
+			})
+			return
+		}
+		claim.Status = "proposed"
+		claim.ProvenanceTier = "client_proposed"
+		verifiedRuns := make([]string, 0, len(claim.EvidenceRunIDs))
+		for _, rid := range claim.EvidenceRunIDs {
+			rid = strings.TrimSpace(rid)
+			if rid == "" {
+				continue
+			}
+			runRec, rerr := s.ledger.GetQecRun(rid)
+			if rerr != nil || runRec == nil {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q does not exist in qec_runs", rid), map[string]any{"run_id": rid})
+				return
+			}
+			if claim.SessionID != "" && runRec.SessionID != "" && runRec.SessionID != claim.SessionID {
+				WriteAPIError(w, "forbidden", fmt.Sprintf("evidence_run_id %q belongs to another session", rid), map[string]any{"run_id": rid})
+				return
+			}
+			if runRec.ProvenanceTier != "server_measured" {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q is %q (only server_measured runs can back claims)", rid, runRec.ProvenanceTier), map[string]any{"run_id": rid, "provenance_tier": runRec.ProvenanceTier})
+				return
+			}
+			verifiedRuns = append(verifiedRuns, rid)
+		}
+		claim.VerifiedRunIDs = verifiedRuns
 		res, err := s.ledger.ClassifyAndRecordClaim(claim)
 		if err != nil {
 			WriteAPIError(w, "bad_request", err.Error(), nil)
