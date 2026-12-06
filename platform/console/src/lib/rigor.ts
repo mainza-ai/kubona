@@ -78,8 +78,19 @@ export async function fetchSessionPreregistrations(sessionId: string): Promise<P
       cache: 'no-store',
     });
     if (!res.ok) return [];
-    const data = (await res.json()) as { preregistrations?: PreregistrationRecord[] };
-    return Array.isArray(data.preregistrations) ? data.preregistrations : [];
+    const data = (await res.json()) as { preregistrations?: Array<PreregistrationRecord & { prereg_json?: string }> };
+    if (!Array.isArray(data.preregistrations)) return [];
+    return data.preregistrations.map((row) => {
+      if (row.prereg_json) {
+        try {
+          const parsed = JSON.parse(row.prereg_json) as Partial<PreregistrationRecord>;
+          return { ...parsed, ...row, primary_endpoint: row.primary_endpoint || parsed.primary_endpoint || 'primary', alpha_budget: row.alpha_budget ?? parsed.alpha_budget ?? 0.05 };
+        } catch {
+          return row;
+        }
+      }
+      return row;
+    });
   } catch {
     return [];
   }

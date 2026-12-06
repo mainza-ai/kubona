@@ -43,6 +43,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [pinnedSignerPubkey, setPinnedSignerPubkey] = useState<string>('');
   const [executeMode, setExecuteMode] = useState<'suggest' | 'approve' | 'act' | 'notify'>('approve');
   const [autonomyBusy, setAutonomyBusy] = useState(false);
+  const [approvalNeededMissionId, setApprovalNeededMissionId] = useState<string | null>(null);
   const viewedAtRef = useRef<number>(0);
   const missionsRef = useRef<Mission[]>([]);
   const visibleMissions = sessionId ? missions : [];
@@ -325,8 +326,14 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     const res = await missionAction(sessionId, m.mission_id, action, payload);
     if (!res.ok) {
       setError(res.error);
+      if (action === 'step' && /autonomy|approve|explicit approval/i.test(res.error)) {
+        setApprovalNeededMissionId(m.mission_id);
+      }
     } else {
       viewedAtRef.current = Date.now();
+      if (action === 'approve' || action === 'step') {
+        setApprovalNeededMissionId(null);
+      }
       setNotice(`Mission ${m.mission_id}: ${action} applied.`);
       await load();
     }
@@ -367,18 +374,26 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       {error && (
         <div role="alert" className="rounded-row border border-danger-edge bg-danger-wash p-3 space-y-2 text-body text-danger-ink">
           <p>Mission state unavailable: {error}</p>
-          {sessionId && /autonomy|approve|explicit approval/i.test(error) && executeMode !== 'act' && (
+          {sessionId && /autonomy|approve|explicit approval/i.test(error) && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="compact"
-                variant="primary"
-                pending={autonomyBusy}
-                onClick={() => void handleSetExecuteMode('act')}
-              >
-                Enable act mode for local $0 steps
-              </Button>
+              {(() => {
+                const targetM = visibleMissions.find(
+                  (m) => m.mission_id === approvalNeededMissionId || (m.status === 'running' && (m.oversight?.approvals_granted ?? 0) === 0),
+                );
+                if (!targetM) return null;
+                return (
+                  <Button
+                    size="compact"
+                    variant="primary"
+                    pending={busy}
+                    onClick={() => void handleServerAction(targetM, 'approve')}
+                  >
+                    Approve mission {targetM.mission_id} for execution
+                  </Button>
+                );
+              })()}
               <span className="text-caption text-muted">
-                Allows bounded local-simulator mission steps under session guardrails (paid hardware still requires mandates).
+                Grants explicit lab-session approval under session autonomy (no operator bearer required).
               </span>
             </div>
           )}
@@ -511,7 +526,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                       Resume
                     </Button>
                   )}
-                  {m.status === 'waiting_approval' && (
+                  {(m.status === 'waiting_approval' || (m.status === 'running' && (m.oversight?.approvals_granted ?? 0) === 0)) && (
                     <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleServerAction(m, 'approve')}>
                       Approve
                     </Button>
