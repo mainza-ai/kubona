@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
+import { DiscoveryObservatory } from '@/components/data/DiscoveryObservatory';
 import { fetchCapabilities } from '@/lib/api';
 import { verifyMissionReportLocally } from '@/lib/mandates';
 import {
@@ -33,7 +34,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [newObjective, setNewObjective] = useState('');
-  const [newDomain, setNewDomain] = useState<'qec' | 'experiment' | 'math' | 'advantage' | 'ml'>('qec');
+  const [newDomain, setNewDomain] = useState<'qec' | 'experiment' | 'paper' | 'math' | 'advantage' | 'ml'>('qec');
   const [newNovelty, setNewNovelty] = useState<'reproduction' | 'incremental_optimization' | 'frontier_hypothesis' | 'formal_proof'>('reproduction');
   const [stepDrafts, setStepDrafts] = useState<Record<string, Record<string, string>>>({});
   const [report, setReport] = useState<{ missionId: string; bundle: MissionReportBundle } | null>(null);
@@ -337,6 +338,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
               options={[
                 { value: 'qec', label: 'qec' },
                 { value: 'experiment', label: 'experiment' },
+                { value: 'paper', label: 'paper' },
                 { value: 'math', label: 'math' },
                 { value: 'advantage', label: 'advantage' },
                 { value: 'ml', label: 'ml' },
@@ -506,6 +508,16 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
               {isOpen && (
                 <div className="rounded-control border border-border bg-page p-2.5 space-y-2 text-caption">
+                  <DiscoveryObservatory
+                    missionId={m.mission_id}
+                    domain={m.domain}
+                    completedSteps={steps.filter((st) => st.status === 'completed').length}
+                    measuredSpendUsd={Number(m.spent_usd ?? 0)}
+                    evidenceBasis={m.report?.evidence_basis ?? m.evidence_basis}
+                    evidenceRunIds={steps
+                      .map((st) => st.job_id)
+                      .filter((jid): jid is string => typeof jid === 'string' && jid.trim().length > 0)}
+                  />
                   {m.status === 'running' && (
                     <div className="rounded-control border border-border bg-surface p-2 space-y-1.5">
                       <div className="font-semibold text-text">Next step inputs ({m.domain})</div>
