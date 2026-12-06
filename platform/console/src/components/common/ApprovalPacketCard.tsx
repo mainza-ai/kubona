@@ -160,7 +160,7 @@ export function ApprovalPacketCard({
             <button
               onClick={() => denyReason.trim() && onDeny(denyReason.trim())}
               disabled={isSubmitting || !denyReason.trim()}
-              className="flex-1 py-2 px-4 rounded-row bg-rose-600 hover:bg-rose-500 text-on-accent text-label font-semibold transition disabled:opacity-50"
+              className="flex-1 py-2 px-4 rounded-row k-button k-button-danger text-label font-semibold transition disabled:opacity-50"
             >
               Confirm denial
             </button>

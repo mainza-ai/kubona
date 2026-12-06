@@ -622,7 +622,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
           {/* Calm Truth Status Indicator */}
           <div className="flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 rounded-card bg-float border border-border-strong">
             <div className={`w-2 h-2 rounded-capsule ${energyCalculated.anchored ? 'bg-success shadow-[0_0_12px_rgba(52,211,153,0.8)]' : 'bg-warning shadow-[0_0_12px_rgba(251,191,36,0.8)]'}`} />
-            <ProvenanceBadge kind={energyCalculated.anchored ? 'measured' : 'model'} detail={energyCalculated.anchored ? 'At the computed FCI anchor.' : 'Morse extrapolation from a model.'} />
+            <ProvenanceBadge kind={energyCalculated.anchored ? 'computed' : 'model'} detail={energyCalculated.anchored ? 'Computed classical FCI anchor (PySCF).' : 'Morse extrapolation from a model.'} />
             <span className="text-label font-medium text-text">
               {energyCalculated.anchored
                 ? 'Anchored at computed FCI'

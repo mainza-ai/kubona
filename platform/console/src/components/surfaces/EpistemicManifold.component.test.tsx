@@ -66,11 +66,11 @@ describe('EpistemicManifold verification chrome in a real browser', () => {
     expect(collapsedText).not.toContain('Gate unattested');
   });
 
-  it('labels the headline percent with its α-mass basis (H4)', async () => {
+  it('aligns the headline percent with Born-rule α² probability and displays α explicitly (P5.0)', async () => {
     const screen = await render(<EpistemicManifold campaign={campaignWith('COLLAPSED_VERIFIED', 0.95)} />);
-    // Coherent choice: keep the % but name its basis (α mass), while the
-    // deep-math panel shows α² probability mass — both powers named.
-    expect(screen.container.textContent ?? '').toContain('α mass');
+    const text = screen.container.textContent ?? '';
+    expect(text).toContain('α² prob');
+    expect(text).toContain('α = 0.993');
   });
 
   it('shows a loading line, never a fallback claim, while the fetch is pending', async () => {
@@ -107,8 +107,9 @@ describe('EpistemicManifold verification chrome in a real browser', () => {
     unnorm.epistemics!.gamma_unverified = 1;
     const screen = await render(<EpistemicManifold campaign={unnorm} />);
     const text = screen.container.textContent ?? '';
-    // 1 / sqrt(3) ≈ 0.5774 -> 58% α mass (never 100% for (1,1,1))
-    expect(text).toContain('58%');
+    // 1 / sqrt(3) ≈ 0.5774 -> α² = 1/3 ≈ 33% prob (matches chart), α = 0.577
+    expect(text).toContain('33%');
+    expect(text).toContain('α = 0.577');
     expect(text).not.toContain('-100%');
   });
 });

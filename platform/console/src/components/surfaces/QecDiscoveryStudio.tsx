@@ -127,7 +127,16 @@ function parseQecJob(job: Job): ParsedQecJob {
     witnessSha: cert.witness_sha256 ? String(cert.witness_sha256) : null,
     dratSha: drat.proof_sha256 ? String(drat.proof_sha256) : null,
     codetablesStatus: ct.status ? String(ct.status) : null,
-    independentChecked: Boolean(r.independent_distance || r.independent_distance_check),
+    independentChecked: (() => {
+      if (r.independent_distance_check === true) return true;
+      const ind = r.independent_distance;
+      if (ind === true || ind === 'proved_agreement') return true;
+      if (ind && typeof ind === 'object') {
+        const obj = ind as Record<string, unknown>;
+        return obj.kind === 'proved' && obj.agrees !== false && obj.matched !== false;
+      }
+      return false;
+    })(),
     witnessXSupport: Array.isArray(cert.witness_x_support) ? (cert.witness_x_support as number[]) : null,
     witnessZSupport: Array.isArray(cert.witness_z_support) ? (cert.witness_z_support as number[]) : null,
     logicalGroupSize: asNum(cert.logical_group_size),
@@ -682,7 +691,7 @@ export function QecDiscoveryStudio({
         <div className="rounded-row border border-border bg-card p-3">
           <div className="text-caption text-muted">Gate-7 Claims · Held-Out Cal</div>
           <div className="text-label font-code font-semibold text-text mt-0.5 truncate">
-            {discoveryClaims.length} claim{discoveryClaims.length === 1 ? '' : 's'} · {heronJob?.calibrationSnapshotId ?? 'cal_8f65e57d6f49'}
+            {discoveryClaims.length} claim{discoveryClaims.length === 1 ? '' : 's'} · {heronJob?.calibrationSnapshotId ?? 'no live calibration snapshot'}
           </div>
           <div className="text-caption font-code text-muted">
             Zero QPU spend · local Stim + HiGHS
@@ -796,7 +805,7 @@ export function QecDiscoveryStudio({
             pending={busyPreset === 'heron_d3'}
             disabled={busyPreset !== null || !sessionId}
             onClick={() =>
-              void runPreset('heron_d3', 'Heron-r2 cal_8f65e57d6f49 Surface d=3', [
+              void runPreset('heron_d3', 'Heron-r2 (latest ledger snapshot) Surface d=3', [
                 {
                   kind: 'qec_memory_sim',
                   family: 'rotated_surface',
@@ -805,7 +814,7 @@ export function QecDiscoveryStudio({
                   shots: 2000,
                   decoder: 'pymatching',
                   noise_model: 'heron_calibration',
-                  calibration_snapshot_id: 'cal_8f65e57d6f49',
+                  ...(heronJob?.calibrationSnapshotId ? { calibration_snapshot_id: heronJob.calibrationSnapshotId } : {}),
                   seed: 7,
                 },
               ])
