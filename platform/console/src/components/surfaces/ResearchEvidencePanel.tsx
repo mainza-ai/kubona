@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Select, TextArea } from '@/components/ui/Forms';
+import { DiscoveryRigorPanel } from '@/components/surfaces/DiscoveryRigorPanel';
 import { ResearchMapPanel } from './ResearchMapPanel';
 import {
   fetchAllResearchCapabilities,
@@ -133,12 +134,15 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
   return (
     <section aria-labelledby="research-evidence-title" className="space-y-4">
       <header>
-        <h1 id="research-evidence-title" className="text-title font-semibold text-text">Research Evidence</h1>
+        <h2 id="research-evidence-title" className="text-title font-semibold text-text">Research Evidence</h2>
         <p className="text-body text-muted">
           Backend-measured PRA evidence kernel (Go + gRPC-bridged Python workers). Values are computed
           live with zero QPU spend; this panel never invents a score or a model result.
         </p>
       </header>
+
+      {/* P2 Statistical Rigor & P3 Closed-Loop Discovery Panel (GA-07) */}
+      <DiscoveryRigorPanel sessionId={sessionId} />
 
       {/* Interactive PRA Runner */}
       <div className="rounded-row border border-border bg-card p-3 space-y-2.5" data-testid="research-runner">

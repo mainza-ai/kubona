@@ -81,8 +81,10 @@ export function parseShellParams(search: string): ShellParams {
     if (surface !== null && (VALID_SURFACES as string[]).includes(surface)) {
       out.surface = surface as DockSurface;
     }
-    const tab = params.get('tab');
-    if (tab === null) return out;
+    const rawTab = params.get('tab');
+    if (rawTab === null) return out;
+    // GA-12: alias human-friendly ?tab=codesign to the canonical circuits tab.
+    const tab = rawTab === 'codesign' ? 'circuits' : rawTab;
     if (out.surface === 'proofs' && (VALID_PROOFS_TABS as string[]).includes(tab)) {
       out.proofsTab = tab as ProofsTab;
       if (out.proofsTab === 'gallery') {

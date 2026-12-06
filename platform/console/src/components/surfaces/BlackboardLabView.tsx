@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
+import { authWhoami, fetchAccess, hasOperatorBearer } from '@/lib/api';
 import {
   enqueueLabTask,
   fetchLabBoard,
@@ -45,6 +46,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cycleReport, setCycleReport] = useState<Record<string, unknown> | null>(null);
+  const [authBlocked, setAuthBlocked] = useState(false);
 
   // Post envelope composer
   const [envType, setEnvType] = useState<'proposal' | 'review' | 'objection' | 'verdict' | 'digest' | 'escalation' | 'halt'>('proposal');
@@ -60,11 +62,22 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [taskType, setTaskType] = useState('qec_schedule_rank');
   const [taskPriority, setTaskPriority] = useState('10');
 
-  const campaignId = sessionId || 'default-qec-campaign';
+  const campaignId = sessionId || '';
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const access = await fetchAccess().catch(() => null);
+      if (access?.mode === 'multi_lab' && !hasOperatorBearer()) {
+        const me = await authWhoami().catch(() => null);
+        if (!me?.authenticated) {
+          setAuthBlocked(true);
+          setMessages([]);
+          setTasks([]);
+          return;
+        }
+      }
+      setAuthBlocked(false);
       const [m, t] = await Promise.all([
         fetchLabBoard({
           session_id: sessionId || undefined,
@@ -73,7 +86,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         }),
         fetchLabTasks({
           session_id: sessionId || undefined,
-          campaign_id: campaignId,
+          campaign_id: campaignId || undefined,
           limit: 50,
         }),
       ]);
@@ -253,6 +266,11 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         </div>
       </div>
 
+      {authBlocked && (
+        <div role="status" data-testid="board-auth-notice" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink">
+          Sign in to a Lab (Operations → Laboratories) to inspect the blackboard and task queue in this multi-lab deployment.
+        </div>
+      )}
       {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
       {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
 
