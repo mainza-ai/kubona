@@ -2652,6 +2652,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		s.handleStatsRoute(w, r, sid, rest)
 		return
 	}
+	if sid, rest, ok := discoveryLoopSubpath(id); ok {
+		s.handleDiscoveryLoopRoute(w, r, sid, rest)
+		return
+	}
 	if strings.HasSuffix(id, "/formal-verifications") {
 		s.handleFormalVerification(w, r, strings.TrimSuffix(id, "/formal-verifications"))
 		return
