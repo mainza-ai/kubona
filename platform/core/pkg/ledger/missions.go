@@ -242,6 +242,23 @@ func (l *Ledger) UpsertMission(row MissionRow) error {
 	return nil
 }
 
+// MissionExistsInOtherSession reports whether missionID already exists under a
+// different session, preventing silent ON CONFLICT no-ops on cross-session create.
+func (l *Ledger) MissionExistsInOtherSession(sessionID, missionID string) (bool, error) {
+	if l == nil || l.db == nil {
+		return false, nil
+	}
+	var existingSession string
+	err := l.db.QueryRow(`SELECT session_id FROM missions WHERE mission_id = ?`, missionID).Scan(&existingSession)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return existingSession != sessionID, nil
+}
+
 // GetMission fetches a mission strictly scoped to sessionID.
 func (l *Ledger) GetMission(sessionID, missionID string) (*MissionRow, error) {
 	if l == nil || l.db == nil {
@@ -392,6 +409,56 @@ func (l *Ledger) AppendMissionStep(step MissionStepRow) error {
 		return fmt.Errorf("%w: %v", ErrMissionConflict, err)
 	}
 	return err
+}
+
+// UpdateMissionStep updates a durable running mission step to its settled state.
+func (l *Ledger) UpdateMissionStep(step MissionStepRow) error {
+	if l == nil || l.db == nil {
+		return errors.New("ledger unavailable")
+	}
+	if len(step.Blame) == 0 {
+		step.Blame = json.RawMessage(`{}`)
+	}
+	if len(step.Evidence) == 0 {
+		step.Evidence = json.RawMessage(`{}`)
+	}
+	if len(step.FoldedCard) == 0 {
+		step.FoldedCard = json.RawMessage(`{}`)
+	}
+	_, err := l.db.Exec(`
+		UPDATE mission_steps
+		SET status = ?, summary = ?, reason = ?, job_id = ?, plan_id = ?,
+		    blame_json = ?, evidence_json = ?, folded_card_json = ?, ended_at = ?
+		WHERE step_id = ? AND mission_id = ?`,
+		step.Status, step.Summary, step.Reason, step.JobID, step.PlanID,
+		string(step.Blame), string(step.Evidence), string(step.FoldedCard), step.EndedAt,
+		step.StepID, step.MissionID,
+	)
+	return err
+}
+
+// ReconcileOrphanMissionSteps settles any mission_steps left in "running" after
+// a crash or lease expiry so missions never stay permanently wedged.
+func (l *Ledger) ReconcileOrphanMissionSteps() (int, error) {
+	if l == nil || l.db == nil {
+		return 0, nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := l.db.Exec(`
+		UPDATE mission_steps
+		SET status = 'failed',
+		    reason = 'reconciled orphan running step after runner restart or lease expiry',
+		    ended_at = ?
+		WHERE status = 'running'
+		  AND mission_id IN (
+		      SELECT mission_id FROM missions
+		      WHERE lease_owner = '' OR lease_until = '' OR lease_until < ?
+		  )`, now, now)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }
 
 // ListMissionSteps returns ordered steps for a mission.

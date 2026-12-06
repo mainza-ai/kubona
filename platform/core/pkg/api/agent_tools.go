@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
@@ -885,6 +886,547 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 	})
 
+	// P1.1: Copilot mission, hypothesis, plan, and manuscript lifecycle tools,
+	// all strictly session-contained, autonomy-gated, and AllowAfterUntrusted=false.
+	_ = r.Register(tools.Definition{
+		Name:        "create_mission",
+		Description: "Create a server-owned draft scientific mission (domain: qec|experiment|math|advantage|ml|paper) in the active session. Screened for dual-use safety.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id":    map[string]any{"type": "string"},
+				"mission_id":    map[string]any{"type": "string"},
+				"objective":     map[string]any{"type": "string"},
+				"domain":        map[string]any{"type": "string"},
+				"novelty_class": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id", "objective"},
+		},
+		Capability:          "missions:write",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID    string `json:"session_id"`
+				MissionID    string `json:"mission_id"`
+				Objective    string `json:"objective"`
+				Domain       string `json:"domain"`
+				NoveltyClass string `json:"novelty_class"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			sess, err := s.requireToolSession(ctx, "create_mission", a.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			obj := strings.TrimSpace(a.Objective)
+			if obj == "" || len(obj) > 500 {
+				return nil, fmt.Errorf("objective must be 1..500 characters")
+			}
+			dom, ok := canonicalMissionDomain(a.Domain)
+			if !ok {
+				return nil, fmt.Errorf("unknown mission domain %q", a.Domain)
+			}
+			mid := strings.TrimSpace(a.MissionID)
+			if mid == "" {
+				mid = newMissionID()
+			}
+			if !missionIDRe.MatchString(mid) {
+				return nil, fmt.Errorf("invalid mission_id %q", mid)
+			}
+			if s.ledger != nil {
+				if dup, _ := s.ledger.MissionExistsInOtherSession(a.SessionID, mid); dup {
+					return nil, fmt.Errorf("mission_id %q already exists in another session", mid)
+				}
+			}
+			nov := strings.TrimSpace(a.NoveltyClass)
+			if nov == "" {
+				nov = "reproduction"
+			}
+			doc := map[string]any{
+				"mission_id": mid, "session_id": a.SessionID, "objective": obj,
+				"domain": dom, "novelty_class": nov, "status": "draft",
+			}
+			riskLvl, riskReason := screenMissionDualUse(obj, doc)
+			if riskLvl == "prohibited" {
+				return nil, fmt.Errorf("dual-use safety refusal: %s", riskReason)
+			}
+			row := ledger.MissionRow{
+				MissionID: mid, SessionID: a.SessionID, TenantID: sess.TenantID,
+				Objective: obj, Domain: dom, Status: "draft",
+				NoveltyClass: nov, RiskLevel: riskLvl,
+			}
+			if err := s.saveMissionDoc(row, doc); err != nil {
+				return nil, err
+			}
+			s.emitMissionEvent(mid, a.SessionID, "mission_saved", map[string]any{"status": "draft", "domain": dom})
+			return map[string]any{"ok": true, "mission_id": mid, "status": "draft", "domain": dom, "risk_level": riskLvl}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "start_mission",
+		Description: "Transition a draft mission to running, acquiring a server lease and seeding an ESTRA root checkpoint.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"mission_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id", "mission_id"},
+		},
+		Capability:          "missions:write",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				MissionID string `json:"mission_id"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "start_mission", a.SessionID); err != nil {
+				return nil, err
+			}
+			row, doc, err := s.loadMissionDoc(a.SessionID, a.MissionID)
+			if err != nil {
+				return nil, fmt.Errorf("mission %q not found", a.MissionID)
+			}
+			if _, ok := validateMissionTransition(row.Status, "start"); !ok {
+				return nil, fmt.Errorf("cannot start mission from status %q", row.Status)
+			}
+			owner := newMissionLeaseOwner()
+			if s.ledger != nil {
+				ok, lerr := s.ledger.AcquireMissionLease(a.SessionID, a.MissionID, owner, 5*time.Minute)
+				if lerr != nil || !ok {
+					return nil, fmt.Errorf("mission %q is already leased", a.MissionID)
+				}
+				row.LeaseOwner = owner
+				row.LeaseUntil = time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339)
+			}
+			row.Status = "running"
+			doc["status"] = "running"
+			if err := s.saveMissionDoc(*row, doc); err != nil {
+				return nil, err
+			}
+			cpID := fmt.Sprintf("cp_%s_0", a.MissionID)
+			if s.ledger != nil {
+				_ = s.ledger.SaveMissionCheckpoint(ledger.MissionCheckpointRow{
+					CheckpointID: cpID, MissionID: a.MissionID, StepIndex: row.Checkpoint,
+					BranchLabel: "main", State: json.RawMessage(`{"status":"running"}`),
+				})
+			}
+			s.emitMissionEvent(a.MissionID, a.SessionID, "mission_started", map[string]any{"lease_owner": owner, "checkpoint_id": cpID})
+			return map[string]any{"ok": true, "mission_id": a.MissionID, "status": "running", "checkpoint_id": cpID}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "step_mission",
+		Description: "Advance a running mission by one server-owned step under full autonomy, agentic, and job-ledger gates.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"mission_id": map[string]any{"type": "string"},
+				"action":     map[string]any{"type": "string"},
+				"payload":    map[string]any{"type": "object", "additionalProperties": true},
+			},
+			"required": []any{"session_id", "mission_id"},
+		},
+		Capability:          "missions:execute",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string         `json:"session_id"`
+				MissionID string         `json:"mission_id"`
+				Action    string         `json:"action"`
+				Payload   map[string]any `json:"payload"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "step_mission", a.SessionID); err != nil {
+				return nil, err
+			}
+			if err := s.requireDispatchAutonomy(a.SessionID); err != nil {
+				return nil, err
+			}
+			policy, _, polErr := s.loadAutonomyPolicyStrict(a.SessionID)
+			if polErr != nil {
+				return nil, fmt.Errorf("autonomy policy unreadable (fail-closed): %v", polErr)
+			}
+			if policy.AgenticLocked || (policy.AgenticEnabled != nil && !*policy.AgenticEnabled) {
+				return nil, fmt.Errorf("agentic execution is disabled for this session")
+			}
+			unlock, okLock := s.tryLockMission(a.MissionID)
+			if !okLock {
+				return nil, fmt.Errorf("mission %q step already in progress", a.MissionID)
+			}
+			defer unlock()
+			row, doc, err := s.loadMissionDoc(a.SessionID, a.MissionID)
+			if err != nil {
+				return nil, fmt.Errorf("mission %q not found", a.MissionID)
+			}
+			if _, ok := validateMissionTransition(row.Status, "step"); !ok {
+				return nil, fmt.Errorf("cannot step mission from status %q", row.Status)
+			}
+			planStatus := "proposed"
+			if row.ApprovalsGranted > 0 {
+				planStatus = ledger.PlanApproved
+			}
+			dec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
+				Method: row.Domain, Spec: a.Payload, Statement: row.Objective, MaxActBudgetUSD: policy.MaxActBudgetUSD,
+			})
+			if !dec.Allowed {
+				return nil, fmt.Errorf("autonomy refused step (%s): %s", dec.Code, dec.Reason)
+			}
+			nextIdx := row.Checkpoint + 1
+			stepID := fmt.Sprintf("step_%s_%d", a.MissionID, nextIdx)
+			if a.Payload == nil {
+				a.Payload = map[string]any{}
+			}
+			var out *missionJobOutcome
+			if row.Domain == "paper" {
+				out = s.runPaperMissionStep(a.SessionID, a.MissionID, nextIdx, doc, a.Payload)
+			} else if anchored, handled := s.runMissionExperimentJob(ctx, a.SessionID, row.Domain, nextIdx, a.Payload); handled {
+				out = anchored
+			} else {
+				return nil, fmt.Errorf("domain %q requires HTTP /step with bridge runner", row.Domain)
+			}
+			evBytes, _ := json.Marshal(out.Evidence)
+			blBytes, _ := json.Marshal(out.Blame)
+			fcBytes, _ := json.Marshal(out.FoldedCard)
+			stepRow := ledger.MissionStepRow{
+				StepID: stepID, MissionID: a.MissionID, StepIndex: nextIdx,
+				Action: row.Domain, Status: out.Status, Summary: out.Summary, Reason: out.Reason,
+				JobID: out.JobID, Evidence: evBytes, Blame: blBytes, FoldedCard: fcBytes,
+				StartedAt: time.Now().UTC().Format(time.RFC3339), EndedAt: time.Now().UTC().Format(time.RFC3339),
+			}
+			if stepRow.Status == "completed" && !stepHasMeasuredEvidence(stepRow) {
+				stepRow.Status = "blocked"
+			}
+			if s.ledger != nil {
+				if err := s.ledger.AppendMissionStep(stepRow); err != nil {
+					return nil, err
+				}
+			}
+			row.Checkpoint = nextIdx
+			if stepRow.Status == "blocked" {
+				row.Status = "blocked"
+				doc["blocker"] = stepRow.Reason
+			}
+			doc["checkpoint"] = row.Checkpoint
+			doc["status"] = row.Status
+			if err := s.saveMissionDoc(*row, doc); err != nil {
+				return nil, err
+			}
+			s.emitMissionEvent(a.MissionID, a.SessionID, "mission_step_recorded", map[string]any{
+				"step_id": stepID, "step_index": nextIdx, "status": stepRow.Status, "job_id": stepRow.JobID,
+			})
+			return map[string]any{"ok": true, "mission_id": a.MissionID, "step": stepRow, "checkpoint": nextIdx}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "pause_mission",
+		Description: "Pause a running mission and release its active lease.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"mission_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id", "mission_id"},
+		},
+		Capability:          "missions:write",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				MissionID string `json:"mission_id"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "pause_mission", a.SessionID); err != nil {
+				return nil, err
+			}
+			row, doc, err := s.loadMissionDoc(a.SessionID, a.MissionID)
+			if err != nil {
+				return nil, fmt.Errorf("mission %q not found", a.MissionID)
+			}
+			if _, ok := validateMissionTransition(row.Status, "pause"); !ok {
+				return nil, fmt.Errorf("cannot pause mission from status %q", row.Status)
+			}
+			row.Status, row.LeaseOwner, row.LeaseUntil = "paused", "", ""
+			doc["status"] = "paused"
+			if s.ledger != nil {
+				_ = s.ledger.ReleaseMissionLease(a.SessionID, a.MissionID, "")
+			}
+			if err := s.saveMissionDoc(*row, doc); err != nil {
+				return nil, err
+			}
+			s.emitMissionEvent(a.MissionID, a.SessionID, "mission_paused", map[string]any{"checkpoint": row.Checkpoint})
+			return map[string]any{"ok": true, "mission_id": a.MissionID, "status": "paused"}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "stop_mission",
+		Description: "Stop a mission, release its lease, and compute/sign its server-owned report from measured steps.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"mission_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id", "mission_id"},
+		},
+		Capability:          "missions:write",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				MissionID string `json:"mission_id"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "stop_mission", a.SessionID); err != nil {
+				return nil, err
+			}
+			row, doc, err := s.loadMissionDoc(a.SessionID, a.MissionID)
+			if err != nil {
+				return nil, fmt.Errorf("mission %q not found", a.MissionID)
+			}
+			if _, ok := validateMissionTransition(row.Status, "stop"); !ok {
+				return nil, fmt.Errorf("cannot stop mission from status %q", row.Status)
+			}
+			row.Status, row.LeaseOwner, row.LeaseUntil = "aborted", "", ""
+			doc["status"] = "aborted"
+			var steps []ledger.MissionStepRow
+			if s.ledger != nil {
+				steps, _ = s.ledger.ListMissionSteps(a.MissionID)
+				_ = s.ledger.ReleaseMissionLease(a.SessionID, a.MissionID, "")
+			}
+			measured := 0
+			for _, st := range steps {
+				if stepHasMeasuredEvidence(st) {
+					measured++
+				}
+			}
+			rep := map[string]any{
+				"mission_id": a.MissionID, "session_id": a.SessionID,
+				"objective": row.Objective, "domain": row.Domain, "status": "aborted",
+				"steps": len(steps), "measured_steps": measured,
+				"measured_spend_usd": float64(row.MeasuredSpendMicro) / 1e6,
+			}
+			if measured == 0 {
+				rep["verification_status"] = "unverified_empty"
+				rep["signed"] = false
+			} else {
+				rep["verification_status"] = "measured"
+				s.signMissionReport(rep)
+			}
+			doc["report"] = rep
+			if err := s.saveMissionDoc(*row, doc); err != nil {
+				return nil, err
+			}
+			s.emitMissionEvent(a.MissionID, a.SessionID, "mission_aborted", map[string]any{"measured_steps": measured, "signed": rep["signed"]})
+			return map[string]any{"ok": true, "mission_id": a.MissionID, "status": "aborted", "report": rep}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "get_mission_report",
+		Description: "Read a mission's server-owned report, steps, and ESTRA checkpoints.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+				"mission_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id", "mission_id"},
+		},
+		Capability: "missions:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+				MissionID string `json:"mission_id"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "get_mission_report", a.SessionID); err != nil {
+				return nil, err
+			}
+			row, doc, err := s.loadMissionDoc(a.SessionID, a.MissionID)
+			if err != nil {
+				return nil, fmt.Errorf("mission %q not found", a.MissionID)
+			}
+			var steps []ledger.MissionStepRow
+			var cps []ledger.MissionCheckpointRow
+			if s.ledger != nil {
+				steps, _ = s.ledger.ListMissionSteps(a.MissionID)
+				cps, _ = s.ledger.ListMissionCheckpoints(a.MissionID)
+			}
+			return map[string]any{
+				"mission_id": a.MissionID, "status": row.Status, "report": doc["report"],
+				"steps": steps, "checkpoints": cps,
+			}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "create_hypothesis",
+		Description: "Record a falsifiable scientific hypothesis in the active session ledger.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id":      map[string]any{"type": "string"},
+				"statement":       map[string]any{"type": "string"},
+				"rationale":       map[string]any{"type": "string"},
+				"falsifier":       map[string]any{"type": "string"},
+				"experiment_kind": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id", "statement", "falsifier"},
+		},
+		Capability:          "hypotheses:write",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID      string `json:"session_id"`
+				Statement      string `json:"statement"`
+				Rationale      string `json:"rationale"`
+				Falsifier      string `json:"falsifier"`
+				ExperimentKind string `json:"experiment_kind"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			sess, err := s.requireToolSession(ctx, "create_hypothesis", a.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			h := &ledger.Hypothesis{
+				ID:             fmt.Sprintf("hyp_%d", time.Now().UTC().UnixNano()),
+				Statement:      strings.TrimSpace(a.Statement),
+				Rationale:      strings.TrimSpace(a.Rationale),
+				Falsifier:      strings.TrimSpace(a.Falsifier),
+				ExperimentKind: strings.TrimSpace(a.ExperimentKind),
+				Source:         "copilot-tool",
+			}
+			if err := s.ledger.CreateHypothesis(a.SessionID, sess.TenantID, h); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true, "hypothesis": h}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "create_plan",
+		Description: "Pre-register a typed experiment plan bound to an observable, acceptance metric, tolerance, and stop rule.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id":        map[string]any{"type": "string"},
+				"hypothesis_id":     map[string]any{"type": "string"},
+				"statement":         map[string]any{"type": "string"},
+				"method":            map[string]any{"type": "string"},
+				"observable":        map[string]any{"type": "string"},
+				"acceptance_metric": map[string]any{"type": "string"},
+				"tolerance":         map[string]any{"type": "number"},
+				"stop_rule":         map[string]any{"type": "string"},
+				"budget_usd":        map[string]any{"type": "number"},
+				"spec":              map[string]any{"type": "object", "additionalProperties": true},
+			},
+			"required": []any{"session_id", "statement", "method", "observable", "acceptance_metric", "stop_rule"},
+		},
+		Capability:          "plans:write",
+		ReadOnly:            false,
+		AllowAfterUntrusted: false,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID        string         `json:"session_id"`
+				HypothesisID     string         `json:"hypothesis_id"`
+				Statement        string         `json:"statement"`
+				Method           string         `json:"method"`
+				Observable       string         `json:"observable"`
+				AcceptanceMetric string         `json:"acceptance_metric"`
+				Tolerance        float64        `json:"tolerance"`
+				StopRule         string         `json:"stop_rule"`
+				BudgetUSD        float64        `json:"budget_usd"`
+				Spec             map[string]any `json:"spec"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			sess, err := s.requireToolSession(ctx, "create_plan", a.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			specBytes := []byte("{}")
+			if a.Spec != nil {
+				specBytes, _ = json.Marshal(a.Spec)
+			}
+			p := &ledger.ExperimentPlan{
+				ID:               fmt.Sprintf("plan_%d", time.Now().UTC().UnixNano()),
+				HypothesisID:     strings.TrimSpace(a.HypothesisID),
+				Statement:        strings.TrimSpace(a.Statement),
+				Method:           strings.TrimSpace(a.Method),
+				Observable:       strings.TrimSpace(a.Observable),
+				AcceptanceMetric: strings.TrimSpace(a.AcceptanceMetric),
+				Tolerance:        a.Tolerance,
+				StopRule:         strings.TrimSpace(a.StopRule),
+				BudgetUSD:        a.BudgetUSD,
+				SpecJSON:         string(specBytes),
+				Status:           ledger.PlanProposed,
+			}
+			if err := s.ledger.CreatePlan(a.SessionID, sess.TenantID, p); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true, "plan": p}, nil
+		},
+	})
+
+	_ = r.Register(tools.Definition{
+		Name:        "list_manuscripts",
+		Description: "List manuscripts and their verification/review/signoff status in the active session.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"session_id"},
+		},
+		Capability: "manuscripts:read",
+		ReadOnly:   true,
+		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				SessionID string `json:"session_id"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			if _, err := s.requireToolSession(ctx, "list_manuscripts", a.SessionID); err != nil {
+				return nil, err
+			}
+			list, err := s.ledger.ListManuscripts(a.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"count": len(list), "manuscripts": list}, nil
+		},
+	})
+
 	_ = r.Allow(CopilotRole,
 		"get_anchor", "get_campaign", "list_jobs", "get_job",
 		"recent_events", "query_literature", "submit_local_sim", "run_experiment",
@@ -892,6 +1434,9 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		"list_qec_runs", "have_we_tried", "list_lab_claims",
 		"list_lab_disputes", "list_blackboard", "list_missions",
 		"remaining_budget",
+		"create_mission", "start_mission", "step_mission", "pause_mission",
+		"stop_mission", "get_mission_report",
+		"create_hypothesis", "create_plan", "list_manuscripts",
 	)
 	// Tribunal specialist roles observe through the same read-only set.
 	// Turns never write: submit_local_sim is copilot-only.
@@ -978,7 +1523,10 @@ func (s *Server) resolveWithTools(ctx context.Context, sessionID string, base []
 	var failStreak int
 	// B6: every tool observation is untrusted data. Taint flips on the first
 	// observation and gates effectful dispatch for the rest of the turn.
+	// M-P1-3: external literature text (query_literature) sets externalTainted
+	// which blocks EVEN AllowAfterUntrusted effectful tools in the same turn.
 	tainted := false
+	externalTainted := false
 	// AG-21: per-tool allow/ask/block policy. An unreadable policy refuses
 	// tools rather than silently allowing them.
 	policy, _, policyErr := s.loadAutonomyPolicyStrict(sessionID)
@@ -1047,13 +1595,18 @@ loop:
 			var derr error
 			// B6: the taint state at dispatch time is auditable on the event.
 			taintedAtCall := tainted
-			// B6: once this turn has consumed untrusted output, an effectful
-			// tool must opt in explicitly (AllowAfterUntrusted). Default
-			// write tools refuse rather than trust injected text.
+			// B6 + M-P1-3: once this turn has consumed untrusted output, an effectful
+			// tool must opt in explicitly (AllowAfterUntrusted). Once external
+			// literature has tainted the turn, NO effectful tool may dispatch.
 			if tainted {
-				if def, ok := s.toolRegistry.Definition(c.Name); ok && !def.ReadOnly && !def.AllowAfterUntrusted {
-					derr = fmt.Errorf("tool %q is effectful and this turn has already consumed untrusted output: refusing without explicit approval", c.Name)
-					_ = s.ledger.AppendEvent(sessionID, "tool_taint_refused", map[string]any{"tool": c.Name})
+				if def, ok := s.toolRegistry.Definition(c.Name); ok && !def.ReadOnly {
+					if externalTainted {
+						derr = fmt.Errorf("tool %q is effectful and this turn has consumed external untrusted literature: refusing to prevent indirect prompt injection", c.Name)
+						_ = s.ledger.AppendEvent(sessionID, "tool_taint_refused", map[string]any{"tool": c.Name, "source": "external_literature"})
+					} else if !def.AllowAfterUntrusted {
+						derr = fmt.Errorf("tool %q is effectful and this turn has already consumed untrusted output: refusing without explicit approval", c.Name)
+						_ = s.ledger.AppendEvent(sessionID, "tool_taint_refused", map[string]any{"tool": c.Name})
+					}
 				}
 			}
 			// AG-21/AG-21b: tool-level permission gate (allow/ask/block). The
@@ -1085,6 +1638,9 @@ loop:
 			}
 			// Even a refused or failed call returns attacker-influenced text.
 			tainted = true
+			if c.Name == "query_literature" {
+				externalTainted = true
+			}
 			// Audit every invocation: a tool call that is not also a
 			// ledger event is unverifiable afterwards (was it executed or
 			// confabulated?). Arguments stay out of the event; the name,
