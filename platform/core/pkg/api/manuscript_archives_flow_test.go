@@ -5,6 +5,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
@@ -76,6 +79,27 @@ func archiveFixture(t *testing.T) (*Server, string, string) {
 	}
 	if err := l.ReplaceManuscriptArtifacts("sess-archive", "ms_cur", "build-cur", arts); err != nil {
 		t.Fatalf("install artifacts: %v", err)
+	}
+	// P0.11: release archives require ACCEPT review, clean verification, and a valid Ed25519 signoff.
+	if err := l.SetManuscriptReviewState("sess-archive", "ms_cur", `{"recommendation":"ACCEPT"}`); err != nil {
+		t.Fatalf("set review: %v", err)
+	}
+	if err := l.SetManuscriptVerification("sess-archive", "ms_cur", `{"summary":{"status":"verified","blocking":0}}`); err != nil {
+		t.Fatalf("set verification: %v", err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	expiry := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
+	sig := ed25519.Sign(priv, canonicalManuscriptSignoffPayload("sess-archive", "ms_cur", "hash-cur", expiry))
+	if err := l.SetManuscriptSignoff("sess-archive", "ms_cur", ledger.ManuscriptSignoff{
+		SignerPubKey: hex.EncodeToString(pub),
+		Signature:    hex.EncodeToString(sig),
+		ContentHash:  "hash-cur",
+		Expiry:       expiry,
+	}); err != nil {
+		t.Fatalf("set signoff: %v", err)
 	}
 	return srv, "sess-archive", "ms_cur"
 }

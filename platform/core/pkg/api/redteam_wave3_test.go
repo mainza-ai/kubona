@@ -106,6 +106,11 @@ func TestWave3MissionStateMachineAndEmptyReportHonesty(t *testing.T) {
 	if r := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_sm/start", cookie, "", map[string]any{}); r.Code != http.StatusOK {
 		t.Fatalf("start expected 200, got %d (%s)", r.Code, r.Body.String())
 	}
+	if r := drillDo(t, srv, http.MethodPut, "/api/sessions/"+sess+"/autonomy", "", "test-token", map[string]any{
+		"stages": map[string]any{"execute": "act"},
+	}); r.Code != http.StatusOK {
+		t.Fatalf("autonomy expected 200, got %d (%s)", r.Code, r.Body.String())
+	}
 	stepRes := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_sm/step", cookie, "", map[string]any{"action": "qec"})
 	if stepRes.Code != http.StatusOK {
 		t.Fatalf("step expected 200, got %d (%s)", stepRes.Code, stepRes.Body.String())
@@ -170,6 +175,11 @@ func TestWave3ConcurrentStepReturns409AndPreservesRows(t *testing.T) {
 	}
 	if r := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sess+"/missions/mis_w3_conc/start", "op-token", map[string]any{}); r.Code != http.StatusOK {
 		t.Fatalf("start = %d %s", r.Code, r.Body.String())
+	}
+	if r := doJSON(t, srv, http.MethodPut, "/api/sessions/"+sess+"/autonomy", "op-token", map[string]any{
+		"stages": map[string]any{"execute": "act"},
+	}); r.Code != http.StatusOK {
+		t.Fatalf("autonomy = %d %s", r.Code, r.Body.String())
 	}
 
 	var firstCode int

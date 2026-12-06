@@ -46,6 +46,8 @@ const labClaimsSchema = `
 		recorded_at TEXT NOT NULL,
 		superseded_by TEXT NOT NULL DEFAULT '',
 		retract_reason TEXT NOT NULL DEFAULT '',
+		provenance_tier TEXT NOT NULL DEFAULT 'server_measured',
+		verified_run_ids_json TEXT NOT NULL DEFAULT '[]',
 		version INTEGER NOT NULL DEFAULT 1
 	);
 	CREATE INDEX IF NOT EXISTS idx_lab_claims_subj_pred ON lab_claims(subject, predicate, status);
@@ -118,6 +120,8 @@ type LabClaim struct {
 	RecordedAt         string         `json:"recorded_at"`
 	SupersededBy       string         `json:"superseded_by,omitempty"`
 	RetractReason      string         `json:"retract_reason,omitempty"`
+	ProvenanceTier     string         `json:"provenance_tier,omitempty"`
+	VerifiedRunIDs     []string       `json:"verified_run_ids,omitempty"`
 	Version            int            `json:"version"`
 }
 
@@ -638,6 +642,15 @@ func insertLabClaimExec(execer interface {
 }, c LabClaim) error {
 	condRaw, _ := json.Marshal(c.Conditions)
 	evRaw, _ := json.Marshal(c.EvidenceRunIDs)
+	verRunIDs := c.VerifiedRunIDs
+	if verRunIDs == nil {
+		verRunIDs = []string{}
+	}
+	verRaw, _ := json.Marshal(verRunIDs)
+	tier := strings.TrimSpace(c.ProvenanceTier)
+	if tier == "" {
+		tier = "server_measured"
+	}
 	hasVal := 0
 	if c.HasValue {
 		hasVal = 1
@@ -650,12 +663,14 @@ func insertLabClaimExec(execer interface {
 		claim_id, session_id, campaign_id, subject, predicate, conditions_json,
 		value, has_value, ci_low, ci_high, has_ci, shots, polarity,
 		evidence_run_ids_json, lineage_hash, corroboration_count, author,
-		status, valid_from, valid_to, recorded_at, superseded_by, retract_reason, version
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		status, valid_from, valid_to, recorded_at, superseded_by, retract_reason,
+		provenance_tier, verified_run_ids_json, version
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.ClaimID, c.SessionID, c.CampaignID, c.Subject, c.Predicate, string(condRaw),
 		c.Value, hasVal, c.CILow, c.CIHigh, hasCI, c.Shots, c.Polarity,
 		string(evRaw), c.LineageHash, c.CorroborationCount, c.Author,
-		c.Status, c.ValidFrom, c.ValidTo, c.RecordedAt, c.SupersededBy, c.RetractReason, c.Version,
+		c.Status, c.ValidFrom, c.ValidTo, c.RecordedAt, c.SupersededBy, c.RetractReason,
+		tier, string(verRaw), c.Version,
 	)
 	if err != nil {
 		return fmt.Errorf("insert lab_claim: %w", err)
@@ -665,13 +680,14 @@ func insertLabClaimExec(execer interface {
 
 func scanLabClaim(scanner interface{ Scan(dest ...any) error }) (LabClaim, error) {
 	var c LabClaim
-	var condRaw, evRaw string
+	var condRaw, evRaw, verRaw string
 	var hasVal, hasCI int
 	err := scanner.Scan(
 		&c.ClaimID, &c.SessionID, &c.CampaignID, &c.Subject, &c.Predicate, &condRaw,
 		&c.Value, &hasVal, &c.CILow, &c.CIHigh, &hasCI, &c.Shots, &c.Polarity,
 		&evRaw, &c.LineageHash, &c.CorroborationCount, &c.Author,
-		&c.Status, &c.ValidFrom, &c.ValidTo, &c.RecordedAt, &c.SupersededBy, &c.RetractReason, &c.Version,
+		&c.Status, &c.ValidFrom, &c.ValidTo, &c.RecordedAt, &c.SupersededBy, &c.RetractReason,
+		&c.ProvenanceTier, &verRaw, &c.Version,
 	)
 	if err != nil {
 		return c, err
@@ -688,13 +704,18 @@ func scanLabClaim(scanner interface{ Scan(dest ...any) error }) (LabClaim, error
 	if evRaw != "" {
 		_ = json.Unmarshal([]byte(evRaw), &c.EvidenceRunIDs)
 	}
+	c.VerifiedRunIDs = []string{}
+	if verRaw != "" {
+		_ = json.Unmarshal([]byte(verRaw), &c.VerifiedRunIDs)
+	}
 	return c, nil
 }
 
 const labClaimSelectCols = `claim_id, session_id, campaign_id, subject, predicate, conditions_json,
 	value, has_value, ci_low, ci_high, has_ci, shots, polarity,
 	evidence_run_ids_json, lineage_hash, corroboration_count, author,
-	status, valid_from, valid_to, recorded_at, superseded_by, retract_reason, version`
+	status, valid_from, valid_to, recorded_at, superseded_by, retract_reason,
+	provenance_tier, verified_run_ids_json, version`
 
 func (l *Ledger) queryActiveClaimsBySubjectPredicateLocked(sessionID, campaignID, subject, predicate string) ([]LabClaim, error) {
 	q := `SELECT ` + labClaimSelectCols + ` FROM lab_claims WHERE subject = ? AND predicate = ? AND status NOT IN ('superseded', 'retracted') AND valid_to = ''`

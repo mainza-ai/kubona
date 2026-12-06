@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
 func TestQecRunsNotebookClaimsAndReportLintHandlers(t *testing.T) {
@@ -36,9 +38,39 @@ func TestQecRunsNotebookClaimsAndReportLintHandlers(t *testing.T) {
 		"scientific_outcome":  "supports",
 	}
 
+	// M-P0-1: direct client POST /api/qec/runs is refused with 403 by default.
 	w := doJSON(t, srv, http.MethodPost, "/api/qec/runs", "", run)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("record qec run = %d: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("direct client POST /api/qec/runs = %d, want 403: %s", w.Code, w.Body.String())
+	}
+	// Server-executed runs are persisted via Ledger.RecordQecRun with provenance_tier=server_measured.
+	if _, err := srv.Ledger().RecordQecRun(ledger.QecRunRecord{
+		RunID:             "run-api-1",
+		SessionID:         sid,
+		CodeCanonicalHash: "abc123",
+		CodeFamily:        "weight5_bb",
+		N:                 72,
+		K:                 12,
+		DProved:           6,
+		ScheduleID:        "sched-1",
+		NoiseModel:        "si1000",
+		Decoder:           "bplsd",
+		PPhysical:         0.003,
+		Rounds:            2,
+		Basis:             "z",
+		Seeds:             []int{7},
+		Shots:             256,
+		Errors:            5,
+		LogicalErrorRate:  0.0195,
+		CILow:             0.01,
+		CIHigh:            0.03,
+		ExecutionStatus:   "completed",
+		MeasurementStatus: "valid",
+		ScientificOutcome: "not-assessed",
+		ProvenanceTier:    "server_measured",
+		JobID:             "job-api-1",
+	}); err != nil {
+		t.Fatalf("seed server_measured qec run: %v", err)
 	}
 	w = doJSON(t, srv, http.MethodGet, "/api/qec/runs?session_id="+sid, "", nil)
 	if w.Code != http.StatusOK {

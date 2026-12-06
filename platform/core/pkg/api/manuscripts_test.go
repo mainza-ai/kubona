@@ -362,9 +362,9 @@ func TestManuscriptBuildSignoffAndDeposit(t *testing.T) {
 	}
 	pub, _ := hex.DecodeString(sig.SignerPubKey)
 	signature, _ := hex.DecodeString(sig.Signature)
-	payload := []byte("manuscript-signoff:" + ms.ID + ":" + ms.ContentHash + ":" + sig.Expiry)
+	payload := []byte("kubona:manuscript_signoff:v1:" + sid + ":" + ms.ID + ":" + ms.ContentHash + ":" + sig.Expiry)
 	if !ed25519.Verify(pub, payload, signature) {
-		t.Fatal("signoff signature does not verify over the canonical payload")
+		t.Fatal("signoff signature does not verify over the canonical v1 payload")
 	}
 
 	// Deposit manifest is staged from built artifacts, never auto-published.

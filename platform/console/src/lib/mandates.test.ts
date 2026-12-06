@@ -5,6 +5,7 @@ import {
   createSignedSpendMandate,
   verifySpendMandateLocally,
   signLoginChallenge,
+  verifyMissionReportLocally,
   type SpendMandate,
 } from './mandates';
 import * as ed from '@noble/ed25519';
@@ -100,5 +101,74 @@ describe('signLoginChallenge (A4 Ed25519 login challenge)', () => {
     expect(
       ed.verify(ed.etc.hexToBytes(signature_hex), wrongMsg, publicKey)
     ).toBe(false);
+  });
+});
+
+describe('verifyMissionReportLocally (P0.3 cryptographic mission report verification)', () => {
+  const secretKey = ed.etc.hexToBytes('22'.repeat(32));
+  const publicKey = ed.getPublicKey(secretKey);
+  const pubHex = ed.etc.bytesToHex(publicKey);
+
+  function signReport(payload: Record<string, unknown>): Record<string, unknown> {
+    const canonical = JSON.stringify(
+      Object.fromEntries(Object.keys(payload).sort().map((k) => [k, payload[k]])),
+    );
+    const bytes = new TextEncoder().encode(canonical);
+    const sigHex = ed.etc.bytesToHex(ed.sign(bytes, secretKey));
+    return {
+      ...payload,
+      signed: true,
+      signer_pubkey_hex: pubHex,
+      signature_hex: sigHex,
+    };
+  }
+
+  it('verifies a valid Ed25519 mission report against a pinned key', () => {
+    const rep = signReport({
+      domain: 'qec',
+      measured_steps: 2,
+      mission_id: 'mis_test_1',
+      status: 'aborted',
+    });
+    const res = verifyMissionReportLocally(rep, pubHex);
+    expect(res.status).toBe('verified');
+    if (res.status === 'verified') {
+      expect(res.keyPinned).toBe(true);
+      expect(res.pubkeyHex).toBe(pubHex);
+    }
+  });
+
+  it('rejects a forged signed=true boolean with bogus signature', () => {
+    const res = verifyMissionReportLocally({
+      mission_id: 'mis_fake',
+      signed: true,
+      signature_hex: '00'.repeat(64),
+      signer_pubkey_hex: pubHex,
+    }, pubHex);
+    expect(res.status).toBe('invalid');
+  });
+
+  it('rejects a tampered payload without re-signing', () => {
+    const rep = signReport({
+      domain: 'qec',
+      measured_steps: 1,
+      mission_id: 'mis_tamper',
+      status: 'aborted',
+    });
+    rep.measured_steps = 99;
+    const res = verifyMissionReportLocally(rep, pubHex);
+    expect(res.status).toBe('invalid');
+  });
+
+  it('rejects a valid signature from an unpinned signer key', () => {
+    const rep = signReport({
+      domain: 'qec',
+      measured_steps: 1,
+      mission_id: 'mis_wrong_key',
+      status: 'aborted',
+    });
+    const otherPubHex = ed.etc.bytesToHex(ed.getPublicKey(ed.etc.hexToBytes('33'.repeat(32))));
+    const res = verifyMissionReportLocally(rep, otherPubHex);
+    expect(res.status).toBe('invalid');
   });
 });

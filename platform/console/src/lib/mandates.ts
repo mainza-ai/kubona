@@ -204,3 +204,78 @@ export function verifySpendMandateLocally(mandate: SpendMandate): boolean {
     return false;
   }
 }
+
+export type MissionReportVerification =
+  | { status: 'unsigned' }
+  | { status: 'verified'; pubkeyHex: string; sha256: string; keyPinned: boolean }
+  | { status: 'invalid'; reason: string };
+
+const MISSION_SIG_META_KEYS = new Set([
+  'signed',
+  'signature_hex',
+  'signer_pubkey_hex',
+  'report_sha256',
+  'signature_error',
+  'signature_verified',
+]);
+
+function canonicalJsonValue(v: unknown): unknown {
+  if (Array.isArray(v)) {
+    return v.map(canonicalJsonValue);
+  }
+  if (v && typeof v === 'object') {
+    const src = v as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(src).sort()) {
+      if (src[k] !== undefined) {
+        out[k] = canonicalJsonValue(src[k]);
+      }
+    }
+    return out;
+  }
+  return v;
+}
+
+/**
+ * P0.3: Cryptographically verify a server-signed mission report in the browser
+ * against the exact canonical JSON byte-form signed by Go's signMissionReport.
+ * Never trusts the boolean `signed` flag without verifying SHA-256 + Ed25519.
+ */
+export function verifyMissionReportLocally(
+  report: Record<string, unknown> | null | undefined,
+  trustedPubkeyHex?: string | null,
+): MissionReportVerification {
+  if (!report || !report.signed) {
+    return { status: 'unsigned' };
+  }
+  const pubHex = typeof report.signer_pubkey_hex === 'string' ? report.signer_pubkey_hex.trim().toLowerCase() : '';
+  const sigHex = typeof report.signature_hex === 'string' ? report.signature_hex.trim().toLowerCase() : '';
+  const wantHash = typeof report.report_sha256 === 'string' ? report.report_sha256.trim().toLowerCase() : '';
+  if (pubHex.length !== 64 || sigHex.length !== 128) {
+    return { status: 'invalid', reason: 'missing or malformed Ed25519 signature/pubkey' };
+  }
+  const pinned = typeof trustedPubkeyHex === 'string' ? trustedPubkeyHex.trim().toLowerCase() : '';
+  if (pinned && pubHex !== pinned) {
+    return { status: 'invalid', reason: 'signer pubkey does not match trusted server key' };
+  }
+  try {
+    const stripped: Record<string, unknown> = {};
+    for (const k of Object.keys(report).sort()) {
+      if (MISSION_SIG_META_KEYS.has(k) || report[k] === undefined) continue;
+      stripped[k] = canonicalJsonValue(report[k]);
+    }
+    const material = new TextEncoder().encode(JSON.stringify(stripped));
+    const computedHash = bytesToHex(sha256(material));
+    if (wantHash && computedHash !== wantHash) {
+      return { status: 'invalid', reason: 'report SHA-256 mismatch' };
+    }
+    const pubKeyBytes = ed.etc.hexToBytes(pubHex);
+    const sigBytes = ed.etc.hexToBytes(sigHex);
+    if (!ed.verify(sigBytes, material, pubKeyBytes)) {
+      return { status: 'invalid', reason: 'Ed25519 signature verification failed' };
+    }
+    return { status: 'verified', pubkeyHex: pubHex, sha256: computedHash, keyPinned: Boolean(pinned) };
+  } catch {
+    return { status: 'invalid', reason: 'signature verification threw' };
+  }
+}

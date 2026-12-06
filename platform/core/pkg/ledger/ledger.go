@@ -104,10 +104,13 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // campaign_notebook (M1); 21 = bitemporal lab_claims + lab_disputes (M3);
 // 22 = durable leased lab_tasks queue + typed blackboard envelopes (M4);
 // 23 = server-owned missions, mission_steps, mission_events, mission_checkpoints
-// (ESTRA), experiment_atoms, literature_cache, and alien_proposals (Waves 5-6).
+// (ESTRA), experiment_atoms, literature_cache, and alien_proposals (Waves 5-6);
+// 24 = provenance_tier/job_id/baseline_run_id on qec_runs, provenance_tier/
+// verified_run_ids_json on lab_claims, and spec_sha256/approval_consumed_at on
+// experiment_plans (P0 trust gates).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 23
+const CurrentSchemaVersion = 24
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -846,6 +849,13 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE discovery_claims ADD COLUMN kind TEXT NOT NULL DEFAULT 'qec_code'`,
 		`ALTER TABLE qec_runs ADD COLUMN circuit_qubits INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE qec_runs ADD COLUMN d_circ INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE qec_runs ADD COLUMN provenance_tier TEXT NOT NULL DEFAULT 'server_measured'`,
+		`ALTER TABLE qec_runs ADD COLUMN job_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE qec_runs ADD COLUMN baseline_run_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE lab_claims ADD COLUMN provenance_tier TEXT NOT NULL DEFAULT 'server_measured'`,
+		`ALTER TABLE lab_claims ADD COLUMN verified_run_ids_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE experiment_plans ADD COLUMN spec_sha256 TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE experiment_plans ADD COLUMN approval_consumed_at TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range addColumns {
 		if err := execMigration(db, stmt, "duplicate column name"); err != nil {

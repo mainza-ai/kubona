@@ -285,7 +285,10 @@ func (s *Server) applyPlanEdits(sessionID string, plan *ledger.ExperimentPlan, e
 	}
 	var spec map[string]any
 	_ = json.Unmarshal([]byte(plan.SpecJSON), &spec)
-	policy, _ := s.loadAutonomyPolicy(sessionID)
+	policy, _, pErr := s.loadAutonomyPolicyStrict(sessionID)
+	if pErr != nil {
+		return nil, nil, fmt.Errorf("autonomy policy unreadable (fail-closed): %w", pErr)
+	}
 	risk := autonomy.Classify(autonomy.RiskInput{
 		Method: plan.Method, Spec: spec, BudgetUSD: plan.BudgetUSD,
 		Statement: plan.Statement, Target: campaign.TargetSystem,

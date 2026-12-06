@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -1392,17 +1394,64 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	if rounds == 0 {
 		rounds = int(numField(params, "rounds"))
 	}
-	shots := int64(numField(res, "shots"))
-	errorsCnt := int64(numField(res, "errors"))
-	ler := numField(res, "ler", "logical_error_rate")
-	ciLow := numField(res, "ci99_low", "ci_low")
-	ciHigh := numField(res, "ci99_high", "ci_high")
-	seedVal := int(numField(res, "seed"))
-	if seedVal == 0 {
-		seedVal = int(numField(params, "seed"))
+	hasNumField := func(m map[string]any, keys ...string) (float64, bool) {
+		for _, k := range keys {
+			if raw, ok := m[k]; ok && raw != nil {
+				switch v := raw.(type) {
+				case float64:
+					if !math.IsNaN(v) && !math.IsInf(v, 0) {
+						return v, true
+					}
+				case int:
+					return float64(v), true
+				case int64:
+					return float64(v), true
+				}
+			}
+		}
+		return 0, false
 	}
-	if seedVal == 0 {
-		seedVal = 7
+	shots := int64(numField(res, "shots"))
+	errorsCnt := int64(numField(res, "errors", "logical_errors"))
+	ler, hasLER := hasNumField(res, "ler", "logical_error_rate")
+	ciLow, hasCILow := hasNumField(res, "ci99_low", "ci_low")
+	ciHigh, hasCIHigh := hasNumField(res, "ci99_high", "ci_high")
+	ciLevel, hasCILevel := hasNumField(res, "ci_level")
+	if !hasCILevel || ciLevel <= 0 || ciLevel >= 1 {
+		if _, ok99 := res["ci99_low"]; ok99 {
+			ciLevel = 0.99
+		} else if pLvl, okP := hasNumField(params, "ci_level"); okP && pLvl > 0 && pLvl < 1 {
+			ciLevel = pLvl
+		} else {
+			ciLevel = 0.95
+		}
+	}
+	var seeds []int
+	if rawSeeds, ok := res["seeds"].([]any); ok {
+		for _, item := range rawSeeds {
+			if f, ok := item.(float64); ok && int(f) != 0 {
+				seeds = append(seeds, int(f))
+			}
+		}
+	}
+	if len(seeds) == 0 {
+		if rawSeeds, ok := params["seeds"].([]any); ok {
+			for _, item := range rawSeeds {
+				if f, ok := item.(float64); ok && int(f) != 0 {
+					seeds = append(seeds, int(f))
+				}
+			}
+		}
+	}
+	if len(seeds) == 0 {
+		seedVal := int(numField(res, "seed"))
+		if seedVal == 0 {
+			seedVal = int(numField(params, "seed"))
+		}
+		if seedVal == 0 {
+			seedVal = 7
+		}
+		seeds = []int{seedVal}
 	}
 	decoderLatencyUs := numField(res, "decoder_latency_us")
 	runtimeS := numField(res, "runtime_s")
@@ -1426,20 +1475,87 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	} else if j.JobType == "qec_magic_state_search" && verifiedMagic {
 		dProved = int(numField(res, "d", "d_lower_bound"))
 	}
+	baselineRunID := strField(params, "baseline_run_id")
+	if baselineRunID == "" {
+		baselineRunID = strField(res, "baseline_run_id")
+	}
+	parentRunID := strField(params, "parent_run_id")
+	if parentRunID == "" {
+		parentRunID = strField(res, "parent_run_id")
+	}
 	measStatus := "valid"
-	sciOutcome := "supports"
+	sciOutcome := "not-assessed"
 	if kVal <= 0 {
 		measStatus = "invalid"
 		sciOutcome = "degenerate_k0"
 		dProved = 0
-	} else if j.JobType == "qec_magic_state_search" && !verifiedMagic {
-		sciOutcome = "inconclusive"
-		dProved = 0
+	} else if j.JobType == "qec_memory_sim" {
+		if !hasLER || !hasCILow || !hasCIHigh || ler < 0 || ler > 1 || ciLow > ciHigh {
+			measStatus = "invalid"
+			sciOutcome = "not-assessed"
+			ler, ciLow, ciHigh = 0, 0, 0
+		} else if baselineRunID != "" {
+			if base, bErr := r.ledger.GetQecRun(baselineRunID); bErr == nil && base != nil && base.MeasurementStatus == "valid" && base.ProvenanceTier == "server_measured" {
+				if ciHigh < base.CILow {
+					sciOutcome = "supports"
+				} else if ciLow > base.CIHigh {
+					sciOutcome = "contradicts"
+				} else {
+					sciOutcome = "inconclusive"
+				}
+			} else {
+				sciOutcome = "inconclusive"
+			}
+		} else {
+			sciOutcome = "not-assessed"
+		}
+	} else if j.JobType == "qec_magic_state_search" {
+		if verifiedMagic {
+			sciOutcome = "supports"
+		} else {
+			sciOutcome = "inconclusive"
+			dProved = 0
+		}
+	} else if j.JobType == "qec_code_eval" {
+		if dProved > 0 {
+			sciOutcome = "supports"
+		} else {
+			sciOutcome = "inconclusive"
+		}
 	}
+	noiseParamsJSON := "{}"
+	if np, ok := res["noise"].(map[string]any); ok {
+		if b, err := json.Marshal(np); err == nil {
+			noiseParamsJSON = string(b)
+		}
+	} else if np, ok := params["noise_params"].(map[string]any); ok {
+		if b, err := json.Marshal(np); err == nil {
+			noiseParamsJSON = string(b)
+		}
+	}
+	decoderParamsJSON := "{}"
+	if dp, ok := params["decoder_params"].(map[string]any); ok {
+		if b, err := json.Marshal(dp); err == nil {
+			decoderParamsJSON = string(b)
+		}
+	}
+	gitSHA := strings.TrimSpace(os.Getenv("KUBONA_GIT_SHA"))
+	if gitSHA == "" {
+		if bi, ok := debug.ReadBuildInfo(); ok {
+			for _, s := range bi.Settings {
+				if s.Key == "vcs.revision" && s.Value != "" {
+					gitSHA = s.Value
+					break
+				}
+			}
+		}
+	}
+	hostName, _ := os.Hostname()
 	rec := ledger.QecRunRecord{
 		RunID:                "qec_" + j.ID,
 		SessionID:            j.SessionID,
 		CampaignID:           j.SessionID,
+		ParentRunID:          parentRunID,
 		CodeCanonicalHash:    codeHash,
 		CodeFamily:           family,
 		N:                    codeN,
@@ -1449,25 +1565,39 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		DCirc:                dCirc,
 		ScheduleID:           schedID,
 		NoiseModel:           noiseModel,
+		NoiseParamsJSON:      noiseParamsJSON,
 		Decoder:              decoder,
+		DecoderParamsJSON:    decoderParamsJSON,
 		PPhysical:            pPhys,
 		Rounds:               rounds,
 		Basis:                basis,
-		Seeds:                []int{seedVal},
+		GitSHA:               gitSHA,
+		EnvLockHash:          strings.TrimSpace(os.Getenv("KUBONA_ENV_LOCK_HASH")),
+		Seeds:                seeds,
+		Host:                 hostName,
+		Cores:                runtime.NumCPU(),
 		Shots:                shots,
 		Errors:               errorsCnt,
 		LogicalErrorRate:     ler,
 		CILow:                ciLow,
 		CIHigh:               ciHigh,
-		CILevel:              0.99,
+		CILevel:              ciLevel,
 		RuntimeS:             runtimeS,
 		ArtifactManifestHash: strField(res, "manifest_hash", "artifact_sha256"),
 		ExecutionStatus:      "completed",
 		MeasurementStatus:    measStatus,
 		ScientificOutcome:    sciOutcome,
+		ProvenanceTier:       "server_measured",
+		JobID:                j.ID,
+		BaselineRunID:        baselineRunID,
 		Notes:                fmt.Sprintf("auto-recorded from job %s (%s); decoder_latency_us=%.3f", j.ID, j.JobType, decoderLatencyUs),
 	}
-	_, _ = r.ledger.RecordQecRun(rec)
+	if _, err := r.ledger.RecordQecRun(rec); err != nil {
+		slog.Error("[jobs] failed to record qec_run", "job_id", j.ID, "run_id", rec.RunID, "session_id", j.SessionID, "error", err)
+		_, _ = r.ledger.AppendEventWithSpool(j.SessionID, "qec_run_record_failed", map[string]any{
+			"job_id": j.ID, "run_id": rec.RunID, "job_type": j.JobType, "error": err.Error(),
+		})
+	}
 }
 
 // releaseReservation returns a job's bound spend to its lab. Idempotent:

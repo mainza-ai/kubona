@@ -216,7 +216,12 @@ def test_valid_claim_lifecycle_and_automatic_retraction_on_reverify():
     pub_hex, sig_hex = sign_discovery_claim_ed25519(cl.claim_id, cl.artifact_sha256, cl.gates_digest, priv_hex)
     cl.operator_pubkey_hex = pub_hex
     cl.operator_signature_hex = sig_hex
-    rep2 = evaluate_seven_gates(cl, catalog=[])
+    # P0.8: self-carried untrusted key fails closed
+    rep_untrusted = evaluate_seven_gates(cl, catalog=[])
+    assert rep_untrusted["claimed"] is False
+    assert cl.status == "verified"
+    # Pinned trusted key promotes to claimed
+    rep2 = evaluate_seven_gates(cl, catalog=[], trusted_pubkeys_hex=[pub_hex])
     assert rep2["claimed"] is True
     assert cl.status == "claimed"
 

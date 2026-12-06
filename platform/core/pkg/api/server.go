@@ -1234,10 +1234,15 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"bytes_available": snap.AvailBytes,
 		}
 	}
+	signerPubHex := ""
+	if len(s.signerPubKey) > 0 {
+		signerPubHex = hex.EncodeToString(s.signerPubKey)
+	}
 	budget := llm.DefaultBudgetConfig()
 	writeJSONCached(w, r, http.StatusOK, map[string]any{
-		"catalog_digest": digest,
-		"tools":          json.RawMessage(body),
+		"catalog_digest":    digest,
+		"signer_pubkey_hex": signerPubHex,
+		"tools":             json.RawMessage(body),
 		"disk":           disk,
 		"harnesses":      harnesses,
 		"budget": map[string]any{
@@ -7000,8 +7005,8 @@ func (s *Server) rehydrateAutoloops() {
 		// AG-17: a restart must not silently resume work the user turned off.
 		// Rehydrate the engine so it stays visible, but force it paused and
 		// persist that state; the user resumes explicitly after enabling.
-		policy, _ := s.loadAutonomyPolicy(p.SessionID)
-		if policy.AgenticLocked || !policy.Agentic() {
+		policy, _, pErr := s.loadAutonomyPolicyStrict(p.SessionID)
+		if pErr != nil || policy.AgenticLocked || !policy.Agentic() {
 			engine.Pause()
 			s.persistLoopRow(engine)
 		}
