@@ -488,7 +488,7 @@ function energyChart(campaign: CampaignState): ChartSpec | undefined {
   if (points.length === 0) return undefined;
   const anchor = campaign.classical_anchor;
   const anchorEnergy = anchor?.fci_exact_energy;
-  const anchored = anchor?.anchor_computed === true && typeof anchorEnergy === 'number' && Number.isFinite(anchorEnergy);
+  const anchored = anchor?.anchor_computed !== false && typeof anchorEnergy === 'number' && Number.isFinite(anchorEnergy) && anchorEnergy !== 0;
 
   const energies = points.map((p) => p.y).sort((a, b) => a - b);
   const medianEnergy = energies[Math.floor(energies.length / 2)]!;

@@ -104,7 +104,7 @@ export function ApprovalPacketCard({
         </div>
       )}
 
-      <div className="flex items-center justify-between text-[12px] font-mono text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono text-muted">
         <span className="flex items-center space-x-1">
           <Clock className="w-3 h-3" />
           <span>Expires {packet.expiresAtIso}</span>

@@ -12,8 +12,8 @@ import { Separator } from '@/components/ui/Controls';
 export const StatusStrip = React.memo(function StatusStrip({ loops, error, streamLive, lastEventAt }: { loops: Loop[]; error?: string | null; streamLive?: boolean; lastEventAt?: string | null }) {
   const problem = useApiProblem();
   return (
-    <div className="flex min-h-8 min-w-0 items-center gap-2 overflow-x-auto border-t border-border bg-chrome px-3 py-1">
-      <div className="shrink-0">
+    <div className="flex min-h-8 min-w-0 max-w-full items-center gap-2 overflow-x-auto border-t border-border bg-chrome px-2 sm:px-3 py-1">
+      <div className="min-w-0 max-w-[60vw] sm:max-w-none shrink truncate">
         <BackendStatusBar compact />
       </div>
       <Separator vertical />
