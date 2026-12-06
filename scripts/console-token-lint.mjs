@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'platform', 'console', 'src');
 const BASELINE = path.join(ROOT, 'platform', 'contracts', 'console-token-baseline.json');
-const PATTERN = /text-slate-|bg-cyan-|rounded-md\b|text-\[(?:8|9|10)px\]/g;
+const PATTERN = /text-slate-|bg-cyan-|bg-rose-|rounded-md\b|text-\[(?:8|9|10)px\]/g;
 
 function walk(dir) {
   const out = [];

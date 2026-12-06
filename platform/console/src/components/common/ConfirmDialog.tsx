@@ -114,7 +114,7 @@ function DialogBody({
             data-settle={settled ? 'ready' : 'pending'}
             disabled={!canConfirm}
             className={`rounded-inset px-3 py-1.5 text-body-strong font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
-              danger ? 'bg-rose-600 text-on-accent hover:bg-rose-500' : 'bg-accent text-on-accent hover:bg-lit'
+              danger ? 'k-button k-button-danger' : 'bg-accent text-on-accent hover:bg-lit'
             }`}
           >
             {busy ? 'Working…' : confirmLabel}

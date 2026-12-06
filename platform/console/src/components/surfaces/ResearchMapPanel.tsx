@@ -136,14 +136,14 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge tone={status?.lacuna_enabled ? 'success' : 'neutral'}>
-              {status?.lacuna_enabled ? 'Lacuna enabled' : 'Lacuna default-off'}
+            <Badge tone={status === null ? 'neutral' : status.lacuna_enabled ? 'success' : 'neutral'}>
+              {status === null ? 'Lacuna status: unknown' : status.lacuna_enabled ? 'Lacuna enabled' : 'Lacuna default-off'}
             </Badge>
-            <Badge tone={status?.air_gapped ? 'warning' : 'info'}>
-              {status?.air_gapped ? 'Air-gap active' : 'Local network ok'}
+            <Badge tone={status === null ? 'neutral' : status.air_gapped ? 'warning' : 'info'}>
+              {status === null ? 'Network status: unknown' : status.air_gapped ? 'Air-gap active' : 'Local network ok'}
             </Badge>
-            <Badge tone="success">
-              {status?.mcp_literature_tools ?? 10} MCP tools
+            <Badge tone={status === null ? 'neutral' : 'success'}>
+              {status === null ? 'MCP tools: —' : `${status.mcp_literature_tools} MCP tools`}
             </Badge>
           </div>
         </div>

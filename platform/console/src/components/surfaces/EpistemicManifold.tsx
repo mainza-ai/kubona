@@ -211,16 +211,19 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
                 : 'bg-gradient-to-tr from-amber-600/90 via-orange-600/80 to-amber-500/90 text-on-accent'
             }`}
           >
-            {/* H4: the headline % is the corroborated amplitude mass α (not the
-                squared probability α² shown in the deep-math panel below).
-                Labelling the basis keeps the number while disambiguating it —
-                coherent because both views now name which power of α they show. */}
+            {/* P5.0: align headline probability with the Born-rule α² chart below,
+                and show amplitude α explicitly underneath so the two never disagree. */}
             <div className="text-[12px] uppercase font-bold tracking-widest opacity-85">
-              Confidence · α mass
+              Corroborated · α² prob
             </div>
-            <div className="text-display-small font-extrabold tracking-tight font-mono mt-0.5">
-              {hasLive && alphaNum != null ? `${Math.round(alphaNum * 100)}%` : '—'}
+            <div className="text-display-small font-extrabold tracking-tight font-mono tabular-nums mt-0.5">
+              {hasLive && alphaNum != null ? `${Math.round(alphaNum * alphaNum * 100)}%` : '—'}
             </div>
+            {hasLive && alphaNum != null && (
+              <div className="text-[12px] font-mono tabular-nums opacity-85">
+                α = {alphaNum.toFixed(3)}
+              </div>
+            )}
             <div className="text-[12px] font-medium opacity-95 mt-1">
               {hasLive ? (isVerified ? 'Verified True' : amplitudesEvaluated ? 'Evaluating' : 'Amplitudes pending') : 'Unverified'}
             </div>
