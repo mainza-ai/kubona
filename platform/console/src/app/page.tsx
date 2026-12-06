@@ -1919,7 +1919,7 @@ export default function Home() {
               meshTab,
               (id) => setMeshTab(id as typeof meshTab)
             )}
-            <div className="p-6 pb-20 max-w-6xl mx-auto">
+            <div className="p-4 sm:p-6 pb-28 max-w-6xl mx-auto">
               <ErrorBoundary key={`${surface}:${proofsTab}:${meshTab}`} label={`${surface} surface`} isolate>
               {surface === 'recorder' && (
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
@@ -2133,7 +2133,7 @@ export default function Home() {
       {!inspectorOpen && surface !== 'arena' && (
         <button
           onClick={() => { openInspector('details'); }}
-          className="fixed bottom-12 right-6 z-40 px-4 py-2.5 rounded-capsule bg-float border border-accent-edge hover:bg-fill-hover text-text shadow-[var(--shadow-float)] flex items-center space-x-2.5 group transition-colors duration-200"
+          className="fixed bottom-10 right-3 sm:bottom-12 sm:right-6 z-40 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-capsule bg-float border border-accent-edge hover:bg-fill-hover text-text shadow-[var(--shadow-float)] flex items-center space-x-2 group transition-colors duration-200"
           title={`Open Inspector (${SHORTCUTS.copilot})`}
         >
           <div className="relative">
@@ -2141,7 +2141,7 @@ export default function Home() {
             <span className="absolute -top-1 -right-1 w-2 h-2 rounded-capsule bg-success" />
           </div>
           <span className="text-label font-semibold text-label-secondary group-hover:text-text">Inspector</span>
-          <KeyHint>{SHORTCUTS.copilot}</KeyHint>
+          <span className="hidden sm:inline-flex"><KeyHint>{SHORTCUTS.copilot}</KeyHint></span>
         </button>
       )}
       <Dialog

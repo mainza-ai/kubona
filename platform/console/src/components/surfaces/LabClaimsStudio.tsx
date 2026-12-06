@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
+import { authWhoami, fetchAccess, hasOperatorBearer } from '@/lib/api';
 import {
   fetchLabClaims,
   fetchLabDisputes,
@@ -27,6 +28,7 @@ function claimTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 
 export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [claims, setClaims] = useState<LabClaimRecord[]>([]);
   const [disputes, setDisputes] = useState<LabDisputeRecord[]>([]);
+  const [authBlocked, setAuthBlocked] = useState(false);
   const [includeHistorical, setIncludeHistorical] = useState(false);
   const [includeProposed, setIncludeProposed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -58,6 +60,19 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
     const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
+      const access = await fetchAccess().catch(() => null);
+      if (seq !== loadSeqRef.current) return;
+      if (access?.mode === 'multi_lab' && !hasOperatorBearer()) {
+        const me = await authWhoami().catch(() => null);
+        if (seq !== loadSeqRef.current) return;
+        if (!me?.authenticated) {
+          setAuthBlocked(true);
+          setClaims([]);
+          setDisputes([]);
+          return;
+        }
+      }
+      setAuthBlocked(false);
       const [c, d] = await Promise.all([
         fetchLabClaims({
           session_id: sessionId || undefined,
@@ -214,6 +229,11 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         </div>
       </div>
 
+      {authBlocked && (
+        <div role="status" data-testid="claims-auth-notice" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink">
+          Sign in to a Lab (Operations → Laboratories) to load claims and disputes in this multi-lab deployment.
+        </div>
+      )}
       {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
       {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
       {reconcileSummary && (

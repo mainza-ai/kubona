@@ -754,7 +754,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
         </div>
         <div className="mt-3 flex flex-wrap gap-2 items-center">
           <select aria-label="Rerun session" value={rerunSessionId} onChange={(e) => { setRerunSessionId(e.target.value); setRerunRequestId(''); }} className="max-w-[18rem] rounded-control-compact bg-field border border-border px-2 py-1 text-label text-text">
-            {rerunSessions.length === 0 && <option value="" className="bg-surface text-text">no sessions — create one in Recorder</option>}
+            {rerunSessions.length === 0 && <option value="" className="bg-surface text-text">no sessions — create one in Campaigns</option>}
             {rerunSessions.map((s) => (
               <option key={s.id} value={s.id} className="bg-surface text-text">{s.title || s.id.slice(0, 8)}</option>
             ))}

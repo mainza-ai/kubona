@@ -13,7 +13,7 @@ import {
 } from '@/lib/api';
 import type { Lab } from '@/types';
 import { signLoginChallengeWithCustody } from '@/lib/mandates';
-import { peekSignerPubkeyHex } from '@/lib/custody';
+import { getOrCreateSigner, peekSignerPubkeyHex } from '@/lib/custody';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 
@@ -287,9 +287,26 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
               </Button>
             </div>
           ) : (
-            <span className="text-[12px] text-faint">
-              A browser key will be created for this browser when you sign in.
-            </span>
+            <div className="flex flex-wrap items-center gap-2 text-[12px] text-faint">
+              <span>A browser key will be created for this browser when you sign in.</span>
+              <Button
+                type="button"
+                size="compact"
+                variant="ghost"
+                disabled={busy !== null}
+                onClick={() => void (async () => {
+                  setBusy('keygen');
+                  try {
+                    const signer = await getOrCreateSigner();
+                    setBrowserKey(signer.publicKeyHex);
+                  } finally {
+                    setBusy(null);
+                  }
+                })()}
+              >
+                Generate browser key
+              </Button>
+            </div>
           )}
         </div>
       )}

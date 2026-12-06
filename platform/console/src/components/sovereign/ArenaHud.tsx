@@ -113,7 +113,7 @@ export const ArenaHud = React.memo(function ArenaHud({
       <div
         role="tablist"
         aria-label="Arena view mode"
-        className="bg-surface border border-border rounded-card sm:rounded-capsule p-0.5 flex items-center max-w-full overflow-x-auto scrollbar-none shrink-0 shadow-[var(--shadow-raised)]"
+        className="bg-surface border border-border rounded-card sm:rounded-capsule p-0.5 flex flex-wrap sm:flex-nowrap items-center min-w-0 max-w-full overflow-x-auto scrollbar-none shadow-[var(--shadow-raised)]"
       >
         {VIEW_MODES.filter((m) => showWorkbench || m.id !== 'workbench').map((m) => {
           const Icon = m.icon;
