@@ -106,20 +106,27 @@ type FrontierEntry struct {
 
 // FrontierMap holds the Pareto-undominated set and rejected/dominated counts (P3.6).
 type FrontierMap struct {
-	Frontier        []FrontierEntry `json:"frontier"`
-	AdmittedCount   int             `json:"admitted_count"`
-	RejectedUntrust int             `json:"rejected_untrusted_count"`
-	DominatedCount  int             `json:"dominated_count"`
+	Frontier              []FrontierEntry `json:"frontier"`
+	AdmittedCount         int             `json:"admitted_count"`
+	RejectedUntrust       int             `json:"rejected_untrusted_count"`
+	UnprovedDistanceCount int             `json:"unproved_distance_count"`
+	DominatedCount        int             `json:"dominated_count"`
 }
 
 // BuildFrontierMap computes the strict Pareto frontier over (smaller N, larger FOM,
 // lower CIHigh) exclusively from completed, valid, server_measured qec_runs (P3.6).
+// Runs that are server_measured but lack a proved distance (e.g. memory-only sims)
+// are counted under UnprovedDistanceCount rather than RejectedUntrust (GA-08).
 func BuildFrontierMap(runs []ledger.QecRunRecord) FrontierMap {
 	fm := FrontierMap{Frontier: []FrontierEntry{}}
 	eligible := make([]FrontierEntry, 0, len(runs))
 	for _, r := range runs {
-		if r.ExecutionStatus != "completed" || r.MeasurementStatus != "valid" || r.ProvenanceTier != "server_measured" || r.N <= 0 || r.K <= 0 || r.DProved <= 0 {
+		if r.ExecutionStatus != "completed" || r.MeasurementStatus != "valid" || r.ProvenanceTier != "server_measured" {
 			fm.RejectedUntrust++
+			continue
+		}
+		if r.N <= 0 || r.K <= 0 || r.DProved <= 0 {
+			fm.UnprovedDistanceCount++
 			continue
 		}
 		fom := float64(r.K*r.DProved*r.DProved) / float64(r.N)

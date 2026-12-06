@@ -400,13 +400,14 @@ export function QecDiscoveryStudio({
   };
 
   const handleLintRun = async (run: QecRunRecord) => {
+    const ciPct = Math.round((typeof run.ci_level === 'number' && run.ci_level > 0 && run.ci_level < 1 ? run.ci_level : 0.99) * 100);
     const summaryMd = [
       `# QEC Run ${run.run_id}`,
-      `- Family: ${run.code_family || 'css'} [[${run.n}, ${run.k}, ${run.d_proved || '?'}]] (${run.run_id})`,
-      `- Schedule: ${run.schedule_id} | Decoder: ${run.decoder} | Noise: ${run.noise_model} (p=${run.p_physical}, r=${run.rounds}, basis=${run.basis}, ${run.run_id})`,
+      `- Family: ${run.code_family || 'css'} [[${run.n}, ${run.k}, ${run.d_proved || '?'}]] (run_id=${run.run_id})`,
+      `- Schedule: ${run.schedule_id} | Decoder: ${run.decoder} | Noise: ${run.noise_model} (p=${run.p_physical}, r=${run.rounds}, basis=${run.basis}, run_id=${run.run_id})`,
       run.shots > 0
-        ? `- Measured LER: ${run.logical_error_rate.toFixed(6)} (${run.errors}/${run.shots}), Wilson CI [${run.ci_low.toFixed(6)}, ${run.ci_high.toFixed(6)}] (${run.run_id})`
-        : `- Distance proof: d_proved=${run.d_proved || '?'} (${run.run_id})`,
+        ? `- Measured LER: ${run.logical_error_rate.toFixed(6)} (${run.errors}/${run.shots}), ${ciPct}% Wilson CI [${run.ci_low.toFixed(6)}, ${run.ci_high.toFixed(6)}] (run_id=${run.run_id})`
+        : `- Distance proof: d_proved=${run.d_proved || '?'} (run_id=${run.run_id})`,
       `- Status: ${run.execution_status} / ${run.measurement_status} / ${run.scientific_outcome}`,
     ].join('\n');
     setReportText(summaryMd);
@@ -804,8 +805,36 @@ export function QecDiscoveryStudio({
           <Button
             size="compact"
             variant="secondary"
-            pending={busyPreset === 'heron_d3'}
+            pending={busyPreset === 'surface_si1000_d3'}
             disabled={busyPreset !== null || !sessionId}
+            onClick={() =>
+              void runPreset('surface_si1000_d3', 'SI1000 Surface d=3 (zero QPU)', [
+                {
+                  kind: 'qec_memory_sim',
+                  family: 'rotated_surface',
+                  distance: 3,
+                  rounds: 2,
+                  shots: 2000,
+                  decoder: 'pymatching',
+                  noise_model: 'si1000',
+                  p_physical: 0.003,
+                  seed: 7,
+                },
+              ])
+            }
+          >
+            SI1000 Surface d=3 (zero QPU)
+          </Button>
+          <Button
+            size="compact"
+            variant="secondary"
+            pending={busyPreset === 'heron_d3'}
+            disabled={busyPreset !== null || !sessionId || !heronJob?.calibrationSnapshotId}
+            title={
+              !heronJob?.calibrationSnapshotId
+                ? 'Requires a live Heron calibration snapshot recorded in the ledger.'
+                : undefined
+            }
             onClick={() =>
               void runPreset('heron_d3', 'Heron-r2 (latest ledger snapshot) Surface d=3', [
                 {
@@ -1311,6 +1340,7 @@ export function QecDiscoveryStudio({
                       estimate={lead.logical_error_rate}
                       ciLow={lead.ci_low}
                       ciHigh={lead.ci_high}
+                      ciLevel={typeof lead.ci_level === 'number' && lead.ci_level > 0 && lead.ci_level < 1 ? lead.ci_level : 0.99}
                       provenance={lead.measurement_status === 'valid' ? 'measured' : 'unverified'}
                       runId={lead.run_id}
                       onInspectRun={(rid) => {

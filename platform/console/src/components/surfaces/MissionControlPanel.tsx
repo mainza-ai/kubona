@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { DiscoveryObservatory } from '@/components/data/DiscoveryObservatory';
-import { fetchCapabilities } from '@/lib/api';
+import { fetchAutonomyPolicy, fetchCapabilities, updateAutonomyPolicy } from '@/lib/api';
 import { verifyMissionReportLocally } from '@/lib/mandates';
 import {
   cloneMission,
@@ -41,6 +41,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
   const [pinnedSignerPubkey, setPinnedSignerPubkey] = useState<string>('');
+  const [executeMode, setExecuteMode] = useState<'suggest' | 'approve' | 'act' | 'notify'>('approve');
+  const [autonomyBusy, setAutonomyBusy] = useState(false);
   const viewedAtRef = useRef<number>(0);
   const missionsRef = useRef<Mission[]>([]);
   const visibleMissions = sessionId ? missions : [];
@@ -59,6 +61,40 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     }
     return depth !== 0 ? 'Unbalanced parentheses: close every "(" before saving.' : '';
   })();
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let active = true;
+    fetchAutonomyPolicy(sessionId)
+      .then((res) => {
+        const mode = res?.policy?.stages?.execute;
+        if (active && (mode === 'suggest' || mode === 'approve' || mode === 'act' || mode === 'notify')) {
+          setExecuteMode(mode);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
+
+  const handleSetExecuteMode = useCallback(async (nextMode: 'suggest' | 'approve' | 'act' | 'notify') => {
+    if (!sessionId) return;
+    setAutonomyBusy(true);
+    setError('');
+    setNotice('');
+    const res = await updateAutonomyPolicy(sessionId, {
+      stages: { execute: nextMode },
+      agentic_enabled: true,
+    });
+    if (!res.ok) {
+      setError(res.error);
+    } else {
+      setExecuteMode(nextMode);
+      setNotice(`Session execute autonomy updated to "${nextMode}".`);
+    }
+    setAutonomyBusy(false);
+  }, [sessionId]);
 
   const load = useCallback(async () => {
     if (!sessionId) return;
@@ -301,20 +337,53 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     <section aria-labelledby="mission-control-title" className="space-y-4 pb-24">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 id="mission-control-title" className="text-title font-semibold text-text">Mission Control</h1>
+          <h2 id="mission-control-title" className="text-title font-semibold text-text">Mission Control</h2>
           <p className="text-body text-muted">
             Server-owned autonomous research missions with SQLite lease control, ESTRA workspace checkpoints,
             Fold/Unfold step cards, Blame-Before-Repair routing, measured oversight time, and Ed25519-signed reports.
           </p>
         </div>
         {sessionId && (
-          <Button size="compact" variant="ghost" onClick={() => void load()} disabled={busy}>
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              label="Execute autonomy"
+              value={executeMode}
+              disabled={autonomyBusy}
+              onChange={(e) => void handleSetExecuteMode(e.target.value as 'suggest' | 'approve' | 'act' | 'notify')}
+              options={[
+                { value: 'approve', label: 'approve (explicit)' },
+                { value: 'act', label: 'act (local $0 auto)' },
+                { value: 'notify', label: 'notify' },
+                { value: 'suggest', label: 'suggest (manual)' },
+              ]}
+            />
+            <Button size="compact" variant="ghost" onClick={() => void load()} disabled={busy}>
+              Refresh
+            </Button>
+          </div>
         )}
       </header>
 
-      {error && <p role="alert" className="text-body text-danger">Mission state unavailable: {error}</p>}
+      {error && (
+        <div role="alert" className="rounded-row border border-danger-edge bg-danger-wash p-3 space-y-2 text-body text-danger-ink">
+          <p>Mission state unavailable: {error}</p>
+          {sessionId && /autonomy|approve|explicit approval/i.test(error) && executeMode !== 'act' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="compact"
+                variant="primary"
+                pending={autonomyBusy}
+                onClick={() => void handleSetExecuteMode('act')}
+              >
+                Enable act mode for local $0 steps
+              </Button>
+              <span className="text-caption text-muted">
+                Allows bounded local-simulator mission steps under session guardrails (paid hardware still requires mandates).
+              </span>
+            </div>
+          )}
+        </div>
+      )}
       {notice && <p role="status" className="text-caption font-code text-info-ink">{notice}</p>}
 
       {sessionId && (

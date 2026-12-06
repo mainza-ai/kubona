@@ -82,7 +82,7 @@ describe('QecDiscoveryStudio in a real browser', () => {
     expect(screen.container.textContent ?? '').toContain('LER with Wilson CI');
   });
 
-  it('dispatches a real Heron-r2 ledger-calibrated preset via /api/experiments', async () => {
+  it('disables Heron-r2 without a live calibration snapshot and dispatches SI1000 Surface d=3 via /api/experiments', async () => {
     const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const parsed = new URL(String(url));
@@ -93,10 +93,10 @@ describe('QecDiscoveryStudio in a real browser', () => {
         body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
       });
       if (method === 'POST' && parsed.pathname === '/api/experiments') {
-        return { ok: true, status: 200, json: async () => ({ job: makeJob('job-live-heron', 'qec_memory_sim', { ler: 0.015 }) }) };
+        return { ok: true, status: 200, json: async () => ({ job: makeJob('job-live-si1000', 'qec_memory_sim', { ler: 0.015 }) }) };
       }
       if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
-        return { ok: true, status: 200, json: async () => ({ job: makeJob('job-live-heron', 'qec_memory_sim', { ler: 0.015 }) }) };
+        return { ok: true, status: 200, json: async () => ({ job: makeJob('job-live-si1000', 'qec_memory_sim', { ler: 0.015 }) }) };
       }
       return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
     });
@@ -106,13 +106,16 @@ describe('QecDiscoveryStudio in a real browser', () => {
       <QecDiscoveryStudio sessionId="sess-qec" jobs={[]} onRefresh={onRefresh} />,
     );
 
-    await screen.getByRole('button', { name: /Heron-r2 Surface d=3/ }).click();
+    // GA-01: Heron-r2 preset must be disabled when no live calibration snapshot exists.
+    await expect.element(screen.getByRole('button', { name: /Heron-r2 Surface d=3/ })).toBeDisabled();
+
+    await screen.getByRole('button', { name: /SI1000 Surface d=3/ }).click();
     await expect.poll(() => onRefresh.mock.calls.length, { timeout: 10000 }).toBe(1);
     const post = calls.find((c) => c.method === 'POST' && c.path === '/api/experiments');
     expect(post).toBeTruthy();
     const spec = (post?.body as { spec?: Record<string, unknown> })?.spec;
     expect(spec?.kind).toBe('qec_memory_sim');
-    expect(spec?.noise_model).toBe('heron_calibration');
+    expect(spec?.noise_model).toBe('si1000');
     // P5.0: never fabricate a hard-coded calibration_snapshot_id when no live snapshot exists.
     expect(spec?.calibration_snapshot_id).toBeUndefined();
     expect(screen.container.textContent ?? '').not.toContain('cal_8f65e57d6f49');

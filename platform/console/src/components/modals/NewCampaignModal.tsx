@@ -217,29 +217,27 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
         ref={modalRef}
         className="w-full max-w-2xl bg-float border border-border-strong rounded-sheet shadow-[var(--shadow-float)] overflow-hidden transform transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] animate-in fade-in zoom-in-95 duration-150 backdrop-blur-2xl flex flex-col max-h-[90vh]"
       >
-        {/* Apple-style Window Header */}
+        {/* Modal Header (GA-06: semantic close control, no traffic-light dots) */}
         <div className="h-11 px-5 border-b border-border bg-surface flex items-center justify-between select-none shrink-0">
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={onClose}
-              disabled={isSubmitting}
-              aria-label="Close dialog"
-              className="w-3 h-3 rounded-capsule bg-[#FF5F56] hover:brightness-110 active:brightness-90 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] flex items-center justify-center group disabled:opacity-50"
-            >
-              <X className="w-2 h-2 text-black/70 opacity-0 group-hover:opacity-100 transition-opacity" />
-            </button>
-            <div className="w-3 h-3 rounded-capsule bg-[#FFBD2E] opacity-75" />
-            <div className="w-3 h-3 rounded-capsule bg-[#27C93F] opacity-75" />
-          </div>
           <span className="text-label font-semibold text-label-secondary font-sans tracking-wide flex items-center space-x-1.5">
             <Sparkles className="w-3.5 h-3.5 text-accent-ink" />
             <span>New Scientific Research Campaign</span>
           </span>
-          <div className="w-12" />
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Close new campaign dialog"
+            className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-caption text-muted hover:text-text hover:bg-fill-hover transition-[color,background-color] disabled:opacity-50"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Close</span>
+          </button>
         </div>
 
-        {/* Modal Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-6 flex-1">
+        {/* Modal Form Body (GA-06: scrollable content with sticky visible footer) */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-6 overflow-y-auto space-y-5 flex-1">
           {/* Header Introduction */}
           <div>
             <h2 id="new-campaign-title" className="text-subtitle font-bold text-text tracking-tight">
@@ -423,9 +421,10 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
               Campaign creation refused — nothing created ({submitError}).
             </div>
           )}
+          </div>
 
-          {/* Form Actions Footer */}
-          <div className="pt-2 border-t border-border flex items-center justify-between">
+          {/* Sticky Form Actions Footer (always above fold at 1440x900) */}
+          <div className="px-6 py-3 border-t border-border bg-surface flex items-center justify-between shrink-0">
             <button
               type="button"
               onClick={onClose}
