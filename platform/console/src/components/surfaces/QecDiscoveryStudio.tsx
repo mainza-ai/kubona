@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, SearchField, Select, TextArea } from '@/components/ui/Forms';
+import { QuantileDotplot } from '@/components/data/QuantileDotplot';
+import { RobustnessMatrix, type RobustnessCell } from '@/components/data/RobustnessMatrix';
 import {
   appendQecNotebook,
   checkHaveWeTried,
@@ -1285,6 +1287,49 @@ export function QecDiscoveryStudio({
             </div>
             );
           })()}
+
+          {qecRuns.filter((r) => r.shots > 0).length > 0 && (
+            <div className="space-y-3" data-testid="qec-uncertainty-and-robustness">
+              {(() => {
+                const measuredRuns = qecRuns.filter((r) => r.shots > 0);
+                const lead = measuredRuns[0];
+                const robustnessCells: RobustnessCell[] = measuredRuns.slice(0, 24).map((r) => ({
+                  runId: r.run_id,
+                  decoder: r.decoder || 'unknown',
+                  noiseModel: r.noise_model || 'unknown',
+                  seedsCount: Array.isArray(r.seeds) ? r.seeds.length : 0,
+                  shots: r.shots,
+                  ler: r.logical_error_rate,
+                  ciLow: r.ci_low,
+                  ciHigh: r.ci_high,
+                  provenance: r.measurement_status === 'valid' ? 'measured' : 'unverified',
+                }));
+                return (
+                  <>
+                    <QuantileDotplot
+                      label={`${lead.code_family || 'QEC'} [[${lead.n},${lead.k},${lead.d_proved || '?'}]] Uncertainty`}
+                      estimate={lead.logical_error_rate}
+                      ciLow={lead.ci_low}
+                      ciHigh={lead.ci_high}
+                      provenance={lead.measurement_status === 'valid' ? 'measured' : 'unverified'}
+                      runId={lead.run_id}
+                      onInspectRun={(rid) => {
+                        const target = qecRuns.find((r) => r.run_id === rid);
+                        if (target) void handleLintRun(target);
+                      }}
+                    />
+                    <RobustnessMatrix
+                      cells={robustnessCells}
+                      onSelectRun={(rid) => {
+                        const target = qecRuns.find((r) => r.run_id === rid);
+                        if (target) void handleLintRun(target);
+                      }}
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
 
