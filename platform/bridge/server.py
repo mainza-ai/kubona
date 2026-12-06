@@ -1586,8 +1586,13 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 elif noise_kind in ("biased", "biased_noise"):
                     eta = float(spec.get("eta", 10.0))
                     nm = biased_noise(p_err, eta=eta)
-                else:
+                elif noise_kind in ("si1000", "si_1000", "sd6", "circuit_level", "phenomenological", "code_capacity"):
                     nm = si1000_noise(p_err)
+                else:
+                    raise ValueError(
+                        f"unknown QEC noise_model {noise_kind!r}; expected one of "
+                        "si1000, uniform_depolarizing, biased, heron_calibration, sd6, phenomenological, code_capacity"
+                    )
 
                 rounds = int(spec.get("rounds", 3))
                 shots = int(spec.get("shots", 1000))

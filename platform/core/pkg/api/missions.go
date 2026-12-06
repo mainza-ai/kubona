@@ -54,6 +54,8 @@ func canonicalMissionDomain(raw string) (string, bool) {
 		return "advantage", true
 	case "ml":
 		return "ml", true
+	case "paper", "publication":
+		return "paper", true
 	default:
 		return "", false
 	}
@@ -694,6 +696,12 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 				}
 			}
 		} else {
+			if s.ledger != nil {
+				if dup, derr := s.ledger.MissionExistsInOtherSession(sessionID, mid); derr == nil && dup {
+					WriteAPIError(w, "request_conflict", "mission_id is already used by another session", map[string]any{"mission_id": mid})
+					return
+				}
+			}
 			if trimmedStatus != "" && trimmedStatus != "draft" {
 				WriteAPIError(w, "bad_request", fmt.Sprintf("new missions must start in 'draft' status (got %q); use /start and lifecycle actions", trimmedStatus), map[string]any{
 					"requested_status": trimmedStatus,
@@ -741,6 +749,13 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 		sinceSeq, _ := strconv.ParseInt(r.URL.Query().Get("since_seq"), 10, 64)
+		if sinceSeq <= 0 {
+			if lastID := strings.TrimSpace(r.Header.Get("Last-Event-ID")); lastID != "" {
+				if parsed, perr := strconv.ParseInt(lastID, 10, 64); perr == nil && parsed > 0 {
+					sinceSeq = parsed
+				}
+			}
+		}
 		events, err := s.ledger.ListMissionEvents(mid, sinceSeq, 200)
 		if err != nil {
 			WriteAPIError(w, "internal", "mission events query failed", nil)
@@ -1113,12 +1128,19 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "status": "aborted", "report": rep})
 
 	case "clone":
-		// P1.1: a terminal mission is immutable, but the operator must be able
-		// to retry the same scientific question after a repair without editing
-		// the old record. A clone is a new mission that names its parent; the
-		// original status, steps, report and signature stay untouched.
+		// P1.1 / P1.3: a terminal mission is immutable, and only terminal missions
+		// (aborted|completed|failed) can be cloned into a fresh draft so active
+		// runners never fork un-settled state.
 		if r.Method != http.MethodPost {
 			WriteAPIError(w, "method_not_allowed", "clone supports POST", nil)
+			return
+		}
+		switch row.Status {
+		case "aborted", "completed", "failed":
+		default:
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("only terminal missions (aborted|completed|failed) can be cloned; current status is %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "clone",
+			})
 			return
 		}
 		var body struct {
@@ -1178,6 +1200,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		cloneDoc["cloned_from"] = mid
 		cloneDoc["created_at"] = now
 		cloneDoc["updated_at"] = now
+		cloneCheckpoint := 0
 		resumedFrom := strings.TrimSpace(body.FromCheckpoint)
 		if resumedFrom != "" {
 			var found *ledger.MissionCheckpointRow
@@ -1195,6 +1218,8 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				WriteAPIError(w, "not_found", "checkpoint not found on the source mission", map[string]any{"checkpoint_id": resumedFrom})
 				return
 			}
+			cloneCheckpoint = found.StepIndex
+			cloneDoc["checkpoint"] = found.StepIndex
 			cloneDoc["resumed_from_checkpoint"] = found.CheckpointID
 			if len(found.State) > 0 {
 				var state any
@@ -1212,6 +1237,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			Status:       "draft",
 			NoveltyClass: row.NoveltyClass,
 			RiskLevel:    row.RiskLevel,
+			Checkpoint:   cloneCheckpoint,
 			CreatedAt:    now,
 			UpdatedAt:    now,
 		}
@@ -1451,6 +1477,26 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		startedAt := time.Now().UTC().Format(time.RFC3339)
 
 		// RT-02: never default to "completed"; start as "running" and require measured evidence.
+		// P1.4: renew active lease during step execution, carry prior step's blame
+		// forward for informed retry/repair, and persist a durable 'running' step
+		// row before dispatch so crash recovery can reconcile orphan steps.
+		if s.ledger != nil && row.LeaseOwner != "" {
+			_, _ = s.ledger.RenewMissionLease(sessionID, mid, row.LeaseOwner, 5*time.Minute)
+			row.LeaseUntil = time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339)
+		}
+		if body.Payload == nil {
+			body.Payload = map[string]any{}
+		}
+		if prevBlame, ok := doc["last_blame"]; ok && prevBlame != nil {
+			if _, has := body.Payload["prior_blame"]; !has {
+				body.Payload["prior_blame"] = prevBlame
+			}
+		}
+		if resumedState, ok := doc["resumed_state"]; ok && resumedState != nil {
+			if _, has := body.Payload["resumed_state"]; !has {
+				body.Payload["resumed_state"] = resumedState
+			}
+		}
 		stepRow := ledger.MissionStepRow{
 			StepID:    stepID,
 			MissionID: mid,
@@ -1460,13 +1506,42 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			Summary:   fmt.Sprintf("Server-orchestrated %s step #%d", stepAction, nextIdx),
 			StartedAt: startedAt,
 		}
+		persistedRunning := false
+		if s.ledger != nil {
+			if aerr := s.ledger.AppendMissionStep(stepRow); aerr != nil {
+				if errors.Is(aerr, ledger.ErrMissionConflict) {
+					WriteAPIError(w, "request_conflict", "concurrent mission step index conflict", map[string]any{
+						"mission_id": mid, "step_id": stepID, "step_index": nextIdx,
+					})
+					return
+				}
+				WriteAPIError(w, "internal", "failed to persist running mission step", nil)
+				return
+			}
+			persistedRunning = true
+		}
 
-		// P1.3: experiment and QEC steps run on the real job rail so their
-		// evidence is replayable from the ledger. Math/advantage/ML keep the
-		// bridge adapter (no job type exists for them) and are labelled
-		// evidence_mode=in_process.
+		// P1.3 / P1.6: paper missions advance through the 11-stage server-owned
+		// publication state machine; experiment and QEC steps run on the real job
+		// rail so their evidence is replayable from the ledger. Math/advantage/ML
+		// keep the bridge adapter and are labelled evidence_mode=in_process.
 		var bridgeResult map[string]any
-		if anchored, handled := s.runMissionExperimentJob(r.Context(), sessionID, row.Domain, nextIdx, body.Payload); handled {
+		if row.Domain == "paper" {
+			paperOut := s.runPaperMissionStep(sessionID, mid, nextIdx, doc, body.Payload)
+			stepRow.Status = paperOut.Status
+			stepRow.Summary = paperOut.Summary
+			stepRow.Reason = paperOut.Reason
+			stepRow.JobID = paperOut.JobID
+			if paperOut.Evidence != nil {
+				stepRow.Evidence, _ = json.Marshal(paperOut.Evidence)
+			}
+			if paperOut.Blame != nil {
+				stepRow.Blame, _ = json.Marshal(paperOut.Blame)
+			}
+			if paperOut.FoldedCard != nil {
+				stepRow.FoldedCard, _ = json.Marshal(paperOut.FoldedCard)
+			}
+		} else if anchored, handled := s.runMissionExperimentJob(r.Context(), sessionID, row.Domain, nextIdx, body.Payload); handled {
 			stepRow.Status = anchored.Status
 			if anchored.Summary != "" {
 				stepRow.Summary = anchored.Summary
@@ -1566,7 +1641,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		stepRow.EndedAt = time.Now().UTC().Format(time.RFC3339)
 
 		if s.ledger != nil {
-			if aerr := s.ledger.AppendMissionStep(stepRow); aerr != nil {
+			if persistedRunning {
+				if uerr := s.ledger.UpdateMissionStep(stepRow); uerr != nil {
+					WriteAPIError(w, "internal", "failed to settle mission step", nil)
+					return
+				}
+			} else if aerr := s.ledger.AppendMissionStep(stepRow); aerr != nil {
 				if errors.Is(aerr, ledger.ErrMissionConflict) {
 					WriteAPIError(w, "request_conflict", "concurrent mission step index conflict", map[string]any{
 						"mission_id": mid, "step_id": stepID, "step_index": nextIdx,
@@ -1583,6 +1663,17 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				BranchLabel:  "main",
 				State:        stepRow.FoldedCard,
 			})
+		}
+
+		if stepRow.Status == "failed" || stepRow.Status == "blocked" {
+			if len(stepRow.Blame) > 0 {
+				var bObj any
+				if json.Unmarshal(stepRow.Blame, &bObj) == nil {
+					doc["last_blame"] = bObj
+				}
+			}
+		} else {
+			delete(doc, "last_blame")
 		}
 
 		row.Checkpoint = nextIdx

@@ -25,6 +25,12 @@ def _cache_db_path() -> Path:
 
 # Keep module-level attribute for backwards compatibility in tests/callers.
 CACHE_DB_PATH = _cache_db_path()
+_LAST_LITERATURE_OUTAGES: Dict[str, str] = {}
+
+
+def get_last_literature_outages() -> Dict[str, str]:
+    """Return upstream literature outage errors recorded on the most recent calls (P1.5)."""
+    return dict(_LAST_LITERATURE_OUTAGES)
 
 
 def _init_db():
@@ -116,12 +122,13 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
                     "cited_by_count": 0,
                     "cached": False,
                 })
-    except Exception:
-        # Offline: return nothing. Fabricated "fallback papers" shipped here
-        # once (real IDs, invented context) and were even cached as hits —
-        # search results must only ever contain fetched records. The offline
-        # reference set lives in the wiki (arXiv:1304.3061), not in results.
+    except Exception as exc:
+        # Offline: return nothing, but record the upstream outage so callers can
+        # distinguish "upstream unreachable" from "0 matching papers" (P1.5).
+        _LAST_LITERATURE_OUTAGES["arxiv"] = f"{type(exc).__name__}: {exc}"
         results = []
+    else:
+        _LAST_LITERATURE_OUTAGES.pop("arxiv", None)
 
 
     # Cache successes only: caching an outage's empty result would
@@ -190,10 +197,12 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
                     "cited_by_count": work.get("cited_by_count", 0) or 0,
                     "cached": False,
                 })
-    except Exception:
-        # Offline: return nothing (see arXiv note above — no fabricated
-        # records, ever).
+    except Exception as exc:
+        # Offline: return nothing, but record the upstream outage (P1.5).
+        _LAST_LITERATURE_OUTAGES["openalex"] = f"{type(exc).__name__}: {exc}"
         results = []
+    else:
+        _LAST_LITERATURE_OUTAGES.pop("openalex", None)
 
 
     if results:

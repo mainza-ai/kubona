@@ -1,7 +1,31 @@
 {
-  "digest": "09e8a2fc2ab2c8f621907f2db2a8145ecaf39ce81c1bfbcc7c5225040512b457",
+  "digest": "c7da626b9f47037b7d93f97f187f90fbddd797c6d74487e13652a343871cfb19",
   "generated_by": "go test ./pkg/api/ -run TestToolCatalogMatchesCheckedIn -update",
   "tools": [
+    {
+      "name": "create_hypothesis",
+      "capability": "hypotheses:write",
+      "read_only": false,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "create_mission",
+      "capability": "missions:write",
+      "read_only": false,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "create_plan",
+      "capability": "plans:write",
+      "read_only": false,
+      "roles": [
+        "copilot"
+      ]
+    },
     {
       "name": "evidence_continue",
       "capability": "evidence:read",
@@ -50,6 +74,14 @@
       ]
     },
     {
+      "name": "get_mission_report",
+      "capability": "missions:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
       "name": "have_we_tried",
       "capability": "qec:read",
       "read_only": true,
@@ -94,6 +126,14 @@
       ]
     },
     {
+      "name": "list_manuscripts",
+      "capability": "manuscripts:read",
+      "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
       "name": "list_missions",
       "capability": "missions:read",
       "read_only": true,
@@ -113,6 +153,14 @@
       "name": "load_skill",
       "capability": "skills:read",
       "read_only": true,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "pause_mission",
+      "capability": "missions:write",
+      "read_only": false,
       "roles": [
         "copilot"
       ]
@@ -164,6 +212,30 @@
     {
       "name": "run_experiment",
       "capability": "experiments:submit-local",
+      "read_only": false,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "start_mission",
+      "capability": "missions:write",
+      "read_only": false,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "step_mission",
+      "capability": "missions:execute",
+      "read_only": false,
+      "roles": [
+        "copilot"
+      ]
+    },
+    {
+      "name": "stop_mission",
+      "capability": "missions:write",
       "read_only": false,
       "roles": [
         "copilot"

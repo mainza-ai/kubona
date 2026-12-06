@@ -29,9 +29,13 @@ export async function saveMission(
   return saveSessionMission(sessionId, mission);
 }
 
-/** Same-origin/absolute URL for the mission event stream. */
-export function missionEventsUrl(sessionId: string, missionId: string): string {
-  return `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions/${encodeURIComponent(missionId)}/events`;
+/** Same-origin/absolute URL for the mission event stream (supports since_seq resume). */
+export function missionEventsUrl(sessionId: string, missionId: string, sinceSeq?: number): string {
+  const base = `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/missions/${encodeURIComponent(missionId)}/events`;
+  if (typeof sinceSeq === 'number' && Number.isFinite(sinceSeq) && sinceSeq > 0) {
+    return `${base}?since_seq=${Math.floor(sinceSeq)}`;
+  }
+  return base;
 }
 
 /** Clone a terminal (or any) mission into a fresh draft, optionally from a checkpoint. */

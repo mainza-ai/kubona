@@ -533,6 +533,9 @@ func NewServer(
 	if err := initAuthSessionTable(l.DB()); err != nil {
 		slog.Error("[Auth] session table init failed; login will refuse until the ledger is writable", "error", err)
 	}
+	if reconciled, rerr := l.ReconcileOrphanMissionSteps(); rerr == nil && reconciled > 0 {
+		slog.Info("[Missions] reconciled orphan running steps on startup", "count", reconciled)
+	}
 	return s
 }
 

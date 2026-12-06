@@ -104,14 +104,38 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     } catch {
       return;
     }
-    source.onmessage = () => {
+    const scheduleRefresh = () => {
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
         void load();
       }, 400);
     };
+    // P1.2: kubonad emits named SSE events (`event: mission_step_recorded`, etc.);
+    // EventSource.onmessage only catches unnamed `message` events, so bind all
+    // lifecycle event names explicitly in addition to onmessage.
+    const namedEvents = [
+      'mission_saved',
+      'mission_started',
+      'mission_paused',
+      'mission_resumed',
+      'mission_aborted',
+      'mission_approved',
+      'mission_checkpoint_saved',
+      'mission_step_recorded',
+      'mission_cloned',
+      'mission_waiting_approval',
+      'mission_completed',
+      'mission_failed',
+    ];
+    source.onmessage = scheduleRefresh;
+    for (const evName of namedEvents) {
+      source.addEventListener(evName, scheduleRefresh);
+    }
     return () => {
+      for (const evName of namedEvents) {
+        source?.removeEventListener(evName, scheduleRefresh);
+      }
       source?.close();
       if (timer) clearTimeout(timer);
     };

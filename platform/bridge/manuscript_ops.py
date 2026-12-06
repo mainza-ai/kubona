@@ -1255,6 +1255,15 @@ def build_project(
                     log.append(scrubbed_out)
             if proc.returncode != 0:
                 detail = scrubbed_out + scrubbed_err
+                # P1.5: always persist scrubbed build.log before raising so
+                # diagnostics survive even on pdflatex/bibtex failure.
+                try:
+                    (project / "build.log").write_text(
+                        "\n".join(log).replace(str(project), "<project>"),
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    pass
                 raise ManuscriptError(
                     "build_failed",
                     f"{cmd[0]} failed: {detail[-_MAX_BUILD_LOG:]}",
