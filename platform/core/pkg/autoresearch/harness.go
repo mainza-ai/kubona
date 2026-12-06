@@ -74,17 +74,137 @@ func ensureRunner(r *sandbox.SandboxRunner) *sandbox.SandboxRunner {
 }
 
 // ============================================================================
-// 1. AnsatzSearchHarness — Molecular VQE ground state energy minimization
+// 1. AnsatzSearchHarness — Parameterized Molecular/Spin VQE ground state minimization
 // ============================================================================
+
+// PauliTerm is one weighted Pauli string in a qubit Hamiltonian.
+type PauliTerm struct {
+	Pauli string  `json:"pauli"`
+	Coeff float64 `json:"coeff"`
+}
+
+// AnsatzTargetSpec parameterizes AnsatzSearchHarness across arbitrary molecules,
+// bond geometries, or spin-chain Hamiltonians (P4.1 — removes fixed H2 target).
+type AnsatzTargetSpec struct {
+	Name            string      `json:"name"`
+	Basis           string      `json:"basis,omitempty"`
+	GeometrySummary string      `json:"geometry_summary,omitempty"`
+	TargetFCI       float64     `json:"target_fci"`
+	MinEntanglement float64     `json:"min_entanglement,omitempty"`
+	PauliTerms      []PauliTerm `json:"pauli_terms"`
+}
+
+// H2TargetSpec returns the canonical 2-qubit parity-reduced H2 STO-3G R=0.7414A target.
+func H2TargetSpec() AnsatzTargetSpec {
+	return AnsatzTargetSpec{
+		Name:            "H2",
+		Basis:           "STO-3G",
+		GeometrySummary: "R=0.7414A, JW/parity 2q",
+		TargetFCI:       -1.85728,
+		MinEntanglement: 0.30,
+		PauliTerms: []PauliTerm{
+			{Pauli: "II", Coeff: -1.0523732},
+			{Pauli: "IZ", Coeff: 0.3979374},
+			{Pauli: "ZI", Coeff: -0.3979374},
+			{Pauli: "ZZ", Coeff: -0.0112801},
+			{Pauli: "XX", Coeff: 0.1809312},
+		},
+	}
+}
+
+// HeHPlusTargetSpec returns a 2-qubit HeH+ STO-3G R=0.775A benchmark Hamiltonian.
+func HeHPlusTargetSpec() AnsatzTargetSpec {
+	return AnsatzTargetSpec{
+		Name:            "HeH+",
+		Basis:           "STO-3G",
+		GeometrySummary: "R=0.775A, parity 2q",
+		TargetFCI:       -2.86262,
+		MinEntanglement: 0.10,
+		PauliTerms: []PauliTerm{
+			{Pauli: "II", Coeff: -1.552901},
+			{Pauli: "IZ", Coeff: 0.528412},
+			{Pauli: "ZI", Coeff: -0.714223},
+			{Pauli: "ZZ", Coeff: -0.067084},
+			{Pauli: "XX", Coeff: 0.145821},
+		},
+	}
+}
+
+// TFIM4TargetSpec returns a 4-qubit Transverse-Field Ising Model (J=1.0, g=1.0) target.
+func TFIM4TargetSpec() AnsatzTargetSpec {
+	return AnsatzTargetSpec{
+		Name:            "TFIM-4",
+		Basis:           "spin-1/2",
+		GeometrySummary: "1D open chain N=4, J=1.0, g=1.0",
+		TargetFCI:       -4.75877,
+		MinEntanglement: 0.25,
+		PauliTerms: []PauliTerm{
+			{Pauli: "ZZII", Coeff: -1.0},
+			{Pauli: "IZZI", Coeff: -1.0},
+			{Pauli: "IIZZ", Coeff: -1.0},
+			{Pauli: "XIII", Coeff: -1.0},
+			{Pauli: "IXII", Coeff: -1.0},
+			{Pauli: "IIXI", Coeff: -1.0},
+			{Pauli: "IIIX", Coeff: -1.0},
+		},
+	}
+}
+
 type AnsatzSearchHarness struct {
 	TargetFCI float64
+	Target    AnsatzTargetSpec
 }
 
 func NewAnsatzSearchHarness(targetFCI float64) *AnsatzSearchHarness {
-	if targetFCI == 0 {
-		targetFCI = -1.85728 // H2 STO-3G exact ground state in Hartree
+	spec := H2TargetSpec()
+	if targetFCI != 0 {
+		spec.TargetFCI = targetFCI
 	}
-	return &AnsatzSearchHarness{TargetFCI: targetFCI}
+	return &AnsatzSearchHarness{TargetFCI: spec.TargetFCI, Target: spec}
+}
+
+// NewParameterizedAnsatzHarness constructs an AnsatzSearchHarness bound to any
+// validated qubit Hamiltonian specification (molecule, spin model, or custom).
+func NewParameterizedAnsatzHarness(spec AnsatzTargetSpec) (*AnsatzSearchHarness, error) {
+	if strings.TrimSpace(spec.Name) == "" {
+		return nil, fmt.Errorf("autoresearch: target spec name is required")
+	}
+	if len(spec.PauliTerms) == 0 {
+		return nil, fmt.Errorf("autoresearch: target spec must define at least one Pauli term")
+	}
+	width := len(spec.PauliTerms[0].Pauli)
+	if width == 0 {
+		return nil, fmt.Errorf("autoresearch: Pauli string cannot be empty")
+	}
+	for _, t := range spec.PauliTerms {
+		if len(t.Pauli) != width {
+			return nil, fmt.Errorf("autoresearch: inconsistent Pauli width %d vs %d", len(t.Pauli), width)
+		}
+		for _, ch := range t.Pauli {
+			if ch != 'I' && ch != 'X' && ch != 'Y' && ch != 'Z' {
+				return nil, fmt.Errorf("autoresearch: invalid Pauli character %q in %q", ch, t.Pauli)
+			}
+		}
+		if math.IsNaN(t.Coeff) || math.IsInf(t.Coeff, 0) {
+			return nil, fmt.Errorf("autoresearch: non-finite Pauli coefficient for %q", t.Pauli)
+		}
+	}
+	return &AnsatzSearchHarness{TargetFCI: spec.TargetFCI, Target: spec}, nil
+}
+
+func (h *AnsatzSearchHarness) resolvedTarget() AnsatzTargetSpec {
+	if len(h.Target.PauliTerms) > 0 {
+		spec := h.Target
+		if h.TargetFCI != 0 && spec.TargetFCI == 0 {
+			spec.TargetFCI = h.TargetFCI
+		}
+		return spec
+	}
+	spec := H2TargetSpec()
+	if h.TargetFCI != 0 {
+		spec.TargetFCI = h.TargetFCI
+	}
+	return spec
 }
 
 func (h *AnsatzSearchHarness) ID() string {
@@ -92,7 +212,9 @@ func (h *AnsatzSearchHarness) ID() string {
 }
 
 func (h *AnsatzSearchHarness) FixedSetup() string {
-	return "Hamiltonian: H2 molecular bond length R=0.7414A, STO-3G basis, Exact FCI: -1.85728 Ha, JW transformation"
+	spec := h.resolvedTarget()
+	return fmt.Sprintf("Hamiltonian: %s (%s, %s), Exact FCI: %.5f Ha, %d Pauli terms",
+		spec.Name, spec.Basis, spec.GeometrySummary, spec.TargetFCI, len(spec.PauliTerms))
 }
 
 func (h *AnsatzSearchHarness) MutableArtifact() string {
@@ -181,6 +303,9 @@ except Exception as e:
 		}, nil
 	}
 	qasmJSON, _ := json.Marshal(qasm)
+	spec := h.resolvedTarget()
+	termsJSON, _ := json.Marshal(spec.PauliTerms)
+	minEnt := spec.MinEntanglement
 
 	stage2 := fmt.Sprintf(`
 import json
@@ -191,13 +316,9 @@ from qiskit.quantum_info import SparsePauliOp, Statevector
 
 qasm = %s
 target_fci = %.6f
-H = SparsePauliOp.from_list([
-    ("II", -1.0523732),
-    ("IZ", 0.3979374),
-    ("ZI", -0.3979374),
-    ("ZZ", -0.0112801),
-    ("XX", 0.1809312),
-])
+min_ent = %.6f
+raw_terms = json.loads(%q)
+H = SparsePauliOp.from_list([(t["pauli"], float(t["coeff"])) for t in raw_terms])
 try:
     try:
         from qiskit import qasm2
@@ -219,7 +340,7 @@ try:
         mw = mw / n
     two_q_gates = sum(1 for inst in qc.data if inst.operation.num_qubits == 2)
     metric = delta_e
-    if mw < 0.30:
+    if min_ent > 0 and mw < min_ent:
         metric += 5.0
     print(json.dumps({
         "valid": True,
@@ -233,7 +354,7 @@ try:
     }))
 except Exception as e:
     print(json.dumps({"valid": False, "error": f"Trusted evaluator error: {str(e)}"}))
-`, string(qasmJSON), h.TargetFCI)
+`, string(qasmJSON), spec.TargetFCI, minEnt, string(termsJSON))
 
 	nonce2 := newRunNonce()
 	stage2 = fenceBenchmarkOutputs(stage2, nonce2)
