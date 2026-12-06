@@ -28,6 +28,10 @@ func TestCopilotToolRegistration(t *testing.T) {
 		"list_qec_runs": false, "have_we_tried": false, "list_lab_claims": false,
 		"list_lab_disputes": false, "list_blackboard": false, "list_missions": false,
 		"remaining_budget": false,
+		// Wave 1 (P1.1) typed mission/hypothesis/plan/manuscript lifecycle tools:
+		"create_mission": false, "start_mission": false, "step_mission": false,
+		"pause_mission": false, "stop_mission": false, "get_mission_report": false,
+		"create_hypothesis": false, "create_plan": false, "list_manuscripts": false,
 	}
 	for _, d := range defs {
 		fn, _ := d["function"].(map[string]any)
