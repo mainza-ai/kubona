@@ -9,6 +9,7 @@ export interface QuantileDotplotProps {
   estimate: number;
   ciLow: number;
   ciHigh: number;
+  ciLevel?: number;
   unit?: 'ler' | 'mHa';
   threshold?: number;
   thresholdLabel?: string;
@@ -69,6 +70,7 @@ export function QuantileDotplot({
   estimate,
   ciLow,
   ciHigh,
+  ciLevel = 0.95,
   unit = 'ler',
   threshold,
   thresholdLabel = 'target',
@@ -92,9 +94,12 @@ export function QuantileDotplot({
     );
   }
 
+  const resolvedLevel = isFiniteNumber(ciLevel) && ciLevel > 0 && ciLevel < 1 ? ciLevel : 0.95;
+  const pctLabel = Math.round(resolvedLevel * 100);
+  const zScore = Math.max(0.5, normalInvCDF(0.5 + resolvedLevel / 2));
   const nDots = Math.max(5, Math.min(40, Math.round(dotCount)));
   const halfWidth = Math.max((ciHigh - ciLow) / 2, 1e-9);
-  const sigma = halfWidth / 1.96;
+  const sigma = halfWidth / zScore;
   const rawSamples = Array.from({ length: nDots }, (_, i) => {
     const q = (i + 0.5) / nDots;
     const v = estimate + sigma * normalInvCDF(q);
@@ -128,8 +133,8 @@ export function QuantileDotplot({
 
   const summary =
     unit === 'mHa'
-      ? `${formatDeltaMHa(estimate, halfWidth)} (95% CI [${ciLow.toFixed(2)}, ${ciHigh.toFixed(2)}] mHa)`
-      : `LER ${formatLER(estimate)}, ${formatCI(ciLow, ciHigh, 0.95)}`;
+      ? `${formatDeltaMHa(estimate, halfWidth)} (${pctLabel}% CI [${ciLow.toFixed(2)}, ${ciHigh.toFixed(2)}] mHa)`
+      : `LER ${formatLER(estimate)}, ${formatCI(ciLow, ciHigh, resolvedLevel)}`;
 
   return (
     <figure

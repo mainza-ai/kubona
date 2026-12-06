@@ -44,6 +44,15 @@ export function RobustnessMatrix({
   const hasContestedOrUnverified = cells.some(
     (c) => c.provenance === 'contested' || c.provenance === 'unverified',
   );
+  const totalGridCells = decoders.length * noiseModels.length;
+  const populatedKeys = new Set(cells.map((c) => `${c.decoder}::${c.noiseModel}`));
+  const allCellsPopulated = totalGridCells > 0 && populatedKeys.size >= totalGridCells;
+  const allMultiSeed = cells.length > 0 && cells.every((c) => c.seedsCount >= 2 || c.provenance === 'reproduced');
+  const summaryProvenance: ProvenanceKind = hasContestedOrUnverified
+    ? 'contested'
+    : allCellsPopulated && allMultiSeed
+      ? 'reproduced'
+      : 'measured';
 
   if (cells.length === 0) {
     return (
@@ -66,7 +75,7 @@ export function RobustnessMatrix({
           <span className="font-mono text-caption tabular-nums text-muted">
             {decoders.length} decoders × {noiseModels.length} noise models
           </span>
-          <ProvenanceBadge kind={hasContestedOrUnverified ? 'contested' : 'reproduced'} />
+          <ProvenanceBadge kind={summaryProvenance} />
         </div>
       </div>
 
