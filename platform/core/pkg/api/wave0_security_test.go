@@ -297,14 +297,14 @@ func TestWave0MissionIsolationAndSignatureVerification(t *testing.T) {
 	}); res.Code != http.StatusOK {
 		t.Fatalf("Lab A mission POST: %d %s", res.Code, res.Body.String())
 	}
-	// Lab B stores mis_shared in its own session — must NOT clobber Lab A's record.
+	// Lab B attempts to reuse Lab A's globally-unique mission_id — refused with 409 (Wave 1 P1.4) and must NOT clobber Lab A's record.
 	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessB+"/missions", cookieB, "", map[string]any{
 		"mission": map[string]any{
 			"mission_id": "mis_shared", "session_id": sessB, "objective": "Lab B objective",
 			"domain": "experiment", "status": "draft",
 		},
-	}); res.Code != http.StatusOK {
-		t.Fatalf("Lab B mission POST: %d %s", res.Code, res.Body.String())
+	}); res.Code != http.StatusConflict {
+		t.Fatalf("Lab B cross-session duplicate mission_id expected 409, got %d %s", res.Code, res.Body.String())
 	}
 	resA := drillDo(t, srv, http.MethodGet, "/api/sessions/"+sessA+"/missions/mis_shared", cookieA, "", nil)
 	if resA.Code != http.StatusOK || !strings.Contains(resA.Body.String(), "Lab A objective") {

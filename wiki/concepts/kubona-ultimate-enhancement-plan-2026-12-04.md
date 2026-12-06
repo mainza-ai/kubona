@@ -2,7 +2,7 @@
 type: concept
 name: Kubona ultimate enhancement plan (2026-12-04)
 date: 2026-12-04
-updated: 2026-12-04
+updated: 2026-12-06
 tags: [kubona, audit, mission, discovery, publication, trust, ui, plan, althea]
 sources: [source-architecture-paper, source-frontier-repo-audit-2026, source-autonomous-science-frontier-2026]
 status: tracked
@@ -104,3 +104,20 @@ Althea's 1 GB sandbox could not run the full suites (48/49 Go packages, filtered
 the full gates green at the same commit. Her UI report is code-only and her
 screenshots are fixture-based; our 16 live screenshots complement but do not
 replace a rendered audit of every state.
+
+> ⚑ Implementation update (2026-12-06, `develop`, Waves 0A–7, `\$0.00` QPU spend):
+> All P0–P7 core waves landed on `develop` with automated regression tests and zero
+> QPU spend: Wave 0A–0B P0 trust gates (`60cd70d2`, schema 24), Wave 1 copilot
+> lifecycle tools + SSE `Last-Event-ID` + checkpoints + `domain: paper` + FIDES IFC
+> (`736549ff`), Wave 2 UI truthfulness + scientific-state tokens + per-surface
+> `ErrorBoundary` + `format-science.ts` (`17cbeaff`), Wave 3 P2 statistical rigor
+> (`pkg/stats`, schema 25, `e2212bde`), Wave 4 P3 closed-loop EIG + beliefs +
+> PremiseCheck + taste audit + Pareto frontier (`pkg/discovery`, `d44f016c`), Wave 5
+> P4 parameterized autoresearch + BP+ decoder DSL/MAP-Elites/certified qLDPC +
+> external benchmark suite (`ddc99ac8`), Wave 6 P5 `QuantileDotplot`,
+> `RobustnessMatrix`, `DiscoveryObservatory`, and multi-viewport WCAG 2.1 AA guard
+> (`4c412338`), and Wave 7 P6/P7 Paperena decoupled validity/value review, venue
+> profiles, rebuttals, `DEHARM-SCORE` decomposed dual-use, quiet-oversight
+> persistence guards, and deterministic zero-LLM offline replay verification.
+> Live external arXiv/Zenodo submission and editorial serif typography polish remain
+> explicit follow-ups in the checklist.
