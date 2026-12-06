@@ -101,13 +101,14 @@ func TestContradictionReviewTasksTasteAuditAndFrontierMap(t *testing.T) {
 		t.Fatalf("RunTasteAudit expected reliable, got %+v err=%v", rep, err)
 	}
 
-	// 4. FrontierMap rejects external_unverified and drops dominated points.
+	// 4. FrontierMap rejects external_unverified, separates unproved-distance sims, and drops dominated points.
 	fm := BuildFrontierMap([]ledger.QecRunRecord{
 		{RunID: "ext", N: 12, K: 4, DProved: 4, CIHigh: 0.001, ExecutionStatus: "completed", MeasurementStatus: "valid", ProvenanceTier: "external_unverified"},
+		{RunID: "memsim", N: 18, K: 4, DProved: 0, CIHigh: 0.010, ExecutionStatus: "completed", MeasurementStatus: "valid", ProvenanceTier: "server_measured"},
 		{RunID: "dom", N: 20, K: 2, DProved: 3, CIHigh: 0.020, ExecutionStatus: "completed", MeasurementStatus: "valid", ProvenanceTier: "server_measured"},
 		{RunID: "best", N: 18, K: 4, DProved: 3, CIHigh: 0.005, ExecutionStatus: "completed", MeasurementStatus: "valid", ProvenanceTier: "server_measured"},
 	})
-	if fm.RejectedUntrust != 1 || fm.DominatedCount != 1 || len(fm.Frontier) != 1 || fm.Frontier[0].RunID != "best" {
+	if fm.RejectedUntrust != 1 || fm.UnprovedDistanceCount != 1 || fm.DominatedCount != 1 || len(fm.Frontier) != 1 || fm.Frontier[0].RunID != "best" {
 		t.Fatalf("unexpected frontier map: %+v", fm)
 	}
 }

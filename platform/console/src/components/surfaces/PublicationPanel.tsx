@@ -902,8 +902,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               Archival bundles (manual upload to Zenodo / arXiv / OSF — never auto-published)
             </span>
             {[
-              { kind: 'zip' as const, label: 'RO-Crate ZIP' },
-              { kind: 'arxiv-tar' as const, label: 'arXiv .tar.gz' },
+              { kind: 'zip' as const, label: 'RO-Crate ZIP', needsSignoff: true },
+              { kind: 'arxiv-tar' as const, label: 'arXiv .tar.gz', needsSignoff: true },
               { kind: 'deposit-zip' as const, label: 'Zenodo bundle', needsSignoff: true },
             ].map((item) => (
               <Button
@@ -912,7 +912,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 variant="secondary"
                 pending={archiveBusy === item.kind}
                 disabled={item.needsSignoff && !selected.manuscript.signoff}
-                title={item.needsSignoff && !selected.manuscript.signoff ? 'Sign off before staging a deposit bundle.' : undefined}
+                title={item.needsSignoff && !selected.manuscript.signoff ? 'Sign off before exporting archival bundles.' : undefined}
                 onClick={() => void (async () => {
                   setArchiveBusy(item.kind);
                   setError(null);

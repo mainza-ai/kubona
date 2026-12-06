@@ -52,6 +52,10 @@ describe('RobustnessMatrix in a real browser', () => {
     expect(region.getAttribute('tabindex')).toBe('0');
     expect(region.querySelectorAll('td[data-best="true"]').length).toBe(1);
     await expect.element(screen.getByText('— not run')).toBeVisible();
+    // Sparse 3/4 matrix must NOT over-claim REPRODUCED in the section header.
+    const matrixRoot = screen.getByTestId('robustness-matrix').element();
+    const headerBadge = matrixRoot.querySelector('div > div > span[data-provenance]');
+    expect(headerBadge?.getAttribute('data-provenance')).toBe('measured');
 
     const inspectButtons = screen.getByRole('button', { name: 'inspect' }).all();
     await userEvent.click(inspectButtons[0]);

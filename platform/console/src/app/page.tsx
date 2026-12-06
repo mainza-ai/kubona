@@ -1454,11 +1454,14 @@ export default function Home() {
           setSurface('mesh');
           setMeshTab('labs');
         }}
-        // A refused creation latches createFailedRef: the modal calls onClose
-        // right after onCreate resolves, and closing there would swallow the
-        // verbatim failure. Refuse the close; the error renders below.
+        // A refused creation latches createFailedRef: swallow ONLY the single
+        // immediate post-submit onClose so the verbatim error stays visible,
+        // then clear the latch so Cancel / Escape / Close always dismiss (GA-06).
         onClose={() => {
-          if (createFailedRef.current) return;
+          if (createFailedRef.current) {
+            createFailedRef.current = false;
+            return;
+          }
           setCreateError(null);
           setIsNewCampaignModalOpen(false);
         }}

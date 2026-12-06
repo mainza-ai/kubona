@@ -223,10 +223,22 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "spec must be a JSON object", nil)
 		return
 	}
-	// Missing budget keeps the historical default (1.0); an explicit zero is
-	// refused rather than silently replaced by a spend hold.
+	// Missing budget uses a micro-envelope ($0.01) for host-only local
+	// simulators (so concurrent/sequential $0.00 QEC/VQE runs never lock a
+	// $1.00 campaign cap) and keeps $1.00 for vendor-reachable hardware kinds;
+	// an explicit zero is still refused rather than silently replaced.
 	budgetUSD := 1.0
-	if req.BudgetUSD != nil {
+	if req.BudgetUSD == nil {
+		rawKind := strings.ToLower(strings.TrimSpace(req.Kind))
+		if rawKind == "" {
+			if k, ok := spec["kind"].(string); ok {
+				rawKind = strings.ToLower(strings.TrimSpace(k))
+			}
+		}
+		if jt, ok := experimentJobType(rawKind); ok && !jobs.VendorReachableJobTypes[jt] {
+			budgetUSD = 0.01
+		}
+	} else {
 		budgetUSD = *req.BudgetUSD
 	}
 	jobType, err := validateExperimentRequest(spec, req.Kind, budgetUSD)
