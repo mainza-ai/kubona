@@ -124,6 +124,26 @@ func TestLabBoardTasksLeaseAndCycleHandlers(t *testing.T) {
 		t.Fatalf("complete = %d: %s", w.Code, w.Body.String())
 	}
 
+	// M-P0-3: coordinator cycle with executable proposals respects session execute autonomy (default approve -> 409).
+	w = doJSON(t, srv, http.MethodPost, "/api/lab/cycle", "", map[string]any{
+		"session_id":  sid,
+		"campaign_id": "camp-1",
+		"proposals": []any{
+			map[string]any{
+				"proposal_id": "p-gated", "code_family": "steane", "n": 7, "k": 1, "d_proved": 3,
+				"rung0_to_3_passed": true,
+			},
+		},
+	})
+	if w.Code != http.StatusConflict {
+		t.Fatalf("lab cycle with proposals without execute=act expected 409, got %d: %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, srv, http.MethodPut, "/api/sessions/"+sid+"/autonomy", "op-token", map[string]any{
+		"stages": map[string]any{"execute": "act"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("autonomy = %d: %s", w.Code, w.Body.String())
+	}
 	// One bounded coordinator cycle. No proposals means no bridge dispatch and
 	// a deterministic zero-work report, which still exercises the handler.
 	w = doJSON(t, srv, http.MethodPost, "/api/lab/cycle", "", map[string]any{

@@ -2012,6 +2012,7 @@ export async function fetchNotebooks(sessionId: string): Promise<{ ok: true; not
 
 export interface CapabilitiesPayload {
   catalog_digest: string;
+  signer_pubkey_hex?: string;
   tools?: unknown;
   disk?: Record<string, unknown>;
   harnesses?: string[];

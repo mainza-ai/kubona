@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/safety"
 	pb "github.com/mainza-ai/kubona/core/proto"
@@ -615,19 +616,29 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 		}
 		m["domain"] = dom
 
-		status, _ := m["status"].(string)
-		if strings.TrimSpace(status) == "" {
-			status = "draft"
-		}
-		if !validStatuses[strings.TrimSpace(status)] {
+		// P0.1: mission status, spend, steps, checkpoints, and reports are strictly
+		// server-owned. Clients may create a mission only in "draft" status and may
+		// never inject spend, terminal status, or report content.
+		rawStatus, hasClientStatus := m["status"].(string)
+		trimmedStatus := strings.TrimSpace(rawStatus)
+		if trimmedStatus != "" && !validStatuses[trimmedStatus] {
 			WriteAPIError(w, "bad_request", "invalid mission status", nil)
 			return
 		}
-		if status == "running" {
-			WriteAPIError(w, "bad_request", "mission cannot be created or saved directly in 'running' status; create as 'draft' and call /start", nil)
+		if rawRep, hasRep := m["report"]; hasRep && rawRep != nil {
+			if repMap, ok := rawRep.(map[string]any); ok && len(repMap) > 0 {
+				WriteAPIError(w, "bad_request", "mission reports are server-computed and cannot be supplied by clients", nil)
+				return
+			}
+		}
+		if ms, ok := m["measured_spend_usd"].(float64); ok && ms != 0 {
+			WriteAPIError(w, "bad_request", "measured_spend_usd is server-owned and cannot be set by clients", nil)
 			return
 		}
-		m["status"] = status
+		if bc, ok := m["budget_committed_usd"].(float64); ok && bc < 0 {
+			WriteAPIError(w, "bad_request", "budget_committed_usd must be non-negative", nil)
+			return
+		}
 
 		novelty, _ := m["novelty_class"].(string)
 		novelty = strings.TrimSpace(novelty)
@@ -647,43 +658,57 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 		}
 		m["risk_level"] = riskLevel
 
-		if err := verifyMissionReportSignature(m); err != nil {
-			WriteAPIError(w, "bad_request", err.Error(), nil)
-			return
+		// Strip any client-supplied server-owned fields before persistence.
+		for _, forbiddenKey := range []string{
+			"report", "signed", "signature_hex", "signer_pubkey_hex", "report_sha256",
+			"steps", "checkpoints", "measured_spend_usd", "budget_committed_usd",
+			"lease_owner", "lease_until", "checkpoint", "evidence_basis",
+		} {
+			delete(m, forbiddenKey)
 		}
 
-		// Preserve existing counters/timestamps if updating an existing mission.
 		var row ledger.MissionRow
-		if existing, _, lerr := s.loadMissionDoc(sessionID, mid); lerr == nil && existing != nil {
+		var status string
+		if existing, existingDoc, lerr := s.loadMissionDoc(sessionID, mid); lerr == nil && existing != nil {
 			switch existing.Status {
 			case "aborted", "completed", "failed":
 				WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot overwrite terminal mission in status %q", existing.Status), map[string]any{
 					"current_status": existing.Status, "action": "save",
 				})
 				return
-			case "waiting_approval":
-				if status != "waiting_approval" && status != "aborted" {
-					WriteAPIError(w, "request_conflict", "mission is waiting_approval; approve or stop it instead of overwriting status", map[string]any{
-						"current_status": existing.Status, "action": "save",
-					})
-					return
-				}
+			}
+			if hasClientStatus && trimmedStatus != "" && trimmedStatus != existing.Status {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("cannot change mission status from %q to %q via save; use mission lifecycle actions", existing.Status, trimmedStatus), map[string]any{
+					"current_status": existing.Status, "requested_status": trimmedStatus,
+				})
+				return
 			}
 			row = *existing
+			status = existing.Status
+			// Preserve server-owned document fields across metadata updates.
+			for _, keepKey := range []string{"report", "steps", "checkpoints", "resumed_from_checkpoint", "resumed_state", "cloned_from"} {
+				if existingDoc != nil {
+					if v, ok := existingDoc[keepKey]; ok {
+						m[keepKey] = v
+					}
+				}
+			}
 		} else {
+			if trimmedStatus != "" && trimmedStatus != "draft" {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("new missions must start in 'draft' status (got %q); use /start and lifecycle actions", trimmedStatus), map[string]any{
+					"requested_status": trimmedStatus,
+				})
+				return
+			}
+			status = "draft"
 			row = ledger.MissionRow{MissionID: mid, SessionID: sessionID, TenantID: tenantID}
 		}
+		m["status"] = status
 		row.Objective = strings.TrimSpace(obj)
 		row.Domain = dom
 		row.Status = status
 		row.NoveltyClass = novelty
 		row.RiskLevel = riskLevel
-		if bc, ok := m["budget_committed_usd"].(float64); ok && bc >= 0 {
-			row.BudgetCommittedMicro = int64(bc * 1e6)
-		}
-		if ms, ok := m["measured_spend_usd"].(float64); ok && ms >= 0 {
-			row.MeasuredSpendMicro = int64(ms * 1e6)
-		}
 		if err := s.saveMissionDoc(row, m); err != nil {
 			WriteAPIError(w, "internal", "mission store failed", nil)
 			return
@@ -1027,34 +1052,49 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				}
 			}
 		}
-		rep, _ := doc["report"].(map[string]any)
-		if rep == nil {
-			rep = map[string]any{}
+		// P0.2: compute the mission report strictly from server-owned ledger
+		// rows (never reusing client-writable doc["report"] content).
+		jobIDs := make([]string, 0, measuredSteps)
+		stepDigests := make([]string, 0, measuredSteps)
+		for _, st := range steps {
+			if !stepHasMeasuredEvidence(st) {
+				continue
+			}
+			if strings.TrimSpace(st.JobID) != "" {
+				jobIDs = append(jobIDs, strings.TrimSpace(st.JobID))
+			}
+			if len(st.Evidence) > 0 {
+				sum := sha256.Sum256(st.Evidence)
+				stepDigests = append(stepDigests, hex.EncodeToString(sum[:]))
+			}
 		}
-		rep["objective"] = row.Objective
-		rep["domain"] = row.Domain
-		rep["status"] = "aborted"
-		rep["novelty_class"] = row.NoveltyClass
-		rep["steps"] = len(steps)
-		rep["measured_steps"] = measuredSteps
-		// P1.3: state whether the measured evidence is replayable from the job
-		// ledger or only in-process. Signing a report is not a claim that every
-		// step is ledger-anchored; the basis makes the distinction explicit.
-		rep["evidence_basis"] = missionEvidenceBasis(ledgerAnchoredSteps, inProcessSteps)
-		rep["oversight"] = map[string]any{
-			"approvals_required": row.ApprovalsRequired,
-			"approvals_granted":  row.ApprovalsGranted,
-			"human_minutes":      row.HumanMinutes,
-			"measured":           row.ApprovalsGranted > 0 || row.HumanMinutes > 0,
+		rep := map[string]any{
+			"mission_id":         mid,
+			"session_id":         sessionID,
+			"objective":          row.Objective,
+			"domain":             row.Domain,
+			"status":             "aborted",
+			"novelty_class":      row.NoveltyClass,
+			"steps":              len(steps),
+			"measured_steps":     measuredSteps,
+			"measured_spend_usd": float64(row.MeasuredSpendMicro) / 1e6,
+			"job_ids":            jobIDs,
+			"step_digests":       stepDigests,
+			// P1.3: state whether the measured evidence is replayable from the job
+			// ledger or only in-process.
+			"evidence_basis": missionEvidenceBasis(ledgerAnchoredSteps, inProcessSteps),
+			"oversight": map[string]any{
+				"approvals_required": row.ApprovalsRequired,
+				"approvals_granted":  row.ApprovalsGranted,
+				"human_minutes":      row.HumanMinutes,
+				"measured":           row.ApprovalsGranted > 0 || row.HumanMinutes > 0,
+			},
 		}
 		if measuredSteps == 0 {
 			// RT-17/RT-02: never emit an Ed25519-verified badge for an empty or
 			// unmeasured mission report.
 			rep["verification_status"] = "unverified_empty"
 			rep["signed"] = false
-			delete(rep, "signature_hex")
-			delete(rep, "signer_pubkey_hex")
-			delete(rep, "report_sha256")
 		} else {
 			rep["verification_status"] = "measured"
 			s.signMissionReport(rep)
@@ -1307,6 +1347,23 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "method_not_allowed", "step supports POST", nil)
 			return
 		}
+		// P0.4: enforce disk guard, dispatch autonomy, agentic mode, and strict
+		// autonomy policy on every mission step before acquiring step locks.
+		if s.refuseIfDiskBlocked(w) {
+			return
+		}
+		if err := s.requireDispatchAutonomy(sessionID); err != nil {
+			WriteAPIError(w, "forbidden", err.Error(), nil)
+			return
+		}
+		if !s.requireAgentic(w, sessionID) {
+			return
+		}
+		policy, _, polErr := s.loadAutonomyPolicyStrict(sessionID)
+		if polErr != nil {
+			WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+polErr.Error(), map[string]any{"policy_corrupt": true})
+			return
+		}
 		// RT-07: serialize concurrent /step calls per mission; return 409 immediately on contention.
 		unlock, okLock := s.tryLockMission(mid)
 		if !okLock {
@@ -1331,8 +1388,9 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 		var body struct {
-			Action  string         `json:"action"`
-			Payload map[string]any `json:"payload"`
+			Action         string         `json:"action"`
+			Payload        map[string]any `json:"payload"`
+			IdempotencyKey string         `json:"idempotency_key,omitempty"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body)
 		// Screen step action & payload for dual-use bypasses too.
@@ -1343,6 +1401,50 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		stepAction := strings.TrimSpace(body.Action)
 		if stepAction == "" {
 			stepAction = row.Domain
+		}
+		stepBudget := 0.0
+		if b, ok := body.Payload["budget_usd"].(float64); ok && b > 0 {
+			stepBudget = b
+		}
+		planStatus := "proposed"
+		if row.ApprovalsGranted > 0 {
+			planStatus = ledger.PlanApproved
+		}
+		stepDec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
+			Method:          stepAction,
+			Spec:            body.Payload,
+			BudgetUSD:       stepBudget,
+			Statement:       row.Objective,
+			MaxActBudgetUSD: policy.MaxActBudgetUSD,
+		})
+		if !stepDec.Allowed {
+			code := stepDec.Code
+			if code == "" {
+				code = "risk_approval_required"
+			}
+			WriteAPIError(w, code, stepDec.Reason, map[string]any{
+				"mission_id":   mid,
+				"risk":         stepDec.Risk,
+				"execute_mode": policy.ModeFor(autonomy.StageExecute),
+			})
+			return
+		}
+		idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+		if idemKey == "" {
+			idemKey = strings.TrimSpace(body.IdempotencyKey)
+		}
+		var idem *idemTicket
+		if idemKey != "" {
+			var refusal *idemRefusal
+			idem, refusal = s.idemBegin(sessionID, "mission-step:"+mid+":"+idemKey, body, idemRailSlow)
+			if refusal != nil {
+				refusal.write(w)
+				return
+			}
+			if idem.replay {
+				s.idemReplay(w, idem)
+				return
+			}
 		}
 		nextIdx := row.Checkpoint + 1
 		stepID := fmt.Sprintf("stp_%s_%d", mid, nextIdx)
@@ -1497,7 +1599,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		s.emitMissionEvent(mid, sessionID, "mission_step_recorded", map[string]any{
 			"step_id": stepID, "step_index": nextIdx, "status": stepRow.Status, "summary": stepRow.Summary, "job_id": stepRow.JobID,
 		})
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "step": stepRow, "checkpoint": nextIdx})
+		respBody := map[string]any{"ok": true, "mission_id": mid, "step": stepRow, "checkpoint": nextIdx}
+		if idem != nil && idem.active {
+			s.idemFinishJSON(w, idem, http.StatusOK, respBody)
+			return
+		}
+		writeJSON(w, http.StatusOK, respBody)
 
 	default:
 		WriteAPIError(w, "not_found", fmt.Sprintf("unknown mission action %q", action), nil)

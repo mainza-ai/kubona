@@ -13,7 +13,15 @@ func TestMissionRouteStoresServerOwnedState(t *testing.T) {
 	sid := memoryTestSession(t, srv, "mission api", "")
 	mission := map[string]any{
 		"mission_id": "mis_api123", "session_id": sid, "objective": "measure H2",
+		"domain": "experiment", "status": "draft", "steps": []any{},
+	}
+	// P0.1: client attempting to create a mission as "completed" is rejected.
+	badCompleted := map[string]any{
+		"mission_id": "mis_api_forged", "session_id": sid, "objective": "measure H2",
 		"domain": "experiment", "status": "completed", "steps": []any{},
+	}
+	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions", "op-token", map[string]any{"mission": badCompleted}); w.Code != http.StatusBadRequest {
+		t.Fatalf("forged completed create = %d %s, want 400", w.Code, w.Body.String())
 	}
 	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions", "op-token", map[string]any{"mission": mission})
 	if w.Code != http.StatusOK {
@@ -112,6 +120,12 @@ func TestMissionExperimentStepUsesJobRailAndReportsInputError(t *testing.T) {
 	}
 	if w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_anchor_01/start", "op-token", map[string]any{}); w.Code != http.StatusOK {
 		t.Fatalf("start = %d %s", w.Code, w.Body.String())
+	}
+	// P0.4: mission step honors session execute autonomy; enable execute=act for this drill.
+	if w := doJSON(t, srv, http.MethodPut, "/api/sessions/"+sid+"/autonomy", "op-token", map[string]any{
+		"stages": map[string]any{"execute": "act"},
+	}); w.Code != http.StatusOK {
+		t.Fatalf("set autonomy = %d %s", w.Code, w.Body.String())
 	}
 	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_anchor_01/step", "op-token", map[string]any{
 		"action": "experiment", "payload": map[string]any{"shots": 8},

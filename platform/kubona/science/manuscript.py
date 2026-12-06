@@ -135,10 +135,12 @@ class ManuscriptSignoff:
     # caller to pass the same expiry again.
     expiry: str = ""
 
-    def canonical_payload(self, expiry: str) -> bytes:
+    def canonical_payload(self, expiry: str, session_id: str = "") -> bytes:
+        if session_id:
+            return f"kubona:manuscript_signoff:v1:{session_id}:{self.manuscript_id}:{self.content_hash}:{expiry}".encode()
         return f"manuscript-signoff:{self.manuscript_id}:{self.content_hash}:{expiry}".encode()
 
-    def verify(self, expiry: str) -> bool:
+    def verify(self, expiry: str, session_id: str = "") -> bool:
         try:
             from datetime import datetime, timezone
             try:
@@ -153,7 +155,14 @@ class ManuscriptSignoff:
 
             from nacl.signing import VerifyKey
             vk = VerifyKey(bytes.fromhex(self.signer_pubkey_hex))
-            vk.verify(self.canonical_payload(expiry), bytes.fromhex(self.signature_hex))
+            sig_bytes = bytes.fromhex(self.signature_hex)
+            if session_id:
+                try:
+                    vk.verify(self.canonical_payload(expiry, session_id=session_id), sig_bytes)
+                    return True
+                except Exception:
+                    pass
+            vk.verify(self.canonical_payload(expiry), sig_bytes)
             return True
         except Exception:
             return False

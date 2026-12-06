@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
+import { fetchCapabilities } from '@/lib/api';
+import { verifyMissionReportLocally } from '@/lib/mandates';
 import {
   cloneMission,
   fetchMissionReport,
@@ -37,6 +39,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [report, setReport] = useState<{ missionId: string; bundle: MissionReportBundle } | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
+  const [pinnedSignerPubkey, setPinnedSignerPubkey] = useState<string>('');
   const viewedAtRef = useRef<number>(0);
   const missionsRef = useRef<Mission[]>([]);
   const visibleMissions = sessionId ? missions : [];
@@ -73,6 +76,16 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     const timer = setTimeout(() => { void load(); }, 0);
     return () => clearTimeout(timer);
   }, [load, sessionId]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchCapabilities().then((caps) => {
+      if (active && caps?.signer_pubkey_hex) {
+        setPinnedSignerPubkey(caps.signer_pubkey_hex);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     missionsRef.current = missions;
@@ -347,15 +360,34 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                   {m.novelty_class && <Badge tone="neutral">{m.novelty_class}</Badge>}
                   <Badge tone={missionTone(m.status)}>{m.status}</Badge>
                   {m.risk_level && m.risk_level !== 'low' && <Badge tone="warning">risk: {m.risk_level}</Badge>}
-                  {m.report?.signed ? (
-                    <Badge tone="success">
-                      Ed25519 verified{m.report.report_sha256 ? ` · ${m.report.report_sha256.slice(0, 10)}` : ''}
-                    </Badge>
-                  ) : m.report?.verification_status === 'unverified_empty' ? (
-                    <Badge tone="warning">unverified (0 measured steps)</Badge>
-                  ) : (
-                    <Badge tone="neutral">unsigned report</Badge>
-                  )}
+                  {(() => {
+                    const sigCheck = verifyMissionReportLocally(
+                      m.report as Record<string, unknown> | undefined,
+                      pinnedSignerPubkey || undefined,
+                    );
+                    if (sigCheck.status === 'verified') {
+                      return (
+                        <span title={`Ed25519 signer ${sigCheck.pubkeyHex.slice(0, 12)}… · SHA-256 ${sigCheck.sha256.slice(0, 12)}…`}>
+                          <Badge tone={sigCheck.keyPinned ? 'success' : 'info'}>
+                            {sigCheck.keyPinned
+                              ? `Ed25519 verified · ${sigCheck.sha256.slice(0, 10)}`
+                              : `Signed (browser-checked · ${sigCheck.pubkeyHex.slice(0, 8)})`}
+                          </Badge>
+                        </span>
+                      );
+                    }
+                    if (sigCheck.status === 'invalid') {
+                      return (
+                        <span title={sigCheck.reason}>
+                          <Badge tone="danger">signature invalid</Badge>
+                        </span>
+                      );
+                    }
+                    if (m.report?.verification_status === 'unverified_empty') {
+                      return <Badge tone="warning">unverified (0 measured steps)</Badge>;
+                    }
+                    return <Badge tone="neutral">unsigned report</Badge>;
+                  })()}
                   {(() => {
                     const basis = m.report?.evidence_basis ?? m.evidence_basis;
                     if (!basis || basis === 'none') return null;

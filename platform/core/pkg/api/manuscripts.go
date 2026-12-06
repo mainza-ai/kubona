@@ -37,6 +37,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/prov"
+	"github.com/mainza-ai/kubona/core/pkg/safety"
 	"github.com/mainza-ai/kubona/core/pkg/verify"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -941,7 +942,9 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 	}
 	var pub, sigHex string
 	if isOperator && strings.TrimSpace(body.SignatureHex) == "" {
-		payload := []byte("manuscript-signoff:" + id + ":" + ms.ContentHash + ":" + expiry)
+		// M-P0-5: unify operator and lab-admin signoff payload to one canonical
+		// domain-separated format so external verifiers need no split codepath.
+		payload := canonicalManuscriptSignoffPayload(sessionID, id, ms.ContentHash, expiry)
 		sig := ed25519.Sign(s.signerPrivKey, payload)
 		pub = hex.EncodeToString(s.signerPubKey)
 		sigHex = hex.EncodeToString(sig)
@@ -969,7 +972,7 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 			WriteAPIError(w, "bad_request", "invalid Ed25519 signer_pubkey_hex or signature_hex length", nil)
 			return
 		}
-		canonical := []byte("kubona:manuscript_signoff:v1:" + sessionID + ":" + id + ":" + ms.ContentHash + ":" + expiry)
+		canonical := canonicalManuscriptSignoffPayload(sessionID, id, ms.ContentHash, expiry)
 		if !ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) {
 			WriteAPIError(w, "forbidden", "Ed25519 manuscript signoff signature verification failed", nil)
 			return
@@ -1004,6 +1007,149 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 	s.writeManuscriptDetail(w, sessionID, id, http.StatusOK)
 }
 
+func canonicalManuscriptSignoffPayload(sessionID, manuscriptID, contentHash, expiry string) []byte {
+	return []byte("kubona:manuscript_signoff:v1:" + sessionID + ":" + manuscriptID + ":" + contentHash + ":" + expiry)
+}
+
+func verifyManuscriptSignoffSignature(sessionID string, ms *ledger.Manuscript) bool {
+	if ms == nil || ms.Signoff == nil {
+		return false
+	}
+	pubBytes, perr := hex.DecodeString(strings.TrimSpace(ms.Signoff.SignerPubKey))
+	sigBytes, serr := hex.DecodeString(strings.TrimSpace(ms.Signoff.Signature))
+	if perr != nil || len(pubBytes) != ed25519.PublicKeySize || serr != nil || len(sigBytes) != ed25519.SignatureSize {
+		return false
+	}
+	canonical := canonicalManuscriptSignoffPayload(sessionID, ms.ID, ms.Signoff.ContentHash, ms.Signoff.Expiry)
+	if ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) {
+		return true
+	}
+	// Legacy read compatibility for previously stored operator signoffs.
+	legacy := []byte("manuscript-signoff:" + ms.ID + ":" + ms.Signoff.ContentHash + ":" + ms.Signoff.Expiry)
+	return ed25519.Verify(ed25519.PublicKey(pubBytes), legacy, sigBytes)
+}
+
+func inferManuscriptTrack(ms *ledger.Manuscript) string {
+	if ms == nil {
+		return "empirical"
+	}
+	if ev := parseManuscriptEvidence(ms.EvidenceJSON); ev != nil {
+		if rt, _ := ev["_review_track"].(string); strings.EqualFold(rt, "formal") || strings.EqualFold(rt, "formal_proof") {
+			return "formal"
+		}
+	}
+	return "empirical"
+}
+
+func screenManuscriptDualUse(ms *ledger.Manuscript) (string, string) {
+	if ms == nil {
+		return "low", ""
+	}
+	parts := make([]string, 0, len(ms.Sections)+2)
+	parts = append(parts, ms.Title, ms.Abstract)
+	for _, sec := range ms.Sections {
+		parts = append(parts, sec.Title, sec.LaTeX)
+	}
+	return safety.ScreenDualUse(strings.Join(parts, "\n"))
+}
+
+// requirePublicationGate enforces one fail-closed publication release gate across
+// deposit staging, deposit bundle ZIP, arXiv tarball export, and RO-Crate ZIP export
+// (P0.11 / M-P0-5):
+//   1. Non-expired Ed25519 signoff matching ms.ContentHash with verified signature;
+//   2. Dual-use safety screening (refuses prohibited manuscripts fail-closed);
+//   3. Review & verification-v1 check on BOTH formal and empirical tracks (0 blockers);
+//   4. Built artifacts present and publication completeness satisfied.
+func (s *Server) requirePublicationGate(w http.ResponseWriter, sessionID string, ms *ledger.Manuscript, track, actionLabel string) bool {
+	if ms == nil {
+		WriteAPIError(w, "not_found", "unknown manuscript", nil)
+		return false
+	}
+	if lvl, reason := screenManuscriptDualUse(ms); lvl == "prohibited" {
+		WriteAPIError(w, "forbidden", actionLabel+" refused by dual-use safety gate: "+reason, map[string]any{"risk_level": lvl})
+		return false
+	}
+	if ms.Signoff == nil {
+		WriteAPIError(w, "signoff_required", actionLabel+" requires a signoff", nil)
+		return false
+	}
+	if expiry, err := time.Parse(time.RFC3339, ms.Signoff.Expiry); err != nil || time.Now().UTC().After(expiry) {
+		WriteAPIError(w, "signoff_expired", "signoff is expired or unreadable", nil)
+		return false
+	}
+	if ms.Signoff.ContentHash != ms.ContentHash {
+		WriteAPIError(w, "source_changed", "signoff no longer matches the manuscript content", nil)
+		return false
+	}
+	if !verifyManuscriptSignoffSignature(sessionID, ms) {
+		WriteAPIError(w, "forbidden", "manuscript signoff Ed25519 signature verification failed", nil)
+		return false
+	}
+	empiricalTrack := strings.EqualFold(strings.TrimSpace(track), "empirical") ||
+		strings.EqualFold(strings.TrimSpace(track), "empirical_measured")
+	rec := reviewRecommendation(ms.ReviewJSON)
+	if rec == "REJECT" {
+		WriteAPIError(w, "review_not_accepted", actionLabel+" refused: review recommendation is REJECT", nil)
+		return false
+	}
+	var vrep struct {
+		Summary struct {
+			Status   string `json:"status"`
+			Blocking int    `json:"blocking"`
+		} `json:"summary"`
+	}
+	hasVrep := strings.TrimSpace(ms.VerificationJSON) != "" && json.Unmarshal([]byte(ms.VerificationJSON), &vrep) == nil
+	if rec != "ACCEPT" {
+		if !empiricalTrack {
+			WriteAPIError(w, "review_not_accepted", actionLabel+" requires an ACCEPT review (or explicit {\"track\":\"empirical\"} for verified empirical manuscripts); current review is "+rec, nil)
+			return false
+		}
+		if !hasVrep || vrep.Summary.Status != "verified" || vrep.Summary.Blocking > 0 {
+			WriteAPIError(w, "evidence_verification_failed", "empirical track requires a clean verification-v1 report with 0 blockers", nil)
+			return false
+		}
+		if open, _ := s.ledger.CountOpenAnnotations(sessionID, ms.ID); open > 0 {
+			WriteAPIError(w, "annotations_open", "empirical track requires 0 open annotations", nil)
+			return false
+		}
+	} else if hasVrep && (vrep.Summary.Blocking > 0 || vrep.Summary.Status == "blocked" || vrep.Summary.Status == "failed") {
+		// M-P0-5: even on formal track with ACCEPT review, blocking verification
+		// findings (fabricated numbers or dead citations) fail closed.
+		WriteAPIError(w, "evidence_verification_failed", actionLabel+" refused: verification-v1 report has blocking issues", map[string]any{
+			"verification_status": vrep.Summary.Status, "blocking": vrep.Summary.Blocking,
+		})
+		return false
+	}
+	if len(ms.Artifacts) == 0 {
+		WriteAPIError(w, "build_required", actionLabel+" requires a built manuscript", nil)
+		return false
+	}
+	artIndex := make(map[string]string, len(ms.Artifacts))
+	for _, a := range ms.Artifacts {
+		artIndex[a.Name] = a.SHA256
+	}
+	bibCount := 0
+	if bbl, _, aerr := s.ledger.GetManuscriptArtifact(sessionID, ms.ID, "main.bbl"); aerr == nil {
+		bibCount = bytes.Count(bbl, []byte(`\bibitem`))
+	}
+	comp := verify.CheckPublicationCompleteness(ms.CampaignJSON, ms.EvidenceJSON, len(ms.Citations), bibCount, artIndex)
+	if !comp.Complete {
+		WriteAPIError(w, "incomplete_manuscript",
+			actionLabel+" refused: "+strings.Join(comp.Blocking, "; "),
+			map[string]any{"completeness": comp})
+		return false
+	}
+	if comp.HardwareJobs > 0 {
+		if missing := verify.CheckScholarlyMetadata(ms.EvidenceJSON); len(missing) > 0 {
+			WriteAPIError(w, "metadata_incomplete",
+				"hardware publication requires scholarly metadata: "+strings.Join(missing, ", "),
+				map[string]any{"missing_fields": missing})
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request, sessionID, id string) {
 	if r.Method != http.MethodPost {
 		WriteAPIError(w, "method_not_allowed", "deposit staging is POST-only", nil)
@@ -1028,18 +1174,6 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 		WriteAPIError(w, "internal", "manuscript read failed", nil)
 		return
 	}
-	if ms.Signoff == nil {
-		WriteAPIError(w, "signoff_required", "deposit staging requires a signoff", nil)
-		return
-	}
-	if expiry, err := time.Parse(time.RFC3339, ms.Signoff.Expiry); err != nil || time.Now().UTC().After(expiry) {
-		WriteAPIError(w, "signoff_expired", "signoff is expired or unreadable", nil)
-		return
-	}
-	if ms.Signoff.ContentHash != ms.ContentHash {
-		WriteAPIError(w, "source_changed", "signoff no longer matches the manuscript content", nil)
-		return
-	}
 	var depositReq struct {
 		Track string `json:"track"`
 	}
@@ -1052,62 +1186,8 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 	if empiricalTrack {
 		track = "empirical"
 	}
-	rec := reviewRecommendation(ms.ReviewJSON)
-	if rec == "REJECT" {
-		WriteAPIError(w, "review_not_accepted", "deposit staging refused: review recommendation is REJECT", nil)
+	if !s.requirePublicationGate(w, sessionID, ms, track, "deposit staging") {
 		return
-	}
-	if rec != "ACCEPT" {
-		// D-06: empirical quantum-hardware manuscripts without a Lean formal proof
-		// may stage on the explicit empirical_measured track once verification-v1
-		// is verified (0 blockers), annotations are closed, and Ed25519 signoff holds.
-		if !empiricalTrack {
-			WriteAPIError(w, "review_not_accepted", "deposit staging requires an ACCEPT review (or explicit {\"track\":\"empirical\"} for verified empirical manuscripts); current review is "+rec, nil)
-			return
-		}
-		var vrep struct {
-			Summary struct {
-				Status   string `json:"status"`
-				Blocking int    `json:"blocking"`
-			} `json:"summary"`
-		}
-		if err := json.Unmarshal([]byte(ms.VerificationJSON), &vrep); err != nil || vrep.Summary.Status != "verified" || vrep.Summary.Blocking > 0 {
-			WriteAPIError(w, "evidence_verification_failed", "empirical deposit track requires a clean verification-v1 report with 0 blockers", nil)
-			return
-		}
-		if open, _ := s.ledger.CountOpenAnnotations(sessionID, id); open > 0 {
-			WriteAPIError(w, "annotations_open", "empirical deposit track requires 0 open annotations", nil)
-			return
-		}
-	}
-	if len(ms.Artifacts) == 0 {
-		WriteAPIError(w, "build_required", "deposit staging requires a built PDF", nil)
-		return
-	}
-	// Phase 6 / P-17 fail-closed completeness gate applies uniformly to BOTH
-	// formal and empirical deposit tracks when hardware jobs are claimed.
-	artIndex := make(map[string]string, len(ms.Artifacts))
-	for _, a := range ms.Artifacts {
-		artIndex[a.Name] = a.SHA256
-	}
-	bibCount := 0
-	if bbl, _, aerr := s.ledger.GetManuscriptArtifact(sessionID, id, "main.bbl"); aerr == nil {
-		bibCount = bytes.Count(bbl, []byte(`\bibitem`))
-	}
-	comp := verify.CheckPublicationCompleteness(ms.CampaignJSON, ms.EvidenceJSON, len(ms.Citations), bibCount, artIndex)
-	if !comp.Complete {
-		WriteAPIError(w, "incomplete_manuscript",
-			"deposit refused: "+strings.Join(comp.Blocking, "; "),
-			map[string]any{"completeness": comp})
-		return
-	}
-	if comp.HardwareJobs > 0 {
-		if missing := verify.CheckScholarlyMetadata(ms.EvidenceJSON); len(missing) > 0 {
-			WriteAPIError(w, "metadata_incomplete",
-				"hardware deposit requires scholarly metadata: "+strings.Join(missing, ", "),
-				map[string]any{"missing_fields": missing})
-			return
-		}
 	}
 	files := make([]map[string]string, 0, len(ms.Artifacts))
 	artifacts := map[string][]byte{}
@@ -2430,7 +2510,11 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	bundle := s.buildManuscriptProvBundle(sessionID, ms)
-	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "arxiv-tar") {
+	exportFmt := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if exportFmt == "arxiv-tar" {
+		if !s.requirePublicationGate(w, sessionID, ms, inferManuscriptTrack(ms), "arXiv tarball export") {
+			return
+		}
 		s.serveArxivTarGZ(w, sessionID, ms)
 		return
 	}
@@ -2514,7 +2598,7 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		}
 		graph = append(graph, fileNode)
 	}
-	if qecRuns, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 200}); err == nil {
+	if qecRuns, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, ProvenanceTier: "server_measured", Limit: 200}); err == nil {
 		for _, qr := range qecRuns {
 			eid := "#qec-run-" + qr.RunID
 			hasPart = append(hasPart, map[string]any{"@id": eid})
@@ -2543,7 +2627,10 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		},
 		"@graph": graph,
 	}
-	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "zip") {
+	if exportFmt == "zip" {
+		if !s.requirePublicationGate(w, sessionID, ms, inferManuscriptTrack(ms), "RO-Crate ZIP export") {
+			return
+		}
 		s.serveROCrateZIP(w, sessionID, ms, roCrate, provJSON, credit)
 		return
 	}
@@ -2645,7 +2732,7 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 		}
 	}
 
-	qecRuns, _ := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 200})
+	qecRuns, _ := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, ProvenanceTier: "server_measured", Limit: 200})
 
 	provJSON := prov.BuildPROVJSON(bundle)
 	credit := map[string]any{

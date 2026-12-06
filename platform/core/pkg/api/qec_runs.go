@@ -140,6 +140,18 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.authorizeLabWrite(w, r, rec.SessionID); !ok {
 			return
 		}
+		// M-P0-1: authoritative qec_runs must originate from server-executed jobs.
+		// Direct client writes are refused with 403 unless KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1
+		// is explicitly set, in which case they are quarantined as external_unverified
+		// and excluded from promotion/RO-Crate/claim validation.
+		if os.Getenv("KUBONA_ALLOW_EXTERNAL_QEC_RUNS") != "1" {
+			WriteAPIError(w, "forbidden", "direct client writes to /api/qec/runs are disabled; execute a QEC job via /api/jobs so the server records measured runs", map[string]any{
+				"hint": "set KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1 only to import quarantined external_unverified runs",
+			})
+			return
+		}
+		rec.ProvenanceTier = "external_unverified"
+		rec.JobID = ""
 		saved, err := s.ledger.RecordQecRun(rec)
 		if err != nil {
 			WriteAPIError(w, "bad_request", err.Error(), nil)

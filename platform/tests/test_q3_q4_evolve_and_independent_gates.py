@@ -178,7 +178,12 @@ def test_q4_two_speed_gate7_second_decoder_and_reverify_escalation():
     )
     good_claim.operator_pubkey_hex = pk_hex
     good_claim.operator_signature_hex = sig_hex
-    rep_claimed = evaluate_seven_gates(good_claim, catalog=empty_cat)
+    # P0.8: untrusted self-carried key MUST NOT promote to claimed
+    rep_untrusted = evaluate_seven_gates(good_claim, catalog=empty_cat)
+    assert rep_untrusted["claimed"] is False
+    assert good_claim.status == "verified"
+    # Pinned trusted operator key promotes to claimed
+    rep_claimed = evaluate_seven_gates(good_claim, catalog=empty_cat, trusted_pubkeys_hex=[pk_hex])
     assert rep_claimed["claimed"] is True
     assert good_claim.status == "claimed"
 

@@ -6,7 +6,9 @@ package ledger
 // scored against the registered acceptance metric.
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS experiment_plans (
 	budget_usd REAL NOT NULL DEFAULT 1.0,
 	executor TEXT NOT NULL DEFAULT 'bridge',
 	spec_json TEXT NOT NULL DEFAULT '{}',
+	spec_sha256 TEXT NOT NULL DEFAULT '',
 	spec_basis_json TEXT NOT NULL DEFAULT '[]',
 	risk TEXT NOT NULL DEFAULT '',
 	risk_reasons_json TEXT NOT NULL DEFAULT '[]',
@@ -35,6 +38,7 @@ CREATE TABLE IF NOT EXISTS experiment_plans (
 	defer_reason TEXT NOT NULL DEFAULT '',
 	review_feedback TEXT NOT NULL DEFAULT '',
 	reviewed_at TEXT NOT NULL DEFAULT '',
+	approval_consumed_at TEXT NOT NULL DEFAULT '',
 	status TEXT NOT NULL DEFAULT 'proposed',
 	job_id TEXT NOT NULL DEFAULT '',
 	result_json TEXT NOT NULL DEFAULT '{}',
@@ -64,17 +68,19 @@ type ExperimentPlan struct {
 	Tolerance        float64  `json:"tolerance"`
 	StopRule         string   `json:"stop_rule"`
 	BudgetUSD        float64  `json:"budget_usd"`
-	Executor         string   `json:"executor"`
-	SpecJSON         string   `json:"spec"`
-	SpecBasis        []string `json:"spec_basis,omitempty"`
-	Risk             string   `json:"risk,omitempty"`
-	RiskReasons      []string `json:"risk_reasons,omitempty"`
-	RiskCategories   []string `json:"risk_categories,omitempty"`
-	DeferredUntil    string   `json:"deferred_until,omitempty"`
-	DeferReason      string   `json:"defer_reason,omitempty"`
-	ReviewFeedback   string   `json:"review_feedback,omitempty"`
-	ReviewedAt       string   `json:"reviewed_at,omitempty"`
-	Status           string   `json:"status"`
+	Executor           string   `json:"executor"`
+	SpecJSON           string   `json:"spec"`
+	SpecSHA256         string   `json:"spec_sha256,omitempty"`
+	SpecBasis          []string `json:"spec_basis,omitempty"`
+	Risk               string   `json:"risk,omitempty"`
+	RiskReasons        []string `json:"risk_reasons,omitempty"`
+	RiskCategories     []string `json:"risk_categories,omitempty"`
+	DeferredUntil      string   `json:"deferred_until,omitempty"`
+	DeferReason        string   `json:"defer_reason,omitempty"`
+	ReviewFeedback     string   `json:"review_feedback,omitempty"`
+	ReviewedAt         string   `json:"reviewed_at,omitempty"`
+	ApprovalConsumedAt string   `json:"approval_consumed_at,omitempty"`
+	Status             string   `json:"status"`
 	JobID            string   `json:"job_id,omitempty"`
 	ResultJSON       string   `json:"result,omitempty"`
 	CreatedAt        string   `json:"created_at"`
@@ -133,17 +139,19 @@ func (l *Ledger) CreatePlan(sessionID, tenantID string, p *ExperimentPlan) error
 		return err
 	}
 	now := nowUTC()
+	specDigest := sha256.Sum256([]byte(canonicalJSONString(p.SpecJSON)))
+	p.SpecSHA256 = hex.EncodeToString(specDigest[:])
 	_, err = l.DB().Exec(`INSERT INTO experiment_plans
 		(id, session_id, tenant_id, hypothesis_id, statement, method, observable,
 		 acceptance_metric, tolerance, stop_rule, budget_usd, executor, spec_json,
-		 spec_basis_json, risk, risk_reasons_json, risk_categories_json,
-		 deferred_until, defer_reason, status, job_id, result_json, created_at,
+		 spec_sha256, spec_basis_json, risk, risk_reasons_json, risk_categories_json,
+		 deferred_until, defer_reason, approval_consumed_at, status, job_id, result_json, created_at,
 		 updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, sessionID, tenantID, p.HypothesisID, p.Statement, p.Method, p.Observable,
 		p.AcceptanceMetric, p.Tolerance, p.StopRule, p.BudgetUSD, p.Executor, p.SpecJSON,
-		basis, p.Risk, riskReasons, riskCategories, p.DeferredUntil, p.DeferReason,
-		p.Status, p.JobID, p.ResultJSON, now, now)
+		p.SpecSHA256, basis, p.Risk, riskReasons, riskCategories, p.DeferredUntil, p.DeferReason,
+		p.ApprovalConsumedAt, p.Status, p.JobID, p.ResultJSON, now, now)
 	if err != nil {
 		return fmt.Errorf("insert experiment plan: %w", err)
 	}
@@ -156,9 +164,9 @@ func (l *Ledger) ListPlans(sessionID string, limit int) ([]ExperimentPlan, error
 		limit = 50
 	}
 	rows, err := l.DB().Query(`SELECT id, session_id, hypothesis_id, statement, method, observable,
-		acceptance_metric, tolerance, stop_rule, budget_usd, executor, spec_json,
+		acceptance_metric, tolerance, stop_rule, budget_usd, executor, spec_json, spec_sha256,
 		spec_basis_json, risk, risk_reasons_json, risk_categories_json,
-		deferred_until, defer_reason, review_feedback, reviewed_at, status,
+		deferred_until, defer_reason, review_feedback, reviewed_at, approval_consumed_at, status,
 		job_id, result_json, created_at, updated_at
 		FROM experiment_plans WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`, sessionID, limit)
 	if err != nil {
@@ -171,8 +179,8 @@ func (l *Ledger) ListPlans(sessionID string, limit int) ([]ExperimentPlan, error
 		var basis, riskReasons, riskCategories string
 		if err := rows.Scan(&p.ID, &p.SessionID, &p.HypothesisID, &p.Statement, &p.Method,
 			&p.Observable, &p.AcceptanceMetric, &p.Tolerance, &p.StopRule, &p.BudgetUSD,
-			&p.Executor, &p.SpecJSON, &basis, &p.Risk, &riskReasons, &riskCategories,
-			&p.DeferredUntil, &p.DeferReason, &p.ReviewFeedback, &p.ReviewedAt,
+			&p.Executor, &p.SpecJSON, &p.SpecSHA256, &basis, &p.Risk, &riskReasons, &riskCategories,
+			&p.DeferredUntil, &p.DeferReason, &p.ReviewFeedback, &p.ReviewedAt, &p.ApprovalConsumedAt,
 			&p.Status, &p.JobID, &p.ResultJSON, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -188,15 +196,15 @@ func (l *Ledger) GetPlan(sessionID, id string) (*ExperimentPlan, error) {
 	var p ExperimentPlan
 	var basis, riskReasons, riskCategories string
 	err := l.DB().QueryRow(`SELECT id, session_id, hypothesis_id, statement, method, observable,
-		acceptance_metric, tolerance, stop_rule, budget_usd, executor, spec_json,
+		acceptance_metric, tolerance, stop_rule, budget_usd, executor, spec_json, spec_sha256,
 		spec_basis_json, risk, risk_reasons_json, risk_categories_json,
-		deferred_until, defer_reason, review_feedback, reviewed_at, status, job_id,
+		deferred_until, defer_reason, review_feedback, reviewed_at, approval_consumed_at, status, job_id,
 		result_json, created_at, updated_at
 		FROM experiment_plans WHERE session_id = ? AND id = ?`, sessionID, id).Scan(
 		&p.ID, &p.SessionID, &p.HypothesisID, &p.Statement, &p.Method, &p.Observable,
 		&p.AcceptanceMetric, &p.Tolerance, &p.StopRule, &p.BudgetUSD, &p.Executor,
-		&p.SpecJSON, &basis, &p.Risk, &riskReasons, &riskCategories, &p.DeferredUntil,
-		&p.DeferReason, &p.ReviewFeedback, &p.ReviewedAt, &p.Status, &p.JobID,
+		&p.SpecJSON, &p.SpecSHA256, &basis, &p.Risk, &riskReasons, &riskCategories, &p.DeferredUntil,
+		&p.DeferReason, &p.ReviewFeedback, &p.ReviewedAt, &p.ApprovalConsumedAt, &p.Status, &p.JobID,
 		&p.ResultJSON, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrPlanNotFound
@@ -229,10 +237,11 @@ func (l *Ledger) SetPlanStatus(sessionID, id, status string) error {
 // CASPlanRunning atomically transitions a plan from proposed|approved into
 // running so concurrent /execute requests cannot launch duplicate jobs.
 func (l *Ledger) CASPlanRunning(sessionID, id string) (bool, error) {
+	now := nowUTC()
 	res, err := l.DB().Exec(`UPDATE experiment_plans SET status = ?,
-		deferred_until = '', defer_reason = '', updated_at = ?
+		deferred_until = '', defer_reason = '', approval_consumed_at = ?, updated_at = ?
 		WHERE session_id = ? AND id = ? AND status IN ('proposed', 'approved')`,
-		PlanRunning, nowUTC(), sessionID, id)
+		PlanRunning, now, now, sessionID, id)
 	if err != nil {
 		return false, err
 	}
@@ -280,13 +289,15 @@ func (l *Ledger) UpdatePlanReview(sessionID string, p *ExperimentPlan) error {
 	if err != nil {
 		return err
 	}
+	specDigest := sha256.Sum256([]byte(canonicalJSONString(p.SpecJSON)))
+	p.SpecSHA256 = hex.EncodeToString(specDigest[:])
 	res, err := l.DB().Exec(`UPDATE experiment_plans SET statement = ?, method = ?,
 		observable = ?, acceptance_metric = ?, tolerance = ?, stop_rule = ?,
-		budget_usd = ?, spec_json = ?, risk = ?, risk_reasons_json = ?,
+		budget_usd = ?, spec_json = ?, spec_sha256 = ?, risk = ?, risk_reasons_json = ?,
 		risk_categories_json = ?, review_feedback = ?, reviewed_at = ?, updated_at = ?
 		WHERE session_id = ? AND id = ? AND status = 'proposed'`,
 		p.Statement, p.Method, p.Observable, p.AcceptanceMetric, p.Tolerance,
-		p.StopRule, p.BudgetUSD, p.SpecJSON, p.Risk, riskReasons, riskCategories,
+		p.StopRule, p.BudgetUSD, p.SpecJSON, p.SpecSHA256, p.Risk, riskReasons, riskCategories,
 		p.ReviewFeedback, p.ReviewedAt, nowUTC(), sessionID, p.ID)
 	if err != nil {
 		return err

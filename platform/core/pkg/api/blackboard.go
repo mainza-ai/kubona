@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/tracing"
@@ -200,6 +201,9 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "method_not_allowed", "POST required for /api/lab/cycle", nil)
 		return
 	}
+	if s.refuseIfDiskBlocked(w) {
+		return
+	}
 	var req struct {
 		SessionID  string `json:"session_id"`
 		CampaignID string `json:"campaign_id"`
@@ -214,12 +218,13 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 			Decoder           string  `json:"decoder"`
 			PPhysical         float64 `json:"p_physical"`
 			Rounds            int     `json:"rounds"`
+			Shots             int     `json:"shots,omitempty"`
 			Basis             string  `json:"basis"`
 			Rung0To3Passed    bool    `json:"rung0_to_3_passed"`
 			N                 int     `json:"n"`
 			K                 int     `json:"k"`
 			DProved           int     `json:"d_proved"`
-			SimulateDisagree  bool    `json:"simulate_disagree"`
+			BaselineRunID     string  `json:"baseline_run_id,omitempty"`
 		} `json:"proposals"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&req); err != nil {
@@ -229,6 +234,38 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.authorizeLabWrite(w, r, req.SessionID); !ok {
 		return
 	}
+	// M-P0-3: enforce dispatch autonomy, agentic mode, and strict autonomy policy
+	// before executing any proposals through /api/lab/cycle.
+	if err := s.requireDispatchAutonomy(req.SessionID); err != nil {
+		WriteAPIError(w, "forbidden", err.Error(), nil)
+		return
+	}
+	if !s.requireAgentic(w, req.SessionID) {
+		return
+	}
+	policy, _, polErr := s.loadAutonomyPolicyStrict(req.SessionID)
+	if polErr != nil {
+		WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+polErr.Error(), map[string]any{"policy_corrupt": true})
+		return
+	}
+	if len(req.Proposals) > 0 {
+		dec := autonomy.DecideExecute(policy, "proposed", autonomy.RiskInput{
+			Method:          "qec_memory_sim",
+			BudgetUSD:       0,
+			Statement:       "lab blackboard cycle",
+			MaxActBudgetUSD: policy.MaxActBudgetUSD,
+		})
+		if !dec.Allowed {
+			code := dec.Code
+			if code == "" {
+				code = "risk_approval_required"
+			}
+			WriteAPIError(w, code, dec.Reason, map[string]any{
+				"risk": dec.Risk, "execute_mode": policy.ModeFor(autonomy.StageExecute),
+			})
+			return
+		}
+	}
 	if req.CampaignID == "" {
 		req.CampaignID = req.SessionID
 	}
@@ -236,15 +273,19 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 	if req.MaxRuns > 0 && req.MaxRuns <= 32 {
 		roster.MaxRunsPerCycle = req.MaxRuns
 	}
-	disagreeSet := map[string]bool{}
+	proposalShots := map[string]int{}
+	proposalBaseline := map[string]string{}
 	props := make([]agents.CandidateProposal, 0, len(req.Proposals))
 	for i, p := range req.Proposals {
 		pid := strings.TrimSpace(p.ProposalID)
 		if pid == "" {
 			pid = fmt.Sprintf("prop_%d", i+1)
 		}
-		if p.SimulateDisagree {
-			disagreeSet[pid] = true
+		if p.Shots > 0 {
+			proposalShots[pid] = p.Shots
+		}
+		if strings.TrimSpace(p.BaselineRunID) != "" {
+			proposalBaseline[pid] = strings.TrimSpace(p.BaselineRunID)
 		}
 		proposer := strings.TrimSpace(p.Proposer)
 		if proposer == "" {
@@ -274,18 +315,10 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		CampaignID: req.CampaignID,
 		Roster:     roster,
 		Reviewer: func(role string, in agents.BlindReviewInput) agents.BlindReviewDecision {
-			if disagreeSet[in.Proposal.ProposalID] && role == "simulation_reviewer" {
-				return agents.BlindReviewDecision{
-					Approve:  false,
-					Reason:   "blinded simulation review flagged hook-error d_circ drop",
-					Evidence: []string{"blinded_sim_check"},
-				}
-			}
-			// F-01: real deterministic invariant checks per reviewer role
-			// rather than unconditional stub approval.
+			// Real deterministic invariant checks per reviewer role (no production SimulateDisagree bypass).
 			p := in.Proposal
 			if role == "theory_reviewer" {
-				if strings.TrimSpace(p.CodeCanonicalHash) == "" || p.N <= 0 || p.K <= 0 || p.DProved < 2 {
+				if strings.TrimSpace(p.CodeCanonicalHash) == "" || p.N <= 0 || p.K <= 0 || p.K >= p.N || p.DProved < 2 || p.DProved > p.N {
 					return agents.BlindReviewDecision{
 						Approve:  false,
 						Reason:   fmt.Sprintf("theory review rejected: invalid code parameters [[%d,%d,%d]] or missing canonical hash", p.N, p.K, p.DProved),
@@ -339,11 +372,18 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 				if rds <= 0 {
 					rds = 2
 				}
+				reqShots := proposalShots[p.ProposalID]
+				if reqShots < 256 {
+					reqShots = 2048
+				}
+				if reqShots > 100000 {
+					reqShots = 100000
+				}
 				specBytes, _ := json.Marshal(map[string]any{
 					"kind":                "qec_memory_sim",
 					"family":              fam,
 					"rounds":              rds,
-					"shots":               256,
+					"shots":               reqShots,
 					"p_physical":          pp,
 					"physical_error_rate": pp,
 					"decoder":             dec,
@@ -359,17 +399,40 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 				if berr == nil && resp != nil && resp.Ok && resp.ResultJson != "" {
 					var res map[string]any
 					if json.Unmarshal([]byte(resp.ResultJson), &res) == nil {
-						ler, _ := res["ler"].(float64)
-						ciLo, _ := res["ci_low"].(float64)
-						ciHi, _ := res["ci_high"].(float64)
+						// P0.10 / T9: NEVER coerce missing LER/CI to 0.0 or hard-code "supports".
+						ler, hasLER := res["ler"].(float64)
+						ciLo, hasLo := res["ci_low"].(float64)
+						ciHi, hasHi := res["ci_high"].(float64)
+						ciLvl, hasLvl := res["ci_level"].(float64)
+						if !hasLvl || math.IsNaN(ciLvl) || ciLvl <= 0 || ciLvl >= 1 {
+							ciLvl = 0.95
+						}
 						shotsF, _ := res["shots"].(float64)
 						shots := int64(shotsF)
 						if shots <= 0 {
-							shots = 256
+							shots = int64(reqShots)
+						}
+						validMeas := hasLER && hasLo && hasHi &&
+							!math.IsNaN(ler) && !math.IsInf(ler, 0) && ler >= 0 && ler <= 1 &&
+							!math.IsNaN(ciLo) && !math.IsNaN(ciHi) && ciLo <= ciHi
+						measStatus := "valid"
+						sciOutcome := "inconclusive"
+						if !validMeas {
+							measStatus = "invalid"
+							sciOutcome = "not-assessed"
+							ler, ciLo, ciHi = 0, 0, 0
+						} else if baseID := proposalBaseline[p.ProposalID]; baseID != "" && s.ledger != nil {
+							if base, bErr := s.ledger.GetQecRun(baseID); bErr == nil && base != nil && base.MeasurementStatus == "valid" && base.ProvenanceTier == "server_measured" {
+								if ciHi < base.CILow {
+									sciOutcome = "supports"
+								} else if ciLo > base.CIHigh {
+									sciOutcome = "contradicts"
+								}
+							}
 						}
 						errsF, hasErrs := res["logical_errors"].(float64)
 						errs := int64(errsF)
-						if !hasErrs {
+						if !hasErrs && validMeas {
 							errs = int64(math.Round(ler * float64(shots)))
 						}
 						rt, _ := res["runtime_s"].(float64)
@@ -394,11 +457,13 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 							LogicalErrorRate:  ler,
 							CILow:             ciLo,
 							CIHigh:            ciHi,
-							CILevel:           0.95,
+							CILevel:           ciLvl,
 							RuntimeS:          rt,
 							ExecutionStatus:   "completed",
-							MeasurementStatus: "valid",
-							ScientificOutcome: "supports",
+							MeasurementStatus: measStatus,
+							ScientificOutcome: sciOutcome,
+							ProvenanceTier:    "server_measured",
+							BaselineRunID:     proposalBaseline[p.ProposalID],
 							Notes:             "live Stim execution via M4 Blackboard coordinator",
 						}, nil
 					}
@@ -425,6 +490,9 @@ func (v ledgerRunValidator) ValidateRunStatus(runID string) (string, bool) {
 	}
 	rec, err := v.l.GetQecRun(runID)
 	if err != nil || rec == nil {
+		return "", false
+	}
+	if rec.ProvenanceTier != "server_measured" {
 		return "", false
 	}
 	if rec.ExecutionStatus == "completed" && rec.MeasurementStatus == "valid" {

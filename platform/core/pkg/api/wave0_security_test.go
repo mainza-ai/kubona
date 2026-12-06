@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
 func drillDo(t *testing.T, srv interface{ Handler() http.Handler }, method, path, cookie, token string, body any) *httptest.ResponseRecorder {
@@ -56,29 +58,49 @@ func TestWave0MultiLabAuthMatrix(t *testing.T) {
 	sessA := drillSession(t, srv, "A session", "lab-a", "test-token")
 	sessB := drillSession(t, srv, "B session", "lab-b", "test-token")
 
-	// Seed Lab A data via Lab A cookie.
-	w := drillDo(t, srv, http.MethodPost, "/api/qec/runs", cookieA, "", map[string]any{
-		"run_id": "run_a_1", "session_id": sessA, "campaign_id": "camp_a",
-		"code_canonical_hash": "hash_a", "code_family": "bb", "schedule_id": "s1",
-		"noise_model": "si1000", "decoder": "bplsd", "p_physical": 0.003,
-		"rounds": 4, "seeds": []int{7}, "shots": 1000, "errors": 5, "logical_error_rate": 0.005,
-		"execution_status": "completed", "measurement_status": "valid",
-	})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("seed qec run A: %d %s", w.Code, w.Body.String())
+	// Seed Lab A server-measured runs in ledger (M-P0-1 blocks direct client POST /api/qec/runs by default).
+	for _, rrec := range []ledger.QecRunRecord{
+		{
+			RunID: "run_a_1", SessionID: sessA, CampaignID: "camp_a",
+			CodeCanonicalHash: "hash_a", CodeFamily: "bb", ScheduleID: "s1",
+			NoiseModel: "si1000", Decoder: "bplsd", PPhysical: 0.003,
+			Rounds: 4, Seeds: []int{7}, Shots: 1000, Errors: 5, LogicalErrorRate: 0.005,
+			CILow: 0.004, CIHigh: 0.006, ExecutionStatus: "completed", MeasurementStatus: "valid",
+			ProvenanceTier: "server_measured", JobID: "job_a_1",
+		},
+		{
+			RunID: "run_a_2", SessionID: sessA, CampaignID: "camp_a",
+			CodeCanonicalHash: "hash_a", CodeFamily: "bb", ScheduleID: "s1",
+			NoiseModel: "si1000", Decoder: "bplsd", PPhysical: 0.003,
+			Rounds: 4, Seeds: []int{11}, Shots: 1000, Errors: 50, LogicalErrorRate: 0.050,
+			CILow: 0.045, CIHigh: 0.055, ExecutionStatus: "completed", MeasurementStatus: "valid",
+			ProvenanceTier: "server_measured", JobID: "job_a_2",
+		},
+	} {
+		if _, err := srv.Ledger().RecordQecRun(rrec); err != nil {
+			t.Fatalf("seed qec run %s: %v", rrec.RunID, err)
+		}
 	}
 
-	// Seed two contradicting claims in Lab A to produce a dispute.
-	w = drillDo(t, srv, http.MethodPost, "/api/qec/claims", cookieA, "", map[string]any{
+	// M-P0-2: client attempting to self-certify status="accepted" is rejected with 403.
+	if badW := drillDo(t, srv, http.MethodPost, "/api/qec/claims", cookieA, "", map[string]any{
 		"session_id": sessA, "campaign_id": "camp_a", "subject": "code_a", "predicate": "ler",
 		"value": 0.005, "ci_low": 0.004, "ci_high": 0.006, "status": "accepted", "evidence_run_ids": []string{"run_a_1"},
+	}); badW.Code != http.StatusForbidden {
+		t.Fatalf("client accepted claim expected 403, got %d %s", badW.Code, badW.Body.String())
+	}
+
+	// Seed two contradicting proposed claims in Lab A backed by real server_measured runs to produce a dispute.
+	w := drillDo(t, srv, http.MethodPost, "/api/qec/claims", cookieA, "", map[string]any{
+		"session_id": sessA, "campaign_id": "camp_a", "subject": "code_a", "predicate": "ler",
+		"value": 0.005, "ci_low": 0.004, "ci_high": 0.006, "status": "proposed", "evidence_run_ids": []string{"run_a_1"},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("seed claim 1: %d %s", w.Code, w.Body.String())
 	}
 	w = drillDo(t, srv, http.MethodPost, "/api/qec/claims", cookieA, "", map[string]any{
 		"session_id": sessA, "campaign_id": "camp_a", "subject": "code_a", "predicate": "ler",
-		"value": 0.050, "ci_low": 0.045, "ci_high": 0.055, "status": "accepted", "evidence_run_ids": []string{"run_a_2"},
+		"value": 0.050, "ci_low": 0.045, "ci_high": 0.055, "status": "proposed", "evidence_run_ids": []string{"run_a_2"},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("seed claim 2: %d %s", w.Code, w.Body.String())
@@ -266,20 +288,20 @@ func TestWave0MissionIsolationAndSignatureVerification(t *testing.T) {
 	sessA := drillSession(t, srv, "mission A", "lab-a", "test-token")
 	sessB := drillSession(t, srv, "mission B", "lab-b", "test-token")
 
-	// Lab A stores mis_shared.
+	// Lab A stores mis_shared in draft status (P0.1: clients may create only draft).
 	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessA+"/missions", cookieA, "", map[string]any{
 		"mission": map[string]any{
 			"mission_id": "mis_shared", "session_id": sessA, "objective": "Lab A objective",
-			"domain": "experiment", "status": "completed",
+			"domain": "experiment", "status": "draft",
 		},
 	}); res.Code != http.StatusOK {
 		t.Fatalf("Lab A mission POST: %d %s", res.Code, res.Body.String())
 	}
-	// Lab B stores mis_shared in its own session — must NOT clobber Lab A's file.
+	// Lab B stores mis_shared in its own session — must NOT clobber Lab A's record.
 	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessB+"/missions", cookieB, "", map[string]any{
 		"mission": map[string]any{
 			"mission_id": "mis_shared", "session_id": sessB, "objective": "Lab B objective",
-			"domain": "experiment", "status": "completed",
+			"domain": "experiment", "status": "draft",
 		},
 	}); res.Code != http.StatusOK {
 		t.Fatalf("Lab B mission POST: %d %s", res.Code, res.Body.String())
@@ -289,18 +311,38 @@ func TestWave0MissionIsolationAndSignatureVerification(t *testing.T) {
 		t.Fatalf("Lab A mission clobbered by Lab B: %d %s", resA.Code, resA.Body.String())
 	}
 
-	// Forged signed=true report must be rejected with 400.
+	// P0.1: client POST with status=completed must be rejected (400).
+	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessA+"/missions", cookieA, "", map[string]any{
+		"mission": map[string]any{
+			"mission_id": "mis_client_completed", "session_id": sessA, "objective": "spoofed completion",
+			"domain": "experiment", "status": "completed",
+		},
+	}); res.Code != http.StatusBadRequest {
+		t.Fatalf("client completed mission expected 400, got %d (%s)", res.Code, res.Body.String())
+	}
+
+	// P0.1: client POST with measured_spend_usd must be rejected (400).
+	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessA+"/missions", cookieA, "", map[string]any{
+		"mission": map[string]any{
+			"mission_id": "mis_client_spend", "session_id": sessA, "objective": "spoofed spend",
+			"domain": "experiment", "status": "draft", "measured_spend_usd": 42.5,
+		},
+	}); res.Code != http.StatusBadRequest {
+		t.Fatalf("client spend injection expected 400, got %d (%s)", res.Code, res.Body.String())
+	}
+
+	// P0.1/P0.2: client-injected report (even forged signed=true or valid Ed25519) must be rejected with 400.
 	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessA+"/missions", cookieA, "", map[string]any{
 		"mission": map[string]any{
 			"mission_id": "mis_forged", "session_id": sessA, "objective": "forged",
-			"domain": "experiment", "status": "completed",
+			"domain": "experiment", "status": "draft",
 			"report": map[string]any{"signed": true, "summary": "fake"},
 		},
 	}); res.Code != http.StatusBadRequest {
 		t.Fatalf("forged signed report expected 400, got %d (%s)", res.Code, res.Body.String())
 	}
 
-	// Valid Ed25519 signed report must be accepted.
+	// Client-supplied report (even with a valid Ed25519 signature) must be rejected with 400 (P0.1/P0.2).
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	t.Setenv("KUBONA_REVIEWER_PUBKEY_HEX", hex.EncodeToString(pub))
 	bodyMap := map[string]any{"summary": "verified run", "steps_completed": 2}
@@ -313,11 +355,11 @@ func TestWave0MissionIsolationAndSignatureVerification(t *testing.T) {
 	bodyMap["signer_pubkey_hex"] = hex.EncodeToString(pub)
 	if res := drillDo(t, srv, http.MethodPost, "/api/sessions/"+sessA+"/missions", cookieA, "", map[string]any{
 		"mission": map[string]any{
-			"mission_id": "mis_valid_sig", "session_id": sessA, "objective": "valid sig",
-			"domain": "experiment", "status": "completed", "report": bodyMap,
+			"mission_id": "mis_client_report", "session_id": sessA, "objective": "client report",
+			"domain": "experiment", "status": "draft", "report": bodyMap,
 		},
-	}); res.Code != http.StatusOK {
-		t.Fatalf("valid signed report expected 200, got %d (%s)", res.Code, res.Body.String())
+	}); res.Code != http.StatusBadRequest {
+		t.Fatalf("client-supplied report expected 400, got %d (%s)", res.Code, res.Body.String())
 	}
 }
 

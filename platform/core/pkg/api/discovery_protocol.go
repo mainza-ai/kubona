@@ -413,18 +413,24 @@ func (s *Server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentic(w, sid) {
 		return
 	}
-	// M0 (Doc 2 #4 / B11): enforce real approval status through the shared
-	// autonomy gate — never hardcode "approved". When plan_id is supplied,
-	// resolve its durable status from the ledger; ad-hoc runs are "proposed".
-	policy, _ := s.loadAutonomyPolicy(sid)
+	// M0 + P0.5/P0.6: fail closed on corrupt autonomy policy and bind any
+	// approved plan_id strictly to the executed steps (single-use consumption).
+	policy, _, polErr := s.loadAutonomyPolicyStrict(sid)
+	if polErr != nil {
+		WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+polErr.Error(), map[string]any{"policy_corrupt": true})
+		return
+	}
 	planStatus := "proposed"
-	if pid := strings.TrimSpace(req.PlanID); pid != "" {
+	var approvedPlan *ledger.ExperimentPlan
+	pid := strings.TrimSpace(req.PlanID)
+	if pid != "" {
 		planRec, pErr := s.ledger.GetPlan(sid, pid)
 		if pErr != nil || planRec == nil || planRec.SessionID != sid {
 			WriteAPIError(w, "not_found", fmt.Sprintf("plan %q not found in session %q", pid, sid), nil)
 			return
 		}
 		planStatus = planRec.Status
+		approvedPlan = planRec
 	}
 
 	steps := req.Steps
@@ -458,6 +464,16 @@ func (s *Server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "discovery protocol requires 1..5 steps", nil)
 		return
 	}
+	// P0.5: an approved plan authorizes ONLY steps matching its registered
+	// method, budget ceiling, and spec parameters, and can be consumed once.
+	if approvedPlan != nil {
+		if err := validateDiscoveryStepsAgainstPlan(approvedPlan, steps); err != nil {
+			WriteAPIError(w, "forbidden", "discovery steps do not match approved plan: "+err.Error(), map[string]any{
+				"plan_id": approvedPlan.ID, "plan_method": approvedPlan.Method,
+			})
+			return
+		}
+	}
 	for _, st := range steps {
 		dec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
 			Method:          st.Kind,
@@ -476,6 +492,19 @@ func (s *Server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 				"plan_status":        planStatus,
 				"execute_mode":       policy.ModeFor(autonomy.StageExecute),
 				"max_act_budget_usd": policy.MaxActBudgetUSD,
+			})
+			return
+		}
+	}
+	if approvedPlan != nil {
+		claimed, cerr := s.ledger.CASPlanRunning(sid, approvedPlan.ID)
+		if cerr != nil {
+			WriteAPIError(w, "internal", "plan consumption lock failed: "+cerr.Error(), nil)
+			return
+		}
+		if !claimed {
+			WriteAPIError(w, "conflict", "plan approval has already been consumed or is not executable", map[string]any{
+				"plan_id": approvedPlan.ID, "plan_status": approvedPlan.Status,
 			})
 			return
 		}
@@ -649,6 +678,20 @@ func (s *Server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 		"measured_results": measured, "claimable_results": claimable,
 		"stopped_on_failure": stopped, "results": results,
 	}
+	if approvedPlan != nil {
+		finalStatus := ledger.PlanCompleted
+		if failed > 0 && completed == 0 {
+			finalStatus = ledger.PlanFailed
+		}
+		lastJobID := ""
+		if len(results) > 0 {
+			lastJobID = results[len(results)-1].JobID
+		}
+		planSummary, _ := json.Marshal(map[string]any{
+			"protocol_id": protocolID, "steps_completed": completed, "steps_failed": failed,
+		})
+		_ = s.ledger.SetPlanResult(sid, approvedPlan.ID, finalStatus, lastJobID, string(planSummary))
+	}
 	if err := appendDiscoveryEvent("discovery_protocol_completed", map[string]any{
 		"protocol_id": protocolID, "goal": req.Goal, "planned_by": plannedBy,
 		"completed": completed, "failed": failed,
@@ -688,4 +731,47 @@ func (s *Server) handleDiscoveryPlan(w http.ResponseWriter, r *http.Request) {
 		out["fallback_reason"] = fallbackReason
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// validateDiscoveryStepsAgainstPlan enforces P0.5: an approved plan_id may only
+// authorize steps whose method, budget ceiling, and registered spec fields
+// match the stored plan.
+func validateDiscoveryStepsAgainstPlan(plan *ledger.ExperimentPlan, steps []discoveryStep) error {
+	if plan == nil {
+		return nil
+	}
+	if plan.Status != ledger.PlanApproved && plan.Status != ledger.PlanProposed {
+		return fmt.Errorf("plan %s is in status %q and cannot be executed", plan.ID, plan.Status)
+	}
+	if len(steps) != 1 {
+		return fmt.Errorf("approved plan %s authorizes 1 bound step, got %d", plan.ID, len(steps))
+	}
+	st := steps[0]
+	wantMethod := strings.ToLower(strings.TrimSpace(plan.Method))
+	gotMethod := strings.ToLower(strings.TrimSpace(st.Kind))
+	if wantMethod != "" && gotMethod != wantMethod {
+		return fmt.Errorf("step kind %q does not match approved plan method %q", st.Kind, plan.Method)
+	}
+	if st.BudgetUSD > plan.BudgetUSD+1e-9 {
+		return fmt.Errorf("step budget %.4f exceeds approved plan ceiling %.4f", st.BudgetUSD, plan.BudgetUSD)
+	}
+	var wantSpec map[string]any
+	if err := json.Unmarshal([]byte(plan.SpecJSON), &wantSpec); err != nil {
+		return fmt.Errorf("stored plan spec unreadable: %w", err)
+	}
+	for k, wantVal := range wantSpec {
+		if k == "kind" || k == "max_cost_usd" {
+			continue
+		}
+		gotVal, exists := st.Spec[k]
+		if !exists {
+			return fmt.Errorf("step spec missing approved parameter %q", k)
+		}
+		wantBytes, _ := json.Marshal(wantVal)
+		gotBytes, _ := json.Marshal(gotVal)
+		if string(wantBytes) != string(gotBytes) {
+			return fmt.Errorf("step spec parameter %q (%s) differs from approved plan (%s)", k, string(gotBytes), string(wantBytes))
+		}
+	}
+	return nil
 }

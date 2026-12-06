@@ -247,7 +247,11 @@ func (s *Server) handlePlanCreate(w http.ResponseWriter, r *http.Request, sessio
 	// AG-7: classify at registration so the risk is visible before anyone
 	// approves or executes. The execution path reclassifies with the policy in
 	// force at that moment.
-	policy, _ := s.loadAutonomyPolicy(sessionID)
+	policy, _, pErr := s.loadAutonomyPolicyStrict(sessionID)
+	if pErr != nil {
+		WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+pErr.Error(), map[string]any{"policy_corrupt": true})
+		return
+	}
 	risk := autonomy.Classify(autonomy.RiskInput{
 		Method: method, Spec: spec, BudgetUSD: budgetUSD,
 		Statement: body.Statement, Target: campaign.TargetSystem,
@@ -323,7 +327,11 @@ func (s *Server) handlePlanExecute(w http.ResponseWriter, r *http.Request, sessi
 	if !s.requireAgentic(w, sessionID) {
 		return
 	}
-	policy, _ := s.loadAutonomyPolicy(sessionID)
+	policy, _, pErr := s.loadAutonomyPolicyStrict(sessionID)
+	if pErr != nil {
+		WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+pErr.Error(), map[string]any{"policy_corrupt": true})
+		return
+	}
 	decision := autonomy.DecideExecute(policy, plan.Status, autonomy.RiskInput{
 		Method: plan.Method, Spec: spec, BudgetUSD: plan.BudgetUSD,
 		Statement: plan.Statement, Target: campaign.TargetSystem,

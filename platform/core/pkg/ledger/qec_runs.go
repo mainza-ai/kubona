@@ -66,6 +66,9 @@ const qecRunsSchema = `
 		execution_status TEXT NOT NULL DEFAULT 'planned',
 		measurement_status TEXT NOT NULL DEFAULT 'invalid',
 		scientific_outcome TEXT NOT NULL DEFAULT 'not-assessed',
+		provenance_tier TEXT NOT NULL DEFAULT 'server_measured',
+		job_id TEXT NOT NULL DEFAULT '',
+		baseline_run_id TEXT NOT NULL DEFAULT '',
 		notes TEXT NOT NULL DEFAULT '',
 		experiment_key TEXT NOT NULL DEFAULT '',
 		version INTEGER NOT NULL DEFAULT 1,
@@ -118,6 +121,10 @@ var validScientificOutcomes = map[string]bool{
 	"supports": true, "contradicts": true, "inconclusive": true, "not-assessed": true, "degenerate_k0": true,
 }
 
+var validProvenanceTiers = map[string]bool{
+	"server_measured": true, "external_unverified": true,
+}
+
 var validNotebookTypes = map[string]bool{
 	"decision": true, "observation": true, "question": true, "lesson-candidate": true,
 }
@@ -167,6 +174,9 @@ type QecRunRecord struct {
 	ExecutionStatus      string  `json:"execution_status"`
 	MeasurementStatus    string  `json:"measurement_status"`
 	ScientificOutcome    string  `json:"scientific_outcome"`
+	ProvenanceTier       string  `json:"provenance_tier,omitempty"`
+	JobID                string  `json:"job_id,omitempty"`
+	BaselineRunID        string  `json:"baseline_run_id,omitempty"`
 	Notes                string  `json:"notes,omitempty"`
 	ExperimentKey        string  `json:"experiment_key"`
 	Version              int     `json:"version"`
@@ -186,6 +196,7 @@ type QecRunFilter struct {
 	ExecutionStatus   string  `json:"execution_status,omitempty"`
 	MeasurementStatus string  `json:"measurement_status,omitempty"`
 	ScientificOutcome string  `json:"scientific_outcome,omitempty"`
+	ProvenanceTier    string  `json:"provenance_tier,omitempty"`
 	ExperimentKey     string  `json:"experiment_key,omitempty"`
 	TextQuery         string  `json:"text_query,omitempty"`
 	Limit             int     `json:"limit,omitempty"`
@@ -361,6 +372,12 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 	if !validScientificOutcomes[rec.ScientificOutcome] {
 		return nil, fmt.Errorf("invalid scientific_outcome %q", rec.ScientificOutcome)
 	}
+	if strings.TrimSpace(rec.ProvenanceTier) == "" {
+		rec.ProvenanceTier = "server_measured"
+	}
+	if !validProvenanceTiers[rec.ProvenanceTier] {
+		return nil, fmt.Errorf("invalid provenance_tier %q", rec.ProvenanceTier)
+	}
 	rec.NoiseParamsJSON = canonicalJSONString(rec.NoiseParamsJSON)
 	rec.DecoderParamsJSON = canonicalJSONString(rec.DecoderParamsJSON)
 	rec.ExperimentKey = ComputeExperimentKey(
@@ -384,6 +401,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 			git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 			shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
 			artifact_manifest_hash, execution_status, measurement_status, scientific_outcome,
+			provenance_tier, job_id, baseline_run_id,
 			notes, experiment_key, version, created_at, updated_at
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?,
@@ -392,6 +410,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
+			?, ?, ?,
 			?, ?, ?, ?, ?
 		)
 	`,
@@ -401,6 +420,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 		rec.GitSHA, rec.DirtyDiffHash, rec.EnvLockHash, rec.ContainerDigest, string(seedsRaw), rec.Host, rec.Cores,
 		rec.Shots, rec.Errors, rec.LogicalErrorRate, rec.CILow, rec.CIHigh, rec.CILevel, rec.RuntimeS, rec.CostUSD,
 		rec.ArtifactManifestHash, rec.ExecutionStatus, rec.MeasurementStatus, rec.ScientificOutcome,
+		rec.ProvenanceTier, rec.JobID, rec.BaselineRunID,
 		rec.Notes, rec.ExperimentKey, rec.Version, rec.CreatedAt, rec.UpdatedAt,
 	)
 	if err != nil {
@@ -432,6 +452,7 @@ func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, 
 		&r.GitSHA, &r.DirtyDiffHash, &r.EnvLockHash, &r.ContainerDigest, &seedsRaw, &r.Host, &r.Cores,
 		&r.Shots, &r.Errors, &r.LogicalErrorRate, &r.CILow, &r.CIHigh, &r.CILevel, &r.RuntimeS, &r.CostUSD,
 		&r.ArtifactManifestHash, &r.ExecutionStatus, &r.MeasurementStatus, &r.ScientificOutcome,
+		&r.ProvenanceTier, &r.JobID, &r.BaselineRunID,
 		&r.Notes, &r.ExperimentKey, &r.Version, &r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
@@ -448,6 +469,7 @@ const qecRunSelectCols = `
 	git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 	shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
 	artifact_manifest_hash, execution_status, measurement_status, scientific_outcome,
+	provenance_tier, job_id, baseline_run_id,
 	notes, experiment_key, version, created_at, updated_at
 `
 
@@ -490,6 +512,7 @@ func (l *Ledger) QueryQecRuns(f QecRunFilter) ([]QecRunRecord, error) {
 	addEq("execution_status", f.ExecutionStatus)
 	addEq("measurement_status", f.MeasurementStatus)
 	addEq("scientific_outcome", f.ScientificOutcome)
+	addEq("provenance_tier", f.ProvenanceTier)
 	addEq("experiment_key", f.ExperimentKey)
 	if f.PMin > 0 {
 		where = append(where, "p_physical >= ?")

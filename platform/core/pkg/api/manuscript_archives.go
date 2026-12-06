@@ -75,14 +75,37 @@ func (s *Server) serveROCrateZIP(w http.ResponseWriter, sessionID string, ms *le
 		return err
 	}
 
-	if raw, err := json.MarshalIndent(roCrate, "", "  "); err == nil {
-		_ = writeZipEntry("ro-crate-metadata.json", raw)
+	writeOrFail := func(name string, data []byte) bool {
+		if err := writeZipEntry(name, data); err != nil {
+			WriteAPIError(w, "internal", fmt.Sprintf("RO-Crate ZIP write failed (%s): %v", name, err), nil)
+			return false
+		}
+		return true
 	}
-	if raw, err := json.MarshalIndent(provJSON, "", "  "); err == nil {
-		_ = writeZipEntry("prov.json", raw)
+
+	rawRC, err := json.MarshalIndent(roCrate, "", "  ")
+	if err != nil {
+		WriteAPIError(w, "internal", "RO-Crate metadata marshal failed: "+err.Error(), nil)
+		return
 	}
-	if raw, err := json.MarshalIndent(credit, "", "  "); err == nil {
-		_ = writeZipEntry("credit.json", raw)
+	if !writeOrFail("ro-crate-metadata.json", rawRC) {
+		return
+	}
+	rawProv, err := json.MarshalIndent(provJSON, "", "  ")
+	if err != nil {
+		WriteAPIError(w, "internal", "PROV-JSON marshal failed: "+err.Error(), nil)
+		return
+	}
+	if !writeOrFail("prov.json", rawProv) {
+		return
+	}
+	rawCred, err := json.MarshalIndent(credit, "", "  ")
+	if err != nil {
+		WriteAPIError(w, "internal", "CRediT marshal failed: "+err.Error(), nil)
+		return
+	}
+	if !writeOrFail("credit.json", rawCred) {
+		return
 	}
 	names := make([]string, 0, len(ms.Artifacts))
 	for _, a := range ms.Artifacts {
@@ -94,9 +117,12 @@ func (s *Server) serveROCrateZIP(w http.ResponseWriter, sessionID string, ms *le
 	for _, name := range names {
 		raw, _, err := s.ledger.GetManuscriptArtifact(sessionID, ms.ID, name)
 		if err != nil {
-			continue
+			WriteAPIError(w, "internal", fmt.Sprintf("RO-Crate artifact read failed (%s): %v", name, err), nil)
+			return
 		}
-		_ = writeZipEntry("artifacts/"+strings.TrimPrefix(name, "/"), raw)
+		if !writeOrFail("artifacts/"+strings.TrimPrefix(name, "/"), raw) {
+			return
+		}
 	}
 	if err := zw.Close(); err != nil {
 		WriteAPIError(w, "internal", "RO-Crate ZIP assembly failed: "+err.Error(), nil)
@@ -136,7 +162,10 @@ func (s *Server) serveArxivTarGZ(w http.ResponseWriter, sessionID string, ms *le
 		return err
 	}
 
-	_ = writeTar("00README.XXX", []byte("main.tex toplevelfile\n"))
+	if err := writeTar("00README.XXX", []byte("main.tex toplevelfile\n")); err != nil {
+		WriteAPIError(w, "internal", "arXiv tarball write failed (00README.XXX): "+err.Error(), nil)
+		return
+	}
 	names := make([]string, 0, len(ms.Artifacts))
 	for _, a := range ms.Artifacts {
 		if a.Name == "" {
@@ -152,11 +181,18 @@ func (s *Server) serveArxivTarGZ(w http.ResponseWriter, sessionID string, ms *le
 	for _, name := range names {
 		raw, _, err := s.ledger.GetManuscriptArtifact(sessionID, ms.ID, name)
 		if err != nil {
-			continue
+			WriteAPIError(w, "internal", fmt.Sprintf("arXiv artifact read failed (%s): %v", name, err), nil)
+			return
 		}
-		_ = writeTar(name, raw)
+		if err := writeTar(name, raw); err != nil {
+			WriteAPIError(w, "internal", fmt.Sprintf("arXiv tarball write failed (%s): %v", name, err), nil)
+			return
+		}
 	}
-	_ = tw.Close()
+	if err := tw.Close(); err != nil {
+		WriteAPIError(w, "internal", "arXiv tar close failed: "+err.Error(), nil)
+		return
+	}
 	if err := gw.Close(); err != nil {
 		WriteAPIError(w, "internal", "arXiv tarball assembly failed: "+err.Error(), nil)
 		return
@@ -256,8 +292,11 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 		WriteAPIError(w, "internal", "manuscript read failed", nil)
 		return
 	}
-	if len(ms.Artifacts) == 0 {
-		WriteAPIError(w, "build_required", "deposit bundle requires a built manuscript", nil)
+	bundleTrack := inferManuscriptTrack(ms)
+	// P0.11 / M-P0-5: deposit bundle GET enforces the exact same publication gate
+	// (valid non-expired Ed25519 signoff, dual-use check, review + verification-v1,
+	// build artifacts, completeness) as POST /deposit staging.
+	if !s.requirePublicationGate(w, sessionID, ms, bundleTrack, "deposit bundle") {
 		return
 	}
 	var buf bytes.Buffer
@@ -272,18 +311,15 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 		_, err = fw.Write(data)
 		return err
 	}
-	// The deposit track is chosen per request and is not persisted; the
-	// manuscript's review track is the closest recorded signal. Empirical is
-	// the conservative default for a deposit bundle.
-	bundleTrack := "empirical"
-	if ev := parseManuscriptEvidence(ms.EvidenceJSON); ev != nil {
-		if rt, _ := ev["_review_track"].(string); strings.EqualFold(rt, "formal") || strings.EqualFold(rt, "formal_proof") {
-			bundleTrack = "formal"
-		}
-	}
 	zenodoMeta := buildZenodoMetadata(ms, bundleTrack)
-	if raw, err := json.MarshalIndent(zenodoMeta, "", "  "); err == nil {
-		_ = writeEntry(".zenodo.json", raw)
+	zRaw, err := json.MarshalIndent(zenodoMeta, "", "  ")
+	if err != nil {
+		WriteAPIError(w, "internal", "zenodo metadata marshal failed: "+err.Error(), nil)
+		return
+	}
+	if err := writeEntry(".zenodo.json", zRaw); err != nil {
+		WriteAPIError(w, "internal", "deposit bundle write failed (.zenodo.json): "+err.Error(), nil)
+		return
 	}
 	names := make([]string, 0, len(ms.Artifacts))
 	seen := map[string]bool{".zenodo.json": true}
@@ -297,34 +333,50 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 	for _, name := range names {
 		raw, _, gerr := s.ledger.GetManuscriptArtifact(sessionID, id, name)
 		if gerr != nil {
-			continue
+			WriteAPIError(w, "internal", fmt.Sprintf("deposit bundle artifact read failed (%s): %v", name, gerr), nil)
+			return
 		}
 		clean := path.Clean(strings.TrimPrefix(name, "/"))
 		if seen[clean] {
 			continue
 		}
 		seen[clean] = true
-		_ = writeEntry(clean, raw)
+		if err := writeEntry(clean, raw); err != nil {
+			WriteAPIError(w, "internal", fmt.Sprintf("deposit bundle write failed (%s): %v", clean, err), nil)
+			return
+		}
 		hasParts = append(hasParts, map[string]any{"@id": clean})
 	}
 	// RT-25: include RO-Crate / PROV-JSON / CRediT manifests in the deposit bundle
 	// so the Data Availability statement matches archived filenames verbatim.
 	pbBundle := s.buildManuscriptProvBundle(sessionID, ms)
 	if !seen["prov.json"] {
-		if raw, err := json.MarshalIndent(prov.BuildPROVJSON(pbBundle), "", "  "); err == nil {
-			_ = writeEntry("prov.json", raw)
-			hasParts = append(hasParts, map[string]any{"@id": "prov.json"})
+		raw, err := json.MarshalIndent(prov.BuildPROVJSON(pbBundle), "", "  ")
+		if err != nil {
+			WriteAPIError(w, "internal", "PROV-JSON marshal failed: "+err.Error(), nil)
+			return
 		}
+		if err := writeEntry("prov.json", raw); err != nil {
+			WriteAPIError(w, "internal", "deposit bundle write failed (prov.json): "+err.Error(), nil)
+			return
+		}
+		hasParts = append(hasParts, map[string]any{"@id": "prov.json"})
 	}
 	if !seen["credit.json"] {
 		creditDoc := map[string]any{
 			"version":      "credit-v1",
 			"contributors": prov.Contributors(pbBundle),
 		}
-		if raw, err := json.MarshalIndent(creditDoc, "", "  "); err == nil {
-			_ = writeEntry("credit.json", raw)
-			hasParts = append(hasParts, map[string]any{"@id": "credit.json"})
+		raw, err := json.MarshalIndent(creditDoc, "", "  ")
+		if err != nil {
+			WriteAPIError(w, "internal", "CRediT marshal failed: "+err.Error(), nil)
+			return
 		}
+		if err := writeEntry("credit.json", raw); err != nil {
+			WriteAPIError(w, "internal", "deposit bundle write failed (credit.json): "+err.Error(), nil)
+			return
+		}
+		hasParts = append(hasParts, map[string]any{"@id": "credit.json"})
 	}
 	if !seen["ro-crate-metadata.json"] {
 		roCrate := map[string]any{
@@ -348,8 +400,14 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 				},
 			}, prov.ProvOGraph(pbBundle)...),
 		}
-		if raw, err := json.MarshalIndent(roCrate, "", "  "); err == nil {
-			_ = writeEntry("ro-crate-metadata.json", raw)
+		raw, err := json.MarshalIndent(roCrate, "", "  ")
+		if err != nil {
+			WriteAPIError(w, "internal", "RO-Crate marshal failed: "+err.Error(), nil)
+			return
+		}
+		if err := writeEntry("ro-crate-metadata.json", raw); err != nil {
+			WriteAPIError(w, "internal", "deposit bundle write failed (ro-crate-metadata.json): "+err.Error(), nil)
+			return
 		}
 	}
 	if err := zw.Close(); err != nil {
