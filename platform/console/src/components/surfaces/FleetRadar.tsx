@@ -104,10 +104,10 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
       : undefined;
 
   const tiers = [
-    { tier: 0, title: 'Tier 0 · Classical Physics Ground Truth', desc: 'PySCF FCI / RHF ab-initio exact anchor' },
-    { tier: 1, title: 'Tier 1 · Sovereign Local Emulation', desc: 'Qiskit Aer GPU/MPS, ZNE, Wire-Cutting' },
-    { tier: 2, title: 'Tier 2 · Managed Cloud Simulators', desc: 'AWS Braket SV1/TN1, CUDA-Q accelerated' },
-    { tier: 3, title: 'Tier 3 · Physical QPUs', desc: 'IBM Heron (156q), Quantinuum H1 (20q), Rigetti' },
+    { tier: 0, title: 'Tier 0 · Classical Physics Ground Truth', desc: 'PySCF FCI / RHF / CASCI exact classical anchor' },
+    { tier: 1, title: 'Tier 1 · Sovereign Local Emulation', desc: 'Qiskit Aer GPU/MPS, ISA-RZ CDR, VD+M3, QPD gate cutting' },
+    { tier: 2, title: 'Tier 2 · Local QEC & Annealing', desc: 'Stim + PyMatching / BP+OSD + D-Wave local exact/SA' },
+    { tier: 3, title: 'Tier 3 · Physical QPUs', desc: 'IBM Heron (wired); Quantinuum/Rigetti/IonQ/Braket catalog-only' },
   ];
 
   return (
@@ -457,11 +457,13 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                     className={`px-2.5 py-0.5 rounded-capsule text-[12px] font-mono font-semibold flex items-center space-x-1.5 border ${
                       isOnline
                         ? 'bg-success-wash text-success-ink border-success-edge'
-                        : 'bg-warning-wash text-warning-ink border-warning-edge'
+                        : statusUp === 'CATALOG_NOT_WIRED'
+                          ? 'bg-tile text-muted border-border'
+                          : 'bg-warning-wash text-warning-ink border-warning-edge'
                     }`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-capsule ${isOnline ? 'bg-success' : 'bg-warning'}`} />
-                    <span>{b.status}</span>
+                    <span className={`w-1.5 h-1.5 rounded-capsule ${isOnline ? 'bg-success' : statusUp === 'CATALOG_NOT_WIRED' ? 'bg-muted' : 'bg-warning'}`} />
+                    <span>{statusUp === 'CATALOG_NOT_WIRED' ? 'CATALOG / NOT WIRED' : b.status}</span>
                   </span>
                   {noCreds && (
                     <span

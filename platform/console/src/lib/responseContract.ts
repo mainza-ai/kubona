@@ -572,6 +572,11 @@ export const RESPONSE_SCHEMAS = {
     task_id: str,
     status: str,
   }),
+  'hf.delete': obj({
+    ok: bool,
+    task_id: str,
+    status: str,
+  }),
   'vault.lease.revoke': obj({
     lease_id: str,
     revoked: bool,

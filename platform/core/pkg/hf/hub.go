@@ -106,12 +106,73 @@ func NewHubClient(storageDir string) *HubClient {
 	}
 	_ = os.MkdirAll(storageDir, 0755)
 
-	return &HubClient{
+	c := &HubClient{
 		httpClient:  &http.Client{Timeout: 10 * time.Second},
 		storageDir:  storageDir,
 		resolveBase: HFResolveBase,
 		tasks:       make(map[string]*HFDownloadTask),
 	}
+	c.scanLocalModels()
+	return c
+}
+
+// scanLocalModels indexes completed weight files already on disk under storageDir
+// so downloaded models persist across daemon restarts.
+func (c *HubClient) scanLocalModels() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.scanLocalModelsLocked()
+}
+
+func (c *HubClient) scanLocalModelsLocked() {
+	if c.storageDir == "" {
+		return
+	}
+	knownPaths := map[string]bool{}
+	for _, t := range c.tasks {
+		if t.LocalPath != "" {
+			knownPaths[filepath.Clean(t.LocalPath)] = true
+		}
+	}
+	_ = filepath.Walk(c.storageDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		name := info.Name()
+		if strings.HasSuffix(name, ".part") || strings.HasPrefix(name, ".") {
+			return nil
+		}
+		clean := filepath.Clean(path)
+		if knownPaths[clean] {
+			return nil
+		}
+		rel, rerr := filepath.Rel(c.storageDir, clean)
+		if rerr != nil {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		dirPart := filepath.ToSlash(filepath.Dir(rel))
+		repoID := dirPart
+		if repoID == "." {
+			repoID = "local"
+		}
+		sum := sha256.Sum256([]byte(relSlash))
+		taskID := "disk-" + hex.EncodeToString(sum[:4])
+		c.tasks[taskID] = &HFDownloadTask{
+			TaskID:          taskID,
+			RepoID:          repoID,
+			Filename:        name,
+			Status:          "completed",
+			BytesDownloaded: info.Size(),
+			TotalBytes:      info.Size(),
+			ProgressPercent: 100.0,
+			LocalPath:       clean,
+			StartedAt:       info.ModTime().Unix(),
+			CompletedAt:     info.ModTime().Unix(),
+		}
+		knownPaths[clean] = true
+		return nil
+	})
 }
 
 func inferQuantType(filename string) string {
@@ -380,12 +441,33 @@ func (c *HubClient) GetModelDetails(ctx context.Context, repoID string) (*HFMode
 	}
 
 	var quants []HFModelQuantization
+	isMLXRepo := strings.Contains(strings.ToLower(item.ID), "mlx")
+	for _, t := range item.Tags {
+		if strings.EqualFold(t, "mlx") {
+			isMLXRepo = true
+			break
+		}
+	}
 	for _, s := range item.Siblings {
-		if strings.HasSuffix(strings.ToLower(s.RFilename), ".gguf") || strings.Contains(strings.ToLower(s.RFilename), "mlx") {
+		// Keep root files only so every listed file passes validateDownloadTarget safely.
+		if strings.Contains(s.RFilename, "/") || strings.Contains(s.RFilename, "\\") {
+			continue
+		}
+		lower := strings.ToLower(s.RFilename)
+		isWeight := strings.HasSuffix(lower, ".gguf") ||
+			strings.Contains(lower, "mlx") ||
+			(isMLXRepo && (strings.HasSuffix(lower, ".safetensors") || lower == "config.json" || lower == "tokenizer.json" || lower == "tokenizer_config.json"))
+		if isWeight {
+			qType := inferQuantType(s.RFilename)
+			if strings.HasSuffix(lower, ".safetensors") {
+				qType = "MLX-SAFETENSORS"
+			} else if strings.HasSuffix(lower, ".json") {
+				qType = "MLX-CONFIG"
+			}
 			quants = append(quants, HFModelQuantization{
 				Filename:    s.RFilename,
 				SizeBytes:   s.Size,
-				QuantType:   inferQuantType(s.RFilename),
+				QuantType:   qType,
 				DownloadURL: fmt.Sprintf("https://huggingface.co/%s/resolve/main/%s", item.ID, s.RFilename),
 			})
 		}
@@ -636,17 +718,51 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 }
 
 // ListDownloads returns snapshots of all active and historical download
-// tasks — copies, never the live structs the workers mutate.
+// tasks — copies, never the live structs the workers mutate — plus any
+// completed weight files present on disk in storageDir.
 func (c *HubClient) ListDownloads() []*HFDownloadTask {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
+	c.mu.Lock()
+	c.scanLocalModelsLocked()
 	list := make([]*HFDownloadTask, 0, len(c.tasks))
-	for _, t := range c.tasks {
+	for id, t := range c.tasks {
+		// Prune stale disk entries whose file was removed externally.
+		if strings.HasPrefix(id, "disk-") && t.LocalPath != "" {
+			if _, err := os.Stat(t.LocalPath); os.IsNotExist(err) {
+				delete(c.tasks, id)
+				continue
+			}
+		}
 		cp := *t
 		list = append(list, &cp)
 	}
+	c.mu.Unlock()
 	return list
+}
+
+// DeleteDownload removes a completed or disk-persisted weight file from local
+// storage and forgets the task entry. Active downloads must be cancelled first.
+func (c *HubClient) DeleteDownload(taskID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.scanLocalModelsLocked()
+	task, exists := c.tasks[taskID]
+	if !exists {
+		return fmt.Errorf("task %s not found", taskID)
+	}
+	if task.Status == "downloading" || task.Status == "pending" {
+		return fmt.Errorf("cannot delete active download %s — cancel it first", taskID)
+	}
+	if task.LocalPath != "" {
+		cleanRoot := filepath.Clean(c.storageDir)
+		cleanTarget := filepath.Clean(task.LocalPath)
+		if rel, err := filepath.Rel(cleanRoot, cleanTarget); err == nil && !strings.HasPrefix(rel, "..") && rel != "." {
+			if rerr := os.Remove(cleanTarget); rerr != nil && !os.IsNotExist(rerr) {
+				return rerr
+			}
+		}
+	}
+	delete(c.tasks, taskID)
+	return nil
 }
 
 // GetDownload returns a snapshot copy of one task for status polling.

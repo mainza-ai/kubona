@@ -50,6 +50,7 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
   const [lastReceipt, setLastReceipt] = useState<{ sigPreview: string; verifiedAt: string; tenant: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCryptoDetails, setShowCryptoDetails] = useState(false);
+  const [cockpitTab, setCockpitTab] = useState<'all' | 'oversight' | 'automation' | 'obligations'>('all');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const {
     airGap,
@@ -473,16 +474,37 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
           </Badge>
         </div>
 
-        {/* U1-d: meta-search strategy proposals — the human-approval half
-            of the autonomy loop. Approve/reject/apply are bearer-gated;
-            refusals render with the backend reason. */}
-        <MetasearchPanel />
-        <AgenticDigestPanel sessionId={session?.id ?? ''} />
-        <ApprovalInbox sessionId={session?.id ?? ''} />
-        <OversightGovernancePanel sessionId={session?.id ?? ''} />
-        <AutoresearchPanel sessionId={session?.id ?? ''} />
-        <WorkflowPanel sessionId={session?.id ?? ''} />
-        <ObligationsPanel sessionId={session?.id ?? ''} />
+        {/* Category tabs so operators can focus instead of scrolling all 7 panels */}
+        <div className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-border" role="group" aria-label="Guardrail sections">
+          {([
+            ['all', 'All panels'],
+            ['oversight', 'Oversight & Approvals'],
+            ['automation', 'Autoresearch & Workflows'],
+            ['obligations', 'Obligations & Metasearch'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={cockpitTab === id}
+              onClick={() => setCockpitTab(id)}
+              className={`px-2.5 py-1 rounded-control-compact text-[12px] font-medium border transition ${
+                cockpitTab === id
+                  ? 'bg-accent text-on-accent border-accent'
+                  : 'bg-fill text-label-secondary border-border hover:text-text'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {(cockpitTab === 'all' || cockpitTab === 'obligations') && <MetasearchPanel />}
+        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <AgenticDigestPanel sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <ApprovalInbox sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <OversightGovernancePanel sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'automation') && <AutoresearchPanel sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'automation') && <WorkflowPanel sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'obligations') && <ObligationsPanel sessionId={session?.id ?? ''} />}
       </div>
 
       {/* Bottom Footer: Emergency Pause & Progressive Disclosure */}

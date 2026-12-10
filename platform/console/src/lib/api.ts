@@ -2541,6 +2541,8 @@ export interface QuantumBackendInfo {
   telemetry: 'measured' | 'declared' | string;
   executable_now: boolean;
   dispatch_ready?: boolean;
+  live_verified?: boolean;
+  integration_status?: 'live_wired' | 'local_only' | 'catalog_not_wired' | string;
   input_format?: 'qasm' | 'qubo' | string;
 }
 
@@ -2570,8 +2572,27 @@ export interface QuantumCanaryResult {
   error?: string;
 }
 
-export async function runQuantumCanary(providers?: string[], maxSeconds?: number): Promise<QuantumCanaryResult> {
+export async function runQuantumCanary(
+  providers?: string[],
+  maxSeconds?: number,
+  allowHardware = false,
+): Promise<QuantumCanaryResult> {
   try {
+    if (allowHardware) {
+      const params = new URLSearchParams();
+      if (providers && providers.length > 0) params.set('providers', providers.join(','));
+      if (maxSeconds) params.set('max_seconds', String(maxSeconds));
+      params.set('allow_hardware', 'true');
+      const res = await apiFetch(`${API_BASE}/api/quantum/canary?${params.toString()}`, {
+        cache: 'no-store',
+        headers: authHeaders(),
+      });
+      const data = (await res.json().catch(() => ({}))) as { results?: Record<string, unknown>; cached?: boolean; message?: string; error?: string };
+      if (!res.ok) {
+        return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+      }
+      return { ok: true, results: (data.results ?? {}) as Record<string, unknown>, cached: data.cached };
+    }
     const data = await requestOperation('runQuantumCanary', {
       query: {
         providers: providers && providers.length > 0 ? providers.join(',') : undefined,
@@ -2951,6 +2972,24 @@ export async function cancelHFDownload(taskId: string): Promise<boolean> {
   } catch (err) {
     console.error('Failed to cancel HF download:', err);
     return false;
+  }
+}
+
+export async function deleteHFDownload(taskId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/hf/downloads/${encodeURIComponent(taskId)}/delete`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string };
+    if (!res.ok || data.ok === false) {
+      return { ok: false, error: data.error || data.message || `HTTP ${res.status}` };
+    }
+    contract('hf.delete', data);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }
 }
 export interface SystemAgentRole {

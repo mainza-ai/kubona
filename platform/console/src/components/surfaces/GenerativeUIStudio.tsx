@@ -10,6 +10,7 @@ import {
   KeyRound,
   Sparkles,
   Activity,
+  Download,
 } from 'lucide-react';
 import type { CampaignState } from '@/types';
 import type { GalleryView } from '@/lib/shell-params';
@@ -100,6 +101,31 @@ export function GenerativeUIStudio({
     `${receipts.formal.length} formal`,
   ].join(' · ');
 
+  const exportGalleryJson = () => {
+    if (!campaign) return;
+    const payload = {
+      schema_version: 1,
+      exported_at: new Date().toISOString(),
+      session_id: campaign.session_id,
+      target_system: campaign.target_system,
+      measured_rows: receipts.measuredRows,
+      qec_runs: receipts.qecRuns,
+      formal_verifications: receipts.formal,
+      missions: receipts.missions,
+      conformal_intervals: receipts.conformalIntervals,
+      qem_ablations: receipts.qemAblations,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kubona-gallery-${campaign.session_id.slice(0, 8)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="space-y-4">
       <div className="rounded-sheet bg-page border border-border p-4 md:p-5 space-y-3">
@@ -119,6 +145,10 @@ export function GenerativeUIStudio({
                   <span className="rounded-capsule border border-border bg-fill px-2 py-0.5 font-mono text-caption text-label-secondary">
                     {counts}
                   </span>
+                  <Button size="compact" variant="ghost" onClick={exportGalleryJson} title="Export gallery receipt snapshot as JSON">
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export JSON</span>
+                  </Button>
                   {receipts.loading && <span className="text-caption font-code text-muted">reading receipts…</span>}
                 </>
               ) : (
@@ -229,7 +259,7 @@ export function GenerativeUIStudio({
             />
           )}
 
-          {(showAll || view === 'states') && (
+          {view === 'states' && (
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
               <ShadowTomographyRadarWidget
                 numQubits={qf?.qubit_count}
@@ -237,6 +267,20 @@ export function GenerativeUIStudio({
               />
               <EpistemicManifoldSurfaceWidget onOpenManifold={onOpenManifold} />
             </div>
+          )}
+          {showAll && (
+            <details className="rounded-card border border-border bg-surface px-4 py-3">
+              <summary className="cursor-pointer text-label font-medium text-muted">
+                Additional quantum state widgets (unwired preview — click to expand)
+              </summary>
+              <div className="mt-3 grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+                <ShadowTomographyRadarWidget
+                  numQubits={qf?.qubit_count}
+                  onOpenExperimentLab={onLaunchExperiment}
+                />
+                <EpistemicManifoldSurfaceWidget onOpenManifold={onOpenManifold} />
+              </div>
+            </details>
           )}
 
           {(showAll || view === 'spend') && (

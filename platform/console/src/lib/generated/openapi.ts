@@ -877,6 +877,12 @@ export type HfCancel = {
   "status": string;
 };
 
+export type HfDelete = {
+  "ok": boolean;
+  "task_id": string;
+  "status": string;
+};
+
 export type VaultLeaseRevoke = {
   "lease_id": string;
   "revoked": boolean;
@@ -1655,6 +1661,7 @@ export type ApiOperationResponse = {
   decideApproval: ApprovalDecision;
   decideToolApproval: ToolApprovalDecision;
   deleteCustomAgent: AgentsCustomDelete;
+  deleteHFDownload: HfDelete;
   deleteManuscript: ManuscriptsDelete;
   deleteSession: SessionDelete;
   discoverLocalLLMProviders: LlmDiscover;
@@ -1917,6 +1924,7 @@ export const API_OPERATIONS = {
   decideApproval: { method: "post", path: "/api/sessions/{sessionId}/approvals/{planId}", response: "approval.decision" },
   decideToolApproval: { method: "post", path: "/api/sessions/{sessionId}/tool-approvals/{approvalId}", response: "tool_approval.decision" },
   deleteCustomAgent: { method: "delete", path: "/api/agents/custom/{id}", response: "agents.custom.delete" },
+  deleteHFDownload: { method: "post", path: "/api/hf/downloads/{taskId}/delete", response: "hf.delete" },
   deleteManuscript: { method: "delete", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.delete" },
   deleteSession: { method: "delete", path: "/api/sessions/{id}", response: "session.delete" },
   discoverLocalLLMProviders: { method: "get", path: "/api/llm/discover", response: "llm.discover" },

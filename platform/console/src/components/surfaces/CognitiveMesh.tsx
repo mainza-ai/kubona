@@ -66,6 +66,9 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
   const [newAgentModel, setNewAgentModel] = useState('');
   const [newAgentBudget, setNewAgentBudget] = useState('5.0');
   const [newAgentEmoji, setNewAgentEmoji] = useState('🧪');
+  const [newAgentTools, setNewAgentTools] = useState('pyscf, lean4');
+  const [newAgentScopes, setNewAgentScopes] = useState('session');
+  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
 
   // Multimodal Router Test
   const [testPrompt, setTestPrompt] = useState('Evaluate Kohn-Sham failure for FeMo-cofactor');
@@ -192,7 +195,9 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
     if (parsedBudget > 100) {
       setMeshError(`Warning: $${parsedBudget.toFixed(2)} exceeds the $100 planning ceiling — confirm this is intentional.`);
     }
-    const id = `agent_${newAgentName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now().toString(36)}`;
+    const id = editingAgentId || `agent_${newAgentName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now().toString(36)}`;
+    const parsedTools = newAgentTools.split(',').map((s) => s.trim()).filter(Boolean);
+    const parsedScopes = newAgentScopes.split(',').map((s) => s.trim()).filter(Boolean);
     const manifest: CustomAgentManifest = {
       id,
       name: newAgentName,
@@ -204,18 +209,19 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
       capabilities: ['custom_reasoning'],
       modalities: ['text', 'molecule_3d'],
       preferred_model: newAgentModel,
-      mcp_tools: ['pyscf', 'lean4'],
+      mcp_tools: parsedTools.length > 0 ? parsedTools : ['pyscf'],
       spend_budget_usd: parsedBudget,
-      memory_scopes: ['default'],
+      memory_scopes: parsedScopes.length > 0 ? parsedScopes : ['session'],
     };
-    const requestId = agentWrite.begin('register custom agent');
+    const requestId = agentWrite.begin(editingAgentId ? 'update custom agent' : 'register custom agent');
     try {
       await createCustomAgent(manifest);
       setIsCreatingAgent(false);
+      setEditingAgentId(null);
       setNewAgentName('');
       setNewAgentDesc('');
       setNewAgentPrompt('');
-      agentWrite.applied(requestId, 'custom agent registered');
+      agentWrite.applied(requestId, editingAgentId ? 'custom agent updated' : 'custom agent registered');
       setMeshError(null);
       loadAgents();
     } catch (err) {
@@ -526,7 +532,27 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                   <span className="text-label-secondary">{agent.modalities.join(', ')}</span>
                 </div>
                 {!agent.is_system_agent && (
-                  <div className="pt-2 flex justify-end">
+                  <div className="pt-2 flex justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAgentId(agent.id);
+                        setNewAgentName(agent.name);
+                        setNewAgentRole(agent.role);
+                        setNewAgentDesc(agent.description);
+                        setNewAgentPrompt(agent.system_prompt || '');
+                        setNewAgentModel(agent.preferred_model || '');
+                        setNewAgentBudget(String(agent.spend_budget_usd ?? 5.0));
+                        setNewAgentEmoji(agent.avatar_emoji || '🧪');
+                        setNewAgentTools((agent.mcp_tools || []).join(', '));
+                        setNewAgentScopes((agent.memory_scopes || ['session']).join(', '));
+                        setMeshError(null);
+                        setIsCreatingAgent(true);
+                      }}
+                      className="text-info-ink hover:opacity-80 text-label"
+                    >
+                      Edit
+                    </button>
                     <button
                       onClick={() => handleDeleteAgent(agent.id)}
                       className="text-danger-ink hover:opacity-80 text-label flex items-center space-x-1"
@@ -647,6 +673,31 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                     aria-label="Spend budget in USD"
                     onChange={(e) => setNewAgentBudget(e.target.value)}
                     className="w-full p-2 rounded-row bg-field border border-border text-text font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-label-secondary font-semibold block mb-1">MCP Tools (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={newAgentTools}
+                    aria-label="MCP tools"
+                    placeholder="pyscf, lean4, qec"
+                    onChange={(e) => setNewAgentTools(e.target.value)}
+                    className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label className="text-label-secondary font-semibold block mb-1">Memory Scopes</label>
+                  <input
+                    type="text"
+                    value={newAgentScopes}
+                    aria-label="Memory scopes"
+                    placeholder="session, lab"
+                    onChange={(e) => setNewAgentScopes(e.target.value)}
+                    className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
                   />
                 </div>
               </div>

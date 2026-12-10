@@ -1,8 +1,8 @@
 import type { ArenaView } from '@/types';
 
 export type DockSurface = 'arena' | 'recorder' | 'manifold' | 'fleet' | 'proofs' | 'mesh';
-export type ProofsTab = 'manuscripts' | 'tribunal' | 'gallery' | 'circuits' | 'qec' | 'claims' | 'board' | 'research' | 'missions';
-export type MeshTab = 'fleet' | 'mesh' | 'guardrails' | 'models' | 'labs' | 'settings';
+export type ProofsTab = 'manuscripts' | 'tribunal' | 'gallery' | 'circuits' | 'qec' | 'claims' | 'board' | 'research' | 'missions' | 'manifold';
+export type MeshTab = 'fleet' | 'mesh' | 'guardrails' | 'models' | 'recorder' | 'labs' | 'settings';
 export type SettingsSection = 'models' | 'quantum' | 'dispatch' | 'vault' | 'skills' | 'readiness' | 'appearance';
 
 /**
@@ -58,8 +58,8 @@ const SHELL_DEFAULTS: ShellParams = {
 };
 
 const VALID_SURFACES: DockSurface[] = ['arena', 'recorder', 'manifold', 'fleet', 'proofs', 'mesh'];
-const VALID_PROOFS_TABS: ProofsTab[] = ['manuscripts', 'tribunal', 'gallery', 'circuits', 'qec', 'claims', 'board', 'research', 'missions'];
-const VALID_MESH_TABS: MeshTab[] = ['fleet', 'mesh', 'guardrails', 'models', 'labs', 'settings'];
+const VALID_PROOFS_TABS: ProofsTab[] = ['manuscripts', 'tribunal', 'gallery', 'circuits', 'qec', 'claims', 'board', 'research', 'missions', 'manifold'];
+const VALID_MESH_TABS: MeshTab[] = ['fleet', 'mesh', 'guardrails', 'models', 'recorder', 'labs', 'settings'];
 const VALID_ARENA_VIEWS: ArenaView[] = ['workbench', 'orbital', 'proof-dag', 'hardware-qpu'];
 
 export function parseShellParams(search: string): ShellParams {

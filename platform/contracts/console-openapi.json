@@ -1221,6 +1221,36 @@
         }
       }
     },
+    "/api/hf/downloads/{taskId}/delete": {
+      "post": {
+        "operationId": "deleteHFDownload",
+        "tags": [
+          "hf"
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: hf.delete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hf.delete"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/manuscripts/{id}": {
       "delete": {
         "operationId": "deleteManuscript",
@@ -9381,6 +9411,25 @@
         }
       },
       "hf.cancel": {
+        "type": "object",
+        "required": [
+          "ok",
+          "task_id",
+          "status"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "hf.delete": {
         "type": "object",
         "required": [
           "ok",

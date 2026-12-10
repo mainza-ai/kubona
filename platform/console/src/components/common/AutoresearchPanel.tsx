@@ -214,6 +214,27 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
             )}
           </div>
           <div className="text-faint font-code">champion {loop.champion_metric?.toFixed(6) ?? '—'} · depth {loop.champion_depth ?? '—'} · 2Q {loop.champion_2q_gates ?? '—'}{loop.stagnation_reason ? ` · ${loop.stagnation_reason}` : ''}</div>
+          {Array.isArray((loop as unknown as { history?: unknown[]; iterations?: unknown[] }).history ?? (loop as unknown as { iterations?: unknown[] }).iterations) && (
+            (() => {
+              const hist = ((loop as unknown as { history?: Array<Record<string, unknown>>; iterations?: Array<Record<string, unknown>> }).history
+                ?? (loop as unknown as { iterations?: Array<Record<string, unknown>> }).iterations
+                ?? []);
+              if (hist.length === 0) return null;
+              return (
+                <details className="pt-1 text-[11px] font-code text-muted">
+                  <summary className="cursor-pointer text-info-ink">Iteration history ({hist.length})</summary>
+                  <ul className="mt-1 space-y-0.5 max-h-36 overflow-y-auto pl-2 border-l border-border">
+                    {hist.slice(-12).reverse().map((rec, idx) => (
+                      <li key={idx} className="truncate">
+                        #{String(rec.iteration ?? idx + 1)} · {String(rec.decision ?? rec.status ?? 'step')} · metric {typeof rec.metric === 'number' ? rec.metric.toFixed(6) : '—'}
+                        {typeof rec.depth === 'number' ? ` · depth ${rec.depth}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              );
+            })()
+          )}
           {loop.need && (
             <p className="rounded-control-compact border border-warning-edge bg-warning-wash px-2 py-1 text-[11px] text-warning-ink" data-need={loop.need.kind}>
               {needSentence(loop.need)}

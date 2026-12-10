@@ -45,16 +45,18 @@ var KnownQuantumProviders = []string{
 // Telemetry follows the fleet contract: "measured" was read here,
 // "declared" is vendor catalog until the live canary proxy lands.
 type quantumBackendRow struct {
-	Provider        string `json:"provider"`
-	DisplayName     string `json:"display_name"`
-	Modality        string `json:"modality"`
-	Device          string `json:"device"`
-	CredentialEnv   string `json:"credential_env"`
-	CredentialState string `json:"credential_state"`
-	Telemetry       string `json:"telemetry"`
-	Executable      bool   `json:"executable_now"`
-	DispatchReady   bool   `json:"dispatch_ready"`
-	InputFormat     string `json:"input_format"`
+	Provider          string `json:"provider"`
+	DisplayName       string `json:"display_name"`
+	Modality          string `json:"modality"`
+	Device            string `json:"device"`
+	CredentialEnv     string `json:"credential_env"`
+	CredentialState   string `json:"credential_state"`
+	Telemetry         string `json:"telemetry"`
+	Executable        bool   `json:"executable_now"`
+	DispatchReady     bool   `json:"dispatch_ready"`
+	LiveVerified      bool   `json:"live_verified"`
+	IntegrationStatus string `json:"integration_status"`
+	InputFormat       string `json:"input_format"`
 }
 
 // quantumBackendTable is the single provider table for the quantum
@@ -66,13 +68,13 @@ var quantumBackendTable = []quantumBackendRow{
 	{Provider: "local-simulator", DisplayName: "Local simulator (Aer statevector)", Modality: "simulator", Device: "local", CredentialEnv: "", Telemetry: "measured"},
 	{Provider: "qiskit-aer-simulator", DisplayName: "Qiskit Aer simulator", Modality: "simulator", Device: "aer_simulator", CredentialEnv: "", Telemetry: "measured"},
 	{Provider: "ibm-qiskit", DisplayName: "IBM Quantum (Heron)", Modality: "superconducting", Device: "ibm_heron", CredentialEnv: "KUBONA_IBM_QISKIT_TOKEN", Telemetry: "declared"},
-	{Provider: "rigetti", DisplayName: "Rigetti QCS (Aspen/Cepheus)", Modality: "superconducting", Device: "rigetti_aspen", CredentialEnv: "KUBONA_RIGETTI_QCS_TOKEN", Telemetry: "declared"},
-	{Provider: "quantinuum", DisplayName: "Quantinuum H-System", Modality: "trapped_ion", Device: "quantinuum_h1", CredentialEnv: "KUBONA_QUANTINUUM_API_KEY", Telemetry: "declared"},
+	{Provider: "rigetti", DisplayName: "Rigetti QCS (Catalog / Not Wired)", Modality: "superconducting", Device: "rigetti_aspen", CredentialEnv: "KUBONA_RIGETTI_QCS_TOKEN", Telemetry: "declared"},
+	{Provider: "quantinuum", DisplayName: "Quantinuum H-System (Catalog / Not Wired)", Modality: "trapped_ion", Device: "quantinuum_h1", CredentialEnv: "KUBONA_QUANTINUUM_API_KEY", Telemetry: "declared"},
 	{Provider: "dwave-annealing", DisplayName: "D-Wave annealing (local exact/SA)", Modality: "annealing", Device: "local/SA (Leap cloud not wired)", CredentialEnv: "KUBONA_DWAVE_ANNEALING_LEAP_TOKEN", Telemetry: "declared"},
-	{Provider: "neutral-atom-quera-pasqal", DisplayName: "Neutral atom (Pulser — not wired)", Modality: "neutral_atom", Device: "unwired", CredentialEnv: "", Telemetry: "declared"},
-	{Provider: "xanadu-strawberry-fields", DisplayName: "Photonic (Strawberry Fields — not wired)", Modality: "photonic", Device: "unwired", CredentialEnv: "", Telemetry: "declared"},
-	{Provider: "ionq", DisplayName: "IonQ (not integrated)", Modality: "trapped_ion", Device: "unintegrated", CredentialEnv: "", Telemetry: "declared"},
-	{Provider: "aws-braket", DisplayName: "AWS Braket (not integrated)", Modality: "broker", Device: "unintegrated", CredentialEnv: "", Telemetry: "declared"},
+	{Provider: "neutral-atom-quera-pasqal", DisplayName: "Neutral atom QuEra/Pasqal (Catalog / Not Wired)", Modality: "neutral_atom", Device: "unwired", CredentialEnv: "", Telemetry: "declared"},
+	{Provider: "xanadu-strawberry-fields", DisplayName: "Photonic Xanadu (Catalog / Not Wired)", Modality: "photonic", Device: "unwired", CredentialEnv: "", Telemetry: "declared"},
+	{Provider: "ionq", DisplayName: "IonQ (Catalog / Not Wired)", Modality: "trapped_ion", Device: "unintegrated", CredentialEnv: "", Telemetry: "declared"},
+	{Provider: "aws-braket", DisplayName: "AWS Braket (Catalog / Not Wired)", Modality: "broker", Device: "unintegrated", CredentialEnv: "", Telemetry: "declared"},
 }
 
 // QuantumSettings is the persisted human selection. Empty DefaultBackend
@@ -206,18 +208,23 @@ func quantumBackends() []quantumBackendRow {
 			r.CredentialState = "ready"
 			r.Executable = true
 			r.DispatchReady = true
-		case "ibm-qiskit", "quantinuum":
+			r.LiveVerified = true
+			r.IntegrationStatus = "live_wired"
+		case "ibm-qiskit":
+			r.IntegrationStatus = "live_wired"
 			if strings.TrimSpace(os.Getenv(r.CredentialEnv)) != "" {
 				r.CredentialState = "ready"
 				r.Executable = true
 				r.DispatchReady = true
+				r.LiveVerified = true
 			} else {
 				r.CredentialState = "credentialless"
+				r.LiveVerified = false
 			}
-		case "rigetti":
-			// Rigetti QPU submission (_submit_via_qcs) is not wired to QCS yet;
-			// even when KUBONA_RIGETTI_QCS_TOKEN is present in the environment,
-			// executable_now / dispatch_ready remain false (honest gating).
+		case "rigetti", "quantinuum":
+			// Cloud QPU submission for Rigetti QCS and Quantinuum H-System is
+			// catalog-only / not wired yet: keep executable_now and dispatch_ready
+			// false even if an env token is set (honest gating).
 			if strings.TrimSpace(os.Getenv(r.CredentialEnv)) != "" {
 				r.CredentialState = "ready"
 			} else {
@@ -225,6 +232,8 @@ func quantumBackends() []quantumBackendRow {
 			}
 			r.Executable = false
 			r.DispatchReady = false
+			r.LiveVerified = false
+			r.IntegrationStatus = "catalog_not_wired"
 		default:
 			// dwave-annealing solves locally (executable without a key
 			// for local exact/SA via QUBO matrix; Leap cloud requires rates/token);
@@ -233,9 +242,13 @@ func quantumBackends() []quantumBackendRow {
 				r.CredentialState = "ready"
 				r.Executable = true
 				r.DispatchReady = true
+				r.LiveVerified = true
+				r.IntegrationStatus = "local_only"
 				r.InputFormat = "qubo"
 			} else {
 				r.CredentialState = "unavailable"
+				r.LiveVerified = false
+				r.IntegrationStatus = "catalog_not_wired"
 			}
 		}
 		out = append(out, r)

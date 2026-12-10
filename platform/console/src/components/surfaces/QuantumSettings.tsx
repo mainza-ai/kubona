@@ -65,6 +65,7 @@ function QuantumSettingsForm({
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const settlement = useWriteSettlement();
   const [canarying, setCanarying] = useState(false);
+  const [canaryIncludeHW, setCanaryIncludeHW] = useState(false);
   const [canaryOut, setCanaryOut] = useState<string | null>(null);
   const [canaryResults, setCanaryResults] = useState<Record<string, unknown> | null>(null);
 
@@ -128,42 +129,56 @@ function QuantumSettingsForm({
             </p>
           </div>
         </div>
-        <button
-          onClick={onRefresh}
-          aria-label="Reload backends and saved selection"
-          className="p-2 rounded-row bg-tile border border-border text-label-secondary hover:bg-fill-hover"
-          title="Reload backends and saved selection"
-        >
-          <RefreshCw className="w-4 h-4" />
-        </button>
-        <button
-          onClick={() => {
-            setCanarying(true);
-            setCanaryOut(null);
-            setCanaryResults(null);
-            void runQuantumCanary().then((r) => {
-              setCanarying(false);
-              if (!r.ok) {
-                setCanaryOut(`canary failed (declared catalog stays): ${r.error ?? 'unknown'}`);
-                return;
-              }
-              const results = r.results ?? {};
-              setCanaryResults(results);
-              const names = Object.keys(results);
-              setCanaryOut(
-                names.length === 0
-                  ? 'canary ran: no provider results (all skipped or credentialless)'
-                  : `canary ran${r.cached ? ' (cached)' : ''}: ${names.join(', ')}`,
-              );
-            });
-          }}
-          disabled={canarying}
-          aria-label="Run live canary check"
-          className="p-2 rounded-row bg-tile border border-border text-label-secondary hover:bg-fill-hover disabled:opacity-50"
-          title="Run the live canary (calibration reads only, no QPU spend). Credentialless providers skip; declared catalog stays the fallback."
-        >
-          <Activity className={canarying ? 'w-4 h-4 animate-pulse' : 'w-4 h-4'} />
-        </button>
+        <div className="flex items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-muted cursor-pointer">
+            <input
+              type="checkbox"
+              checked={canaryIncludeHW}
+              onChange={(e) => setCanaryIncludeHW(e.target.checked)}
+              className="accent-accent"
+            />
+            <span>Include IBM calibration</span>
+          </label>
+          <button
+            onClick={onRefresh}
+            aria-label="Reload backends and saved selection"
+            className="p-2 rounded-row bg-tile border border-border text-label-secondary hover:bg-fill-hover"
+            title="Reload backends and saved selection"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              setCanarying(true);
+              setCanaryOut(null);
+              setCanaryResults(null);
+              const providers = canaryIncludeHW
+                ? ['local-simulator', 'qiskit-aer-simulator', 'ibm-qiskit']
+                : undefined;
+              void runQuantumCanary(providers, undefined, canaryIncludeHW).then((r) => {
+                setCanarying(false);
+                if (!r.ok) {
+                  setCanaryOut(`canary failed (declared catalog stays): ${r.error ?? 'unknown'}`);
+                  return;
+                }
+                const results = r.results ?? {};
+                setCanaryResults(results);
+                const names = Object.keys(results);
+                setCanaryOut(
+                  names.length === 0
+                    ? 'canary ran: no provider results (all skipped or credentialless)'
+                    : `canary ran${r.cached ? ' (cached)' : ''}: ${names.join(', ')}`,
+                );
+              });
+            }}
+            disabled={canarying}
+            aria-label="Run live canary check"
+            className="p-2 rounded-row bg-tile border border-border text-label-secondary hover:bg-fill-hover disabled:opacity-50"
+            title="Run the live canary (calibration reads only, no QPU spend). Check 'Include IBM calibration' to also query IBM properties."
+          >
+            <Activity className={canarying ? 'w-4 h-4 animate-pulse' : 'w-4 h-4'} />
+          </button>
+        </div>
       </div>
       {canaryOut && (
         <div className="text-[12px] text-label-secondary font-mono bg-surface border border-border rounded-row px-3 py-2">
@@ -224,8 +239,16 @@ function QuantumSettingsForm({
               </div>
             </div>
             <div className="flex items-center space-x-2">
+              {b.integration_status === 'catalog_not_wired' && (
+                <span
+                  className="px-2 py-0.5 rounded-capsule text-[12px] font-mono font-semibold bg-tile text-muted border border-border"
+                  title="Listed in the provider catalog for planning only — cloud execution is not wired yet."
+                >
+                  CATALOG / NOT WIRED
+                </span>
+              )}
               {credBadge(b)}
-              {!b.executable_now && b.credential_state === 'ready' && (
+              {!b.executable_now && b.credential_state === 'ready' && b.integration_status !== 'catalog_not_wired' && (
                 <span
                   className="px-2 py-0.5 rounded-capsule text-[12px] font-mono font-semibold bg-warning-wash text-warning-ink border border-warning-edge"
                   title="Local solving works; the cloud path for this modality is not wired yet."
