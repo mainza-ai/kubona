@@ -215,17 +215,16 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
               ))}
             </select>
           )}
-          {effectiveSessionId && (
-            <button
-              type="button"
-              onClick={() => loadEpistemics()}
-              aria-label="Refresh epistemic claims"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-capsule bg-surface border border-border text-caption font-mono text-muted hover:text-text"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>Refresh</span>
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!effectiveSessionId}
+            onClick={() => loadEpistemics()}
+            aria-label="Refresh epistemic claims"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-capsule bg-surface border border-border text-caption font-mono text-muted hover:text-text disabled:opacity-40"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Refresh</span>
+          </button>
           <div className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-capsule bg-surface border ${isVerified ? 'border-success-edge' : 'border-warning-edge'}`}>
             <ShieldCheck className={`w-4 h-4 ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`} />
             <span className={`text-label font-mono font-medium ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`}>
@@ -254,26 +253,25 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
 
           {/* Central Pulsing Sphere */}
           <div 
-            className={`w-40 h-40 rounded-capsule transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-700 flex flex-col items-center justify-center text-center p-4 shadow-xl relative ${
+            className={`w-44 h-44 rounded-capsule transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-700 flex flex-col items-center justify-center text-center p-4 shadow-xl relative border border-white/25 ${
               isVerified
-                ? 'bg-gradient-to-tr from-emerald-600/90 via-teal-600/80 to-emerald-500/90 text-on-accent'
-                : 'bg-gradient-to-tr from-amber-600/90 via-orange-600/80 to-amber-500/90 text-on-accent'
+                ? 'bg-gradient-to-tr from-emerald-800 via-teal-700 to-emerald-600 text-white'
+                : 'bg-gradient-to-tr from-amber-800 via-orange-700 to-amber-600 text-white'
             }`}
           >
-            {/* P5.0: align headline probability with the Born-rule α² chart below,
-                and show amplitude α explicitly underneath so the two never disagree. */}
-            <div className="text-[12px] uppercase font-bold tracking-widest opacity-85">
-              Corroborated · α² prob
+            {/* P5.0 / PC-9: keep Greek α² lowercase (CSS uppercase turns α into A). */}
+            <div className="text-[11px] font-bold tracking-wider text-white/95 drop-shadow-sm">
+              <span className="uppercase">Corroborated</span> · <span className="font-mono">α² prob</span>
             </div>
-            <div className="text-display-small font-extrabold tracking-tight font-mono tabular-nums mt-0.5">
+            <div className="text-display-small font-extrabold tracking-tight font-mono tabular-nums mt-0.5 text-white drop-shadow-sm">
               {hasLive && alphaNum != null ? `${Math.round(alphaNum * alphaNum * 100)}%` : '—'}
             </div>
             {hasLive && alphaNum != null && (
-              <div className="text-[12px] font-mono tabular-nums opacity-85">
+              <div className="text-[12px] font-mono tabular-nums text-white/95">
                 α = {alphaNum.toFixed(3)}
               </div>
             )}
-            <div className="text-[12px] font-medium opacity-95 mt-1">
+            <div className="text-[12px] font-semibold text-white mt-1">
               {hasLive ? (isVerified ? 'Verified True' : amplitudesEvaluated ? 'Evaluating' : 'Amplitudes pending') : 'Unverified'}
             </div>
             {!hasLive && !epistemicsLoading && (

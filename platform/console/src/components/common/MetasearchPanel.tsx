@@ -4,9 +4,11 @@ import React, { useEffect, useState } from 'react';
 import {
   approveMetasearchProposal,
   fetchMetasearchProposals,
+  hasOperatorBearer,
   rejectMetasearchProposal,
   applyMetasearchProposal,
 } from '@/lib/api';
+import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { MetaProposal } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -25,12 +27,19 @@ export function MetasearchPanel() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const settlement = useWriteSettlement();
+  const authPhase = useAuthPhase();
+  const multiLabRequired = useMultiLabAuthRequired();
+  const authBlocked = multiLabRequired && authPhase !== 'authenticated' && !hasOperatorBearer();
   // Wave-3: reject stages a typed ConfirmDialog (proposal short-id) instead
   // of a native confirm(). Approve/apply are unchanged.
   const [rejectDraft, setRejectDraft] = useState<string | null>(null);
 
   const load = async () => {
     setLoadFailed(false);
+    if (authBlocked) {
+      setProposals([]);
+      return;
+    }
     const list = await fetchMetasearchProposals();
     if (list === null) {
       setLoadFailed(true);
@@ -40,6 +49,14 @@ export function MetasearchPanel() {
 
   useEffect(() => {
     let live = true;
+    if (authBlocked) {
+      queueMicrotask(() => {
+        if (!live) return;
+        setLoadFailed(false);
+        setProposals([]);
+      });
+      return () => { live = false; };
+    }
     fetchMetasearchProposals().then((list) => {
       if (!live) return;
       setLoadFailed(list === null);
@@ -48,7 +65,7 @@ export function MetasearchPanel() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [authBlocked]);
 
   const act = async (id: string, kind: 'approve' | 'reject' | 'apply') => {
     setBusy((prev) => new Set(prev).add(id));

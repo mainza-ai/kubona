@@ -1097,7 +1097,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
             <div className="p-4 rounded-row bg-field border border-border space-y-2">
               <span className="text-label font-semibold text-text">Second-Quantized Hamiltonian Mapping</span>
               <p className="text-[12px] font-code text-faint">Coefficient provenance</p>
-              <p className="text-label font-mono text-info-ink leading-relaxed overflow-x-auto whitespace-nowrap scrollbar-thin">
+              <p className="text-label font-mono text-info-ink leading-relaxed whitespace-normal break-words">
                 {hamiltonianString}
               </p>
             </div>

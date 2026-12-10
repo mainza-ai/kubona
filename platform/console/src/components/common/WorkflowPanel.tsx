@@ -215,13 +215,13 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
             value={stepId}
             onChange={(e) => setStepId(e.target.value)}
             placeholder="s2"
-            className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            className="min-w-0 w-full rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
           />
           <select
             aria-label="Step tool"
             value={stepTool}
             onChange={(e) => setStepTool(e.target.value)}
-            className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            className="min-w-0 w-full truncate rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
           >
             {availableTools.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -230,12 +230,12 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
             value={stepArgs}
             onChange={(e) => setStepArgs(e.target.value)}
             placeholder='{"molecule":"H2"}'
-            className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            className="min-w-0 w-full rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
           />
           <button
             type="button"
             onClick={appendVisualStep}
-            className="px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-text font-medium"
+            className="min-w-0 w-full px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-text font-medium whitespace-nowrap"
           >
             + Add step
           </button>

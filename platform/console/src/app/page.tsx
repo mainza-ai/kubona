@@ -1631,8 +1631,8 @@ export default function Home() {
                 </div>
                 {list.map((s) => {
                   const isSelected = s.id === currentSessionId;
-                  const spend = s.current_spend_usd || 0;
-                  const limit = s.spend_limit_usd || 150;
+                  const spend = s.current_spend_usd ?? 0;
+                  const limit = s.spend_limit_usd ?? 150;
                   return (
                 <div key={s.id} className="relative group">
                   <button
@@ -1896,7 +1896,7 @@ export default function Home() {
         )}
 
         {surface !== 'arena' && (
-          <main id="kubona-main" ref={mainScrollRef} tabIndex={-1} className="flex-1 overflow-y-auto">
+          <main id="kubona-main" ref={mainScrollRef} tabIndex={-1} className="relative z-10 flex-1 overflow-y-auto bg-page">
             {surface === 'proofs' && subToggle(
               [
                 { id: 'manuscripts', label: 'Manuscripts' },
@@ -1927,7 +1927,7 @@ export default function Home() {
               meshTab,
               (id) => setMeshTab(id as typeof meshTab)
             )}
-            <div className="p-4 sm:p-6 pb-28 max-w-6xl mx-auto">
+            <div className="p-4 sm:p-6 pb-36 max-w-6xl mx-auto">
               <ErrorBoundary key={`${surface}:${proofsTab}:${meshTab}`} label={`${surface} surface`} isolate>
               {surface === 'recorder' && (
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />

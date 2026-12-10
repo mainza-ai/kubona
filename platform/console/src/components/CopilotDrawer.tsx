@@ -579,7 +579,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
       )}
 
       {/* Messages Feed */}
-      <div ref={messagesContainerRef} data-testid="copilot-feed" className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-4 p-4 scrollbar-thin" style={{ minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
+      <div ref={messagesContainerRef} data-testid="copilot-feed" className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-4 px-4 pt-5 pb-4 scrollbar-thin" style={{ minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
         {messages.length === 0 && (
           <div className="p-3 rounded-row bg-surface border border-border text-[12px] text-muted leading-relaxed">
             {campaign ? (

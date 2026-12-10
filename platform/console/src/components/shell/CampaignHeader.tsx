@@ -41,6 +41,18 @@ export const CampaignHeader = React.memo(function CampaignHeader({
     setEditing((v) => !v);
   };
 
+  React.useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        setEditing(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editing]);
+
   const saveEdit = async () => {
     if (!session) return;
     const trimmed = titleDraft.trim();

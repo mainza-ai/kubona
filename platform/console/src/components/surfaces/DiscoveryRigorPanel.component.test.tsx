@@ -63,7 +63,7 @@ describe('DiscoveryRigorPanel in a real browser', () => {
 
     const screen = await render(<DiscoveryRigorPanel sessionId="s1" />);
     await expect.element(screen.getByText(/admitted 1/)).toBeVisible();
-    await expect.element(screen.getByText(/unproved d 2/)).toBeVisible();
+    await expect.element(screen.getByText(/unproved distance: 2/)).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: 'Run EIG Rival Selection' }));
     await expect.element(screen.getByTestId('rigor-eig-result')).toBeVisible();

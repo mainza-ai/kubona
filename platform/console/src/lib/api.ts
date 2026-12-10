@@ -4867,7 +4867,7 @@ export interface ManuscriptDetail {
 
 export type ManuscriptResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; status: number; details?: Record<string, unknown> };
+  | { ok: false; error: string; status: number; code?: string; details?: Record<string, unknown> };
 
 function manuscriptFailure(res: Response, payload: Record<string, unknown>): ManuscriptResult<never> {
   const message = typeof payload.message === 'string'
@@ -4875,10 +4875,15 @@ function manuscriptFailure(res: Response, payload: Record<string, unknown>): Man
     : typeof payload.error === 'string'
       ? payload.error
       : `manuscript request failed (${res.status})`;
+  const code = typeof payload.code === 'string'
+    ? payload.code
+    : typeof payload.error_code === 'string'
+      ? payload.error_code
+      : undefined;
   const details = payload.details && typeof payload.details === 'object'
     ? (payload.details as Record<string, unknown>)
     : undefined;
-  return { ok: false, error: message.slice(0, 1200), status: res.status, details };
+  return { ok: false, error: message.slice(0, 1200), status: res.status, code, details };
 }
 
 export async function fetchManuscripts(sessionId: string): Promise<ManuscriptResult<{ manuscripts: ManuscriptSummary[] }>> {
@@ -4994,6 +4999,7 @@ export async function signoffManuscript(
   contentHash: string,
   expiry?: string,
   custodySig?: { signer_pubkey_hex: string; signature_hex: string },
+  options?: { acknowledgeUnverified?: boolean },
 ): Promise<ManuscriptResult<ManuscriptDetail>> {
   try {
     const res = await apiFetch(
@@ -5005,6 +5011,7 @@ export async function signoffManuscript(
         body: JSON.stringify({
           content_hash: contentHash,
           ...(expiry ? { expiry } : {}),
+          ...(options?.acknowledgeUnverified ? { acknowledge_unverified: true } : {}),
           ...(custodySig ? { signer_pubkey_hex: custodySig.signer_pubkey_hex, signature_hex: custodySig.signature_hex } : {}),
         }),
       },
@@ -7068,6 +7075,7 @@ export interface BibliographyEntry {
   id: string;
   title: string;
   authors?: string;
+  publication_year?: number;
   year?: string;
   doi?: string;
   url?: string;

@@ -473,13 +473,34 @@ const qecRunSelectCols = `
 	notes, experiment_key, version, created_at, updated_at
 `
 
-// GetQecRun fetches a single experiment attempt by run_id.
+// GetQecRun fetches a single experiment attempt by exact run_id, or by an
+// unambiguous prefix (>= 8 chars, e.g. the 12-char short ID displayed in UI).
 func (l *Ledger) GetQecRun(runID string) (*QecRunRecord, error) {
 	if l == nil || l.db == nil {
 		return nil, errors.New("ledger not initialized")
 	}
-	row := l.db.QueryRow(`SELECT `+qecRunSelectCols+` FROM qec_runs WHERE run_id = ?`, strings.TrimSpace(runID))
+	trimmed := strings.TrimSpace(runID)
+	row := l.db.QueryRow(`SELECT `+qecRunSelectCols+` FROM qec_runs WHERE run_id = ?`, trimmed)
 	rec, err := scanQecRunRow(row)
+	if errors.Is(err, sql.ErrNoRows) && len(trimmed) >= 8 {
+		rows, qerr := l.db.Query(
+			`SELECT `+qecRunSelectCols+` FROM qec_runs WHERE run_id LIKE ? LIMIT 2`,
+			trimmed+"%",
+		)
+		if qerr == nil {
+			defer rows.Close()
+			var matches []QecRunRecord
+			for rows.Next() {
+				if m, serr := scanQecRunRow(rows); serr == nil {
+					matches = append(matches, m)
+				}
+			}
+			if len(matches) == 1 {
+				return &matches[0], nil
+			}
+		}
+		return nil, fmt.Errorf("%w: %q", ErrRunNotFound, runID)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %q", ErrRunNotFound, runID)
 	}

@@ -4,6 +4,24 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+  --color-canvas: #f8fafc;
+  --color-page: #f8fafc;
+  --color-chrome: #f1f5f9;
+  --color-surface: #ffffff;
+  --color-surface-elev: #ffffff;
+  --color-raised: #ffffff;
+  --color-float: #ffffff;
+  --color-card: #ffffff;
+  --color-border: rgb(15 23 42 / 0.16);
+  --color-border-strong: rgb(15 23 42 / 0.28);
+  --color-field: #f1f5f9;
+  --color-field-hover: #e2e8f0;
+  --color-tile: #f1f5f9;
+  --color-tile-hover: #e2e8f0;
+  --color-text: #0f172a;
+  --color-label-secondary: #334155;
+  --color-muted: #475569;
+  --color-faint: #64748b;
 }
 
 :root[data-contrast="true"] {

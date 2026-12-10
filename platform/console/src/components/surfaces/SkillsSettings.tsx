@@ -47,8 +47,8 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
           Runtime skills
         </h2>
         <p className="text-label-secondary text-body">
-          Only skill names and descriptions enter the copilot prompt. The body is read on demand through the read-only
-          <code className="mx-1 rounded-inset bg-code-chip px-1 font-code text-code-chip-ink">load_skill</code>
+          Only skill names and descriptions enter the copilot prompt. The body is read on demand through the read-only{' '}
+          <code className="mx-0.5 rounded-inset bg-code-chip px-1 font-code text-code-chip-ink">load_skill</code>{' '}
           tool.
         </p>
       </header>

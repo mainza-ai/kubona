@@ -296,10 +296,21 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
     if (!sessionId) return;
     setBusy('taste-audit');
     setError(null);
-    const res = await runTasteAudit(sessionId, [
-      { case_id: 'calib_pass', expected_pass: true, judge_pass: true, judge_score: 0.9 },
-      { case_id: 'calib_fail', expected_pass: false, judge_pass: false, judge_score: 0.2 },
-    ]);
+    // Counterbalanced 10-case calibration fixture matching research.JudgeCase
+    // (position-balanced first/second and label-balanced expert/neutral).
+    const cases = [
+      { id: 'cal-01', chosen: 'A', a_position: 'first', a_labeled_expert: true, human_choice: 'A' },
+      { id: 'cal-02', chosen: 'B', a_position: 'first', a_labeled_expert: false, human_choice: 'B' },
+      { id: 'cal-03', chosen: 'A', a_position: 'second', a_labeled_expert: false, human_choice: 'A' },
+      { id: 'cal-04', chosen: 'B', a_position: 'second', a_labeled_expert: true, human_choice: 'B' },
+      { id: 'cal-05', chosen: 'A', a_position: 'first', a_labeled_expert: false, human_choice: 'A' },
+      { id: 'cal-06', chosen: 'B', a_position: 'second', a_labeled_expert: false, human_choice: 'B' },
+      { id: 'cal-07', chosen: 'A', a_position: 'second', a_labeled_expert: true, human_choice: 'A' },
+      { id: 'cal-08', chosen: 'B', a_position: 'first', a_labeled_expert: true, human_choice: 'B' },
+      { id: 'cal-09', chosen: 'A', a_position: 'first', a_labeled_expert: false, human_choice: 'A' },
+      { id: 'cal-10', chosen: 'tie', a_position: 'second', a_labeled_expert: false },
+    ];
+    const res = await runTasteAudit(sessionId, cases);
     if (!res.ok) setError(res.error);
     else {
       setAuditOutput({ label: 'Automated Judge Taste Audit', payload: res.report });
@@ -421,7 +432,7 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
                 <div className="flex flex-wrap gap-1.5 font-mono text-caption">
                   <Badge tone="success">admitted {frontier.admitted_count}</Badge>
                   <Badge tone="neutral">dominated {frontier.dominated_count}</Badge>
-                  <Badge tone="neutral">unproved d {frontier.unproved_distance_count ?? 0}</Badge>
+                  <Badge tone="neutral">unproved distance: {frontier.unproved_distance_count ?? 0}</Badge>
                   <Badge tone={frontier.rejected_untrusted_count > 0 ? 'warning' : 'neutral'}>
                     untrusted rejected {frontier.rejected_untrusted_count}
                   </Badge>

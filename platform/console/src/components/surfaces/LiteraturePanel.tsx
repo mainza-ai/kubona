@@ -96,7 +96,7 @@ export function LiteraturePanel({
         id: key,
         title: r.title,
         authors: r.authors,
-        year: r.publication_year > 0 ? String(r.publication_year) : '',
+        ...(r.publication_year > 0 ? { publication_year: r.publication_year, year: String(r.publication_year) } : {}),
         ...(doi ? { doi } : {}),
         ...(r.url ? { url: r.url } : {}),
         ...(r.abstract ? { abstract: r.abstract.slice(0, 600) } : {}),
@@ -207,12 +207,14 @@ export function LiteraturePanel({
   }
 
   async function handleCopyBibtex(r: LiteratureRecord) {
+    const bib = buildBibtex(r);
     try {
-      await navigator.clipboard.writeText(buildBibtex(r));
+      await navigator.clipboard.writeText(bib);
       setCopiedId(r.id || r.title);
+      setSaveNotice(`Copied BibTeX entry for "${r.title.slice(0, 48)}" to clipboard.`);
       setTimeout(() => setCopiedId(null), 1800);
     } catch {
-      setSaveNotice('Clipboard unavailable in this browser context.');
+      setSaveNotice(`BibTeX ready (clipboard blocked): ${bib.split('\n')[0]}`);
     }
   }
 

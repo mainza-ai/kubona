@@ -417,8 +417,8 @@ export function HuggingFaceModelHub() {
 
           <button
             onClick={() => performSearch(query, library)}
-            disabled={loading}
-            className="px-4 py-2.5 rounded-row bg-warning-wash hover:opacity-90 border border-warning-edge text-warning-ink text-label font-semibold flex items-center space-x-1.5 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-sm shrink-0"
+            disabled={loading || deferredAuth}
+            className="px-4 py-2.5 rounded-row bg-warning-wash hover:opacity-90 border border-warning-edge text-warning-ink text-label font-semibold flex items-center space-x-1.5 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-sm shrink-0 disabled:opacity-40"
           >
             {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
             <span>Search Hub</span>
@@ -431,12 +431,13 @@ export function HuggingFaceModelHub() {
           {quickFilters.map((qf) => (
             <button
               key={qf.label}
+              disabled={loading || deferredAuth}
               onClick={() => {
                 setQuery(qf.q);
                 setLibrary(qf.lib);
                 performSearch(qf.q, qf.lib);
               }}
-              className="px-2.5 py-1 rounded-control-compact bg-tile hover:bg-fill-hover border border-border text-label-secondary hover:text-text text-label font-mono transition-[color,background-color,border-color,box-shadow,opacity,transform,filter]"
+              className="px-2.5 py-1 rounded-control-compact bg-tile hover:bg-fill-hover border border-border text-label-secondary hover:text-text text-label font-mono transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] disabled:opacity-40"
             >
               {qf.label}
             </button>
