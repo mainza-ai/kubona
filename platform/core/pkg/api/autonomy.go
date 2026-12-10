@@ -18,6 +18,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/session"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
 
@@ -76,7 +77,7 @@ func (s *Server) handleAutonomyRoute(w http.ResponseWriter, r *http.Request, ses
 			"session_id": sessionID, "policy": policy, "source": source,
 		})
 	case http.MethodPut:
-		if !s.requireOperator(w, r) {
+		if !s.requireSessionAutonomyAuthority(w, r, sess) {
 			return
 		}
 		// The body's switch fields are optional: an omitted field preserves
@@ -159,7 +160,12 @@ func (s *Server) handleAutonomyHalt(w http.ResponseWriter, r *http.Request, sess
 		WriteAPIError(w, "method_not_allowed", "autonomy halt is POST-only", nil)
 		return
 	}
-	if !s.requireOperator(w, r) {
+	sess, err := s.sessionMgr.GetSession(sessionID)
+	if err != nil || sess == nil {
+		WriteAPIError(w, "not_found", "unknown session", nil)
+		return
+	}
+	if !s.requireSessionAutonomyAuthority(w, r, sess) {
 		return
 	}
 	policy, _, pErr := s.loadAutonomyPolicyStrict(sessionID)
@@ -255,7 +261,12 @@ func (s *Server) handleAutonomyRollback(w http.ResponseWriter, r *http.Request, 
 		WriteAPIError(w, "method_not_allowed", "autonomy rollback is POST-only", nil)
 		return
 	}
-	if !s.requireOperator(w, r) {
+	sess, err := s.sessionMgr.GetSession(sessionID)
+	if err != nil || sess == nil {
+		WriteAPIError(w, "not_found", "unknown session", nil)
+		return
+	}
+	if !s.requireSessionAutonomyAuthority(w, r, sess) {
 		return
 	}
 	var body struct {
@@ -346,6 +357,30 @@ func (s *Server) handleAutonomyRollback(w http.ResponseWriter, r *http.Request, 
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"policy": restored, "source_event_id": body.EventID})
+}
+
+// requireSessionAutonomyAuthority authorizes session-scoped autonomy policy
+// mutations for: (1) operator bearer (`tenant == ""`), or (2) the authenticated
+// lab-admin session cookie of the lab owning sess (`tenant == sess.TenantID`).
+// Anonymous requests and cross-lab cookies always refuse 403.
+func (s *Server) requireSessionAutonomyAuthority(w http.ResponseWriter, r *http.Request, sess *session.Session) bool {
+	if hasNoCredentials(r) {
+		WriteAPIError(w, "forbidden", "autonomy mutations require lab admin login or the operator bearer", nil)
+		return false
+	}
+	tenant, _, code := s.checkAuth(r)
+	if code != http.StatusOK {
+		WriteAPIError(w, "forbidden", "autonomy mutations require lab admin login or the operator bearer", nil)
+		return false
+	}
+	if tenant == "" {
+		return true
+	}
+	if sess != nil && tenant == sess.TenantID {
+		return true
+	}
+	WriteAPIError(w, "forbidden", "autonomy mutations are scoped to the owning lab or operator bearer", nil)
+	return false
 }
 
 // requireOperator enforces operator authority on policy mutations: the shared

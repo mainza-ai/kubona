@@ -21,6 +21,7 @@ import { writeSettlementLabel } from '@/domain/write-settlement';
 // After every accepted action the list refetches (server owns state).
 export function MetasearchPanel() {
   const [proposals, setProposals] = useState<MetaProposal[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const settlement = useWriteSettlement();
@@ -29,14 +30,20 @@ export function MetasearchPanel() {
   const [rejectDraft, setRejectDraft] = useState<string | null>(null);
 
   const load = async () => {
+    setLoadFailed(false);
     const list = await fetchMetasearchProposals();
+    if (list === null) {
+      setLoadFailed(true);
+    }
     setProposals(list);
   };
 
   useEffect(() => {
     let live = true;
     fetchMetasearchProposals().then((list) => {
-      if (live) setProposals(list);
+      if (!live) return;
+      setLoadFailed(list === null);
+      setProposals(list);
     });
     return () => {
       live = false;
@@ -86,8 +93,14 @@ export function MetasearchPanel() {
       {writeSettlementLabel(settlement.write) && (
         <p role="status" className="text-[12px] font-code text-label-secondary">{writeSettlementLabel(settlement.write)}</p>
       )}
-      {proposals === null && (
+      {proposals === null && !loadFailed && (
         <p className="text-[12px] font-code text-faint">Loading proposals…</p>
+      )}
+      {loadFailed && (
+        <div role="alert" className="flex items-center justify-between gap-2 rounded-row border border-warning-edge bg-warning-wash px-2.5 py-1.5 text-[12px] text-warning-ink">
+          <span>Meta-search proposals unavailable — backend did not answer.</span>
+          <button type="button" onClick={() => void load()} className="px-2 py-0.5 rounded-control-compact bg-surface border border-warning-edge text-warning-ink">Retry</button>
+        </div>
       )}
       {proposals !== null && proposals.length === 0 && (
         <p className="text-[12px] text-muted">No proposals pending — meta-search has proposed nothing.</p>

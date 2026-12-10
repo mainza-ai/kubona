@@ -38,6 +38,7 @@ package tenants
 // fresh bytes, e.g. a new expiry.
 
 import (
+	"database/sql"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -334,6 +335,52 @@ func (m *Manager) GetGrant(grantID string) (*Grant, error) {
 	}
 	g.Revoked = revoked != 0
 	return &g, nil
+}
+
+// ListGrants returns stored cross-lab read grants. When tenantID is empty
+// (operator caller), all grants are returned; otherwise only grants where
+// tenantID is the source or target lab are returned.
+func (m *Manager) ListGrants(tenantID string) ([]Grant, error) {
+	if err := m.ensureGrantsTable(); err != nil {
+		return nil, err
+	}
+	var rows *sql.Rows
+	var err error
+	if strings.TrimSpace(tenantID) == "" {
+		rows, err = m.ledger.DB().Query(
+			`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked FROM tenant_grants ORDER BY expiry DESC LIMIT 200`,
+		)
+	} else {
+		rows, err = m.ledger.DB().Query(
+			`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked FROM tenant_grants WHERE source_tenant = ? OR target_tenant = ? ORDER BY expiry DESC LIMIT 200`,
+			tenantID, tenantID,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Grant, 0)
+	for rows.Next() {
+		var g Grant
+		var scopesCSV, expiryStr string
+		var revoked int
+		if err := rows.Scan(&g.GrantID, &g.SourceTenant, &g.TargetTenant, &scopesCSV, &expiryStr, &g.GrantorPubkeyHex, &g.SignatureHex, &revoked); err != nil {
+			continue
+		}
+		if scopesCSV != "" {
+			g.Scopes = strings.Split(scopesCSV, ",")
+		}
+		for _, layout := range []string{"2006-01-02T15:04:05Z", time.RFC3339, "2006-01-02 15:04:05Z07:00", "2006-01-02 15:04:05+00:00"} {
+			if exp, perr := time.Parse(layout, expiryStr); perr == nil {
+				g.Expiry = exp.UTC()
+				break
+			}
+		}
+		g.Revoked = revoked != 0
+		out = append(out, g)
+	}
+	return out, nil
 }
 
 // CheckGrant is the live enforcement decision: does a grant from

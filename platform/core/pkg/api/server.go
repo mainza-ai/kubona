@@ -937,6 +937,7 @@ func (s *Server) registerRoutes() {
 	// but rate-limited against creation spam. Pure reads stay open.
 	s.route("/api/grants/register", s.requireBearer(s.handleGrantRegister))
 	s.route("/api/grants/revoke", s.requireBearer(s.handleGrantRevoke))
+	s.route("/api/tenant-grants", s.handleTenantGrantsList)
 	s.route("/api/tenant-grants/issue", s.requireBearer(s.handleTenantGrantIssue))
 	s.route("/api/tenant-grants/revoke", s.requireBearer(s.handleTenantGrantRevoke))
 	s.route("/api/tenants/admin-key", s.requireBearer(s.handleTenantAdminKey))
@@ -2237,40 +2238,47 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		// T-09a (D-09 single-lab open mode): lab callers list only
 		// their own sessions; bearer lists all (operator); anonymous
 		// lists only while the store holds at most one lab.
-		var sessions []session.Session
+		q := r.URL.Query().Get("q")
+		statusFilter := r.URL.Query().Get("status")
+		limit := 100
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			if n, perr := strconv.Atoi(raw); perr == nil && n > 0 && n <= 200 {
+				limit = n
+			}
+		}
+		offset := 0
+		if raw := r.URL.Query().Get("offset"); raw != "" {
+			if n, perr := strconv.Atoi(raw); perr == nil && n >= 0 {
+				offset = n
+			}
+		}
+		scopeTenant := ""
 		if hasNoCredentials(r) {
 			if !s.singleTenantStore() {
 				WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token to list sessions", nil)
 				return
 			}
-			var err error
-			sessions, err = s.sessionMgr.ListSessions(50)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
 		} else if tenant, _, code := s.checkAuth(r); code != http.StatusOK {
 			WriteAPIError(w, "unauthorized", "session required: log in or present the operator token", nil)
 			return
-		} else if tenant == "" {
-			var err error
-			sessions, err = s.sessionMgr.ListSessions(50)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
 		} else {
-			var err error
-			sessions, err = s.sessionMgr.ListSessionsByTenant(tenant, 50)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
+			scopeTenant = tenant
+		}
+		sessions, total, err := s.sessionMgr.ListSessionsFiltered(scopeTenant, q, statusFilter, limit, offset)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
 		if sessions == nil {
 			sessions = []session.Session{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"sessions": sessions,
+			"total":    total,
+			"limit":    limit,
+			"offset":   offset,
+			"has_more": offset+len(sessions) < total,
+		})
 	case http.MethodPost:
 		var req struct {
 			Title          string  `json:"title"`
@@ -2673,7 +2681,45 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
 			return
 		}
-		if r.Method == http.MethodDelete {
+		if r.Method == http.MethodPatch {
+		sess, ok := s.authorizeKnownSession(w, r, id)
+		if !ok {
+			return
+		}
+		if sess == nil {
+			WriteAPIError(w, "not_found", "session not found", nil)
+			return
+		}
+		var req struct {
+			Title         *string  `json:"title"`
+			SpendLimitUSD *float64 `json:"spend_limit_usd"`
+			Status        *string  `json:"status"`
+			ResearchGoal  *string  `json:"research_goal"`
+		}
+		if err := decodeStrict(r, &req); err != nil {
+			WriteAPIError(w, "bad_request", "invalid session patch body: "+err.Error(), nil)
+			return
+		}
+		updated, err := s.sessionMgr.UpdateSession(id, req.Title, req.SpendLimitUSD, req.Status)
+		if err != nil {
+			WriteAPIError(w, "bad_request", err.Error(), nil)
+			return
+		}
+		if req.ResearchGoal != nil {
+			if rawState, gerr := s.ledger.GetCampaignState(id); gerr == nil && len(rawState) > 0 {
+				var st map[string]any
+				if json.Unmarshal(rawState, &st) == nil && st != nil {
+					st["research_goal"] = strings.TrimSpace(*req.ResearchGoal)
+					if encoded, merr := json.Marshal(st); merr == nil {
+						_ = s.ledger.SaveCampaignState(id, encoded)
+					}
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, updated)
+		return
+	}
+	if r.Method == http.MethodDelete {
 			// Operator "clear chat": messages gone, session + campaign +
 			// ledger history survive, erasure sealed as an event.
 			n, err := s.sessionMgr.ClearMessages(sessionID)
@@ -3029,6 +3075,44 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == "" {
 		http.Error(w, "missing session id", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodPatch {
+		sess, ok := s.authorizeKnownSession(w, r, id)
+		if !ok {
+			return
+		}
+		if sess == nil {
+			WriteAPIError(w, "not_found", "session not found", nil)
+			return
+		}
+		var req struct {
+			Title         *string  `json:"title"`
+			SpendLimitUSD *float64 `json:"spend_limit_usd"`
+			Status        *string  `json:"status"`
+			ResearchGoal  *string  `json:"research_goal"`
+		}
+		if err := decodeStrict(r, &req); err != nil {
+			WriteAPIError(w, "bad_request", "invalid session patch body: "+err.Error(), nil)
+			return
+		}
+		updated, err := s.sessionMgr.UpdateSession(id, req.Title, req.SpendLimitUSD, req.Status)
+		if err != nil {
+			WriteAPIError(w, "bad_request", err.Error(), nil)
+			return
+		}
+		if req.ResearchGoal != nil {
+			if rawState, gerr := s.ledger.GetCampaignState(id); gerr == nil && len(rawState) > 0 {
+				var st map[string]any
+				if json.Unmarshal(rawState, &st) == nil && st != nil {
+					st["research_goal"] = strings.TrimSpace(*req.ResearchGoal)
+					if encoded, merr := json.Marshal(st); merr == nil {
+						_ = s.ledger.SaveCampaignState(id, encoded)
+					}
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, updated)
 		return
 	}
 	if r.Method == http.MethodDelete {
@@ -6279,6 +6363,93 @@ func leaseEventSession(sessionID string) string {
 }
 
 func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		scopeTenant := ""
+		if !hasNoCredentials(r) {
+			t, ok := s.checkCallerAuth(w, r)
+			if !ok {
+				return
+			}
+			scopeTenant = t
+		} else if !s.singleTenantStore() {
+			WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token to list leases", nil)
+			return
+		}
+		sessionFilter := strings.TrimSpace(r.URL.Query().Get("session_id"))
+		if sessionFilter != "" {
+			if _, ok := s.authorizeKnownSession(w, r, sessionFilter); !ok {
+				return
+			}
+		}
+		rows, err := s.ledger.DB().Query(
+			`SELECT event_type, payload, timestamp FROM ledger_events WHERE event_type IN ('lease_issued','lease_revoked') ORDER BY id DESC LIMIT 200`,
+		)
+		if err != nil {
+			WriteAPIError(w, "internal", "failed to read leases", nil)
+			return
+		}
+		defer rows.Close()
+		revoked := map[string]bool{}
+		type leaseRow struct {
+			LeaseID        string `json:"lease_id"`
+			Scope          string `json:"scope"`
+			TTLSeconds     int    `json:"ttl_seconds"`
+			LeaseSignature string `json:"lease_signature"`
+			IssuedAt       string `json:"issued_at"`
+			ExpiresAt      string `json:"expires_at"`
+			SessionID      string `json:"session_id"`
+			TenantID       string `json:"tenant_id"`
+			Valid          bool   `json:"valid"`
+			Revoked        bool   `json:"revoked"`
+		}
+		var issued []leaseRow
+		for rows.Next() {
+			var evType, payloadStr, ts string
+			if err := rows.Scan(&evType, &payloadStr, &ts); err != nil {
+				continue
+			}
+			var p map[string]any
+			if json.Unmarshal([]byte(payloadStr), &p) != nil {
+				continue
+			}
+			lid, _ := p["lease_id"].(string)
+			if lid == "" {
+				continue
+			}
+			if evType == "lease_revoked" {
+				revoked[lid] = true
+				continue
+			}
+			tid, _ := p["tenant_id"].(string)
+			sid, _ := p["session_id"].(string)
+			if scopeTenant != "" && tid != scopeTenant {
+				continue
+			}
+			if sessionFilter != "" && sid != sessionFilter {
+				continue
+			}
+			scope, _ := p["scope"].(string)
+			sig, _ := p["lease_signature"].(string)
+			expStr, _ := p["expires_at"].(string)
+			ttl := 0
+			if f, ok := p["ttl_seconds"].(float64); ok {
+				ttl = int(f)
+			}
+			isRevoked := revoked[lid]
+			expTime, perr := time.Parse(time.RFC3339, expStr)
+			isValid := !isRevoked && perr == nil && time.Now().UTC().Before(expTime)
+			issued = append(issued, leaseRow{
+				LeaseID: lid, Scope: scope, TTLSeconds: ttl, LeaseSignature: sig,
+				IssuedAt: ts, ExpiresAt: expStr, SessionID: sid, TenantID: tid,
+				Valid: isValid, Revoked: isRevoked,
+			})
+		}
+		if issued == nil {
+			issued = []leaseRow{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"leases": issued})
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -7026,17 +7197,45 @@ func (s *Server) rehydrateAutoloops() {
 }
 
 func (s *Server) handleAutoresearchLoops(w http.ResponseWriter, r *http.Request) {
-	s.autoresearchMu.RLock()
-	defer s.autoresearchMu.RUnlock()
-
-	var out []*autoresearch.LoopState
-	for _, engine := range s.activeAutoloops {
-		out = append(out, engine.State())
+	scopeTenant := ""
+	if hasNoCredentials(r) {
+		if !s.singleTenantStore() {
+			WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token to list autoresearch loops", nil)
+			return
+		}
+	} else {
+		tenant, ok := s.checkCallerAuth(w, r)
+		if !ok {
+			return
+		}
+		scopeTenant = tenant
 	}
-	// Audit 2026-10-21: nil slice serializes as "loops":null (same class
-	// as jobs/sessions). Empty reads as [].
-	if out == nil {
-		out = []*autoresearch.LoopState{}
+	sessionFilter := strings.TrimSpace(r.URL.Query().Get("session_id"))
+	if sessionFilter != "" {
+		if _, ok := s.authorizeKnownSession(w, r, sessionFilter); !ok {
+			return
+		}
+	}
+	s.autoresearchMu.RLock()
+	engines := make([]*autoresearch.LoopEngine, 0, len(s.activeAutoloops))
+	for _, engine := range s.activeAutoloops {
+		engines = append(engines, engine)
+	}
+	s.autoresearchMu.RUnlock()
+
+	out := make([]*autoresearch.LoopState, 0, len(engines))
+	for _, engine := range engines {
+		st := engine.State()
+		if sessionFilter != "" && st.SessionID != sessionFilter {
+			continue
+		}
+		if scopeTenant != "" {
+			sess, err := s.sessionMgr.GetSession(st.SessionID)
+			if err != nil || sess == nil || sess.TenantID != scopeTenant {
+				continue
+			}
+		}
+		out = append(out, st)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"loops": out})
 }
@@ -8155,6 +8354,44 @@ func (s *Server) handleCustomAgentByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == http.MethodPatch {
+		sess, ok := s.authorizeKnownSession(w, r, id)
+		if !ok {
+			return
+		}
+		if sess == nil {
+			WriteAPIError(w, "not_found", "session not found", nil)
+			return
+		}
+		var req struct {
+			Title         *string  `json:"title"`
+			SpendLimitUSD *float64 `json:"spend_limit_usd"`
+			Status        *string  `json:"status"`
+			ResearchGoal  *string  `json:"research_goal"`
+		}
+		if err := decodeStrict(r, &req); err != nil {
+			WriteAPIError(w, "bad_request", "invalid session patch body: "+err.Error(), nil)
+			return
+		}
+		updated, err := s.sessionMgr.UpdateSession(id, req.Title, req.SpendLimitUSD, req.Status)
+		if err != nil {
+			WriteAPIError(w, "bad_request", err.Error(), nil)
+			return
+		}
+		if req.ResearchGoal != nil {
+			if rawState, gerr := s.ledger.GetCampaignState(id); gerr == nil && len(rawState) > 0 {
+				var st map[string]any
+				if json.Unmarshal(rawState, &st) == nil && st != nil {
+					st["research_goal"] = strings.TrimSpace(*req.ResearchGoal)
+					if encoded, merr := json.Marshal(st); merr == nil {
+						_ = s.ledger.SaveCampaignState(id, encoded)
+					}
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, updated)
+		return
+	}
 	if r.Method == http.MethodDelete {
 		// K3: registry deletes are operator mutations — gated at
 		// registration (requireBearer), not here.
