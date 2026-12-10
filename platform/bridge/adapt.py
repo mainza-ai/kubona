@@ -49,6 +49,10 @@ class AdaptError(RuntimeError):
     """A refused or invalid adaptive-VQE request."""
 
 
+class _AdaptTimeout(Exception):
+    """Internal sentinel raised when COBYLA exceeds AdaptConfig.time_limit_s."""
+
+
 @dataclass(frozen=True)
 class AdaptConfig:
     pool: str = "ceo"
@@ -396,19 +400,39 @@ def run_adapt_vqe(
             "gradient": float(chosen_grad),
         })
 
-        def objective(x: np.ndarray) -> float:
-            nonlocal evaluations
-            evaluations += 1
-            return engine.energy_exact(engine.apply_layers(np.asarray(x, dtype=float), layers))
+        best_opt_x = params.copy()
+        best_opt_e = best_energy
 
-        opt = minimize(
-            objective,
-            params,
-            method="COBYLA",
-            options={"maxiter": int(cfg.max_iterations), "rhobeg": 0.25, "tol": 1e-8},
-        )
-        candidate = np.asarray(opt.x if opt.x is not None else params, dtype=float)
-        candidate_energy = engine.energy_exact(engine.apply_layers(candidate, layers))
+        def objective(x: np.ndarray) -> float:
+            nonlocal evaluations, best_opt_x, best_opt_e
+            if time.monotonic() - started > cfg.time_limit_s:
+                raise _AdaptTimeout()
+            evaluations += 1
+            x_arr = np.asarray(x, dtype=float)
+            val = engine.energy_exact(engine.apply_layers(x_arr, layers))
+            if np.isfinite(val) and val < best_opt_e:
+                best_opt_e = val
+                best_opt_x = x_arr.copy()
+            return val
+
+        timed_out_in_opt = False
+        try:
+            opt = minimize(
+                objective,
+                params,
+                method="COBYLA",
+                options={"maxiter": int(cfg.max_iterations), "rhobeg": 0.25, "tol": 1e-8},
+            )
+            candidate = np.asarray(opt.x if opt.x is not None else best_opt_x, dtype=float)
+            candidate_energy = engine.energy_exact(engine.apply_layers(candidate, layers))
+            if best_opt_e < candidate_energy:
+                candidate = best_opt_x
+                candidate_energy = best_opt_e
+        except _AdaptTimeout:
+            timed_out_in_opt = True
+            stopped = "time_limit"
+            candidate = best_opt_x
+            candidate_energy = best_opt_e
         # ADAPT is variational: an optimizer step that increases the energy is
         # rejected rather than written into the answer.  The zero appended
         # parameter keeps the previous state exactly representable.
@@ -419,6 +443,8 @@ def run_adapt_vqe(
         best_energy = candidate_energy
         selected[-1]["energy_exact"] = float(best_energy)
         selected[-1]["parameters"] = [float(v) for v in params]
+        if timed_out_in_opt:
+            break
 
         # Do not stop on the exact statevector target: the claim is judged
         # on the shot-measured energy.  The loop runs to the operator cap (or

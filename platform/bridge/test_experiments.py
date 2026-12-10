@@ -421,8 +421,11 @@ def test_generic_vqe_refuses_unsupported_basis_and_missing_active_space():
     from experiments import run_vqe
 
     bad_basis = run_vqe(molecule="custom", atom="H 0 0 0; H 0 0 0.7414",
-                        basis="6-31g", ncas=1, nelecas=2)
-    assert bad_basis["success"] is False and "sto-3g" in bad_basis["error"]
+                        basis="aug-cc-pv5z", ncas=2, nelecas=2)
+    assert bad_basis["success"] is False and "allowlist" in bad_basis["error"]
+    full_occ = run_vqe(molecule="custom", atom="H 0 0 0; H 0 0 0.7414",
+                       basis="6-31g", ncas=1, nelecas=2)
+    assert full_occ["success"] is False and "virtual orbital" in full_occ["error"]
     missing = run_vqe(molecule="custom", atom="H 0 0 0; H 0 0 0.7414")
     assert missing["success"] is False and "ncas" in missing["error"]
 

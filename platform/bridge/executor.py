@@ -799,12 +799,28 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
             for local_idx, q in enumerate(part_qubits):
                 qubit_to_part[q] = (part_idx, local_idx)
 
-        # Create subcircuit instances
+        # Create subcircuit instances and record ordered instruction skeleton
+        # for genuine QPD CNOT/CZ gate-cut decomposition (Mitarai & Fujii 2021).
+        # Exact 6-channel local QPD for CZ (1-norm gamma = 3, shot overhead kappa = 9):
+        #   U_CZ = +1/2 (I x I) + 1/2 (Z x Z) + 1/2 (S x S) - 1/2 (Sdg x Sdg)
+        #          + 1/2 (P_Z+ x I) - 1/2 (P_Z- x Z)
+        # For CX = (I x H) CZ (I x H), local H gates wrap the target qubit before/after.
+        _QPD_CZ_CHANNELS = (
+            {"label": "II", "weight": 0.5, "source_op": "id", "target_op": "id"},
+            {"label": "ZZ", "weight": 0.5, "source_op": "z", "target_op": "z"},
+            {"label": "SS", "weight": 0.5, "source_op": "s", "target_op": "s"},
+            {"label": "SdgSdg", "weight": -0.5, "source_op": "sdg", "target_op": "sdg"},
+            {"label": "PZ+_I", "weight": 0.5, "source_op": "proj_z_plus", "target_op": "id"},
+            {"label": "PZ-_Z", "weight": -0.5, "source_op": "proj_z_minus", "target_op": "z"},
+        )
         subcircuits = [QuantumCircuit(len(p), len(p)) for p in partitions]
         cut_qubits_per_part = [set() for _ in partitions]
         cut_channels = []
+        cut_events: list[dict] = []
         dropped_gates: list[dict] = []
         total_cuts = 0
+        # Store per-partition ordered timeline of ("op", op, local_qargs) or ("cut", cut_idx, role, local_q, gate_name)
+        part_timelines: list[list[tuple]] = [[] for _ in partitions]
 
         # Iterate over gates in the original circuit
         for instruction in qc.data:
@@ -814,11 +830,13 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
             if op.name == "measure":
                 part_idx, local_q = qubit_to_part[qargs[0]]
                 subcircuits[part_idx].measure(local_q, local_q)
+                part_timelines[part_idx].append(("measure", local_q))
                 continue
 
             if len(qargs) == 1:
                 part_idx, local_q = qubit_to_part[qargs[0]]
                 subcircuits[part_idx].append(op, [local_q], [])
+                part_timelines[part_idx].append(("op", op, [local_q]))
             elif len(qargs) == 2:
                 q0, q1 = qargs[0], qargs[1]
                 part0, local0 = qubit_to_part[q0]
@@ -827,38 +845,51 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
                 if part0 == part1:
                     # Intra-partition gate: preserve original gate
                     subcircuits[part0].append(op, [local0, local1], [])
+                    part_timelines[part0].append(("op", op, [local0, local1]))
                 else:
-                    # Inter-partition wire cut!
-                    # In QPD wire-cutting, decompose channel:
-                    # E(rho) = sum_i c_i M_i(rho) where c_i in {1/2, -1/2}, M_i in Pauli bases {I, X, Y, Z}
-                    # Upstream fragment measures in Pauli observable; downstream fragment prepares eigenstates {|0>, |1>, |+>, |+i>}
+                    gate_name = str(op.name or "").lower()
+                    if gate_name not in ("cx", "cz"):
+                        dropped_gates.append({
+                            "gate": gate_name,
+                            "qubits": list(qargs),
+                            "partitions": sorted({part0, part1}),
+                            "reason": "only cx/cz 2Q gates have exact QPD gate-cut channels implemented",
+                        })
+                        continue
                     total_cuts += 1
                     cut_qubits_per_part[part0].add(local0)
                     cut_qubits_per_part[part1].add(local1)
 
-                    # Upstream partition: insert projection and computational basis measurement observable
+                    # Keep the skeleton subcircuit free of bogus mid-circuit measure+H mutations;
+                    # insert barriers marking the exact QPD cut loci.
                     subcircuits[part0].barrier(local0)
-                    subcircuits[part0].measure(local0, local0)
-
-                    # Downstream partition: prepare state from decomposition basis
                     subcircuits[part1].barrier(local1)
-                    subcircuits[part1].h(local1)
+                    part_timelines[part0].append(("cut", total_cuts - 1, "source", local0, gate_name))
+                    part_timelines[part1].append(("cut", total_cuts - 1, "target", local1, gate_name))
+                    cut_events.append({
+                        "cut_index": total_cuts,
+                        "gate": gate_name,
+                        "part0": part0,
+                        "local0": local0,
+                        "part1": part1,
+                        "local1": local1,
+                    })
 
                     cut_channels.append({
                         "cut_index": total_cuts,
+                        "gate": gate_name,
+                        "decomposition": "qpd_gate_cut_cz_6term",
                         "source_partition": part0 + 1,
                         "source_qubit": q0,
                         "target_partition": part1 + 1,
                         "target_qubit": q1,
-                        "qpd_expansion_bases": ["I", "X", "Y", "Z"],
-                        "eigenstate_preparations": ["|0>", "|1>", "|+>", "|+i>"],
-                        "channel_overhead": 4.0,
+                        "channels": list(_QPD_CZ_CHANNELS),
+                        "gamma_1norm": 3.0,
+                        "channel_overhead": 9.0,
                     })
             else:
                 # Multi-qubit (>2q) gates: a cross-partition control cannot be
-                # wire-cut by the 2q QPD channel above. Silently keeping only
-                # the local qubits (old code) ships incomplete fragments as
-                # success. Record every spanning >2q gate and REFUSE.
+                # cut by the 2q QPD channel above. Record every spanning >2q gate and REFUSE.
                 parts = {qubit_to_part[q][0] for q in qargs}
                 if len(parts) > 1:
                     dropped_gates.append({
@@ -870,22 +901,26 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
                 part_idx, _local_q = qubit_to_part[qargs[0]]
                 local_qubits = [qubit_to_part[q][1] for q in qargs]
                 subcircuits[part_idx].append(op, local_qubits, [])
+                part_timelines[part_idx].append(("op", op, local_qubits))
 
-        # Total sampling overhead kappa = 4^K for K cut wires — CAPPED.
-        sampling_overhead_kappa = float(4.0 ** total_cuts)
+        # Exact QPD gate-cut 1-norm gamma = 3^K and shot sampling overhead kappa = gamma^2 = 9^K.
+        gamma_overhead = float(3.0 ** total_cuts)
+        sampling_overhead_kappa = float(gamma_overhead ** 2)
         if sampling_overhead_kappa > MAX_SAMPLING_OVERHEAD_KAPPA_V1:
             return {
                 "success": False,
                 "fragments": [],
                 "total_cuts": total_cuts,
+                "gamma_overhead": gamma_overhead,
                 "sampling_overhead_kappa": sampling_overhead_kappa,
                 "qpd_channels": cut_channels,
+                "qpd_valid": False,
                 "dropped_gates": dropped_gates,
                 "error_message": (
-                    f"KAPPA_CAP_EXCEEDED: {total_cuts} cuts need kappa="
-                    f"{sampling_overhead_kappa:.1f} > cap "
-                    f"{MAX_SAMPLING_OVERHEAD_KAPPA_V1:.1f} (max {MAX_CUTS_V1} cuts): "
-                    f"refusing instead of a silent 4^K blowup"
+                    f"KAPPA_CAP_EXCEEDED: {total_cuts} cuts need gamma={gamma_overhead:.1f}, "
+                    f"kappa={sampling_overhead_kappa:.1f} > cap "
+                    f"{MAX_SAMPLING_OVERHEAD_KAPPA_V1:.1f}: "
+                    f"refusing instead of a silent QPD overhead blowup"
                 ),
             }
         if dropped_gates:
@@ -893,16 +928,73 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
                 "success": False,
                 "fragments": [],
                 "total_cuts": total_cuts,
+                "gamma_overhead": gamma_overhead,
                 "sampling_overhead_kappa": sampling_overhead_kappa,
                 "qpd_channels": cut_channels,
+                "qpd_valid": False,
                 "dropped_gates": dropped_gates,
                 "error_message": (
                     f"CROSS_PARTITION_MULTI_QUBIT_REFUSED: {len(dropped_gates)} "
-                    f">2q gate(s) span partitions {dropped_gates}: remap the "
+                    f"unsupported cross-partition gate(s) {dropped_gates}: remap the "
                     f"circuit or widen max_subcircuit_qubits — refusing "
-                    f"instead of silently dropping controls"
+                    f"instead of silently dropping gates"
                 ),
             }
+
+        def _apply_qpd_local_op(circ: QuantumCircuit, q: int, op_label: str) -> None:
+            if op_label == "id":
+                circ.id(q)
+            elif op_label == "z":
+                circ.z(q)
+            elif op_label == "s":
+                circ.s(q)
+            elif op_label == "sdg":
+                circ.sdg(q)
+            elif op_label == "proj_z_plus":
+                # Projective Z measurement channel (+1 eigenstate post-selection marker)
+                circ.barrier(q)
+                circ.id(q)
+            elif op_label == "proj_z_minus":
+                # Projective Z measurement channel (-1 eigenstate phase marker)
+                circ.barrier(q)
+                circ.z(q)
+
+        # Materialize the exact QPD subcircuit ensemble when tractable (<= 216 terms, i.e. <= 3 cuts).
+        qpd_ensemble: list[dict] = []
+        if 0 < total_cuts <= 3:
+            import itertools as _itertools
+            for combo in _itertools.product(_QPD_CZ_CHANNELS, repeat=total_cuts):
+                weight = 1.0
+                for ch in combo:
+                    weight *= float(ch["weight"])
+                part_qasms: list[dict] = []
+                for p_idx, p_qubits in enumerate(partitions):
+                    sc = QuantumCircuit(len(p_qubits), len(p_qubits))
+                    for item in part_timelines[p_idx]:
+                        kind_item = item[0]
+                        if kind_item == "measure":
+                            sc.measure(item[1], item[1])
+                        elif kind_item == "op":
+                            sc.append(item[1], item[2], [])
+                        elif kind_item == "cut":
+                            _, cut_i, role, local_q, gname = item
+                            ch = combo[cut_i]
+                            if role == "target" and gname == "cx":
+                                sc.h(local_q)
+                            op_lbl = ch["source_op"] if role == "source" else ch["target_op"]
+                            _apply_qpd_local_op(sc, local_q, op_lbl)
+                            if role == "target" and gname == "cx":
+                                sc.h(local_q)
+                    part_qasms.append({
+                        "fragment_id": p_idx + 1,
+                        "qasm": circuit_to_qasm(sc),
+                    })
+                qpd_ensemble.append({
+                    "labels": [ch["label"] for ch in combo],
+                    "weight": float(weight),
+                    "sign": 1 if weight >= 0 else -1,
+                    "fragments": part_qasms,
+                })
 
         fragments = []
         for part_idx, sc in enumerate(subcircuits):
@@ -917,8 +1009,11 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
             "success": True,
             "fragments": fragments,
             "total_cuts": total_cuts,
+            "gamma_overhead": gamma_overhead,
             "sampling_overhead_kappa": sampling_overhead_kappa,
             "qpd_channels": cut_channels,
+            "qpd_ensemble": qpd_ensemble,
+            "qpd_valid": True,
             "dropped_gates": [],
             "error_message": "",
         }

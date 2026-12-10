@@ -145,6 +145,11 @@ def run_estimator_spl_mitigation(
 
     nl_job = learner.run([isa_qc])
     nl_job_id = str(nl_job.job_id())
+    try:
+        from kubona.hardware_pin import persist_vendor_job
+        persist_vendor_job(nl_job_id)
+    except Exception:
+        pass
     nl_result = nl_job.result()
     learned_model = nl_result
     learned_gamma, layer_summaries = _extract_spl_overhead(nl_result)
@@ -226,6 +231,11 @@ def run_estimator_spl_mitigation(
 
     est_job = estimator.run([(isa_qc, isa_obs)])
     est_job_id = str(est_job.job_id())
+    try:
+        from kubona.hardware_pin import persist_vendor_job
+        persist_vendor_job(est_job_id)
+    except Exception:
+        pass
     est_result = est_job.result()
     pub_res = est_result[0]
     mit_elec = float(pub_res.data.evs)
