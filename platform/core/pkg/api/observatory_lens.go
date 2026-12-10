@@ -75,9 +75,21 @@ func (s *Server) handleObservatoryLens(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleObservatoryLensStatus(w http.ResponseWriter, r *http.Request) {
-	opID := r.URL.Query().Get("operation_id")
+	if !atlasLensEnabled() {
+		WriteAPIError(w, "feature_disabled", "optional Atlas lens disabled: set KUBONA_ATLAS_ENABLED=1 to opt in", nil)
+		return
+	}
+	if s.isAirGapped() {
+		WriteAPIError(w, "forbidden", "Sovereign Air-Gap active: external cloud Atlas polling refused", nil)
+		return
+	}
+	opID := strings.TrimSpace(r.URL.Query().Get("operation_id"))
 	if opID == "" {
 		WriteAPIError(w, "bad_request", "operation_id query parameter is required", nil)
+		return
+	}
+	if !validAtlasOperationID(opID) {
+		WriteAPIError(w, "bad_request", "invalid operation_id format", nil)
 		return
 	}
 
@@ -196,7 +208,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 	}
 
 	// 2. Sovereign Air-Gap Gate: Zero outbound cloud egress when active
-	if s.llmSettings != nil && s.llmSettings.GetSnapshot().AirGapped {
+	if s.isAirGapped() {
 		WriteAPIError(w, "forbidden", "Sovereign Air-Gap active: external cloud generative synthesis refused", nil)
 		return
 	}

@@ -1525,12 +1525,18 @@ export default function Home() {
           setNotificationsOpen(false);
           if (action.startsWith('obligation:')) {
             setNeedsYouOpen(true);
+          } else if (action.startsWith('plan:')) {
+            setMeshTab('guardrails');
+            setSurface('mesh');
           } else if (action.startsWith('job:') || action.startsWith('run:')) {
             setSurface('recorder');
+            setInspectorTab('jobs');
+            setInspectorOpen(true);
           } else if (action.startsWith('claim:')) {
             setSurface('manifold');
           } else if (action.startsWith('proposal:')) {
             setSurface('arena');
+            setInspectorOpen(true);
           }
         }}
       />

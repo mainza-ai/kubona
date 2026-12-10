@@ -104,8 +104,8 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Sovereign Air-Gap Gate: zero outbound cloud QPU egress when active.
-	if s.llmSettings != nil && s.llmSettings.GetSnapshot().AirGapped &&
-		provider != "local-simulator" && provider != "qiskit-aer-simulator" {
+	// Local exact/SA D-Wave annealing executes in-process with zero egress.
+	if s.isAirGapped() && isHardwareQuantumProvider(provider) {
 		WriteAPIError(w, "forbidden", "Sovereign Air-Gap active: external cloud QPU dispatch refused", nil)
 		return
 	}
@@ -139,7 +139,7 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// R-08: Epistemic calibration gate for autonomous hardware dispatch.
-		if provider != "local-simulator" && provider != "qiskit-aer-simulator" && !req.DryRun {
+		if isHardwareQuantumProvider(provider) && !req.DryRun {
 			if err := s.ledger.CheckBrierCalibration(req.SessionID); err != nil {
 				WriteAPIError(w, "forbidden", err.Error(), nil)
 				return
@@ -457,7 +457,7 @@ func (s *Server) handleQuantumJobCancel(w http.ResponseWriter, r *http.Request, 
 // refused after the fact.
 func isHardwareQuantumProvider(id string) bool {
 	switch id {
-	case "local-simulator", "qiskit-aer-simulator":
+	case "local-simulator", "qiskit-aer-simulator", "dwave-annealing":
 		return false
 	default:
 		return true

@@ -206,12 +206,14 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
         <details className="border-t border-border pt-2">
           <summary className="cursor-pointer text-label font-medium text-text">Policy history ({history.length})</summary>
           <ul className="mt-2 space-y-1.5 text-caption">
-            {history.slice(0, 8).map((entry) => (
-              <li key={entry.event_id} className="flex items-center justify-between gap-2 rounded-control border border-border bg-card px-2.5 py-1.5">
+            {history.slice(0, 12).map((entry) => (
+              <li key={`${entry.event_id}-${entry.timestamp}`} className="flex items-center justify-between gap-2 rounded-control border border-border bg-card px-2.5 py-1.5">
                 <span className="font-code text-muted">#{entry.event_id} · {entry.event_type} · {entry.timestamp}</span>
-                <Button size="compact" variant="ghost" pending={busy === `rb-${entry.event_id}`} onClick={() => void triggerRollback(entry.event_id)}>
-                  Rollback
-                </Button>
+                {entry.rollbackable !== false && entry.event_id > 0 && (
+                  <Button size="compact" variant="ghost" pending={busy === `rb-${entry.event_id}`} onClick={() => void triggerRollback(entry.event_id)}>
+                    Rollback
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -224,9 +226,14 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
           <p className="mt-1 text-caption text-muted">No receipts recorded yet for this session.</p>
         ) : (
           <ul className="mt-2 space-y-1.5 text-caption">
-            {receipts.slice(0, 10).map((r) => (
+            {receipts.slice(0, 15).map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-2 rounded-control border border-border bg-card px-2.5 py-1.5">
-                <span className="truncate font-code text-label-secondary">{r.event_type} · {r.summary || r.id}</span>
+                <div className="min-w-0">
+                  <div className="truncate font-code text-label-secondary">{r.summary || `${r.event_type} · #${r.id}`}</div>
+                  {!r.undoable && (r.reason || r.undo_hint) && (
+                    <div className="text-[11px] text-muted">{r.reason || r.undo_hint}</div>
+                  )}
+                </div>
                 {r.undoable && (
                   <Button size="compact" variant="ghost" pending={busy === `undo-${r.id}`} onClick={() => void triggerUndo(r.id)}>
                     Undo
@@ -241,9 +248,16 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
       {telemetry && (
         <details className="border-t border-border pt-2">
           <summary className="cursor-pointer text-label font-medium text-text">Science Ops Telemetry</summary>
-          <pre className="mt-2 max-h-48 overflow-auto rounded-control border border-border bg-field p-2.5 font-code text-caption text-label-secondary">
-            {JSON.stringify(telemetry, null, 2)}
-          </pre>
+          <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {Object.entries(telemetry).map(([k, v]) => (
+              <div key={k} className="rounded-control border border-border bg-card px-2.5 py-1.5">
+                <div className="text-[11px] text-muted truncate">{k.replace(/_/g, ' ')}</div>
+                <div className="font-code text-label text-text truncate">
+                  {typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}
+                </div>
+              </div>
+            ))}
+          </div>
         </details>
       )}
     </div>

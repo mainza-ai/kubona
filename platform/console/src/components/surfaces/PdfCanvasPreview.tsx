@@ -48,14 +48,18 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
     if (downloadUrlRef.current) URL.revokeObjectURL(downloadUrlRef.current);
   }, []);
 
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
+
   useEffect(() => {
     let cancelled = false;
-    let doc: PDFDocumentProxy | null = null;
-    let destroyDoc: (() => Promise<void>) | null = null;
-    let observer: IntersectionObserver | null = null;
-    const host = hostRef.current;
+    setState('loading');
+    setError('');
+    setPageCount(0);
+    setRenderedPages(0);
+    setPdfBytes(null);
 
-    const run = async () => {
+    const loadBytes = async () => {
       const res = await fetchManuscriptArtifactBlob(sessionId, manuscriptId, 'main.pdf');
       if (!res.ok) throw new Error(res.error || 'compiled PDF unavailable');
       if (cancelled) return;
@@ -63,28 +67,48 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
         if (prev) URL.revokeObjectURL(prev);
         return URL.createObjectURL(res.blob);
       });
+      const bytes = new Uint8Array(await res.blob.arrayBuffer());
+      if (cancelled) return;
+      setPdfBytes(bytes);
+    };
 
-      const data = new Uint8Array(await res.blob.arrayBuffer());
+    void loadBytes().catch((reason: unknown) => {
+      if (cancelled) return;
+      setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
+      setState('error');
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, manuscriptId, buildHash, reloadKey]);
+
+  useEffect(() => {
+    if (!pdfBytes) return;
+    let cancelled = false;
+    let doc: PDFDocumentProxy | null = null;
+    let destroyDoc: (() => Promise<void>) | null = null;
+    let observer: IntersectionObserver | null = null;
+    const host = hostRef.current;
+
+    const renderPages = async () => {
       const pdfjs = await import('pdfjs-dist');
-      // The worker is copied out of the installed package by
-      // scripts/copy-pdf-worker.mjs (run from predev/prebuild), so it is always
-      // served same-origin and needs no CDN or blob worker.
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
-      const task = pdfjs.getDocument({ data, useSystemFonts: true });
+      // Copy buffer because PDF.js transfers ownership to the web worker.
+      const task = pdfjs.getDocument({ data: pdfBytes.slice(), useSystemFonts: true });
       destroyDoc = () => task.destroy();
       doc = await task.promise;
+      pdfDocRef.current = doc;
       if (cancelled) return;
       setPageCount(doc.numPages);
 
       if (!host) throw new Error('PDF canvas host unavailable');
       host.replaceChildren();
-      const available = host.clientWidth || 720;
-      const width = Math.max(280, Math.min(920, available));
+      const available = Math.max(280, (host.clientWidth || 720) - 24);
+      const baseCssWidth = Math.max(280, Math.min(860, available));
+      const targetCssWidth = Math.round(baseCssWidth * zoom);
       const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
-      // Cap the backing store, not just the CSS size: a 7-page letter PDF at
-      // 920 CSS px × DPR 2 would allocate ~120 MB of canvas. 1280 px of real
-      // pixels stays crisp and keeps a seven-page preview near ~60 MB.
-      const backingWidth = Math.min(1600, Math.round(width * dpr * zoom));
+      const backingWidth = Math.min(1800, Math.round(targetCssWidth * dpr));
 
       observer = new IntersectionObserver(
         (entries) => {
@@ -101,12 +125,13 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
         const page = await doc.getPage(index);
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: backingWidth / base.width });
+        const cssHeight = Math.round((targetCssWidth / base.width) * base.height);
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
-        canvas.style.width = '100%';
-        canvas.style.height = 'auto';
-        canvas.className = 'block w-full h-auto rounded-control border border-border bg-white';
+        canvas.style.width = `${targetCssWidth}px`;
+        canvas.style.height = `${cssHeight}px`;
+        canvas.className = 'block mx-auto shrink-0 rounded-control border border-border bg-white';
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', `Compiled PDF page ${index} of ${doc.numPages}`);
         canvas.dataset.pdfPage = String(index);
@@ -119,27 +144,22 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
       setState('ready');
     };
 
-    const timer = setTimeout(() => {
-      setState('loading');
-      setError('');
-      setPageCount(0);
-      setRenderedPages(0);
-      void run().catch((reason: unknown) => {
-        if (cancelled) return;
-        setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
-        setState('error');
-      });
-    }, 0);
+    setState('loading');
+    setRenderedPages(0);
+    void renderPages().catch((reason: unknown) => {
+      if (cancelled) return;
+      setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
+      setState('error');
+    });
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
       if (host) host.replaceChildren();
       observer?.disconnect();
       if (destroyDoc) void destroyDoc().catch(() => {});
       else if (doc) void doc.cleanup().catch(() => {});
     };
-  }, [sessionId, manuscriptId, buildHash, reloadKey, zoom]);
+  }, [pdfBytes, zoom]);
 
   const goToPage = (page: number) => {
     const target = pageCount > 0 ? Math.max(1, Math.min(pageCount, page)) : 1;

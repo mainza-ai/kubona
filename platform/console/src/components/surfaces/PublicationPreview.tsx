@@ -250,7 +250,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
                 {readerHtml && (
                   <iframe
                     title="Publication HTML5 Reader"
-                    sandbox=""
+                    sandbox="allow-popups allow-popups-to-escape-sandbox"
                     srcDoc={readerHtml}
                     className="w-full h-[540px] rounded-control border border-border bg-page"
                   />

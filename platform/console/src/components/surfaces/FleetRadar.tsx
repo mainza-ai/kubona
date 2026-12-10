@@ -111,7 +111,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
   ];
 
   return (
-    <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-[var(--shadow-float)] p-7 space-y-6 select-none">
+    <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-[var(--shadow-float)] p-7 space-y-6">
       {/* Serene Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
         <div className="flex items-center space-x-3.5">

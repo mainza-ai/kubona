@@ -12,6 +12,7 @@ import type { ChartSpec } from '@/components/data/chart';
 import { SessionPortability } from '@/components/common/SessionPortability';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { LedgerVerifyPanel } from '@/components/common/LedgerVerifyPanel';
+import { FlightRecorderCard } from '@/components/FlightRecorderCard';
 
 interface FlightRecorderProps {
   loops?: Loop[];
@@ -51,9 +52,11 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
     }
   };
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentStepIndex, setCurrentStepIndex] = useState(3);
+  const [currentStepIndex, setCurrentStepIndex] = useState(Number.MAX_SAFE_INTEGER);
   const [showCodeDiff, setShowCodeDiff] = useState(false);
   const [isStepping, setIsStepping] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState('');
+  const [expandedEventId, setExpandedEventId] = useState<number | null>(null);
 
   const trajectory = campaign?.trajectory;
   const fciEnergy = campaign?.classical_anchor?.fci_exact_energy;
@@ -266,10 +269,9 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
 
   // Playback-only stepping: scrubs the recorded narrative, dispatches
   // nothing. The label says preview so it can never read as an experiment.
-  const handleStepPreview = async () => {
+  const handleStepPreview = () => {
     setIsStepping(true);
     try {
-      await new Promise((r) => setTimeout(r, 400));
       if (currentStepIndex < milestones.length - 1) {
         setCurrentStepIndex((prev) => prev + 1);
       }
@@ -278,8 +280,20 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
     }
   };
 
+  const filteredHistory = useMemo(() => {
+    const q = historyFilter.trim().toLowerCase();
+    const list = [...history].reverse();
+    if (!q) return list;
+    return list.filter(
+      (ev) =>
+        ev.event_type.toLowerCase().includes(q) ||
+        String(ev.id).includes(q) ||
+        JSON.stringify(ev.payload ?? '').toLowerCase().includes(q),
+    );
+  }, [history, historyFilter]);
+
   return (
-    <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 select-none">
+    <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8">
       {/* Wave-2 a11y: polite live region announces the playback position.
           Text derives from safeIndex, so it only changes on step change. */}
       <div aria-live="polite" role="status" className="sr-only">
@@ -316,6 +330,12 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
         </button>
       </div>
 
+      {sessionId && (
+        <div className="mt-4">
+          <FlightRecorderCard sessionId={sessionId} />
+        </div>
+      )}
+
       {energyChart && (
         <div className="mt-5">
           <Chart spec={energyChart} />
@@ -329,19 +349,45 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
 
       {history.length > 0 && (
         <details className="mt-5 rounded-card border border-border bg-surface p-4" data-testid="ledger-history">
-          <summary className="cursor-pointer text-label font-semibold text-text">Ledger history · {history.length} loaded</summary>
-          <ol className="mt-3 max-h-64 space-y-1 overflow-y-auto font-mono text-[12px] text-label-secondary">
-            {history.slice(-20).reverse().map((event) => (
-              <li key={event.id} className="flex gap-2 border-b border-border py-1">
-                <span className="w-12 shrink-0 text-muted">#{event.id}</span>
-                <span className="min-w-0 flex-1 truncate">{event.event_type}</span>
-                <span className="shrink-0 text-muted">{String(event.timestamp).slice(11, 19)}</span>
-              </li>
-            ))}
+          <summary className="cursor-pointer text-label font-semibold text-text">
+            Ledger history · {history.length} loaded{historyFilter.trim() ? ` (${filteredHistory.length} matched)` : ''}
+          </summary>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={historyFilter}
+              onChange={(e) => setHistoryFilter(e.target.value)}
+              placeholder="Filter by event type, #id, or payload…"
+              aria-label="Filter ledger history"
+              className="flex-1 min-w-44 rounded-control-compact border border-border bg-field px-2.5 py-1 text-[12px] text-text placeholder:text-faint focus:outline-none focus:border-info-edge"
+            />
+            <button type="button" onClick={() => { void loadOlderEvents(); }} disabled={!sessionId || historyBusy} className="rounded-control-compact border border-border bg-tile px-3 py-1 text-[12px] text-text disabled:opacity-40">
+              {historyBusy ? 'Loading older…' : 'Load older events'}
+            </button>
+          </div>
+          <ol className="mt-3 max-h-80 space-y-1 overflow-y-auto font-mono text-[12px] text-label-secondary">
+            {filteredHistory.map((event) => {
+              const expanded = expandedEventId === event.id;
+              return (
+                <li key={event.id} className="border-b border-border py-1">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedEventId(expanded ? null : event.id)}
+                    className="w-full flex gap-2 text-left hover:text-text"
+                  >
+                    <span className="w-14 shrink-0 text-muted">#{event.id}</span>
+                    <span className="min-w-0 flex-1 truncate">{event.event_type}</span>
+                    <span className="shrink-0 text-muted">{String(event.timestamp).slice(11, 19)}</span>
+                  </button>
+                  {expanded && (
+                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-control border border-border bg-field p-2 text-[11px] text-label-secondary">
+                      {JSON.stringify(event.payload ?? {}, null, 2)}
+                    </pre>
+                  )}
+                </li>
+              );
+            })}
           </ol>
-          <button type="button" onClick={() => { void loadOlderEvents(); }} disabled={!sessionId || historyBusy} className="mt-3 rounded-control-compact border border-border bg-tile px-3 py-1.5 text-[12px] text-text disabled:opacity-40">
-            {historyBusy ? 'Loading older…' : 'Load older events'}
-          </button>
         </details>
       )}
 

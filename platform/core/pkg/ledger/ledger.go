@@ -1563,6 +1563,50 @@ func (l *Ledger) GetRecentEvents(sessionID string, limit int) ([]EventRecord, er
 	return events, nil
 }
 
+// GetEventsByTypes returns newest-first events for sessionID restricted to
+// eventTypes, avoiding silent truncation when a session exceeds hundreds of
+// unrelated ledger events.
+func (l *Ledger) GetEventsByTypes(sessionID string, eventTypes []string, limit int) ([]EventRecord, error) {
+	if len(eventTypes) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 500
+	}
+	l.lock.RLock()
+	defer l.lock.RUnlock()
+
+	placeholders := make([]string, len(eventTypes))
+	args := make([]any, 0, len(eventTypes)+2)
+	args = append(args, sessionID)
+	for i, t := range eventTypes {
+		placeholders[i] = "?"
+		args = append(args, t)
+	}
+	args = append(args, limit)
+	query := fmt.Sprintf(
+		`SELECT id, timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain FROM ledger_events WHERE session_id = ? AND event_type IN (%s) ORDER BY id DESC LIMIT ?`,
+		strings.Join(placeholders, ","),
+	)
+	rows, err := l.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var events []EventRecord
+	for rows.Next() {
+		var e EventRecord
+		var payloadStr string
+		if err := rows.Scan(&e.ID, &e.Timestamp, &e.SessionID, &e.TenantID, &e.ConfLabel, &e.EventType, &payloadStr, &e.PrevHash, &e.EntryHash, &e.SignerPubkey, &e.Signature, &e.HashVersion, &e.SignatureDomain); err != nil {
+			return nil, err
+		}
+		e.Payload = json.RawMessage(payloadStr)
+		events = append(events, e)
+	}
+	return events, nil
+}
+
 // GetEventsBefore returns older events (< beforeID) in ascending order.
 // Bounded history is queried, not streamed; the console pages backwards.
 func (l *Ledger) GetEventsBefore(sessionID string, beforeID int64, limit int) ([]EventRecord, error) {

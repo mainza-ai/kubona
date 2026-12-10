@@ -64,9 +64,38 @@ export function HardwareLaunchPanel({
   const [qwcGrouping, setQwcGrouping] = useState(false);
   const [enforcePowerGate, setEnforcePowerGate] = useState(true);
   const [prepared, setPrepared] = useState<HardwarePrepareResult | null>(null);
+  const [preparedFingerprint, setPreparedFingerprint] = useState<string | null>(null);
   const [launched, setLaunched] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const mountedRef = React.useRef(true);
+  const cancelPollRef = React.useRef(false);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelPollRef.current = true;
+    };
+  }, []);
+
+  const currentFingerprint = JSON.stringify({
+    sessionId,
+    sourceJobId: sourceJob?.id ?? null,
+    backend: backend.trim(),
+    jurisdiction: jurisdiction.trim(),
+    budget,
+    shots,
+    loop,
+    mitigation,
+    cdrMode,
+    ansatzFamily,
+    liveReadoutCal,
+    symmetryVerification,
+    qwcGrouping,
+    enforcePowerGate,
+  });
+  const bindingFresh = Boolean(prepared && preparedFingerprint === currentFingerprint);
 
   if (!sourceJob || jobStatusLabel(sourceJob.status) !== 'COMPLETED') return null;
   const result = sourceJob.result_json && typeof sourceJob.result_json === 'object'
@@ -84,7 +113,7 @@ export function HardwareLaunchPanel({
 
   const maxBudget = Number(budget);
   const canPrepare = Boolean(sessionId && backend.trim() && Number.isFinite(maxBudget) && maxBudget > 0 && Number(shots) >= 128);
-  const canSign = Boolean(prepared && tenantId && sessionId && canPrepare);
+  const canSign = Boolean(bindingFresh && tenantId && sessionId && canPrepare);
   const effectiveMitigation = loop || mitigation === 'NONE' ? false : mitigation;
 
   const qemOptions = (): FrontierQemOptions | undefined => {
@@ -113,16 +142,23 @@ export function HardwareLaunchPanel({
           : sourceKind === 'vqe_pes'
             ? preparePESHardware(sessionId, sourceJob.id, backend.trim(), Number(shots), effectiveMitigation)
             : prepareSpinChainHardware(sessionId, sourceJob.id, backend.trim(), Number(shots));
-      setPrepared(await prep);
+      const prepResult = await prep;
+      if (!mountedRef.current) return;
+      setPrepared(prepResult);
+      setPreparedFingerprint(currentFingerprint);
     } catch (err) {
-      setNote(err instanceof Error ? err.message : String(err));
+      if (mountedRef.current) setNote(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const signAndLaunch = async () => {
-    if (!prepared || !sessionId || !tenantId || !canPrepare) return;
+    if (!prepared || !bindingFresh || !sessionId || !tenantId || !canPrepare) {
+      setNote('Launch parameters changed after Prepare binding. Re-prepare the binding before signing.');
+      return;
+    }
+    cancelPollRef.current = false;
     setBusy(true); setNote(null);
     try {
       const mandate = await createSignedSpendMandateWithCustody({
@@ -143,20 +179,22 @@ export function HardwareLaunchPanel({
       const job = await launch;
       if (!job) throw new Error('launch returned no job');
       let current: Job | null = job;
-      setLaunched(current);
+      if (mountedRef.current) setLaunched(current);
       for (let i = 0; i < 120; i++) {
+        if (!mountedRef.current || cancelPollRef.current) break;
         await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (!mountedRef.current || cancelPollRef.current) break;
         current = await fetchJob(current.id, sessionId);
-        if (!current) break;
+        if (!current || !mountedRef.current) break;
         setLaunched(current);
         const st = jobStatusLabel(current.status).toUpperCase();
         if (st !== 'QUEUED' && st !== 'RUNNING') break;
       }
       publishInvalidation(new Set(['campaign', 'jobs', 'obligations', 'loops', 'cost']));
     } catch (err) {
-      setNote(err instanceof Error ? err.message : String(err));
+      if (mountedRef.current) setNote(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -252,7 +290,24 @@ export function HardwareLaunchPanel({
         <Button size="compact" variant="primary" onClick={() => void signAndLaunch()} disabled={busy || !canSign}>
           <KeyRound className="w-3.5 h-3.5" /> Sign &amp; launch
         </Button>
+        {busy && launched && (
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => {
+              cancelPollRef.current = true;
+              setNote('Stopped watching job status locally; check Jobs in Inspector for final settlement.');
+            }}
+          >
+            Stop watching
+          </Button>
+        )}
       </div>
+      {prepared && !bindingFresh && (
+        <p role="status" className="text-[12px] text-warning-ink">
+          Parameters changed since Prepare binding — re-prepare before signing.
+        </p>
+      )}
       {prepared && (
         <div className="rounded-row bg-card border border-border p-2 text-[12px] font-code space-y-1 break-all">
           <div>binding {prepared.binding.slice(0, 22)}…</div>

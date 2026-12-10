@@ -297,7 +297,7 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
   const sessionTenantLabel = (session?.tenant_id ?? '').trim() || 'unbound';
 
   return (
-    <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 pb-24 select-none">
+    <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 pb-24">
       {/* Top Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
         <div className="flex items-center space-x-3.5">
@@ -426,28 +426,32 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
           </div>
         </div>
 
-        {/* Budget Planning View (local sketch — enforcement lives in the session cap) */}
-        <div className="w-full bg-surface border border-border rounded-sheet p-6 space-y-4">
-          <div className="flex justify-between items-center text-label">
-            <span className="font-semibold text-text">Planning Ceiling <span className="text-muted font-normal">(local view)</span></span>
-            <span className="font-mono text-success-ink font-bold">${fmtFixed(budgetUSD, 2)} Maximum</span>
-          </div>
-
-          <input 
-            type="range"
-            min="5"
-            max="100"
-            step="5"
-            value={budgetUSD}
-            onChange={(e) => setBudgetUSD(parseFloat(e.target.value))}
-            className="w-full h-2 bg-tile rounded-control-compact appearance-none cursor-pointer accent-success focus:outline-none"
-          />
-
-          <div className="flex justify-between items-center text-[12px] text-muted font-mono pt-1">
-            <span>Spent (server): ${fmtFixed(session?.current_spend_usd ?? currentSpentUSD, 2)}</span>
-            <span>Available: ${fmtFixed((session?.spend_limit_usd ?? budgetUSD) - (session?.current_spend_usd ?? currentSpentUSD), 2)}</span>
-          </div>
-          <p className="text-[12px] font-code text-muted">Spend refreshes from the session/ledger only — this view never invents ledger spend.</p>
+        {/* Server-backed Session Spend & Ceiling */}
+        <div className="w-full bg-surface border border-border rounded-sheet p-6 space-y-3">
+          {(() => {
+            const serverCap = session?.spend_limit_usd ?? budgetUSD;
+            const serverSpent = session?.current_spend_usd ?? currentSpentUSD;
+            const serverAvail = Math.max(0, serverCap - serverSpent);
+            const pct = serverCap > 0 ? Math.min(100, (serverSpent / serverCap) * 100) : 0;
+            return (
+              <>
+                <div className="flex justify-between items-center text-label">
+                  <span className="font-semibold text-text">Session Spend Ceiling <span className="text-muted font-normal">(server-enforced)</span></span>
+                  <span className="font-mono text-success-ink font-bold">${fmtFixed(serverCap, 2)} Cap</span>
+                </div>
+                <div className="w-full h-2 bg-tile rounded-control-compact overflow-hidden border border-border">
+                  <div className="h-full bg-success transition-[width]" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="flex justify-between items-center text-[12px] text-muted font-mono pt-1">
+                  <span>Spent (server): ${fmtFixed(serverSpent, 2)}</span>
+                  <span>Available: ${fmtFixed(serverAvail, 2)}</span>
+                </div>
+                <p className="text-[12px] font-code text-muted">
+                  Enforced by the Go ledger &amp; AP2 mandate rail — edit session caps from Campaign settings.
+                </p>
+              </>
+            );
+          })()}
         </div>
 
         {/* Sovereign Air-Gap Toggle & Emergency Pause */}
@@ -464,7 +468,9 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
               Held-out QEC noise profiles and verification seeds are isolated from discovery proposers.
             </p>
           </div>
-          <Badge tone="success">Restricted: verifier only</Badge>
+          <Badge tone={backend?.ready ? 'success' : 'neutral'}>
+            {backend?.ready ? 'Active: verifier only' : 'Status unknown (backend offline)'}
+          </Badge>
         </div>
 
         {/* U1-d: meta-search strategy proposals — the human-approval half

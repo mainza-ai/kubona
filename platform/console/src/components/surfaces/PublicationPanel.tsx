@@ -196,19 +196,61 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       setDiffReport(null);
       if (selectedManuscript) {
         const sch = selectedManuscript.scholarly ?? {};
-        if (typeof sch.affiliation === 'string') setAffiliation(sch.affiliation);
-        if (typeof sch.corresponding_author === 'string') setCorrespondingAuthor(sch.corresponding_author);
-        if (typeof sch.competing_interests === 'string') setCompetingInterests(sch.competing_interests);
-        if (typeof sch.funding === 'string') setFunding(sch.funding);
-        if (typeof sch.license === 'string' && sch.license.trim()) setLicense(sch.license);
-        if (selectedManuscript.layout_profile === 'single' || selectedManuscript.layout_profile === 'twocolumn') {
-          setLayoutProfile(selectedManuscript.layout_profile);
+        setAffiliation(typeof sch.affiliation === 'string' ? sch.affiliation : '');
+        setCorrespondingAuthor(typeof sch.corresponding_author === 'string' ? sch.corresponding_author : '');
+        setCompetingInterests(typeof sch.competing_interests === 'string' ? sch.competing_interests : '');
+        setFunding(typeof sch.funding === 'string' ? sch.funding : '');
+        setLicense(typeof sch.license === 'string' && sch.license.trim() ? sch.license : 'CC-BY-4.0 / Apache-2.0');
+        setLayoutProfile(
+          selectedManuscript.layout_profile === 'single' || selectedManuscript.layout_profile === 'twocolumn'
+            ? selectedManuscript.layout_profile
+            : 'twocolumn',
+        );
+        if (
+          selectedManuscript.document_type === 'academic_preprint' ||
+          selectedManuscript.document_type === 'white_paper' ||
+          selectedManuscript.document_type === 'discovery_dossier' ||
+          selectedManuscript.document_type === 'technical_report'
+        ) {
+          setDocumentType(selectedManuscript.document_type);
+        } else {
+          setDocumentType('academic_preprint');
         }
-        const firstAuthor = selectedManuscript.structured_authors?.[0];
-        if (firstAuthor?.orcid) setAuthorOrcid(firstAuthor.orcid);
-        if (selectedManuscript.parent_manuscript_id) {
-          setDiffBaseId(selectedManuscript.parent_manuscript_id);
+        const authors = selectedManuscript.structured_authors ?? [];
+        const firstAuthor = authors[0];
+        setAuthorOrcid(firstAuthor?.orcid ?? '');
+        if (firstAuthor?.credit_roles && firstAuthor.credit_roles.length > 0) {
+          setPrimaryCreditRoles(firstAuthor.credit_roles.join(', '));
+        } else {
+          setPrimaryCreditRoles('Conceptualization, Methodology, Software');
         }
+        setCoAuthors(
+          authors.slice(1).map((a) => ({
+            name: a.name ?? '',
+            affiliation: a.affiliation ?? '',
+            orcid: a.orcid ?? '',
+            creditRoles: Array.isArray(a.credit_roles) ? a.credit_roles.join(', ') : '',
+          })),
+        );
+        const rawOverrides = (selectedManuscript as unknown as { section_overrides?: Record<string, string> }).section_overrides ?? {};
+        const hydratedOverrides: Record<string, string> = {};
+        for (const [k, v] of Object.entries(rawOverrides)) {
+          if (typeof v === 'string') {
+            hydratedOverrides[k === 'methodology' ? 'methods' : k] = v;
+          }
+        }
+        setSectionOverrides(hydratedOverrides);
+        setDiffBaseId(selectedManuscript.parent_manuscript_id ?? '');
+      } else {
+        setAffiliation('');
+        setCorrespondingAuthor('');
+        setCompetingInterests('');
+        setFunding('');
+        setLicense('CC-BY-4.0 / Apache-2.0');
+        setAuthorOrcid('');
+        setCoAuthors([]);
+        setSectionOverrides({});
+        setDiffBaseId('');
       }
       if (!sessionId || !selectedManuscript) return;
       void fetchManuscriptCompleteness(sessionId, selectedManuscript.id).then((res) => {
@@ -808,14 +850,26 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   if (funding.trim()) scholarly.funding = funding.trim();
                   if (license.trim()) scholarly.license = license.trim();
                   const structuredAuthors = buildStructuredAuthors();
+                  const existingOverrides =
+                    (selected.manuscript as unknown as { section_overrides?: Record<string, string> }).section_overrides ??
+                    sectionOverrides;
+                  const cleanedOverrides: Record<string, string> = {};
+                  for (const [k, v] of Object.entries(existingOverrides)) {
+                    if (typeof v === 'string' && v.trim()) cleanedOverrides[k] = v.trim();
+                  }
                   const created = await createManuscript(sessionId, {
                     request_id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
                       ? crypto.randomUUID()
                       : `ms-rev-${Date.now()}`,
+                    title: selected.manuscript.title,
+                    ...(selected.manuscript.subtitle ? { subtitle: selected.manuscript.subtitle } : {}),
+                    abstract: selected.manuscript.abstract,
                     document_type: documentType,
                     layout_profile: layoutProfile,
                     parent_manuscript_id: selected.manuscript.id,
                     auto_figures: true,
+                    ...(selected.manuscript.citations.length > 0 ? { citations: selected.manuscript.citations } : {}),
+                    ...(Object.keys(cleanedOverrides).length > 0 ? { section_overrides: cleanedOverrides } : {}),
                     ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
                     ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
                   });
@@ -882,10 +936,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 const res = await stageManuscriptDeposit(sessionId, selected.manuscript.id, track);
                 if (!res.ok) return { ok: false as const, error: res.error };
                 setDepositManifest(res.data.manifest);
+                const refreshed = await fetchManuscript(sessionId, selected.manuscript.id);
+                if (refreshed.ok) return refreshed;
                 return {
                   ok: true as const,
                   data: {
-                    manuscript: selected.manuscript,
+                    manuscript: { ...selected.manuscript, state: 'deposit_ready' },
                     reviews: selected.reviews,
                     annotations: selected.annotations,
                     open_annotations: selected.open_annotations,
@@ -974,14 +1030,14 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   Narrative section overrides (optional)
                 </summary>
                 <div className="mt-2 space-y-2">
-                  {(['methodology', 'discussion', 'limitations'] as const).map((secKey) => (
+                  {(['introduction', 'methods', 'discussion', 'limitations', 'conclusions'] as const).map((secKey) => (
                     <TextArea
                       key={secKey}
                       label={`Override: ${secKey}`}
                       value={sectionOverrides[secKey] ?? ''}
                       onChange={(e) => setSectionOverrides((prev) => ({ ...prev, [secKey]: e.target.value }))}
                       rows={2}
-                      placeholder={`Optional custom ${secKey} prose (leave blank to use deterministic ledger synthesis)`}
+                      placeholder={`Optional custom ${secKey} prose (supports inline $math$ and \\cite{key}; leave blank for ledger synthesis)`}
                     />
                   ))}
                 </div>
@@ -1007,7 +1063,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                       title: draftTitle,
                       abstract: draftAbstract,
                       ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
-                      ...(Object.keys(cleanedOverrides).length > 0 ? { section_overrides: cleanedOverrides } : {}),
+                      section_overrides: cleanedOverrides,
                       ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
                     });
                     if (res.ok) setEditingDraft(false);
@@ -1087,7 +1143,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             <p className="text-caption text-muted">
               {recommendationOf(selected) === 'ACCEPT'
                 ? 'Deposit staging also requires a valid Ed25519 signoff.'
-                : 'Deposit staging needs an ACCEPT review and a valid signoff. The review engine requires a comparator-linked kernel proof; until one is recorded, an honest empirical manuscript stays at REVISE.'}
+                : 'Formal deposit requires ACCEPT review (which requires a comparator-linked kernel proof) + Ed25519 signoff. Empirical manuscripts can stage an empirical deposit once verification passes with zero blocking findings, zero open review notes, and a valid Ed25519 signoff.'}
             </p>
           )}
 

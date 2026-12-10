@@ -74,10 +74,42 @@ def _tooling_versions() -> Dict[str, str]:
 class ManuscriptError(Exception):
     """Typed refusal: the caller maps ``code`` onto an HTTP status."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, build_log: str = ""):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.build_log = build_log
+
+
+_DANGEROUS_TEX_RE = re.compile(
+    r"\\(?:input|include|write\d*|openin|openout|read|catcode|def|edef|gdef|xdef|let|csname|immediate|special|directlua|shell|usepackage|documentclass)\b",
+    re.IGNORECASE,
+)
+_SAFE_INLINE_TOKEN_RE = re.compile(
+    r"(\\\[[\s\S]*?\\\]|\$(?!\s)[^$\n]+?(?<!\s)\$|\\(?:cite|ref|eqref)\{[A-Za-z0-9_.:-]+\}|\\(?:textbf|emph|textit)\{[^{}\\]+\})"
+)
+
+
+def _safe_narrative_latex(text: str) -> str:
+    """Escape plain narrative prose while preserving validated inline/display
+    math, \\cite{...}/\\ref{...}, and simple formatting macros. Dangerous TeX
+    primitives are always escaped verbatim."""
+    if _DANGEROUS_TEX_RE.search(text):
+        return _latex_escape(text)
+    out: List[str] = []
+    pos = 0
+    for m in _SAFE_INLINE_TOKEN_RE.finditer(text):
+        if m.start() > pos:
+            out.append(_latex_escape(text[pos:m.start()]))
+        token = m.group(0)
+        if _DANGEROUS_TEX_RE.search(token):
+            out.append(_latex_escape(token))
+        else:
+            out.append(token)
+        pos = m.end()
+    if pos < len(text):
+        out.append(_latex_escape(text[pos:]))
+    return "".join(out)
 
 
 def _dig(data: bytes) -> str:
@@ -712,7 +744,7 @@ def _new_manuscript(*, manuscript_id: str, title: str, authors: List[str],
         manuscript_id=manuscript_id,
         title=_latex_escape(title),
         authors=[_latex_escape(a) for a in authors],
-        abstract=_latex_escape(abstract),
+        abstract=_safe_narrative_latex(abstract),
         sections=sections,
         bibtex_entries=bibtex_entries,
         figures={name: raw for name, raw in figures},
@@ -908,15 +940,16 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     if cite_keys:
         intro += " Grounded literature considered in this work includes " + ", ".join(rf"\cite{{{k}}}" for k in cite_keys) + "."
 
-    def _override_narrative(slug: str, default_tex: str) -> str:
-        custom = section_overrides.get(slug)
-        if isinstance(custom, str) and custom.strip():
-            return _latex_escape(custom.strip())
+    def _override_narrative(slug: str, default_tex: str, *aliases: str) -> str:
+        for key in (slug, *aliases):
+            custom = section_overrides.get(key)
+            if isinstance(custom, str) and custom.strip():
+                return _safe_narrative_latex(custom.strip())
         return default_tex
 
     intro = _override_narrative("introduction", intro)
     related_work = _override_narrative("related_work", build_related_work_section(citations))
-    methods = build_methods_section(campaign, reportable, doc_type)
+    methods = _override_narrative("methods", build_methods_section(campaign, reportable, doc_type), "methodology")
 
     results_parts = []
     narrative = build_results_narrative(reportable, campaign)
@@ -1257,9 +1290,10 @@ def build_project(
                 detail = scrubbed_out + scrubbed_err
                 # P1.5: always persist scrubbed build.log before raising so
                 # diagnostics survive even on pdflatex/bibtex failure.
+                scrubbed_log = "\n".join(log).replace(str(project), "<project>")
                 try:
                     (project / "build.log").write_text(
-                        "\n".join(log).replace(str(project), "<project>"),
+                        scrubbed_log,
                         encoding="utf-8",
                     )
                 except OSError:
@@ -1267,6 +1301,7 @@ def build_project(
                 raise ManuscriptError(
                     "build_failed",
                     f"{cmd[0]} failed: {detail[-_MAX_BUILD_LOG:]}",
+                    build_log=scrubbed_log[-_MAX_BUILD_LOG:],
                 )
         pdf_path = project / "main.pdf"
         if not pdf_path.exists():
@@ -1333,6 +1368,9 @@ def run(req: Dict[str, Any]) -> Dict[str, Any]:
     try:
         return compose(req)
     except ManuscriptError as exc:
-        return {"ok": False, "error_code": exc.code, "error": exc.message}
+        out: Dict[str, Any] = {"ok": False, "error_code": exc.code, "error": exc.message}
+        if exc.build_log:
+            out["build_log"] = exc.build_log
+        return out
     except Exception as exc:  # noqa: BLE001 - never leak a stack trace over gRPC
         return {"ok": False, "error_code": "internal", "error": f"manuscript composition failed: {exc}"}

@@ -25,13 +25,19 @@ export function summarizeJob(job: Job): string | null {
       const cut = num(r.measured_cut);
       if (r.qaoa_meta && cut !== null) {
         const ratio = num(r.approximation_ratio);
-        return `QAOA hardware cut ${cut.toFixed(4)}${ratio !== null ? ` · ratio ${ratio.toFixed(4)}` : ''} · ${str(r.resolved_backend) || 'hardware'} · job ${short}`;
+        return `QAOA hardware cut ${cut.toFixed(4)}${ratio !== null ? ` · ratio ${ratio.toFixed(4)}` : ''} · ${str(r.resolved_backend) || str(r.backend) || str(r.provider) || 'hardware'} · job ${short}`;
       }
-      const shots = Object.values(counts).reduce<number>(
+      const countedShots = Object.values(counts).reduce<number>(
         (a, v) => a + (typeof v === 'number' ? v : 0),
         0
       );
-      const backend = str(r.resolved_backend) || 'unknown backend';
+      const shots = countedShots > 0 ? countedShots : (num(r.shots) ?? 0);
+      const backend =
+        str(r.resolved_backend) ||
+        str(r.backend) ||
+        str(r.provider) ||
+        str(asRecord(job.params_json).provider) ||
+        'unknown backend';
       const compiler = job.compiler_used
         ? ` · compiled ${job.compiler_used}${job.fallback_estimate ? ' (estimate)' : ''}`
         : '';
