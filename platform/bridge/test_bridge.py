@@ -549,7 +549,8 @@ def test_quantum_krylov_subspace_diagonalization():
     res = solve_quantum_krylov("H2", bond_distance=0.7414, subspace_dim=4, time_step=0.2)
     assert res["success"] is True
     assert res["solver"] == "numerical-krylov"  # real solve, labeled
-    assert res["measured"] is True  # W1.2: H2 path is still measured
+    assert res["measured"] is False  # PC-4: classical expm emulation is never labeled shot-measured
+    assert res["simulation_mode"] == "exact_classical_expm"
     assert res["method"] == "numerical-krylov"
     assert res["ground_state_energy"] < -1.13
     assert res["ground_state_energy"] <= res["classical_fci_energy"] + 0.005

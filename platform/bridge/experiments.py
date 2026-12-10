@@ -1834,6 +1834,7 @@ def _run_vqe_hardware_vd(
     symmetry_verification: bool,
 ) -> dict[str, Any]:
     """Execute same-batch paired Raw QWC + Transversal Virtual Distillation (VD) on hardware."""
+    t0 = time.perf_counter()
     from qiskit import qasm2
     from kubona.mitigation.qwc import (
         estimate_energy_from_qwc_counts,
@@ -1902,6 +1903,11 @@ def _run_vqe_hardware_vd(
     uncertainty = float(ev["uncertainty"])
     delta = abs(energy - float(fci_exact_energy))
     calibration_quality = _calibration_quality(batch.get("calibration"))
+    gate_claimable = bool(
+        bool(ev["model_adequate"])
+        and _claimable_against_anchor(energy, float(fci_exact_energy), uncertainty)
+        and calibration_quality.get("calibration_fresh") is not False
+    )
     return {
         "success": True,
         "kind": "vqe_hardware",
@@ -1931,9 +1937,9 @@ def _run_vqe_hardware_vd(
         "model_adequate": bool(ev["model_adequate"]),
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": gate_claimable,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": gate_claimable,
         "below_fci": bool(energy < float(fci_exact_energy) - 3.0 * uncertainty),
         "simulated_optimizer": True,
         "hardware": True,
@@ -1947,7 +1953,7 @@ def _run_vqe_hardware_vd(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -1969,6 +1975,7 @@ def _run_vqe_hardware_ev(
     symmetry_verification: bool,
 ) -> dict[str, Any]:
     """Execute same-batch paired Raw QWC + Echo Verification (n+1 qubits) on hardware."""
+    t0 = time.perf_counter()
     from qiskit import qasm2
     from kubona.mitigation.echo_verification import build_echo_verification_circuits, evaluate_echo_verification_counts
     from kubona.mitigation.qwc import (
@@ -2035,6 +2042,11 @@ def _run_vqe_hardware_ev(
     uncertainty = float(ev["uncertainty"])
     delta = abs(energy - float(fci_exact_energy))
     calibration_quality = _calibration_quality(batch.get("calibration"))
+    gate_claimable = bool(
+        bool(ev["model_adequate"])
+        and _claimable_against_anchor(energy, float(fci_exact_energy), uncertainty)
+        and calibration_quality.get("calibration_fresh") is not False
+    )
     return {
         "success": True,
         "kind": "vqe_hardware",
@@ -2063,9 +2075,9 @@ def _run_vqe_hardware_ev(
         "model_adequate": bool(ev["model_adequate"]),
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": gate_claimable,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": gate_claimable,
         "below_fci": bool(energy < float(fci_exact_energy) - 3.0 * uncertainty),
         "simulated_optimizer": True,
         "hardware": True,
@@ -2079,7 +2091,7 @@ def _run_vqe_hardware_ev(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -2102,6 +2114,7 @@ def _run_vqe_hardware_spl(
     noise_factors: list[float] | None = None,
 ) -> dict[str, Any]:
     """Execute IBM Runtime Sparse Pauli-Lindblad PEA or PEC via NoiseLearnerV3 + Estimator."""
+    t0 = time.perf_counter()
     from kubona.mitigation.spl_noise import run_estimator_spl_mitigation
     precision = max(0.0005, min(0.02, 1.0 / math.sqrt(max(1024, int(shots)))))
     res = run_estimator_spl_mitigation(
@@ -2118,6 +2131,8 @@ def _run_vqe_hardware_spl(
     energy = float(res["energy"])
     uncertainty = float(res["uncertainty"])
     delta = abs(energy - float(fci_exact_energy))
+    model_ok = bool(res.get("model_adequate", True))
+    gate_claimable = bool(model_ok and _claimable_against_anchor(energy, float(fci_exact_energy), uncertainty))
     return {
         "success": True,
         "kind": "vqe_hardware",
@@ -2140,12 +2155,12 @@ def _run_vqe_hardware_spl(
         "mitigation": {**res, "mitigated_measured": False, "measured": False},
         "uncertainty": uncertainty,
         "ci95_mha": _ci95_mha(uncertainty),
-        "model_adequate": bool(res.get("model_adequate", True)),
+        "model_adequate": model_ok,
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": gate_claimable,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": gate_claimable,
         "below_fci": bool(energy < float(fci_exact_energy) - 3.0 * uncertainty),
         "simulated_optimizer": True,
         "hardware": True,
@@ -2157,7 +2172,7 @@ def _run_vqe_hardware_spl(
         "layout_quality": res.get("layout_quality"),
         "usage_seconds": res.get("usage_seconds"),
         "actual_usd": res.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -2178,6 +2193,7 @@ def _run_vqe_hardware_qse(
     constant_energy: float,
 ) -> dict[str, Any]:
     """Execute deduplicated QWC Quantum Subspace Expansion (QSE) on hardware."""
+    t0 = time.perf_counter()
     from qiskit import qasm2
     from kubona.mitigation.qse import build_qse_plan, solve_qse_from_expectations
     from kubona.mitigation.qwc import estimate_energy_from_qwc_counts, measurement_circuit_for_basis
@@ -2210,6 +2226,11 @@ def _run_vqe_hardware_qse(
     uncertainty = float(qse_res["uncertainty"])
     delta = abs(energy - float(fci_exact_energy))
     calibration_quality = _calibration_quality(batch.get("calibration"))
+    gate_claimable = bool(
+        bool(qse_res["model_adequate"])
+        and _claimable_against_anchor(energy, float(fci_exact_energy), uncertainty)
+        and calibration_quality.get("calibration_fresh") is not False
+    )
     return {
         "success": True,
         "kind": "vqe_hardware",
@@ -2235,9 +2256,9 @@ def _run_vqe_hardware_qse(
         "model_adequate": bool(qse_res["model_adequate"]),
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": gate_claimable,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": gate_claimable,
         "below_fci": bool(energy < float(fci_exact_energy) - 3.0 * uncertainty),
         "simulated_optimizer": True,
         "hardware": True,
@@ -2251,7 +2272,7 @@ def _run_vqe_hardware_qse(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -2281,6 +2302,7 @@ def _run_vqe_hardware_sqd(
     subspace growth cleanly and records an explicit shot-saturation advisory when
     shots exceed the 1e3-1e4 noise-robust window.
     """
+    t0 = time.perf_counter()
     from qiskit import qasm2
     from kubona.mitigation.sqd import run_sqd_from_counts
 
@@ -2305,7 +2327,7 @@ def _run_vqe_hardware_sqd(
             geom_map = {
                 "H2": f"H 0 0 0; H 0 0 {r}",
                 "LIH": f"Li 0 0 0; H 0 0 {r}",
-                "H2O": _molecule_atom("H2O", r),
+                "H2O": _molecule_atom(_NATURE_ACTIVE["H2O"], r),
                 "BEH2": f"Be 0 0 0; H 0 0 {r}; H 0 0 {-r}",
                 "N2": f"N 0 0 0; N 0 0 {r}",
             }
@@ -2386,6 +2408,11 @@ def _run_vqe_hardware_sqd(
     uncertainty = float(sqd_res.get("uncertainty") or 0.0)
     delta = abs(energy - float(fci_exact_energy))
     calibration_quality = _calibration_quality(batch.get("calibration"))
+    gate_claimable = bool(
+        bool(sqd_res.get("ok", False))
+        and _claimable_against_anchor(energy, float(fci_exact_energy), uncertainty)
+        and calibration_quality.get("calibration_fresh") is not False
+    )
     shot_advisory = (
         "shots exceed 10,000; per arXiv:2607.18196 SQD accuracy saturates around 1e3-1e4 shots on noisy QPUs"
         if int(shots) > 10_000 else ""
@@ -2417,9 +2444,9 @@ def _run_vqe_hardware_sqd(
         "model_adequate": bool(sqd_res.get("ok", False)),
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": gate_claimable,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": gate_claimable,
         "below_fci": bool(energy < float(fci_exact_energy) - max(1e-6, 3.0 * uncertainty)),
         "simulated_optimizer": True,
         "hardware": True,
@@ -2433,7 +2460,7 @@ def _run_vqe_hardware_sqd(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -2457,6 +2484,7 @@ def _run_vqe_hardware_vncdr(
     symmetry_verification: bool,
 ) -> dict[str, Any]:
     """Execute Variable-Noise CDR (vnCDR) across ISA-RZ training circuits x scales."""
+    t0 = time.perf_counter()
     from kubona.mitigation.cdr import (
         fit_vncdr,
         generate_isa_rz_cdr_training_circuits,
@@ -2543,6 +2571,11 @@ def _run_vqe_hardware_vncdr(
     uncertainty = float(vn["uncertainty"])
     delta = abs(energy - float(fci_exact_energy))
     calibration_quality = _calibration_quality(batch.get("calibration"))
+    gate_claimable = bool(
+        bool(vn["model_adequate"])
+        and _claimable_against_anchor(energy, float(fci_exact_energy), uncertainty)
+        and calibration_quality.get("calibration_fresh") is not False
+    )
     return {
         "success": True,
         "kind": "vqe_hardware",
@@ -2568,9 +2601,9 @@ def _run_vqe_hardware_vncdr(
         "model_adequate": bool(vn["model_adequate"]),
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": gate_claimable,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": gate_claimable,
         "below_fci": bool(energy < float(fci_exact_energy) - 3.0 * uncertainty),
         "simulated_optimizer": True,
         "hardware": True,
@@ -2584,7 +2617,7 @@ def _run_vqe_hardware_vncdr(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -2659,6 +2692,7 @@ def run_vqe_hardware_loop(
     only shot-measured energies.  The parent Go job still owns the mandate,
     reservation, settlement, and claim.
     """
+    t0 = time.perf_counter()
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit unavailable: refusing hardware VQE loop"}
     if int(max_iterations) < 1 or int(max_iterations) > 30:
@@ -2666,9 +2700,15 @@ def run_vqe_hardware_loop(
     coeffs = dict(pauli_coefficients or {})
     if not coeffs:
         return {"success": False, "error": "hardware VQE loop requires pauli_coefficients"}
-    if fci_exact_energy is None:
-        _, fci_exact_energy, _ = h2_hamiltonian(float(bond_distance))
     mol = str(molecule or "H2")
+    if fci_exact_energy is None:
+        if mol.upper() == "H2":
+            _, fci_exact_energy, _ = h2_hamiltonian(float(bond_distance))
+        else:
+            return {
+                "success": False,
+                "error": f"hardware VQE loop for non-H2 molecule {mol!r} requires explicit fci_exact_energy",
+            }
     template = None
     if ansatz_qpy:
         try:
@@ -2789,7 +2829,7 @@ def run_vqe_hardware_loop(
         "molecule": mol,
         "bond_distance": float(bond_distance),
         "basis": "sto-3g",
-        "method": "VQE hardware-in-the-loop, COBYLA",
+        "method": f"VQE hardware-in-the-loop, {opt_name.upper()}",
         "ansatz": (f"active-space UCCSD ({template.num_qubits} qubits)" if template is not None
                    else f"hardware-efficient layers={int(layers)}"),
         "layers": int(layers),
@@ -2828,7 +2868,7 @@ def run_vqe_hardware_loop(
         "actual_usd": sum(actual_values) if len(actual_values) == len(hardware_job_ids) and actual_values else None,
         "backend": str(trajectory[-1].get("backend", "")) if trajectory and "backend" in trajectory[-1] else "ibm-qiskit",
         "provider": "ibm-qiskit",
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -3130,12 +3170,17 @@ def _full_fci_and_casci(atom: str, ncas: int, nelecas: int,
     """Compute full FCI (when within local orbital cap) and active-space CASCI."""
     from pyscf import gto, scf, fci, mcscf
     mol = gto.M(atom=atom, basis=basis, charge=int(charge), spin=int(spin), verbose=0)
-    mf = scf.RHF(mol).run()
+    mf = scf.ROHF(mol).run() if int(spin) != 0 else scf.RHF(mol).run()
     e_fci: float | None = None
     if compute_full_fci:
         val, _ = fci.FCI(mf).kernel()
         e_fci = float(val)
-    cas = mcscf.CASCI(mf, ncas, nelecas).run()
+    if int(spin) != 0:
+        na = (int(nelecas) + int(spin)) // 2
+        nb = int(nelecas) - na
+        cas = mcscf.CASCI(mf, ncas, (na, nb)).run()
+    else:
+        cas = mcscf.CASCI(mf, ncas, nelecas).run()
     return e_fci, float(cas.e_tot)
 
 
@@ -3398,21 +3443,35 @@ def run_generic_vqe(
     """
     if not HAS_NATURE or not HAS_QISKIT:
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing generic VQE"}
-    if str(basis).strip().lower() != "sto-3g":
-        return {"success": False, "error": "generic VQE currently supports basis=sto-3g only"}
+    from chemistry import BASIS_ALLOWLIST_V1
+    basis_norm = str(basis or "sto-3g").strip().lower()
+    if basis_norm not in BASIS_ALLOWLIST_V1:
+        return {
+            "success": False,
+            "error": f"generic VQE basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}",
+        }
     charge_i = int(charge)
     if charge_i < -2 or charge_i > 2:
         return {"success": False, "error": f"generic VQE supports charge in [-2, 2], got {charge_i}"}
-    if int(spin) != 0:
-        return {"success": False, "error": "generic VQE currently supports closed-shell molecules only (spin=0)"}
+    spin_i = int(spin)
+    if spin_i < 0 or spin_i > 4:
+        return {"success": False, "error": f"generic VQE supports spin (2S) in [0, 4], got {spin_i}"}
     reps = int(layers)
     if reps < 1 or reps > 4:
         return {"success": False, "error": f"generic VQE layers (UCCSD reps) {reps} outside [1, 4]"}
     if ncas is None or nelecas is None:
         return {"success": False, "error": "generic VQE requires explicit ncas and nelecas"}
     ncas, nelecas = int(ncas), int(nelecas)
-    if ncas < 1 or nelecas < 2 or nelecas > 2 * ncas:
-        return {"success": False, "error": "generic VQE requires 1<=ncas and 2<=nelecas<=2*ncas"}
+    if ncas < 1 or nelecas < 1 or nelecas >= 2 * ncas:
+        return {
+            "success": False,
+            "error": "generic VQE requires 1<=ncas and 1<=nelecas<2*ncas (at least one virtual orbital for UCCSD)",
+        }
+    if (nelecas - spin_i) % 2 != 0 or nelecas < spin_i:
+        return {
+            "success": False,
+            "error": f"parity_error: nelecas={nelecas} is incompatible with spin={spin_i}",
+        }
     if 2 * ncas > 12:
         return {"success": False, "error": f"generic active space needs {2 * ncas} qubits; the local cap is 12"}
     atom = str(atom or "").strip()
@@ -3422,7 +3481,7 @@ def run_generic_vqe(
         return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
     if int(max_iterations) < 1 or int(max_iterations) > 1000:
         return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,1000]"}
-    # W3-10: typed closed-shell electron-parity pre-check before PySCFDriver.
+    # W3-10 / PC-4: typed electron-parity pre-check for closed-shell and open-shell spin.
     try:
         from pyscf.data.elements import charge as _elem_charge
         total_z = 0
@@ -3434,17 +3493,17 @@ def run_generic_vqe(
                 parsed_atoms += 1
         if parsed_atoms > 0:
             nelec_total = total_z - charge_i
-            if nelec_total < 2:
+            if nelec_total < 1:
                 return {"success": False, "error": f"parity_error: geometry with charge={charge_i} has only {nelec_total} electron(s)"}
-            if nelec_total % 2 != 0:
+            if (nelec_total - spin_i) % 2 != 0 or nelec_total < spin_i:
                 return {
                     "success": False,
-                    "error": f"parity_error: closed-shell spin=0 requires an even electron count; got {nelec_total} electrons for charge={charge_i}",
+                    "error": f"parity_error: spin={spin_i} requires (electrons - spin) even; got {nelec_total} electrons for charge={charge_i}",
                 }
     except Exception:  # noqa: BLE001 — defer exotic atom syntax to PySCFDriver
         pass
     try:
-        problem = PySCFDriver(atom=atom, basis=str(basis), charge=int(charge), spin=int(spin)).run()
+        problem = PySCFDriver(atom=atom, basis=basis_norm, charge=charge_i, spin=spin_i).run()
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": f"PySCF could not build the supplied geometry: {e}"}
     spatial = int(problem.num_spatial_orbitals)
@@ -3460,10 +3519,11 @@ def run_generic_vqe(
     t0 = time.perf_counter()
     try:
         e_full, e_casci = _full_fci_and_casci(
-            atom, ncas, nelecas, basis=str(basis), charge=charge_i, spin=0,
+            atom, ncas, nelecas, basis=basis_norm, charge=charge_i, spin=spin_i,
             compute_full_fci=compute_full_fci,
         )
-        reduced = ActiveSpaceTransformer(num_electrons=nelecas, num_spatial_orbitals=ncas).transform(problem)
+        as_nelec = ((nelecas + spin_i) // 2, (nelecas - spin_i) // 2) if spin_i != 0 else nelecas
+        reduced = ActiveSpaceTransformer(num_electrons=as_nelec, num_spatial_orbitals=ncas).transform(problem)
         from kubona.mitigation.ansatz import taper_fermionic_hamiltonian
         mapped = taper_fermionic_hamiltonian(reduced, mode=str(mapper_mode or "jordan_wigner"))
         mapper = mapped["mapper"]
@@ -3471,10 +3531,14 @@ def run_generic_vqe(
         constants = float(mapped["constants"])
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": f"active-space construction refused: {e}"}
-    hf = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
-    ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper, reps=reps, initial_state=hf)
+    try:
+        hf = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
+        ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper, reps=reps, initial_state=hf)
+        n_ansatz_params = int(ansatz.num_parameters)
+    except Exception as e:  # noqa: BLE001
+        return {"success": False, "error": f"UCCSD ansatz construction refused: {e}"}
     rng = np.random.default_rng(int(seed))
-    x0 = rng.uniform(-0.15, 0.15, size=ansatz.num_parameters)
+    x0 = rng.uniform(-0.15, 0.15, size=n_ansatz_params)
     trajectory: list[dict[str, Any]] = []
 
     def objective(x: np.ndarray) -> float:
@@ -4387,8 +4451,10 @@ def run_qaoa(
     max_iterations: int = 80,
     graph_seed: int = 3,
     restarts: int = 0,
+    nodes: int | None = None,
+    edges: list[Any] | None = None,
 ) -> dict[str, Any]:
-    """Run QAOA MaxCut on a fixed 8-node 3-regular graph."""
+    """Run QAOA MaxCut on a caller-supplied (optionally weighted) graph or default 8-node 3-regular graph."""
     t0 = time.perf_counter()
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit/aer unavailable: refusing QAOA"}
@@ -4401,14 +4467,39 @@ def run_qaoa(
         return {"success": False, "error": f"layers {layers!r} outside [1,8]"}
     if int(restarts) < 0 or int(restarts) > 20:
         return {"success": False, "error": f"restarts {restarts!r} outside [0,20]"}
-    g = nx.random_regular_graph(3, 8, seed=int(graph_seed))
-    edges = sorted(tuple(sorted(e)) for e in g.edges())
-    n = g.number_of_nodes()
+
+    weighted_edges: list[tuple[int, int, float]] = []
+    custom_graph = edges is not None and len(edges) > 0
+    if custom_graph:
+        for e in edges:
+            if not isinstance(e, (list, tuple)) or len(e) < 2:
+                return {"success": False, "error": f"invalid edge {e!r}: expected [u, v] or [u, v, weight]"}
+            u, v = int(e[0]), int(e[1])
+            w = float(e[2]) if len(e) >= 3 else 1.0
+            if u == v or u < 0 or v < 0:
+                return {"success": False, "error": f"invalid edge ({u}, {v}): self-loops and negative indices refused"}
+            if not math.isfinite(w) or w <= 0.0:
+                return {"success": False, "error": f"invalid edge weight {w!r}: must be finite and positive"}
+            a, b = (u, v) if u < v else (v, u)
+            weighted_edges.append((a, b, w))
+        max_node = max(max(a, b) for a, b, _ in weighted_edges)
+        n = int(nodes) if nodes is not None and int(nodes) > max_node else (max_node + 1)
+        if n < 2 or n > 14:
+            return {"success": False, "error": f"custom QAOA graph node count {n} outside [2, 14]"}
+        raw_edges = [(a, b) for a, b, _ in weighted_edges]
+        is_weighted = any(abs(w - 1.0) > 1e-12 for _, _, w in weighted_edges)
+    else:
+        g = nx.random_regular_graph(3, 8, seed=int(graph_seed))
+        raw_edges = sorted(tuple(sorted(e)) for e in g.edges())
+        weighted_edges = [(a, b, 1.0) for a, b in raw_edges]
+        n = g.number_of_nodes()
+        is_weighted = False
+
     # Exact MaxCut, computed here (not hardcoded).
-    best = -1
+    best = -1.0
     mask_best = 0
     for mask in range(1 << n):
-        cut = sum(1 for a, b in edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+        cut = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
         if cut > best:
             best, mask_best = cut, mask
 
@@ -4417,9 +4508,9 @@ def run_qaoa(
         qc.h(range(n))
         for layer in range(int(layers)):
             gamma, beta = float(params[2 * layer]), float(params[2 * layer + 1])
-            for a, b in edges:
+            for a, b, w in weighted_edges:
                 qc.cx(a, b)
-                qc.rz(2.0 * gamma, b)
+                qc.rz(2.0 * gamma * w, b)
                 qc.cx(a, b)
             qc.rx(2.0 * beta, range(n))
         return qc
@@ -4431,7 +4522,7 @@ def run_qaoa(
         for idx, p in enumerate(probs):
             if p <= 0:
                 continue
-            val += p * sum(1 for a, b in edges if ((idx >> a) & 1) != ((idx >> b) & 1))
+            val += p * sum(w for a, b, w in weighted_edges if ((idx >> a) & 1) != ((idx >> b) & 1))
         return float(val)
 
     rng = np.random.default_rng(seed)
@@ -4464,14 +4555,36 @@ def run_qaoa(
         qaoa_qasm = qasm2.dumps(qc)
     except Exception:
         qaoa_qasm = ""
-    shot_cut = _counts_cut(counts, edges)
-    # R-A: retain shot histogram and derive normal-approximation 95% CI from the
-    # sampled cut distribution (counts x graph edges), matching Go ratioCIFromCounts.
     counts_clean = {str(k): int(v) for k, v in counts.items()}
-    ratio_ci95, cut_se = _ratio_ci_from_counts(counts_clean, edges, int(best), shot_cut)
+    total_shots = sum(counts_clean.values())
+    if is_weighted and total_shots > 0:
+        acc_w = 0.0
+        for bs, cnt in counts_clean.items():
+            mask = int(bs.replace(" ", ""), 2)
+            acc_w += cnt * sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+        shot_cut = acc_w / float(total_shots)
+        sq_diff = 0.0
+        for bs, cnt in counts_clean.items():
+            mask = int(bs.replace(" ", ""), 2)
+            c_val = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+            sq_diff += cnt * ((c_val - shot_cut) ** 2)
+        cut_se = math.sqrt(max(sq_diff / max(1, total_shots - 1), 0.0) / float(total_shots))
+        half = 1.959963984540054 * (cut_se / float(best)) if best > 0 else 0.0
+        ratio = float(shot_cut / best) if best > 0 else 0.0
+        ratio_ci95 = [round(max(0.0, ratio - half), 6), round(min(1.0, ratio + half), 6)] if best > 0 else None
+    else:
+        shot_cut = _counts_cut(counts_clean, raw_edges)
+        ratio_ci95, cut_se = _ratio_ci_from_counts(counts_clean, raw_edges, int(round(best)), shot_cut)
+    graph_meta: dict[str, Any] = {
+        "nodes": n,
+        "edges": [[a, b, w] for a, b, w in weighted_edges] if is_weighted else raw_edges,
+        "weighted": is_weighted,
+    }
+    if not custom_graph:
+        graph_meta["regular_degree"] = 3
     return {
         "success": True, "kind": "qaoa", "result_version": "experiment-result-v1", "molecule": "MaxCut",
-        "graph": {"nodes": n, "edges": edges, "regular_degree": 3},
+        "graph": graph_meta,
         "circuit_qasm": qaoa_qasm,
         "counts": counts_clean,
         "layers": int(layers), "shots": int(shots), "seed": int(seed),
@@ -4479,7 +4592,7 @@ def run_qaoa(
         "energy": float(shot_cut), "energy_exact": float(value),
         "energy_measured": float(shot_cut),
         "cut_value": float(shot_cut), "cut_value_exact": float(value),
-        "optimal_cut": int(best), "optimal_assignment": int(mask_best),
+        "optimal_cut": float(best) if is_weighted else int(round(best)), "optimal_assignment": int(mask_best),
         "approximation_ratio": float(shot_cut / best) if best > 0 else None,
         "ratio_ci95": ratio_ci95,
         "ratio_ci_method": "normal_from_sampled_cuts" if ratio_ci95 is not None else None,
@@ -4516,6 +4629,7 @@ def run_qaoa_hardware_loop(
     batch; the optimizer never sees a statevector value.  The exact optimum is
     supplied only for the approximation-ratio denominator.
     """
+    t0 = time.perf_counter()
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit unavailable: refusing hardware QAOA loop"}
     if int(nodes) < 2 or int(nodes) > 20 or not edges:
@@ -4556,6 +4670,8 @@ def run_qaoa_hardware_loop(
             batch = _hardware_batch([qasm2.dumps(circuit(x))], int(shots), int(seed), backend=backend)
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"hardware QAOA evaluation failed: {e}") from e
+        last_layout = batch.get("layout")
+        last_calibration = batch.get("calibration")
         counts_list = batch.get("counts")
         if not isinstance(counts_list, list) or len(counts_list) != 1:
             raise RuntimeError("hardware QAOA batch returned no counts")
@@ -4631,7 +4747,7 @@ def run_qaoa_hardware_loop(
         "actual_usd": sum(actual_values) if len(actual_values) == len(hardware_job_ids) and actual_values else None,
         "provider": "ibm-qiskit",
         "backend": "ibm-qiskit",
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 

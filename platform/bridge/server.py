@@ -10,6 +10,7 @@ import hmac
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from concurrent import futures
@@ -36,6 +37,13 @@ from mitigation import mitigate_circuit  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("kubona-bridge")
+
+# Bounded semaphore for heavy compute RPCs (RunExperiment, ExecuteQuantumKrylov,
+# EvaluateDiscoveryPipeline, ComposeManuscript) so lightweight status, cancel,
+# classical anchor, and literature RPCs always retain free gRPC worker threads.
+_HEAVY_COMPUTE_SEM = threading.Semaphore(
+    max(1, int(os.getenv("KUBONA_BRIDGE_HEAVY_CONCURRENCY", "6")))
+)
 
 
 # Workflow gateway scopes (least privilege for bridge-executed workflows).
@@ -430,7 +438,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             import json as _json
 
             cands = [{"name": c.name, "smiles": c.smiles} for c in request.candidates]
-            res = evaluate_candidate_pipeline(request.target, cands)
+            with _HEAVY_COMPUTE_SEM:
+                res = evaluate_candidate_pipeline(request.target, cands)
             return kubona_pb2.DiscoveryPipelineResponse(
                 success=True,
                 result_json=_json.dumps(res),
@@ -882,13 +891,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                                "goes through circuit_run"),
             )
         try:
-            res = solve_quantum_krylov(
-                molecule=request.molecule if request.molecule else "H2",
-                bond_distance=request.bond_distance if request.bond_distance > 0 else 0.7414,
-                subspace_dim=request.subspace_dimension if request.subspace_dimension > 0 else 4,
-                time_step=request.time_step if request.time_step > 0 else 0.2,
-                shots=request.shots if request.shots > 0 else 1024,
-            )
+            with _HEAVY_COMPUTE_SEM:
+                res = solve_quantum_krylov(
+                    molecule=request.molecule if request.molecule else "H2",
+                    bond_distance=request.bond_distance if request.bond_distance > 0 else 0.7414,
+                    subspace_dim=request.subspace_dimension if request.subspace_dimension > 0 else 4,
+                    time_step=request.time_step if request.time_step > 0 else 0.2,
+                    shots=request.shots if request.shots > 0 else 1024,
+                )
         except Exception as e:
             logger.exception("ExecuteQuantumKrylov failed for %s", request.molecule)
             return kubona_pb2.QuantumKrylovResponse(
@@ -964,32 +974,42 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
 
         import manuscript_ops
 
-        result = manuscript_ops.run(req)
-        artifacts = []
-        build = result.get("build")
-        if isinstance(build, dict):
-            for entry in build.get("artifacts") or []:
-                if not isinstance(entry, dict):
-                    continue
-                try:
-                    raw = _b64.b64decode(str(entry.get("content_b64") or ""), validate=True)
-                except Exception:  # noqa: BLE001 - refuse a malformed artifact
-                    return kubona_pb2.ManuscriptResponse(
-                        ok=False, error_code="internal",
-                        error_message="manuscript build produced a non-base64 artifact")
-                artifacts.append(kubona_pb2.ManuscriptArtifact(
-                    name=str(entry.get("name") or ""),
-                    content=raw,
-                    sha256=str(entry.get("sha256") or ""),
-                ))
-            build.pop("artifacts", None)
-        return kubona_pb2.ManuscriptResponse(
-            ok=bool(result.get("ok")),
-            error_code=str(result.get("error_code") or ""),
-            error_message=str(result.get("error") or ""),
-            response_json=_json.dumps(result, sort_keys=True, allow_nan=False),
-            artifacts=artifacts,
-        )
+        try:
+            with _HEAVY_COMPUTE_SEM:
+                result = manuscript_ops.run(req)
+            artifacts = []
+            build = result.get("build")
+            if isinstance(build, dict):
+                for entry in build.get("artifacts") or []:
+                    if not isinstance(entry, dict):
+                        continue
+                    try:
+                        raw = _b64.b64decode(str(entry.get("content_b64") or ""), validate=True)
+                    except Exception:  # noqa: BLE001 - refuse a malformed artifact
+                        return kubona_pb2.ManuscriptResponse(
+                            ok=False, error_code="internal",
+                            error_message="manuscript build produced a non-base64 artifact")
+                    artifacts.append(kubona_pb2.ManuscriptArtifact(
+                        name=str(entry.get("name") or ""),
+                        content=raw,
+                        sha256=str(entry.get("sha256") or ""),
+                    ))
+                build.pop("artifacts", None)
+            payload_json = _json.dumps(result, sort_keys=True, allow_nan=False)
+            return kubona_pb2.ManuscriptResponse(
+                ok=bool(result.get("ok")),
+                error_code=str(result.get("error_code") or ""),
+                error_message=str(result.get("error") or ""),
+                response_json=payload_json,
+                artifacts=artifacts,
+            )
+        except Exception as e:  # noqa: BLE001 - typed gRPC envelope, never unhandled UNKNOWN
+            logger.exception("ComposeManuscript failed")
+            return kubona_pb2.ManuscriptResponse(
+                ok=False,
+                error_code="internal",
+                error_message=f"manuscript composition failed: {e}",
+            )
 
     def RunExperiment(self, request, context):
         """Execute a bounded real experiment (VQE/PES) in this compute plane.
@@ -1065,6 +1085,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         )
         from kubona.hardware_pin import bind_vendor_pin, reset_vendor_pin
         pin_token = bind_vendor_pin(str(spec.get("kubona_job_id") or ""), request.session_id or "")
+        _heavy_acquired = _HEAVY_COMPUTE_SEM.acquire()
         try:
             if kind == "vqe":
                 from experiments import run_vqe
@@ -1171,6 +1192,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     subspace_dim=int(spec.get("subspace_dimension", 4)),
                     time_step=float(spec.get("time_step", 0.2)),
                     shots=int(spec.get("shots", 1024)),
+                    active_space=bool(spec.get("active_space", True)),
+                    atom=spec.get("atom") or None,
+                    basis=str(spec.get("basis") or "sto-3g"),
+                    ncas=spec.get("ncas"),
+                    nelecas=spec.get("nelecas"),
                 )
             elif kind == "mitigate":
                 from mitigation import mitigate_circuit
@@ -1189,6 +1215,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     max_iterations=int(spec.get("max_iterations", 80)),
                     graph_seed=int(spec.get("graph_seed", 3)),
                     restarts=int(spec.get("restarts", 0)),
+                    nodes=spec.get("nodes"),
+                    edges=spec.get("edges"),
                 )
             elif kind == "excited_state":
                 from experiments import run_excited_state
@@ -1300,9 +1328,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     extrapolator=str(spec.get("extrapolator") or "linear"),
                     source_job_id=str(spec.get("source_job_id") or ""),
                 )
-            elif kind == "vqe_hardware":
+            elif kind in ("vqe_hardware", "vqe_hardware_loop"):
                 from experiments import run_vqe_hardware, run_vqe_hardware_loop
-                if bool(spec.get("loop")):
+                if kind == "vqe_hardware_loop" or bool(spec.get("loop")):
                     result = run_vqe_hardware_loop(
                         theta=spec.get("theta"),
                         pauli_coefficients=spec.get("pauli_coefficients"),
@@ -1316,6 +1344,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         ansatz_qpy=spec.get("ansatz_qpy"),
                         constant_energy=float(spec.get("constant_energy", 0.0)),
                         max_iterations=int(spec.get("max_iterations", 8)),
+                        optimizer=str(spec.get("optimizer") or "spsa"),
                     )
                 else:
                     result = run_vqe_hardware(
@@ -1346,13 +1375,13 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         sqd_max_subspace_dim=int(spec.get("sqd_max_subspace_dim") or 256),
                         sqd_iterations=int(spec.get("sqd_iterations") or 5),
                     )
-            elif kind == "qaoa_hardware":
+            elif kind in ("qaoa_hardware", "qaoa_hardware_loop"):
                 from experiments import run_qaoa_hardware, run_qaoa_hardware_loop
                 graph = spec.get("graph") or {
                     "nodes": spec.get("nodes", 0),
                     "edges": spec.get("edges", []),
                 }
-                if bool(spec.get("loop")):
+                if kind == "qaoa_hardware_loop" or bool(spec.get("loop")):
                     result = run_qaoa_hardware_loop(
                         nodes=int(graph.get("nodes", 0)),
                         edges=graph.get("edges") or [],
@@ -2501,17 +2530,22 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         },
                     }
             else:
-                reset_vendor_pin(pin_token)
                 return kubona_pb2.ExperimentResponse(
                     ok=False,
-                    error_message=f"unknown experiment kind {kind!r}: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, spin_chain_hardware, vqe_hardware, qaoa_hardware, qec_code_eval, or qec_distance",
+                    error_message=f"unknown experiment kind {kind!r}: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, spin_chain_hardware, vqe_hardware, vqe_hardware_loop, qaoa_hardware, qaoa_hardware_loop, qec_code_eval, or qec_distance",
                     result_json="")
         except Exception as e:
             logger.exception("RunExperiment failed")
-            reset_vendor_pin(pin_token)
             return kubona_pb2.ExperimentResponse(
                 ok=False, error_message=f"experiment failed: {e}", result_json="")
-        reset_vendor_pin(pin_token)
+        finally:
+            if _heavy_acquired:
+                _HEAVY_COMPUTE_SEM.release()
+            reset_vendor_pin(pin_token)
+            try:
+                trim_memory()
+            except Exception:
+                pass
         # D-09: stamp active live calibration metadata onto every hardware result
         # so provenance never carries null calibration fields after a fresh refresh.
         if kind in _HARDWARE_EXPERIMENT_KINDS and isinstance(result, dict):
@@ -2870,8 +2904,9 @@ def serve(port: int = 50051, socket_path: str | None = None,
 
     interceptors = [_AuthInterceptor(token)] if token else []
     max_msg_bytes = 36 * 1024 * 1024  # covers 32 MiB manuscript artifact cap + overhead
+    max_workers = max(8, int(os.getenv("KUBONA_BRIDGE_MAX_WORKERS", "16")))
     server = grpc.server(
-        futures.ThreadPoolExecutor(max_workers=8),
+        futures.ThreadPoolExecutor(max_workers=max_workers),
         interceptors=interceptors,
         options=[
             ("grpc.max_send_message_length", max_msg_bytes),

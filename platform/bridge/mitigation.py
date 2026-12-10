@@ -26,12 +26,14 @@ except ImportError:
     HAS_QISKIT = False
 
 
-def _build_noise_model(p: float = 0.02) -> Optional[Any]:
+def _build_noise_model(p: float = 0.02, p_2q: Optional[float] = None) -> Optional[Any]:
     if not HAS_QISKIT:
         return None
     nm = NoiseModel()
-    err_1q = depolarizing_error(p, 1)
-    err_2q = depolarizing_error(p * 2, 2)
+    p1 = max(1e-6, min(0.25, float(p)))
+    p2 = max(1e-6, min(0.50, float(p_2q if p_2q is not None else p1 * 2.0)))
+    err_1q = depolarizing_error(p1, 1)
+    err_2q = depolarizing_error(p2, 2)
     nm.add_all_qubit_quantum_error(err_1q, ['u1', 'u2', 'u3', 'rx', 'ry', 'rz', 'h', 's', 'x', 'y', 'z', 'sx'])
     nm.add_all_qubit_quantum_error(err_2q, ['cx', 'cz'])
     return nm
@@ -114,7 +116,19 @@ def _folded_counts(qc: Any, scale: float, sim: Any, shots: int, seed: int = 7) -
     return dict(sim.run(folded, shots=shots, seed_simulator=seed).result().get_counts())
 
 
-def _append_pauli(qc: Any, pauli: str, qubit: int) -> None:
+def _append_pauli(qc: Any, pauli: str, qubit: int, *, ideal_virtual: bool = False) -> None:
+    if ideal_virtual and pauli in ('X', 'Y', 'Z'):
+        # Virtual/frame-compiled PEC recovery Pauli: attach as an unlabeled
+        # UnitaryGate ("pec_x"/"pec_y"/"pec_z") outside the noise model's noisy
+        # gate basis so recovery gates do not inject spurious extra 1Q noise.
+        from qiskit.circuit.library import UnitaryGate
+        mats = {
+            'X': np.array([[0, 1], [1, 0]], dtype=complex),
+            'Y': np.array([[0, -1j], [1j, 0]], dtype=complex),
+            'Z': np.array([[1, 0], [0, -1]], dtype=complex),
+        }
+        qc.append(UnitaryGate(mats[pauli], label=f"pec_{pauli.lower()}"), [qubit])
+        return
     if pauli == 'X':
         qc.x(qubit)
     elif pauli == 'Y':
@@ -210,14 +224,14 @@ def _run_quasi_prob_pec(
                     choice = int(rng.choice(4, p=probs_1q))
                     if choice > 0:
                         sign = -sign
-                        _append_pauli(traj, _PAULIS_1Q[choice], gqs[0])
+                        _append_pauli(traj, _PAULIS_1Q[choice], gqs[0], ideal_virtual=True)
                 else:
                     choice = int(rng.choice(16, p=probs_2q))
                     if choice > 0:
                         sign = -sign
                         pa, pb = _PAULIS_2Q[choice]
-                        _append_pauli(traj, pa, gqs[0])
-                        _append_pauli(traj, pb, gqs[1])
+                        _append_pauli(traj, pa, gqs[0], ideal_virtual=True)
+                        _append_pauli(traj, pb, gqs[1], ideal_virtual=True)
         traj.measure_all()
         circuits_to_run.append(traj)
         signs.append(sign)
@@ -296,8 +310,7 @@ def _run_near_clifford_cdr(
             cand = QuantumCircuit(n_q)
             cand.ry(ang, 0)
             cand.compose(clean_u, inplace=True)
-            st = np.asarray(Statevector.from_instruction(cand).data, dtype=complex)
-            e_ex = float(np.real(np.vdot(st, op.to_matrix() @ st)))
+            e_ex = float(np.real(Statevector.from_instruction(cand).expectation_value(op)))
             train_circuits.append(cand)
             train_exact.append(e_ex)
 
@@ -384,6 +397,8 @@ def mitigate_circuit(
 
     method = method.upper()
 
+    p_1q = DEPOL_P_1Q_V1
+    p_2q = DEPOL_P_2Q_V1
     if device_name is not None:
         try:
             from fidelity import DEVICE_PROFILES as _PROFILES
@@ -402,6 +417,16 @@ def mitigate_circuit(
                     "silently defaulting to ibm_heron"
                 ),
             }
+        prof = _PROFILES[device_name.lower()]
+        if isinstance(prof, dict):
+            raw_p1 = prof.get("single_qubit_error") or prof.get("1q_error") or prof.get("err_1q")
+            raw_p2 = prof.get("two_qubit_error") or prof.get("2q_error") or prof.get("err_2q")
+            if raw_p1 is not None and float(raw_p1) > 0:
+                p_1q = max(1e-5, min(0.15, float(raw_p1)))
+            if raw_p2 is not None and float(raw_p2) > 0:
+                p_2q = max(1e-5, min(0.25, float(raw_p2)))
+            elif raw_p1 is not None and float(raw_p1) > 0:
+                p_2q = min(0.25, p_1q * 2.0)
 
     if not HAS_QISKIT:
         return {
@@ -428,7 +453,7 @@ def mitigate_circuit(
             "error_message": f"Failed to parse QASM: {e}",
         }
 
-    noise_model = _build_noise_model(DEPOL_P_1Q_V1)
+    noise_model = _build_noise_model(p_1q, p_2q)
     sim = sim_policy.aer_simulator(circuit=qc, noise_model=noise_model)
 
     qc_meas = qc.copy()
@@ -507,7 +532,7 @@ def mitigate_circuit(
     elif method == "PEC":
         clean_u = _strip_to_unitary(qc)
         pec = _run_quasi_prob_pec(
-            clean_u, sim, DEPOL_P_1Q_V1, DEPOL_P_2Q_V1, int(shots), seed=int(seed),
+            clean_u, sim, p_1q, p_2q, int(shots), seed=int(seed),
         )
         if not pec.get("ok"):
             return {
