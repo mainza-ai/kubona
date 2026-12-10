@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AgentPersona, CampaignState, TribunalTurn } from '@/types';
-import { streamTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages } from '@/lib/api';
+import { streamTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages, fetchHypotheses, type HypothesisRecord } from '@/lib/api';
 import { classifyTribunalVerdict } from '@/lib/verdict';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { MathText } from '@/components/common/MathText';
@@ -35,14 +35,16 @@ interface PersonaState {
 }
 
 export function EpistemicTribunalRoom({
-  hypothesisId = 'hyp-qksd-01',
+  hypothesisId = '',
   targetSystem = '',
   sessionId = '',
   onCommitToLedger,
   onCampaignSynthesized,
 }: TribunalRoomProps) {
   const effectiveTarget = targetSystem.trim() || 'Active target';
-  const effectiveHypothesisId = hypothesisId.trim() || 'hyp-unassigned';
+  const [sessionHypotheses, setSessionHypotheses] = useState<HypothesisRecord[]>([]);
+  const [selectedHypId, setSelectedHypId] = useState<string>(hypothesisId.trim());
+  const effectiveHypothesisId = selectedHypId.trim() || hypothesisId.trim() || 'hyp-unassigned';
   const [currentPhase, setCurrentPhase] = useState<number>(0); // 0 = not started; 5 = consensus recorded
   const [quorumPercent, setQuorumPercent] = useState<number | null>(null);
   const [committedReceipt, setCommittedReceipt] = useState<string | null>(null);
@@ -71,10 +73,20 @@ export function EpistemicTribunalRoom({
     setTopic(`${effectiveTarget} ground state electronic structure`);
   }
 
-  // Auto-load existing deliberation turns for the active session
+  // Auto-load existing deliberation turns & real session hypotheses
   useEffect(() => {
     if (!sessionId) return;
     let live = true;
+    fetchHypotheses(sessionId)
+      .then((res) => {
+        if (!live) return;
+        const list = res?.hypotheses ?? [];
+        setSessionHypotheses(list);
+        if (list.length > 0 && !selectedHypId) {
+          setSelectedHypId(list[0].id);
+        }
+      })
+      .catch(() => {});
     fetchMessages(sessionId)
       .then((msgs) => {
         if (!live || !msgs || msgs.length === 0) return;
@@ -241,20 +253,35 @@ export function EpistemicTribunalRoom({
       } else if (res?.tribunal?.turns?.length) {
         setTurns(res.tribunal.turns);
         const tribAny = res.tribunal as unknown as Record<string, unknown>;
-        const rawTraces = (tribAny.process_traces ?? tribAny.step_traces) as
-          | Array<{ step?: string; score?: number; rationale?: string }>
-          | undefined;
+        const procEval = (tribAny.process_eval ?? null) as Record<string, unknown> | null;
+        const rawTraces = (
+          tribAny.process_traces ??
+          tribAny.step_traces ??
+          (Array.isArray(procEval?.steps) ? procEval.steps : undefined)
+        ) as Array<{ step?: string; score?: number; rationale?: string }> | undefined;
         const stopReason = typeof tribAny.debate_stop_reason === 'string'
           ? tribAny.debate_stop_reason
           : typeof tribAny.stop_reason === 'string'
             ? tribAny.stop_reason
-            : undefined;
-        const consensus = typeof tribAny.consensus === 'string' ? tribAny.consensus : undefined;
-        setPraMeta(
-          rawTraces?.length || stopReason || consensus
-            ? { debateConsensus: consensus, debateStopReason: stopReason, processTraces: rawTraces }
-            : null,
-        );
+            : typeof (tribAny.tribunal_consensus as Record<string, unknown> | undefined)?.stop_reason === 'string'
+              ? String((tribAny.tribunal_consensus as Record<string, unknown>).stop_reason)
+              : undefined;
+        const debateCons = typeof tribAny.debate_consensus === 'string'
+          ? tribAny.debate_consensus
+          : typeof (tribAny.tribunal_consensus as Record<string, unknown> | undefined)?.verdict === 'string'
+            ? String((tribAny.tribunal_consensus as Record<string, unknown>).verdict)
+            : typeof tribAny.consensus_passed === 'boolean'
+              ? (tribAny.consensus_passed ? 'CONSENSUS' : 'CONTESTED')
+              : undefined;
+        if (rawTraces?.length || stopReason || debateCons) {
+          setPraMeta({
+            debateConsensus: debateCons,
+            debateStopReason: stopReason,
+            processTraces: rawTraces,
+          });
+        } else {
+          setPraMeta(null);
+        }
         const corroborated = res.tribunal.turns.filter((t) =>
           classifyTribunalVerdict(t.verdict) === 'corroborated'
         ).length;
@@ -379,7 +406,26 @@ export function EpistemicTribunalRoom({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {sessionHypotheses.length > 0 && (
+            <select
+              aria-label="Session hypothesis"
+              value={selectedHypId}
+              onChange={(e) => {
+                const hid = e.target.value;
+                setSelectedHypId(hid);
+                const found = sessionHypotheses.find((h) => h.id === hid);
+                if (found?.statement) setTopic(found.statement);
+              }}
+              className="rounded-control-compact bg-field border border-border px-2 py-1.5 text-caption text-text max-w-[260px]"
+            >
+              {sessionHypotheses.map((h) => (
+                <option key={h.id} value={h.id} className="bg-surface text-text">
+                  {h.id}: {h.statement.slice(0, 48)}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={handleRunDeliberation}
             disabled={isSimulating}

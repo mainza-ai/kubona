@@ -27,7 +27,31 @@ import {
 } from '@/domain/research';
 
 type PipelineTab = 'hypotheses' | 'plans' | 'graph' | 'knowledge' | 'qec';
-const QEC_JOB_TYPES = new Set(['qec_code_eval', 'qec_distance', 'qec_memory_sim']);
+const QEC_JOB_TYPES = new Set([
+  'qec_code_eval',
+  'qec_distance',
+  'qec_memory_sim',
+  'qec_campaign_a',
+  'qec_campaign_b',
+  'qec_magic_state_search',
+]);
+
+function defaultPlanSpecForMethod(method: string): Record<string, unknown> {
+  switch (method) {
+    case 'qaoa':
+      return { kind: 'qaoa', layers: 2, shots: 2048, max_iterations: 40 };
+    case 'spin_chain':
+      return { kind: 'spin_chain', model: 'tfim', n_sites: 4, coupling: 1.0, field: 1.0, layers: 2, shots: 2048 };
+    case 'pes':
+      return { kind: 'pes', molecule: 'H2', r_min: 0.5, r_max: 2.0, steps: 5, layers: 2, shots: 4096 };
+    case 'vqe_repeats':
+      return { kind: 'vqe_repeats', molecule: 'H2', bond_distance: 0.7414, layers: 2, shots: 4096, repeats: 3 };
+    case 'excited_state':
+      return { kind: 'excited_state', molecule: 'H2', bond_distance: 0.7414, layers: 2, shots: 4096, penalty: 10.0 };
+    default:
+      return { kind: 'vqe', molecule: 'H2', bond_distance: 0.7414, layers: 2, shots: 4096, max_iterations: 40 };
+  }
+}
 
 export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null }) {
   const [tab, setTab] = useState<PipelineTab>('hypotheses');
@@ -38,6 +62,10 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [qecJobs, setQecJobs] = useState<Job[]>([]);
   const [goal, setGoal] = useState('');
   const [useLLM, setUseLLM] = useState(false);
+  const [manualStmt, setManualStmt] = useState('');
+  const [manualFalsifier, setManualFalsifier] = useState('');
+  const [manualRationale, setManualRationale] = useState('');
+  const [manualKind, setManualKind] = useState('vqe');
   const [planHypId, setPlanHypId] = useState('');
   const [planStatement, setPlanStatement] = useState('');
   const [planMethod, setPlanMethod] = useState('vqe');
@@ -46,6 +74,9 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [planTolerance, setPlanTolerance] = useState('0.01');
   const [planStopRule, setPlanStopRule] = useState('stop after 1 measured run');
   const [planBudget, setPlanBudget] = useState('1');
+  const [priorNegativeGate, setPriorNegativeGate] = useState<string | null>(null);
+  const [graphKindFilter, setGraphKindFilter] = useState<string>('all');
+  const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +183,32 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
     setBusy(null);
   };
 
-  const handleCreatePlan = async () => {
+  const handleManualHypothesis = async () => {
+    if (!manualStmt.trim() || !manualFalsifier.trim()) {
+      setError('Both statement and falsifier are required to register a manual hypothesis.');
+      return;
+    }
+    setBusy('manual-hyp');
+    setError(null);
+    setNotice(null);
+    const res = await generateHypotheses(sessionId, {
+      statement: manualStmt.trim(),
+      falsifier: manualFalsifier.trim(),
+      rationale: manualRationale.trim() || undefined,
+      experiment_kind: manualKind,
+    });
+    if (!res.ok) setError(res.error);
+    else {
+      setManualStmt('');
+      setManualFalsifier('');
+      setManualRationale('');
+      setNotice('Registered manual falsifiable hypothesis.');
+      await loadAll();
+    }
+    setBusy(null);
+  };
+
+  const handleCreatePlan = async (acknowledgePriorNegative = false) => {
     const tol = Number(planTolerance);
     const bud = Number(planBudget);
     if (!Number.isFinite(tol) || tol < 0) {
@@ -175,10 +231,16 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
       tolerance: tol,
       stop_rule: planStopRule.trim() || 'stop after 1 measured run',
       budget_usd: bud,
-      ...(planHypId ? {} : { spec: { kind: planMethod, molecule: 'H2', bond_distance: 0.7414, layers: 2, shots: 4096, max_iterations: 40 } }),
+      ...(acknowledgePriorNegative ? { acknowledge_prior_negative: true } : {}),
+      ...(planHypId ? {} : { spec: defaultPlanSpecForMethod(planMethod) }),
     });
-    if (!res.ok) setError(res.error);
-    else {
+    if (!res.ok) {
+      if (/prior_negative|prior negative/i.test(res.error)) {
+        setPriorNegativeGate(res.error);
+      }
+      setError(res.error);
+    } else {
+      setPriorNegativeGate(null);
       setNotice(`Pre-registered plan ${res.data.plan?.id ?? ''} created.`);
       setPlanStatement('');
       await loadAll();
@@ -288,6 +350,52 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
             </Button>
           </div>
 
+          <div className="rounded-row border border-border bg-card p-3 space-y-2">
+            <div className="text-label font-semibold text-text">Author manual falsifiable hypothesis</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <Field
+                label="Hypothesis statement"
+                value={manualStmt}
+                onChange={(e) => setManualStmt(e.target.value)}
+                placeholder="e.g. Givens 1-CZ ansatz lowers H2 STO-3G error below 1.6 mHa"
+              />
+              <Field
+                label="Falsifier (required)"
+                value={manualFalsifier}
+                onChange={(e) => setManualFalsifier(e.target.value)}
+                placeholder="e.g. Measured |Δ| > 1.6 mHa at 8192 shots"
+              />
+              <Field
+                label="Rationale (optional)"
+                value={manualRationale}
+                onChange={(e) => setManualRationale(e.target.value)}
+                placeholder="Mechanistic justification"
+              />
+              <Select
+                label="Target experiment kind"
+                value={manualKind}
+                onChange={(e) => setManualKind(e.target.value)}
+                options={[
+                  { value: 'vqe', label: 'vqe' },
+                  { value: 'pes', label: 'pes' },
+                  { value: 'qaoa', label: 'qaoa' },
+                  { value: 'spin_chain', label: 'spin_chain' },
+                  { value: 'qec_memory_sim', label: 'qec_memory_sim' },
+                  { value: 'qec_code_eval', label: 'qec_code_eval' },
+                ]}
+              />
+            </div>
+            <Button
+              size="compact"
+              variant="secondary"
+              pending={busy === 'manual-hyp'}
+              disabled={!manualStmt.trim() || !manualFalsifier.trim()}
+              onClick={() => void handleManualHypothesis()}
+            >
+              Add manual hypothesis
+            </Button>
+          </div>
+
           {hypotheses.length === 0 ? (
             <EmptyState title="No hypotheses yet">Generate falsifiable probes from the measured campaign state.</EmptyState>
           ) : (
@@ -368,9 +476,16 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
               <Field label="Stop rule" value={planStopRule} onChange={(e) => setPlanStopRule(e.target.value)} />
               <Field label="Budget (USD)" type="number" step="any" value={planBudget} onChange={(e) => setPlanBudget(e.target.value)} />
             </div>
-            <Button size="compact" variant="primary" pending={busy === 'create-plan'} onClick={() => void handleCreatePlan()}>
-              Register plan
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="compact" variant="primary" pending={busy === 'create-plan'} onClick={() => void handleCreatePlan(false)}>
+                Register plan
+              </Button>
+              {priorNegativeGate && (
+                <Button size="compact" variant="secondary" pending={busy === 'create-plan'} onClick={() => void handleCreatePlan(true)}>
+                  Acknowledge prior negative &amp; register anyway
+                </Button>
+              )}
+            </div>
           </div>
 
           {plans.length === 0 ? (
@@ -421,26 +536,83 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
         <div className="space-y-2">
           {!graph ? (
             <EmptyState title="Research graph unavailable">No research graph projection loaded for this session.</EmptyState>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-2 text-caption font-code text-muted">
-                <span>Nodes: {graph.nodes?.length ?? 0}</span>
-                <span>Edges: {graph.edges?.length ?? 0}</span>
-              </div>
-              {Array.isArray(graph.nodes) && graph.nodes.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {graph.nodes.slice(0, 18).map((n: { id?: string; kind?: string; label?: string; status?: string }, idx: number) => (
-                    <Badge key={n.id || idx} tone={n.kind === 'manuscript' || n.kind === 'claim' ? 'success' : n.kind === 'hypothesis' ? 'info' : 'neutral'}>
-                      {n.kind}: {String(n.label || n.id || '').slice(0, 28)}
-                    </Badge>
-                  ))}
+          ) : (() => {
+            const allNodes = (Array.isArray(graph.nodes) ? graph.nodes : []) as Array<{ id?: string; kind?: string; label?: string; status?: string; [k: string]: unknown }>;
+            const allEdges = (Array.isArray(graph.edges) ? graph.edges : []) as Array<{ from?: string; to?: string; source?: string; target?: string; kind?: string; relation?: string }>;
+            const kinds = Array.from(new Set(allNodes.map((n) => String(n.kind ?? 'node'))));
+            const visibleNodes = graphKindFilter === 'all' ? allNodes : allNodes.filter((n) => String(n.kind ?? 'node') === graphKindFilter);
+            const selectedNode = visibleNodes.find((n) => n.id === selectedGraphNodeId) ?? allNodes.find((n) => n.id === selectedGraphNodeId) ?? null;
+            const connectedEdges = selectedNode
+              ? allEdges.filter((e) => (e.from ?? e.source) === selectedNode.id || (e.to ?? e.target) === selectedNode.id)
+              : [];
+            return (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-caption font-code text-muted">
+                  <span>Nodes: {allNodes.length} · Edges: {allEdges.length}</span>
+                  <div className="flex flex-wrap gap-1">
+                    <Button size="compact" variant={graphKindFilter === 'all' ? 'primary' : 'ghost'} onClick={() => setGraphKindFilter('all')}>
+                      All ({allNodes.length})
+                    </Button>
+                    {kinds.map((k) => (
+                      <Button key={k} size="compact" variant={graphKindFilter === k ? 'primary' : 'ghost'} onClick={() => setGraphKindFilter(k)}>
+                        {k}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-              )}
-              <pre className="max-h-72 overflow-auto rounded-row border border-border bg-field p-3 font-code text-caption text-label-secondary">
-                {JSON.stringify(graph, null, 2)}
-              </pre>
-            </div>
-          )}
+                {visibleNodes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleNodes.slice(0, 36).map((n, idx) => {
+                      const nid = String(n.id ?? idx);
+                      const isSel = selectedGraphNodeId === nid;
+                      return (
+                        <button
+                          key={nid}
+                          type="button"
+                          onClick={() => setSelectedGraphNodeId(isSel ? null : nid)}
+                          className={`rounded-chip border px-2 py-0.5 text-caption font-code transition-colors ${
+                            isSel
+                              ? 'border-accent-edge bg-accent-soft text-accent-ink'
+                              : 'border-border bg-card text-text hover:bg-fill'
+                          }`}
+                        >
+                          {n.kind}: {String(n.label || n.id || '').slice(0, 32)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {selectedNode && (
+                  <div className="rounded-row border border-info-edge bg-card p-3 space-y-1.5 text-caption">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-code font-semibold text-text">
+                        {selectedNode.kind} · {selectedNode.id}
+                      </span>
+                      {selectedNode.status && <Badge tone="info">{selectedNode.status}</Badge>}
+                    </div>
+                    {selectedNode.label && <p className="text-text">{selectedNode.label}</p>}
+                    {connectedEdges.length > 0 ? (
+                      <ul className="space-y-0.5 font-code text-muted">
+                        {connectedEdges.map((e, i) => (
+                          <li key={i}>
+                            {e.from ?? e.source} —[{e.relation ?? e.kind ?? 'links'}]→ {e.to ?? e.target}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-muted">No recorded edges attached to this node yet.</p>
+                    )}
+                  </div>
+                )}
+                <details className="rounded-row border border-border bg-field p-2">
+                  <summary className="cursor-pointer text-caption font-code text-muted">Raw research graph JSON</summary>
+                  <pre className="mt-2 max-h-60 overflow-auto font-code text-caption text-label-secondary">
+                    {JSON.stringify(graph, null, 2)}
+                  </pre>
+                </details>
+              </div>
+            );
+          })()}
         </div>
       )}
 

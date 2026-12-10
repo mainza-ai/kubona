@@ -101,7 +101,7 @@ func ensureAssistantText(reply string, observations []ToolObservation, hasPropos
 		}
 	}
 	if len(names) > 0 {
-		return fmt.Sprintf("%s after running %d tool(s): %s. The tool results are attached; ask for a summary or retry.",
+		return fmt.Sprintf("%s after running %d tool(s): %s. Expand the tool trace above, ask for a summary, or retry.",
 			emptyFinalPrefix, len(observations), strings.Join(names, ", "))
 	}
 	return emptyFinalPrefix + ". Nothing was executed. Retry, or check the provider/model configuration."
