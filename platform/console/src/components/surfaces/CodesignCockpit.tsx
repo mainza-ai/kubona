@@ -142,24 +142,22 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   const recordCircuitClaim = async () => {
     const activeSid = (sessionId || rerunSessionId || '').trim();
     if (!activeSid || !evalRes || !evalRes.valid) return;
+    if (!evalRunId) {
+      setClaimNotice('Run an evaluation with an active campaign session first to mint a durable receipt run_id.');
+      return;
+    }
     setClaimBusy(true);
     setClaimNotice(null);
     try {
+      const specLabel = (evalSpecKind || evalSpec || 'circuit').replace(/[^a-zA-Z0-9_-]/g, '_');
       const res = await createSessionDiscoveryClaim(activeSid, {
-        claim_type: 'circuit_codesign',
-        title: `Verified ${evalSpecKind || evalSpec} circuit (${String(evalRes.toffoli)}T × ${String(evalRes.peak_qubits)}Q)`,
-        summary: `Verified ${evalSpecKind || evalSpec} via ${String(evalRes.verification_method || 'evaluator')} (receipt ${evalRunId || 'unrecorded'}).`,
-        evidence: {
-          run_id: evalRunId,
-          spec_kind: evalSpecKind || evalSpec,
-          toffoli: evalRes.toffoli,
-          peak_qubits: evalRes.peak_qubits,
-          tq: evalRes.tq,
-          verification_method: evalRes.verification_method,
-        },
+        kind: 'circuit',
+        claim_id: `circuit_${specLabel}_${Date.now().toString(36)}`,
+        code_name: specLabel,
+        eval_run_id: evalRunId,
       });
       if (!res.ok) setClaimNotice(`CircuitClaim refused: ${res.error}`);
-      else setClaimNotice(`Recorded CircuitClaim ${String(res.claim?.claim_id ?? res.claim?.id ?? 'ok')}.`);
+      else setClaimNotice(`Recorded CircuitClaim ${String(res.claim?.claim_id ?? res.claim?.id ?? 'ok')} (receipt ${evalRunId}).`);
     } finally {
       setClaimBusy(false);
     }
@@ -301,22 +299,28 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
     const activeSessionId = (sessionId || rerunSessionId || '').trim();
     try {
       const truthTablePayload = (() => {
-        if (!useTruthTable) return {};
+        if (!useTruthTable) return { spec_kind: evalSpec };
         const nIn = Number(ttInputs);
         const rows = ttBits.split(/[,\s]+/).filter(Boolean).map((x) => Number(x));
         if (!Number.isInteger(nIn) || nIn < 1 || nIn > 4 || rows.length !== (1 << nIn) || rows.some((v) => v !== 0 && v !== 1)) {
           throw new Error(`Truth table requires 2^${nIn} binary entries (0 or 1).`);
         }
+        const table: Record<string, string> = {};
+        for (let idx = 0; idx < rows.length; idx += 1) {
+          const bits = idx.toString(2).padStart(nIn, '0');
+          table[bits] = String(rows[idx]);
+        }
         return {
-          spec_kind: 'truth_table',
-          spec_table: rows.map((outBit, idx) => ({
-            inputs: Array.from({ length: nIn }, (_, b) => (idx >> b) & 1),
-            output: outBit,
-          })),
+          spec_kind: 'table',
+          spec_table: {
+            num_qubits: nIn + 1,
+            inputs: Array.from({ length: nIn }, (_, b) => b),
+            outputs: [nIn],
+            table,
+          },
         };
       })();
       const out = await evaluateCodesignArtifact({
-        spec_kind: evalSpec,
         ...truthTablePayload,
         artifact,
         num_tests: tests.value,
@@ -861,7 +865,14 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                 Download JSON
               </Button>
               {Boolean(evalRes.valid) && Boolean((sessionId || rerunSessionId || '').trim()) && (
-                <Button size="compact" variant="secondary" pending={claimBusy} onClick={() => void recordCircuitClaim()}>
+                <Button
+                  size="compact"
+                  variant="secondary"
+                  pending={claimBusy}
+                  disabled={!evalRunId}
+                  title={!evalRunId ? 'Requires a receipted evaluation run_id' : 'Record server-verified CircuitClaim'}
+                  onClick={() => void recordCircuitClaim()}
+                >
                   Record CircuitClaim
                 </Button>
               )}

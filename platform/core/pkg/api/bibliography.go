@@ -4,22 +4,25 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 // BibliographyEntry is a session-persisted literature reference stored via
 // append-only ledger events (bibliography_saved / bibliography_removed).
 type BibliographyEntry struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Authors         string `json:"authors,omitempty"`
-	PublicationYear int    `json:"publication_year,omitempty"`
-	DOI             string `json:"doi,omitempty"`
-	URL             string `json:"url,omitempty"`
-	Source          string `json:"source,omitempty"`
-	Abstract        string `json:"abstract,omitempty"`
-	Notes           string `json:"notes,omitempty"`
-	SavedAt         string `json:"saved_at,omitempty"`
+	ID              string   `json:"id"`
+	Title           string   `json:"title"`
+	Authors         string   `json:"authors,omitempty"`
+	PublicationYear int      `json:"publication_year,omitempty"`
+	Year            string   `json:"year,omitempty"`
+	DOI             string   `json:"doi,omitempty"`
+	URL             string   `json:"url,omitempty"`
+	Source          string   `json:"source,omitempty"`
+	Abstract        string   `json:"abstract,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
+	Notes           string   `json:"notes,omitempty"`
+	SavedAt         string   `json:"saved_at,omitempty"`
 }
 
 func bibliographySubpath(id string) (sessionID, entryID string, ok bool) {
@@ -100,6 +103,7 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":         true,
 			"session_id": sessionID,
+			"count":      len(entries),
 			"entries":    entries,
 			"total":      len(entries),
 		})
@@ -111,6 +115,14 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 		}
 		req.ID = strings.TrimSpace(req.ID)
 		req.Title = strings.TrimSpace(req.Title)
+		req.Year = strings.TrimSpace(req.Year)
+		if req.PublicationYear == 0 && req.Year != "" {
+			if y, err := strconv.Atoi(req.Year); err == nil && y > 0 {
+				req.PublicationYear = y
+			}
+		} else if req.PublicationYear > 0 && req.Year == "" {
+			req.Year = strconv.Itoa(req.PublicationYear)
+		}
 		if req.ID == "" {
 			req.ID = strings.TrimSpace(req.DOI)
 		}
@@ -126,11 +138,15 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"entry":   req,
+			"count":   len(entries),
 			"entries": entries,
 			"total":   len(entries),
 		})
 	case http.MethodDelete:
 		targetID := strings.TrimSpace(entryID)
+		if targetID == "" {
+			targetID = strings.TrimSpace(r.URL.Query().Get("entry_id"))
+		}
 		if targetID == "" {
 			targetID = strings.TrimSpace(r.URL.Query().Get("id"))
 		}
@@ -144,10 +160,13 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 		}
 		entries, _ := s.listSessionBibliography(sessionID)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":      true,
-			"removed": targetID,
-			"entries": entries,
-			"total":   len(entries),
+			"ok":       true,
+			"entry_id": targetID,
+			"deleted":  true,
+			"removed":  targetID,
+			"count":    len(entries),
+			"entries":  entries,
+			"total":    len(entries),
 		})
 	default:
 		w.Header().Set("Allow", "GET, POST, DELETE")

@@ -2387,11 +2387,11 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var req struct {
 			Title          string  `json:"title"`
-			TenantID       string  `json:"tenant_id"`
-			SpendLimitUSD  float64 `json:"spend_limit_usd"`
-			TargetMolecule string  `json:"target_molecule,omitempty"`
-			ResearchGoal   string  `json:"research_goal,omitempty"`
-			Fresh          bool    `json:"fresh,omitempty"`
+			TenantID       string   `json:"tenant_id"`
+			SpendLimitUSD  *float64 `json:"spend_limit_usd"`
+			TargetMolecule string   `json:"target_molecule,omitempty"`
+			ResearchGoal   string   `json:"research_goal,omitempty"`
+			Fresh          bool     `json:"fresh,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -2419,8 +2419,9 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			// default are clamped, so spend authority without identity
 			// can never mint an above-default budget. Smaller requests
 			// (and unset → default) pass through untouched.
-			if req.SpendLimitUSD > session.DefaultBudgetUSD {
-				req.SpendLimitUSD = session.DefaultBudgetUSD
+			if req.SpendLimitUSD != nil && *req.SpendLimitUSD > session.DefaultBudgetUSD {
+				clamped := session.DefaultBudgetUSD
+				req.SpendLimitUSD = &clamped
 			}
 		} else if tenant, ok := s.checkCallerAuth(w, r); !ok {
 			return
@@ -2439,7 +2440,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, cerr.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		sess, err := s.sessionMgr.CreateSession(req.Title, req.SpendLimitUSD, req.TenantID)
+		sess, err := s.sessionMgr.CreateSessionWithLimit(req.Title, req.SpendLimitUSD, req.TenantID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

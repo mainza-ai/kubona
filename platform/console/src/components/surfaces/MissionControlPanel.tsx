@@ -420,7 +420,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                 { value: 'suggest', label: 'suggest (manual)' },
               ]}
             />
-            <Button size="compact" variant="ghost" onClick={() => void load()} disabled={busy}>
+            <Button size="compact" variant="secondary" onClick={() => void load()} disabled={busy}>
               Refresh
             </Button>
           </div>

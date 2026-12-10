@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { fetchVaultLeases, issueVaultLease, revokeVaultLease, type VaultLease } from '@/lib/api';
+import { fetchVaultLeases, hasOperatorBearer, issueVaultLease, revokeVaultLease, type VaultLease } from '@/lib/api';
+import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 
 // Short-lived provider-secret lease UI. No secret value is ever returned by
 // the server; the lease is an ID + HMAC receipt persisted in the ledger.
@@ -12,14 +13,22 @@ export function VaultLeasePanel({ sessionId }: { sessionId?: string }) {
   const [leases, setLeases] = useState<VaultLease[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const authPhase = useAuthPhase();
+  const multiLabRequired = useMultiLabAuthRequired();
+  const authBlocked = multiLabRequired && authPhase !== 'authenticated' && !hasOperatorBearer();
 
   const loadLeases = useCallback(async () => {
+    if (authBlocked) {
+      setLeases([]);
+      return;
+    }
     const list = await fetchVaultLeases(sessionId);
     setLeases(list);
-  }, [sessionId]);
+  }, [authBlocked, sessionId]);
 
   useEffect(() => {
-    void loadLeases();
+    const timer = setTimeout(() => { void loadLeases(); }, 0);
+    return () => clearTimeout(timer);
   }, [loadLeases]);
 
   const issue = async () => {

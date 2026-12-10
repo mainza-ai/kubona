@@ -17,6 +17,8 @@ import {
 import type { AutoresearchHarness, AutoresearchLoop } from '@/types';
 import { needSentence, remedyFor } from '@/lib/need';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
+import { hasOperatorBearer } from '@/lib/api';
+import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { Field, Select, Toggle } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -35,26 +37,29 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({});
   const [stopConfirmId, setStopConfirmId] = useState<string | null>(null);
   const settlement = useWriteSettlement();
+  const authPhase = useAuthPhase();
+  const multiLabRequired = useMultiLabAuthRequired();
+  const authBlocked = multiLabRequired && authPhase !== 'authenticated' && !hasOperatorBearer();
 
   const load = useCallback(async () => {
     const [h, l, a] = await Promise.all([
       fetchAutoresearchHarnesses(),
-      fetchAutoresearchLoops(sessionId || undefined),
-      sessionId ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
+      authBlocked ? Promise.resolve([] as AutoresearchLoop[]) : fetchAutoresearchLoops(sessionId || undefined),
+      sessionId && !authBlocked ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
     ]);
     setHarnesses(h.harnesses);
     setRunner(h.docker_runner);
     setLoops(l);
     setHarnessId((cur) => cur || h.harnesses[0]?.id || '');
     if (a) setAgentic({ enabled: a.agentic_enabled, locked: a.agentic_locked, stages: a.stages });
-  }, [sessionId]);
+  }, [authBlocked, sessionId]);
 
   useEffect(() => {
     let live = true;
     Promise.all([
       fetchAutoresearchHarnesses(),
-      fetchAutoresearchLoops(sessionId || undefined),
-      sessionId ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
+      authBlocked ? Promise.resolve([] as AutoresearchLoop[]) : fetchAutoresearchLoops(sessionId || undefined),
+      sessionId && !authBlocked ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
     ]).then(([h, l, a]) => {
       if (!live) return;
       setHarnesses(h.harnesses);
@@ -64,7 +69,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
       if (a) setAgentic({ enabled: a.agentic_enabled, locked: a.agentic_locked, stages: a.stages });
     });
     return () => { live = false; };
-  }, [sessionId]);
+  }, [authBlocked, sessionId]);
 
   const toggleAgentic = async () => {
     if (!sessionId || !agentic || agentic.locked) return;

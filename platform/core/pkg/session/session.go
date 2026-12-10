@@ -103,6 +103,23 @@ func (m *Manager) CreateSession(title string, spendLimitUSD float64, tenantID st
 	if spendLimitUSD <= 0 {
 		spendLimitUSD = DefaultBudgetUSD // Default budget mandate
 	}
+	return m.createSessionInternal(title, spendLimitUSD, tenantID)
+}
+
+// CreateSessionWithLimit preserves an explicit $0.00 zero-spend cap when limit
+// is non-nil (only falling back to DefaultBudgetUSD when nil/omitted).
+func (m *Manager) CreateSessionWithLimit(title string, spendLimitUSD *float64, tenantID string) (*Session, error) {
+	limit := DefaultBudgetUSD
+	if spendLimitUSD != nil {
+		if *spendLimitUSD < 0 {
+			return nil, fmt.Errorf("spend_limit_usd must be >= 0")
+		}
+		limit = *spendLimitUSD
+	}
+	return m.createSessionInternal(title, limit, tenantID)
+}
+
+func (m *Manager) createSessionInternal(title string, spendLimitUSD float64, tenantID string) (*Session, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
