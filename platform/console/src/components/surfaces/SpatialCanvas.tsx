@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { Atom, Code, Copy, Check, Orbit } from 'lucide-react';
 import { CampaignState } from '@/types';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
-import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
+import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
 
 // Wave-3 code-split: three.js + EXR must not load on first paint for users
@@ -131,18 +131,21 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
   const [circuitViewMode, setCircuitViewMode] = useState<'schematic' | 'qasm'>('schematic');
   const [copiedQasm, setCopiedQasm] = useState(false);
 
-  // H8: hardcoded map is a fallback only — the display tags it (inferred)
-  // whenever the campaign carries no SMILES of its own.
+  // H8 / PC-5: infer SMILES only for recognized chemical targets; unknown/non-chemical
+  // targets (e.g. QEC, MaxCut) return null instead of fabricating H2 ([H][H]) ADMET.
   const smilesInferred = !campaign?.smiles;
   const targetSmiles = useMemo(() => {
     if (campaign?.smiles) return campaign.smiles;
-    const sys = (campaign?.quantum_factors?.target_molecule || campaign?.target_system || 'No target').toUpperCase();
-    if (sys.includes('LIH')) return '[Li+].[H-]';
-    if (sys.includes('H2O')) return 'O';
+    const sys = (campaign?.quantum_factors?.target_molecule || campaign?.target_system || '').toUpperCase();
+    if (!sys || sys === 'NO TARGET') return null;
+    if (sys.includes('LIH') || sys.includes('LITHIUM')) return '[Li+].[H-]';
+    if (sys.includes('BEH2') || sys.includes('BERYLLIUM')) return '[H][Be][H]';
+    if (sys.includes('H2O') || sys.includes('WATER')) return 'O';
     if (sys.includes('CO2')) return 'O=C=O';
     if (sys.includes('CO')) return '[C-]#[O+]';
-    if (sys.includes('N2')) return 'N#N';
-    return '[H][H]';
+    if (sys.includes('N2') || sys.includes('NITROGEN')) return 'N#N';
+    if (sys === 'H2' || sys === 'H₂' || sys.includes('HYDROGEN') || /\bH2\b/.test(sys)) return '[H][H]';
+    return null;
   }, [campaign?.smiles, campaign?.quantum_factors?.target_molecule, campaign?.target_system]);
 
   const [admetProfile, setAdmetProfile] = useState<Record<string, unknown> | null>(null);
@@ -444,26 +447,45 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
       if (!line || line.startsWith('//') || line.startsWith('OPENQASM') || line.startsWith('include') || line.startsWith('qreg') || line.startsWith('creg')) {
         continue;
       }
-      const cxMatch = line.match(/^cx\s+q\[(\d+)\],\s*q\[(\d+)\]/i);
+      const cxMatch = line.match(/^(cx|cz)\s+q\[(\d+)\],\s*q\[(\d+)\]/i);
       if (cxMatch) {
-        const c = parseInt(cxMatch[1], 10);
-        const t = parseInt(cxMatch[2], 10);
+        const gType = cxMatch[1].toUpperCase();
+        const c = parseInt(cxMatch[2], 10);
+        const t = parseInt(cxMatch[3], 10);
         if (c < numQubits && t < numQubits) {
           const col = Math.max(colPointers[c], colPointers[t]);
-          gates.push({ id: `cx-c-${c}-${col}`, type: 'CX_CTRL', label: '•', qubit: c, col, targetQubit: t, color: 'text-accent-ink' });
-          gates.push({ id: `cx-t-${t}-${col}`, type: 'CX_TGT', label: '⊕', qubit: t, col, targetQubit: c, color: 'text-accent-ink' });
+          gates.push({ id: `${gType}-c-${c}-${col}`, type: 'CX_CTRL', label: '•', qubit: c, col, targetQubit: t, color: 'text-accent-ink' });
+          gates.push({ id: `${gType}-t-${t}-${col}`, type: gType === 'CZ' ? 'CZ_TGT' : 'CX_TGT', label: gType === 'CZ' ? 'Z' : '⊕', qubit: t, col, targetQubit: c, color: 'text-accent-ink' });
           connections.push({ col, fromQubit: Math.min(c, t), toQubit: Math.max(c, t) });
           colPointers[c] = col + 1;
           colPointers[t] = col + 1;
         }
         continue;
       }
-      const hMatch = line.match(/^h\s+q\[(\d+)\]/i);
-      if (hMatch) {
-        const q = parseInt(hMatch[1], 10);
+      const ccxMatch = line.match(/^ccx\s+q\[(\d+)\],\s*q\[(\d+)\],\s*q\[(\d+)\]/i);
+      if (ccxMatch) {
+        const c1 = parseInt(ccxMatch[1], 10);
+        const c2 = parseInt(ccxMatch[2], 10);
+        const t = parseInt(ccxMatch[3], 10);
+        if (c1 < numQubits && c2 < numQubits && t < numQubits) {
+          const col = Math.max(colPointers[c1], colPointers[c2], colPointers[t]);
+          gates.push({ id: `ccx-c1-${c1}-${col}`, type: 'CX_CTRL', label: '•', qubit: c1, col, targetQubit: t, color: 'text-accent-ink' });
+          gates.push({ id: `ccx-c2-${c2}-${col}`, type: 'CX_CTRL', label: '•', qubit: c2, col, targetQubit: t, color: 'text-accent-ink' });
+          gates.push({ id: `ccx-t-${t}-${col}`, type: 'CX_TGT', label: '⊕', qubit: t, col, targetQubit: c1, color: 'text-accent-ink' });
+          connections.push({ col, fromQubit: Math.min(c1, c2, t), toQubit: Math.max(c1, c2, t) });
+          colPointers[c1] = col + 1;
+          colPointers[c2] = col + 1;
+          colPointers[t] = col + 1;
+        }
+        continue;
+      }
+      const oneQMatch = line.match(/^(h|x|y|z|s|sdg|sx|t|tdg)\s+q\[(\d+)\]/i);
+      if (oneQMatch) {
+        const name = oneQMatch[1].toUpperCase();
+        const q = parseInt(oneQMatch[2], 10);
         if (q < numQubits) {
           const col = colPointers[q];
-          gates.push({ id: `h-${q}-${col}`, type: 'H', label: 'H', qubit: q, col, color: 'bg-soft-sky-wash border-soft-sky-edge text-soft-sky-ink' });
+          gates.push({ id: `${name}-${q}-${col}`, type: name, label: name, qubit: q, col, color: 'bg-soft-sky-wash border-soft-sky-edge text-soft-sky-ink' });
           colPointers[q] = col + 1;
         }
         continue;
@@ -523,9 +545,56 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
     };
   }, [campaign?.quantum_factors]);
 
-  // The campaign records no Hamiltonian coefficients. Keep the section's
-  // empty state rather than printing a schematic Pauli expansion.
-  const hamiltonianString = '// Hamiltonian coefficients not recorded for this campaign.';
+  // PC-5: Hydrate Depth-3 Pauli Hamiltonian terms from completed session jobs
+  // rather than showing a dead static comment whenever VQE/hardware jobs exist.
+  const [pauliTerms, setPauliTerms] = useState<Array<[string, number]>>([]);
+  useEffect(() => {
+    const sid = campaign?.session_id;
+    if (!sid) {
+      setPauliTerms([]);
+      return;
+    }
+    let live = true;
+    void fetchJobs(sid)
+      .then((jobs) => {
+        if (!live) return;
+        for (const j of jobs) {
+          if (!j.result_json) continue;
+          const res = typeof j.result_json === 'object'
+            ? (j.result_json as Record<string, unknown>)
+            : (() => { try { return JSON.parse(String(j.result_json)) as Record<string, unknown>; } catch { return null; } })();
+          const coeffs = (res?.pauli_coefficients ?? res?.hamiltonian_terms) as Record<string, unknown> | undefined;
+          if (coeffs && typeof coeffs === 'object') {
+            const entries = Object.entries(coeffs)
+              .filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) > 1e-12)
+              .map(([k, v]) => [k, Number(v)] as [string, number]);
+            if (entries.length > 0) {
+              setPauliTerms(entries);
+              return;
+            }
+          }
+          const meas = res?.measurements as Record<string, Record<string, unknown>> | undefined;
+          if (meas && typeof meas === 'object') {
+            const entries = Object.entries(meas)
+              .filter(([, v]) => v && typeof v.coefficient === 'number' && Number.isFinite(v.coefficient))
+              .map(([k, v]) => [k, Number(v.coefficient)] as [string, number]);
+            if (entries.length > 0) {
+              setPauliTerms(entries);
+              return;
+            }
+          }
+        }
+        setPauliTerms([]);
+      })
+      .catch(() => {
+        if (live) setPauliTerms([]);
+      });
+    return () => { live = false; };
+  }, [campaign?.session_id]);
+
+  const hamiltonianString = pauliTerms.length > 0
+    ? `H = ${pauliTerms.slice(0, 24).map(([p, c], i) => `${i > 0 ? (c >= 0 ? ' + ' : ' - ') : (c < 0 ? '-' : '')}${Math.abs(c).toFixed(4)}·${p}`).join('')}${pauliTerms.length > 24 ? ` (+${pauliTerms.length - 24} terms)` : ''}`
+    : '// Hamiltonian coefficients not recorded for this campaign yet — run VQE to populate measured Pauli terms.';
 
   if (!campaign) {
     return (
@@ -744,7 +813,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
                 <ProvenanceBadge kind="model" detail="RDKit heuristic pharmacology profile (not wet-lab measured)." />
               </span>
               <span className="text-muted font-mono text-[12px]">
-                SMILES: <code className="text-info-ink">{targetSmiles}</code>{smilesInferred ? ' (inferred)' : ''}
+                SMILES: <code className="text-info-ink">{targetSmiles ?? 'not chemical / none'}</code>{targetSmiles && smilesInferred ? ' (inferred)' : ''}
               </span>
             </div>
 
@@ -842,7 +911,32 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
                   No circuit in this campaign — nothing to render. Propose a circuit to populate this view.
                 </div>
               ) : (
-              <div className="space-y-4 overflow-x-auto py-2 scrollbar-thin">
+              <div className="space-y-4 overflow-x-auto py-2 scrollbar-thin relative">
+                {circuitData.connections.length > 0 && (
+                  <svg
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full z-0"
+                    preserveAspectRatio="none"
+                  >
+                    {circuitData.connections.map((conn, idx) => {
+                      const xPct = ((conn.col + 0.5) / Math.max(1, circuitData.totalCols)) * 84 + 14;
+                      const y1Pct = ((conn.fromQubit + 0.5) / Math.max(1, circuitData.numQubits)) * 100;
+                      const y2Pct = ((conn.toQubit + 0.5) / Math.max(1, circuitData.numQubits)) * 100;
+                      return (
+                        <line
+                          key={`conn-${idx}`}
+                          x1={`${xPct}%`}
+                          y1={`${y1Pct}%`}
+                          x2={`${xPct}%`}
+                          y2={`${y2Pct}%`}
+                          stroke="var(--color-accent)"
+                          strokeWidth="2"
+                          strokeOpacity="0.65"
+                        />
+                      );
+                    })}
+                  </svg>
+                )}
                 {Array.from({ length: circuitData.numQubits }).map((_, qIdx) => {
                   return (
                     <div key={`wire-${qIdx}`} className="flex items-center space-x-3 min-w-[560px]">

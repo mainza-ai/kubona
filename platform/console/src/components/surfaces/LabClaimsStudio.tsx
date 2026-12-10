@@ -9,11 +9,13 @@ import { authWhoami, fetchAccess, hasOperatorBearer } from '@/lib/api';
 import {
   fetchLabClaims,
   fetchLabDisputes,
+  fetchQecRuns,
   reconcileMemoryLessons,
   recordLabClaim,
   resolveLabDispute,
   type LabClaimRecord,
   type LabDisputeRecord,
+  type QecRunRecord,
 } from '@/domain/research';
 
 function claimTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
@@ -31,6 +33,12 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [authBlocked, setAuthBlocked] = useState(false);
   const [includeHistorical, setIncludeHistorical] = useState(false);
   const [includeProposed, setIncludeProposed] = useState(false);
+  const [tableFilter, setTableFilter] = useState('');
+  const [qecRuns, setQecRuns] = useState<QecRunRecord[]>([]);
+  const [condNoise, setCondNoise] = useState('');
+  const [condDecoder, setCondDecoder] = useState('');
+  const [condRounds, setCondRounds] = useState('');
+  const [condP, setCondP] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -73,7 +81,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         }
       }
       setAuthBlocked(false);
-      const [c, d] = await Promise.all([
+      const [c, d, runs] = await Promise.all([
         fetchLabClaims({
           session_id: sessionId || undefined,
           include_historical: includeHistorical,
@@ -82,10 +90,12 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         fetchLabDisputes({
           session_id: sessionId || undefined,
         }),
+        sessionId ? fetchQecRuns({ session_id: sessionId, limit: 50 }).catch(() => []) : Promise.resolve([]),
       ]);
       if (seq !== loadSeqRef.current) return;
       setClaims(c);
       setDisputes(d);
+      setQecRuns(runs);
     } catch (err) {
       if (seq === loadSeqRef.current) {
         setErrorMsg(err instanceof Error ? err.message : 'Failed to load lab claims');
@@ -106,11 +116,15 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
     setLastRelation(null);
     try {
       let parsedConditions: Record<string, unknown> = {};
+      if (condNoise.trim()) parsedConditions.noise = condNoise.trim();
+      if (condDecoder.trim()) parsedConditions.decoder = condDecoder.trim();
+      if (condRounds.trim() && Number.isFinite(Number(condRounds))) parsedConditions.rounds = Number(condRounds);
+      if (condP.trim() && Number.isFinite(Number(condP))) parsedConditions.p = Number(condP);
       if (conditionsJson.trim()) {
         try {
           const parsed = JSON.parse(conditionsJson);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            parsedConditions = parsed as Record<string, unknown>;
+            parsedConditions = { ...parsedConditions, ...(parsed as Record<string, unknown>) };
           } else {
             throw new Error('Conditions must be a JSON object.');
           }
@@ -144,11 +158,21 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         setErrorMsg(res.error);
       } else {
         setLastRelation(res.result.relation);
+        setIncludeProposed(true);
         setStatusMsg(
           `Claim ${res.result.claim.claim_id.slice(0, 12)} classified as ${res.result.relation.toUpperCase()}` +
-          (res.result.dispute ? ` — opened dispute ${res.result.dispute.dispute_id.slice(0, 10)}` : '.'),
+          (res.result.dispute ? ` — opened dispute ${res.result.dispute.dispute_id.slice(0, 10)}` : ' (proposed — now visible in table).'),
         );
-        await load();
+        const [refreshedClaims, refreshedDisputes] = await Promise.all([
+          fetchLabClaims({
+            session_id: sessionId || undefined,
+            include_historical: includeHistorical,
+            include_proposed: true,
+          }),
+          fetchLabDisputes({ session_id: sessionId || undefined }),
+        ]);
+        setClaims(refreshedClaims);
+        setDisputes(refreshedDisputes);
       }
     } finally {
       setBusy(false);
@@ -275,7 +299,30 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
             <Field label="Shots" placeholder="1000" value={shotsStr} onChange={(e) => setShotsStr(e.target.value)} />
             <Field label="Author" placeholder="researcher" value={author} onChange={(e) => setAuthor(e.target.value)} />
           </div>
-          <Field label="Conditions (JSON)" placeholder='{"noise":"si1000","decoder":"bplsd","rounds":2}' className="md:col-span-2" value={conditionsJson} onChange={(e) => setConditionsJson(e.target.value)} />
+          <div className="md:col-span-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Field label="Condition: noise" placeholder="si1000" value={condNoise} onChange={(e) => setCondNoise(e.target.value)} />
+            <Field label="Condition: decoder" placeholder="bplsd" value={condDecoder} onChange={(e) => setCondDecoder(e.target.value)} />
+            <Field label="Condition: rounds" placeholder="2" value={condRounds} onChange={(e) => setCondRounds(e.target.value)} />
+            <Field label="Condition: p" placeholder="0.003" value={condP} onChange={(e) => setCondP(e.target.value)} />
+          </div>
+          <Field label="Extra Conditions (optional JSON)" placeholder='{"basis":"z"}' className="md:col-span-1" value={conditionsJson} onChange={(e) => setConditionsJson(e.target.value)} />
+          <Select
+            label="Add settled QEC run"
+            value=""
+            onChange={(e) => {
+              const id = e.target.value;
+              if (!id) return;
+              const existing = evidenceRunIds.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+              if (!existing.includes(id)) setEvidenceRunIds([...existing, id].join(', '));
+            }}
+            options={[
+              { value: '', label: qecRuns.length > 0 ? `Pick from ${qecRuns.length} settled run(s)…` : 'No QEC runs recorded yet' },
+              ...qecRuns.map((r) => ({
+                value: r.run_id,
+                label: `${r.code_family || 'css'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.run_id.slice(0, 12)}`,
+              })),
+            ]}
+          />
           <Field label="Evidence Run IDs" placeholder="run_1, run_2" value={evidenceRunIds} onChange={(e) => setEvidenceRunIds(e.target.value)} />
         </div>
 
@@ -294,6 +341,13 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-caption text-muted">
+            <Field
+              label="Filter subject / predicate"
+              hideLabel
+              placeholder="Filter subject or predicate…"
+              value={tableFilter}
+              onChange={(e) => setTableFilter(e.target.value)}
+            />
             <Checkbox label="Show historical / superseded" checked={includeHistorical} onChange={(e) => setIncludeHistorical(e.target.checked)} />
             <Checkbox label="Include proposed" checked={includeProposed} onChange={(e) => setIncludeProposed(e.target.checked)} />
             <Button size="compact" variant="ghost" onClick={() => void load()} disabled={loading}>
@@ -327,7 +381,13 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                 </tr>
               </thead>
               <tbody>
-                {claims.map((c) => (
+                {claims
+                  .filter((c) => {
+                    const q = tableFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return `${c.subject} ${c.predicate} ${c.status}`.toLowerCase().includes(q);
+                  })
+                  .map((c) => (
                   <tr key={c.claim_id} className="hover:bg-fill-hover text-text">
                     <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
                       <div>{c.subject} · {c.predicate}</div>

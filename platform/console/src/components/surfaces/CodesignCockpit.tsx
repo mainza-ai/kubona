@@ -97,6 +97,15 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   const [recentRuns, setRecentRuns] = useState<Array<Record<string, unknown>>>([]);
   const [evalError, setEvalError] = useState<string | null>(null);
   const [evalBusy, setEvalBusy] = useState(false);
+  // PC-5: Custom Truth-Table Builder + Pack Promotion state
+  const [useTruthTable, setUseTruthTable] = useState(false);
+  const [ttInputs, setTtInputs] = useState('2');
+  const [ttBits, setTtBits] = useState('0,0,0,1');
+  const [promotePackName, setPromotePackName] = useState('');
+  const [promoteAnchorRef, setPromoteAnchorRef] = useState('');
+  const [promoteProofRef, setPromoteProofRef] = useState('');
+  const [promoteMsg, setPromoteMsg] = useState<string | null>(null);
+  const [promoteBusy, setPromoteBusy] = useState(false);
   const [batchArtifacts, setBatchArtifacts] = useState('[[["ccx",[0,1,2],[]]],[["cx",[0,2],[]]]]');
   const [batchRes, setBatchRes] = useState<{ spec_kind: string; frontier: Record<string, unknown>; details: Array<Record<string, unknown>> } | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
@@ -145,6 +154,19 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
       live = false;
     };
   }, []);
+
+  // PC-5: Hydrate durable codesign_runs on mount and whenever active session changes.
+  useEffect(() => {
+    const activeSid = (sessionId || rerunSessionId || '').trim();
+    if (!activeSid) return;
+    let live = true;
+    void fetchCodesignRuns(activeSid).then((r) => {
+      if (live && r.ok) setRecentRuns(r.runs);
+    });
+    return () => {
+      live = false;
+    };
+  }, [sessionId, rerunSessionId]);
 
   const parseKappa = (): number | null => {
     const k = Number(kappa);
@@ -220,8 +242,24 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
     setEvalBusy(true);
     const activeSessionId = (sessionId || rerunSessionId || '').trim();
     try {
+      const truthTablePayload = (() => {
+        if (!useTruthTable) return {};
+        const nIn = Number(ttInputs);
+        const rows = ttBits.split(/[,\s]+/).filter(Boolean).map((x) => Number(x));
+        if (!Number.isInteger(nIn) || nIn < 1 || nIn > 4 || rows.length !== (1 << nIn) || rows.some((v) => v !== 0 && v !== 1)) {
+          throw new Error(`Truth table requires 2^${nIn} binary entries (0 or 1).`);
+        }
+        return {
+          spec_kind: 'truth_table',
+          spec_table: rows.map((outBit, idx) => ({
+            inputs: Array.from({ length: nIn }, (_, b) => (idx >> b) & 1),
+            output: outBit,
+          })),
+        };
+      })();
       const out = await evaluateCodesignArtifact({
         spec_kind: evalSpec,
+        ...truthTablePayload,
         artifact,
         num_tests: tests.value,
         max_failures: 0,
@@ -640,12 +678,16 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
       <div className="rounded-card border border-border bg-surface p-4">
         <div className="text-label font-semibold text-text">Evaluator runs — read-only (validity stays Python-owned)</div>
         <div className="text-[12px] text-muted">Named spec or truth table, artifact as JSON. Factory diagnostics attach the literature model (G3) — needs code distance + cycle time, no silent defaults.</div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <select aria-label="Spec kind" value={evalSpec} onChange={(e) => pickEvalSpec(e.target.value)} className="rounded-control-compact bg-field border border-border px-2 py-1 text-label text-text">
+        <div className="mt-3 flex flex-wrap gap-2 items-center">
+          <select aria-label="Spec kind" value={evalSpec} onChange={(e) => pickEvalSpec(e.target.value)} disabled={useTruthTable} className="rounded-control-compact bg-field border border-border px-2 py-1 text-label text-text disabled:opacity-50">
             {['and2', 'cz-phase', 'copy1', 'xor2'].map((k) => (
               <option key={k} value={k} className="bg-surface text-text">{k}</option>
             ))}
           </select>
+          <label className="flex items-center gap-1.5 text-[12px] text-muted">
+            <input type="checkbox" checked={useTruthTable} onChange={(e) => setUseTruthTable(e.target.checked)} />
+            Custom Truth Table
+          </label>
           <input aria-label="Number of tests" value={evalTests} onChange={(e) => setEvalTests(e.target.value)} className="w-20 rounded-control-compact bg-field border border-border text-text px-2 py-1 text-label font-mono" />
           <label className="flex items-center gap-1 text-[12px] text-muted">
             κ
@@ -653,6 +695,18 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           </label>
           <input aria-label="Seed" value={evalSeed} onChange={(e) => setEvalSeed(e.target.value)} className="w-20 rounded-control-compact bg-field border border-border text-text px-2 py-1 text-label font-mono" />
         </div>
+        {useTruthTable && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-control border border-border bg-field p-2 text-[12px]">
+            <label className="flex items-center gap-1 text-muted">
+              Inputs (1–4)
+              <input aria-label="Truth table inputs" value={ttInputs} onChange={(e) => setTtInputs(e.target.value)} className="w-14 rounded bg-surface border border-border px-1.5 py-0.5 font-mono text-text" />
+            </label>
+            <label className="flex flex-1 items-center gap-1 text-muted min-w-[180px]">
+              Output bits (comma-separated)
+              <input aria-label="Truth table bits" value={ttBits} onChange={(e) => setTtBits(e.target.value)} placeholder="0,0,0,1" className="flex-1 rounded bg-surface border border-border px-2 py-0.5 font-mono text-text" />
+            </label>
+          </div>
+        )}
         <textarea aria-label="Artifact JSON" value={evalArtifact} onChange={(e) => setEvalArtifact(e.target.value)} rows={2} className="mt-2 w-full rounded-control-compact bg-field border border-border text-text px-2 py-1 text-label font-mono" />
         <div className="mt-2 flex flex-wrap gap-2 items-center">
           <select aria-label="Factory (optional)" value={evalFactory} onChange={(e) => setEvalFactory(e.target.value)} className="rounded-control-compact bg-field border border-border px-2 py-1 text-label text-text">
@@ -930,6 +984,64 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           </ul>
         )}
         <div className="mt-1 text-muted">Promotion to active needs anchor_ref + proof_ref in the ledger. A pack name is not a result.</div>
+        {packs && packs.order.length > 0 && (
+          <div className="mt-3 pt-2 border-t border-border flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Pack to promote"
+              value={promotePackName || packs.order[0]}
+              onChange={(e) => setPromotePackName(e.target.value)}
+              className="rounded-control-compact bg-field border border-border px-2 py-1 text-text"
+            >
+              {packs.order.map((name) => (
+                <option key={name} value={name} className="bg-surface text-text">{name}</option>
+              ))}
+            </select>
+            <input
+              aria-label="Anchor ref"
+              placeholder="anchor_ref (e.g. fci_sha256)"
+              value={promoteAnchorRef}
+              onChange={(e) => setPromoteAnchorRef(e.target.value)}
+              className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            />
+            <input
+              aria-label="Proof ref"
+              placeholder="proof_ref (e.g. drat_sha256)"
+              value={promoteProofRef}
+              onChange={(e) => setPromoteProofRef(e.target.value)}
+              className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            />
+            <button
+              type="button"
+              disabled={promoteBusy || !promoteAnchorRef.trim() || !promoteProofRef.trim()}
+              onClick={async () => {
+                const targetPack = promotePackName || packs.order[0];
+                setPromoteBusy(true);
+                setPromoteMsg(null);
+                try {
+                  const res = await apiFetch(`${API_BASE}/api/codesign/packs/${encodeURIComponent(targetPack)}/promote`, {
+                    method: 'POST',
+                    headers: authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({ anchor_ref: promoteAnchorRef.trim(), proof_ref: promoteProofRef.trim() }),
+                  });
+                  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+                  if (!res.ok) {
+                    setPromoteMsg(`Refused: ${String(body.message ?? body.error ?? `HTTP ${res.status}`)}`);
+                  } else {
+                    setPromoteMsg(`Promoted pack ${targetPack} to active.`);
+                    const refreshed = await fetchCodesignPacks();
+                    if (refreshed.ok) setPacks(refreshed.result);
+                  }
+                } finally {
+                  setPromoteBusy(false);
+                }
+              }}
+              className="rounded-control-compact bg-info-wash border border-info-edge px-3 py-1 text-info-ink disabled:opacity-40"
+            >
+              {promoteBusy ? 'Promoting…' : 'Promote pack'}
+            </button>
+            {promoteMsg && <span role="status" className="font-mono text-info-ink">{promoteMsg}</span>}
+          </div>
+        )}
       </details>
 
       <div className="rounded-card border border-warning-edge bg-warning-wash p-4 text-[12px] text-warning-ink">

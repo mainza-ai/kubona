@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CampaignState, Task, Job } from '@/types';
 import type { WorkbenchObject } from '@/components/workbench/workbench-model';
-import { jobStatusLabel } from '@/lib/api';
+import { cancelQuantumJob, jobStatusLabel } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 
@@ -283,34 +283,69 @@ export const Inspector = React.memo(function Inspector({
                   {onRefreshJobs && <button type="button" onClick={onRefreshJobs} className="mt-1 underline underline-offset-2">Retry</button>}
                 </div>
               )}
-              {!jobsError && jobs.length === 0 ? <p className="text-[12px] text-muted">{jobsStatus === 'loading' ? 'Loading jobs…' : 'No jobs recorded for this campaign.'}</p> : jobs.map((job) => (
-                onFocusJob ? (
-                  <button
-                    key={job.id}
-                    type="button"
-                    data-testid={`inspector-job-${job.id}`}
-                    onClick={() => onFocusJob(job)}
-                    title="Focus this job card on the workbench canvas"
-                    className="w-full text-start rounded-row border border-border bg-fill hover:bg-fill-hover p-2.5 text-[12px] transition-colors"
-                  >
+              {!jobsError && jobs.length === 0 ? <p className="text-[12px] text-muted">{jobsStatus === 'loading' ? 'Loading jobs…' : 'No jobs recorded for this campaign.'}</p> : jobs.map((job) => {
+                const statusStr = jobStatusLabel(job.status);
+                const isActive = statusStr === 'QUEUED' || statusStr === 'RUNNING';
+                const parsedRes = (() => {
+                  if (!job.result_json) return null;
+                  if (typeof job.result_json === 'object') return job.result_json as Record<string, unknown>;
+                  try { return JSON.parse(String(job.result_json)) as Record<string, unknown>; } catch { return null; }
+                })();
+                const errText = typeof parsedRes?.error === 'string' && parsedRes.error.trim()
+                  ? parsedRes.error.trim()
+                  : typeof parsedRes?.error_message === 'string' && parsedRes.error_message.trim()
+                    ? parsedRes.error_message.trim()
+                    : null;
+                const costUsd = typeof parsedRes?.actual_usd === 'number' && Number.isFinite(parsedRes.actual_usd)
+                  ? parsedRes.actual_usd
+                  : null;
+                const content = (
+                  <>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-label-secondary">{job.job_type || 'job'}</span>
-                      <span className="text-muted">{jobStatusLabel(job.status)}</span>
+                      <span className={statusStr === 'FAILED' ? 'text-danger-ink font-semibold' : 'text-muted'}>{statusStr}</span>
                     </div>
-                    <div className="mt-1 font-mono text-faint">{job.id.slice(0, 12)}</div>
-                    <div className="mt-1 text-faint">created {job.created_at || 'unknown'}{job.completed_at ? ` · completed ${job.completed_at}` : ''}</div>
-                  </button>
-                ) : (
-                  <div key={job.id} className="rounded-row border border-border bg-fill p-2.5 text-[12px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-label-secondary">{job.job_type || 'job'}</span>
-                      <span className="text-muted">{jobStatusLabel(job.status)}</span>
+                    <div className="mt-1 flex items-center justify-between gap-2 font-mono text-faint">
+                      <span>{job.id.slice(0, 12)}</span>
+                      {costUsd !== null && <span>${costUsd.toFixed(2)}</span>}
                     </div>
-                    <div className="mt-1 font-mono text-faint">{job.id.slice(0, 12)}</div>
                     <div className="mt-1 text-faint">created {job.created_at || 'unknown'}{job.completed_at ? ` · completed ${job.completed_at}` : ''}</div>
+                    {errText && <div className="mt-1 text-danger-ink break-words line-clamp-2">{errText}</div>}
+                  </>
+                );
+                return (
+                  <div key={job.id} className="rounded-row border border-border bg-fill p-2.5 text-[12px] space-y-1.5">
+                    {onFocusJob ? (
+                      <button
+                        type="button"
+                        data-testid={`inspector-job-${job.id}`}
+                        onClick={() => onFocusJob(job)}
+                        title="Focus this job card on the workbench canvas"
+                        className="w-full text-start hover:opacity-90 transition-opacity"
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div>{content}</div>
+                    )}
+                    {isActive && (
+                      <div className="pt-1 border-t border-border flex justify-end">
+                        <Button
+                          type="button"
+                          size="compact"
+                          variant="ghost"
+                          onClick={async () => {
+                            await cancelQuantumJob(job.id, 'cancelled from Inspector');
+                            onRefreshJobs?.();
+                          }}
+                        >
+                          Cancel job
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                )
-              ))}
+                );
+              })}
             </section>
           )}
 

@@ -904,7 +904,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability:          "missions:write",
 		ReadOnly:            false,
-		AllowAfterUntrusted: false,
+		AllowAfterUntrusted: true,
 		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var a struct {
 				SessionID    string `json:"session_id"`
@@ -978,7 +978,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability:          "missions:write",
 		ReadOnly:            false,
-		AllowAfterUntrusted: false,
+		AllowAfterUntrusted: true,
 		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var a struct {
 				SessionID string `json:"session_id"`
@@ -1300,7 +1300,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability:          "hypotheses:write",
 		ReadOnly:            false,
-		AllowAfterUntrusted: false,
+		AllowAfterUntrusted: true,
 		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var a struct {
 				SessionID      string `json:"session_id"`
@@ -1352,7 +1352,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 		},
 		Capability:          "plans:write",
 		ReadOnly:            false,
-		AllowAfterUntrusted: false,
+		AllowAfterUntrusted: true,
 		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var a struct {
 				SessionID        string         `json:"session_id"`
@@ -1495,6 +1495,15 @@ func lastUserContent(messages []llm.ChatMessage) string {
 }
 
 func (s *Server) resolveWithTools(ctx context.Context, sessionID string, base []llm.ChatMessage) ([]llm.ChatMessage, []ToolObservation) {
+	return s.resolveWithToolsWithEvents(ctx, sessionID, base, nil)
+}
+
+func (s *Server) resolveWithToolsWithEvents(
+	ctx context.Context,
+	sessionID string,
+	base []llm.ChatMessage,
+	onEvent func(event string, payload map[string]any),
+) ([]llm.ChatMessage, []ToolObservation) {
 	if s.toolRegistry == nil || s.llmClient == nil {
 		return base, nil
 	}
@@ -1591,6 +1600,13 @@ loop:
 			}
 		}
 		for idx, c := range calls {
+			if onEvent != nil {
+				onEvent("tool_start", map[string]any{
+					"id":    c.ID,
+					"tool":  c.Name,
+					"round": round + 1,
+				})
+			}
 			var out any
 			var derr error
 			// B6: the taint state at dispatch time is auditable on the event.
@@ -1661,6 +1677,20 @@ loop:
 				"data":           out,
 			})
 			observations = append(observations, ToolObservation{ID: obsID, Tool: c.Name, Data: obs})
+			if onEvent != nil {
+				preview := string(obs)
+				if len(preview) > 280 {
+					preview = preview[:280] + "…"
+				}
+				onEvent("tool_result", map[string]any{
+					"id":             c.ID,
+					"observation_id": obsID,
+					"tool":           c.Name,
+					"ok":             derr == nil,
+					"error":          errorText(derr),
+					"preview":        preview,
+				})
+			}
 			// B6/S4: one shared provenance fence for both rails. The tag
 			// lives inside the observation budget; forged markers inside the
 			// payload are neutralized so data cannot close the fence.

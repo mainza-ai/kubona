@@ -31,7 +31,7 @@ describe('DiscoveryObservatory in a real browser', () => {
     const list = screen.getByRole('list', { name: 'Paper mission stages' }).element();
     expect(list.querySelectorAll('li').length).toBe(11);
     expect(list.querySelectorAll('li[data-state="done"]').length).toBe(3);
-    expect(list.querySelector('li[data-stage="experiment"]')?.getAttribute('data-state')).toBe('active');
+    expect(list.querySelector('li[data-stage="preregister"]')?.getAttribute('data-state')).toBe('active');
     expect(screen.getByTestId('eig-discriminator-card').element().textContent).toContain('H_bb72');
 
     await userEvent.click(screen.getByRole('button', { name: 'run_001' }));

@@ -237,6 +237,19 @@ export function QecDiscoveryStudio({
   const [spoolPath, setSpoolPath] = useState('');
   const [spoolBusy, setSpoolBusy] = useState(false);
 
+  // PC-5: Custom QEC Experiment Builder state (zero QPU spend, local Stim + HiGHS)
+  const [customKind, setCustomKind] = useState<'qec_memory_sim' | 'qec_code_eval'>('qec_memory_sim');
+  const [customFamily, setCustomFamily] = useState('rotated_surface');
+  const [customDistance, setCustomDistance] = useState('3');
+  const [customRounds, setCustomRounds] = useState('3');
+  const [customShots, setCustomShots] = useState('1000');
+  const [customDecoder, setCustomDecoder] = useState('pymatching');
+  const [customNoiseModel, setCustomNoiseModel] = useState('si1000');
+  const [customP, setCustomP] = useState('0.003');
+  const [customHxJson, setCustomHxJson] = useState('');
+  const [customHzJson, setCustomHzJson] = useState('');
+  const [customOpen, setCustomOpen] = useState(false);
+
   const campaignId = sessionId || 'default-qec-campaign';
 
   const loadAuthoritative = useCallback(async () => {
@@ -724,11 +737,117 @@ export function QecDiscoveryStudio({
           </div>
           <div className="flex items-center gap-1.5">
             <Badge tone="info">Full-Group MILP · DRAT · BPLSD</Badge>
+            <Button
+              size="compact"
+              variant={customOpen ? 'primary' : 'secondary'}
+              disabled={!sessionId}
+              onClick={() => setCustomOpen((prev) => !prev)}
+            >
+              {customOpen ? 'Hide Custom Builder' : 'Custom QEC Builder'}
+            </Button>
             <Button size="compact" variant="ghost" onClick={() => void loadAuthoritative()} disabled={loadingLedger}>
               {loadingLedger ? 'Syncing…' : 'Refresh'}
             </Button>
           </div>
         </div>
+        {customOpen && (
+          <div className="rounded-row border border-border bg-surface p-3 space-y-2.5" data-testid="custom-qec-builder">
+            <div className="text-caption font-semibold text-text">Custom QEC Experiment Builder (Local Stim / HiGHS MILP · $0.00)</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-caption">
+              <Select
+                label="Experiment"
+                value={customKind}
+                onChange={(e) => setCustomKind(e.target.value as 'qec_memory_sim' | 'qec_code_eval')}
+                options={[
+                  { value: 'qec_memory_sim', label: 'Circuit Memory Sim' },
+                  { value: 'qec_code_eval', label: 'Code Distance Proof' },
+                ]}
+              />
+              <Select
+                label="Family"
+                value={customFamily}
+                onChange={(e) => setCustomFamily(e.target.value)}
+                options={[
+                  { value: 'rotated_surface', label: 'Rotated Surface' },
+                  { value: 'bb', label: 'Bivariate Bicycle (BB)' },
+                  { value: 'color_666', label: 'Color 6.6.6' },
+                  { value: 'custom_css', label: 'Custom CSS (Hx/Hz)' },
+                ]}
+              />
+              <Field label="Distance" type="number" min={3} max={15} step={2} value={customDistance} onChange={(e) => setCustomDistance(e.target.value)} />
+              <Field label="Physical error (p)" type="number" step="0.001" value={customP} onChange={(e) => setCustomP(e.target.value)} />
+              {customKind === 'qec_memory_sim' && (
+                <>
+                  <Field label="Rounds" type="number" min={1} max={12} value={customRounds} onChange={(e) => setCustomRounds(e.target.value)} />
+                  <Field label="Shots" type="number" min={100} max={50000} value={customShots} onChange={(e) => setCustomShots(e.target.value)} />
+                  <Select
+                    label="Decoder"
+                    value={customDecoder}
+                    onChange={(e) => setCustomDecoder(e.target.value)}
+                    options={[
+                      { value: 'pymatching', label: 'PyMatching (MWPM)' },
+                      { value: 'bplsd', label: 'BP+LSD' },
+                      { value: 'bposd', label: 'BP+OSD' },
+                      { value: 'auto', label: 'Auto' },
+                    ]}
+                  />
+                  <Select
+                    label="Noise model"
+                    value={customNoiseModel}
+                    onChange={(e) => setCustomNoiseModel(e.target.value)}
+                    options={[
+                      { value: 'si1000', label: 'SI1000' },
+                      { value: 'uniform_depolarizing', label: 'Uniform Depolarizing' },
+                      { value: 'heron_calibration', label: 'Heron Calibration' },
+                      { value: 'biased', label: 'Biased Noise' },
+                    ]}
+                  />
+                </>
+              )}
+            </div>
+            {customFamily === 'custom_css' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Field label="Hx matrix (JSON 2D array)" placeholder="[[1,0,1,0,1,0,1],[0,1,1,0,0,1,1],[0,0,0,1,1,1,1]]" value={customHxJson} onChange={(e) => setCustomHxJson(e.target.value)} />
+                <Field label="Hz matrix (JSON 2D array)" placeholder="[[1,0,1,0,1,0,1],[0,1,1,0,0,1,1],[0,0,0,1,1,1,1]]" value={customHzJson} onChange={(e) => setCustomHzJson(e.target.value)} />
+              </div>
+            )}
+            <Button
+              size="compact"
+              variant="primary"
+              pending={busyPreset === 'custom_qec'}
+              disabled={busyPreset !== null || !sessionId}
+              onClick={() => {
+                const spec: Record<string, unknown> = {
+                  kind: customKind,
+                  family: customFamily,
+                  distance: Number(customDistance) || 3,
+                };
+                if (customFamily === 'custom_css') {
+                  try {
+                    spec.hx = JSON.parse(customHxJson);
+                    spec.hz = JSON.parse(customHzJson);
+                  } catch {
+                    setErrorMsg('Custom Hx and Hz must be valid JSON 2D binary arrays.');
+                    return;
+                  }
+                }
+                if (customKind === 'qec_memory_sim') {
+                  spec.rounds = Number(customRounds) || 3;
+                  spec.shots = Number(customShots) || 1000;
+                  spec.decoder = customDecoder;
+                  spec.noise_model = customNoiseModel;
+                  spec.physical_error_rate = Number(customP) || 0.003;
+                } else {
+                  spec.prove_distance = true;
+                  spec.independent_crosscheck = true;
+                }
+                void runPreset('custom_qec', `Custom ${customFamily} (${customKind})`, [spec]);
+              }}
+            >
+              Run Custom QEC Experiment
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap gap-1.5">
           <Button
             size="compact"

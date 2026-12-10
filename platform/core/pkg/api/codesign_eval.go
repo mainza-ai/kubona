@@ -194,6 +194,28 @@ func (s *Server) writeCodesignResultWithReceipt(
 				}
 				depth, _ := asFloatField(dMap, "depth")
 				tDepth, _ := asFloatField(dMap, "toffoli_depth")
+				batchSeed, okSeed := asFloatField(reqMap, "seed")
+				if !okSeed {
+					if v, okP := asFloatField(parsed, "seed"); okP {
+						batchSeed = v
+					} else {
+						batchSeed = 7
+					}
+				}
+				batchNumTests, okNT := asFloatField(reqMap, "num_tests")
+				if !okNT {
+					if v, okP := asFloatField(parsed, "num_tests"); okP {
+						batchNumTests = v
+					} else {
+						batchNumTests = 32
+					}
+				}
+				batchMaxFail, okMF := asFloatField(reqMap, "max_failures")
+				if !okMF {
+					if v, okP := asFloatField(parsed, "max_failures"); okP {
+						batchMaxFail = v
+					}
+				}
 				rec := ledger.CodesignRunRecord{
 					RunID:          runID,
 					SessionID:      sessionID,
@@ -202,9 +224,9 @@ func (s *Server) writeCodesignResultWithReceipt(
 					ArtifactSHA256: asStringField(dMap, "artifact_sha256"),
 					ArtifactJSON:   string(artJSON),
 					Kappa:          int(kappa),
-					Seed:           7,
-					NumTests:       32,
-					MaxFailures:    0,
+					Seed:           int(batchSeed),
+					NumTests:       int(batchNumTests),
+					MaxFailures:    int(batchMaxFail),
 					Valid:          validFlag,
 					Toffoli:        int(toffoli),
 					PeakQubits:     int(peakQ),

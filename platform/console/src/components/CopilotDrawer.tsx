@@ -770,15 +770,53 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                 </div>
               ) : (
                 !hasTribunal && (
-                  <div
-                    className={`px-3.5 py-2.5 text-label leading-relaxed max-w-[92%] min-w-0 break-words ${
-                      isUser
-                        ? 'rounded-card rounded-tr-chip bg-accent-soft border border-accent-edge text-text'
-                        : 'rounded-card rounded-tl-chip bg-surface border border-border text-label-secondary shadow-[var(--shadow-raised)]'
-                    }`}
-                  >
-                    <MathText text={m.content} highlightNumbers={unverifiedCitationNumbers(m.citations)} />
-                    {m.id === streamingId && <span className="text-accent-ink animate-pulse"> ▍</span>}
+                  <div className="space-y-1.5 max-w-[92%] min-w-0">
+                    {!isUser && m.tool_calls && m.tool_calls.length > 0 && (
+                      <div className="space-y-1" data-testid="copilot-tool-trace">
+                        {m.tool_calls.map((tc, tIdx) => (
+                          <details
+                            key={`${tc.id}-${tIdx}`}
+                            className="rounded-control border border-border bg-page px-2.5 py-1.5 text-[12px] font-code"
+                          >
+                            <summary className="cursor-pointer flex items-center justify-between gap-2 text-muted hover:text-text">
+                              <span className="truncate">
+                                Tool: <strong className="text-text">{tc.tool}</strong>
+                                {tc.observation_id ? ` [${tc.observation_id}]` : ''}
+                              </span>
+                              <span
+                                className={
+                                  tc.status === 'ok'
+                                    ? 'text-success'
+                                    : tc.status === 'error'
+                                      ? 'text-danger'
+                                      : 'text-info-ink'
+                                }
+                              >
+                                {tc.status === 'running' ? 'running…' : tc.status}
+                              </span>
+                            </summary>
+                            {tc.error && (
+                              <p className="mt-1 text-danger break-words">{tc.error}</p>
+                            )}
+                            {tc.preview && (
+                              <pre className="mt-1 max-h-32 overflow-auto rounded bg-surface p-1.5 text-[11px] text-label-secondary whitespace-pre-wrap break-all">
+                                {tc.preview}
+                              </pre>
+                            )}
+                          </details>
+                        ))}
+                      </div>
+                    )}
+                    <div
+                      className={`px-3.5 py-2.5 text-label leading-relaxed min-w-0 break-words ${
+                        isUser
+                          ? 'rounded-card rounded-tr-chip bg-accent-soft border border-accent-edge text-text'
+                          : 'rounded-card rounded-tl-chip bg-surface border border-border text-label-secondary shadow-[var(--shadow-raised)]'
+                      }`}
+                    >
+                      <MathText text={m.content} highlightNumbers={unverifiedCitationNumbers(m.citations)} />
+                      {m.id === streamingId && <span className="text-accent-ink animate-pulse"> ▍</span>}
+                    </div>
                   </div>
                 )
               )}

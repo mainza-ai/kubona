@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { fetchJobs, jobStatusLabel } from '@/domain/jobs';
+import { subscribeInvalidation } from '@/lib/invalidation';
 import { summarizeJob } from '@/lib/measured-summary';
 import { classifyJobTargetScope, type CampaignTargetScope } from '@/lib/target-scope';
 import { JobProgress } from './common/JobProgress';
@@ -67,15 +68,14 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
       }
       const jobs = await fetchJobs(sessionId);
       if (cancelled) return;
-      setActiveIds(
-        jobs
-          .filter((j) => {
-            const st = jobStatusLabel(j.status);
-            if (st !== 'QUEUED' && st !== 'RUNNING') return false;
-            return classifyJobTargetScope(j, targetScope).matches;
-          })
-          .map((j) => j.id)
-      );
+      const nextActiveIds = jobs
+        .filter((j) => {
+          const st = jobStatusLabel(j.status);
+          if (st !== 'QUEUED' && st !== 'RUNNING') return false;
+          return classifyJobTargetScope(j, targetScope).matches;
+        })
+        .map((j) => j.id);
+      setActiveIds(nextActiveIds);
       const latest = new Map<string, Job>();
       let offTarget = 0;
       for (const j of jobs) {
@@ -97,11 +97,23 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
       out.sort((a, b) => a.type.localeCompare(b.type));
       setExcludedCount(offTarget);
       setRows(out);
-      timer = setTimeout(load, 5000);
+      // Only poll while jobs are actively queued/running; settled sessions
+      // refresh strictly via SSE invalidation events (zero idle polling).
+      if (nextActiveIds.length > 0) {
+        timer = setTimeout(load, 4000);
+      }
     };
     void load();
+    const unsub = subscribeInvalidation(['jobs', 'campaign'], () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      void load();
+    });
     return () => {
       cancelled = true;
+      unsub();
       if (timer) clearTimeout(timer);
     };
   }, [sessionId, scopeKey, targetScope]);

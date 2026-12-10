@@ -5,16 +5,16 @@ import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { formatUSD } from '@/lib/format-science';
 
 export const PAPER_MISSION_STAGES = [
-  'scope',
-  'prereg',
+  'triage',
   'literature',
-  'experiment',
-  'baseline',
-  'stats',
-  'claims',
-  'draft',
+  'hypothesize',
+  'preregister',
+  'execute',
+  'verify',
+  'compose',
   'review',
-  'gate',
+  'revise',
+  'signoff',
   'deposit',
 ] as const;
 

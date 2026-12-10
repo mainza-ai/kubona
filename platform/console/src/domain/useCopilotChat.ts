@@ -511,8 +511,12 @@ export function useCopilotChat({
     }) => {
       if (!mountedRef.current) return;
       setMessages((prev) => {
+        const liveMsg = prev.find((m) => m.id === liveId);
         const filtered = prev.filter((m) => m.id !== tempUserMsg.id && m.id !== liveId);
-        const assistant: ChatMessage = { ...done.assistant };
+        const assistant: ChatMessage = {
+          ...done.assistant,
+          ...(liveMsg?.tool_calls?.length ? { tool_calls: liveMsg.tool_calls } : {}),
+        };
         if (!assistant.proposal_json && done.proposal) {
           assistant.proposal_json = done.proposal as Proposal;
         }
@@ -558,6 +562,38 @@ export function useCopilotChat({
         },
         controller.signal,
         requestId,
+        (toolEv) => {
+          if (!mountedRef.current) return;
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== liveId) return m;
+              const existing = [...(m.tool_calls ?? [])];
+              const traceId = toolEv.id || `${toolEv.tool}-${toolEv.round ?? existing.length}`;
+              if (toolEv.type === 'tool_start') {
+                existing.push({
+                  id: traceId,
+                  tool: toolEv.tool,
+                  status: 'running',
+                  round: toolEv.round,
+                });
+              } else {
+                const idx = existing.findIndex((t) => t.id === traceId && t.status === 'running');
+                const updated = {
+                  id: traceId,
+                  tool: toolEv.tool,
+                  status: (toolEv.ok ? 'ok' : 'error') as 'ok' | 'error',
+                  observation_id: toolEv.observation_id,
+                  round: toolEv.round,
+                  error: toolEv.error,
+                  preview: toolEv.preview,
+                };
+                if (idx >= 0) existing[idx] = updated;
+                else existing.push(updated);
+              }
+              return { ...m, tool_calls: existing };
+            }),
+          );
+        },
       );
       settleStream(done);
     } catch (streamErr) {
@@ -845,10 +881,10 @@ export function useCopilotChat({
           { label: 'Active space', tone: 'warning', key: 'show-molecule' },
         ]
       : [
-          { label: 'H₂ Bond PES', tone: 'warning', key: 'send-pes' },
+          { label: `${targetSystem} PES`, tone: 'warning', key: 'send-pes' },
           { label: `${targetSystem} Tribunal`, tone: 'success', key: 'tribunal-topic' },
           { label: 'Canary Fidelity', tone: 'accent', key: 'send-canary' },
-          { label: 'Classical FCI Anchor', tone: 'warning', key: 'send-anchor' },
+          { label: `${targetSystem} FCI Anchor`, tone: 'warning', key: 'send-anchor' },
         ];
 
   const runFollowUp = (key: string) => {
@@ -863,11 +899,11 @@ export function useCopilotChat({
     } else if (key === 'tribunal-topic') {
       void conveneTribunal(`${targetDisplayName} equilibrium state`);
     } else if (key === 'send-pes') {
-      void send('Calculate potential energy surface for H2');
+      void send(`Calculate potential energy surface for ${targetSystem}`);
     } else if (key === 'send-canary') {
       void send('Simulate Clifford RB canary on IBM Heron');
     } else if (key === 'send-anchor') {
-      void send('Verify classical PySCF STO-3G ground truth');
+      void send(`Verify classical PySCF anchor for ${targetDisplayName}`);
     }
   };
 

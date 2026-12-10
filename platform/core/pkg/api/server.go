@@ -3458,10 +3458,12 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	streamCtx, cancel := context.WithTimeout(r.Context(), 600*time.Second)
 	defer cancel()
 
-	// Same tool loop as the unary path: observe live state first, then
-	// stream the final answer. Degrades silently to base history.
+	// Same tool loop as the unary path: observe live state first, stream tool
+	// start/result cards to the client, then stream the final answer.
 	streamEventsBefore := s.latestEventID(sessionID)
-	history, observations := s.resolveWithTools(streamCtx, sessionID, history)
+	history, observations := s.resolveWithToolsWithEvents(streamCtx, sessionID, history, func(ev string, payload map[string]any) {
+		emit(ev, payload)
+	})
 
 	citationFilter := &CitationStreamFilter{}
 	streamRes, streamErr := s.llmClient.CompleteStream(streamCtx, "copilot", history, func(tok string) {

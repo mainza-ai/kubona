@@ -95,10 +95,12 @@ func (s *Server) tryLockMission(missionID string) (func(), bool) {
 var missionAllowedTransitions = map[string][]string{
 	"start":      {"draft"},
 	"step":       {"running"},
+	"run":        {"running"},
 	"checkpoint": {"running", "paused", "blocked"},
 	"pause":      {"running", "waiting_approval", "blocked"},
 	"resume":     {"paused", "blocked"},
 	"approve":    {"waiting_approval", "running"},
+	"complete":   {"running", "paused", "blocked"},
 	"stop":       {"draft", "running", "paused", "waiting_approval", "blocked"},
 }
 
@@ -1054,66 +1056,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if s.ledger != nil {
 			steps, _ = s.ledger.ListMissionSteps(mid)
 		}
-		measuredSteps := 0
-		ledgerAnchoredSteps := 0
-		inProcessSteps := 0
-		for _, st := range steps {
-			if stepHasMeasuredEvidence(st) {
-				measuredSteps++
-				if missionStepLedgerAnchored(st) {
-					ledgerAnchoredSteps++
-				} else {
-					inProcessSteps++
-				}
-			}
-		}
-		// P0.2: compute the mission report strictly from server-owned ledger
-		// rows (never reusing client-writable doc["report"] content).
-		jobIDs := make([]string, 0, measuredSteps)
-		stepDigests := make([]string, 0, measuredSteps)
-		for _, st := range steps {
-			if !stepHasMeasuredEvidence(st) {
-				continue
-			}
-			if strings.TrimSpace(st.JobID) != "" {
-				jobIDs = append(jobIDs, strings.TrimSpace(st.JobID))
-			}
-			if len(st.Evidence) > 0 {
-				sum := sha256.Sum256(st.Evidence)
-				stepDigests = append(stepDigests, hex.EncodeToString(sum[:]))
-			}
-		}
-		rep := map[string]any{
-			"mission_id":         mid,
-			"session_id":         sessionID,
-			"objective":          row.Objective,
-			"domain":             row.Domain,
-			"status":             "aborted",
-			"novelty_class":      row.NoveltyClass,
-			"steps":              len(steps),
-			"measured_steps":     measuredSteps,
-			"measured_spend_usd": float64(row.MeasuredSpendMicro) / 1e6,
-			"job_ids":            jobIDs,
-			"step_digests":       stepDigests,
-			// P1.3: state whether the measured evidence is replayable from the job
-			// ledger or only in-process.
-			"evidence_basis": missionEvidenceBasis(ledgerAnchoredSteps, inProcessSteps),
-			"oversight": map[string]any{
-				"approvals_required": row.ApprovalsRequired,
-				"approvals_granted":  row.ApprovalsGranted,
-				"human_minutes":      row.HumanMinutes,
-				"measured":           row.ApprovalsGranted > 0 || row.HumanMinutes > 0,
-			},
-		}
-		if measuredSteps == 0 {
-			// RT-17/RT-02: never emit an Ed25519-verified badge for an empty or
-			// unmeasured mission report.
-			rep["verification_status"] = "unverified_empty"
-			rep["signed"] = false
-		} else {
-			rep["verification_status"] = "measured"
-			s.signMissionReport(rep)
-		}
+		rep, measuredSteps := s.buildServerMissionReport(row, sessionID, mid, steps, "aborted")
 		doc["report"] = rep
 		if s.ledger != nil {
 			_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
@@ -1126,6 +1069,201 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			"signed": rep["signed"], "verification_status": rep["verification_status"], "measured_steps": measuredSteps,
 		})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "status": "aborted", "report": rep})
+
+	case "complete":
+		if r.Method != http.MethodPost {
+			WriteAPIError(w, "method_not_allowed", "complete supports POST", nil)
+			return
+		}
+		unlock, okLock := s.tryLockMission(mid)
+		if !okLock {
+			WriteAPIError(w, "request_in_progress", "mission is currently busy with another request", map[string]any{"mission_id": mid, "action": "complete"})
+			return
+		}
+		defer unlock()
+		row, doc, err = s.loadMissionDoc(sessionID, mid)
+		if err != nil {
+			WriteAPIError(w, "not_found", "mission not found", nil)
+			return
+		}
+		if row.TenantID == "" {
+			row.TenantID = tenantID
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "complete"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot complete mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "complete", "allowed_from": allowed,
+			})
+			return
+		}
+		var steps []ledger.MissionStepRow
+		if s.ledger != nil {
+			steps, _ = s.ledger.ListMissionSteps(mid)
+		}
+		rep, measuredSteps := s.buildServerMissionReport(row, sessionID, mid, steps, "completed")
+		if measuredSteps == 0 {
+			WriteAPIError(w, "request_conflict", "cannot complete mission without at least one measured step", map[string]any{
+				"mission_id": mid, "measured_steps": 0,
+			})
+			return
+		}
+		row.Status = "completed"
+		row.LeaseOwner = ""
+		row.LeaseUntil = ""
+		doc["status"] = "completed"
+		delete(doc, "blocker")
+		doc["report"] = rep
+		if s.ledger != nil {
+			_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
+		}
+		if err := s.saveMissionDoc(*row, doc); err != nil {
+			WriteAPIError(w, "internal", "mission complete failed", nil)
+			return
+		}
+		s.emitMissionEvent(mid, sessionID, "mission_completed", map[string]any{
+			"signed": rep["signed"], "verification_status": rep["verification_status"], "measured_steps": measuredSteps,
+		})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mission_id": mid, "status": "completed", "report": rep})
+
+	case "run":
+		// PC-5: bounded multi-step mission loop (1..5 steps) under identical
+		// autonomy, agentic, dual-use, and measured-evidence gates as /step.
+		if r.Method != http.MethodPost {
+			WriteAPIError(w, "method_not_allowed", "run supports POST", nil)
+			return
+		}
+		if err := s.requireDispatchAutonomy(sessionID); err != nil {
+			WriteAPIError(w, "forbidden", err.Error(), nil)
+			return
+		}
+		if !s.requireAgentic(w, sessionID) {
+			return
+		}
+		policy, _, polErr := s.loadAutonomyPolicyStrict(sessionID)
+		if polErr != nil {
+			WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+polErr.Error(), map[string]any{"policy_corrupt": true})
+			return
+		}
+		unlock, okLock := s.tryLockMission(mid)
+		if !okLock {
+			WriteAPIError(w, "request_in_progress", "mission is already running a step", map[string]any{"mission_id": mid, "action": "run"})
+			return
+		}
+		defer unlock()
+		row, doc, err = s.loadMissionDoc(sessionID, mid)
+		if err != nil {
+			WriteAPIError(w, "not_found", "mission not found", nil)
+			return
+		}
+		if row.TenantID == "" {
+			row.TenantID = tenantID
+		}
+		if allowed, ok := validateMissionTransition(row.Status, "run"); !ok {
+			WriteAPIError(w, "request_conflict", fmt.Sprintf("cannot run mission from status %q", row.Status), map[string]any{
+				"current_status": row.Status, "action": "run", "allowed_from": allowed,
+			})
+			return
+		}
+		var runReq struct {
+			MaxSteps     int            `json:"max_steps"`
+			Action       string         `json:"action"`
+			Payload      map[string]any `json:"payload"`
+			AutoComplete bool           `json:"auto_complete"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&runReq)
+		if runReq.MaxSteps <= 0 {
+			runReq.MaxSteps = 3
+		}
+		if runReq.MaxSteps > 5 {
+			runReq.MaxSteps = 5
+		}
+		if lvl, rsn := screenMissionDualUse(runReq.Action, runReq.Payload); lvl == "prohibited" {
+			WriteAPIError(w, "forbidden", rsn, map[string]any{"risk_level": lvl})
+			return
+		}
+		stepAction := strings.TrimSpace(runReq.Action)
+		if stepAction == "" {
+			stepAction = row.Domain
+		}
+		stepBudget := 0.0
+		if b, ok := runReq.Payload["budget_usd"].(float64); ok && b > 0 {
+			stepBudget = b
+		}
+		planStatus := "proposed"
+		if row.ApprovalsGranted > 0 {
+			planStatus = ledger.PlanApproved
+		}
+		stepDec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
+			Method: stepAction, Spec: runReq.Payload, BudgetUSD: stepBudget,
+			Statement: row.Objective, MaxActBudgetUSD: policy.MaxActBudgetUSD,
+		})
+		if !stepDec.Allowed {
+			code := stepDec.Code
+			if code == "" {
+				code = "risk_approval_required"
+			}
+			WriteAPIError(w, code, stepDec.Reason, map[string]any{
+				"mission_id": mid, "risk": stepDec.Risk, "execute_mode": policy.ModeFor(autonomy.StageExecute),
+			})
+			return
+		}
+		ranSteps := make([]ledger.MissionStepRow, 0, runReq.MaxSteps)
+		stoppedReason := "max_steps_reached"
+		for i := 0; i < runReq.MaxSteps; i++ {
+			payload := mergeMissionDefaultSpec(doc, runReq.Payload)
+			stRow, stopErr := s.executeSingleMissionStep(r.Context(), sessionID, mid, row, doc, stepAction, payload)
+			if stopErr != nil {
+				WriteAPIError(w, "internal", stopErr.Error(), nil)
+				return
+			}
+			ranSteps = append(ranSteps, stRow)
+			if stRow.Status != "completed" {
+				stoppedReason = "step_" + stRow.Status
+				break
+			}
+			if row.Domain == "paper" {
+				if stage, _ := doc["paper_stage"].(string); stage == "deposit" {
+					stoppedReason = "paper_deposit_reached"
+					break
+				}
+			}
+		}
+		var rep map[string]any
+		if runReq.AutoComplete && row.Status == "running" {
+			var allSteps []ledger.MissionStepRow
+			if s.ledger != nil {
+				allSteps, _ = s.ledger.ListMissionSteps(mid)
+			}
+			candRep, measuredCnt := s.buildServerMissionReport(row, sessionID, mid, allSteps, "completed")
+			if measuredCnt > 0 {
+				row.Status = "completed"
+				row.LeaseOwner = ""
+				row.LeaseUntil = ""
+				doc["status"] = "completed"
+				doc["report"] = candRep
+				rep = candRep
+				if s.ledger != nil {
+					_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
+				}
+				_ = s.saveMissionDoc(*row, doc)
+				s.emitMissionEvent(mid, sessionID, "mission_completed", map[string]any{
+					"signed": candRep["signed"], "verification_status": candRep["verification_status"], "measured_steps": measuredCnt,
+				})
+				stoppedReason = "completed"
+			}
+		}
+		resp := map[string]any{
+			"ok":             true,
+			"mission_id":     mid,
+			"status":         row.Status,
+			"steps_executed": len(ranSteps),
+			"steps":          ranSteps,
+			"checkpoint":     row.Checkpoint,
+			"stopped_reason": stoppedReason,
+		}
+		if rep != nil {
+			resp["report"] = rep
+		}
+		writeJSON(w, http.StatusOK, resp)
 
 	case "clone":
 		// P1.1 / P1.3: a terminal mission is immutable, and only terminal missions
@@ -1487,6 +1625,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if body.Payload == nil {
 			body.Payload = map[string]any{}
 		}
+		body.Payload = mergeMissionDefaultSpec(doc, body.Payload)
 		if prevBlame, ok := doc["last_blame"]; ok && prevBlame != nil {
 			if _, has := body.Payload["prior_blame"]; !has {
 				body.Payload["prior_blame"] = prevBlame
@@ -1714,4 +1853,261 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 	default:
 		WriteAPIError(w, "not_found", fmt.Sprintf("unknown mission action %q", action), nil)
 	}
+}
+
+func (s *Server) buildServerMissionReport(
+	row *ledger.MissionRow,
+	sessionID string,
+	mid string,
+	steps []ledger.MissionStepRow,
+	terminalStatus string,
+) (map[string]any, int) {
+	measuredSteps := 0
+	ledgerAnchoredSteps := 0
+	inProcessSteps := 0
+	for _, st := range steps {
+		if stepHasMeasuredEvidence(st) {
+			measuredSteps++
+			if missionStepLedgerAnchored(st) {
+				ledgerAnchoredSteps++
+			} else {
+				inProcessSteps++
+			}
+		}
+	}
+	jobIDs := make([]string, 0, measuredSteps)
+	stepDigests := make([]string, 0, measuredSteps)
+	for _, st := range steps {
+		if !stepHasMeasuredEvidence(st) {
+			continue
+		}
+		if strings.TrimSpace(st.JobID) != "" {
+			jobIDs = append(jobIDs, strings.TrimSpace(st.JobID))
+		}
+		if len(st.Evidence) > 0 {
+			sum := sha256.Sum256(st.Evidence)
+			stepDigests = append(stepDigests, hex.EncodeToString(sum[:]))
+		}
+	}
+	rep := map[string]any{
+		"mission_id":         mid,
+		"session_id":         sessionID,
+		"objective":          row.Objective,
+		"domain":             row.Domain,
+		"status":             terminalStatus,
+		"novelty_class":      row.NoveltyClass,
+		"steps":              len(steps),
+		"measured_steps":     measuredSteps,
+		"measured_spend_usd": float64(row.MeasuredSpendMicro) / 1e6,
+		"job_ids":            jobIDs,
+		"step_digests":       stepDigests,
+		"evidence_basis":     missionEvidenceBasis(ledgerAnchoredSteps, inProcessSteps),
+		"oversight": map[string]any{
+			"approvals_required": row.ApprovalsRequired,
+			"approvals_granted":  row.ApprovalsGranted,
+			"human_minutes":      row.HumanMinutes,
+			"measured":           row.ApprovalsGranted > 0 || row.HumanMinutes > 0,
+		},
+	}
+	if measuredSteps == 0 {
+		rep["verification_status"] = "unverified_empty"
+		rep["signed"] = false
+	} else {
+		rep["verification_status"] = "measured"
+		s.signMissionReport(rep)
+	}
+	return rep, measuredSteps
+}
+
+// mergeMissionDefaultSpec merges any structured mission-level `doc["spec"]`
+// into a step's payload without overwriting caller-supplied fields.
+func mergeMissionDefaultSpec(doc map[string]any, payload map[string]any) map[string]any {
+	out := make(map[string]any, len(payload)+4)
+	if doc != nil {
+		if defSpec, ok := doc["spec"].(map[string]any); ok {
+			for k, v := range defSpec {
+				out[k] = v
+			}
+		}
+	}
+	for k, v := range payload {
+		out[k] = v
+	}
+	return out
+}
+
+func (s *Server) executeSingleMissionStep(
+	ctx context.Context,
+	sessionID string,
+	mid string,
+	row *ledger.MissionRow,
+	doc map[string]any,
+	stepAction string,
+	payload map[string]any,
+) (ledger.MissionStepRow, error) {
+	nextIdx := row.Checkpoint + 1
+	stepID := fmt.Sprintf("stp_%s_%d", mid, nextIdx)
+	startedAt := time.Now().UTC().Format(time.RFC3339)
+
+	if s.ledger != nil && row.LeaseOwner != "" {
+		_, _ = s.ledger.RenewMissionLease(sessionID, mid, row.LeaseOwner, 5*time.Minute)
+		row.LeaseUntil = time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339)
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	stepRow := ledger.MissionStepRow{
+		StepID:    stepID,
+		MissionID: mid,
+		StepIndex: nextIdx,
+		Action:    stepAction,
+		Status:    "running",
+		Summary:   fmt.Sprintf("Server-orchestrated %s step #%d", stepAction, nextIdx),
+		StartedAt: startedAt,
+	}
+	persistedRunning := false
+	if s.ledger != nil {
+		if err := s.ledger.AppendMissionStep(stepRow); err != nil {
+			return stepRow, fmt.Errorf("failed to persist running mission step: %w", err)
+		}
+		persistedRunning = true
+	}
+
+	if row.Domain == "paper" {
+		paperOut := s.runPaperMissionStep(sessionID, mid, nextIdx, doc, payload)
+		stepRow.Status = paperOut.Status
+		stepRow.Summary = paperOut.Summary
+		stepRow.Reason = paperOut.Reason
+		stepRow.JobID = paperOut.JobID
+		if paperOut.Evidence != nil {
+			stepRow.Evidence, _ = json.Marshal(paperOut.Evidence)
+		}
+		if paperOut.Blame != nil {
+			stepRow.Blame, _ = json.Marshal(paperOut.Blame)
+		}
+		if paperOut.FoldedCard != nil {
+			stepRow.FoldedCard, _ = json.Marshal(paperOut.FoldedCard)
+		}
+	} else if anchored, handled := s.runMissionExperimentJob(ctx, sessionID, row.Domain, nextIdx, payload); handled {
+		stepRow.Status = anchored.Status
+		if anchored.Summary != "" {
+			stepRow.Summary = anchored.Summary
+		}
+		stepRow.Reason = anchored.Reason
+		stepRow.JobID = anchored.JobID
+		if anchored.Evidence != nil {
+			stepRow.Evidence, _ = json.Marshal(anchored.Evidence)
+		}
+		if anchored.Blame != nil {
+			stepRow.Blame, _ = json.Marshal(anchored.Blame)
+		}
+		if anchored.FoldedCard != nil {
+			stepRow.FoldedCard, _ = json.Marshal(anchored.FoldedCard)
+		}
+	} else if client := s.bridgeClient(); client != nil {
+		specRaw, _ := json.Marshal(map[string]any{
+			"kind":       "mission_step",
+			"mission_id": mid,
+			"domain":     row.Domain,
+			"action":     stepAction,
+			"objective":  row.Objective,
+			"step_index": nextIdx,
+			"tenant_id":  row.TenantID,
+			"payload":    payload,
+		})
+		bctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		resp, berr := client.RunExperiment(bctx, &pb.ExperimentRequest{
+			SpecJson:  string(specRaw),
+			SessionId: sessionID,
+		})
+		cancel()
+		if berr != nil {
+			stepRow.Status = "failed"
+			stepRow.Reason = berr.Error()
+		} else if resp != nil && !resp.Ok {
+			stepRow.Status = "failed"
+			stepRow.Reason = resp.ErrorMessage
+		} else if resp != nil && resp.ResultJson != "" {
+			var bridgeResult map[string]any
+			_ = json.Unmarshal([]byte(resp.ResultJson), &bridgeResult)
+			if st, _ := bridgeResult["status"].(string); st != "" {
+				stepRow.Status = st
+			}
+			if sum, _ := bridgeResult["summary"].(string); sum != "" {
+				stepRow.Summary = sum
+			}
+			if rsn, _ := bridgeResult["reason"].(string); rsn != "" {
+				stepRow.Reason = rsn
+			}
+			if jid, _ := bridgeResult["job_id"].(string); strings.TrimSpace(jid) != "" {
+				stepRow.JobID = strings.TrimSpace(jid)
+			}
+			if bl, ok := bridgeResult["blame"]; ok {
+				stepRow.Blame, _ = json.Marshal(bl)
+			}
+			if ev, ok := bridgeResult["evidence"]; ok {
+				stepRow.Evidence, _ = json.Marshal(ev)
+			}
+			if fc, ok := bridgeResult["folded_card"]; ok {
+				stepRow.FoldedCard, _ = json.Marshal(fc)
+			}
+		} else {
+			stepRow.Status = "blocked"
+			stepRow.Reason = "bridge returned empty result without measured evidence"
+		}
+	} else {
+		stepRow.Status = "blocked"
+		stepRow.Reason = "Python bridge unavailable — real domain execution required"
+		stepRow.Evidence = json.RawMessage(`{"measured":false,"reason":"bridge_unavailable"}`)
+	}
+
+	if stepRow.Status == "completed" && !stepHasMeasuredEvidence(stepRow) {
+		stepRow.Status = "blocked"
+		if stepRow.Reason == "" {
+			stepRow.Reason = "refused to mark step completed without measured evidence or job_id"
+		}
+	}
+	stepRow.EndedAt = time.Now().UTC().Format(time.RFC3339)
+
+	if s.ledger != nil {
+		if persistedRunning {
+			if err := s.ledger.UpdateMissionStep(stepRow); err != nil {
+				return stepRow, fmt.Errorf("failed to settle mission step: %w", err)
+			}
+		} else if err := s.ledger.AppendMissionStep(stepRow); err != nil {
+			return stepRow, fmt.Errorf("failed to persist mission step: %w", err)
+		}
+		_ = s.ledger.SaveMissionCheckpoint(ledger.MissionCheckpointRow{
+			CheckpointID: fmt.Sprintf("cp_%s_%d", mid, nextIdx),
+			MissionID:    mid,
+			StepIndex:    nextIdx,
+			BranchLabel:  "main",
+			State:        stepRow.FoldedCard,
+		})
+	}
+	row.Checkpoint = nextIdx
+	if stepRow.Status == "blocked" {
+		row.Status = "blocked"
+		doc["blocker"] = stepRow.Reason
+	}
+	if stepRow.Status == "completed" {
+		if missionStepLedgerAnchored(stepRow) {
+			doc["evidence_basis"] = "ledger_jobs"
+			doc["spend_basis"] = "ledger_jobs"
+			if _, ok := doc["measured_spend_usd"]; !ok || doc["measured_spend_usd"] == nil {
+				doc["measured_spend_usd"] = 0.0
+			}
+		} else if doc["evidence_basis"] == nil || doc["evidence_basis"] == "" || doc["evidence_basis"] == "none" {
+			doc["evidence_basis"] = "in_process"
+		}
+	}
+	doc["checkpoint"] = row.Checkpoint
+	doc["status"] = row.Status
+	if err := s.saveMissionDoc(*row, doc); err != nil {
+		return stepRow, fmt.Errorf("failed to update mission state after step: %w", err)
+	}
+	s.emitMissionEvent(mid, sessionID, "mission_step_recorded", map[string]any{
+		"step_id": stepID, "step_index": nextIdx, "status": stepRow.Status, "summary": stepRow.Summary, "job_id": stepRow.JobID,
+	})
+	return stepRow, nil
 }
