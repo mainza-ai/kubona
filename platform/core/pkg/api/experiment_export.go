@@ -30,7 +30,9 @@ func experimentExportKind(jobType string) bool {
 	case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run",
 		"excited_state", "reaction", "spin_chain", "thermodynamic_limit",
 		"lattice_dynamics", "conjecture_run", "hardware_experiment", "hardware_pes",
-		"qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json":
+		"qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json",
+		"qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_a",
+		"qec_campaign_b", "qec_magic_state_search":
 		return true
 	default:
 		return false

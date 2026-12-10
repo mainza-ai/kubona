@@ -104,13 +104,13 @@ def lock_cdr_native_slots(qc: Any) -> Any:
 
 
 def _exact_energy_from_state(state: np.ndarray, coeffs: dict[str, float]) -> float:
-    from qiskit.quantum_info import SparsePauliOp
+    from qiskit.quantum_info import SparsePauliOp, Statevector
 
     paulis = [(str(k).strip().upper(), float(v)) for k, v in coeffs.items() if abs(float(v)) > 0.0]
     if not paulis:
         return 0.0
     op = SparsePauliOp.from_list(paulis)
-    val = np.vdot(state, op.to_matrix() @ state)
+    val = Statevector(state).expectation_value(op)
     return float(np.real(val))
 
 
