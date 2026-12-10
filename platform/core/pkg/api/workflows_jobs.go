@@ -221,23 +221,52 @@ func floatArg(v any, def float64) float64 {
 	return def
 }
 
+func resolveWorkflowPath(expr string, ctx map[string]any) (any, error) {
+	path := strings.Split(strings.TrimSpace(expr), ".")
+	var node any = ctx
+	for _, part := range path {
+		m, ok := node.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("workflow template %q does not resolve", "{{"+expr+"}}")
+		}
+		node, ok = m[part]
+		if !ok {
+			return nil, fmt.Errorf("workflow template %q does not resolve", "{{"+expr+"}}")
+		}
+	}
+	return node, nil
+}
+
 func renderWorkflowValue(v any, ctx map[string]any) (any, error) {
 	switch x := v.(type) {
 	case string:
-		if strings.HasPrefix(x, "{{") && strings.HasSuffix(x, "}}") {
-			path := strings.Split(strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(x, "{{"), "}}")), ".")
-			var node any = ctx
-			for _, part := range path {
-				m, ok := node.(map[string]any)
-				if !ok {
-					return nil, fmt.Errorf("workflow template %q does not resolve", x)
+		if strings.HasPrefix(x, "{{") && strings.HasSuffix(x, "}}") && strings.Count(x, "{{") == 1 {
+			return resolveWorkflowPath(strings.TrimSuffix(strings.TrimPrefix(x, "{{"), "}}"), ctx)
+		}
+		if strings.Contains(x, "{{") && strings.Contains(x, "}}") {
+			var b strings.Builder
+			rest := x
+			for {
+				start := strings.Index(rest, "{{")
+				if start < 0 {
+					b.WriteString(rest)
+					break
 				}
-				node, ok = m[part]
-				if !ok {
-					return nil, fmt.Errorf("workflow template %q does not resolve", x)
+				b.WriteString(rest[:start])
+				after := rest[start+2:]
+				end := strings.Index(after, "}}")
+				if end < 0 {
+					b.WriteString(rest[start:])
+					break
 				}
+				val, err := resolveWorkflowPath(after[:end], ctx)
+				if err != nil {
+					return nil, err
+				}
+				b.WriteString(fmt.Sprint(val))
+				rest = after[end+2:]
 			}
-			return node, nil
+			return b.String(), nil
 		}
 		return x, nil
 	case map[string]any:

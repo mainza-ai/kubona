@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { approveWorkflow, planWorkflow, runWorkflow } from '@/lib/api';
+import React, { useEffect, useState } from 'react';
+import { API_BASE, apiFetch, approveWorkflow, authHeaders, planWorkflow, runWorkflow } from '@/lib/api';
 import type { WorkflowDefinition } from '@/types';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -16,6 +16,14 @@ const SAMPLE = `{
   ]
 }`;
 
+const TOOL_PRESETS = [
+  'execution/list_provider_registry',
+  'science/get_classical_anchor',
+  'science/run_vqe_simulation',
+  'qec/evaluate_code',
+  'literature/search',
+];
+
 export function WorkflowPanel({ sessionId }: { sessionId: string }) {
   const [raw, setRaw] = useState(SAMPLE);
   const [plan, setPlan] = useState<Record<string, unknown> | null>(null);
@@ -24,7 +32,72 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState<'plan' | 'run' | 'approve' | null>(null);
   const [approvalToken, setApprovalToken] = useState('');
   const [confirm, setConfirm] = useState<WorkflowDefinition | null>(null);
+  const [stepId, setStepId] = useState('s2');
+  const [stepTool, setStepTool] = useState(TOOL_PRESETS[0]);
+  const [stepArgs, setStepArgs] = useState('{}');
+  const [history, setHistory] = useState<Array<{ id: string; workflowId: string; status: string; timestamp: string }>>([]);
   const runWrite = useWriteSettlement();
+
+  useEffect(() => {
+    if (!sessionId) {
+      setHistory([]);
+      return;
+    }
+    let live = true;
+    void apiFetch(`${API_BASE}/api/events?session_id=${encodeURIComponent(sessionId)}&limit=100`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { events?: Array<{ id?: number; event_type?: string; timestamp?: string; payload?: Record<string, unknown> | string }> } | null) => {
+        if (!live || !data || !Array.isArray(data.events)) return;
+        const rows: Array<{ id: string; workflowId: string; status: string; timestamp: string }> = [];
+        for (const ev of data.events) {
+          if (!ev.event_type || !ev.event_type.includes('workflow')) continue;
+          let payload: Record<string, unknown> = {};
+          if (ev.payload && typeof ev.payload === 'object') payload = ev.payload;
+          else if (typeof ev.payload === 'string') {
+            try { payload = JSON.parse(ev.payload) as Record<string, unknown>; } catch { /* ignore */ }
+          }
+          rows.push({
+            id: String(ev.id ?? rows.length),
+            workflowId: String(payload.workflow_id ?? payload.name ?? ev.event_type),
+            status: ev.event_type,
+            timestamp: ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString() : 'recorded',
+          });
+        }
+        setHistory(rows.slice(0, 8));
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [sessionId, result]);
+
+  const appendVisualStep = () => {
+    const wf = parse();
+    if (!wf) return;
+    let parsedArgs: Record<string, unknown> = {};
+    try {
+      const candidate = JSON.parse(stepArgs || '{}') as unknown;
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsedArgs = candidate as Record<string, unknown>;
+      } else {
+        setError('Step args must be a JSON object.');
+        return;
+      }
+    } catch {
+      setError('Step args must be valid JSON.');
+      return;
+    }
+    const nextId = stepId.trim() || `s${wf.steps.length + 1}`;
+    const updated: WorkflowDefinition = {
+      ...wf,
+      steps: [...wf.steps, { id: nextId, tool: stepTool, args: parsedArgs }],
+    };
+    setRaw(JSON.stringify(updated, null, 2));
+    setStepId(`s${updated.steps.length + 1}`);
+    setStepArgs('{}');
+    setError(null);
+  };
 
   const parse = (): WorkflowDefinition | null => {
     setError(null);
@@ -111,6 +184,40 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
         <span className="text-label font-semibold text-text">Workflow planner / runner</span>
         <p className="text-[12px] text-muted">Plan validates against the tool registry. Running executes tools and reserves the declared budget — confirm with the workflow name.</p>
       </div>
+      <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-[12px]">
+        <summary className="cursor-pointer font-medium text-text">Visual step builder (appends to JSON)</summary>
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center">
+          <input
+            aria-label="Step ID"
+            value={stepId}
+            onChange={(e) => setStepId(e.target.value)}
+            placeholder="s2"
+            className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+          />
+          <select
+            aria-label="Step tool"
+            value={stepTool}
+            onChange={(e) => setStepTool(e.target.value)}
+            className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+          >
+            {TOOL_PRESETS.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <input
+            aria-label="Step args JSON"
+            value={stepArgs}
+            onChange={(e) => setStepArgs(e.target.value)}
+            placeholder='{"molecule":"H2"}'
+            className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+          />
+          <button
+            type="button"
+            onClick={appendVisualStep}
+            className="px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-text font-medium"
+          >
+            + Add step
+          </button>
+        </div>
+      </details>
       <textarea aria-label="Workflow JSON" value={raw} onChange={(e) => setRaw(e.target.value)} rows={6} spellCheck={false} className="w-full rounded-control-compact bg-field border border-border px-2 py-1 text-[12px] font-mono text-text" />
       <label className="block text-[12px] text-muted">Approval token (agent-created / approval-required workflows)
         <input aria-label="Workflow approval token" type="password" value={approvalToken} onChange={(e) => setApprovalToken(e.target.value)} className="mt-1 w-full rounded-control-compact bg-page border border-border px-2 py-1 text-[12px] font-mono text-text" />
@@ -144,6 +251,16 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
           <div>workflow {String(result.workflow_id ?? '—')} · completed {String(result.steps_completed ?? '—')} · spent ${String(result.spent_usd ?? '—')}</div>
           <div className="text-success-ink opacity-85 break-all">{JSON.stringify(result.last_results ?? {}).slice(0, 400)}</div>
         </div>
+      )}
+      {history.length > 0 && (
+        <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-[11px] font-code text-muted">
+          <summary className="cursor-pointer text-text">Persisted workflow ledger runs ({history.length})</summary>
+          <ul className="mt-1 space-y-0.5">
+            {history.map((h) => (
+              <li key={h.id}>{h.timestamp} · {h.workflowId} · {h.status}</li>
+            ))}
+          </ul>
+        </details>
       )}
       {confirm && (
         <ConfirmDialog

@@ -1908,6 +1908,7 @@ export default function Home() {
                 { id: 'circuits', label: 'Circuit Codesign' },
                 { id: 'research', label: 'Research Evidence' },
                 { id: 'missions', label: 'Mission Control' },
+                { id: 'manifold', label: 'Epistemic Manifold' },
               ],
               proofsTab,
               (id) => setProofsTab(id as ProofsTab),
@@ -1919,6 +1920,7 @@ export default function Home() {
                 { id: 'mesh', label: 'Cognitive Mesh' },
                 { id: 'guardrails', label: 'Guardrails' },
                 { id: 'models', label: 'Model Hub' },
+                { id: 'recorder', label: 'Flight Recorder' },
                 { id: 'labs', label: 'Laboratories' },
                 { id: 'settings', label: 'Sovereign Settings' },
               ],
@@ -2003,10 +2005,14 @@ export default function Home() {
               {surface === 'proofs' && proofsTab === 'circuits' && <CodesignCockpit sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'research' && <ResearchEvidencePanel sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'missions' && <MissionControlPanel sessionId={currentSessionId} />}
+              {surface === 'proofs' && proofsTab === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
               {surface === 'mesh' && meshTab === 'fleet' && <FleetRadar campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'mesh' && <CognitiveMesh campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} />}
               {surface === 'mesh' && meshTab === 'models' && <HuggingFaceModelHub />}
+              {surface === 'mesh' && meshTab === 'recorder' && (
+                <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
+              )}
               {surface === 'mesh' && meshTab === 'labs' && <LabsView />}
               </ErrorBoundary>
               {surface === 'mesh' && meshTab === 'settings' && (

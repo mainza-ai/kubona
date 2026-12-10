@@ -34,8 +34,21 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
         </button>
       </div>
       {result && (
-        <div role="status" className={`p-2 rounded-control-compact text-[12px] font-code border ${result.ok ? 'bg-success-wash border-success-edge text-success-ink' : 'bg-danger-wash border-danger-edge text-danger-ink'}`}>
-          {result.error ? `verification refused: ${result.error}` : result.ok ? 'chain clean (0 faults)' : `${result.fault_count ?? 0} fault(s) — inspect the export`}
+        <div role="status" className={`p-2 rounded-control-compact text-[12px] font-code border space-y-1.5 ${result.ok ? 'bg-success-wash border-success-edge text-success-ink' : 'bg-danger-wash border-danger-edge text-danger-ink'}`}>
+          <div>
+            {result.error ? `verification refused: ${result.error}` : result.ok ? 'chain clean (0 faults)' : `${result.fault_count ?? result.faults?.length ?? 0} fault(s) — inspect details below`}
+          </div>
+          {Array.isArray(result.faults) && result.faults.length > 0 && (
+            <ul className="list-disc pl-4 space-y-0.5 text-[11px] max-h-40 overflow-y-auto">
+              {result.faults.slice(0, 20).map((f, idx) => {
+                const rec = f && typeof f === 'object' ? (f as Record<string, unknown>) : null;
+                const label = rec
+                  ? `${rec.event_id != null ? `#${rec.event_id} ` : ''}${String(rec.reason || rec.code || rec.error || JSON.stringify(rec))}`
+                  : String(f);
+                return <li key={idx} className="break-all">{label}</li>;
+              })}
+            </ul>
+          )}
         </div>
       )}
     </div>

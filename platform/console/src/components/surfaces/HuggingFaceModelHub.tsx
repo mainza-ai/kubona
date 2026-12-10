@@ -21,6 +21,8 @@ import {
   
   
   FileCode,
+  Copy,
+  Trash2,
 } from 'lucide-react';
 import {
   searchHFModels,
@@ -28,6 +30,7 @@ import {
   startHFDownload,
   listHFDownloads,
   cancelHFDownload,
+  deleteHFDownload,
   hasOperatorBearer,
 } from '@/lib/api';
 import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
@@ -64,6 +67,8 @@ export function HuggingFaceModelHub() {
   // state, not row-level) and disables the button, so the control stays
   // actionable mid-click instead of vanishing under the cursor.
   const [cancelling, setCancelling] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [copiedPathId, setCopiedPathId] = useState<string | null>(null);
 
   const showToast = (msg: string, tone: 'info' | 'error' = 'info') => {
     if (typeof window !== 'undefined') {
@@ -202,6 +207,34 @@ export function HuggingFaceModelHub() {
     }
   };
 
+  const handleDelete = async (task: HFDownloadTask) => {
+    if (deleting !== null) return;
+    setDeleting(task.task_id);
+    try {
+      const res = await deleteHFDownload(task.task_id);
+      if (!res.ok) {
+        showToast(`Delete refused for ${task.filename}: ${res.error || 'unknown error'}`, 'error');
+      } else {
+        showToast(`Deleted local weight file ${task.filename}.`, 'info');
+        refreshDownloads();
+      }
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  const handleCopyPath = async (task: HFDownloadTask) => {
+    const targetPath = task.local_path || `~/.kubona/models/${task.repo_id}/${task.filename}`;
+    try {
+      await navigator.clipboard.writeText(targetPath);
+      setCopiedPathId(task.task_id);
+      showToast(`Copied local path: ${targetPath}`, 'info');
+      setTimeout(() => setCopiedPathId(null), 1800);
+    } catch {
+      showToast(`Path: ${targetPath}`, 'info');
+    }
+  };
+
   const quickFilters = [
     { label: 'GGUF Models', lib: 'gguf', q: 'qwen2.5-coder' },
     { label: 'Apple MLX', lib: 'mlx', q: 'mlx-community' },
@@ -317,19 +350,51 @@ export function HuggingFaceModelHub() {
                   </div>
                 </div>
 
-                {task.status === 'downloading' && (
-                  <button
-                    onClick={() => handleCancel(task.task_id)}
-                    disabled={cancelling === task.task_id}
-                    aria-label={`Cancel download ${task.filename}`}
-                    title={`Cancel download ${task.filename}`}
-                    className="px-2.5 py-1 rounded-control-compact bg-danger-wash hover:opacity-90 border border-danger-edge text-danger-ink text-label font-mono shrink-0 disabled:opacity-50"
-                  >
-                    {cancelling === task.task_id ? 'Cancelling…' : 'Cancel'}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {task.status === 'downloading' && (
+                    <button
+                      onClick={() => handleCancel(task.task_id)}
+                      disabled={cancelling === task.task_id}
+                      aria-label={`Cancel download ${task.filename}`}
+                      title={`Cancel download ${task.filename}`}
+                      className="px-2.5 py-1 rounded-control-compact bg-danger-wash hover:opacity-90 border border-danger-edge text-danger-ink text-label font-mono disabled:opacity-50"
+                    >
+                      {cancelling === task.task_id ? 'Cancelling…' : 'Cancel'}
+                    </button>
+                  )}
+                  {task.status === 'completed' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPath(task)}
+                        aria-label={`Copy local path for ${task.filename}`}
+                        title={task.local_path || 'Copy local path'}
+                        className="px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-label-secondary text-[12px] font-mono inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedPathId === task.task_id ? 'Copied' : 'Copy path'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(task)}
+                        disabled={deleting === task.task_id}
+                        aria-label={`Delete local file ${task.filename}`}
+                        className="px-2 py-1 rounded-control-compact bg-danger-wash hover:opacity-90 border border-danger-edge text-danger-ink text-[12px] font-mono inline-flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>{deleting === task.task_id ? 'Deleting…' : 'Delete'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
+          </div>
+          <div className="p-3 rounded-row bg-card border border-border text-[12px] text-muted space-y-1">
+            <div className="font-semibold text-text">Using downloaded weights with a local runner</div>
+            <p>
+              Kubona stores weights in <code className="font-mono text-text">~/.kubona/models</code> but does not run an embedded GGUF/MLX inference runtime. Load the downloaded file into your local runner (e.g., <code className="font-mono text-text">ollama create</code>, <code className="font-mono text-text">llama-server -m &lt;path&gt;</code>, LM Studio, or <code className="font-mono text-text">omlx</code>), then point <strong>Settings → Models</strong> at that local endpoint.
+            </p>
           </div>
         </div>
       )}
@@ -588,8 +653,8 @@ export function HuggingFaceModelHub() {
             {/* Modal Footer */}
             <div className="p-4 border-t border-border bg-surface flex items-center justify-between text-label text-muted">
               <span className="flex items-center space-x-1.5">
-                <CheckCircle2 className="w-4 h-4 text-success-ink" />
-                <span>Downloaded weights are immediately available for air-gapped local execution</span>
+                <CheckCircle2 className="w-4 h-4 text-info-ink" />
+                <span>Weights stream to ~/.kubona/models — load them in Ollama, LM Studio, llama.cpp, or oMLX, then configure Settings → Models</span>
               </span>
               <button
                 onClick={() => setSelectedModel(null)}

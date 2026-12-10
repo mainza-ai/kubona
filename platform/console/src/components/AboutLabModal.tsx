@@ -49,23 +49,21 @@ export function AboutLabModal({ isOpen, onClose }: AboutLabModalProps) {
         ref={modalRef}
         className="w-full max-w-xl bg-float border border-border-strong rounded-card shadow-[var(--shadow-float)] overflow-hidden transform transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] animate-in fade-in zoom-in-95 duration-150 backdrop-blur-2xl"
       >
-        {/* Apple-style Window Header with Traffic Lights */}
+        {/* Window Header */}
         <div className="h-10 px-4 border-b border-border bg-surface flex items-center justify-between select-none">
           <div className="flex items-center space-x-2">
             <button
               onClick={onClose}
               aria-label="Close dialog"
-              className="w-3 h-3 rounded-capsule bg-[#FF5F56] hover:brightness-110 active:brightness-90 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] flex items-center justify-center group"
+              className="w-6 h-6 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-muted hover:text-text transition flex items-center justify-center"
             >
-              <X className="w-2 h-2 text-black/70 opacity-0 group-hover:opacity-100 transition-opacity" />
+              <X className="w-3.5 h-3.5" />
             </button>
-            <div className="w-3 h-3 rounded-capsule bg-[#FFBD2E] opacity-75" />
-            <div className="w-3 h-3 rounded-capsule bg-[#27C93F] opacity-75" />
           </div>
           <span className="text-[12px] font-medium text-muted font-sans tracking-wide">
             About Kubona Scientific Laboratory
           </span>
-          <div className="w-12" /> {/* Balance spacer */}
+          <div className="w-6" /> {/* Balance spacer */}
         </div>
 
         {/* Modal Body */}
@@ -89,7 +87,7 @@ export function AboutLabModal({ isOpen, onClose }: AboutLabModalProps) {
                   Kubona
                 </h2>
                 <span className="text-[12px] font-mono font-bold px-2 py-0.5 rounded-capsule bg-info-wash text-info-ink border border-info-edge">
-                  OBSERVATORY PRO
+                  SOVEREIGN CONSOLE
                 </span>
               </div>
               <p className="text-label font-semibold text-accent-ink tracking-wide uppercase">
@@ -141,7 +139,7 @@ export function AboutLabModal({ isOpen, onClose }: AboutLabModalProps) {
                 PySCF FCI + Qiskit Aer
               </div>
               <div className="text-[12px] text-muted">
-                PennyLane QPD &amp; Mitiq ZNE
+                ISA-RZ CDR, VD+M3, QPD &amp; Stim/PyMatching
               </div>
             </div>
 

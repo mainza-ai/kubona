@@ -1456,16 +1456,37 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		"quantinuum":      "quantinuum_h1",
 		"rigetti":         "rigetti_aspen",
 	}
+	type declaredFleetMeta struct {
+		Qubits       *int
+		Jurisdiction string
+		ExportClass  string
+	}
+	intPtr := func(v int) *int { return &v }
+	declaredMeta := map[string]declaredFleetMeta{
+		"local-simulator":           {Qubits: intPtr(32), Jurisdiction: "LOCAL_SOVEREIGN", ExportClass: "EXEMPT"},
+		"qiskit-aer-simulator":      {Qubits: intPtr(32), Jurisdiction: "LOCAL_SOVEREIGN", ExportClass: "EXEMPT"},
+		"ibm-qiskit":                {Qubits: intPtr(156), Jurisdiction: "US_CLOUD", ExportClass: "EAR99"},
+		"dwave-annealing":           {Qubits: intPtr(64), Jurisdiction: "LOCAL_SOVEREIGN", ExportClass: "EXEMPT"},
+		"rigetti":                   {Qubits: intPtr(84), Jurisdiction: "US_CLOUD", ExportClass: "EAR99"},
+		"quantinuum":                {Qubits: intPtr(20), Jurisdiction: "US_CLOUD", ExportClass: "EAR99"},
+		"neutral-atom-quera-pasqal": {Qubits: intPtr(256), Jurisdiction: "US_EU_CLOUD", ExportClass: "EAR99"},
+		"xanadu-strawberry-fields":  {Qubits: intPtr(216), Jurisdiction: "CA_CLOUD", ExportClass: "EAR99"},
+		"ionq":                      {Qubits: intPtr(36), Jurisdiction: "US_CLOUD", ExportClass: "EAR99"},
+		"aws-braket":                {Qubits: nil, Jurisdiction: "US_CLOUD", ExportClass: "EAR99"},
+	}
 	backends := make([]map[string]any, 0, len(quantumBackendTable))
 	for _, qb := range quantumBackends() {
 		name := qb.Provider
 		if legacy, ok := legacyNames[qb.Provider]; ok {
 			name = legacy
 		}
+		meta := declaredMeta[qb.Provider]
 		status := "UNKNOWN"
 		switch {
 		case qb.Provider == "local-simulator" || qb.Provider == "qiskit-aer-simulator":
 			status = localSimStatus
+		case qb.IntegrationStatus == "catalog_not_wired":
+			status = "CATALOG_NOT_WIRED"
 		case qb.DispatchReady:
 			status = "READY"
 		case qb.CredentialState == "credentialless":
@@ -1477,7 +1498,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			"name":                  name,
 			"provider":              qb.Provider,
 			"type":                  qb.DisplayName,
-			"qubits":                nil,
+			"qubits":                meta.Qubits,
 			"t1_us":                 "unknown",
 			"avg_t1_us":             nil,
 			"avg_t2_us":             nil,
@@ -1485,6 +1506,8 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			"credential_state":      qb.CredentialState,
 			"credential_env":        qb.CredentialEnv,
 			"telemetry":             qb.Telemetry,
+			"integration_status":    qb.IntegrationStatus,
+			"live_verified":         qb.LiveVerified,
 			"catalog_verified":      nil,
 			"queue_depth":           nil,
 			"local_queue_depth":     s.jobRunner.ActiveJobCount(),
@@ -1494,8 +1517,8 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			"queue_source":          nil,
 			"queue_fetched_at":      nil,
 			"cost_per_shot":         nil,
-			"jurisdiction":          "",
-			"itar_ear":              "",
+			"jurisdiction":          meta.Jurisdiction,
+			"itar_ear":              meta.ExportClass,
 			"executable_now":        qb.Executable,
 			"dispatch_ready":        qb.DispatchReady,
 			"calibration_at":        nil,
@@ -8380,6 +8403,18 @@ func (s *Server) handleHFDownloadAction(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": taskID, "status": "cancelled"})
+		return
+	}
+	if strings.HasSuffix(path, "/delete") && r.Method == http.MethodPost {
+		taskID := strings.TrimSuffix(path, "/delete")
+		if s.hfClient == nil {
+			s.hfClient = hf.NewHubClient("")
+		}
+		if err := s.hfClient.DeleteDownload(taskID); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": taskID, "status": "deleted"})
 		return
 	}
 	http.Error(w, "unknown download action", http.StatusNotFound)

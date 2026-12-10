@@ -473,6 +473,34 @@ services:
           cpus: '${KUBONA_QEC_WORKER_CPUS:-2.0}'
           memory: ${KUBONA_QEC_WORKER_MEMORY:-4G}
 
+  # Opt-in air-gapped autoresearch sandbox runner (PC-7). Network-isolated,
+  # read-only rootfs, cap-dropped. Enable with:
+  #   docker compose --env-file .env -f platform/docker/compose.prod.yml --profile sandbox up -d
+  sandbox:
+    profiles: ["sandbox"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.bridge
+      args:
+        COMMIT: ${KUBONA_COMMIT:-unknown}
+    image: kubona/bridge:prod
+    <<: *default-hardening
+    network_mode: "none"
+    command: ["sleep", "infinity"]
+    environment:
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/.cache
+      KUBONA_ENV: "production"
+      KUBONA_AIR_GAPPED: "1"
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '${KUBONA_SANDBOX_CPUS:-1.0}'
+          memory: ${KUBONA_SANDBOX_MEMORY:-2G}
+
 volumes:
   kubona-state:
   kubona-backups:
