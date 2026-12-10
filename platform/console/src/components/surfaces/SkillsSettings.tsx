@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, FileText, ShieldCheck } from 'lucide-react';
 import { fetchSkills, installSkill, removeSkill, toggleSkill, type SkillsCatalog } from '@/domain/skills';
+import { hasOperatorBearer } from '@/lib/api';
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
@@ -135,6 +136,7 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
                       type="button"
                       disabled={busy !== null}
                       aria-pressed={skill.enabled}
+                      title={!hasOperatorBearer() ? 'Requires operator bearer token in multi-lab mode (global skill toggle).' : undefined}
                       onClick={async () => {
                         setBusy(skill.name);
                         setStatus(null);

@@ -1070,6 +1070,7 @@ export function LLMSettings() {
                     <button
                       type="button"
                       disabled={verifyingFor === pt}
+                      title={!hasOperatorBearer() ? 'Requires operator bearer token in multi-lab mode (global control-plane probe).' : undefined}
                       aria-label={`${verifyingFor === pt ? 'Checking…' : pc.is_local ? 'Test Server' : 'Test Key'} — verify ${pc.name}`}
                       onClick={() => void handleVerifyProvider(pt)}
                       className="text-[11px] font-mono px-2 py-0.5 rounded-capsule border border-info-edge bg-info-wash text-info-ink hover:opacity-90 disabled:opacity-50"

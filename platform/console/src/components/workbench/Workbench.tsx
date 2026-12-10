@@ -2010,7 +2010,7 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
         </EmptyState>
       ) : (
         viewMode === 'list' ? (
-          <div className="k-workbench-list">
+          <div className="k-workbench-list overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label="Campaign workbench objects table">
             <table>
               <caption>Campaign workbench objects — text equivalent of the canvas</caption>
               <thead><tr><th scope="col">Kind</th><th scope="col">Object</th><th scope="col">Recorded facts</th><th scope="col">Open</th></tr></thead>
