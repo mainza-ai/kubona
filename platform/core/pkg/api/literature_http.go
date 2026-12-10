@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -188,14 +189,33 @@ func (s *Server) handleAlienSamplerPropose(w http.ResponseWriter, r *http.Reques
 				})
 			}
 		}
-		if jobs, jerr := s.ledger.ListJobRecords(sessionID, 50); jerr == nil {
-			for _, j := range jobs {
-				records = append(records, map[string]any{
-					"id":          j.ID,
-					"tenant_id":   tenantID,
-					"source_kind": j.JobType,
-					"status":      j.Status,
-				})
+		if s.jobRunner != nil {
+			if jobs, jerr := s.jobRunner.ListJobs(sessionID, 50); jerr == nil {
+				for _, j := range jobs {
+					rec := map[string]any{
+						"id":          j.ID,
+						"tenant_id":   tenantID,
+						"source_kind": j.JobType,
+						"status":      j.Status,
+					}
+					var params map[string]any
+					if len(j.ParamsJSON) > 0 && json.Unmarshal(j.ParamsJSON, &params) == nil {
+						for _, k := range []string{"molecule", "ansatz", "mitigation", "backend", "requested_backend", "model", "family", "decoder", "noise_model", "bond_distance"} {
+							if v, ok := params[k]; ok && v != nil && fmt.Sprint(v) != "" {
+								rec[k] = v
+							}
+						}
+					}
+					var res map[string]any
+					if len(j.ResultJSON) > 0 && json.Unmarshal(j.ResultJSON, &res) == nil {
+						for _, k := range []string{"energy", "delta_mha", "ler", "code_name", "claimable"} {
+							if v, ok := res[k]; ok && v != nil {
+								rec[k] = v
+							}
+						}
+					}
+					records = append(records, rec)
+				}
 			}
 		}
 		if qruns, qerr := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 50}); qerr == nil {

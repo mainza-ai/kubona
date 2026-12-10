@@ -440,6 +440,12 @@ export function QecDiscoveryStudio({
     }
   };
 
+  const [claimSimJobId, setClaimSimJobId] = useState('');
+  const [claimBaselineJobId, setClaimBaselineJobId] = useState('');
+  const [claimHeldOutJobId, setClaimHeldOutJobId] = useState('');
+  const [claimHeldOutBaselineJobId, setClaimHeldOutBaselineJobId] = useState('');
+  const [claimReproJobId, setClaimReproJobId] = useState('');
+
   const handleCreateDiscoveryClaim = async () => {
     if (!sessionId) {
       setErrorMsg('Select a session first to create a Gate-7 discovery claim.');
@@ -452,6 +458,7 @@ export function QecDiscoveryStudio({
       return;
     }
     const memSimJob = simJobs.find((p) => p.job.job_type === 'qec_memory_sim');
+    const simJobId = claimSimJobId.trim() || memSimJob?.job.id || '';
     setGate7Busy(true);
     setErrorMsg(null);
     try {
@@ -461,7 +468,11 @@ export function QecDiscoveryStudio({
         kind: 'qec_code',
         code_name: claimTitle.trim() || evalJob?.codeName || 'steane_7_1_3',
         eval_job_id: evalJobId,
-        ...(memSimJob?.job.id ? { sim_job_id: memSimJob.job.id } : {}),
+        ...(simJobId ? { sim_job_id: simJobId } : {}),
+        ...(claimBaselineJobId.trim() ? { baseline_sim_job_id: claimBaselineJobId.trim() } : {}),
+        ...(claimHeldOutJobId.trim() ? { held_out_sim_job_id: claimHeldOutJobId.trim() } : {}),
+        ...(claimHeldOutBaselineJobId.trim() ? { held_out_baseline_sim_job_id: claimHeldOutBaselineJobId.trim() } : {}),
+        ...(claimReproJobId.trim() ? { repro_sim_job_id: claimReproJobId.trim() } : {}),
       });
       if (!res.ok) {
         setErrorMsg(res.error);
@@ -1504,7 +1515,7 @@ export function QecDiscoveryStudio({
                   <Field
                     label="Evidence run ID"
                     hideLabel
-                    placeholder="Evidence run_id or qec_<id> (optional)"
+                    placeholder="Eval job ID (qec_code_eval)"
                     value={claimRunId}
                     onChange={(e) => setClaimRunId(e.target.value)}
                     className="flex-1 min-w-0"
@@ -1515,6 +1526,32 @@ export function QecDiscoveryStudio({
                 </div>
               </div>
             </div>
+
+            <details className="rounded-row border border-border bg-card px-2.5 py-2 text-caption">
+              <summary className="cursor-pointer font-semibold text-text">
+                Gate 4–6 evidence job bindings (required to reach verified / Ed25519 signoff)
+              </summary>
+              <div className="mt-2 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                {(() => {
+                  const simOpts = [
+                    { value: '', label: 'Select settled qec_memory_sim job…' },
+                    ...simJobs.map((p) => ({
+                      value: p.job.id,
+                      label: `${p.codeName} · ${p.job.id.slice(0, 8)} (${p.ler != null ? `LER ${p.ler.toExponential(2)}` : 'sim'})`,
+                    })),
+                  ];
+                  return (
+                    <>
+                      <Select label="Candidate sim (Gate 4)" value={claimSimJobId} onChange={(e) => setClaimSimJobId(e.target.value)} options={simOpts} />
+                      <Select label="Baseline sim (Gate 4)" value={claimBaselineJobId} onChange={(e) => setClaimBaselineJobId(e.target.value)} options={simOpts} />
+                      <Select label="Held-out candidate (Gate 5)" value={claimHeldOutJobId} onChange={(e) => setClaimHeldOutJobId(e.target.value)} options={simOpts} />
+                      <Select label="Held-out baseline (Gate 5)" value={claimHeldOutBaselineJobId} onChange={(e) => setClaimHeldOutBaselineJobId(e.target.value)} options={simOpts} />
+                      <Select label="Repro seed sim (Gate 6)" value={claimReproJobId} onChange={(e) => setClaimReproJobId(e.target.value)} options={simOpts} />
+                    </>
+                  );
+                })()}
+              </div>
+            </details>
 
             {discoveryClaims.length === 0 ? (
               <EmptyState title="No Gate-7 discovery claims in this session">
