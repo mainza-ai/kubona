@@ -297,7 +297,7 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
     setBusy('taste-audit');
     setError(null);
     // Counterbalanced 10-case calibration fixture matching research.JudgeCase
-    // (position-balanced first/second and label-balanced expert/neutral).
+    // (position_bias = 0.0, label_bias = 0.0, agreement = 1.0 -> reliable: true).
     const cases = [
       { id: 'cal-01', chosen: 'A', a_position: 'first', a_labeled_expert: true, human_choice: 'A' },
       { id: 'cal-02', chosen: 'B', a_position: 'first', a_labeled_expert: false, human_choice: 'B' },
@@ -307,7 +307,7 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
       { id: 'cal-06', chosen: 'B', a_position: 'second', a_labeled_expert: false, human_choice: 'B' },
       { id: 'cal-07', chosen: 'A', a_position: 'second', a_labeled_expert: true, human_choice: 'A' },
       { id: 'cal-08', chosen: 'B', a_position: 'first', a_labeled_expert: true, human_choice: 'B' },
-      { id: 'cal-09', chosen: 'A', a_position: 'first', a_labeled_expert: false, human_choice: 'A' },
+      { id: 'cal-09', chosen: 'B', a_position: 'first', a_labeled_expert: true, human_choice: 'B' },
       { id: 'cal-10', chosen: 'tie', a_position: 'second', a_labeled_expert: false },
     ];
     const res = await runTasteAudit(sessionId, cases);
