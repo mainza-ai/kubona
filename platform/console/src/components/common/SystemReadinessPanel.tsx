@@ -132,7 +132,7 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
           <div>
             <div className="text-label font-semibold text-text">Context Window &amp; 3-Stage Compaction (M2)</div>
             <p className="text-caption text-muted">
-              Model-aware context pressure (`60%` Stage-1 mask · `75%` Stage-2 fold · `90%` Stage-3 checkpoint &amp; clean restart).
+              Model-aware context pressure (<code className="font-code">60%</code> Stage-1 mask · <code className="font-code">75%</code> Stage-2 fold · <code className="font-code">90%</code> Stage-3 checkpoint &amp; clean restart).
             </p>
           </div>
           <div className="flex items-center gap-1.5">

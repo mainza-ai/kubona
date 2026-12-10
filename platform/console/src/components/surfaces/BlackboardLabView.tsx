@@ -222,7 +222,31 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
     }
   };
 
-  const handleApproveProposal = async (msg: BlackboardEnvelopeRecord) => {
+  const [approvingMsgId, setApprovingMsgId] = useState<string | null>(null);
+  const [approvalEvidenceInput, setApprovalEvidenceInput] = useState('');
+
+  const handleApproveProposal = async (msg: BlackboardEnvelopeRecord, explicitEvidence?: string) => {
+    const fromMsg = Array.isArray(msg.evidence_artifact_ids)
+      ? msg.evidence_artifact_ids.map((s) => s.trim()).filter(Boolean)
+      : [];
+    const fromComposer = envArtifacts.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+    const fromExplicit = (explicitEvidence ?? '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+    const mergedEvidence = Array.from(new Set([...fromExplicit, ...fromMsg, ...fromComposer]));
+    if (mergedEvidence.length === 0) {
+      // Server enforces grounded verdicts (non-empty evidence_artifact_ids):
+      // open an inline evidence input pre-filled with the latest settled QEC run if available.
+      setApprovingMsgId(msg.message_id);
+      setErrorMsg(null);
+      if (sessionId) {
+        const runs = await fetchQecRuns({ session_id: sessionId, limit: 1 }).catch(() => []);
+        if (runs[0]?.run_id) {
+          setApprovalEvidenceInput(runs[0].run_id);
+          return;
+        }
+      }
+      setApprovalEvidenceInput('');
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -233,13 +257,15 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         author: envAuthor.trim() || 'lab-reviewer',
         author_role: 'reviewer',
         target_id: msg.message_id,
-        reason: `Approved proposal ${msg.message_id.slice(0, 10)} for execution.`,
-        evidence_artifact_ids: Array.isArray(msg.evidence_artifact_ids) ? msg.evidence_artifact_ids : [],
+        reason: `Approved proposal ${msg.message_id.slice(0, 10)} grounded by ${mergedEvidence.join(', ')}.`,
+        evidence_artifact_ids: mergedEvidence,
         body: { decision: 'approved', target_message_id: msg.message_id },
       });
       if (!res.ok) setErrorMsg(res.error);
       else {
-        setStatusMsg(`Recorded approval verdict for proposal ${msg.message_id.slice(0, 10)}.`);
+        setApprovingMsgId(null);
+        setApprovalEvidenceInput('');
+        setStatusMsg(`Recorded grounded approval verdict for proposal ${msg.message_id.slice(0, 10)}.`);
         await load();
       }
     } finally {
@@ -412,6 +438,29 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                   <pre className="rounded-chip bg-field border border-border p-2 text-[11px] font-code text-muted overflow-x-auto">
                     {JSON.stringify(m.body, null, 2)}
                   </pre>
+                )}
+                {approvingMsgId === m.message_id && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border text-caption">
+                    <Field
+                      label="Grounding evidence artifact / run ID"
+                      hideLabel
+                      placeholder="Enter grounding run_id or artifact_id (required for verdict)"
+                      value={approvalEvidenceInput}
+                      onChange={(e) => setApprovalEvidenceInput(e.target.value)}
+                      className="flex-1 min-w-[220px]"
+                    />
+                    <Button
+                      size="compact"
+                      variant="primary"
+                      disabled={busy || !approvalEvidenceInput.trim()}
+                      onClick={() => void handleApproveProposal(m, approvalEvidenceInput)}
+                    >
+                      Confirm Verdict
+                    </Button>
+                    <Button size="compact" variant="ghost" onClick={() => setApprovingMsgId(null)}>
+                      Cancel
+                    </Button>
+                  </div>
                 )}
               </div>
             ))}

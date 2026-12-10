@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { createLab, registerTenantAdminKey } from '@/lib/api';
+import { authChallenge, authLogin, createLab, registerTenantAdminKey } from '@/lib/api';
 import { getOrCreateSigner } from '@/lib/custody';
+import { signLoginChallengeWithCustody } from '@/lib/mandates';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 
@@ -37,12 +38,34 @@ export function CreateLabPanel({ onCreated }: { onCreated: () => void }) {
       const admin = await registerTenantAdminKey(labId, signer.publicKeyHex, undefined, token);
       if (admin === null) { settlement.unknown(requestId, 'lab created, admin registration transport failed'); setNotice('lab created, but admin registration transport failed. Retry with the token.'); return; }
       if ('error' in admin) { settlement.refused(requestId, admin.error); setNotice(`lab created, but admin registration refused: ${admin.error}`); return; }
-      settlement.applied(requestId, `lab ${labId} created with first admin`);
+      // PC-9 (P3-1 + P2-8): automatically sign this browser into the newly
+      // created lab via challenge-response using the just-registered Ed25519
+      // admin key so the operator doesn't need a second click and reload never
+      // races an unauthenticated GET /api/tenants.
+      let autoSignedIn = false;
+      try {
+        const ch = await authChallenge();
+        if (ch && !('error' in ch) && ch.nonce) {
+          const signed = await signLoginChallengeWithCustody(ch.nonce);
+          const loggedIn = await authLogin(labId, signed.pubkey_hex, ch.nonce, signed.signature_hex);
+          if (loggedIn && !('error' in loggedIn)) {
+            autoSignedIn = true;
+          }
+        }
+      } catch {
+        autoSignedIn = false;
+      }
+      settlement.applied(
+        requestId,
+        autoSignedIn ? `lab ${labId} created & signed in` : `lab ${labId} created with first admin`,
+      );
       setCreated(labId);
       setId('');
       setDisplayName('');
       setToken('');
-      onCreated();
+      if (autoSignedIn) {
+        onCreated();
+      }
     } catch (err) {
       settlement.unknown(requestId, err instanceof Error ? err.message : String(err));
       setNotice(`create failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -63,7 +86,7 @@ export function CreateLabPanel({ onCreated }: { onCreated: () => void }) {
       <button type="button" onClick={() => void create()} disabled={busy || !id.trim() || !token.trim()} className="px-2 py-1 rounded-control-compact bg-info-wash border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
         {busy ? 'Creating…' : 'Create lab + register admin'}
       </button>
-      {created && <p role="status" className="text-[12px] text-success-ink">Lab {created} created. Log in with this lab ID after switching lab.</p>}
+      {created && <p role="status" className="text-[12px] text-success-ink">Lab {created} created and active for this browser key.</p>}
       {notice && <p role="alert" className="text-[12px] text-warning-ink">{notice}</p>}
       {writeSettlementLabel(settlement.write) && (
         <p role="status" className="text-[12px] font-mono text-muted">{writeSettlementLabel(settlement.write)}</p>

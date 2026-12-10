@@ -115,6 +115,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [diffBaseId, setDiffBaseId] = useState('');
   const [diffReport, setDiffReport] = useState<ManuscriptDiffReport | null>(null);
   const [diffBusy, setDiffBusy] = useState(false);
+  const [signoffNeedsAck, setSignoffNeedsAck] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const downloadJson = (filename: string, payload: unknown) => {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -200,6 +202,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       setCompleteness(null);
       setDepositManifest(null);
       setDiffReport(null);
+      setSignoffNeedsAck(false);
+      setActionError(null);
       if (selectedManuscript) {
         const sch = selectedManuscript.scholarly ?? {};
         setAffiliation(typeof sch.affiliation === 'string' ? sch.affiliation : '');
@@ -275,18 +279,62 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const run = async (label: string, op: () => Promise<{ ok: true; data: ManuscriptDetail } | { ok: false; error: string }>, done: string) => {
     setBusy(label);
     setError(null);
+    setActionError(null);
     setNotice(null);
     const result = await op();
     if (!result.ok) {
       setError(result.error);
+      setActionError(result.error);
     } else {
       // The action response is authoritative for this manuscript; re-listing
       // updates the sidebar without racing a second detail read.
       setSelected(result.data);
       setNotice(done);
+      setSignoffNeedsAck(false);
       await refreshList();
     }
     setBusy(null);
+  };
+
+  const performSignoff = async (acknowledgeUnverified = false) => {
+    if (!sessionId || !selected) return { ok: false as const, error: 'No active manuscript selected.' };
+    // F-02: sign with browser WebCrypto Ed25519 custody key when available
+    // (enables lab-admin signoff without raw operator tokens), falling back
+    // to server operator-bearer signing if custody is unavailable.
+    const expiry = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    let signedExpiry = expiry;
+    let custodySig: { signer_pubkey_hex: string; signature_hex: string } | undefined;
+    try {
+      const signed = await signManuscriptWithCustody(
+        sessionId,
+        selected.manuscript.id,
+        selected.manuscript.content_hash,
+        expiry,
+      );
+      signedExpiry = signed.expiry;
+      custodySig = {
+        signer_pubkey_hex: signed.signer_pubkey_hex,
+        signature_hex: signed.signature_hex,
+      };
+    } catch {
+      custodySig = undefined;
+    }
+    const res = await signoffManuscript(
+      sessionId,
+      selected.manuscript.id,
+      selected.manuscript.content_hash,
+      custodySig ? signedExpiry : undefined,
+      custodySig,
+      acknowledgeUnverified ? { acknowledgeUnverified: true } : undefined,
+    );
+    if (!res.ok) {
+      if (res.code === 'verification_unavailable' || /acknowledge_unverified/i.test(res.error)) {
+        setSignoffNeedsAck(true);
+      }
+      return { ok: false as const, error: res.error };
+    }
+    setSignoffNeedsAck(false);
+    return res;
   };
 
   const reloadSelected = async (id: string) => {
@@ -997,37 +1045,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               variant={selected.manuscript.state === 'built' ? 'primary' : 'secondary'}
               pending={busy === 'sign'}
               disabled={selected.open_annotations > 0}
-              onClick={() => void run('sign', async () => {
-                // F-02: sign with browser WebCrypto Ed25519 custody key when available
-                // (enables lab-admin signoff without raw operator tokens), falling back
-                // to server operator-bearer signing if custody is unavailable.
-                const expiry = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-                let signedExpiry = expiry;
-                let custodySig: { signer_pubkey_hex: string; signature_hex: string } | undefined;
-                try {
-                  const signed = await signManuscriptWithCustody(
-                    sessionId,
-                    selected.manuscript.id,
-                    selected.manuscript.content_hash,
-                    expiry,
-                  );
-                  signedExpiry = signed.expiry;
-                  custodySig = {
-                    signer_pubkey_hex: signed.signer_pubkey_hex,
-                    signature_hex: signed.signature_hex,
-                  };
-                } catch {
-                  custodySig = undefined;
-                }
-                const res = await signoffManuscript(
-                  sessionId,
-                  selected.manuscript.id,
-                  selected.manuscript.content_hash,
-                  custodySig ? signedExpiry : undefined,
-                  custodySig,
-                );
-                return res.ok ? res : { ok: false as const, error: res.error };
-              }, 'Signed off cryptographically over the content hash.')}
+              onClick={() => void run('sign', () => performSignoff(false), 'Signed off cryptographically over the content hash.')}
             >
               Sign off (Ed25519)
             </Button>
@@ -1065,6 +1083,28 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               {recommendationOf(selected) === 'ACCEPT' ? 'Stage deposit' : 'Stage empirical deposit'}
             </Button>
           </div>
+
+          {(actionError || signoffNeedsAck) && (
+            <div
+              role="alert"
+              data-testid="manuscript-action-alert"
+              className="rounded-control border border-warning-edge bg-warning-wash px-3 py-2 text-label text-warning-ink space-y-2"
+            >
+              {actionError && <p>{actionError}</p>}
+              {signoffNeedsAck && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="compact"
+                    variant="primary"
+                    pending={busy === 'sign-ack'}
+                    onClick={() => void run('sign-ack', () => performSignoff(true), 'Signed off cryptographically with unverified-claim acknowledgement.')}
+                  >
+                    Acknowledge unverified claims &amp; sign off
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2 border-t border-border pt-3">
             <span className="w-full text-caption font-semibold uppercase tracking-wide text-muted">

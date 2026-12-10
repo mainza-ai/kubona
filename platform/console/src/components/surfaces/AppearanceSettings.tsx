@@ -52,7 +52,7 @@ export function AppearanceSettings() {
       </div>
 
       <div className="space-y-2">
-        <span className="k-field-label">Theme</span>
+        <span className="k-field-label block">Theme</span>
         <div className="k-segmented" role="radiogroup" aria-label="Theme mode">
           {(['dark', 'light'] as ThemeMode[]).map((mode) => (
             <button
@@ -70,7 +70,7 @@ export function AppearanceSettings() {
       </div>
 
       <div className="space-y-2">
-        <span className="k-field-label">Accent tint</span>
+        <span className="k-field-label block">Accent tint</span>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent tint">
           {TINT_OPTIONS.map((opt) => {
             const active = prefs.tint === opt.id;
@@ -100,7 +100,7 @@ export function AppearanceSettings() {
       </div>
 
       <div className="space-y-2">
-        <span className="k-field-label">Density</span>
+        <span className="k-field-label block">Density</span>
         <div className="k-segmented" role="radiogroup" aria-label="Interface density">
           {(['comfortable', 'compact'] as DensityMode[]).map((density) => (
             <button

@@ -428,7 +428,7 @@ export function EpistemicTribunalRoom({
             <h2 className="text-title-small font-bold text-text tracking-wide">
               Epistemic Tribunal Room & Swarm Deliberation
             </h2>
-            <span className={`text-[12px] font-mono uppercase px-2 py-0.5 rounded-capsule border ${
+            <span className={`text-[12px] font-mono uppercase whitespace-nowrap shrink-0 px-2 py-0.5 rounded-capsule border ${
               isSimulating
                 ? 'bg-info-wash border-info-edge text-info-ink animate-pulse'
                 : turns
