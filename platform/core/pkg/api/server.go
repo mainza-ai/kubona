@@ -2172,6 +2172,23 @@ func (s *Server) handleLiterature(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 && n <= 100 {
+			offset = n
+		}
+	}
+	sourceFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("source")))
+	if sourceFilter == "" {
+		sourceFilter = "all"
+	}
+	sortBy := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sort")))
+	if sortBy == "" {
+		sortBy = "relevance"
+	}
+	yearFrom, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("year_from")))
+	yearTo, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("year_to")))
+
 	bridge := s.bridgeClient()
 	if bridge == nil {
 		writeBridgeUnavailable(w, "literature_grounding", "bridge client is nil.")
@@ -2181,27 +2198,92 @@ func (s *Server) handleLiterature(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "forbidden", "literature grounding is blocked by the sovereign air-gap", nil)
 		return
 	}
+	fetchLimit := limit + offset
+	if sourceFilter != "all" || yearFrom > 0 || yearTo > 0 || sortBy != "relevance" {
+		if fetchLimit < 20 {
+			fetchLimit = 20
+		}
+	}
+	if fetchLimit > 25 {
+		fetchLimit = 25
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	resp, err := bridge.GroundLiterature(ctx, &pb.LiteratureGroundingRequest{
 		Query: query,
-		Limit: int32(limit),
+		Limit: int32(fetchLimit),
 	})
 	if err != nil {
 		writeBridgeUnavailable(w, "literature_grounding", "GroundLiterature RPC failed: "+err.Error())
 		return
 	}
-	records := make([]any, 0, len(resp.Records))
+	type litRec struct {
+		ID              string `json:"id"`
+		Title           string `json:"title"`
+		Authors         string `json:"authors"`
+		Abstract        string `json:"abstract"`
+		URL             string `json:"url"`
+		Source          string `json:"source"`
+		PublicationYear int32  `json:"publication_year"`
+		CitationCount   int32  `json:"citation_count"`
+	}
+	filtered := make([]litRec, 0, len(resp.Records))
 	for _, rec := range resp.Records {
-		records = append(records, map[string]any{
-			"id": rec.Id, "title": rec.Title, "authors": rec.Authors,
-			"abstract": rec.AbstractText, "url": rec.Url,
-			"publication_year": rec.PublicationYear,
-			"citation_count":   rec.CitationCount,
+		src := "openalex"
+		lowerRef := strings.ToLower(rec.Id + " " + rec.Url)
+		if strings.Contains(lowerRef, "arxiv") {
+			src = "arxiv"
+		} else if strings.Contains(lowerRef, "crossref") {
+			src = "crossref"
+		}
+		if sourceFilter != "all" && src != sourceFilter {
+			continue
+		}
+		if yearFrom > 0 && rec.PublicationYear > 0 && int(rec.PublicationYear) < yearFrom {
+			continue
+		}
+		if yearTo > 0 && rec.PublicationYear > 0 && int(rec.PublicationYear) > yearTo {
+			continue
+		}
+		filtered = append(filtered, litRec{
+			ID:              rec.Id,
+			Title:           rec.Title,
+			Authors:         rec.Authors,
+			Abstract:        rec.AbstractText,
+			URL:             rec.Url,
+			Source:          src,
+			PublicationYear: rec.PublicationYear,
+			CitationCount:   rec.CitationCount,
 		})
 	}
+	switch sortBy {
+	case "citations":
+		sort.SliceStable(filtered, func(i, j int) bool {
+			return filtered[i].CitationCount > filtered[j].CitationCount
+		})
+	case "year":
+		sort.SliceStable(filtered, func(i, j int) bool {
+			return filtered[i].PublicationYear > filtered[j].PublicationYear
+		})
+	}
+	total := len(filtered)
+	if offset > len(filtered) {
+		filtered = filtered[:0]
+	} else {
+		filtered = filtered[offset:]
+		if len(filtered) > limit {
+			filtered = filtered[:limit]
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"records": records, "cached": resp.Cached, "query": query, "redacted": query != rawQuery,
+		"records":  filtered,
+		"total":    total,
+		"offset":   offset,
+		"source":   sourceFilter,
+		"sort":     sortBy,
+		"cached":   resp.Cached,
+		"query":    query,
+		"redacted": query != rawQuery,
 	})
 }
 

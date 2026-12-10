@@ -94,6 +94,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [draftAbstract, setDraftAbstract] = useState('');
   const [documentType, setDocumentType] = useState<'academic_preprint' | 'white_paper' | 'discovery_dossier' | 'technical_report'>('academic_preprint');
   const [layoutProfile, setLayoutProfile] = useState<'single' | 'twocolumn'>('twocolumn');
+  const [venueTemplate, setVenueTemplate] = useState<'article' | 'revtex4-2' | 'nature' | 'ieee' | 'quantum'>('article');
+  const [customFigures, setCustomFigures] = useState<Array<{ name: string; content_b64: string; caption: string }>>([]);
+  const [manualDoi, setManualDoi] = useState('');
+  const [manualCiteTitle, setManualCiteTitle] = useState('');
+  const [manualCiteAuthors, setManualCiteAuthors] = useState('');
+  const [manualCiteYear, setManualCiteYear] = useState('');
   const [formalProofs, setFormalProofs] = useState<FormalVerificationEntry[] | null>(null);
   const [affiliation, setAffiliation] = useState('');
   const [correspondingAuthor, setCorrespondingAuthor] = useState('');
@@ -201,6 +207,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
         setCompetingInterests(typeof sch.competing_interests === 'string' ? sch.competing_interests : '');
         setFunding(typeof sch.funding === 'string' ? sch.funding : '');
         setLicense(typeof sch.license === 'string' && sch.license.trim() ? sch.license : 'CC-BY-4.0 / Apache-2.0');
+        const vt = typeof sch.venue_template === 'string' ? sch.venue_template : 'article';
+        if (vt === 'article' || vt === 'revtex4-2' || vt === 'nature' || vt === 'ieee' || vt === 'quantum') {
+          setVenueTemplate(vt);
+        } else {
+          setVenueTemplate('article');
+        }
         setLayoutProfile(
           selectedManuscript.layout_profile === 'single' || selectedManuscript.layout_profile === 'twocolumn'
             ? selectedManuscript.layout_profile
@@ -324,16 +336,65 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       ...(c.claim_id ? { claim_id: c.claim_id } : {}),
       ...(c.source_id ? { source_id: c.source_id } : {}),
     }));
+    const doiMatch = `${record.id || ''} ${record.url || ''}`.match(/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/i);
+    const extractedDoi = doiMatch ? doiMatch[0] : '';
     const next = [...existing, {
       key: record.id,
       title: record.title,
       authors: record.authors,
       year: String(record.publication_year ?? ''),
+      ...(extractedDoi ? { doi: extractedDoi } : {}),
       source_id: record.id,
     }];
     setLitResults([]);
     setLitQuery('');
     await saveCitations(next);
+  };
+
+  const addManualReference = async () => {
+    if (!selected) return;
+    const title = manualCiteTitle.trim();
+    const doi = manualDoi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:/i, '');
+    if (!title && !doi) {
+      setError('Enter a citation title or DOI to add a manual reference.');
+      return;
+    }
+    const existing = selected.manuscript.citations.map((c) => ({
+      key: c.key, title: c.title, authors: c.authors, year: c.year, doi: c.doi,
+      ...(c.claim_id ? { claim_id: c.claim_id } : {}),
+      ...(c.source_id ? { source_id: c.source_id } : {}),
+    }));
+    const key = doi || `ref_${Date.now()}`;
+    const next = [...existing, {
+      key,
+      title: title || doi,
+      authors: manualCiteAuthors.trim() || 'Unknown',
+      year: manualCiteYear.trim() || '',
+      ...(doi ? { doi } : {}),
+      source_id: key,
+    }];
+    setManualDoi('');
+    setManualCiteTitle('');
+    setManualCiteAuthors('');
+    setManualCiteYear('');
+    await saveCitations(next);
+  };
+
+  const handleAttachFigure = (file: File | null) => {
+    if (!file) return;
+    const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
+    if (!/\.(png|jpg|jpeg|pdf)$/i.test(safeName)) {
+      setError('Custom figures must be .png, .jpg, .jpeg, or .pdf files.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const b64 = result.includes(',') ? result.split(',', 2)[1] : result;
+      if (!b64) return;
+      setCustomFigures((prev) => [...prev.filter((f) => f.name !== safeName), { name: safeName, content_b64: b64, caption: '' }]);
+    };
+    reader.readAsDataURL(file);
   };
 
   const removeReference = async (key: string) => {
@@ -489,6 +550,19 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               { value: 'single', label: 'Single-column (preprint)' },
             ]}
           />
+          <Select
+            label="Venue template"
+            hideLabel
+            value={venueTemplate}
+            onChange={(e) => setVenueTemplate(e.target.value as 'article' | 'revtex4-2' | 'nature' | 'ieee' | 'quantum')}
+            options={[
+              { value: 'article', label: 'Venue: Standard article' },
+              { value: 'revtex4-2', label: 'Venue: APS REVTeX 4.2' },
+              { value: 'nature', label: 'Venue: Nature Portfolio' },
+              { value: 'ieee', label: 'Venue: IEEE Transactions' },
+              { value: 'quantum', label: 'Venue: Quantum Journal' },
+            ]}
+          />
           <Button
             size="compact"
             pending={busy === 'create'}
@@ -500,6 +574,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
               if (funding.trim()) scholarly.funding = funding.trim();
               if (license.trim()) scholarly.license = license.trim();
+              if (venueTemplate !== 'article') scholarly.venue_template = venueTemplate;
               const structuredAuthors = buildStructuredAuthors();
               const created = await createManuscript(sessionId, {
                 request_id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -508,6 +583,15 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 document_type: documentType,
                 layout_profile: layoutProfile,
                 auto_figures: true,
+                ...(customFigures.length > 0
+                  ? {
+                      figures: customFigures.map((f) => ({
+                        name: f.name,
+                        content_b64: f.content_b64,
+                        ...(f.caption.trim() ? { caption: f.caption.trim() } : {}),
+                      })),
+                    }
+                  : {}),
                 ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
                 ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
               });
@@ -579,6 +663,35 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   Remove
                 </Button>
               </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 space-y-2 border-t border-border pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-caption font-semibold text-muted">Custom figures for new drafts ({customFigures.length})</span>
+            <label className="cursor-pointer inline-flex items-center px-2.5 py-1 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-caption font-medium text-text">
+              <span>Attach figure (.png/.jpg/.pdf)</span>
+              <input
+                type="file"
+                accept=".png,.jpg,.jpeg,.pdf"
+                className="sr-only"
+                onChange={(e) => handleAttachFigure(e.target.files?.[0] ?? null)}
+              />
+            </label>
+          </div>
+          {customFigures.map((fig) => (
+            <div key={fig.name} className="flex flex-wrap items-end gap-2 rounded-row border border-border bg-card p-2">
+              <span className="font-mono text-caption text-text">{fig.name}</span>
+              <Field
+                label={`Caption for ${fig.name}`}
+                value={fig.caption}
+                onChange={(e) => setCustomFigures((prev) => prev.map((f) => (f.name === fig.name ? { ...f, caption: e.target.value } : f)))}
+                placeholder="Figure caption for LaTeX"
+                className="flex-1 min-w-[200px]"
+              />
+              <Button size="compact" variant="ghost" onClick={() => setCustomFigures((prev) => prev.filter((f) => f.name !== fig.name))}>
+                Remove
+              </Button>
             </div>
           ))}
         </div>
@@ -1212,6 +1325,22 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     ))}
                   </ul>
                 )}
+                <details className="rounded-control border border-border bg-surface px-2.5 py-2">
+                  <summary className="cursor-pointer text-caption font-medium text-text">
+                    Add manual reference by DOI / metadata
+                  </summary>
+                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                    <Field label="DOI" value={manualDoi} onChange={(e) => setManualDoi(e.target.value)} placeholder="10.1038/..." />
+                    <Field label="Title" value={manualCiteTitle} onChange={(e) => setManualCiteTitle(e.target.value)} placeholder="Paper title" />
+                    <Field label="Authors" value={manualCiteAuthors} onChange={(e) => setManualCiteAuthors(e.target.value)} placeholder="A. Author, B. Author" />
+                    <div className="flex items-end gap-1.5">
+                      <Field label="Year" value={manualCiteYear} onChange={(e) => setManualCiteYear(e.target.value)} placeholder="2025" />
+                      <Button size="compact" variant="secondary" pending={busy === 'citations'} onClick={() => void addManualReference()}>
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                </details>
               </div>
             )}
           </div>
@@ -1367,7 +1496,23 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     {' · '}{diffReport.sections_changed} section(s) changed
                     {diffReport.title_changed ? ' · title changed' : ''}
                     {diffReport.abstract_changed ? ' · abstract changed' : ''}
+                    {diffReport.citations_added && diffReport.citations_added.length > 0 ? ` · +${diffReport.citations_added.length} cite(s)` : ''}
+                    {diffReport.citations_removed && diffReport.citations_removed.length > 0 ? ` · -${diffReport.citations_removed.length} cite(s)` : ''}
                   </div>
+                  {diffReport.title_diff && (
+                    <div className="rounded-control border border-border bg-page p-2 font-mono text-[11px] space-y-0.5">
+                      <div className="text-danger-ink">- {diffReport.title_diff.base}</div>
+                      <div className="text-success-ink">+ {diffReport.title_diff.current}</div>
+                    </div>
+                  )}
+                  {diffReport.abstract_diff && (
+                    <details className="rounded-control border border-border bg-page px-2.5 py-1.5">
+                      <summary className="cursor-pointer font-medium text-text">Abstract line diff</summary>
+                      <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 font-mono text-[11px] whitespace-pre-wrap">
+                        {diffReport.abstract_diff}
+                      </pre>
+                    </details>
+                  )}
                   {diffReport.sections.map((sec) => (
                     <details key={sec.slug} className="rounded-control border border-border bg-page px-2.5 py-1.5">
                       <summary className="cursor-pointer flex items-center justify-between gap-2">
@@ -1379,7 +1524,11 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                           <Badge tone={sec.status === 'unchanged' ? 'neutral' : 'info'}>{sec.status}</Badge>
                         </div>
                       </summary>
-                      {(sec.base_excerpt || sec.cur_excerpt) && (
+                      {sec.unified_diff ? (
+                        <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-56 font-mono text-[11px] whitespace-pre-wrap">
+                          {sec.unified_diff}
+                        </pre>
+                      ) : (sec.base_excerpt || sec.cur_excerpt) ? (
                         <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
                           <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap">
                             {sec.base_excerpt || '—'}
@@ -1388,7 +1537,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                             {sec.cur_excerpt || '—'}
                           </pre>
                         </div>
-                      )}
+                      ) : null}
                     </details>
                   ))}
                 </div>

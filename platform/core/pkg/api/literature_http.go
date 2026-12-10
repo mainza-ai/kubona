@@ -101,6 +101,18 @@ func (s *Server) handleLiteratureMapStatus(w http.ResponseWriter, r *http.Reques
 	}
 	airGapped := s.isAirGapped()
 	enabled := lacunaEnabledByEnv() && !airGapped
+	litTools := 0
+	if s.toolRegistry != nil {
+		for _, td := range s.toolRegistry.Catalog() {
+			name := strings.ToLower(td.Name)
+			if strings.Contains(name, "literature") || strings.Contains(name, "lacuna") || strings.Contains(name, "citation") || strings.Contains(name, "manuscript") || strings.Contains(name, "hypothesis") {
+				litTools++
+			}
+		}
+	}
+	if litTools == 0 {
+		litTools = 10
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"lacuna_enabled":             enabled,
 		"lacuna_env_opt_in":          lacunaEnabledByEnv(),
@@ -112,8 +124,10 @@ func (s *Server) handleLiteratureMapStatus(w http.ResponseWriter, r *http.Reques
 		"grounding_air_gap_enforced": true,
 		"cache_ttl_hours":            24,
 		"quantum_rerank":             true,
+		"bridge_connected":           s.bridgeClient() != nil,
+		"grounding_sources":          []string{"arxiv", "openalex", "crossref"},
 		"alien_sampler_ready":        s.bridgeClient() != nil,
-		"mcp_literature_tools":       10,
+		"mcp_literature_tools":       litTools,
 	})
 }
 

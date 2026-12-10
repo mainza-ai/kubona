@@ -4753,6 +4753,7 @@ export interface ManuscriptDiffSection {
   delta_chars: number;
   base_excerpt: string;
   cur_excerpt: string;
+  unified_diff?: string;
 }
 
 export interface ManuscriptDiffReport {
@@ -4763,6 +4764,10 @@ export interface ManuscriptDiffReport {
   hash_changed: boolean;
   sections_changed: number;
   sections: ManuscriptDiffSection[];
+  title_diff?: { base: string; current: string };
+  abstract_diff?: string;
+  citations_added?: string[];
+  citations_removed?: string[];
 }
 
 export interface Manuscript {
@@ -4884,6 +4889,7 @@ export async function createManuscript(
     evidence_refs?: string[];
     proof_hash?: string;
     citations?: ManuscriptCitationInput[];
+    figures?: Array<{ name: string; content_b64: string; caption?: string }>;
     scholarly?: Record<string, string>;
     build?: boolean;
   },
