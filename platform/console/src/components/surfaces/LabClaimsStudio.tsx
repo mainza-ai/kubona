@@ -138,7 +138,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         polarity,
         evidence_run_ids: evidenceRunIds.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean),
         author: author.trim() || 'researcher',
-        status: 'executed',
+        status: 'proposed',
       });
       if (!res.ok) {
         setErrorMsg(res.error);

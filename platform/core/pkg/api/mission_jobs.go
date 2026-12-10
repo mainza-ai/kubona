@@ -82,9 +82,19 @@ func missionJobSummary(kind, jobType string, result map[string]any) string {
 			result["energy"], result["fci_exact_energy"], result["delta_mha"], result["claimable"],
 		)
 	case "qec_memory_sim":
+		dVal := result["distance"]
+		if dVal == nil {
+			dVal = result["d"]
+		}
+		if dVal == nil {
+			dVal = result["d_circ"]
+		}
+		if dVal == nil {
+			dVal = "?"
+		}
 		return fmt.Sprintf(
 			"Measured %v memory (d=%v, %v rounds, %v shots): LER=%v [%v, %v]",
-			result["code_name"], result["distance"], result["rounds"], result["shots"],
+			result["code_name"], dVal, result["rounds"], result["shots"],
 			result["ler"], result["ci_low"], result["ci_high"],
 		)
 	default:

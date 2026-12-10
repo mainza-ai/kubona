@@ -103,6 +103,17 @@ describe('MathText markdown in a real browser', () => {
     expect(container.querySelector('.katex')).toBeNull();
   });
 
+  it('preserves currency prose ($5.00 ... $0.00) without parsing it as inline LaTeX math (FS-02)', async () => {
+    const container = await renderMarkdown(
+      'Your remaining budget is **$5.00** (spent $0.00 of a $5.00 limit) and energy $\\Delta E = -1.137$.',
+    );
+    await expect.poll(() => container.querySelector('.katex') !== null).toBe(true);
+    expect(container.querySelectorAll('.katex')).toHaveLength(1);
+    expect(container.textContent).toContain('$5.00');
+    expect(container.textContent).toContain('$0.00');
+    expect(container.querySelector('strong')?.textContent).toBe('$5.00');
+  });
+
   it('marks only the supplied unverified numbers in prose', async () => {
     const container = await renderMarkdown('Energy -1.13727 Ha and a second value 5.5 Ha.', ['-1.13727']);
     const marks = container.querySelectorAll('mark');

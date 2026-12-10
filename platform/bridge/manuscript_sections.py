@@ -908,6 +908,8 @@ def _strip_latex_for_markdown(latex: str) -> str:
     s = re.sub(r"Figure~?\\ref\{[^}]*\}", "the corresponding figure", s)
     s = re.sub(r"\\ref\{[^}]*\}", "", s)
     s = re.sub(r"\\begin\{sloppypar\}|\\end\{sloppypar\}|\\FloatBarrier", "", s)
+    s = re.sub(r"\{\s*\\raggedright\s*([\s\S]*?)\\par\s*\}", r"\1", s)
+    s = re.sub(r"\\par\b\s*", "\n\n", s)
     s = re.sub(r"\\allowbreak(?:\{\})?\s*", "", s)
     s = re.sub(r"\\(?:footnotesize|scriptsize|small|raggedright|centering|noindent)\b\s*", "", s)
     s = re.sub(r"\\subsection\*?\{([^}]*)\}", r"\n### \1\n", s)

@@ -417,7 +417,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
 
   return (
     <section className="space-y-4 pb-24" aria-labelledby="publication-heading">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="publication-heading" className="text-title font-semibold">Publication</h3>
           <p className="text-label text-muted">

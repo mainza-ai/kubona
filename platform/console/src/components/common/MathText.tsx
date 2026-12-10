@@ -57,13 +57,21 @@ function protectMath(text: string, katex: KatexRenderer | null): { text: string;
   const slots: string[] = [];
   // Strip NUL bytes first so model/user prose cannot forge \u0000MATH0\u0000 placeholders.
   const sanitized = text.replace(/\u0000/g, '');
-  const protected_ = sanitized.replace(/```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^$\n]*?\$/g, (m) => {
+  // Pandoc/KaTeX currency-safe inline math: opening `$` cannot be followed by
+  // whitespace, closing `$` cannot be preceded by whitespace or immediately
+  // followed by a digit (so `$5.00 ... $0.00` stays literal currency, FS-02).
+  const protected_ = sanitized.replace(/```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$(?!\s)[^$\n]*?(?<!\s)\$(?![0-9])/g, (m) => {
     if (m.startsWith('`')) return m;
     let html: string;
     if (m.startsWith('$$')) {
       html = renderMath(m.slice(2, -2), true, katex);
     } else {
-      html = renderMath(m.slice(1, -1), false, katex);
+      const inner = m.slice(1, -1);
+      // Skip accidental currency spans like `$5.00** (spent $` or `$5.00 to $10.00`.
+      if (/^\d+(?:,\d{3})*(?:\.\d+)?(?:\*\*|[,.;:!?)])?\s+[A-Za-z(]/.test(inner)) {
+        return m;
+      }
+      html = renderMath(inner, false, katex);
     }
     slots.push(html);
     return `\u0000MATH${slots.length - 1}\u0000`;
