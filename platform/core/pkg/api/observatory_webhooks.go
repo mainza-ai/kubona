@@ -193,15 +193,24 @@ func (s *Server) handleObservatoryWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Attribute via the dispatch registry; unattributed deliveries are
-	// accepted (2xx stops the retry clock) but resolve nothing — the poll
-	// rail stays the correctness path.
-	sessID, ok := lensOpSessions.Load(evt.Data.OperationID)
-	if !ok {
+	// Attribute via the dispatch registry, falling back to persisted ledger
+	// annotations so webhook attribution survives daemon restarts. Unattributed
+	// deliveries are accepted (2xx stops the retry clock) without mutating state.
+	var sessionID string
+	if sessID, ok := lensOpSessions.Load(evt.Data.OperationID); ok {
+		sessionID, _ = sessID.(string)
+	}
+	if sessionID == "" && s.ledger != nil {
+		if foundSess, ok := s.ledger.FindSessionByLensOperationID(evt.Data.OperationID); ok {
+			sessionID = foundSess
+			lensOpSessions.Store(evt.Data.OperationID, sessionID)
+		}
+	}
+	if sessionID == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "attributed": false})
 		return
 	}
-	record, err := s.resolveLensOperation(sessID.(string), evt.Data.OperationID)
+	record, err := s.resolveLensOperation(sessionID, evt.Data.OperationID)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "attributed": true, "resolved": false, "error": err.Error()})
 		return
@@ -316,6 +325,7 @@ func (s *Server) resolveLensOperation(sessionID, opID string) (map[string]any, e
 	}
 	record := map[string]any{
 		"ok": true, "done": true,
+		"session_id":   sessionID,
 		"operation_id": opID,
 		"prompt_used":  promptUsed,
 		"asset_urls":   imageURLs,

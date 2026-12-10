@@ -169,7 +169,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 	if taskType == "" {
 		taskType = "images2PosedRGBD"
 	}
-	if isCached, cachedOpID, cachedAssetID := isCachedLensRequest(s.ledger, &req); isCached {
+	if isCached, cachedOpID, cachedAssetID, cachedAssetURL := isCachedLensRequest(s.ledger, &req); isCached {
 		idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 		if idemKey == "" {
 			idemKey = strings.TrimSpace(req.IdempotencyKey)
@@ -190,6 +190,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 			OK:             true,
 			OperationID:    cachedOpID,
 			AssetID:        cachedAssetID,
+			AssetURL:       cachedAssetURL,
 			TaskType:       taskType,
 			CostUSD:        0.0,
 			Watermark:      "SYNTHETIC LENS — WORLD LABS ATLAS",
@@ -675,17 +676,17 @@ func firstNonEmpty(vals ...string) string {
 // isCachedLensRequest checks if the request targets an existing resolved lens
 // or uploaded depth asset in this session without requesting fresh generative
 // cloud synthesis (Q-39 ruling: looking is free, probing is costly).
-func isCachedLensRequest(l *ledger.Ledger, req *ObservatoryLensRequest) (bool, string, string) {
+func isCachedLensRequest(l *ledger.Ledger, req *ObservatoryLensRequest) (bool, string, string, string) {
 	if req == nil || req.SessionID == "" {
-		return false, "", ""
+		return false, "", "", ""
 	}
 	// Explicit cached_view flag or viewing an existing depth asset with no fresh prompt
 	if !req.CachedView && (strings.TrimSpace(req.DepthAssetID) == "" || strings.TrimSpace(req.Prompt) != "") {
-		return false, "", ""
+		return false, "", "", ""
 	}
 	events, err := l.GetRecentEvents(req.SessionID, 500)
 	if err != nil {
-		return false, "", ""
+		return false, "", "", ""
 	}
 	targetDepth := strings.TrimSpace(req.DepthAssetID)
 	for _, e := range events {
@@ -698,24 +699,28 @@ func isCachedLensRequest(l *ledger.Ledger, req *ObservatoryLensRequest) (bool, s
 		}
 		opID, _ := p["operation_id"].(string)
 		assetID, _ := p["asset_id"].(string)
+		firstURL := ""
+		if urls := stringSliceFromAny(p["asset_urls"]); len(urls) > 0 {
+			firstURL = urls[0]
+		}
 
 		// Check if DepthAssetID matches a resolved asset in this session
 		if targetDepth != "" && (assetID == targetDepth || strings.Contains(fmt.Sprint(p["asset_urls"]), targetDepth)) {
-			return true, opID, assetID
+			return true, opID, assetID, firstURL
 		}
 		// If explicit CachedView requested, return the latest resolved lens operation
 		if req.CachedView {
 			if r, _ := p["resolved"].(bool); r && opID != "" {
-				return true, opID, assetID
+				return true, opID, assetID, firstURL
 			}
 			if req.IdempotencyKey != "" {
 				if idem, _ := p["idempotency_key"].(string); idem == req.IdempotencyKey && opID != "" {
-					return true, opID, assetID
+					return true, opID, assetID, firstURL
 				}
 			}
 		}
 	}
-	return false, "", ""
+	return false, "", "", ""
 }
 
 // handleObservatoryLensImage proxies an Atlas image through the daemon so the

@@ -242,6 +242,7 @@ func (s *Server) handleObservatoryLensHistory(w http.ResponseWriter, r *http.Req
 		Resolved    bool     `json:"resolved"`
 		Ephemeral   bool     `json:"ephemeral_purge,omitempty"`
 		LocalPaths  []string `json:"local_paths,omitempty"`
+		AssetURLs   []string `json:"asset_urls,omitempty"`
 	}
 	byOp := map[string]*opRec{}
 	var order []string
@@ -286,6 +287,16 @@ func (s *Server) handleObservatoryLensHistory(w http.ResponseWriter, r *http.Req
 		if ep, _ := p["ephemeral_purge"].(bool); ep {
 			rec.Ephemeral = true
 		}
+		if len(rec.LocalPaths) == 0 {
+			if lp := stringSliceFromAny(p["local_paths"]); len(lp) > 0 {
+				rec.LocalPaths = lp
+			}
+		}
+		if len(rec.AssetURLs) == 0 {
+			if au := stringSliceFromAny(p["asset_urls"]); len(au) > 0 {
+				rec.AssetURLs = au
+			}
+		}
 	}
 	// Events arrive newest-first; reverse for chronological order.
 	ops := make([]opRec, 0, len(order))
@@ -322,13 +333,43 @@ func findLensAnnotation(l *ledger.Ledger, sessionID, opID string, resolved bool)
 		if !resolved {
 			return p
 		}
-		return map[string]any{
+		out := map[string]any{
 			"ok": true, "done": true,
 			"operation_id": opID,
 			"prompt_used":  p["prompt_used"],
 		}
+		if au := stringSliceFromAny(p["asset_urls"]); len(au) > 0 {
+			out["asset_urls"] = au
+		}
+		if lp := stringSliceFromAny(p["local_paths"]); len(lp) > 0 {
+			out["local_paths"] = lp
+		}
+		return out
 	}
 	return nil
+}
+
+func stringSliceFromAny(v any) []string {
+	switch xs := v.(type) {
+	case []string:
+		out := make([]string, 0, len(xs))
+		for _, s := range xs {
+			if strings.TrimSpace(s) != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []any:
+		out := make([]string, 0, len(xs))
+		for _, item := range xs {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 const maxDownloadBytes = 64 << 20

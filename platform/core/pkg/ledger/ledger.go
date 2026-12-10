@@ -1607,6 +1607,40 @@ func (l *Ledger) GetEventsByTypes(sessionID string, eventTypes []string, limit i
 	return events, nil
 }
 
+// FindSessionByLensOperationID resolves the owning session for an Atlas lens
+// operation from persisted ledger annotations so webhook attribution survives
+// daemon restarts.
+func (l *Ledger) FindSessionByLensOperationID(opID string) (string, bool) {
+	opID = strings.TrimSpace(opID)
+	if opID == "" {
+		return "", false
+	}
+	l.lock.RLock()
+	defer l.lock.RUnlock()
+	rows, err := l.db.Query(
+		`SELECT session_id, payload FROM ledger_events WHERE event_type = 'annotation' AND payload LIKE ? ORDER BY id DESC LIMIT 20`,
+		"%"+opID+"%",
+	)
+	if err != nil {
+		return "", false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sessID, payloadStr string
+		if err := rows.Scan(&sessID, &payloadStr); err != nil {
+			continue
+		}
+		var p map[string]any
+		if err := json.Unmarshal([]byte(payloadStr), &p); err != nil {
+			continue
+		}
+		if id, _ := p["operation_id"].(string); id == opID && strings.TrimSpace(sessID) != "" {
+			return sessID, true
+		}
+	}
+	return "", false
+}
+
 // GetEventsBefore returns older events (< beforeID) in ascending order.
 // Bounded history is queried, not streamed; the console pages backwards.
 func (l *Ledger) GetEventsBefore(sessionID string, beforeID int64, limit int) ([]EventRecord, error) {

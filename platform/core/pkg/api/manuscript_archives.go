@@ -500,17 +500,108 @@ func (s *Server) handleManuscriptDiff(w http.ResponseWriter, r *http.Request, se
 			"delta_chars":  len(c.LaTeX) - len(b.LaTeX),
 			"base_excerpt": clipText(b.LaTeX, 240),
 			"cur_excerpt":  clipText(c.LaTeX, 240),
+			"unified_diff": computeUnifiedDiff(b.LaTeX, c.LaTeX, 120),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"manuscript_id":    ms.ID,
-		"against_id":       base.ID,
-		"title_changed":    ms.Title != base.Title,
-		"abstract_changed": ms.Abstract != base.Abstract,
-		"hash_changed":     ms.ContentHash != base.ContentHash,
-		"sections_changed": changedCount,
-		"sections":         diffs,
-	})
+	baseCites := map[string]string{}
+	for _, c := range base.Citations {
+		baseCites[c.Key] = c.Title
+	}
+	curCites := map[string]string{}
+	for _, c := range ms.Citations {
+		curCites[c.Key] = c.Title
+	}
+	citationsAdded := make([]string, 0)
+	citationsRemoved := make([]string, 0)
+	for k := range curCites {
+		if _, ok := baseCites[k]; !ok {
+			citationsAdded = append(citationsAdded, k)
+		}
+	}
+	for k := range baseCites {
+		if _, ok := curCites[k]; !ok {
+			citationsRemoved = append(citationsRemoved, k)
+		}
+	}
+	sort.Strings(citationsAdded)
+	sort.Strings(citationsRemoved)
+	out := map[string]any{
+		"manuscript_id":     ms.ID,
+		"against_id":        base.ID,
+		"title_changed":     ms.Title != base.Title,
+		"abstract_changed":  ms.Abstract != base.Abstract,
+		"hash_changed":      ms.ContentHash != base.ContentHash,
+		"sections_changed":  changedCount,
+		"sections":          diffs,
+		"citations_added":   citationsAdded,
+		"citations_removed": citationsRemoved,
+	}
+	if ms.Title != base.Title {
+		out["title_diff"] = map[string]string{"base": base.Title, "current": ms.Title}
+	}
+	if ms.Abstract != base.Abstract {
+		out["abstract_diff"] = computeUnifiedDiff(base.Abstract, ms.Abstract, 60)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// computeUnifiedDiff renders a deterministic line-level diff using bounded LCS.
+func computeUnifiedDiff(baseText, curText string, maxLines int) string {
+	if baseText == curText {
+		return ""
+	}
+	a := strings.Split(strings.ReplaceAll(baseText, "\r\n", "\n"), "\n")
+	b := strings.Split(strings.ReplaceAll(curText, "\r\n", "\n"), "\n")
+	if len(a) == 1 && a[0] == "" {
+		a = nil
+	}
+	if len(b) == 1 && b[0] == "" {
+		b = nil
+	}
+	// Bound DP table size so huge sections stay fast and O(1) memory.
+	const maxSeq = 300
+	if len(a) > maxSeq {
+		a = a[:maxSeq]
+	}
+	if len(b) > maxSeq {
+		b = b[:maxSeq]
+	}
+	m, n := len(a), len(b)
+	dp := make([][]int, m+1)
+	for i := range dp {
+		dp[i] = make([]int, n+1)
+	}
+	for i := m - 1; i >= 0; i-- {
+		for j := n - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
+	}
+	lines := make([]string, 0, m+n)
+	i, j := 0, 0
+	for i < m || j < n {
+		if i < m && j < n && a[i] == b[j] {
+			lines = append(lines, " "+a[i])
+			i++
+			j++
+		} else if j < n && (i == m || dp[i][j+1] >= dp[i+1][j]) {
+			lines = append(lines, "+"+b[j])
+			j++
+		} else {
+			lines = append(lines, "-"+a[i])
+			i++
+		}
+		if maxLines > 0 && len(lines) >= maxLines {
+			lines = append(lines, "... (diff truncated)")
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func parseManuscriptEvidence(raw string) map[string]any {

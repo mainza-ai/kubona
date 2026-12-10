@@ -51,21 +51,53 @@ def _init_db():
         conn.commit()
 
 
-def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
+def _reconstruct_openalex_abstract(inv_index: Any, max_chars: int = 4000) -> str:
+    """Reconstruct plain-text abstract from OpenAlex's inverted index map."""
+    if not isinstance(inv_index, dict) or not inv_index:
+        return ""
+    max_pos = -1
+    pairs: List[tuple[int, str]] = []
+    for word, positions in inv_index.items():
+        if not isinstance(word, str) or not isinstance(positions, list):
+            continue
+        for pos in positions:
+            if isinstance(pos, int) and pos >= 0:
+                pairs.append((pos, word))
+                if pos > max_pos:
+                    max_pos = pos
+    if not pairs or max_pos < 0:
+        return ""
+    tokens = [""] * min(max_pos + 1, 2000)
+    for pos, word in pairs:
+        if pos < len(tokens):
+            tokens[pos] = word
+    text = " ".join(t for t in tokens if t).strip()
+    if len(text) > max_chars:
+        return text[:max_chars].rstrip() + "..."
+    return text
+
+
+def search_arxiv(query: str, max_results: int = 5, offset: int = 0, sort: str = "relevance") -> List[Dict[str, Any]]:
     """
     Queries the official arXiv API (http://export.arxiv.org/api/query)
-    and caches results in local SQLite.
+    and caches results in local SQLite (24h TTL).
     """
     _init_db()
     clean_query = redact_outbound_text(query)
     if not clean_query:
         return []
-    query_hash = hashlib.sha256(f"arxiv:{clean_query}:{max_results}".encode()).hexdigest()
+    offset = max(0, int(offset or 0))
+    sort_norm = (sort or "relevance").strip().lower()
+    hash_key = f"arxiv:{clean_query}:{max_results}" if (offset == 0 and sort_norm == "relevance") else f"arxiv:{clean_query}:{max_results}:{offset}:{sort_norm}"
+    query_hash = hashlib.sha256(hash_key.encode()).hexdigest()
 
-    # Check cache first
+    # Check cache first (24h TTL)
     with sqlite3.connect(CACHE_DB_PATH) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT payload_json FROM literature_cache WHERE query_hash = ?", (query_hash,))
+        cursor.execute(
+            "SELECT payload_json FROM literature_cache WHERE query_hash = ? AND datetime(created_at) >= datetime('now', '-24 hours')",
+            (query_hash,),
+        )
         row = cursor.fetchone()
         if row:
             hit = json.loads(row[0])
@@ -77,7 +109,11 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
         return []
 
     # Live query (URL-encoded via urlencode while keeping httpx.get(url, timeout=) signature)
-    qs = urllib.parse.urlencode({"search_query": f"all:{clean_query}", "max_results": max_results, "sortBy": "relevance"})
+    arxiv_sort = "submittedDate" if sort_norm == "year" else "relevance"
+    params: Dict[str, Any] = {"search_query": f"all:{clean_query}", "max_results": max_results, "sortBy": arxiv_sort}
+    if offset > 0:
+        params["start"] = offset
+    qs = urllib.parse.urlencode(params)
     url = f"https://export.arxiv.org/api/query?{qs}"
     results = []
     try:
@@ -106,7 +142,7 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
                 results.append({
                     "id": paper_id,
                     "title": title,
-                    "abstract": summary[:300] + "..." if len(summary) > 300 else summary,
+                    "abstract": summary[:4000] + "..." if len(summary) > 4000 else summary,
                     "authors": authors,
                     "source": "arXiv",
                     "license": "arXiv.org perpetual non-exclusive license",
@@ -137,7 +173,7 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     if results:
         with sqlite3.connect(CACHE_DB_PATH) as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json) VALUES (?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
                 (query_hash, "arxiv", clean_query, json.dumps(results)),
             )
             conn.commit()
@@ -145,20 +181,26 @@ def search_arxiv(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     return results
 
 
-def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
+def search_openalex(query: str, max_results: int = 5, offset: int = 0, sort: str = "relevance") -> List[Dict[str, Any]]:
     """
     Queries the official OpenAlex API (https://api.openalex.org/works)
-    and caches results in local SQLite.
+    and caches results in local SQLite (24h TTL).
     """
     _init_db()
     clean_query = redact_outbound_text(query)
     if not clean_query:
         return []
-    query_hash = hashlib.sha256(f"openalex:{clean_query}:{max_results}".encode()).hexdigest()
+    offset = max(0, int(offset or 0))
+    sort_norm = (sort or "relevance").strip().lower()
+    hash_key = f"openalex:{clean_query}:{max_results}" if (offset == 0 and sort_norm == "relevance") else f"openalex:{clean_query}:{max_results}:{offset}:{sort_norm}"
+    query_hash = hashlib.sha256(hash_key.encode()).hexdigest()
 
     with sqlite3.connect(CACHE_DB_PATH) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT payload_json FROM literature_cache WHERE query_hash = ?", (query_hash,))
+        cursor.execute(
+            "SELECT payload_json FROM literature_cache WHERE query_hash = ? AND datetime(created_at) >= datetime('now', '-24 hours')",
+            (query_hash,),
+        )
         row = cursor.fetchone()
         if row:
             hit = json.loads(row[0])
@@ -169,7 +211,14 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     if _is_airgapped():
         return []
 
-    qs = urllib.parse.urlencode({"search": clean_query, "per-page": max_results})
+    params: Dict[str, Any] = {"search": clean_query, "per-page": max_results}
+    if offset > 0 and max_results > 0:
+        params["page"] = (offset // max_results) + 1
+    if sort_norm == "citations":
+        params["sort"] = "cited_by_count:desc"
+    elif sort_norm == "year":
+        params["sort"] = "publication_year:desc"
+    qs = urllib.parse.urlencode(params)
     url = f"https://api.openalex.org/works?{qs}"
     results = []
     try:
@@ -178,16 +227,18 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
             data = resp.json()
             for work in data.get("results", []):
                 title = work.get("display_name", "Untitled")
-                doi = work.get("doi", work.get("id", ""))
+                doi = work.get("doi") or work.get("id", "")
                 authorships = work.get("authorships", [])
                 authors = [a.get("author", {}).get("display_name", "") for a in authorships if a.get("author")]
                 oa_status = work.get("open_access", {}).get("oa_status", "unknown")
+                reconstructed = _reconstruct_openalex_abstract(work.get("abstract_inverted_index"))
+                abstract_text = reconstructed or f"OpenAlex record cited {work.get('cited_by_count', 0)} times."
 
                 results.append({
                     "id": doi,
                     "title": title,
-                    "abstract": f"OpenAlex record cited {work.get('cited_by_count', 0)} times.",
-                    "authors": authors[:5],
+                    "abstract": abstract_text,
+                    "authors": authors[:8],
                     "source": "OpenAlex",
                     "license": f"Open Access ({oa_status})" if oa_status != "closed" else "Proprietary",
                     # fetched_live: bytes arrived live from OpenAlex here —
@@ -208,7 +259,7 @@ def search_openalex(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     if results:
         with sqlite3.connect(CACHE_DB_PATH) as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json) VALUES (?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
                 (query_hash, "openalex", clean_query, json.dumps(results)),
             )
             conn.commit()

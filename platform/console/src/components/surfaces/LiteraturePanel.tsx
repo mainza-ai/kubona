@@ -1,18 +1,71 @@
 'use client';
 
 import React, { useState } from 'react';
-import { BookOpen, Search, ExternalLink } from 'lucide-react';
+import { BookOpen, Search, ExternalLink, Copy, Check, BookmarkPlus } from 'lucide-react';
 import { LiteratureRecord } from '@/types';
-import { API_BASE, apiFetch, authHeaders, searchLacuna } from '@/lib/api';
+import {
+  API_BASE,
+  apiFetch,
+  authHeaders,
+  fetchManuscript,
+  fetchManuscripts,
+  replaceManuscriptCitations,
+  searchLacuna,
+} from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 
-export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }) {
+type LitSource = 'all' | 'arxiv' | 'openalex' | 'lacuna';
+type LitSort = 'relevance' | 'citations' | 'year';
+
+function extractDoi(record: LiteratureRecord): string {
+  const candidates = [record.id, record.url].filter(Boolean);
+  for (const c of candidates) {
+    const m = String(c).match(/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/i);
+    if (m) return m[0];
+  }
+  return '';
+}
+
+function buildBibtex(record: LiteratureRecord): string {
+  const firstAuthor = (record.authors || 'unknown').split(',')[0]?.trim().split(/\s+/).pop() || 'ref';
+  const year = record.publication_year > 0 ? String(record.publication_year) : 'nd';
+  const slug = (record.title || 'work').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14) || 'work';
+  const key = `${firstAuthor.toLowerCase().replace(/[^a-z0-9]/g, '')}${year}${slug}`;
+  const doi = extractDoi(record);
+  const lines = [
+    `@article{${key},`,
+    `  author = {${record.authors || 'Unknown'}},`,
+    `  title = {{${record.title || 'Untitled'}}},`,
+    `  year = {${record.publication_year > 0 ? record.publication_year : 'n.d.'}},`,
+  ];
+  if (doi) lines.push(`  doi = {${doi}},`);
+  if (record.url) lines.push(`  url = {${record.url}},`);
+  lines.push('}');
+  return lines.join('\n');
+}
+
+export function LiteraturePanel({
+  initialQuery = '',
+  sessionId = null,
+}: {
+  initialQuery?: string;
+  sessionId?: string | null;
+}) {
   const [query, setQuery] = useState(initialQuery);
-  const [source, setSource] = useState<'openalex' | 'lacuna'>('openalex');
+  const [source, setSource] = useState<LitSource>('all');
+  const [sortBy, setSortBy] = useState<LitSort>('relevance');
+  const [yearFrom, setYearFrom] = useState('');
+  const [yearTo, setYearTo] = useState('');
   const [records, setRecords] = useState<LiteratureRecord[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [offset, setOffset] = useState(0);
   const [cached, setCached] = useState(false);
   const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   // Honest empty: the searchLiterature wrapper collapses transport
   // failure and genuine emptiness into the same {records: [], cached:
   // false} shape, so this panel reads res.ok itself. failed=true means
@@ -21,54 +74,68 @@ export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }
   const [failed, setFailed] = useState(false);
   const [failMessage, setFailMessage] = useState('');
 
-  async function run(e?: React.FormEvent) {
+  async function run(e?: React.FormEvent, nextOffset = 0, append = false) {
     e?.preventDefault();
     if (!query.trim() || busy) return;
     setBusy(true);
     setFailed(false);
     setFailMessage('');
+    setSaveNotice(null);
     try {
       if (source === 'lacuna') {
-        const res = await searchLacuna(query.trim(), 'papers', 5);
+        const res = await searchLacuna(query.trim(), 'papers', 8);
         if (!res.ok) {
           setRecords([]);
+          setTotal(null);
           setCached(false);
           setFailed(true);
           setFailMessage(res.airGapped
             ? 'Lacuna search blocked by the sovereign air-gap.'
             : `Lacuna search unavailable: ${res.error}`);
         } else {
-          setRecords(
-            res.results.map((item, idx) => ({
-              id: item.id || `lacuna-${idx}`,
-              title: item.title || 'Untitled Lacuna record',
-              authors: item.authors || item.kind || 'Lacuna Research',
-              publication_year: typeof item.year === 'number' ? item.year : 0,
-              citation_count: Number.NaN,
-              abstract: item.summary || '',
-              url: item.url || '',
-            })),
-          );
+          const mapped = res.results.map((item, idx) => ({
+            id: item.id || `lacuna-${idx}`,
+            title: item.title || 'Untitled Lacuna record',
+            authors: item.authors || item.kind || 'Lacuna Research',
+            publication_year: typeof item.year === 'number' ? item.year : 0,
+            citation_count: Number.NaN,
+            abstract: item.summary || '',
+            url: item.url || '',
+          }));
+          setRecords(mapped);
+          setTotal(mapped.length);
+          setOffset(0);
           setCached(false);
         }
       } else {
+        const params = new URLSearchParams({
+          query: query.trim(),
+          limit: '6',
+          offset: String(nextOffset),
+          source,
+          sort: sortBy,
+        });
+        if (yearFrom.trim()) params.set('year_from', yearFrom.trim());
+        if (yearTo.trim()) params.set('year_to', yearTo.trim());
         const res = await apiFetch(
-          `${API_BASE}/api/literature?query=${encodeURIComponent(query.trim())}&limit=5`,
-          { cache: 'no-store', headers: authHeaders() }
+          `${API_BASE}/api/literature?${params.toString()}`,
+          { cache: 'no-store', headers: authHeaders() },
         );
         if (!res.ok) {
-          setRecords([]);
+          if (!append) setRecords([]);
           setCached(false);
           setFailed(true);
         } else {
-          const data = (await res.json()) as { records?: unknown; cached?: unknown };
+          const data = (await res.json()) as { records?: unknown; cached?: unknown; total?: unknown };
           const recs = Array.isArray(data.records) ? (data.records as LiteratureRecord[]) : [];
-          setRecords(recs);
+          setRecords((prev) => (append ? [...prev, ...recs] : recs));
+          setTotal(typeof data.total === 'number' ? data.total : (append ? records.length + recs.length : recs.length));
+          setOffset(nextOffset);
           setCached(data.cached === true);
         }
       }
     } catch {
-      setRecords([]);
+      if (!append) setRecords([]);
       setCached(false);
       setFailed(true);
     } finally {
@@ -77,27 +144,128 @@ export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }
     }
   }
 
+  async function handleCopyBibtex(r: LiteratureRecord) {
+    try {
+      await navigator.clipboard.writeText(buildBibtex(r));
+      setCopiedId(r.id || r.title);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      setSaveNotice('Clipboard unavailable in this browser context.');
+    }
+  }
+
+  async function handleCiteInDraft(r: LiteratureRecord) {
+    if (!sessionId) return;
+    const key = r.id || r.title;
+    setSavingId(key);
+    setSaveNotice(null);
+    try {
+      const listed = await fetchManuscripts(sessionId);
+      if (!listed.ok) {
+        setSaveNotice(`Unable to load manuscripts: ${listed.error}`);
+        return;
+      }
+      const draft = listed.data.manuscripts.find((m) => m.state === 'draft');
+      if (!draft) {
+        setSaveNotice('Create an editable manuscript draft in Publication first to attach citations.');
+        return;
+      }
+      const detail = await fetchManuscript(sessionId, draft.id);
+      if (!detail.ok) {
+        setSaveNotice(`Unable to load draft ${draft.id}: ${detail.error}`);
+        return;
+      }
+      const existing = detail.data.manuscript.citations.map((c) => ({
+        key: c.key,
+        title: c.title,
+        authors: c.authors,
+        year: c.year,
+        doi: c.doi,
+        ...(c.claim_id ? { claim_id: c.claim_id } : {}),
+        ...(c.source_id ? { source_id: c.source_id } : {}),
+      }));
+      if (existing.some((c) => c.key === key || c.source_id === r.id)) {
+        setSaveNotice(`Already cited in draft "${draft.title}".`);
+        return;
+      }
+      const doi = extractDoi(r);
+      const next = [
+        ...existing,
+        {
+          key,
+          title: r.title,
+          authors: r.authors,
+          year: r.publication_year > 0 ? String(r.publication_year) : '',
+          ...(doi ? { doi } : {}),
+          source_id: r.id,
+        },
+      ];
+      const saved = await replaceManuscriptCitations(sessionId, draft.id, next as never);
+      if (!saved.ok) {
+        setSaveNotice(`Failed to attach citation: ${saved.error}`);
+      } else {
+        setSaveNotice(`Attached "${r.title.slice(0, 48)}" to draft "${draft.title}".`);
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  const canLoadMore = source !== 'lacuna' && total !== null && records.length < total;
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Literature source">
-        <Button
-          size="compact"
-          variant={source === 'openalex' ? 'primary' : 'ghost'}
-          aria-pressed={source === 'openalex'}
-          onClick={() => setSource('openalex')}
-        >
-          OpenAlex / Bridge
-        </Button>
-        <Button
-          size="compact"
-          variant={source === 'lacuna' ? 'primary' : 'ghost'}
-          aria-pressed={source === 'lacuna'}
-          onClick={() => setSource('lacuna')}
-        >
-          Lacuna Research
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Literature source">
+          {([
+            ['all', 'All (arXiv + OpenAlex)'],
+            ['arxiv', 'arXiv'],
+            ['openalex', 'OpenAlex'],
+            ['lacuna', 'Lacuna Research'],
+          ] as const).map(([val, label]) => (
+            <Button
+              key={val}
+              size="compact"
+              variant={source === val ? 'primary' : 'ghost'}
+              aria-pressed={source === val}
+              onClick={() => setSource(val)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        {source !== 'lacuna' && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <input
+              type="number"
+              aria-label="Year from"
+              placeholder="From yr"
+              value={yearFrom}
+              onChange={(e) => setYearFrom(e.target.value)}
+              className="w-20 px-2 py-1 rounded-control-compact bg-field border border-border text-text font-mono"
+            />
+            <input
+              type="number"
+              aria-label="Year to"
+              placeholder="To yr"
+              value={yearTo}
+              onChange={(e) => setYearTo(e.target.value)}
+              className="w-20 px-2 py-1 rounded-control-compact bg-field border border-border text-text font-mono"
+            />
+            <select
+              aria-label="Sort literature"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as LitSort)}
+              className="px-2 py-1 rounded-control-compact bg-field border border-border text-text"
+            >
+              <option value="relevance">Sort: Relevance</option>
+              <option value="citations">Sort: Most cited</option>
+              <option value="year">Sort: Newest</option>
+            </select>
+          </div>
+        )}
       </div>
-      <form onSubmit={run} className="flex items-center space-x-2">
+      <form onSubmit={(e) => void run(e, 0, false)} className="flex items-center space-x-2">
         <div className="flex items-center gap-2 flex-1 px-3 py-2 rounded-row bg-field border border-border focus-within:border-info-edge">
           <Search className="w-3.5 h-3.5 text-muted" />
           <input
@@ -105,7 +273,7 @@ export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }
             aria-label="Search literature"
             placeholder={source === 'lacuna'
               ? 'Search Lacuna frontier papers, hypotheses & directions'
-              : 'Ground this report: e.g. variational quantum eigensolver'}
+              : 'Ground this report: e.g. variational quantum eigensolver or 10.1038/...'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="flex-1 bg-transparent text-label text-text placeholder:text-faint focus:outline-none"
@@ -120,9 +288,15 @@ export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }
         </button>
       </form>
 
+      {saveNotice && (
+        <div role="status" className="text-[12px] text-info-ink bg-info-wash border border-info-edge rounded-row px-2.5 py-1.5">
+          {saveNotice}
+        </div>
+      )}
+
       {searched && !failed && (
         <div className="text-[12px] font-mono text-muted">
-          {records.length} record{records.length === 1 ? '' : 's'}
+          {records.length}{total !== null && total > records.length ? ` of ${total}` : ''} record{records.length === 1 ? '' : 's'}
           {/* Label invariant: the bridge never fabricates records, so a
               non-empty uncached result genuinely arrived live this session;
               an ok-but-empty result is "no matches" — never "unavailable". */}
@@ -141,7 +315,7 @@ export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }
           <span>{failMessage || 'search unavailable — the backend did not answer. Nothing returned, nothing assumed.'}</span>
           <button
             type="button"
-            onClick={() => void run()}
+            onClick={() => void run(undefined, 0, false)}
             disabled={busy}
             className="shrink-0 px-2.5 py-1 rounded-control-compact bg-tile hover:bg-fill-hover border border-border text-text text-[12px] font-semibold disabled:opacity-50"
           >
@@ -151,37 +325,92 @@ export function LiteraturePanel({ initialQuery = '' }: { initialQuery?: string }
       )}
 
       <div className="space-y-2">
-        {records.map((r, i) => (
-          <div
-            key={r.id || r.title || `record-${i}`}
-            className="p-3 rounded-row bg-surface border border-border space-y-1"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <span className="text-label font-semibold text-text leading-snug">{r.title || 'Untitled record'}</span>
-              {r.url && (
-                <a
-                  href={r.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 text-info-ink hover:opacity-80"
-                  aria-label={`Open ${r.title}`}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+        {records.map((r, i) => {
+          const recKey = r.id || r.title || `record-${i}`;
+          const expanded = Boolean(expandedIds[recKey]);
+          const isLong = Boolean(r.abstract && r.abstract.length > 280);
+          const displayedAbstract = isLong && !expanded ? `${r.abstract.slice(0, 280)}…` : r.abstract;
+          const doi = extractDoi(r);
+          return (
+            <div
+              key={recKey}
+              className="p-3 rounded-row bg-surface border border-border space-y-1.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-label font-semibold text-text leading-snug">{r.title || 'Untitled record'}</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyBibtex(r)}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-muted hover:text-text"
+                    title="Copy BibTeX entry"
+                  >
+                    {copiedId === recKey ? <Check className="w-3 h-3 text-success-ink" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedId === recKey ? 'Copied' : 'BibTeX'}</span>
+                  </button>
+                  {sessionId && (
+                    <button
+                      type="button"
+                      disabled={savingId === recKey}
+                      onClick={() => void handleCiteInDraft(r)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-info-ink disabled:opacity-50"
+                      title="Attach citation to the active draft manuscript"
+                    >
+                      <BookmarkPlus className="w-3 h-3" />
+                      <span>{savingId === recKey ? 'Saving…' : 'Cite'}</span>
+                    </button>
+                  )}
+                  {r.url && (
+                    <a
+                      href={r.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-info-ink hover:opacity-80"
+                      aria-label={`Open ${r.title}`}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+              <div className="text-[12px] font-mono text-muted flex flex-wrap items-center gap-2">
+                <BookOpen className="w-3 h-3" />
+                <span className="truncate max-w-[320px]">{r.authors}</span>
+                {r.publication_year > 0 && <span>· {r.publication_year}</span>}
+                <span>· {typeof r.citation_count === 'number' && Number.isFinite(r.citation_count) ? r.citation_count : '—'} citations</span>
+                {doi && <span className="text-faint">· DOI {doi}</span>}
+              </div>
+              {displayedAbstract && (
+                <div className="space-y-1">
+                  <p className="text-[12px] text-muted leading-relaxed">{displayedAbstract}</p>
+                  {isLong && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandedIds((prev) => ({ ...prev, [recKey]: !prev[recKey] }))}
+                      className="text-[11px] font-mono text-info-ink hover:underline"
+                    >
+                      {expanded ? 'Collapse abstract' : 'Show full abstract'}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
-            <div className="text-[12px] font-mono text-muted flex items-center gap-2">
-              <BookOpen className="w-3 h-3" />
-              <span className="truncate">{r.authors}</span>
-              {r.publication_year > 0 && <span>· {r.publication_year}</span>}
-              <span>· {typeof r.citation_count === 'number' && Number.isFinite(r.citation_count) ? r.citation_count : '—'} citations</span>
-            </div>
-            {r.abstract && (
-              <p className="text-[12px] text-muted leading-relaxed">{r.abstract}</p>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      {canLoadMore && (
+        <div className="flex justify-center pt-1">
+          <Button
+            size="compact"
+            variant="secondary"
+            pending={busy}
+            onClick={() => void run(undefined, offset + 6, true)}
+          >
+            Load more results
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

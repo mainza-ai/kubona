@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { CampaignExperiment, CampaignResultRef, CampaignState, PesPoint, SystematicNotebook, Job } from '@/types';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
-import { fetchExperimentExport, fetchNotebooks, fetchSessionROCrate, sendChatMessage } from '@/lib/api';
+import { API_BASE, apiFetch, authHeaders, fetchExperimentExport, fetchNotebooks, fetchSessionROCrate, sendChatMessage } from '@/lib/api';
 import { jobStatusLabel } from '@/lib/job-status';
 import { classifyJobTargetScope } from '@/lib/target-scope';
 import { numericClaimGuard } from '@/lib/resultNarrative';
@@ -378,6 +378,48 @@ export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
     return () => { live = false; };
   }, [sessionId, campaign?.notebook]);
 
+  // Hydrate persisted human review annotations from session ledger events so
+  // review prompts survive page reloads instead of vanishing on unmount.
+  useEffect(() => {
+    if (!sessionId) {
+      setAnnotations([]);
+      return;
+    }
+    let live = true;
+    void apiFetch(`${API_BASE}/api/events?session_id=${encodeURIComponent(sessionId)}&limit=100`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { events?: Array<{ id?: number; timestamp?: string; event_type?: string; payload?: Record<string, unknown> | string }> } | null) => {
+        if (!live || !data || !Array.isArray(data.events)) return;
+        const hydrated: FrameAnnotation[] = [];
+        for (const ev of data.events) {
+          const payload = asRecord(ev.payload);
+          const rawText = typeof payload?.content === 'string'
+            ? payload.content
+            : typeof payload?.message === 'string'
+              ? payload.message
+              : typeof payload?.text === 'string'
+                ? payload.text
+                : '';
+          const match = rawText.match(/^\[Human Review on ([^\]]+)\]:\s*([\s\S]+?)(?:\nPlease re-verify|$)/);
+          if (!match) continue;
+          hydrated.push({
+            id: `ledger-${ev.id ?? hydrated.length}`,
+            targetAnchor: match[1].trim(),
+            author: 'Human Scientist (Ledger)',
+            comment: match[2].trim(),
+            status: 'addressed',
+            timestamp: ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString() : 'Ledger',
+          });
+        }
+        if (hydrated.length > 0) setAnnotations(hydrated);
+      })
+      .catch(() => { /* optional ledger hydration */ });
+    return () => { live = false; };
+  }, [sessionId]);
+
   const { jobs: sessionJobs } = useJobsProjection(sessionId ?? null);
   const measuredCounts = (() => {
     if (!sessionId) return null;
@@ -435,9 +477,33 @@ export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
   const fmtEnergy = (v: number | undefined) => (v == null ? 'UNVERIFIED' : v.toFixed(5));
   const fmtDelta = (v: number | undefined) => (v == null ? 'UNVERIFIED' : v.toFixed(2));
   const provenanceShort = provenanceHash ? provenanceHash.slice(0, 24) : 'not recorded';
+  const sessionDomain = (() => {
+    const kinds = new Set<string>();
+    for (const exp of campaign?.experiments ?? []) kinds.add(exp.kind);
+    for (const job of sessionJobs) kinds.add(job.job_type);
+    const hasChem = ['vqe', 'pes', 'excited_states', 'reaction', 'vqe_hardware_loop', 'chemistry'].some((k) => kinds.has(k))
+      || Boolean(campaign?.pes_points?.length)
+      || Boolean(campaign?.classical_anchor?.fci_exact_energy != null && campaign?.notebook?.quantum_energy != null);
+    if (hasChem) return 'chemistry' as const;
+    if ([...kinds].some((k) => k.startsWith('qec_'))) return 'qec' as const;
+    if ([...kinds].some((k) => k.includes('qaoa'))) return 'qaoa' as const;
+    if ([...kinds].some((k) => k.includes('spin') || k.includes('dmrg') || k.includes('lattice'))) return 'condensed_matter' as const;
+    return 'chemistry' as const;
+  })();
+  const domainHeadline = sessionDomain === 'qec'
+    ? `Quantum Error Correction Study of ${target}`
+    : sessionDomain === 'qaoa'
+      ? `Combinatorial Optimization Study (${target})`
+      : sessionDomain === 'condensed_matter'
+        ? `Many-Body Spin & Lattice Study (${target})`
+        : `Variational Quantum Ground State of ${target} Anchored to Full Configuration Interaction`;
   const abstractNarrative = claimVerified
-    ? `We present a measured variational quantum eigensolver result for ${target}. The optimizer ${converged === false ? 'stopped at its evaluation cap (not reported as converged)' : 'reported convergence'}; the measured energy is ${fmtEnergy(groundEnergy)}${uncertaintyMHa != null ? ` ± ${uncertaintyMHa.toFixed(3)} mHa` : ''} (Delta ${fmtDelta(deltaMHa)} mHa against FCI ${fmtEnergy(fciEnergy)} Ha${belowFci ? '; point below FCI; read against uncertainty' : ''}). Claim evaluated on a computed anchor (epistemics COLLAPSED_VERIFIED).`
-    : `We present a projected variational quantum eigensolver ansatz targeting the ground-state electronic energy of ${target}. Corridor estimate ${fmtEnergy(groundEnergy)} Ha (|Delta| ${fmtDelta(deltaMHa)} mHa, not measured). No claim in this draft is verified: chemical accuracy is unclaimed until measured, and no Lean 4 verification has run.`;
+    ? sessionDomain === 'chemistry'
+      ? `We present a measured variational quantum eigensolver result for ${target}. The optimizer ${converged === false ? 'stopped at its evaluation cap (not reported as converged)' : 'reported convergence'}; the measured energy is ${fmtEnergy(groundEnergy)}${uncertaintyMHa != null ? ` ± ${uncertaintyMHa.toFixed(3)} mHa` : ''} (Delta ${fmtDelta(deltaMHa)} mHa against FCI ${fmtEnergy(fciEnergy)} Ha${belowFci ? '; point below FCI; read against uncertainty' : ''}). Claim evaluated on a computed anchor (epistemics COLLAPSED_VERIFIED).`
+      : `We present ledger-grounded ${sessionDomain.replace('_', ' ')} measurements for ${target} (epistemics COLLAPSED_VERIFIED). All figures and quantitative claims trace to settled jobs recorded in the session ledger.`
+    : sessionDomain === 'chemistry'
+      ? `We present a projected variational quantum eigensolver ansatz targeting the ground-state electronic energy of ${target}. Corridor estimate ${fmtEnergy(groundEnergy)} Ha (|Delta| ${fmtDelta(deltaMHa)} mHa, not measured). No claim in this draft is verified: chemical accuracy is unclaimed until measured, and no Lean 4 verification has run.`
+      : `We present an active ${sessionDomain.replace('_', ' ')} campaign targeting ${target}. No claim in this draft is verified until settled measurements and formal checks complete.`;
   const narrativeAllowed = [
     groundEnergy, fciEnergy, deltaMHa, uncertaintyMHa,
     campaign?.measurement?.energy, campaign?.measurement?.energy_exact,
@@ -997,7 +1063,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
                   {claimVerified && proofVerified ? 'Verified Research Finding' : 'Projected Research Draft'}
                 </span>
                 <h2 className="text-subtitle md:text-title-small font-bold text-text tracking-tight leading-snug mt-1">
-                  {campaign?.notebook?.title || `Variational Quantum Ground State of ${target} Anchored to Full Configuration Interaction`}
+                  {campaign?.notebook?.title || domainHeadline}
                 </h2>
                 <div className="flex flex-wrap items-center gap-3 text-label text-muted pt-2 font-mono">
                   <span>By Kubona Autonomous Epistemic Swarm</span>
@@ -1110,7 +1176,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
           )}
 
           {activeTab === 'literature' && (
-            <LiteraturePanel initialQuery={target} />
+            <LiteraturePanel initialQuery={target} sessionId={sessionId ?? null} />
           )}
 
           {activeTab === 'pipeline' && (
@@ -1134,7 +1200,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
             </div>
 
             <p className="text-[12px] text-muted leading-normal">
-              Prompt the agent swarm to re-verify specific derivations in session chat. This list is an ephemeral session dispatch view; durable, ledger-backed manuscript annotations live in the Publication tab.
+              Prompt the agent swarm to re-verify specific derivations in session chat. Review prompts are recorded in the session ledger and reloaded automatically; manuscript-bound annotations also live in the Publication tab.
             </p>
 
             <ClaimHistory sessionId={sessionId ?? null} />
