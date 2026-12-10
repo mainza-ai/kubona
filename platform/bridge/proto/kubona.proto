@@ -96,6 +96,7 @@ message ClassicalAnchorResponse {
   repeated double orbital_energies = 6;
   bool success = 7;
   string error_message = 8;
+  string method = 9;
 }
 
 message ClaimEvaluationRequest {
@@ -106,6 +107,8 @@ message ClaimEvaluationRequest {
   repeated string source_platforms = 5;
   int64 total_engagement = 6;
   double contradiction_signal = 7;
+  string anchor_method = 8;
+  string claim_type = 9;
 }
 
 message ClaimEvaluationResponse {
@@ -187,6 +190,8 @@ message MitigationRequest {
   string method = 2;
   repeated double scale_factors = 3;
   int32 shots = 4;
+  string pauli_coefficients_json = 5;
+  string device_name = 6;
 }
 
 message MitigationResponse {
@@ -349,6 +354,8 @@ message QuantumSubmitResponse {
 
 message QuantumJobStatusRequest {
   string job_id = 1;
+  string caller_session_id = 2;
+  string caller_tenant_id = 3;
 }
 
 message QuantumJobStatusResponse {
@@ -364,6 +371,8 @@ message QuantumJobStatusResponse {
 message QuantumCancelRequest {
   string job_id = 1;
   string reason = 2;
+  string caller_session_id = 3;
+  string caller_tenant_id = 4;
 }
 
 message QuantumCancelResponse {

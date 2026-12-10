@@ -30,7 +30,8 @@ import {
   Pencil,
   XCircle,
 } from 'lucide-react';
-import type { ChatMessage, CampaignState, RunPhase } from '@/types';
+import type { ChatMessage, CampaignState, RunPhase, CustomAgentManifest } from '@/types';
+import { decideToolApproval, fetchCustomAgents, fetchToolApprovals, type ToolApproval } from '@/lib/api';
 import { useAuthPhase } from '@/domain/auth-state';
 import { useCopilotChat, type CopilotChatController } from '@/domain/useCopilotChat';
 import { ContextReadout } from './common/ContextReadout';
@@ -119,6 +120,64 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
+  const [pendingToolApprovals, setPendingToolApprovals] = useState<ToolApproval[]>([]);
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
+  const [approvalNotice, setApprovalNotice] = useState<string | null>(null);
+  const [customAgents, setCustomAgents] = useState<CustomAgentManifest[]>([]);
+  const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+
+  useEffect(() => {
+    let live = true;
+    void fetchCustomAgents().then((list) => {
+      if (live && Array.isArray(list)) setCustomAgents(list);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId) {
+      setPendingToolApprovals([]);
+      return;
+    }
+    let live = true;
+    void fetchToolApprovals(sessionId).then((res) => {
+      if (live) setPendingToolApprovals(res?.pending ?? []);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [sessionId, chat.messages.length, chat.loading]);
+
+  const handleToolApprovalDecision = async (approval: ToolApproval, decision: 'approve' | 'deny') => {
+    if (!sessionId) return;
+    setApprovalBusyId(approval.id);
+    setApprovalNotice(null);
+    try {
+      const res = await decideToolApproval(sessionId, approval.id, decision);
+      if (!res.ok) {
+        setApprovalNotice(`Tool ${decision} failed: ${res.error}`);
+        return;
+      }
+      setPendingToolApprovals((prev) => prev.filter((item) => item.id !== approval.id));
+      if (decision === 'approve') {
+        setApprovalNotice(`Approved one-time call to ${approval.tool}. Retrying…`);
+        await chat.send(`Proceed with approved tool call ${approval.tool}.`);
+      } else {
+        setApprovalNotice(`Denied tool call ${approval.tool}.`);
+      }
+    } finally {
+      setApprovalBusyId(null);
+    }
+  };
+
+  const dispatchInput = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+    const chosen = customAgents.find((a) => a.id === selectedAgentId);
+    const finalPrompt = chosen
+      ? `[Persona: ${chosen.name}${chosen.role ? ` (${chosen.role})` : ''}] ${trimmed}`
+      : trimmed;
+    setInput('');
+    void chat.send(finalPrompt);
+  };
 
   const authPhase = useAuthPhase();
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -1109,13 +1168,50 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
           <MemoryPanel sessionId={sessionId} />
           <ProposalHistory sessionId={sessionId} />
 
+          {approvalNotice && (
+            <div role="status" className="rounded-row border border-info-edge bg-info-wash px-2.5 py-1.5 text-[12px] font-code text-info-ink">
+              {approvalNotice}
+            </div>
+          )}
+
+          {pendingToolApprovals.length > 0 && (
+            <div data-testid="copilot-tool-approvals" className="rounded-row border border-warning-edge bg-warning-wash p-2.5 space-y-2 text-[12px]">
+              <div className="font-semibold text-warning-ink">
+                One-time tool approval required ({pendingToolApprovals.length})
+              </div>
+              {pendingToolApprovals.slice(0, 3).map((item) => (
+                <div key={item.id} className="rounded-control border border-border bg-surface p-2 space-y-1.5">
+                  <div className="font-code text-text font-semibold">{item.tool}</div>
+                  {item.args && (
+                    <pre className="text-[11px] font-code text-muted overflow-x-auto max-h-20">{item.args}</pre>
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={approvalBusyId === item.id}
+                      onClick={() => void handleToolApprovalDecision(item, 'approve')}
+                      className="px-2 py-0.5 rounded-control-compact bg-success-wash border border-success-edge text-success-ink font-semibold disabled:opacity-50"
+                    >
+                      Approve &amp; Retry
+                    </button>
+                    <button
+                      type="button"
+                      disabled={approvalBusyId === item.id}
+                      onClick={() => void handleToolApprovalDecision(item, 'deny')}
+                      className="px-2 py-0.5 rounded-control-compact bg-danger-wash border border-danger-edge text-danger-ink font-semibold disabled:opacity-50"
+                    >
+                      Deny
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const textToSend = input.trim();
-              if (!textToSend) return;
-              setInput('');
-              void chat.send(textToSend);
+              dispatchInput(input);
             }}
             className="relative bg-surface border border-border rounded-card p-2 focus-within:border-accent-edge transition-[color,background-color,border-color,box-shadow,opacity,transform,filter]"
           >
@@ -1151,10 +1247,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                  const textToSend = input.trim();
-                  if (!textToSend) return;
-                  setInput('');
-                  void chat.send(textToSend);
+                  dispatchInput(input);
                 }
               }}
               placeholder="Command swarm, query proofs, or adjust target..."
@@ -1188,6 +1281,19 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                   </button>
                 </Tip>
                 <span className="text-[12px] font-code text-muted ml-1">⌘K</span>
+                {customAgents.length > 0 && (
+                  <select
+                    aria-label="Custom agent persona"
+                    value={selectedAgentId}
+                    onChange={(e) => setSelectedAgentId(e.target.value)}
+                    className="ml-1 max-w-[140px] rounded-control-compact bg-field border border-border px-1.5 py-0.5 text-[11px] font-code text-text"
+                  >
+                    <option value="">Default copilot</option>
+                    {customAgents.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                )}
                 <ContextReadout sessionId={sessionId} refreshKey={messages.length} />
               </div>
               <Tip label={streamingId ? 'Stop generation' : 'Send directive'} position="top">

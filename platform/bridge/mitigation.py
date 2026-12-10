@@ -69,28 +69,128 @@ def _shot_std_z(z: float, shots: int) -> float:
     return float(math.sqrt(var))
 
 
-def _strip_to_unitary(qc: Any) -> Any:
-    unitary = qc.copy()
-    unitary.remove_final_measurements(inplace=True)
-    clean_u = QuantumCircuit(unitary.num_qubits)
-    for inst in unitary.data:
-        name = getattr(inst.operation, "name", "")
-        if name in ("measure", "barrier", "reset", "delay"):
+def _validate_pauli_coefficients(
+    pauli_coefficients: Dict[str, float],
+    n_qubits: int,
+) -> Dict[str, float]:
+    """Validate and normalize a multi-term Pauli Hamiltonian mapping."""
+    if not isinstance(pauli_coefficients, dict) or not pauli_coefficients:
+        raise ValueError("pauli_coefficients must be a non-empty dict of {pauli: coeff}")
+    cleaned: Dict[str, float] = {}
+    for raw_k, raw_v in pauli_coefficients.items():
+        label = str(raw_k).strip().upper()
+        if len(label) != n_qubits or any(ch not in ("I", "X", "Y", "Z") for ch in label):
+            raise ValueError(
+                f"invalid Pauli label {raw_k!r}: expected length {n_qubits} over {{I,X,Y,Z}}"
+            )
+        val = float(raw_v)
+        if not math.isfinite(val):
+            raise ValueError(f"non-finite coefficient for Pauli {label!r}")
+        cleaned[label] = cleaned.get(label, 0.0) + val
+    return cleaned
+
+
+def _group_qwc_paulis(pauli_coeffs: Dict[str, float], n_qubits: int) -> List[tuple[List[str], List[tuple[str, float]]]]:
+    """Group Pauli terms into qubit-wise commuting (QWC) measurement bases."""
+    groups: List[tuple[List[str], List[tuple[str, float]]]] = []
+    for label, coeff in pauli_coeffs.items():
+        if set(label) == {"I"}:
             continue
-        qargs = [unitary.find_bit(q).index for q in inst.qubits]
-        clean_u.append(inst.operation, qargs)
-    return clean_u
+        placed = False
+        for basis, terms in groups:
+            compatible = True
+            for q, ch in enumerate(label[::-1]):
+                if ch != "I" and basis[q] != "I" and basis[q] != ch:
+                    compatible = False
+                    break
+            if compatible:
+                for q, ch in enumerate(label[::-1]):
+                    if ch != "I":
+                        basis[q] = ch
+                terms.append((label, coeff))
+                placed = True
+                break
+        if not placed:
+            basis = ["I"] * n_qubits
+            for q, ch in enumerate(label[::-1]):
+                if ch != "I":
+                    basis[q] = ch
+            groups.append((basis, [(label, coeff)]))
+    return groups
 
 
-def _folded_counts(qc: Any, scale: float, sim: Any, shots: int, seed: int = 7) -> Dict[str, int]:
-    """Stratified barrier-protected local folding preserving ideal unitary action
-    and scaling 1Q and 2Q gates proportionally without tail-slice kinks."""
+def _counts_to_group_expectation(
+    counts: Dict[str, int],
+    terms: List[tuple[str, float]],
+) -> tuple[float, float]:
+    """Return (group_mean, group_variance_of_mean) from raw shot counts with exact QWC covariance."""
+    total = sum(counts.values())
+    if total <= 0:
+        raise ValueError("empty counts: cannot compute Pauli expectation")
+    sum_y = 0.0
+    sum_y2 = 0.0
+    for bitstring, count in counts.items():
+        bits = bitstring.replace(" ", "")
+        y = 0.0
+        for label, coeff in terms:
+            parity = 0
+            for q, ch in enumerate(label[::-1]):
+                if ch != "I":
+                    if bits[-(q + 1)] == "1":
+                        parity ^= 1
+            y += coeff * (1.0 if parity == 0 else -1.0)
+        sum_y += count * y
+        sum_y2 += count * (y * y)
+    mean = sum_y / float(total)
+    if total <= 1:
+        return float(mean), 0.0
+    sample_var = max(0.0, (sum_y2 - float(total) * mean * mean) / float(total - 1))
+    return float(mean), float(sample_var / float(total))
+
+
+def _rotate_and_measure_for_basis(clean_u: Any, basis: List[str]) -> Any:
+    rot = clean_u.copy()
+    for q, ch in enumerate(basis):
+        if ch == "X":
+            rot.h(q)
+        elif ch == "Y":
+            rot.sdg(q)
+            rot.h(q)
+    rot.measure_all()
+    return rot
+
+
+def _measure_pauli_expectation(
+    clean_u: Any,
+    pauli_coeffs: Dict[str, float],
+    sim: Any,
+    shots: int,
+    seed: int = 7,
+) -> tuple[float, float]:
+    """Measure multi-term Pauli Hamiltonian <H> = sum_P c_P <P> via QWC-grouped circuits."""
+    n_qubits = int(clean_u.num_qubits)
+    id_label = "I" * n_qubits
+    const_term = float(pauli_coeffs.get(id_label, 0.0))
+    groups = _group_qwc_paulis(pauli_coeffs, n_qubits)
+    if not groups:
+        return const_term, 0.0
+    circs = [_rotate_and_measure_for_basis(clean_u, basis) for basis, _terms in groups]
+    res = sim.run(circs, shots=shots, seed_simulator=int(seed)).result()
+    total_mean = const_term
+    total_var = 0.0
+    for idx, (_basis, terms) in enumerate(groups):
+        cnts = dict(res.get_counts(idx))
+        g_mean, g_var = _counts_to_group_expectation(cnts, terms)
+        total_mean += g_mean
+        total_var += g_var
+    return float(total_mean), float(math.sqrt(max(0.0, total_var)))
+
+
+def _build_folded_unitary(qc: Any, scale: float) -> Any:
+    """Build barrier-protected stratified folded unitary circuit (no measurements)."""
     clean_u = _strip_to_unitary(qc)
     if scale <= 1.0 or len(clean_u.data) == 0:
-        out = clean_u.copy()
-        out.measure_all()
-        return dict(sim.run(out, shots=shots, seed_simulator=seed).result().get_counts())
-
+        return clean_u.copy()
     full_folds = int((scale - 1.0) // 2.0)
     rem_frac = ((scale - 1.0) - 2.0 * full_folds) / 2.0  # in [0, 1)
     idx_1q = [i for i, inst in enumerate(clean_u.data) if len(inst.qubits) == 1]
@@ -111,7 +211,26 @@ def _folded_counts(qc: Any, scale: float, sim: Any, shots: int, seed: int = 7) -
                 folded.append(inv_op, qargs)
                 folded.barrier(qargs)
                 folded.append(inst.operation, qargs)
+    return folded
 
+
+def _strip_to_unitary(qc: Any) -> Any:
+    unitary = qc.copy()
+    unitary.remove_final_measurements(inplace=True)
+    clean_u = QuantumCircuit(unitary.num_qubits)
+    for inst in unitary.data:
+        name = getattr(inst.operation, "name", "")
+        if name in ("measure", "barrier", "reset", "delay"):
+            continue
+        qargs = [unitary.find_bit(q).index for q in inst.qubits]
+        clean_u.append(inst.operation, qargs)
+    return clean_u
+
+
+def _folded_counts(qc: Any, scale: float, sim: Any, shots: int, seed: int = 7) -> Dict[str, int]:
+    """Stratified barrier-protected local folding preserving ideal unitary action
+    and scaling 1Q and 2Q gates proportionally without tail-slice kinks."""
+    folded = _build_folded_unitary(qc, scale)
     folded.measure_all()
     return dict(sim.run(folded, shots=shots, seed_simulator=seed).result().get_counts())
 
@@ -146,6 +265,7 @@ def _run_quasi_prob_pec(
     *,
     seed: int = 7,
     max_gamma_total: float = MAX_PEC_GAMMA_TOTAL_V1,
+    pauli_coeffs: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """Genuine Monte Carlo quasi-probability PEC for local 1Q/2Q depolarizing noise.
 
@@ -232,19 +352,41 @@ def _run_quasi_prob_pec(
                         pa, pb = _PAULIS_2Q[choice]
                         _append_pauli(traj, pa, gqs[0], ideal_virtual=True)
                         _append_pauli(traj, pb, gqs[1], ideal_virtual=True)
-        traj.measure_all()
+        if pauli_coeffs is None:
+            traj.measure_all()
         circuits_to_run.append(traj)
         signs.append(sign)
 
     # Note: inserted Pauli recovery gates are themselves noiseless in exact quasi-probability
     # composition (or compiled into adjacent virtual/1Q frames in hardware Pauli twirling).
     # Running the batch on the noisy simulator gives the genuine Monte Carlo PEC distribution.
-    batch_res = sim.run(circuits_to_run, shots=shots_per_sample, seed_simulator=int(seed)).result()
     weighted_vals = np.empty(n_samples, dtype=float)
-    for j in range(n_samples):
-        cnts = dict(batch_res.get_counts(j))
-        z_j = _z_expectation(cnts)
-        weighted_vals[j] = gamma_total_norm * signs[j] * z_j
+    if pauli_coeffs is None:
+        batch_res = sim.run(circuits_to_run, shots=shots_per_sample, seed_simulator=int(seed)).result()
+        for j in range(n_samples):
+            cnts = dict(batch_res.get_counts(j))
+            z_j = _z_expectation(cnts)
+            weighted_vals[j] = gamma_total_norm * signs[j] * z_j
+    else:
+        id_label = "I" * n_qubits
+        const_term = float(pauli_coeffs.get(id_label, 0.0))
+        groups = _group_qwc_paulis(pauli_coeffs, n_qubits)
+        if not groups:
+            weighted_vals.fill(const_term)
+        else:
+            expanded: List[Any] = []
+            for traj in circuits_to_run:
+                for basis, _terms in groups:
+                    expanded.append(_rotate_and_measure_for_basis(traj, basis))
+            batch_res = sim.run(expanded, shots=shots_per_sample, seed_simulator=int(seed)).result()
+            n_g = len(groups)
+            for j in range(n_samples):
+                val_j = 0.0
+                for g_idx, (_basis, terms) in enumerate(groups):
+                    cnts = dict(batch_res.get_counts(j * n_g + g_idx))
+                    g_mean, _g_var = _counts_to_group_expectation(cnts, terms)
+                    val_j += g_mean
+                weighted_vals[j] = const_term + gamma_total_norm * signs[j] * val_j
 
     mitigated_raw = float(np.mean(weighted_vals))
     se_pec = float(np.std(weighted_vals, ddof=1) / math.sqrt(float(n_samples)))
@@ -270,13 +412,14 @@ def _run_near_clifford_cdr(
     shots: int,
     *,
     seed: int = 7,
+    pauli_coeffs: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
-    """Real structure-preserving near-Clifford CDR for <Z_0> via ``kubona.mitigation.cdr``.
+    """Real structure-preserving near-Clifford CDR via ``kubona.mitigation.cdr``.
 
     Generates near-Clifford training circuits sharing the exact 2Q gate topology of
     ``clean_u`` (when ``clean_u`` has no parametric rotations, e.g., a pure-Clifford Bell
     circuit, constructs structurally identical Clifford/single-rotation probe states spanning
-    ``<Z_0> in [-1, +1]`` with identical 2Q skeleton so the affine noise map is well-conditioned
+    the observable range with identical 2Q skeleton so the affine noise map is well-conditioned
     without leaking the target circuit). Fits exact errors-in-variables / Deming regression
     with CPTP slope diagnostics.
     """
@@ -284,7 +427,7 @@ def _run_near_clifford_cdr(
 
     n_q = int(clean_u.num_qubits)
     z0_label = "I" * (n_q - 1) + "Z"
-    coeffs = {z0_label: 1.0}
+    coeffs = dict(pauli_coeffs) if pauli_coeffs is not None else {z0_label: 1.0}
     train_circuits: List[Any] = []
     train_exact: List[float] = []
 
@@ -301,10 +444,10 @@ def _run_near_clifford_cdr(
     except ValueError:
         # Pure-Clifford target (e.g., Bell state with H + CX): insert a matched
         # single-qubit probe layer at the start (identical 2Q skeleton!) spanning
-        # <Z_0> across [-1, +1] while excluding the unperturbed target angle.
+        # the observable range while excluding the unperturbed target angle.
         from qiskit.quantum_info import SparsePauliOp, Statevector
 
-        op = SparsePauliOp.from_list([(z0_label, 1.0)])
+        op = SparsePauliOp.from_list(list(coeffs.items()))
         probe_angles = [0.22, 0.55, 0.90, 1.25, 1.85, 2.25, 2.65, 2.95]
         for ang in probe_angles:
             cand = QuantumCircuit(n_q)
@@ -314,20 +457,25 @@ def _run_near_clifford_cdr(
             train_circuits.append(cand)
             train_exact.append(e_ex)
 
-    meas_circs: List[Any] = []
-    for c in train_circuits:
-        mc = c.copy()
-        mc.measure_all()
-        meas_circs.append(mc)
-
     train_shots = max(int(shots), 1024)
-    res_noisy = sim.run(meas_circs, shots=train_shots, seed_simulator=int(seed) + 17).result()
     noisy_vals: List[float] = []
     noisy_ses: List[float] = []
-    for j in range(len(meas_circs)):
-        z_n = _z_expectation(dict(res_noisy.get_counts(j)))
-        noisy_vals.append(z_n)
-        noisy_ses.append(max(_shot_std_z(z_n, train_shots), 1e-4))
+    if pauli_coeffs is None:
+        meas_circs: List[Any] = []
+        for c in train_circuits:
+            mc = c.copy()
+            mc.measure_all()
+            meas_circs.append(mc)
+        res_noisy = sim.run(meas_circs, shots=train_shots, seed_simulator=int(seed) + 17).result()
+        for j in range(len(meas_circs)):
+            z_n = _z_expectation(dict(res_noisy.get_counts(j)))
+            noisy_vals.append(z_n)
+            noisy_ses.append(max(_shot_std_z(z_n, train_shots), 1e-4))
+    else:
+        for j, c in enumerate(train_circuits):
+            val_j, se_j = _measure_pauli_expectation(c, coeffs, sim, train_shots, seed=int(seed) + 17 + j)
+            noisy_vals.append(val_j)
+            noisy_ses.append(max(se_j, 1e-4))
 
     axis_var = float(np.var(np.asarray(noisy_vals, dtype=float)))
     if axis_var < MIN_CDR_AXIS_VAR_V1:
@@ -376,6 +524,7 @@ def mitigate_circuit(
     shots: int = 1024,
     device_name: Optional[str] = None,
     seed: int = 7,
+    pauli_coefficients: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """Apply requested error mitigation technique to an OpenQASM circuit."""
     if scale_factors is None:
@@ -456,20 +605,42 @@ def mitigate_circuit(
     noise_model = _build_noise_model(p_1q, p_2q)
     sim = sim_policy.aer_simulator(circuit=qc, noise_model=noise_model)
 
-    qc_meas = qc.copy()
-    has_measures = any(getattr(inst.operation, "name", "") == "measure" for inst in qc_meas.data)
-    if not has_measures:
-        if qc_meas.num_clbits == 0:
-            qc_meas.measure_all()
-        else:
-            n_m = min(qc_meas.num_qubits, qc_meas.num_clbits)
-            for i in range(n_m):
-                qc_meas.measure(i, i)
+    validated_paulis: Optional[Dict[str, float]] = None
+    phys_bound = 1.0
+    if pauli_coefficients is not None:
+        try:
+            validated_paulis = _validate_pauli_coefficients(pauli_coefficients, int(qc.num_qubits))
+        except Exception as e:
+            return {
+                "success": False,
+                "unmitigated_value": 0.0,
+                "mitigated_value": 0.0,
+                "error_bound": None,
+                "method_used": method,
+                "measured": False,
+                "error_message": f"Invalid pauli_coefficients: {e}",
+            }
+        phys_bound = max(1e-12, float(sum(abs(v) for v in validated_paulis.values())))
 
-    res_raw = sim.run(qc_meas, shots=shots, seed_simulator=int(seed)).result()
-    counts_raw = res_raw.get_counts()
-    raw_z0 = _z_expectation(dict(counts_raw))
-    raw_shot_std = _shot_std_z(raw_z0, shots)
+    if validated_paulis is None:
+        qc_meas = qc.copy()
+        has_measures = any(getattr(inst.operation, "name", "") == "measure" for inst in qc_meas.data)
+        if not has_measures:
+            if qc_meas.num_clbits == 0:
+                qc_meas.measure_all()
+            else:
+                n_m = min(qc_meas.num_qubits, qc_meas.num_clbits)
+                for i in range(n_m):
+                    qc_meas.measure(i, i)
+
+        res_raw = sim.run(qc_meas, shots=shots, seed_simulator=int(seed)).result()
+        counts_raw = res_raw.get_counts()
+        raw_z0 = _z_expectation(dict(counts_raw))
+        raw_shot_std = _shot_std_z(raw_z0, shots)
+    else:
+        raw_z0, raw_shot_std = _measure_pauli_expectation(
+            _strip_to_unitary(qc), validated_paulis, sim, shots, seed=int(seed)
+        )
 
     def _probe_receipt() -> Dict[str, Any]:
         try:
@@ -481,8 +652,15 @@ def mitigate_circuit(
     if method == "ZNE":
         vals = []
         for idx_s, s in enumerate(scale_factors):
-            cnts = _folded_counts(qc, float(s), sim, shots, seed=int(seed) + idx_s)
-            vals.append(_z_expectation(cnts))
+            if validated_paulis is None:
+                cnts = _folded_counts(qc, float(s), sim, shots, seed=int(seed) + idx_s)
+                vals.append(_z_expectation(cnts))
+            else:
+                folded_u = _build_folded_unitary(qc, float(s))
+                v_s, _se_s = _measure_pauli_expectation(
+                    folded_u, validated_paulis, sim, shots, seed=int(seed) + idx_s
+                )
+                vals.append(v_s)
 
         deg = min(len(scale_factors) - 1, 2)
         try:
@@ -509,8 +687,8 @@ def mitigate_circuit(
         pred_at_scales = np.polyval(coeffs, np.asarray(scale_factors, dtype=float))
         rmse = float(np.sqrt(np.mean((np.asarray(vals) - pred_at_scales) ** 2)))
         err_bound = float(rmse + raw_shot_std)
-        clipped = not (-1.0 <= mitigated_raw <= 1.0)
-        mitigated = max(-1.0, min(1.0, mitigated_raw))
+        clipped = not (-phys_bound <= mitigated_raw <= phys_bound)
+        mitigated = max(-phys_bound, min(phys_bound, mitigated_raw))
 
         return {
             "success": True, "kind": "mitigate", "result_version": "experiment-result-v1",
@@ -522,6 +700,7 @@ def mitigate_circuit(
             "error_bound": err_bound,
             "error_bound_method": "fit-rmse-plus-shot-noise (data-computed)",
             "method_used": ZNE_METHOD_V1,
+            "observable": "pauli_hamiltonian" if validated_paulis is not None else "Z0",
             "fit_condition_number": cond,
             "fit_rmse": rmse,
             "clipped_to_physical_range": clipped,
@@ -532,7 +711,7 @@ def mitigate_circuit(
     elif method == "PEC":
         clean_u = _strip_to_unitary(qc)
         pec = _run_quasi_prob_pec(
-            clean_u, sim, p_1q, p_2q, int(shots), seed=int(seed),
+            clean_u, sim, p_1q, p_2q, int(shots), seed=int(seed), pauli_coeffs=validated_paulis,
         )
         if not pec.get("ok"):
             return {
@@ -547,8 +726,8 @@ def mitigate_circuit(
                 "error_message": str(pec.get("error") or "PEC refused"),
             }
         mitigated_raw = float(pec["mitigated_raw"])
-        clipped = not (-1.0 <= mitigated_raw <= 1.0)
-        mitigated = max(-1.0, min(1.0, mitigated_raw))
+        clipped = not (-phys_bound <= mitigated_raw <= phys_bound)
+        mitigated = max(-phys_bound, min(phys_bound, mitigated_raw))
         return {
             "success": True, "kind": "mitigate", "result_version": "experiment-result-v1",
             "unmitigated_value": float(raw_z0),
@@ -559,6 +738,7 @@ def mitigate_circuit(
             "error_bound": float(pec["error_bound"]),
             "error_bound_method": "quasi-probability-monte-carlo-se",
             "method_used": PEC_METHOD_V1,
+            "observable": "pauli_hamiltonian" if validated_paulis is not None else "Z0",
             "pec_method": "quasi_probability_pauli_sampling",
             "pec_gamma": float(pec["gamma_excess"]),
             "pec_total_norm": float(pec["gamma_total_norm"]),
@@ -579,6 +759,7 @@ def mitigate_circuit(
         ideal_sim = sim_policy.aer_simulator(circuit=clean_u)
         cdr = _run_near_clifford_cdr(
             clean_u, sim, ideal_sim, raw_z0, raw_shot_std, int(shots), seed=int(seed),
+            pauli_coeffs=validated_paulis,
         )
         if not cdr.get("ok"):
             return {
@@ -592,8 +773,8 @@ def mitigate_circuit(
                 "error_message": str(cdr.get("error") or "CDR refused"),
             }
         mitigated_raw = float(cdr["mitigated_raw"])
-        clipped = not (-1.0 <= mitigated_raw <= 1.0)
-        mitigated = max(-1.0, min(1.0, mitigated_raw))
+        clipped = not (-phys_bound <= mitigated_raw <= phys_bound)
+        mitigated = max(-phys_bound, min(phys_bound, mitigated_raw))
         return {
             "success": True, "kind": "mitigate", "result_version": "experiment-result-v1",
             "unmitigated_value": float(raw_z0),
@@ -604,6 +785,7 @@ def mitigate_circuit(
             "error_bound": float(cdr["error_bound"]),
             "error_bound_method": "cdr-eiv-deming-propagated-se",
             "method_used": CDR_METHOD_V1,
+            "observable": "pauli_hamiltonian" if validated_paulis is not None else "Z0",
             "cdr_method": "near_clifford_eiv_deming",
             "cdr_slope": float(cdr["cdr_slope"]),
             "cdr_intercept": float(cdr["cdr_intercept"]),

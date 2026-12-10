@@ -1419,6 +1419,92 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/bibliography": {
+      "delete": {
+        "operationId": "deleteSessionBibliographyEntry",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bibliography.delete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bibliography.delete"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchSessionBibliography",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bibliography.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bibliography.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveSessionBibliographyEntry",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bibliography.save",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bibliography.save"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/llm/discover": {
       "get": {
         "operationId": "discoverLocalLLMProviders",
@@ -11778,6 +11864,59 @@
           "results": {
             "type": "array",
             "items": {}
+          }
+        }
+      },
+      "bibliography.list": {
+        "type": "object",
+        "required": [
+          "ok",
+          "entries"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "entries": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "bibliography.save": {
+        "type": "object",
+        "required": [
+          "ok",
+          "entry"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entry": {}
+        }
+      },
+      "bibliography.delete": {
+        "type": "object",
+        "required": [
+          "ok",
+          "deleted"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entry_id": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
           }
         }
       }

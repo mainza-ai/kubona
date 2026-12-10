@@ -7,11 +7,18 @@ import { Field } from '@/components/ui/Forms';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { formatLER } from '@/lib/format-science';
 import {
+  checkProtocolDiff,
   commitSessionPreregistration,
+  convertReviewToTasks,
   fetchSessionAlphaWealth,
   fetchSessionFrontierMap,
   fetchSessionPreregistrations,
+  recordAlphaWealthTest,
+  runConfirmatoryCheck,
   runSessionEIGSelection,
+  runStoppedEBH,
+  runTasteAudit,
+  synthesizeContradictionExperiments,
   type AlphaWealthState,
   type EIGSelectionResult,
   type FrontierMapState,
@@ -49,9 +56,18 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   const [rivalBStmt, setRivalBStmt] = useState('Baseline matches or outperforms candidate under matched noise');
   const [priorA, setPriorA] = useState('0.5');
   const [candExpId, setCandExpId] = useState('exp_matched_discriminating');
-  const [candExpDesc, setCandExpDesc] = useState('Matched discriminating experiment at target shots');
+  const [candExpDesc] = useState('Matched discriminating experiment at target shots');
   const [candExpCost, setCandExpCost] = useState('0');
   const [candSensitivity, setCandSensitivity] = useState('0.90');
+
+  // Advanced P2/P3 audit controls
+  const [eTestId, setETestId] = useState('test_ler_01');
+  const [eValueStr, setEValueStr] = useState('22.5');
+  const [eAlphaSpend, setEAlphaSpend] = useState('0.01');
+  const [ebhValues, setEbhValues] = useState('25, 18, 4.2, 1.1');
+  const [selectedPreregId, setSelectedPreregId] = useState('');
+  const [reviewCritique, setReviewCritique] = useState('Verify decoder seed stability across noise p=0.003');
+  const [auditOutput, setAuditOutput] = useState<{ label: string; payload: unknown } | null>(null);
 
   const load = useCallback(async () => {
     if (!sessionId) return;
@@ -79,7 +95,10 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   }, [sessionId]);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => {
+      void load();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const handleCommitPrereg = async () => {
@@ -158,6 +177,133 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
     } else {
       setEigSelected(res.selected);
       setNotice(`EIG selected ${res.selected.experiment_id} (${res.selected.adjusted_bits.toFixed(3)} bits).`);
+    }
+    setBusy(null);
+  };
+
+  const handleRecordAlphaTest = async () => {
+    if (!sessionId) return;
+    const eVal = Number(eValueStr);
+    const aSpend = Number(eAlphaSpend);
+    if (!Number.isFinite(eVal) || eVal < 0 || !Number.isFinite(aSpend) || aSpend <= 0) {
+      setError('Enter valid e_value >= 0 and alpha_spend > 0.');
+      return;
+    }
+    setBusy('alpha-test');
+    setError(null);
+    const res = await recordAlphaWealthTest(sessionId, {
+      test_id: eTestId.trim() || `test_${Date.now()}`,
+      e_value: eVal,
+      alpha_spend: aSpend,
+    });
+    if (!res.ok) setError(res.error);
+    else {
+      setAlphaWealth(res.alpha_wealth);
+      setAuditOutput({ label: 'Alpha-Wealth e-GAI Step', payload: res.step });
+      setNotice(`Recorded e-GAI test (wealth remaining ${res.alpha_wealth.wealth_remaining.toFixed(4)}).`);
+    }
+    setBusy(null);
+  };
+
+  const handleProtocolDiff = async () => {
+    if (!sessionId) return;
+    const pid = selectedPreregId || preregs[0]?.id || '';
+    if (!pid) {
+      setError('Commit a preregistration first to check protocol diff.');
+      return;
+    }
+    setBusy('protocol-diff');
+    setError(null);
+    const res = await checkProtocolDiff(sessionId, {
+      preregistration_id: pid,
+      executed_spec: { noise_model: noiseModel, decoder, shots: Number(preregShots) || 2000 },
+    });
+    if (!res.ok) setError(res.error);
+    else {
+      setAuditOutput({ label: `Protocol Diff (${pid})`, payload: res.diff });
+      setNotice(`Protocol diff checked against ${pid}.`);
+    }
+    setBusy(null);
+  };
+
+  const handleConfirmatoryCheck = async () => {
+    if (!sessionId) return;
+    const pid = selectedPreregId || preregs[0]?.id || '';
+    setBusy('confirmatory');
+    setError(null);
+    const res = await runConfirmatoryCheck(sessionId, {
+      preregistration_id: pid,
+      executed_at: new Date().toISOString(),
+      executed_spec: { noise_model: noiseModel, decoder, shots: Number(preregShots) || 2000 },
+      e_value: Number(eValueStr) || 20,
+      alpha_spend: Number(eAlphaSpend) || 0.01,
+    });
+    if (!res.ok) setError(res.error);
+    else {
+      setAuditOutput({ label: 'Confirmatory Gate Verdict', payload: res.verdict });
+      setNotice('Confirmatory claim gate evaluated.');
+    }
+    setBusy(null);
+  };
+
+  const handleRunEBH = async () => {
+    if (!sessionId) return;
+    const vals = ebhValues.split(/[,\s]+/).map((s) => Number(s)).filter((n) => Number.isFinite(n) && n >= 0);
+    if (vals.length === 0) {
+      setError('Enter comma-separated non-negative e-values.');
+      return;
+    }
+    setBusy('ebh');
+    setError(null);
+    const res = await runStoppedEBH(sessionId, { e_values: vals, alpha: Number(alphaBudget) || 0.05 });
+    if (!res.ok) setError(res.error);
+    else {
+      setAuditOutput({ label: 'Stopped Closed e-BH (FDR)', payload: res.ebh });
+      setNotice(`Evaluated e-BH across ${vals.length} e-values.`);
+    }
+    setBusy(null);
+  };
+
+  const handleContradictionSynth = async () => {
+    if (!sessionId) return;
+    setBusy('contradiction');
+    setError(null);
+    const res = await synthesizeContradictionExperiments(sessionId);
+    if (!res.ok) setError(res.error);
+    else {
+      setAuditOutput({ label: `Contradiction Experiments (${res.specs.length})`, payload: res.specs });
+      setNotice(`Synthesized ${res.specs.length} discriminating experiment spec(s) from open disputes.`);
+    }
+    setBusy(null);
+  };
+
+  const handleReviewToTasks = async () => {
+    if (!sessionId || !reviewCritique.trim()) return;
+    setBusy('review-tasks');
+    setError(null);
+    const res = await convertReviewToTasks(sessionId, [
+      { id: `crit_${Date.now()}`, severity: 'major', claim: reviewCritique.trim(), section: 'results' },
+    ]);
+    if (!res.ok) setError(res.error);
+    else {
+      setAuditOutput({ label: `Review → Tasks (${res.tasks.length})`, payload: res.tasks });
+      setNotice(`Converted review critique into ${res.tasks.length} actionable task(s).`);
+    }
+    setBusy(null);
+  };
+
+  const handleTasteAudit = async () => {
+    if (!sessionId) return;
+    setBusy('taste-audit');
+    setError(null);
+    const res = await runTasteAudit(sessionId, [
+      { case_id: 'calib_pass', expected_pass: true, judge_pass: true, judge_score: 0.9 },
+      { case_id: 'calib_fail', expected_pass: false, judge_pass: false, judge_score: 0.2 },
+    ]);
+    if (!res.ok) setError(res.error);
+    else {
+      setAuditOutput({ label: 'Automated Judge Taste Audit', payload: res.report });
+      setNotice('Judge calibration taste audit completed.');
     }
     setBusy(null);
   };
@@ -296,6 +442,73 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
             )}
           </div>
         </div>
+      )}
+
+      {sessionId && (
+        <details className="rounded-row border border-border bg-surface p-3 space-y-2.5" data-testid="rigor-advanced-audits">
+          <summary className="cursor-pointer text-label font-semibold text-text">
+            Advanced P2/P3 Audits (Alpha-Wealth Tests, Protocol Diff, Confirmatory Gate, e-BH, Contradictions &amp; Taste Audit)
+          </summary>
+          <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-caption">
+            <div className="rounded-control border border-border bg-card p-2.5 space-y-2">
+              <div className="font-semibold text-text">P2 Statistical Controls</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <Field label="Test ID" value={eTestId} onChange={(e) => setETestId(e.target.value)} />
+                <Field label="e-value" value={eValueStr} onChange={(e) => setEValueStr(e.target.value)} />
+                <Field label="α spend" value={eAlphaSpend} onChange={(e) => setEAlphaSpend(e.target.value)} />
+              </div>
+              <Field label="e-BH e-values (comma-separated)" value={ebhValues} onChange={(e) => setEbhValues(e.target.value)} />
+              {preregs.length > 0 && (
+                <select
+                  aria-label="Select preregistration for diff"
+                  value={selectedPreregId || preregs[0]?.id || ''}
+                  onChange={(e) => setSelectedPreregId(e.target.value)}
+                  className="w-full rounded-control-compact bg-field border border-border px-2 py-1 text-caption font-mono text-text"
+                >
+                  {preregs.map((p) => (
+                    <option key={p.id} value={p.id}>{p.id} · {p.primary_endpoint}</option>
+                  ))}
+                </select>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="compact" variant="secondary" pending={busy === 'alpha-test'} onClick={() => void handleRecordAlphaTest()}>
+                  Record e-GAI Test
+                </Button>
+                <Button size="compact" variant="ghost" pending={busy === 'protocol-diff'} onClick={() => void handleProtocolDiff()}>
+                  Protocol Diff
+                </Button>
+                <Button size="compact" variant="ghost" pending={busy === 'confirmatory'} onClick={() => void handleConfirmatoryCheck()}>
+                  Confirmatory Check
+                </Button>
+                <Button size="compact" variant="ghost" pending={busy === 'ebh'} onClick={() => void handleRunEBH()}>
+                  Run e-BH FDR
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-control border border-border bg-card p-2.5 space-y-2">
+              <div className="font-semibold text-text">P3 Closed-Loop Diagnostics</div>
+              <Field label="Peer-review critique" value={reviewCritique} onChange={(e) => setReviewCritique(e.target.value)} />
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="compact" variant="secondary" pending={busy === 'contradiction'} onClick={() => void handleContradictionSynth()}>
+                  Synthesize Contradictions
+                </Button>
+                <Button size="compact" variant="ghost" pending={busy === 'review-tasks'} onClick={() => void handleReviewToTasks()}>
+                  Review → Tasks
+                </Button>
+                <Button size="compact" variant="ghost" pending={busy === 'taste-audit'} onClick={() => void handleTasteAudit()}>
+                  Run Taste Audit
+                </Button>
+              </div>
+            </div>
+          </div>
+          {auditOutput && (
+            <div className="rounded-control border border-info-edge bg-card p-2.5 space-y-1 text-caption font-mono" data-testid="rigor-audit-output">
+              <div className="font-semibold text-info-ink">{auditOutput.label}</div>
+              <pre className="text-[11px] text-text overflow-x-auto max-h-48">{JSON.stringify(auditOutput.payload, null, 2)}</pre>
+            </div>
+          )}
+        </details>
       )}
     </section>
   );
