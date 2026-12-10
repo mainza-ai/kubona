@@ -238,6 +238,7 @@ func (s *Server) handleChemistryAnchor(w http.ResponseWriter, r *http.Request) {
 	resp, err := bridge.ComputeClassicalAnchor(cctx, &pb.ClassicalAnchorRequest{
 		Molecule:     strings.ToUpper(mol),
 		BondDistance: dist,
+		BasisSet:     basis,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{
@@ -262,6 +263,7 @@ func (s *Server) handleChemistryAnchor(w http.ResponseWriter, r *http.Request) {
 		"basis":                  basis,
 		"rhf_hartree":            resp.RhfEnergy,
 		"fci_hartree":            resp.FciExactEnergy,
+		"method":                 firstNonEmpty(resp.Method, "fci"),
 		"anchor_computed":        true,
 	})
 }

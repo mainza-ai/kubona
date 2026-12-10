@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { API_BASE, apiFetch, approveWorkflow, authHeaders, planWorkflow, runWorkflow } from '@/lib/api';
+import { API_BASE, apiFetch, approveWorkflow, authHeaders, fetchCapabilities, planWorkflow, runWorkflow } from '@/lib/api';
 import type { WorkflowDefinition } from '@/types';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -34,16 +34,39 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
   const [confirm, setConfirm] = useState<WorkflowDefinition | null>(null);
   const [stepId, setStepId] = useState('s2');
   const [stepTool, setStepTool] = useState(TOOL_PRESETS[0]);
+  const [availableTools, setAvailableTools] = useState<string[]>(TOOL_PRESETS);
   const [stepArgs, setStepArgs] = useState('{}');
   const [history, setHistory] = useState<Array<{ id: string; workflowId: string; status: string; timestamp: string }>>([]);
   const runWrite = useWriteSettlement();
 
   useEffect(() => {
-    if (!sessionId) {
-      setHistory([]);
-      return;
-    }
     let live = true;
+    void fetchCapabilities().then((caps) => {
+      if (!live || !caps) return;
+      const rawTools = (caps as unknown as { tools?: unknown; mcp_tools?: unknown }).tools
+        ?? (caps as unknown as { mcp_tools?: unknown }).mcp_tools;
+      const discovered: string[] = [];
+      if (Array.isArray(rawTools)) {
+        for (const t of rawTools) {
+          if (typeof t === 'string' && t.trim()) discovered.push(t.trim());
+          else if (t && typeof t === 'object' && 'name' in t && typeof (t as { name?: unknown }).name === 'string') {
+            discovered.push((t as { name: string }).name);
+          }
+        }
+      }
+      if (discovered.length > 0) {
+        setAvailableTools(Array.from(new Set([...TOOL_PRESETS, ...discovered])));
+      }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    if (!sessionId) {
+      queueMicrotask(() => { if (live) setHistory([]); });
+      return () => { live = false; };
+    }
     void apiFetch(`${API_BASE}/api/events?session_id=${encodeURIComponent(sessionId)}&limit=100`, {
       cache: 'no-store',
       headers: authHeaders(),
@@ -200,7 +223,7 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
             onChange={(e) => setStepTool(e.target.value)}
             className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
           >
-            {TOOL_PRESETS.map((t) => <option key={t} value={t}>{t}</option>)}
+            {availableTools.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
           <input
             aria-label="Step args JSON"

@@ -708,16 +708,16 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
                 if (funding.trim()) scholarly.funding = funding.trim();
                 if (license.trim()) scholarly.license = license.trim();
+                if (venueTemplate && venueTemplate !== 'article') scholarly.venue_template = venueTemplate;
                 const structuredAuthors = buildStructuredAuthors();
-                if (Object.keys(scholarly).length === 0 && !structuredAuthors) {
-                  return { ok: false as const, error: 'Enter at least one scholarly metadata field before saving.' };
-                }
                 const res = await updateManuscriptDraft(sessionId, selected.manuscript.id, {
                   title: selected.manuscript.title,
                   abstract: selected.manuscript.abstract,
                   layout_profile: layoutProfile,
+                  document_type: documentType,
                   ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
                   ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
+                  ...(customFigures.length > 0 ? { figures: customFigures } : {}),
                 });
                 return res.ok ? res : { ok: false as const, error: res.error };
               }, 'Scholarly metadata saved to manuscript.')}
@@ -1167,6 +1167,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
                     if (funding.trim()) scholarly.funding = funding.trim();
                     if (license.trim()) scholarly.license = license.trim();
+                    if (venueTemplate && venueTemplate !== 'article') scholarly.venue_template = venueTemplate;
                     const cleanedOverrides: Record<string, string> = {};
                     for (const [k, v] of Object.entries(sectionOverrides)) {
                       if (v.trim()) cleanedOverrides[k] = v.trim();
@@ -1175,9 +1176,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     const res = await updateManuscriptDraft(sessionId, selected.manuscript.id, {
                       title: draftTitle,
                       abstract: draftAbstract,
+                      layout_profile: layoutProfile,
+                      document_type: documentType,
                       ...(structuredAuthors ? { structured_authors: structuredAuthors } : {}),
                       section_overrides: cleanedOverrides,
                       ...(Object.keys(scholarly).length > 0 ? { scholarly } : {}),
+                      ...(customFigures.length > 0 ? { figures: customFigures } : {}),
                     });
                     if (res.ok) setEditingDraft(false);
                     return res.ok ? res : { ok: false as const, error: res.error };

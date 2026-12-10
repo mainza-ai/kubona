@@ -25,6 +25,9 @@
     "autoresearch.loops",
     "autoresearch.steer",
     "autoresearch.step",
+    "bibliography.delete",
+    "bibliography.list",
+    "bibliography.save",
     "campaign",
     "canvas.layout",
     "canvas.saved",
@@ -256,6 +259,9 @@
     "autoresearch.loops",
     "autoresearch.steer",
     "autoresearch.step",
+    "bibliography.delete",
+    "bibliography.list",
+    "bibliography.save",
     "campaign",
     "canvas.layout",
     "canvas.saved",
@@ -684,6 +690,12 @@
       "path": "/api/sessions/:id",
       "method": "DELETE",
       "contract": "session.delete"
+    },
+    {
+      "function": "deleteSessionBibliographyEntry",
+      "path": "/api/sessions/:sessionId/bibliography",
+      "method": "DELETE",
+      "contract": "bibliography.delete"
     },
     {
       "function": "discoverLocalLLMProviders",
@@ -1200,6 +1212,12 @@
       "path": "/api/sessions/:sessionId/agentic",
       "method": "GET",
       "contract": "session.agentic"
+    },
+    {
+      "function": "fetchSessionBibliography",
+      "path": "/api/sessions/:sessionId/bibliography",
+      "method": "GET",
+      "contract": "bibliography.list"
     },
     {
       "function": "fetchSessionContext",
@@ -1734,6 +1752,12 @@
       "path": "/api/quantum/settings",
       "method": "PUT",
       "contract": "settings.update"
+    },
+    {
+      "function": "saveSessionBibliographyEntry",
+      "path": "/api/sessions/:sessionId/bibliography",
+      "method": "POST",
+      "contract": "bibliography.save"
     },
     {
       "function": "saveSessionMission",

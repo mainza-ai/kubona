@@ -285,6 +285,26 @@ func (s *Server) handleQuantumSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ResolveBackendForHarness returns an explicit requested backend if provided,
+// otherwise the configured per-harness override from quantum_settings, else the
+// active default_backend (falling back to "local-simulator").
+func (s *Server) ResolveBackendForHarness(harness, requested string) string {
+	if p := strings.TrimSpace(requested); p != "" {
+		return p
+	}
+	if s.quantumSettings != nil {
+		if h := strings.TrimSpace(harness); h != "" {
+			if mapped := strings.TrimSpace(s.quantumSettings.HarnessBackends[h]); mapped != "" {
+				return mapped
+			}
+		}
+		if d := strings.TrimSpace(s.quantumSettings.DefaultBackend); d != "" {
+			return d
+		}
+	}
+	return "local-simulator"
+}
+
 func (s *Server) handleQuantumBackends(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

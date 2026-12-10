@@ -734,6 +734,7 @@ def _new_manuscript(*, manuscript_id: str, title: str, authors: List[str],
                     keywords: Optional[List[str]] = None,
                     date_str: Optional[str] = None,
                     layout_profile: str = "single",
+                    venue_template: str = "article",
                     structured_authors: Optional[List[Dict[str, Any]]] = None,
                     lean4_proof_hash: Optional[str] = None,
                     reviews: Optional[List[Any]] = None):
@@ -754,6 +755,7 @@ def _new_manuscript(*, manuscript_id: str, title: str, authors: List[str],
         brand_logo_bytes=_load_brand_logo(),
         date_str=date_str,
         layout_profile=layout_profile,
+        venue_template=venue_template,
         structured_authors=list(structured_authors or []),
         lean4_proof_hash=lean4_proof_hash,
         reviews=list(reviews or []),
@@ -1059,6 +1061,15 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     epoch_val = int(req.get("source_date_epoch") or 0)
     date_str = str(req.get("date_str") or "").strip() or _format_epoch_date(epoch_val)
 
+    scholarly_meta = evidence.get("_scholarly") if isinstance(evidence.get("_scholarly"), dict) else {}
+    venue_template = str(
+        req.get("venue_template")
+        or scholarly_meta.get("venue_template")
+        or "article"
+    ).strip().lower()
+    if venue_template not in ("article", "revtex4-2", "nature", "ieee", "quantum"):
+        venue_template = "article"
+
     manuscript = _new_manuscript(
         manuscript_id=str(req.get("manuscript_id") or "ms_draft"),
         title=title,
@@ -1072,6 +1083,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         keywords=keywords,
         date_str=date_str,
         layout_profile=layout_profile,
+        venue_template=venue_template,
         structured_authors=structured_authors,
     )
     if evidence.get("lean_proof_verified") and evidence.get("lean_proof_hash"):

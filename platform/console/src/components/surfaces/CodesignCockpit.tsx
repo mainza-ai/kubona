@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { API_BASE, apiFetch, authHeaders, evaluateCodesignArtifact, evaluateCodesignBatch, fetchCodesignPacks, fetchCodesignRuns, fetchCodesignVerified, fetchSessions, rerunCodesignProposal, runFamilySearch, scoreCodesignBudget } from '@/lib/api';
+import { API_BASE, apiFetch, authHeaders, createSessionDiscoveryClaim, evaluateCodesignArtifact, evaluateCodesignBatch, fetchCodesignPacks, fetchCodesignRuns, fetchCodesignVerified, fetchSessions, rerunCodesignProposal, runFamilySearch, scoreCodesignBudget } from '@/lib/api';
 import type { CodesignBudgetResult, CodesignFamiliesResult, CodesignFrontierResult, CodesignPacksResult, CodesignRerunResult, CodesignVerifiedResult } from '@/lib/api';
 import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
@@ -106,6 +106,64 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   const [promoteProofRef, setPromoteProofRef] = useState('');
   const [promoteMsg, setPromoteMsg] = useState<string | null>(null);
   const [promoteBusy, setPromoteBusy] = useState(false);
+  const [qasmImportText, setQasmImportText] = useState('');
+  const [qasmImportError, setQasmImportError] = useState<string | null>(null);
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimNotice, setClaimNotice] = useState<string | null>(null);
+
+  const importQasmToArtifact = () => {
+    setQasmImportError(null);
+    const gates: Array<[string, number[], number[]]> = [];
+    const allowed = new Set(['ccx', 'cx', 'cz', 'x', 'y', 'z', 'h', 's', 'sdg', 't', 'tdg', 'swap']);
+    for (const rawLine of qasmImportText.split(/[\n;]+/)) {
+      const line = rawLine.replace(/\/\/.*$/, '').trim();
+      if (!line || /^(OPENQASM|include|qreg|creg|barrier|measure)\b/i.test(line)) continue;
+      const m = line.match(/^([a-zA-Z]+)\s+(.+)$/);
+      if (!m) continue;
+      const gate = m[1].toLowerCase();
+      if (!allowed.has(gate)) {
+        setQasmImportError(`Unsupported gate "${gate}" for co-design artifact importer.`);
+        return;
+      }
+      const qMatches = [...m[2].matchAll(/\[(\d+)\]/g)].map((x) => Number(x[1]));
+      if (qMatches.length === 0) {
+        setQasmImportError(`Could not parse qubit indices in "${line}".`);
+        return;
+      }
+      gates.push([gate, qMatches, []]);
+    }
+    if (gates.length === 0) {
+      setQasmImportError('No supported OpenQASM gates found (example: ccx q[0],q[1],q[2];).');
+      return;
+    }
+    setEvalArtifact(JSON.stringify(gates));
+  };
+
+  const recordCircuitClaim = async () => {
+    const activeSid = (sessionId || rerunSessionId || '').trim();
+    if (!activeSid || !evalRes || !evalRes.valid) return;
+    setClaimBusy(true);
+    setClaimNotice(null);
+    try {
+      const res = await createSessionDiscoveryClaim(activeSid, {
+        claim_type: 'circuit_codesign',
+        title: `Verified ${evalSpecKind || evalSpec} circuit (${String(evalRes.toffoli)}T × ${String(evalRes.peak_qubits)}Q)`,
+        summary: `Verified ${evalSpecKind || evalSpec} via ${String(evalRes.verification_method || 'evaluator')} (receipt ${evalRunId || 'unrecorded'}).`,
+        evidence: {
+          run_id: evalRunId,
+          spec_kind: evalSpecKind || evalSpec,
+          toffoli: evalRes.toffoli,
+          peak_qubits: evalRes.peak_qubits,
+          tq: evalRes.tq,
+          verification_method: evalRes.verification_method,
+        },
+      });
+      if (!res.ok) setClaimNotice(`CircuitClaim refused: ${res.error}`);
+      else setClaimNotice(`Recorded CircuitClaim ${String(res.claim?.claim_id ?? res.claim?.id ?? 'ok')}.`);
+    } finally {
+      setClaimBusy(false);
+    }
+  };
   const [batchArtifacts, setBatchArtifacts] = useState('[[["ccx",[0,1,2],[]]],[["cx",[0,2],[]]]]');
   const [batchRes, setBatchRes] = useState<{ spec_kind: string; frontier: Record<string, unknown>; details: Array<Record<string, unknown>> } | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
@@ -707,6 +765,25 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
             </label>
           </div>
         )}
+        <details className="mt-2 rounded-control border border-border bg-field px-2.5 py-1.5 text-[12px]">
+          <summary className="cursor-pointer font-medium text-text">Import OpenQASM / Gate List → Artifact JSON</summary>
+          <div className="mt-2 space-y-1.5">
+            <textarea
+              aria-label="OpenQASM import"
+              rows={2}
+              placeholder="ccx q[0],q[1],q[2];"
+              value={qasmImportText}
+              onChange={(e) => setQasmImportText(e.target.value)}
+              className="w-full rounded-control-compact bg-surface border border-border px-2 py-1 font-mono text-text"
+            />
+            <div className="flex items-center gap-2">
+              <Button size="compact" variant="secondary" onClick={importQasmToArtifact}>
+                Convert QASM to Artifact
+              </Button>
+              {qasmImportError && <span role="alert" className="text-danger-ink">{qasmImportError}</span>}
+            </div>
+          </div>
+        </details>
         <textarea aria-label="Artifact JSON" value={evalArtifact} onChange={(e) => setEvalArtifact(e.target.value)} rows={2} className="mt-2 w-full rounded-control-compact bg-field border border-border text-text px-2 py-1 text-label font-mono" />
         <div className="mt-2 flex flex-wrap gap-2 items-center">
           <select aria-label="Factory (optional)" value={evalFactory} onChange={(e) => setEvalFactory(e.target.value)} className="rounded-control-compact bg-field border border-border px-2 py-1 text-label text-text">
@@ -783,7 +860,13 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
               >
                 Download JSON
               </Button>
+              {Boolean(evalRes.valid) && Boolean((sessionId || rerunSessionId || '').trim()) && (
+                <Button size="compact" variant="secondary" pending={claimBusy} onClick={() => void recordCircuitClaim()}>
+                  Record CircuitClaim
+                </Button>
+              )}
             </div>
+            {claimNotice && <div role="status" className="mt-1.5 text-[12px] text-info-ink">{claimNotice}</div>}
           </div>
         )}
         {recentRuns.length > 0 && (

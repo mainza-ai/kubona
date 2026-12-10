@@ -156,3 +156,148 @@ export async function runSessionEIGSelection(
     return { ok: false, error: err instanceof Error ? err.message : 'EIG request failed' };
   }
 }
+
+export async function recordAlphaWealthTest(
+  sessionId: string,
+  payload: { test_id: string; e_value: number; alpha_spend: number },
+): Promise<{ ok: true; step: Record<string, unknown>; alpha_wealth: AlphaWealthState } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/stats/alpha-wealth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      step?: Record<string, unknown>;
+      alpha_wealth?: AlphaWealthState;
+      message?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.alpha_wealth) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, step: data.step ?? {}, alpha_wealth: data.alpha_wealth };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Alpha-wealth test failed' };
+  }
+}
+
+export async function checkProtocolDiff(
+  sessionId: string,
+  payload: { preregistration_id: string; executed_spec: Record<string, unknown> },
+): Promise<{ ok: true; diff: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/stats/protocol-diff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as { diff?: Record<string, unknown>; message?: string; error?: string };
+    if (!res.ok || !data.diff) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, diff: data.diff };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Protocol diff request failed' };
+  }
+}
+
+export async function runConfirmatoryCheck(
+  sessionId: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; verdict: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/stats/confirmatory-check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as { verdict?: Record<string, unknown>; message?: string; error?: string };
+    if (!res.ok || !data.verdict) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, verdict: data.verdict };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Confirmatory check failed' };
+  }
+}
+
+export async function runStoppedEBH(
+  sessionId: string,
+  payload: { e_values: number[]; alpha: number },
+): Promise<{ ok: true; ebh: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/stats/ebh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ebh?: Record<string, unknown>; message?: string; error?: string };
+    if (!res.ok || !data.ebh) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, ebh: data.ebh };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'e-BH request failed' };
+  }
+}
+
+export async function synthesizeContradictionExperiments(
+  sessionId: string,
+  disputeId?: string,
+): Promise<{ ok: true; specs: Array<Record<string, unknown>> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-loop/contradiction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(disputeId ? { dispute_id: disputeId } : {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as { specs?: Array<Record<string, unknown>>; message?: string; error?: string };
+    if (!res.ok) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, specs: Array.isArray(data.specs) ? data.specs : [] };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Contradiction synthesis failed' };
+  }
+}
+
+export async function convertReviewToTasks(
+  sessionId: string,
+  critiques: Array<Record<string, unknown>>,
+): Promise<{ ok: true; tasks: Array<Record<string, unknown>> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-loop/review-tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ critiques }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { tasks?: Array<Record<string, unknown>>; message?: string; error?: string };
+    if (!res.ok) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, tasks: Array.isArray(data.tasks) ? data.tasks : [] };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Review-tasks request failed' };
+  }
+}
+
+export async function runTasteAudit(
+  sessionId: string,
+  cases: Array<Record<string, unknown>>,
+): Promise<{ ok: true; report: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/discovery-loop/taste-audit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cases }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { report?: Record<string, unknown>; message?: string; error?: string };
+    if (!res.ok || !data.report) {
+      return { ok: false, error: data.message || data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, report: data.report };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Taste audit failed' };
+  }
+}

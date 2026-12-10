@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { Atom, Code, Copy, Check, Orbit } from 'lucide-react';
 import { CampaignState } from '@/types';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
-import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
+import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
 
 // Wave-3 code-split: three.js + EXR must not load on first paint for users
@@ -130,6 +130,32 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
   const [disclosureDepth, setDisclosureDepth] = useState<1 | 2 | 3>(1);
   const [circuitViewMode, setCircuitViewMode] = useState<'schematic' | 'qasm'>('schematic');
   const [copiedQasm, setCopiedQasm] = useState(false);
+  const [vqeBusy, setVqeBusy] = useState(false);
+  const [vqeNotice, setVqeNotice] = useState<string | null>(null);
+
+  const handleRunVqeAtBondDistance = async () => {
+    const sid = campaign?.session_id;
+    if (!sid || vqeBusy) return;
+    setVqeBusy(true);
+    setVqeNotice(null);
+    const rawMol = (campaign?.quantum_factors?.target_molecule || campaign?.target_system || 'H2').toUpperCase();
+    const molecule = rawMol.includes('LIH') ? 'LiH' : rawMol.includes('BEH2') ? 'BeH2' : rawMol.includes('H2O') ? 'H2O' : 'H2';
+    const rVal = Number(bondDistance.toFixed(4));
+    try {
+      const res = await runExperiment(
+        sid,
+        { kind: 'vqe', molecule, bond_distance: rVal, shots: 4096 },
+        `canvas-vqe-${Date.now()}`,
+      );
+      if (!res.ok) {
+        setVqeNotice(`VQE dispatch refused: ${res.error || 'unknown error'}`);
+      } else {
+        setVqeNotice(`Dispatched local VQE (${molecule} at R=${rVal} Å, $0.00) · job ${res.job?.id?.slice(0, 8) ?? 'queued'}`);
+      }
+    } finally {
+      setVqeBusy(false);
+    }
+  };
 
   // H8 / PC-5: infer SMILES only for recognized chemical targets; unknown/non-chemical
   // targets (e.g. QEC, MaxCut) return null instead of fabricating H2 ([H][H]) ADMET.
@@ -550,11 +576,11 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
   const [pauliTerms, setPauliTerms] = useState<Array<[string, number]>>([]);
   useEffect(() => {
     const sid = campaign?.session_id;
-    if (!sid) {
-      setPauliTerms([]);
-      return;
-    }
     let live = true;
+    if (!sid) {
+      queueMicrotask(() => { if (live) setPauliTerms([]); });
+      return () => { live = false; };
+    }
     void fetchJobs(sid)
       .then((jobs) => {
         if (!live) return;
@@ -802,6 +828,21 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
               <span className="text-success-ink font-bold">Equilibrium Valley</span>
               <span>Dissociated</span>
             </div>
+            {campaign?.session_id && (
+              <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={vqeBusy}
+                  onClick={() => void handleRunVqeAtBondDistance()}
+                  className="px-3 py-1.5 rounded-control-compact bg-info-wash hover:opacity-90 border border-info-edge text-[12px] font-mono font-semibold text-info-ink disabled:opacity-50"
+                >
+                  {vqeBusy ? 'Running VQE…' : `Run Local VQE at R = ${bondDistance.toFixed(3)} Å ($0.00)`}
+                </button>
+                {vqeNotice && (
+                  <span role="status" className="text-[11px] font-mono text-muted">{vqeNotice}</span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Molecular Pharmacology & ADMET Profile (RDKit Bridge Anchored) */}

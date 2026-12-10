@@ -1933,7 +1933,6 @@ export default function Home() {
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
               )}
               {surface === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
-              {surface === 'fleet' && <FleetRadar campaign={campaign} />}
               {surface === 'proofs' && proofsTab === 'manuscripts' && <ResultsStudio campaign={campaign} sessionId={currentSessionId || null} />}
               {surface === 'proofs' && proofsTab === 'qec' && (
                 <QecDiscoveryStudio
@@ -2006,7 +2005,7 @@ export default function Home() {
               {surface === 'proofs' && proofsTab === 'research' && <ResearchEvidencePanel sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'missions' && <MissionControlPanel sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
-              {surface === 'mesh' && meshTab === 'fleet' && <FleetRadar campaign={campaign} />}
+              {(surface === 'fleet' || (surface === 'mesh' && meshTab === 'fleet')) && <FleetRadar campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'mesh' && <CognitiveMesh campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} />}
               {surface === 'mesh' && meshTab === 'models' && <HuggingFaceModelHub />}

@@ -2035,15 +2035,17 @@ func (s *Server) observeManuscriptBuild(err error, elapsed time.Duration) {
 // refused.
 func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, sessionID, id string) {
 	var body struct {
-		Title             string            `json:"title"`
-		Subtitle          string            `json:"subtitle,omitempty"`
-		Authors           []string          `json:"authors,omitempty"`
-		StructuredAuthors []map[string]any  `json:"structured_authors,omitempty"`
-		LayoutProfile     string            `json:"layout_profile,omitempty"`
-		ReviewTrack       string            `json:"review_track,omitempty"`
-		Abstract          string            `json:"abstract"`
-		SectionOverrides  map[string]string `json:"section_overrides,omitempty"`
-		Scholarly         map[string]any    `json:"scholarly,omitempty"`
+		Title             string               `json:"title"`
+		Subtitle          string               `json:"subtitle,omitempty"`
+		DocumentType      string               `json:"document_type,omitempty"`
+		Authors           []string             `json:"authors,omitempty"`
+		StructuredAuthors []map[string]any     `json:"structured_authors,omitempty"`
+		LayoutProfile     string               `json:"layout_profile,omitempty"`
+		ReviewTrack       string               `json:"review_track,omitempty"`
+		Abstract          string               `json:"abstract"`
+		SectionOverrides  map[string]string    `json:"section_overrides,omitempty"`
+		Figures           []manuscriptFigureIn `json:"figures,omitempty"`
+		Scholarly         map[string]any       `json:"scholarly,omitempty"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid update: %v", err), nil)
@@ -2144,6 +2146,25 @@ func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, 
 		ev["_subtitle"] = sub
 		evChanged = true
 	}
+	if dt := strings.ToLower(strings.TrimSpace(body.DocumentType)); dt != "" {
+		switch dt {
+		case "academic_preprint", "white_paper", "discovery_dossier", "technical_report":
+			ev["_document_type"] = dt
+			evChanged = true
+		default:
+			WriteAPIError(w, "bad_request", "document_type must be academic_preprint, white_paper, discovery_dossier, or technical_report", nil)
+			return
+		}
+	}
+	if body.Figures != nil {
+		figs, ok := figurePayload(w, body.Figures)
+		if !ok {
+			return
+		}
+		if rawFigs, merr := json.Marshal(figs); merr == nil {
+			ms.FiguresJSON = string(rawFigs)
+		}
+	}
 	if lp := strings.ToLower(strings.TrimSpace(body.LayoutProfile)); lp != "" {
 		if lp != "single" && lp != "twocolumn" {
 			WriteAPIError(w, "bad_request", "layout_profile must be 'single' or 'twocolumn'", nil)
@@ -2195,6 +2216,11 @@ func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, 
 	ms.Title = resp.Title
 	ms.Abstract = resp.Abstract
 	ms.Sections = manuscriptSections(resp.Sections)
+	if len(resp.FigureSHA) > 0 {
+		if rawSHA, merr := json.Marshal(resp.FigureSHA); merr == nil {
+			ms.FigureSHAJSON = string(rawSHA)
+		}
+	}
 	ms.ContentHash = manuscriptContentHash(resp.Title, resp.Abstract, resp.Sections, ms.Citations, req.Figures, resp.FigureSHA)
 	ms.ReviewJSON = "{}"
 	if previousState != ledger.ManuscriptStateDraft {

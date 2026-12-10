@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Compass, CheckCircle2, ChevronDown, ChevronUp, Scale, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Compass, CheckCircle2, ChevronDown, ChevronUp, Scale, ShieldCheck, RefreshCw } from 'lucide-react';
 import { CampaignState } from '@/types';
 import { fetchEpistemics } from '@/lib/api';
+import { subscribeInvalidation } from '@/domain/invalidation';
 import { Chart } from '@/components/data/LazyChart';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import type { ChartSpec } from '@/components/data/chart';
@@ -31,6 +32,7 @@ interface EpistemicManifoldProps {
 export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProps) {
   const [showDeepMath, setShowDeepMath] = useState(false);
   const [data, setData] = useState<EpistemicResponse | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
 
   const effectiveSessionId = sessionId || campaign?.session_id;
 
@@ -44,9 +46,10 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
   if (epistemicSessionKey !== (prevEpistemicSession ?? '')) {
     setPrevEpistemicSession(epistemicSessionKey);
     setEpistemicsLoading(epistemicSessionKey !== '');
+    setSelectedIndex(0);
   }
 
-  useEffect(() => {
+  const loadEpistemics = useCallback(() => {
     if (!effectiveSessionId) return;
     fetchEpistemics(effectiveSessionId)
       .then((d) => {
@@ -56,16 +59,35 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
       .finally(() => setEpistemicsLoading(false));
   }, [effectiveSessionId]);
 
-  const liveClaim = campaign?.epistemics ? {
+  useEffect(() => {
+    loadEpistemics();
+  }, [loadEpistemics]);
+
+  useEffect(() => {
+    if (!effectiveSessionId) return;
+    return subscribeInvalidation(['jobs', 'campaign'], () => {
+      loadEpistemics();
+    });
+  }, [effectiveSessionId, loadEpistemics]);
+
+  const wavefunctions = data?.active_wavefunctions ?? [];
+  const campaignClaim: EpistemicWavefunction | undefined = campaign?.epistemics ? {
     claim_id: `claim-${campaign.target_system.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-    record_id: (data?.active_wavefunctions?.[0] as EpistemicWavefunction | undefined)?.record_id,
+    record_id: (wavefunctions[0] as EpistemicWavefunction | undefined)?.record_id,
     statement: campaign.epistemics.statement,
     alpha_corr: campaign.epistemics.alpha_corroborated,
     beta_cont: campaign.epistemics.beta_contested,
     gamma_unv: campaign.epistemics.gamma_unverified,
     collapsed: campaign.epistemics.status === 'COLLAPSED_VERIFIED',
     status: campaign.epistemics.status,
-  } : data?.active_wavefunctions?.[0];
+  } : undefined;
+  const allClaims: EpistemicWavefunction[] = wavefunctions.length > 0
+    ? wavefunctions
+    : (campaignClaim ? [campaignClaim] : []);
+  const clampedIndex = selectedIndex < allClaims.length ? selectedIndex : 0;
+  const liveClaim = wavefunctions.length > 1
+    ? allClaims[clampedIndex]
+    : (campaignClaim ?? wavefunctions[0]);
   const hasLive = Boolean(liveClaim && (liveClaim.record_id || liveClaim.status !== 'UNVERIFIED'));
   const active = liveClaim ?? {
     claim_id: 'none',
@@ -178,11 +200,38 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
           </div>
         </div>
 
-        <div className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-capsule bg-surface border ${isVerified ? 'border-success-edge' : 'border-warning-edge'}`}>
-          <ShieldCheck className={`w-4 h-4 ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`} />
-          <span className={`text-label font-mono font-medium ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`}>
-            {isVerified ? 'Ring 1 Epistemic Gate Active' : 'Gate unattested — no live claim'}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {allClaims.length > 1 && (
+            <select
+              aria-label="Select epistemic claim"
+              value={String(clampedIndex)}
+              onChange={(e) => setSelectedIndex(Number(e.target.value))}
+              className="rounded-control-compact bg-field border border-border px-2.5 py-1 text-caption font-mono text-text max-w-[240px]"
+            >
+              {allClaims.map((c, idx) => (
+                <option key={c.claim_id || idx} value={String(idx)}>
+                  #{idx + 1}: {c.statement.slice(0, 42)} ({c.status})
+                </option>
+              ))}
+            </select>
+          )}
+          {effectiveSessionId && (
+            <button
+              type="button"
+              onClick={() => loadEpistemics()}
+              aria-label="Refresh epistemic claims"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-capsule bg-surface border border-border text-caption font-mono text-muted hover:text-text"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Refresh</span>
+            </button>
+          )}
+          <div className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-capsule bg-surface border ${isVerified ? 'border-success-edge' : 'border-warning-edge'}`}>
+            <ShieldCheck className={`w-4 h-4 ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`} />
+            <span className={`text-label font-mono font-medium ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`}>
+              {isVerified ? 'Ring 1 Epistemic Gate Active' : 'Gate unattested — no live claim'}
+            </span>
+          </div>
         </div>
       </div>
 

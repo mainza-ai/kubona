@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
 // Vault pre-registration (P3): two-stage scientific pre-registration lifecycle.
@@ -46,19 +48,23 @@ type SealPredictionResponse struct {
 
 // EvaluatePredictionRequest scores one measurement against a sealed prior.
 type EvaluatePredictionRequest struct {
-	SessionID      string  `json:"session_id"`
-	PredictionHash string  `json:"prediction_hash"`
-	MeasuredValue  float64 `json:"measured_value"`
+	SessionID         string  `json:"session_id"`
+	PredictionHash    string  `json:"prediction_hash"`
+	MeasuredValue     float64 `json:"measured_value"`
+	JobID             string  `json:"job_id,omitempty"`
+	RequireSettledJob bool    `json:"require_settled_job,omitempty"`
 }
 
 // EvaluatePredictionResponse carries the standardized surprise.
 type EvaluatePredictionResponse struct {
-	OK            bool    `json:"ok"`
-	SurpriseZ     float64 `json:"surprise_z"`
-	SurpriseRatio float64 `json:"surprise_ratio"`
-	BrierScore    float64 `json:"brier_score"`
-	Within3Sigma  bool    `json:"within_3sigma"`
-	Level         string  `json:"level"` // normal | notable | anomalous
+	OK               bool    `json:"ok"`
+	SurpriseZ        float64 `json:"surprise_z"`
+	SurpriseRatio    float64 `json:"surprise_ratio"`
+	BrierScore       float64 `json:"brier_score"`
+	Within3Sigma     bool    `json:"within_3sigma"`
+	Level            string  `json:"level"` // normal | notable | anomalous
+	EvidenceJobID    string  `json:"evidence_job_id,omitempty"`
+	EvidenceVerified bool    `json:"evidence_verified"`
 }
 
 // SurpriseLevel maps |z| to the plan's three bands:
@@ -234,6 +240,33 @@ func (s *Server) handlePredictionEvaluate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	evidenceJobID := strings.TrimSpace(req.JobID)
+	evidenceVerified := false
+	if req.RequireSettledJob && evidenceJobID == "" {
+		WriteAPIError(w, "bad_request", "job_id of a completed session job is required to evaluate this prediction", nil)
+		return
+	}
+	if evidenceJobID != "" {
+		if s.jobRunner == nil {
+			WriteAPIError(w, "internal", "job runner unavailable to verify evidence job_id", nil)
+			return
+		}
+		job, jerr := s.jobRunner.GetJob(evidenceJobID)
+		if jerr != nil || job == nil {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("evidence job %q not found", evidenceJobID), nil)
+			return
+		}
+		if job.SessionID != req.SessionID {
+			WriteAPIError(w, "forbidden", "evidence job belongs to a different session", nil)
+			return
+		}
+		if job.Status != pb.JobStatus_JOB_STATUS_COMPLETED {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("evidence job %q is not completed (status=%s)", evidenceJobID, job.Status.String()), nil)
+			return
+		}
+		evidenceVerified = true
+	}
+
 	z := (req.MeasuredValue - sealed.ExpectedMean) / sealed.ExpectedStd
 	ratio := math.Abs(z)
 	within := ratio <= 3
@@ -243,27 +276,34 @@ func (s *Server) handlePredictionEvaluate(w http.ResponseWriter, r *http.Request
 	}
 	brier := (sealedContainmentF - outcome) * (sealedContainmentF - outcome)
 
-	if err := s.ledger.AppendEvent(req.SessionID, "prediction_evaluated", map[string]any{
-		"session_id":      req.SessionID,
-		"prediction_hash": req.PredictionHash,
-		"brier_score":     brier,
-		"surprise_ratio":  ratio,
-		"measured_value":  req.MeasuredValue,
-		"surprise_z":      z,
-		"within_3sigma":   within,
-		"level":           SurpriseLevel(z),
-	}); err != nil {
+	evalPayload := map[string]any{
+		"session_id":        req.SessionID,
+		"prediction_hash":   req.PredictionHash,
+		"brier_score":       brier,
+		"surprise_ratio":    ratio,
+		"measured_value":    req.MeasuredValue,
+		"surprise_z":        z,
+		"within_3sigma":     within,
+		"level":             SurpriseLevel(z),
+		"evidence_verified": evidenceVerified,
+	}
+	if evidenceJobID != "" {
+		evalPayload["evidence_job_id"] = evidenceJobID
+	}
+	if err := s.ledger.AppendEvent(req.SessionID, "prediction_evaluated", evalPayload); err != nil {
 		WriteAPIError(w, "internal", fmt.Sprintf("failed to record evaluation: %v", err), nil)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, EvaluatePredictionResponse{
-		OK:            true,
-		SurpriseZ:     z,
-		SurpriseRatio: ratio,
-		BrierScore:    brier,
-		Within3Sigma:  within,
-		Level:         SurpriseLevel(z),
+		OK:               true,
+		SurpriseZ:        z,
+		SurpriseRatio:    ratio,
+		BrierScore:       brier,
+		Within3Sigma:     within,
+		Level:            SurpriseLevel(z),
+		EvidenceJobID:    evidenceJobID,
+		EvidenceVerified: evidenceVerified,
 	})
 }
 

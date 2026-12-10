@@ -49,6 +49,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [authBlocked, setAuthBlocked] = useState(false);
 
   // Post envelope composer
+  const [envDomain, setEnvDomain] = useState<'qec' | 'chemistry' | 'optimization' | 'math' | 'general'>('general');
   const [envType, setEnvType] = useState<'proposal' | 'review' | 'objection' | 'verdict' | 'digest' | 'escalation' | 'halt'>('proposal');
   const [envAuthor, setEnvAuthor] = useState('proposer-a');
   const [envRole, setEnvRole] = useState('proposer');
@@ -56,7 +57,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [envReason, setEnvReason] = useState('');
   const [envArtifacts, setEnvArtifacts] = useState('');
   const [envBlinded, setEnvBlinded] = useState(true);
-  const [envBodyJson, setEnvBodyJson] = useState('{"hypothesis":"Interleaved depth-8 lowers Weight-5 BB LER","family":"weight5_bb"}');
+  const [envBodyJson, setEnvBodyJson] = useState('{"hypothesis":"Compare baseline protocol against candidate under matched resources","domain":"general"}');
 
   // Enqueue task form
   const [taskType, setTaskType] = useState('qec_schedule_rank');
@@ -121,6 +122,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         }
       }
       const artifactIds = envArtifacts.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+      const bodyWithDomain = { domain: envDomain, ...bodyObj };
       const res = await postLabBoardMessage({
         session_id: sessionId || undefined,
         campaign_id: campaignId,
@@ -131,7 +133,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         reason: envReason.trim() || undefined,
         evidence_artifact_ids: artifactIds,
         blinded_first_pass: envType === 'review' ? envBlinded : undefined,
-        body: bodyObj,
+        body: bodyWithDomain,
       });
       if (!res.ok) {
         setErrorMsg(res.error);
@@ -220,6 +222,31 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
     }
   };
 
+  const handleApproveProposal = async (msg: BlackboardEnvelopeRecord) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await postLabBoardMessage({
+        session_id: sessionId || undefined,
+        campaign_id: campaignId,
+        type: 'verdict',
+        author: envAuthor.trim() || 'lab-reviewer',
+        author_role: 'reviewer',
+        target_id: msg.message_id,
+        reason: `Approved proposal ${msg.message_id.slice(0, 10)} for execution.`,
+        evidence_artifact_ids: Array.isArray(msg.evidence_artifact_ids) ? msg.evidence_artifact_ids : [],
+        body: { decision: 'approved', target_message_id: msg.message_id },
+      });
+      if (!res.ok) setErrorMsg(res.error);
+      else {
+        setStatusMsg(`Recorded approval verdict for proposal ${msg.message_id.slice(0, 10)}.`);
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleTaskAction = async (
     action: 'lease' | 'heartbeat' | 'complete',
     task?: LabTaskRecord,
@@ -285,6 +312,18 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
       <div className="rounded-row border border-border bg-card p-3 space-y-2.5">
         <div className="text-label font-semibold text-text">Post Typed Blackboard Envelope</div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-caption">
+          <Select
+            label="Research Domain"
+            value={envDomain}
+            onChange={(e) => setEnvDomain(e.target.value as typeof envDomain)}
+            options={[
+              { value: 'general', label: 'general (domain-agnostic)' },
+              { value: 'qec', label: 'qec (fault tolerance)' },
+              { value: 'chemistry', label: 'chemistry (VQE / electronic structure)' },
+              { value: 'optimization', label: 'optimization (QAOA / Ising)' },
+              { value: 'math', label: 'math (Lean 4 formal proofs)' },
+            ]}
+          />
           <Select
             label="Envelope Type"
             value={envType}
@@ -354,6 +393,11 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                     {m.blinded_first_pass && <Badge tone="info">BLINDED PASS</Badge>}
                   </div>
                   <div className="flex items-center gap-2 font-code text-muted">
+                    {m.type === 'proposal' && (
+                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleApproveProposal(m)}>
+                        Approve proposal
+                      </Button>
+                    )}
                     {m.trace_id && <span title={`W3C trace_id: ${m.trace_id}`}>trace {m.trace_id.slice(0, 10)}</span>}
                     <span>{m.message_id.slice(0, 10)}</span>
                   </div>
@@ -436,23 +480,28 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                     </td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">{t.priority}</td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        {t.status === 'queued' && (
-                          <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleTaskAction('lease', t)}>
-                            Lease
-                          </Button>
-                        )}
-                        {t.status === 'leased' && (
-                          <>
-                            <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleTaskAction('heartbeat', t)}>
-                              Heartbeat
+                      <details className="inline-block">
+                        <summary className="cursor-pointer text-[11px] font-mono text-muted hover:text-text">
+                          Worker controls
+                        </summary>
+                        <div className="mt-1 flex items-center gap-1">
+                          {t.status === 'queued' && (
+                            <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleTaskAction('lease', t)}>
+                              Lease
                             </Button>
-                            <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleTaskAction('complete', t)}>
-                              Complete
-                            </Button>
-                          </>
-                        )}
-                      </div>
+                          )}
+                          {t.status === 'leased' && (
+                            <>
+                              <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleTaskAction('heartbeat', t)}>
+                                Heartbeat
+                              </Button>
+                              <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleTaskAction('complete', t)}>
+                                Complete
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </details>
                     </td>
                   </tr>
                 ))}

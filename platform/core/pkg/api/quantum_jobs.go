@@ -79,6 +79,7 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 		SessionID           string    `json:"session_id"`
 		QASM                string    `json:"qasm"`
 		Provider            string    `json:"provider"`
+		Harness             string    `json:"harness,omitempty"`
 		Shots               int       `json:"shots"`
 		IdempotencyKey      string    `json:"idempotency_key"`
 		DryRun              bool      `json:"dry_run"`
@@ -95,10 +96,7 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "idempotency_key is required: retries without a key risk double hardware spend", nil)
 		return
 	}
-	provider := strings.TrimSpace(req.Provider)
-	if provider == "" {
-		provider = s.quantumSettings.DefaultBackend
-	}
+	provider := s.ResolveBackendForHarness(req.Harness, req.Provider)
 	if !knownQuantumProvider(provider) {
 		WriteAPIError(w, "bad_request", "unknown provider "+provider+": pick one from /api/quantum/backends", nil)
 		return
@@ -370,7 +368,11 @@ func (s *Server) handleQuantumJobStatus(w http.ResponseWriter, r *http.Request, 
 	if !s.authorizeSessionRead(w, r, sess) {
 		return
 	}
-	resp, err := bridge.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{JobId: jobID})
+	resp, err := bridge.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{
+		JobId:           jobID,
+		CallerSessionId: sid,
+		CallerTenantId:  sess.TenantID,
+	})
 	if err != nil {
 		writeBridgeUnavailable(w, "quantum_job_status", "QuantumJobStatus RPC failed: "+err.Error())
 		return
@@ -415,7 +417,12 @@ func (s *Server) handleQuantumJobCancel(w http.ResponseWriter, r *http.Request, 
 		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
-	resp, err := bridge.QuantumCancel(ctx, &pb.QuantumCancelRequest{JobId: jobID, Reason: req.Reason})
+	resp, err := bridge.QuantumCancel(ctx, &pb.QuantumCancelRequest{
+		JobId:           jobID,
+		Reason:          req.Reason,
+		CallerSessionId: sid,
+		CallerTenantId:  sess.TenantID,
+	})
 	if err != nil {
 		writeBridgeUnavailable(w, "quantum_cancel", "QuantumCancel RPC failed: "+err.Error())
 		return
@@ -437,7 +444,11 @@ func (s *Server) handleQuantumJobCancel(w http.ResponseWriter, r *http.Request, 
 	// unverified vendor work on a fallback path.
 	resultJSON := fmt.Sprintf(`{"cancelled":true,"hardware_job_id":%q,"provider_recall_attempted":%t,"provider_recall_status":%q}`,
 		resp.JobId, resp.ProviderRecallAttempted, resp.ProviderRecallStatus)
-	if st, serr := bridge.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{JobId: resp.JobId}); serr == nil && st != nil && st.Ok && st.Status != "" {
+	if st, serr := bridge.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{
+		JobId:           resp.JobId,
+		CallerSessionId: sid,
+		CallerTenantId:  sess.TenantID,
+	}); serr == nil && st != nil && st.Ok && st.Status != "" {
 		status = st.Status
 		if st.ResultJson != "" {
 			resultJSON = st.ResultJson

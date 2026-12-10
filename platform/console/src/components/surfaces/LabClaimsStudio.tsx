@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { authWhoami, fetchAccess, hasOperatorBearer } from '@/lib/api';
+import { synthesizeContradictionExperiments } from '@/lib/rigor';
 import {
   fetchLabClaims,
   fetchLabDisputes,
@@ -63,6 +64,29 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [winningClaimId, setWinningClaimId] = useState('');
   const [resolutionText, setResolutionText] = useState('');
   const [reconcileSummary, setReconcileSummary] = useState<{ retired: string[]; promoted: string[] } | null>(null);
+  const [synthSpecs, setSynthSpecs] = useState<Record<string, Record<string, unknown>>>({});
+
+  const handleSynthesizeDisputeExperiment = async (disputeId: string) => {
+    if (!sessionId) {
+      setErrorMsg('Select a campaign session first to synthesize a discriminating experiment.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await synthesizeContradictionExperiments(sessionId, disputeId);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+      } else if (res.specs.length > 0) {
+        setSynthSpecs((prev) => ({ ...prev, [disputeId]: res.specs[0] }));
+        setStatusMsg(`Synthesized discriminating experiment spec for dispute ${disputeId.slice(0, 10)}.`);
+      } else {
+        setStatusMsg('No discriminating experiment spec returned for this dispute.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -450,6 +474,11 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                     {JSON.stringify(d.discriminating_spec, null, 2)}
                   </pre>
                 )}
+                {synthSpecs[d.dispute_id] && (
+                  <pre className="rounded-chip bg-info-wash/30 border border-info-edge p-2 text-[11px] font-code text-text overflow-x-auto">
+                    {JSON.stringify(synthSpecs[d.dispute_id], null, 2)}
+                  </pre>
+                )}
                 {d.status === 'open' ? (
                   resolvingId === d.dispute_id ? (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-border">
@@ -481,16 +510,28 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                       </div>
                     </div>
                   ) : (
-                    <Button
-                      size="compact"
-                      variant="secondary"
-                      onClick={() => {
-                        setResolvingId(d.dispute_id);
-                        setWinningClaimId(d.claim_b_id);
-                      }}
-                    >
-                      Resolve Dispute
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="compact"
+                        variant="secondary"
+                        onClick={() => {
+                          setResolvingId(d.dispute_id);
+                          setWinningClaimId(d.claim_b_id);
+                        }}
+                      >
+                        Resolve Dispute
+                      </Button>
+                      {sessionId && (
+                        <Button
+                          size="compact"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void handleSynthesizeDisputeExperiment(d.dispute_id)}
+                        >
+                          Synthesize Discriminating Experiment
+                        </Button>
+                      )}
+                    </div>
                   )
                 ) : (
                   <div className="text-caption font-code text-success-ink">

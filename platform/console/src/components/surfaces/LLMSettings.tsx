@@ -1047,7 +1047,19 @@ export function LLMSettings() {
             </button>
           </div>
 
-          {Object.entries(settings.providers).map(([pt, pc]) => {
+          {(() => {
+            const entries = Object.entries(settings.providers);
+            const isPrimary = ([pt, pc]: [string, ProviderConfig]) =>
+              entries.length <= 4 ||
+              pc.is_local ||
+              pc.enabled ||
+              pc.has_key === true ||
+              pt === settings.active_provider ||
+              Boolean(verifyResults[pt] || verifyErrors[pt] || modelErrors[pt] || saveSectionError?.provider === pt);
+            const primaryEntries = entries.filter(isPrimary);
+            const secondaryEntries = entries.filter((e) => !isPrimary(e));
+
+            const renderProviderCard = ([pt, pc]: [string, ProviderConfig]) => {
             const standing = providerStandingBadge(pc);
             const vres = verifyResults[pt];
             const verr = verifyErrors[pt];
@@ -1249,7 +1261,27 @@ export function LLMSettings() {
                 </div>
               </div>
             );
-          })}
+          };
+
+            return (
+              <>
+                {primaryEntries.map(renderProviderCard)}
+                {secondaryEntries.length > 0 && (
+                  <details
+                    data-testid="unconfigured-cloud-providers"
+                    className="rounded-card border border-border bg-surface/60 p-3 space-y-3"
+                  >
+                    <summary className="cursor-pointer text-label font-semibold text-label-secondary">
+                      Additional cloud providers ({secondaryEntries.length} unconfigured)
+                    </summary>
+                    <div className="space-y-4 pt-2">
+                      {secondaryEntries.map(renderProviderCard)}
+                    </div>
+                  </details>
+                )}
+              </>
+            );
+          })()}
 
           <div className="p-5 rounded-card bg-surface border border-border space-y-3.5">
             <div className="text-label font-semibold text-text">Generation defaults</div>
