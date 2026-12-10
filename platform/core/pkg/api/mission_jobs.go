@@ -48,7 +48,8 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 	}
 	spec["kind"] = kind
 	spec["requested_backend"] = "local_simulator"
-	if kind == "qec_memory_sim" {
+	switch kind {
+	case "qec_memory_sim":
 		if _, ok := spec["family"]; !ok {
 			spec["family"] = "rotated_surface"
 		}
@@ -58,8 +59,6 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 		if d, ok := spec["distance"].(float64); ok && int(d)%2 == 0 {
 			spec["distance"] = d + 1
 		}
-		// The admission validator reads numeric fields as JSON float64; ints
-		// here would be rejected as "must be a number".
 		if _, ok := spec["rounds"]; !ok {
 			spec["rounds"] = 2.0
 		}
@@ -68,6 +67,49 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 		}
 		if _, ok := spec["seed"]; !ok {
 			spec["seed"] = 7.0
+		}
+	case "qec_code_eval", "qec_distance":
+		if _, ok := spec["family"]; !ok {
+			spec["family"] = "rotated_surface"
+		}
+		if _, ok := spec["distance"]; !ok {
+			spec["distance"] = 3.0
+		}
+	case "qaoa":
+		if _, ok := spec["layers"]; !ok {
+			spec["layers"] = 2.0
+		}
+		if _, ok := spec["shots"]; !ok {
+			spec["shots"] = 2048.0
+		}
+		if _, ok := spec["seed"]; !ok {
+			spec["seed"] = 7.0
+		}
+	case "pes":
+		if _, ok := spec["molecule"]; !ok {
+			spec["molecule"] = "H2"
+		}
+		if _, ok := spec["r_min"]; !ok {
+			spec["r_min"] = 0.5
+		}
+		if _, ok := spec["r_max"]; !ok {
+			spec["r_max"] = 2.0
+		}
+		if _, ok := spec["steps"]; !ok {
+			spec["steps"] = 5.0
+		}
+		if _, ok := spec["shots"]; !ok {
+			spec["shots"] = 4096.0
+		}
+	case "spin_chain":
+		if _, ok := spec["model"]; !ok {
+			spec["model"] = "tfim"
+		}
+		if _, ok := spec["n_sites"]; !ok {
+			spec["n_sites"] = 4.0
+		}
+		if _, ok := spec["shots"]; !ok {
+			spec["shots"] = 2048.0
 		}
 	}
 	return spec
@@ -81,6 +123,22 @@ func missionJobSummary(kind, jobType string, result map[string]any) string {
 			result["molecule"], result["bond_distance"], result["shots"],
 			result["energy"], result["fci_exact_energy"], result["delta_mha"], result["claimable"],
 		)
+	case "pes":
+		pts := 0
+		if arr, ok := result["points"].([]any); ok {
+			pts = len(arr)
+		}
+		return fmt.Sprintf("Measured %v PES (%d bond-length points, max |Δ|=%v mHa)",
+			result["molecule"], pts, result["max_delta_mha"])
+	case "qaoa":
+		return fmt.Sprintf("Measured QAOA MaxCut (p=%v, %v shots): cut=%v / %v (ratio=%v)",
+			result["layers"], result["shots"], result["cut_value"], result["optimal_cut"], result["approximation_ratio"])
+	case "spin_chain":
+		return fmt.Sprintf("Measured %v spin chain (N=%v): E=%v vs exact %v",
+			result["model"], result["n_sites"], result["energy"], result["energy_exact"])
+	case "qec_code_eval", "qec_distance":
+		return fmt.Sprintf("Evaluated QEC code %v [[%v,%v,%v]] (%v)",
+			result["code_name"], result["n"], result["k"], result["d"], result["d_kind"])
 	case "qec_memory_sim":
 		dVal := result["distance"]
 		if dVal == nil {

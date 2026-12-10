@@ -59,7 +59,7 @@ export async function fetchMissionReport(
 export async function missionAction(
   sessionId: string,
   missionId: string,
-  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint' | 'clone',
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint' | 'clone',
   body?: Record<string, unknown>,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   return runMissionAction(sessionId, missionId, action, body);

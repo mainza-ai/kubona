@@ -798,12 +798,24 @@ export class StreamAcceptedError extends Error {
 // (token events), then a done event carries the stored records.
 // Throws on transport failure so the caller can fall back to unary.
 // A failure after `started` throws StreamAcceptedError.
+export interface StreamToolEvent {
+  type: 'tool_start' | 'tool_result';
+  id?: string;
+  observation_id?: string;
+  tool: string;
+  round?: number;
+  ok?: boolean;
+  error?: string;
+  preview?: string;
+}
+
 export async function streamChatMessage(
   sessionId: string,
   content: string,
   onToken: (text: string) => void,
   signal?: AbortSignal,
   requestId?: string,
+  onToolEvent?: (ev: StreamToolEvent) => void,
 ): Promise<StreamDone> {
   const res = await apiFetch(`${API_BASE}/api/chat/stream?session_id=${encodeURIComponent(sessionId)}`, {
     method: 'POST',
@@ -870,6 +882,13 @@ export async function streamChatMessage(
           onToken((JSON.parse(dataRaw) as { text: string }).text || '');
         } catch {
           /* partial frame — next read completes it */
+        }
+      } else if (event === 'tool_start' || event === 'tool_result') {
+        try {
+          const parsed = JSON.parse(dataRaw) as Omit<StreamToolEvent, 'type'>;
+          onToolEvent?.({ ...parsed, type: event });
+        } catch {
+          /* partial frame */
         }
       } else if (event === 'started') {
         accepted = true;
@@ -5483,7 +5502,15 @@ export async function fetchHypotheses(sessionId: string): Promise<{ hypotheses: 
 
 export async function generateHypotheses(
   sessionId: string,
-  body: { goal?: string; count?: number; use_llm?: boolean },
+  body: {
+    goal?: string;
+    count?: number;
+    use_llm?: boolean;
+    statement?: string;
+    rationale?: string;
+    falsifier?: string;
+    experiment_kind?: string;
+  },
 ): Promise<ManuscriptResult<{ hypotheses: HypothesisRecord[]; llm?: Record<string, unknown> }>> {
   try {
     const res = await apiFetch(
@@ -6821,7 +6848,7 @@ export async function saveSessionMission(
 export async function runMissionAction(
   sessionId: string,
   missionId: string,
-  action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint' | 'clone',
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint' | 'clone',
   body?: Record<string, unknown>,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {

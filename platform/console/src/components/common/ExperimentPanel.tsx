@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
-import { fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
+import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
 import { publishInvalidation } from '@/domain/invalidation';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
@@ -86,9 +86,23 @@ function resultRecord(job: Job | null): Record<string, unknown> | null {
 }
 
 /** Human submission surface for the real experiment rail. */
-export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | null; tenantId?: string | null }) {
+export function ExperimentPanel({
+  sessionId,
+  tenantId,
+  campaignTarget,
+}: {
+  sessionId: string | null;
+  tenantId?: string | null;
+  campaignTarget?: string | null;
+}) {
   const [kind, setKind] = useState<Kind>('vqe');
-  const [molecule, setMolecule] = useState('H2');
+  const [molecule, setMolecule] = useState(() => {
+    const raw = (campaignTarget || '').toUpperCase();
+    if (raw.includes('LIH')) return 'LiH';
+    if (raw.includes('BEH2')) return 'BeH2';
+    if (raw.includes('H2O')) return 'H2O';
+    return 'H2';
+  });
   const [customAtom, setCustomAtom] = useState('H 0 0 0; H 0 0 0.7414');
   const [ncas, setNcas] = useState('2');
   const [nelecas, setNelecas] = useState('2');
@@ -778,9 +792,27 @@ export function ExperimentPanel({ sessionId, tenantId }: { sessionId: string | n
       </div>
       {error && <p role="alert" className="text-[12px] text-danger-ink">{error}</p>}
       <div className="sticky bottom-0 z-10 -mx-4 px-4 pt-2.5 pb-1 bg-surface/95 border-t border-border flex items-center justify-between gap-2">
-        <button type="button" onClick={() => void submit()} disabled={busy || !sessionId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-info-wash hover:bg-fill-hover border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
-          <Play className="w-3.5 h-3.5" /> {busy ? 'Running…' : 'Run experiment'}
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => void submit()} disabled={busy || !sessionId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-info-wash hover:bg-fill-hover border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
+            <Play className="w-3.5 h-3.5" /> {busy ? 'Running…' : 'Run experiment'}
+          </button>
+          {job && (statusLabel === 'QUEUED' || statusLabel === 'RUNNING') && (
+            <button
+              type="button"
+              onClick={async () => {
+                await cancelQuantumJob(job.id, 'cancelled from Experiment Panel');
+                if (sessionId) {
+                  const updated = await fetchJob(job.id, sessionId);
+                  if (updated) setJob(updated);
+                }
+                setBusy(false);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control-compact bg-danger-wash border border-danger-edge text-danger-ink text-[12px]"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
         {NON_VARIATIONAL_KINDS.has(kind) && (
           <span className="text-[11px] font-code text-muted">Zero QPU spend · local verifier</span>
         )}

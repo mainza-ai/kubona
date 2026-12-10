@@ -44,6 +44,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [executeMode, setExecuteMode] = useState<'suggest' | 'approve' | 'act' | 'notify'>('approve');
   const [autonomyBusy, setAutonomyBusy] = useState(false);
   const [approvalNeededMissionId, setApprovalNeededMissionId] = useState<string | null>(null);
+  const [inspectedRunId, setInspectedRunId] = useState<string | null>(null);
   const viewedAtRef = useRef<number>(0);
   const missionsRef = useRef<Mission[]>([]);
   const visibleMissions = sessionId ? missions : [];
@@ -254,13 +255,27 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
   const draftFor = (m: Mission): Record<string, string> => {
     if (stepDrafts[m.mission_id]) return stepDrafts[m.mission_id];
+    const spec = (m as unknown as { spec?: Record<string, unknown> }).spec;
     if (m.domain === 'qec') {
-      return { distance: '3', rounds: '2', shots: '500', physical_error_rate: '0.003' };
+      return {
+        distance: String(spec?.distance ?? '3'),
+        rounds: String(spec?.rounds ?? '2'),
+        shots: String(spec?.shots ?? '500'),
+        physical_error_rate: String(spec?.physical_error_rate ?? '0.003'),
+      };
     }
     if (m.domain === 'experiment') {
-      return { molecule: 'H2', bond_distance: '0.735', shots: '2048', layers: '2', max_iterations: '40' };
+      return {
+        kind: String(spec?.kind ?? 'vqe'),
+        molecule: String(spec?.molecule ?? 'H2'),
+        bond_distance: String(spec?.bond_distance ?? '0.735'),
+        shots: String(spec?.shots ?? '2048'),
+        layers: String(spec?.layers ?? '2'),
+        max_iterations: String(spec?.max_iterations ?? '40'),
+        n_sites: String(spec?.n_sites ?? '4'),
+      };
     }
-    return { payloadJson: '{}' };
+    return { payloadJson: spec ? JSON.stringify(spec, null, 2) : '{}' };
   };
 
   const setDraftField = (m: Mission, key: string, value: string) => {
@@ -273,7 +288,37 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const stepPayload = (m: Mission): Record<string, unknown> => {
     const draft = draftFor(m);
     if (m.domain === 'experiment') {
+      const kind = draft.kind || 'vqe';
+      if (kind === 'qaoa') {
+        return {
+          kind: 'qaoa',
+          layers: Number(draft.layers || 2),
+          shots: Number(draft.shots || 2048),
+          max_iterations: Number(draft.max_iterations || 40),
+        };
+      }
+      if (kind === 'spin_chain') {
+        return {
+          kind: 'spin_chain',
+          model: 'tfim',
+          n_sites: Number(draft.n_sites || 4),
+          layers: Number(draft.layers || 2),
+          shots: Number(draft.shots || 2048),
+        };
+      }
+      if (kind === 'pes') {
+        return {
+          kind: 'pes',
+          molecule: draft.molecule || 'H2',
+          r_min: 0.5,
+          r_max: 2.0,
+          steps: 5,
+          shots: Number(draft.shots || 2048),
+          layers: Number(draft.layers || 2),
+        };
+      }
       return {
+        kind: 'vqe',
         molecule: draft.molecule || 'H2',
         bond_distance: Number(draft.bond_distance),
         shots: Number(draft.shots),
@@ -307,9 +352,20 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     await handleServerAction(m, 'step', { action: m.domain, payload });
   };
 
+  const handleBoundedRun = async (m: Mission, maxSteps = 3) => {
+    let payload: Record<string, unknown>;
+    try {
+      payload = stepPayload(m);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'invalid step payload');
+      return;
+    }
+    await handleServerAction(m, 'run', { action: m.domain, payload, max_steps: maxSteps });
+  };
+
   const handleServerAction = useCallback(async (
     m: Mission,
-    action: 'start' | 'pause' | 'resume' | 'stop' | 'approve' | 'step' | 'checkpoint',
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint',
     body?: Record<string, unknown>,
   ) => {
     if (!sessionId) return;
@@ -536,6 +592,9 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                       <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleStep(m)}>
                         Run Step
                       </Button>
+                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleBoundedRun(m, 3)}>
+                        Run 3 Steps
+                      </Button>
                       <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'checkpoint', { branch_label: `cp-${steps.length + 1}` })}>
                         Checkpoint
                       </Button>
@@ -543,6 +602,11 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                         Pause
                       </Button>
                     </>
+                  )}
+                  {['running', 'paused', 'blocked'].includes(m.status) && steps.some((st) => st.status === 'completed') && (
+                    <Button size="compact" variant="primary" disabled={busy} onClick={() => void handleServerAction(m, 'complete')}>
+                      Complete
+                    </Button>
                   )}
                   {m.status !== 'aborted' && m.status !== 'completed' && (
                     <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'stop')}>
@@ -596,33 +660,74 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                     missionId={m.mission_id}
                     domain={m.domain}
                     completedSteps={steps.filter((st) => st.status === 'completed').length}
-                    measuredSpendUsd={Number(m.spent_usd ?? 0)}
+                    measuredSpendUsd={Number(m.measured_spend_usd ?? m.spent_usd ?? 0)}
                     evidenceBasis={m.report?.evidence_basis ?? m.evidence_basis}
                     evidenceRunIds={steps
                       .map((st) => st.job_id)
                       .filter((jid): jid is string => typeof jid === 'string' && jid.trim().length > 0)}
+                    onInspectRun={(rid) => setInspectedRunId((prev) => (prev === rid ? null : rid))}
                   />
+                  {inspectedRunId && steps.some((st) => st.job_id === inspectedRunId) && (() => {
+                    const st = steps.find((item) => item.job_id === inspectedRunId);
+                    if (!st) return null;
+                    return (
+                      <div className="rounded-control border border-info-edge bg-surface p-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-caption font-semibold text-text">
+                            Ledger run {inspectedRunId} · {st.status}
+                          </span>
+                          <Button size="compact" variant="ghost" onClick={() => setInspectedRunId(null)}>
+                            Close
+                          </Button>
+                        </div>
+                        {st.summary && <p className="text-caption text-muted">{st.summary}</p>}
+                        {st.evidence && (
+                          <pre className="max-h-40 overflow-auto rounded border border-border bg-page p-1.5 font-mono text-[11px] text-text whitespace-pre-wrap">
+                            {JSON.stringify(st.evidence, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {m.status === 'running' && (
                     <div className="rounded-control border border-border bg-surface p-2 space-y-1.5">
                       <div className="font-semibold text-text">Next step inputs ({m.domain})</div>
                       {m.domain === 'experiment' && (
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                           <Select
-                            label="Molecule"
-                            value={draft.molecule ?? 'H2'}
-                            onChange={(e) => setDraftField(m, 'molecule', e.target.value)}
+                            label="Experiment kind"
+                            value={draft.kind ?? 'vqe'}
+                            onChange={(e) => setDraftField(m, 'kind', e.target.value)}
                             options={[
-                              { value: 'H2', label: 'H2' },
-                              { value: 'LiH', label: 'LiH' },
-                              { value: 'BeH2', label: 'BeH2' },
-                              { value: 'H2O', label: 'H2O' },
+                              { value: 'vqe', label: 'VQE Ground State' },
+                              { value: 'pes', label: 'PES Bond Scan' },
+                              { value: 'qaoa', label: 'QAOA MaxCut' },
+                              { value: 'spin_chain', label: 'Spin Chain (TFIM)' },
                             ]}
                           />
-                          <Field label="Bond (Å)" type="number" step="0.001" value={draft.bond_distance ?? ''} onChange={(e) => setDraftField(m, 'bond_distance', e.target.value)} />
+                          {(draft.kind ?? 'vqe') !== 'qaoa' && (draft.kind ?? 'vqe') !== 'spin_chain' && (
+                            <Select
+                              label="Molecule"
+                              value={draft.molecule ?? 'H2'}
+                              onChange={(e) => setDraftField(m, 'molecule', e.target.value)}
+                              options={[
+                                { value: 'H2', label: 'H2' },
+                                { value: 'LiH', label: 'LiH' },
+                                { value: 'BeH2', label: 'BeH2' },
+                                { value: 'H2O', label: 'H2O' },
+                              ]}
+                            />
+                          )}
+                          {(draft.kind ?? 'vqe') === 'vqe' && (
+                            <Field label="Bond (Å)" type="number" step="0.001" value={draft.bond_distance ?? ''} onChange={(e) => setDraftField(m, 'bond_distance', e.target.value)} />
+                          )}
+                          {(draft.kind ?? 'vqe') === 'spin_chain' && (
+                            <Field label="Sites (N)" type="number" min={2} max={10} value={draft.n_sites ?? '4'} onChange={(e) => setDraftField(m, 'n_sites', e.target.value)} />
+                          )}
                           <Field label="Shots" type="number" min={128} max={8192} value={draft.shots ?? ''} onChange={(e) => setDraftField(m, 'shots', e.target.value)} />
                           <Field label="Layers" type="number" min={1} max={4} value={draft.layers ?? ''} onChange={(e) => setDraftField(m, 'layers', e.target.value)} />
                           <Field label="Max iterations" type="number" min={1} max={120} value={draft.max_iterations ?? ''} onChange={(e) => setDraftField(m, 'max_iterations', e.target.value)} />
-                          <p className="text-caption text-muted sm:col-span-3">Runs as a real local-simulator vqe_run job; the step records its job_id and $0.00 settlement.</p>
+                          <p className="text-caption text-muted sm:col-span-3">Runs as a real local-simulator job; the step records its job_id and $0.00 settlement.</p>
                         </div>
                       )}
                       {m.domain === 'qec' && (

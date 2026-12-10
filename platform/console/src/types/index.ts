@@ -145,11 +145,22 @@ export interface ApprovalPacketView {
   budgetBreached?: boolean;
 }
 
+export interface ToolCallTrace {
+  id: string;
+  tool: string;
+  status: 'running' | 'ok' | 'error';
+  observation_id?: string;
+  round?: number;
+  error?: string;
+  preview?: string;
+}
+
 export interface ChatMessage {
   id: string;
   session_id: string;
   role: 'user' | 'assistant' | 'system' | string;
   content: string;
+  tool_calls?: ToolCallTrace[];
   proposal_json?: Proposal;
   // B1: the server-minted launch identity. Launch sends these, never the
   // plan itself. proposal_error explains why a plan is display-only.
