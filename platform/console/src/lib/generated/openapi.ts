@@ -1626,6 +1626,24 @@ export type ResearchLacuna = {
   "results": unknown[];
 };
 
+export type BibliographyList = {
+  "ok": boolean;
+  "session_id"?: string;
+  "count"?: number;
+  "entries": unknown[];
+};
+
+export type BibliographySave = {
+  "ok": boolean;
+  "entry": unknown;
+};
+
+export type BibliographyDelete = {
+  "ok": boolean;
+  "entry_id"?: string;
+  "deleted": boolean;
+};
+
 export type ApiOperationResponse = {
   appendLedgerEvent: LedgerAppend;
   appendQecNotebook: QecNotebookAppend;
@@ -1664,6 +1682,7 @@ export type ApiOperationResponse = {
   deleteHFDownload: HfDelete;
   deleteManuscript: ManuscriptsDelete;
   deleteSession: SessionDelete;
+  deleteSessionBibliographyEntry: BibliographyDelete;
   discoverLocalLLMProviders: LlmDiscover;
   dismissProposal: ProposalDismiss;
   emergencyAbort: Abort;
@@ -1750,6 +1769,7 @@ export type ApiOperationResponse = {
   fetchScienceTelemetry: OpsScience;
   fetchSession: Session;
   fetchSessionAgentic: SessionAgentic;
+  fetchSessionBibliography: BibliographyList;
   fetchSessionContext: SessionContext;
   fetchSessionDiscoveryClaims: DiscoveryClaimsList;
   fetchSessionMissionReport: MissionsReport;
@@ -1839,6 +1859,7 @@ export type ApiOperationResponse = {
   saveLLMSettings: SettingsUpdate;
   saveNotificationPreferences: NotificationsPreferences;
   saveQuantumSettings: SettingsUpdate;
+  saveSessionBibliographyEntry: BibliographySave;
   saveSessionMission: MissionsSave;
   saveWorkbenchLayout: WorkbenchSave;
   saveWorkbenchView: WorkbenchViewSave;
@@ -1927,6 +1948,7 @@ export const API_OPERATIONS = {
   deleteHFDownload: { method: "post", path: "/api/hf/downloads/{taskId}/delete", response: "hf.delete" },
   deleteManuscript: { method: "delete", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.delete" },
   deleteSession: { method: "delete", path: "/api/sessions/{id}", response: "session.delete" },
+  deleteSessionBibliographyEntry: { method: "delete", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.delete" },
   discoverLocalLLMProviders: { method: "get", path: "/api/llm/discover", response: "llm.discover" },
   dismissProposal: { method: "post", path: "/api/proposals/{id}/dismiss", response: "proposal.dismiss" },
   emergencyAbort: { method: "post", path: "/api/supervisor/abort", response: "abort" },
@@ -2013,6 +2035,7 @@ export const API_OPERATIONS = {
   fetchScienceTelemetry: { method: "get", path: "/api/ops/science", response: "ops.science" },
   fetchSession: { method: "get", path: "/api/sessions/{id}", response: "session" },
   fetchSessionAgentic: { method: "get", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic" },
+  fetchSessionBibliography: { method: "get", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.list" },
   fetchSessionContext: { method: "get", path: "/api/sessions/context", response: "session.context" },
   fetchSessionDiscoveryClaims: { method: "get", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.list" },
   fetchSessionMissionReport: { method: "get", path: "/api/sessions/{sessionId}/missions/{missionId}/report", response: "missions.report" },
@@ -2102,6 +2125,7 @@ export const API_OPERATIONS = {
   saveLLMSettings: { method: "post", path: "/api/llm/settings", response: "settings.update" },
   saveNotificationPreferences: { method: "put", path: "/api/notifications/preferences", response: "notifications.preferences" },
   saveQuantumSettings: { method: "put", path: "/api/quantum/settings", response: "settings.update" },
+  saveSessionBibliographyEntry: { method: "post", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.save" },
   saveSessionMission: { method: "post", path: "/api/sessions/{sessionId}/missions", response: "missions.save" },
   saveWorkbenchLayout: { method: "put", path: "/api/workbench/layout", response: "workbench.save" },
   saveWorkbenchView: { method: "put", path: "/api/workbench/view", response: "workbench.view.save" },

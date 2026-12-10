@@ -1057,6 +1057,10 @@ export const RESPONSE_SCHEMAS = {
   'research.capabilities': obj({ go: arr(any), python: arr(any) }, ['go']),
   'research.run': obj({}, []),
   'research.lacuna': obj({ query: str, source: str, results: arr(any) }, ['results']),
+  // PC-8: Persisted session bibliography
+  'bibliography.list': obj({ ok: bool, session_id: str, count: num, entries: arr(any) }, ['ok', 'entries']),
+  'bibliography.save': obj({ ok: bool, entry: any }, ['ok', 'entry']),
+  'bibliography.delete': obj({ ok: bool, entry_id: str, deleted: bool }, ['ok', 'deleted']),
 } satisfies Record<string, ResponseSchema>;
 
 export type ContractName = keyof typeof RESPONSE_SCHEMAS;

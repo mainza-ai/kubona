@@ -399,6 +399,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 orbital_energies=res["orbital_energies"],
                 success=True,
                 error_message="",
+                method=str(res.get("method") or "fci"),
             )
         except Exception as e:
             return kubona_pb2.ClassicalAnchorResponse(
@@ -890,8 +891,18 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                                "krylov runs as classical emulation, hardware dispatch "
                                "goes through circuit_run"),
             )
+        if context is not None and not context.is_active():
+            return kubona_pb2.QuantumKrylovResponse(
+                success=False,
+                error_message="RPC cancelled by caller before krylov execution",
+            )
         try:
             with _HEAVY_COMPUTE_SEM:
+                if context is not None and not context.is_active():
+                    return kubona_pb2.QuantumKrylovResponse(
+                        success=False,
+                        error_message="RPC cancelled by caller while awaiting compute slot",
+                    )
                 res = solve_quantum_krylov(
                     molecule=request.molecule if request.molecule else "H2",
                     bond_distance=request.bond_distance if request.bond_distance > 0 else 0.7414,
@@ -924,14 +935,32 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         )
 
     def MitigateCircuit(self, request, context):
+        import json as _json
         logger.info(f"MitigateCircuit called with method={request.method}")
         scales = list(request.scale_factors) if request.scale_factors else [1.0, 1.5, 2.0]
+        pauli_coeffs = None
+        raw_paulis = (getattr(request, "pauli_coefficients_json", "") or "").strip()
+        if raw_paulis:
+            try:
+                parsed = _json.loads(raw_paulis)
+                if not isinstance(parsed, dict) or not parsed:
+                    raise ValueError("pauli_coefficients_json must be a non-empty JSON object")
+                pauli_coeffs = {str(k).strip().upper(): float(v) for k, v in parsed.items()}
+            except Exception as exc:
+                return kubona_pb2.MitigationResponse(
+                    success=False,
+                    method_used=request.method if request.method else "ZNE",
+                    error_message=f"invalid pauli_coefficients_json: {exc}",
+                )
+        device_name = (getattr(request, "device_name", "") or "").strip() or None
         try:
             res = mitigate_circuit(
                 qasm=request.qasm,
                 method=request.method if request.method else "ZNE",
                 scale_factors=scales,
                 shots=request.shots if request.shots > 0 else 1024,
+                device_name=device_name,
+                pauli_coefficients=pauli_coeffs,
             )
         except Exception as e:
             logger.exception("MitigateCircuit failed with method=%s", request.method)
@@ -1083,10 +1112,22 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             ),
                             result_json="",
                         )
+        if context is not None and not context.is_active():
+            return kubona_pb2.ExperimentResponse(
+                ok=False,
+                error_message="RPC cancelled by caller before experiment execution",
+                result_json="",
+            )
         from kubona.hardware_pin import bind_vendor_pin, reset_vendor_pin
         pin_token = bind_vendor_pin(str(spec.get("kubona_job_id") or ""), request.session_id or "")
         _heavy_acquired = _HEAVY_COMPUTE_SEM.acquire()
         try:
+            if context is not None and not context.is_active():
+                return kubona_pb2.ExperimentResponse(
+                    ok=False,
+                    error_message="RPC cancelled by caller while awaiting compute slot",
+                    result_json="",
+                )
             if kind == "vqe":
                 from experiments import run_vqe
                 result = run_vqe(

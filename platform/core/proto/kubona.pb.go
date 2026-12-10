@@ -652,6 +652,7 @@ type ClassicalAnchorResponse struct {
 	OrbitalEnergies  []float64              `protobuf:"fixed64,6,rep,packed,name=orbital_energies,json=orbitalEnergies,proto3" json:"orbital_energies,omitempty"`
 	Success          bool                   `protobuf:"varint,7,opt,name=success,proto3" json:"success,omitempty"`
 	ErrorMessage     string                 `protobuf:"bytes,8,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	Method           string                 `protobuf:"bytes,9,opt,name=method,proto3" json:"method,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -742,6 +743,13 @@ func (x *ClassicalAnchorResponse) GetErrorMessage() string {
 	return ""
 }
 
+func (x *ClassicalAnchorResponse) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
 type ClaimEvaluationRequest struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	ClaimId              string                 `protobuf:"bytes,1,opt,name=claim_id,json=claimId,proto3" json:"claim_id,omitempty"`
@@ -751,6 +759,8 @@ type ClaimEvaluationRequest struct {
 	SourcePlatforms      []string               `protobuf:"bytes,5,rep,name=source_platforms,json=sourcePlatforms,proto3" json:"source_platforms,omitempty"`
 	TotalEngagement      int64                  `protobuf:"varint,6,opt,name=total_engagement,json=totalEngagement,proto3" json:"total_engagement,omitempty"`
 	ContradictionSignal  float64                `protobuf:"fixed64,7,opt,name=contradiction_signal,json=contradictionSignal,proto3" json:"contradiction_signal,omitempty"`
+	AnchorMethod         string                 `protobuf:"bytes,8,opt,name=anchor_method,json=anchorMethod,proto3" json:"anchor_method,omitempty"`
+	ClaimType            string                 `protobuf:"bytes,9,opt,name=claim_type,json=claimType,proto3" json:"claim_type,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -832,6 +842,20 @@ func (x *ClaimEvaluationRequest) GetContradictionSignal() float64 {
 		return x.ContradictionSignal
 	}
 	return 0
+}
+
+func (x *ClaimEvaluationRequest) GetAnchorMethod() string {
+	if x != nil {
+		return x.AnchorMethod
+	}
+	return ""
+}
+
+func (x *ClaimEvaluationRequest) GetClaimType() string {
+	if x != nil {
+		return x.ClaimType
+	}
+	return ""
 }
 
 type ClaimEvaluationResponse struct {
@@ -1467,13 +1491,15 @@ func (x *ExperimentResponse) GetResultJson() string {
 }
 
 type MitigationRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Qasm          string                 `protobuf:"bytes,1,opt,name=qasm,proto3" json:"qasm,omitempty"`
-	Method        string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
-	ScaleFactors  []float64              `protobuf:"fixed64,3,rep,packed,name=scale_factors,json=scaleFactors,proto3" json:"scale_factors,omitempty"`
-	Shots         int32                  `protobuf:"varint,4,opt,name=shots,proto3" json:"shots,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Qasm                  string                 `protobuf:"bytes,1,opt,name=qasm,proto3" json:"qasm,omitempty"`
+	Method                string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	ScaleFactors          []float64              `protobuf:"fixed64,3,rep,packed,name=scale_factors,json=scaleFactors,proto3" json:"scale_factors,omitempty"`
+	Shots                 int32                  `protobuf:"varint,4,opt,name=shots,proto3" json:"shots,omitempty"`
+	PauliCoefficientsJson string                 `protobuf:"bytes,5,opt,name=pauli_coefficients_json,json=pauliCoefficientsJson,proto3" json:"pauli_coefficients_json,omitempty"`
+	DeviceName            string                 `protobuf:"bytes,6,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *MitigationRequest) Reset() {
@@ -1532,6 +1558,20 @@ func (x *MitigationRequest) GetShots() int32 {
 		return x.Shots
 	}
 	return 0
+}
+
+func (x *MitigationRequest) GetPauliCoefficientsJson() string {
+	if x != nil {
+		return x.PauliCoefficientsJson
+	}
+	return ""
+}
+
+func (x *MitigationRequest) GetDeviceName() string {
+	if x != nil {
+		return x.DeviceName
+	}
+	return ""
 }
 
 type MitigationResponse struct {
@@ -2484,10 +2524,12 @@ func (x *QuantumSubmitResponse) GetIdempotentReplay() bool {
 }
 
 type QuantumJobStatusRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	JobId           string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	CallerSessionId string                 `protobuf:"bytes,2,opt,name=caller_session_id,json=callerSessionId,proto3" json:"caller_session_id,omitempty"`
+	CallerTenantId  string                 `protobuf:"bytes,3,opt,name=caller_tenant_id,json=callerTenantId,proto3" json:"caller_tenant_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *QuantumJobStatusRequest) Reset() {
@@ -2523,6 +2565,20 @@ func (*QuantumJobStatusRequest) Descriptor() ([]byte, []int) {
 func (x *QuantumJobStatusRequest) GetJobId() string {
 	if x != nil {
 		return x.JobId
+	}
+	return ""
+}
+
+func (x *QuantumJobStatusRequest) GetCallerSessionId() string {
+	if x != nil {
+		return x.CallerSessionId
+	}
+	return ""
+}
+
+func (x *QuantumJobStatusRequest) GetCallerTenantId() string {
+	if x != nil {
+		return x.CallerTenantId
 	}
 	return ""
 }
@@ -2620,11 +2676,13 @@ func (x *QuantumJobStatusResponse) GetSessionId() string {
 }
 
 type QuantumCancelRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	JobId           string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Reason          string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	CallerSessionId string                 `protobuf:"bytes,3,opt,name=caller_session_id,json=callerSessionId,proto3" json:"caller_session_id,omitempty"`
+	CallerTenantId  string                 `protobuf:"bytes,4,opt,name=caller_tenant_id,json=callerTenantId,proto3" json:"caller_tenant_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *QuantumCancelRequest) Reset() {
@@ -2667,6 +2725,20 @@ func (x *QuantumCancelRequest) GetJobId() string {
 func (x *QuantumCancelRequest) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *QuantumCancelRequest) GetCallerSessionId() string {
+	if x != nil {
+		return x.CallerSessionId
+	}
+	return ""
+}
+
+func (x *QuantumCancelRequest) GetCallerTenantId() string {
+	if x != nil {
+		return x.CallerTenantId
 	}
 	return ""
 }
@@ -3556,7 +3628,7 @@ const file_kubona_proto_rawDesc = "" +
 	"\x16ClassicalAnchorRequest\x12\x1a\n" +
 	"\bmolecule\x18\x01 \x01(\tR\bmolecule\x12#\n" +
 	"\rbond_distance\x18\x02 \x01(\x01R\fbondDistance\x12\x1b\n" +
-	"\tbasis_set\x18\x03 \x01(\tR\bbasisSet\"\xba\x02\n" +
+	"\tbasis_set\x18\x03 \x01(\tR\bbasisSet\"\xd2\x02\n" +
 	"\x17ClassicalAnchorResponse\x12\x1a\n" +
 	"\bmolecule\x18\x01 \x01(\tR\bmolecule\x12#\n" +
 	"\rbond_distance\x18\x02 \x01(\x01R\fbondDistance\x12\x1d\n" +
@@ -3566,7 +3638,8 @@ const file_kubona_proto_rawDesc = "" +
 	"\x11nuclear_repulsion\x18\x05 \x01(\x01R\x10nuclearRepulsion\x12)\n" +
 	"\x10orbital_energies\x18\x06 \x03(\x01R\x0forbitalEnergies\x12\x18\n" +
 	"\asuccess\x18\a \x01(\bR\asuccess\x12#\n" +
-	"\rerror_message\x18\b \x01(\tR\ferrorMessage\"\xb5\x02\n" +
+	"\rerror_message\x18\b \x01(\tR\ferrorMessage\x12\x16\n" +
+	"\x06method\x18\t \x01(\tR\x06method\"\xf9\x02\n" +
 	"\x16ClaimEvaluationRequest\x12\x19\n" +
 	"\bclaim_id\x18\x01 \x01(\tR\aclaimId\x12\x1c\n" +
 	"\tstatement\x18\x02 \x01(\tR\tstatement\x12#\n" +
@@ -3574,7 +3647,10 @@ const file_kubona_proto_rawDesc = "" +
 	"\x16classical_anchor_value\x18\x04 \x01(\x01R\x14classicalAnchorValue\x12)\n" +
 	"\x10source_platforms\x18\x05 \x03(\tR\x0fsourcePlatforms\x12)\n" +
 	"\x10total_engagement\x18\x06 \x01(\x03R\x0ftotalEngagement\x121\n" +
-	"\x14contradiction_signal\x18\a \x01(\x01R\x13contradictionSignal\"\x86\x04\n" +
+	"\x14contradiction_signal\x18\a \x01(\x01R\x13contradictionSignal\x12#\n" +
+	"\ranchor_method\x18\b \x01(\tR\fanchorMethod\x12\x1d\n" +
+	"\n" +
+	"claim_type\x18\t \x01(\tR\tclaimType\"\x86\x04\n" +
 	"\x17ClaimEvaluationResponse\x12\x19\n" +
 	"\bclaim_id\x18\x01 \x01(\tR\aclaimId\x125\n" +
 	"\x16corroborated_amplitude\x18\x02 \x01(\x01R\x15corroboratedAmplitude\x12/\n" +
@@ -3627,12 +3703,15 @@ const file_kubona_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x1f\n" +
 	"\vresult_json\x18\x03 \x01(\tR\n" +
-	"resultJson\"z\n" +
+	"resultJson\"\xd3\x01\n" +
 	"\x11MitigationRequest\x12\x12\n" +
 	"\x04qasm\x18\x01 \x01(\tR\x04qasm\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12#\n" +
 	"\rscale_factors\x18\x03 \x03(\x01R\fscaleFactors\x12\x14\n" +
-	"\x05shots\x18\x04 \x01(\x05R\x05shots\"\xa3\x02\n" +
+	"\x05shots\x18\x04 \x01(\x05R\x05shots\x126\n" +
+	"\x17pauli_coefficients_json\x18\x05 \x01(\tR\x15pauliCoefficientsJson\x12\x1f\n" +
+	"\vdevice_name\x18\x06 \x01(\tR\n" +
+	"deviceName\"\xa3\x02\n" +
 	"\x12MitigationResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12+\n" +
 	"\x11unmitigated_value\x18\x02 \x01(\x01R\x10unmitigatedValue\x12'\n" +
@@ -3712,9 +3791,11 @@ const file_kubona_proto_rawDesc = "" +
 	"\x06queued\x18\x06 \x01(\bR\x06queued\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\a \x01(\tR\tsessionId\x12+\n" +
-	"\x11idempotent_replay\x18\b \x01(\bR\x10idempotentReplay\"0\n" +
+	"\x11idempotent_replay\x18\b \x01(\bR\x10idempotentReplay\"\x86\x01\n" +
 	"\x17QuantumJobStatusRequest\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xe3\x01\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12*\n" +
+	"\x11caller_session_id\x18\x02 \x01(\tR\x0fcallerSessionId\x12(\n" +
+	"\x10caller_tenant_id\x18\x03 \x01(\tR\x0ecallerTenantId\"\xe3\x01\n" +
 	"\x18QuantumJobStatusResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x15\n" +
@@ -3724,10 +3805,12 @@ const file_kubona_proto_rawDesc = "" +
 	"resultJson\x12#\n" +
 	"\restimate_json\x18\x06 \x01(\tR\festimateJson\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\a \x01(\tR\tsessionId\"E\n" +
+	"session_id\x18\a \x01(\tR\tsessionId\"\x9b\x01\n" +
 	"\x14QuantumCancelRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xd5\x01\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12*\n" +
+	"\x11caller_session_id\x18\x03 \x01(\tR\x0fcallerSessionId\x12(\n" +
+	"\x10caller_tenant_id\x18\x04 \x01(\tR\x0ecallerTenantId\"\xd5\x01\n" +
 	"\x15QuantumCancelResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x15\n" +

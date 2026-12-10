@@ -2713,6 +2713,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		s.handleManuscriptRoute(w, r, sid, rest)
 		return
 	}
+	if sid, entryID, ok := bibliographySubpath(id); ok {
+		s.handleSessionBibliography(w, r, sid, entryID)
+		return
+	}
 	if sid, rest, ok := hypothesisSubpath(id); ok {
 		s.handleHypothesisRoute(w, r, sid, rest)
 		return
@@ -7749,9 +7753,71 @@ func (s *Server) handleAutoresearchLoopAction(w http.ResponseWriter, r *http.Req
 	}
 }
 
+func (s *Server) metasearchLoopTenant(loopID string) string {
+	loopID = strings.TrimSpace(loopID)
+	if loopID == "" {
+		return ""
+	}
+	var sessionID string
+	s.autoresearchMu.RLock()
+	if eng, ok := s.activeAutoloops[loopID]; ok && eng != nil {
+		sessionID = eng.State().SessionID
+	}
+	s.autoresearchMu.RUnlock()
+	if sessionID == "" && s.ledger != nil {
+		if row, err := s.ledger.GetLoopState(loopID); err == nil && row != nil {
+			sessionID = row.SessionID
+		}
+	}
+	if sessionID == "" || s.sessionMgr == nil {
+		return ""
+	}
+	if sess, err := s.sessionMgr.GetSession(sessionID); err == nil && sess != nil {
+		return sess.TenantID
+	}
+	return ""
+}
+
+func (s *Server) authorizeMetasearchProposal(w http.ResponseWriter, r *http.Request, proposalID string) bool {
+	callerTenant, _, code := s.checkAuth(r)
+	if code != http.StatusOK || callerTenant == "" {
+		return true
+	}
+	prop, err := s.metaSearchEngine.GetProposal(proposalID)
+	if err != nil || prop == nil {
+		return true
+	}
+	ownerTenant := s.metasearchLoopTenant(prop.LoopID)
+	if ownerTenant != "" && ownerTenant != callerTenant {
+		WriteAPIError(w, "forbidden", "cross-tenant metasearch proposal refused", nil)
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleMetasearchProposals(w http.ResponseWriter, r *http.Request) {
-	proposals := s.metaSearchEngine.ListProposals()
-	writeJSON(w, http.StatusOK, map[string]any{"proposals": proposals})
+	all := s.metaSearchEngine.ListProposals()
+	if s.singleTenantStore() {
+		writeJSON(w, http.StatusOK, map[string]any{"proposals": all})
+		return
+	}
+	callerTenant, _, code := s.checkAuth(r)
+	if code != http.StatusOK {
+		WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token to list metasearch proposals", nil)
+		return
+	}
+	if callerTenant == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"proposals": all})
+		return
+	}
+	filtered := make([]*metasearch.MetaProposal, 0, len(all))
+	for _, prop := range all {
+		owner := s.metasearchLoopTenant(prop.LoopID)
+		if owner == "" || owner == callerTenant {
+			filtered = append(filtered, prop)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"proposals": filtered})
 }
 
 func (s *Server) handleMetasearchApprove(w http.ResponseWriter, r *http.Request) {
@@ -7765,6 +7831,9 @@ func (s *Server) handleMetasearchApprove(w http.ResponseWriter, r *http.Request)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if !s.authorizeMetasearchProposal(w, r, req.ProposalID) {
 		return
 	}
 	if req.Signer == "" {
@@ -7789,6 +7858,9 @@ func (s *Server) handleMetasearchReject(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if !s.authorizeMetasearchProposal(w, r, req.ProposalID) {
 		return
 	}
 	if req.Signer == "" {
@@ -7816,6 +7888,9 @@ func (s *Server) handleMetasearchApply(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if !s.authorizeMetasearchProposal(w, r, req.ProposalID) {
 		return
 	}
 	msg, err := s.metaSearchEngine.ApplyProposal(req.ProposalID)

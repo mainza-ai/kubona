@@ -317,9 +317,11 @@ def _measure_state(
         probs = probs / max(1e-15, float(probs.sum()))
         samples = rng.choice(1 << n, size=int(shots), p=probs)
         bits = np.array([[(int(x) >> q) & 1 for q in range(n)] for x in samples], dtype=np.int8)
+        group_energy_samples = np.zeros(len(samples), dtype=float)
         for label, c in labels:
             if set(label) == {"I"}:
                 mean, std = 1.0, 0.0
+                group_energy_samples += c
             else:
                 parity = np.zeros(len(samples), dtype=np.int8)
                 for q, ch in enumerate(label[::-1]):
@@ -328,9 +330,15 @@ def _measure_state(
                 signs = 1.0 - 2.0 * parity.astype(float)
                 mean = float(signs.mean())
                 std = math.sqrt(max(0.0, 1.0 - mean * mean) / float(shots))
+                group_energy_samples += c * signs
             terms[label] = {"coefficient": c, "expectation": float(mean), "std_error": float(std)}
             total += c * mean
-            variance += (c * std) ** 2
+        # Within a QWC group all Pauli terms share the same shot sample, so
+        # exact covariance between co-measured terms is captured by the sample
+        # variance of the per-shot weighted group sum rather than assuming
+        # independence across terms.
+        if len(samples) > 1:
+            variance += float(np.var(group_energy_samples, ddof=1)) / float(shots)
     return float(total + constant), float(math.sqrt(max(0.0, variance))), terms
 
 

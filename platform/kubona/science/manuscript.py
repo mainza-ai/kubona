@@ -222,6 +222,7 @@ class ScientificManuscript:
     brand_logo_bytes: Optional[bytes] = None
     date_str: Optional[str] = None
     layout_profile: str = "single"  # "single" | "twocolumn"
+    venue_template: str = "article"  # "article" | "revtex4-2" | "nature" | "ieee" | "quantum"
     structured_authors: List[Dict[str, Any]] = field(default_factory=list)
 
     def compile_latex(self) -> str:
@@ -248,15 +249,35 @@ class ScientificManuscript:
             "technical_report": "TECHNICAL BENCHMARK REPORT",
         }
         doc_label = header_labels.get(doc_type, "PREPRINT")
+        venue = (self.venue_template or "article").strip().lower()
+        venue_profiles = {
+            "revtex4-2": ("APS REVTeX 4.2 · PHYSICAL REVIEW", "letterpaper", "0.70in", "16pt", "1D3557", "0E6B74", "twocolumn", ""),
+            "nature": ("NATURE PORTFOLIO PREPRINT", "a4paper", "0.85in", "18pt", "8B1E3F", "2B5876", "single", r"\linespread{1.12}"),
+            "ieee": ("IEEE TRANSACTIONS PREPRINT", "letterpaper", "0.68in", "14pt", "004B87", "006699", "twocolumn", ""),
+            "quantum": ("QUANTUM JOURNAL PREPRINT", "a4paper", "0.75in", "16pt", "522B5B", "2A6F97", "twocolumn", ""),
+        }
+        paper_size = "letterpaper"
+        margin_spec = "0.85in"
+        colsep_spec = "18pt"
+        navy_hex = "14213D"
+        teal_hex = "0E6B74"
+        extra_spacing = ""
         layout = (self.layout_profile or "single").strip().lower()
-        cls_opts = "10pt,letterpaper,twocolumn" if layout == "twocolumn" else "10pt,letterpaper"
+        if venue in venue_profiles:
+            v_label, paper_size, margin_spec, colsep_spec, navy_hex, teal_hex, v_layout, extra_spacing = venue_profiles[venue]
+            if not is_branded:
+                doc_label = v_label
+            if not self.layout_profile:
+                layout = v_layout
+        cls_opts = f"10pt,{paper_size},twocolumn" if layout == "twocolumn" else f"10pt,{paper_size}"
 
         out = []
+        out.append(f"% Venue template profile: {venue}")
         out.append(rf"\documentclass[{cls_opts}]{{article}}")
         out.append(r"\usepackage[T1]{fontenc}")
         out.append(r"\usepackage{lmodern}")
         out.append(r"\usepackage[utf8]{inputenc}")
-        out.append(r"\usepackage[margin=0.85in]{geometry}")
+        out.append(rf"\usepackage[margin={margin_spec}]{{geometry}}")
         out.append(r"\usepackage{amsmath,amssymb}")
         out.append(r"\usepackage{graphicx}")
         out.append(r"\usepackage{booktabs}")
@@ -271,11 +292,13 @@ class ScientificManuscript:
         out.append(r"\usepackage{caption}")
         out.append(r"\usepackage{fancyhdr}")
         out.append(r"\usepackage{microtype}")
-        out.append(r"\definecolor{kubonaNavy}{HTML}{14213D}")
-        out.append(r"\definecolor{kubonaTeal}{HTML}{0E6B74}")
+        out.append(rf"\definecolor{{kubonaNavy}}{{HTML}}{{{navy_hex}}}")
+        out.append(rf"\definecolor{{kubonaTeal}}{{HTML}}{{{teal_hex}}}")
         out.append(r"\definecolor{kubonaSlate}{HTML}{4A5568}")
         out.append(r"\definecolor{kubonaTint}{HTML}{F4F7FA}")
         out.append(r"\definecolor{kubonaRule}{HTML}{CBD5E1}")
+        if extra_spacing:
+            out.append(extra_spacing)
         out.append(
             r"\usepackage[colorlinks=true,linkcolor=kubonaNavy,"
             r"citecolor=kubonaTeal,urlcolor=kubonaTeal]{hyperref}"
@@ -285,7 +308,7 @@ class ScientificManuscript:
         out.append(r"\setlength{\parskip}{0.45em}")
         out.append(r"\setlength{\parindent}{0pt}")
         if layout == "twocolumn":
-            out.append(r"\setlength{\columnsep}{18pt}")
+            out.append(rf"\setlength{{\columnsep}}{{{colsep_spec}}}")
         out.append(r"\setlength{\headheight}{14pt}")
         out.append(r"\pagestyle{fancy}")
         out.append(r"\fancyhf{}")

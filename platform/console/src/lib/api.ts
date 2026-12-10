@@ -5245,9 +5245,11 @@ export async function updateManuscriptDraft(
     authors?: string[];
     structured_authors?: StructuredAuthor[];
     layout_profile?: 'single' | 'twocolumn';
+    document_type?: 'academic_preprint' | 'white_paper' | 'discovery_dossier' | 'technical_report';
     review_track?: 'empirical_hardware' | 'empirical_simulation' | 'qec_code_study' | 'formal_proof';
     section_overrides?: Record<string, string>;
     scholarly?: Record<string, string>;
+    figures?: Array<{ name: string; content_b64: string; caption?: string }>;
   },
 ): Promise<ManuscriptResult<ManuscriptDetail>> {
   try {
@@ -7057,6 +7059,78 @@ export async function searchLacuna(
       results: Array.isArray(checked.results) ? checked.results : [],
       source: checked.source || 'lacuna',
     };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface BibliographyEntry {
+  id: string;
+  title: string;
+  authors?: string;
+  year?: string;
+  doi?: string;
+  url?: string;
+  abstract?: string;
+  source?: string;
+  tags?: string[];
+  notes?: string;
+  saved_at?: string;
+}
+
+export async function fetchSessionBibliography(
+  sessionId: string,
+): Promise<{ ok: true; entries: BibliographyEntry[] } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/bibliography`,
+      { cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('bibliography.list', payload) as { entries?: BibliographyEntry[] };
+    return { ok: true, entries: Array.isArray(checked.entries) ? checked.entries : [] };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function saveSessionBibliographyEntry(
+  sessionId: string,
+  entry: Omit<BibliographyEntry, 'saved_at'>,
+): Promise<{ ok: true; entry: BibliographyEntry } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/bibliography`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(entry),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('bibliography.save', payload) as { entry: BibliographyEntry };
+    return { ok: true, entry: checked.entry };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function deleteSessionBibliographyEntry(
+  sessionId: string,
+  entryId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/bibliography?entry_id=${encodeURIComponent(entryId)}`,
+      { method: 'DELETE', cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    contract('bibliography.delete', payload);
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }

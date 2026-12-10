@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AgentPersona, CampaignState, TribunalTurn } from '@/types';
-import { streamTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages, fetchHypotheses, type HypothesisRecord } from '@/lib/api';
+import { streamTribunal, resumeTribunal, appendLedgerEvent, synthesizeCampaign, fetchMessages, fetchHypotheses, type HypothesisRecord } from '@/lib/api';
 import { classifyTribunalVerdict } from '@/lib/verdict';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { MathText } from '@/components/common/MathText';
@@ -378,6 +378,44 @@ export function EpistemicTribunalRoom({
     }
   };
 
+  const handleResumeDeliberation = async () => {
+    if (isSimulating || !sessionId || !turns || turns.length === 0) return;
+    setIsSimulating(true);
+    setDelibError(null);
+    setCurrentPhase(2);
+    try {
+      const bundle = {
+        version: 1,
+        obligation_id: `ob-${effectiveHypothesisId}`,
+        target: effectiveTarget,
+        molecule: effectiveTarget,
+        turns,
+        synthesis: turns[turns.length - 1]?.content ?? '',
+        consensus_passed: (quorumPercent ?? 0) >= 75,
+      };
+      const res = await resumeTribunal(
+        sessionId,
+        topic.trim() || `Continue deliberation on ${effectiveTarget}`,
+        bundle,
+      );
+      if (!res) {
+        setDelibError('Tribunal resume unavailable: check backend connectivity.');
+      } else if ('error' in res) {
+        setDelibError(res.error);
+      } else if (res.tribunal?.turns) {
+        setTurns(res.tribunal.turns);
+        const corroborated = res.tribunal.turns.filter((t) => classifyTribunalVerdict(t.verdict) === 'corroborated').length;
+        setQuorumPercent(res.tribunal.turns.length > 0 ? (corroborated / res.tribunal.turns.length) * 100 : null);
+        setCurrentPhase(5);
+        if (res.campaign && onCampaignSynthesized) onCampaignSynthesized(res.campaign);
+      }
+    } catch (err) {
+      setDelibError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSimulating(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header & Chamber Overview */}
@@ -443,6 +481,18 @@ export function EpistemicTribunalRoom({
               </>
             )}
           </button>
+
+          {turns && turns.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleResumeDeliberation()}
+              disabled={isSimulating || !sessionId}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-control-compact bg-info-wash hover:opacity-90 text-label text-info-ink border border-info-edge transition disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Resume Deliberation</span>
+            </button>
+          )}
 
           <button
             onClick={() => {

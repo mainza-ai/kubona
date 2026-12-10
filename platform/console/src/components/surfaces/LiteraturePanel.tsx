@@ -1,16 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
-import { BookOpen, Search, ExternalLink, Copy, Check, BookmarkPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, Search, ExternalLink, Copy, Check, BookmarkPlus, Bookmark, Trash2 } from 'lucide-react';
 import { LiteratureRecord } from '@/types';
 import {
   API_BASE,
   apiFetch,
   authHeaders,
+  deleteSessionBibliographyEntry,
   fetchManuscript,
   fetchManuscripts,
+  fetchSessionBibliography,
   replaceManuscriptCitations,
+  saveSessionBibliographyEntry,
   searchLacuna,
+  type BibliographyEntry,
 } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 
@@ -66,6 +70,64 @@ export function LiteraturePanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [savedBib, setSavedBib] = useState<BibliographyEntry[]>([]);
+  const [bibBusyId, setBibBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    if (!sessionId) {
+      queueMicrotask(() => { if (live) setSavedBib([]); });
+      return () => { live = false; };
+    }
+    void fetchSessionBibliography(sessionId).then((res) => {
+      if (live && res.ok) setSavedBib(res.entries);
+    });
+    return () => { live = false; };
+  }, [sessionId]);
+
+  async function handleSaveToBibliography(r: LiteratureRecord) {
+    if (!sessionId) return;
+    const key = r.id || r.title;
+    setBibBusyId(key);
+    setSaveNotice(null);
+    try {
+      const doi = extractDoi(r);
+      const res = await saveSessionBibliographyEntry(sessionId, {
+        id: key,
+        title: r.title,
+        authors: r.authors,
+        year: r.publication_year > 0 ? String(r.publication_year) : '',
+        ...(doi ? { doi } : {}),
+        ...(r.url ? { url: r.url } : {}),
+        ...(r.abstract ? { abstract: r.abstract.slice(0, 600) } : {}),
+        source,
+      });
+      if (!res.ok) {
+        setSaveNotice(`Unable to save bibliography entry: ${res.error}`);
+      } else {
+        setSavedBib((prev) => [res.entry, ...prev.filter((e) => e.id !== res.entry.id)]);
+        setSaveNotice(`Saved "${r.title.slice(0, 48)}" to campaign bibliography.`);
+      }
+    } finally {
+      setBibBusyId(null);
+    }
+  }
+
+  async function handleRemoveBibliography(entryId: string) {
+    if (!sessionId) return;
+    setBibBusyId(entryId);
+    try {
+      const res = await deleteSessionBibliographyEntry(sessionId, entryId);
+      if (res.ok) {
+        setSavedBib((prev) => prev.filter((e) => e.id !== entryId));
+        setSaveNotice('Removed entry from campaign bibliography.');
+      } else {
+        setSaveNotice(`Unable to remove entry: ${res.error}`);
+      }
+    } finally {
+      setBibBusyId(null);
+    }
+  }
   // Honest empty: the searchLiterature wrapper collapses transport
   // failure and genuine emptiness into the same {records: [], cached:
   // false} shape, so this panel reads res.ok itself. failed=true means
@@ -349,16 +411,28 @@ export function LiteraturePanel({
                     <span>{copiedId === recKey ? 'Copied' : 'BibTeX'}</span>
                   </button>
                   {sessionId && (
-                    <button
-                      type="button"
-                      disabled={savingId === recKey}
-                      onClick={() => void handleCiteInDraft(r)}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-info-ink disabled:opacity-50"
-                      title="Attach citation to the active draft manuscript"
-                    >
-                      <BookmarkPlus className="w-3 h-3" />
-                      <span>{savingId === recKey ? 'Saving…' : 'Cite'}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={bibBusyId === recKey}
+                        onClick={() => void handleSaveToBibliography(r)}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-text disabled:opacity-50"
+                        title="Save to persisted campaign bibliography"
+                      >
+                        <Bookmark className="w-3 h-3" />
+                        <span>{bibBusyId === recKey ? 'Saving…' : savedBib.some((b) => b.id === recKey) ? 'Saved' : 'Save'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingId === recKey}
+                        onClick={() => void handleCiteInDraft(r)}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-info-ink disabled:opacity-50"
+                        title="Attach citation to the active draft manuscript"
+                      >
+                        <BookmarkPlus className="w-3 h-3" />
+                        <span>{savingId === recKey ? 'Saving…' : 'Cite'}</span>
+                      </button>
+                    </>
                   )}
                   {r.url && (
                     <a
@@ -410,6 +484,63 @@ export function LiteraturePanel({
             Load more results
           </Button>
         </div>
+      )}
+
+      {sessionId && savedBib.length > 0 && (
+        <details className="rounded-row border border-border bg-card p-2.5 space-y-2" data-testid="saved-bibliography">
+          <summary className="cursor-pointer text-[12px] font-semibold text-text">
+            Saved Campaign Bibliography ({savedBib.length})
+          </summary>
+          <div className="space-y-1.5 pt-1">
+            {savedBib.map((entry) => {
+              const asRecord: LiteratureRecord = {
+                id: entry.id,
+                title: entry.title,
+                authors: entry.authors || '',
+                publication_year: Number(entry.year) || 0,
+                citation_count: Number.NaN,
+                abstract: entry.abstract || '',
+                url: entry.url || '',
+              };
+              return (
+                <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-[11px]">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-text truncate">{entry.title}</div>
+                    <div className="font-mono text-muted truncate">
+                      {entry.authors || 'Unknown'}{entry.year ? ` · ${entry.year}` : ''}{entry.doi ? ` · DOI ${entry.doi}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyBibtex(asRecord)}
+                      className="px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover font-mono text-muted hover:text-text"
+                    >
+                      BibTeX
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingId === entry.id}
+                      onClick={() => void handleCiteInDraft(asRecord)}
+                      className="px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover font-mono text-info-ink disabled:opacity-50"
+                    >
+                      Cite
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bibBusyId === entry.id}
+                      onClick={() => void handleRemoveBibliography(entry.id)}
+                      aria-label={`Remove ${entry.title} from bibliography`}
+                      className="p-1 rounded-control-compact border border-border bg-fill hover:bg-danger-wash text-muted hover:text-danger-ink disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </details>
       )}
     </div>
   );
