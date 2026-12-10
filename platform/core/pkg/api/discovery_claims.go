@@ -961,9 +961,32 @@ func (s *Server) handleDiscoveryClaimsRoute(w http.ResponseWriter, r *http.Reque
 		for _, c := range claims {
 			okClaim := true
 			reason := "verified against settled ledger artifacts"
-			if c.Status == qec.ClaimClaimed && (strings.TrimSpace(c.OperatorPubkeyHex) == "" || strings.TrimSpace(c.OperatorSignatureHex) == "") {
+			if strings.TrimSpace(c.ArtifactSHA256) == "" || strings.TrimSpace(c.GatesDigest) == "" {
 				okClaim = false
-				reason = "missing operator Ed25519 signoff on claimed record"
+				reason = "missing artifact_sha256 or gates_digest on discovery claim"
+			}
+			if okClaim && c.Status == qec.ClaimClaimed {
+				if err := qec.VerifyDiscoveryClaimSignoff(
+					c.ClaimID,
+					c.ArtifactSHA256,
+					c.GatesDigest,
+					c.OperatorPubkeyHex,
+					c.OperatorSignatureHex,
+				); err != nil {
+					okClaim = false
+					reason = "Ed25519 signoff verification failed: " + err.Error()
+				}
+			}
+			if okClaim && c.GateReportJSON != "" {
+				var gateReport map[string]any
+				if json.Unmarshal([]byte(c.GateReportJSON), &gateReport) == nil {
+					if evalJobID, _ := gateReport["eval_job_id"].(string); strings.TrimSpace(evalJobID) != "" {
+						if j, jerr := s.jobRunner.GetJob(evalJobID); jerr != nil || j == nil || j.SessionID != sessionID {
+							okClaim = false
+							reason = "referenced eval_job_id no longer present in session ledger"
+						}
+					}
+				}
 			}
 			if !okClaim && c.Status != qec.ClaimRetracted {
 				if _, err := s.ledger.TransitionAndPersistDiscoveryClaim(sessionID, c.ClaimID, qec.ClaimRetracted, "", "", reason); err == nil {

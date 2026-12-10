@@ -364,7 +364,27 @@ class LeanProverService:
                 "seconds": round(time.monotonic() - t0, 3),
             }
 
-        theorems = list(dict.fromkeys(_THEOREM_DECL_RE.findall(clean)))
+        # Track active `namespace` / `end` stack so theorems declared inside a
+        # namespace emit fully-qualified `#print axioms Namespace.thm` queries.
+        theorems: list[str] = []
+        ns_stack: list[str] = []
+        ns_open_re = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_'.]*)")
+        ns_end_re = re.compile(r"^\s*end(?:\s+([A-Za-z_][A-Za-z0-9_'.]*))?\s*$")
+        for line in clean.splitlines():
+            m_open = ns_open_re.match(line)
+            if m_open:
+                ns_stack.append(m_open.group(1))
+                continue
+            m_end = ns_end_re.match(line)
+            if m_end and ns_stack:
+                closing = m_end.group(1)
+                if not closing or closing == ns_stack[-1]:
+                    ns_stack.pop()
+                continue
+            for thm_name in _THEOREM_DECL_RE.findall(line):
+                fq = ".".join([*ns_stack, thm_name]) if ns_stack else thm_name
+                if fq not in theorems:
+                    theorems.append(fq)
         if not theorems and not allow_sorry:
             return {
                 "ok": False,
