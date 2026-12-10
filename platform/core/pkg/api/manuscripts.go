@@ -138,6 +138,7 @@ type manuscriptCiteIn struct {
 type manuscriptFigureIn struct {
 	Name       string `json:"name"`
 	ContentB64 string `json:"content_b64"`
+	Caption    string `json:"caption,omitempty"`
 }
 
 func (s *Server) handleManuscriptRoute(w http.ResponseWriter, r *http.Request, sessionID, rest string) {
@@ -1721,7 +1722,11 @@ func figurePayload(w http.ResponseWriter, in []manuscriptFigureIn) ([]map[string
 			WriteAPIError(w, "bad_request", fmt.Sprintf("figure %q is not valid base64", f.Name), nil)
 			return nil, false
 		}
-		out = append(out, map[string]any{"name": f.Name, "content_b64": f.ContentB64})
+		entry := map[string]any{"name": f.Name, "content_b64": f.ContentB64}
+		if cap := strings.TrimSpace(f.Caption); cap != "" {
+			entry["caption"] = cap
+		}
+		out = append(out, entry)
 	}
 	return out, true
 }
