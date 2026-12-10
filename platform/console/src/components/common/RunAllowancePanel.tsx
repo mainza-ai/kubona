@@ -69,6 +69,13 @@ export function RunAllowancePanel({
   const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    setSelected(null);
+    setDraft(defaultAllowanceDraft(perJobEstimateUsd, readLastUsed()));
+    setReceipt(null);
+    setError(null);
+  }, [sessionId, backend, perJobEstimateUsd]);
+
   const active = rows.filter((row) => row.status === 'active');
   const eligible = Boolean(sessionId) && isMeteredBackend(backend);
 

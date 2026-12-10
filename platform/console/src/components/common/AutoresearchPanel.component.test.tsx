@@ -83,7 +83,7 @@ describe('AutoresearchPanel settlement in a real browser', () => {
   it('shows applied after a confirmed start', async () => {
     stub((url) => {
       if (url.endsWith('/api/autoresearch/harnesses')) return { ok: true, status: 200, json: async () => harnesses };
-      if (url.endsWith('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [loop()] }) };
+      if (url.includes('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [loop()] }) };
       if (url.endsWith('/api/autoresearch/start')) return { ok: true, status: 200, json: async () => loop() };
       throw new Error(`unexpected ${url}`);
     });
@@ -97,7 +97,7 @@ describe('AutoresearchPanel settlement in a real browser', () => {
   it('does not render an unconfirmed transition as success', async () => {
     stub((url) => {
       if (url.endsWith('/api/autoresearch/harnesses')) return { ok: true, status: 200, json: async () => harnesses };
-      if (url.endsWith('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [] }) };
+      if (url.includes('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [] }) };
       if (url.endsWith('/api/autoresearch/start')) {
         return { ok: false, status: 500, text: async () => '{"error":"no runner"}', json: async () => ({ error: 'no runner' }) };
       }
@@ -113,7 +113,7 @@ describe('AutoresearchPanel settlement in a real browser', () => {
   it('renders a typed budget need on a paused run', async () => {
     stub((url) => {
       if (url.endsWith('/api/autoresearch/harnesses')) return { ok: true, status: 200, json: async () => harnesses };
-      if (url.endsWith('/api/autoresearch/loops')) {
+      if (url.includes('/api/autoresearch/loops')) {
         return {
           ok: true,
           status: 200,
@@ -135,7 +135,7 @@ describe('AutoresearchPanel agentic master switch', () => {
     const puts: string[] = [];
     stub((url) => {
       if (url.endsWith('/api/autoresearch/harnesses')) return { ok: true, status: 200, json: async () => harnesses };
-      if (url.endsWith('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [] }) };
+      if (url.includes('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [] }) };
       throw new Error(`unexpected ${url}`);
     }, { onPut: (body) => puts.push(body) });
     const screen = await render(<AutoresearchPanel sessionId="s1" />);
@@ -153,7 +153,7 @@ describe('AutoresearchPanel agentic master switch', () => {
   it('refuses to unlock a session after an operator halt', async () => {
     stub((url) => {
       if (url.endsWith('/api/autoresearch/harnesses')) return { ok: true, status: 200, json: async () => harnesses };
-      if (url.endsWith('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [] }) };
+      if (url.includes('/api/autoresearch/loops')) return { ok: true, status: 200, json: async () => ({ loops: [] }) };
       throw new Error(`unexpected ${url}`);
     }, { agentic: { agentic_enabled: false, agentic_locked: true, stages: { execute: 'suggest' }, max_act_budget_usd: 1 } });
     const screen = await render(<AutoresearchPanel sessionId="s1" />);

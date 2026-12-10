@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select } from '@/components/ui/Forms';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import {
   fetchAutonomyHistory,
   fetchAutonomyPolicy,
@@ -28,6 +29,7 @@ const STAGE_MODES = [
 
 export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
   const [policy, setPolicy] = useState<AutonomyPolicyRecord | null>(null);
+  const [haltConfirmOpen, setHaltConfirmOpen] = useState(false);
   const [stages, setStages] = useState<Record<string, string>>({
     hypothesize: 'approve',
     plan: 'approve',
@@ -197,10 +199,22 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
           onChange={(e) => setHaltReason(e.target.value)}
           className="flex-1 min-w-40"
         />
-        <Button size="compact" variant="danger" pending={busy === 'halt'} onClick={() => void triggerHalt()}>
+        <Button size="compact" variant="danger" pending={busy === 'halt'} onClick={() => setHaltConfirmOpen(true)}>
           Operator halt
         </Button>
       </div>
+      <ConfirmDialog
+        open={haltConfirmOpen}
+        title="Trigger operator halt?"
+        body={`Halt will drop every autonomy stage to suggest, lock agentic mode, pause loops, and cancel active jobs on this session (${haltReason.trim() || 'operator halt'}).`}
+        confirmLabel="Confirm halt"
+        danger
+        onConfirm={() => {
+          setHaltConfirmOpen(false);
+          void triggerHalt();
+        }}
+        onCancel={() => setHaltConfirmOpen(false)}
+      />
 
       {history.length > 0 && (
         <details className="border-t border-border pt-2">

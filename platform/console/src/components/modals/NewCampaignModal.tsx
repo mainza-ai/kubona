@@ -114,6 +114,7 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
   const [selectedMolecule, setSelectedMolecule] = useState<string>('H2');
   const [customMolecule, setCustomMolecule] = useState<string>('');
   const [title, setTitle] = useState<string>('H2 Ground State Potential Energy Surface');
+  const [titleTouched, setTitleTouched] = useState<boolean>(false);
   const [researchGoal, setResearchGoal] = useState<string>('');
   const [spendLimit, setSpendLimit] = useState<number>(100);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -280,6 +281,7 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
               aria-describedby={titleError ? 'new-campaign-title-error' : undefined}
               onChange={(e) => {
                 setTitle(e.target.value);
+                setTitleTouched(true);
                 if (titleError) setTitleError(validateTitle(e.target.value));
               }}
               placeholder="e.g., Lithium Hydride Ground State Dissociation"
@@ -360,7 +362,7 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
                 onChange={(e) => {
                   setCustomMolecule(e.target.value);
                   setMoleculeError(validateCustomMolecule(e.target.value));
-                  if (e.target.value.trim()) {
+                  if (e.target.value.trim() && !titleTouched) {
                     setTitle(`${e.target.value.trim()} Ground State Optimization`);
                     setTitleError(null);
                   }
@@ -400,7 +402,7 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted font-mono">
               <div className="flex items-center gap-1.5">
-                {[5, 25, 100, 250].map((preset) => (
+                {[0, 5, 25, 100, 250].map((preset) => (
                   <Button
                     key={preset}
                     size="compact"
@@ -411,7 +413,22 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
                   </Button>
                 ))}
               </div>
-              <span>$1.00 – $250.00</span>
+              <label className="inline-flex items-center gap-1">
+                <span>Custom $</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="1"
+                  aria-label="Custom spend limit USD"
+                  value={spendLimit}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v) && v >= 0) setSpendLimit(Math.min(10000, v));
+                  }}
+                  className="w-20 bg-field border border-border rounded-control-compact px-2 py-0.5 text-[12px] text-text font-mono"
+                />
+              </label>
             </div>
           </div>
 
