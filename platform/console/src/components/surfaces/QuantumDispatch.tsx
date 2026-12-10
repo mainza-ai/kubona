@@ -2,13 +2,15 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { acceptWrite, newWriteRequestId, settleWrite, writeSettlementLabel, IDLE_WRITE, type WriteSettlement } from '@/domain/write-settlement';
-import { Zap, Play, Ban, RefreshCw, Receipt, FlaskConical } from 'lucide-react';
+import { Zap, Play, Ban, RefreshCw, Receipt, FlaskConical, Upload, Download } from 'lucide-react';
 import {
   submitQuantumJob,
   fetchQuantumJob,
   cancelQuantumJob,
   fetchLedgerExport,
+  fetchJobs,
 } from '@/lib/api';
+import type { Job } from '@/types';
 import { CryptographicMandateCardWidget } from '@/components/widgets/CryptographicMandateCardWidget';
 import { useQuantumSettingsProjection } from '@/domain/useQuantumSettingsProjection';
 
@@ -60,7 +62,9 @@ export function QuantumDispatch({
   const [dispatching, setDispatching] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<string | null>(null);
+  const [jobResult, setJobResult] = useState<Record<string, unknown> | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
+  const [recentJobs, setRecentJobs] = useState<Job[]>([]);
   const [dispatchWrite, setDispatchWrite] = useState<WriteSettlement>(IDLE_WRITE);
   const [cancelWrite, setCancelWrite] = useState<WriteSettlement>(IDLE_WRITE);
   const [cancelNote, setCancelNote] = useState<string | null>(null);
@@ -128,6 +132,16 @@ export function QuantumDispatch({
       pollDelayRef.current = POLL_BASE_MS;
       const status = String(st.status ?? 'unknown');
       setJobStatus(status);
+      const rawResult =
+        st.result && typeof st.result === 'object'
+          ? (st.result as Record<string, unknown>)
+          : null;
+      if (rawResult) {
+        setJobResult(rawResult);
+      }
+      if (status === 'failed' && rawResult && typeof rawResult.error === 'string') {
+        setJobError(rawResult.error);
+      }
       if (status !== 'queued' && status !== 'running') {
         stopPoll();
         return;
@@ -221,6 +235,7 @@ export function QuantumDispatch({
     setDispatchWrite(settleWrite(key, 'applied', `job ${res.job_id.slice(0, 8)} queued`));
     setJobId(res.job_id);
     setJobStatus('queued');
+    setJobResult(null);
     pollJob(res.job_id);
   }, [qasm, provider, shots, sessionId, mandateRef, pollJob, quoteFresh, estCost]);
 
@@ -246,6 +261,59 @@ export function QuantumDispatch({
     );
     pollJob(jobId);
   }, [jobId, pollJob]);
+
+  useEffect(() => {
+    if (!sessionId) {
+      setRecentJobs([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchJobs(sessionId).then((all) => {
+      if (cancelled || !Array.isArray(all)) return;
+      setRecentJobs(all.filter((j) => j.job_type === 'circuit_run').slice(0, 10));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [sessionId, jobStatus]);
+
+  const parsedCounts = useMemo(() => {
+    const src =
+      jobResult?.counts && typeof jobResult.counts === 'object'
+        ? (jobResult.counts as Record<string, unknown>)
+        : null;
+    if (!src) return [] as Array<{ bitstring: string; count: number; prob: number }>;
+    const entries = Object.entries(src)
+      .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
+      .map(([bitstring, v]) => ({ bitstring, count: Number(v) }))
+      .sort((a, b) => b.count - a.count);
+    const total = entries.reduce((acc, e) => acc + e.count, 0) || 1;
+    return entries.map((e) => ({ ...e, prob: e.count / total }));
+  }, [jobResult]);
+
+  const handleUploadProgram = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    void file.text().then((txt) => {
+      setQasm(txt);
+      setEstimate(null);
+      setQuoteFingerprint(null);
+    });
+    e.target.value = '';
+  };
+
+  const downloadJobResultJson = () => {
+    if (!jobResult || !jobId) return;
+    const blob = new Blob([JSON.stringify({ job_id: jobId, status: jobStatus, result: jobResult }, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `quantum-job-${jobId.slice(0, 12)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const loadRefunds = useCallback(() => {
     if (!sessionId) return;
@@ -325,18 +393,31 @@ export function QuantumDispatch({
         </label>
       </div>
 
-      <label className="block text-label font-mono text-label-secondary space-y-1.5">
-        <span className="uppercase tracking-wider text-[12px]">
-          {isQuboModality ? 'QUBO matrix (JSON 2-D array)' : 'OpenQASM circuit'}
-        </span>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="uppercase tracking-wider text-[12px] font-mono text-label-secondary">
+            {isQuboModality ? 'QUBO matrix (JSON 2-D array)' : 'OpenQASM circuit'}
+          </span>
+          <label className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control-compact bg-tile border border-border text-[12px] font-mono text-label-secondary hover:bg-fill-hover">
+            <Upload className="w-3.5 h-3.5" />
+            <span>{isQuboModality ? 'Upload .json' : 'Upload .qasm'}</span>
+            <input
+              type="file"
+              accept={isQuboModality ? '.json,.txt' : '.qasm,.txt'}
+              onChange={handleUploadProgram}
+              className="sr-only"
+            />
+          </label>
+        </div>
         <textarea
+          aria-label={isQuboModality ? 'QUBO matrix (JSON 2-D array)' : 'OpenQASM circuit'}
           value={qasm}
           onChange={(e) => setQasm(e.target.value)}
           rows={7}
           spellCheck={false}
           className="w-full bg-field border border-border rounded-row px-3 py-2 text-text font-mono text-[12px]"
         />
-      </label>
+      </div>
 
       <div className="flex items-center space-x-3">
         <button
@@ -409,24 +490,75 @@ export function QuantumDispatch({
       )}
 
       {jobId && (
-        <div className="p-3 rounded-row bg-surface border border-border text-[12px] font-mono text-label-secondary space-y-2">
-          <div>Job <span className="text-text">{jobId}</span> — status: <span className="text-text font-bold">{jobStatus ?? '…'}</span></div>
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={() => void onCancel()}
-              className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-label-secondary hover:bg-fill-hover flex items-center space-x-1.5"
-            >
-              <Ban className="w-3.5 h-3.5" />
-              <span>Cancel job</span>
-            </button>
-            <button
-              onClick={() => pollJob(jobId)}
-              className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-muted hover:bg-fill-hover flex items-center space-x-1.5"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Refresh</span>
-            </button>
+        <div className="p-3 rounded-row bg-surface border border-border text-[12px] font-mono text-label-secondary space-y-3" data-testid="quantum-job-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              Job <span className="text-text">{jobId}</span> — status:{' '}
+              <span className="text-text font-bold">{jobStatus ?? '…'}</span>
+              {typeof jobResult?.backend === 'string' && (
+                <span className="text-muted"> · {jobResult.backend}</span>
+              )}
+              {typeof jobResult?.hardware_job_id === 'string' && jobResult.hardware_job_id && (
+                <span className="text-muted"> · vendor {jobResult.hardware_job_id}</span>
+              )}
+            </div>
+            <div className="flex items-center space-x-2">
+              {(jobStatus === 'queued' || jobStatus === 'running') && (
+                <button
+                  onClick={() => void onCancel()}
+                  className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-label-secondary hover:bg-fill-hover flex items-center space-x-1.5"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Cancel job</span>
+                </button>
+              )}
+              <button
+                onClick={() => pollJob(jobId)}
+                className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-muted hover:bg-fill-hover flex items-center space-x-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh</span>
+              </button>
+              {jobResult && (
+                <button
+                  type="button"
+                  onClick={downloadJobResultJson}
+                  className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-text hover:bg-fill-hover flex items-center space-x-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>JSON</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {parsedCounts.length > 0 && (
+            <div className="space-y-1.5 border-t border-border pt-2" data-testid="quantum-bitstring-counts">
+              <div className="text-[11px] uppercase tracking-wider text-muted">
+                Measurement counts ({parsedCounts.reduce((a, b) => a + b.count, 0)} shots · {parsedCounts.length} outcomes)
+              </div>
+              <div className="space-y-1 max-h-48 overflow-y-auto">
+                {parsedCounts.slice(0, 16).map((row) => (
+                  <div key={row.bitstring} className="flex items-center gap-2">
+                    <span className="w-20 shrink-0 text-text">|{row.bitstring}⟩</span>
+                    <div className="flex-1 h-2 rounded-control-compact bg-tile overflow-hidden border border-border">
+                      <div className="h-full bg-info" style={{ width: `${Math.max(1, row.prob * 100)}%` }} />
+                    </div>
+                    <span className="w-28 shrink-0 text-right text-muted">
+                      {row.count} ({(row.prob * 100).toFixed(1)}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {jobResult && parsedCounts.length === 0 && (
+            <pre className="max-h-40 overflow-auto rounded-control border border-border bg-field p-2 text-[11px] text-label-secondary">
+              {JSON.stringify(jobResult, null, 2)}
+            </pre>
+          )}
+
           {pollPaused && (
             <div className="p-2.5 rounded-row bg-warning-wash border border-warning-edge text-warning-ink text-[12px] font-mono flex items-center justify-between gap-2">
               <span>backend unreachable — polling paused after repeated transport failures.</span>
@@ -443,6 +575,35 @@ export function QuantumDispatch({
             <p role="status" className="text-[12px] font-mono text-label-secondary">{writeSettlementLabel(cancelWrite)}</p>
           )}
           {cancelNote && <div className="text-warning-ink">{cancelNote}</div>}
+        </div>
+      )}
+
+      {recentJobs.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="text-[12px] font-mono uppercase tracking-wider text-muted">
+            Recent circuit runs on this session ({recentJobs.length})
+          </div>
+          <div className="space-y-1">
+            {recentJobs.map((rj) => (
+              <button
+                key={rj.id}
+                type="button"
+                onClick={() => {
+                  setJobId(rj.id);
+                  setJobStatus(String(rj.status).toLowerCase());
+                  setJobResult(rj.result_json && typeof rj.result_json === 'object' ? (rj.result_json as Record<string, unknown>) : null);
+                  setJobError(null);
+                  if (String(rj.status).toLowerCase() === 'queued' || String(rj.status).toLowerCase() === 'running') {
+                    pollJob(rj.id);
+                  }
+                }}
+                className="w-full flex items-center justify-between gap-2 rounded-control border border-border bg-surface hover:bg-fill-hover px-2.5 py-1.5 text-[12px] font-mono text-left"
+              >
+                <span className="text-text">{rj.id.slice(0, 12)}</span>
+                <span className="text-muted">{String(rj.status)}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

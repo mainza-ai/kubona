@@ -5726,6 +5726,7 @@ export interface AutonomyHistoryEntry {
   event_id: number;
   event_type: string;
   timestamp: string;
+  rollbackable?: boolean;
   payload?: Record<string, unknown>;
 }
 
@@ -5739,7 +5740,29 @@ export async function fetchAutonomyHistory(
     );
     if (!res.ok) return null;
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    return contract('autonomy.history', payload) as unknown as { session_id: string; entries: AutonomyHistoryEntry[] };
+    const raw = contract('autonomy.history', payload) as unknown as {
+      session_id: string;
+      entries: Array<Record<string, unknown>>;
+    };
+    const entries: AutonomyHistoryEntry[] = (raw.entries ?? []).map((item) => {
+      const eventId = Number(item.event_id ?? item.id ?? 0);
+      const eventType = String(item.event_type ?? '');
+      const rollbackable =
+        typeof item.rollbackable === 'boolean'
+          ? item.rollbackable
+          : eventType === 'autonomy_policy_updated' || eventType === 'autonomy_halted';
+      return {
+        event_id: eventId,
+        event_type: eventType,
+        timestamp: String(item.timestamp ?? ''),
+        rollbackable,
+        payload:
+          item.payload && typeof item.payload === 'object'
+            ? (item.payload as Record<string, unknown>)
+            : undefined,
+      };
+    });
+    return { session_id: raw.session_id, entries };
   } catch {
     return null;
   }
@@ -5773,6 +5796,7 @@ export interface ActionReceipt {
   timestamp: string;
   summary?: string;
   undoable: boolean;
+  reason?: string;
   undo_hint?: string;
 }
 
@@ -5786,7 +5810,25 @@ export async function fetchSessionReceipts(
     );
     if (!res.ok) return null;
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    return contract('receipts.list', payload) as unknown as { session_id: string; receipts: ActionReceipt[] };
+    const raw = contract('receipts.list', payload) as unknown as {
+      session_id: string;
+      receipts: Array<Record<string, unknown>>;
+    };
+    const receipts: ActionReceipt[] = (raw.receipts ?? []).map((item) => ({
+      id: String(item.id ?? ''),
+      event_type: String(item.event_type ?? ''),
+      timestamp: String(item.timestamp ?? ''),
+      summary: typeof item.summary === 'string' && item.summary ? item.summary : undefined,
+      undoable: Boolean(item.undoable),
+      reason: typeof item.reason === 'string' && item.reason ? item.reason : undefined,
+      undo_hint:
+        typeof item.undo_hint === 'string' && item.undo_hint
+          ? item.undo_hint
+          : typeof item.reason === 'string' && item.reason
+            ? item.reason
+            : undefined,
+    }));
+    return { session_id: raw.session_id, receipts };
   } catch {
     return null;
   }
