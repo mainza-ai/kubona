@@ -18,6 +18,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
 
 func autonomySubpath(id string) (sessionID, rest string, ok bool) {
@@ -220,29 +221,28 @@ func (s *Server) handleAutonomyHistory(w http.ResponseWriter, r *http.Request, s
 			limit = n
 		}
 	}
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	autonomyTypes := []string{
+		"autonomy_policy_updated",
+		"autonomy_halted",
+		"autonomy_policy_rolled_back",
+		"agentic_mode_changed",
+	}
+	events, err := s.ledger.GetEventsByTypes(sessionID, autonomyTypes, limit)
 	if err != nil {
 		WriteAPIError(w, "internal", "autonomy history read failed", nil)
 		return
 	}
-	allowed := map[string]bool{
-		"autonomy_policy_updated":     true,
-		"autonomy_halted":             true,
-		"autonomy_policy_rolled_back": true,
-		"agentic_mode_changed":        true,
-	}
-	entries := make([]map[string]any, 0, limit)
+	entries := make([]map[string]any, 0, len(events))
 	for _, e := range events {
-		if !allowed[e.EventType] {
-			continue
-		}
+		rollbackable := e.EventType == "autonomy_policy_updated" || e.EventType == "autonomy_halted"
 		entries = append(entries, map[string]any{
-			"id": e.ID, "event_type": e.EventType, "timestamp": e.Timestamp,
-			"payload": json.RawMessage(e.Payload),
+			"id":           e.ID,
+			"event_id":     e.ID,
+			"event_type":   e.EventType,
+			"timestamp":    e.Timestamp,
+			"rollbackable": rollbackable,
+			"payload":      json.RawMessage(e.Payload),
 		})
-		if len(entries) >= limit {
-			break
-		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "entries": entries})
 }
@@ -265,7 +265,12 @@ func (s *Server) handleAutonomyRollback(w http.ResponseWriter, r *http.Request, 
 		WriteAPIError(w, "bad_request", "rollback needs a positive event_id", nil)
 		return
 	}
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{
+		"autonomy_policy_updated",
+		"autonomy_halted",
+		"autonomy_policy_rolled_back",
+		"agentic_mode_changed",
+	}, 2000)
 	if err != nil {
 		WriteAPIError(w, "internal", "autonomy history read failed", nil)
 		return
@@ -343,10 +348,12 @@ func (s *Server) handleAutonomyRollback(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, map[string]any{"policy": restored, "source_event_id": body.EventID})
 }
 
-// requireOperator enforces the operator bearer on policy mutations.
+// requireOperator enforces operator authority on policy mutations: the shared
+// KUBONA_API_TOKEN bearer (`tenant == ""`), or in a declared single-lab
+// local-private deployment the default lab's admin session cookie.
 func (s *Server) requireOperator(w http.ResponseWriter, r *http.Request) bool {
 	tenant, _, code := s.checkAuth(r)
-	if code != http.StatusOK || tenant != "" {
+	if code != http.StatusOK || (tenant != "" && !(tenant == tenants.DefaultTenantID && s.singleTenantStore())) {
 		WriteAPIError(w, "forbidden", "autonomy mutations require the operator bearer", nil)
 		return false
 	}

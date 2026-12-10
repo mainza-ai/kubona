@@ -153,26 +153,29 @@ const ROLE_GROUP_HEADERS: Array<{ key: string; title: string }> = [
 ];
 
 const DEFAULT_PROVIDER_URLS: Record<string, string> = {
-  strata: 'http://127.0.0.1:8085/v1',
+  strata: 'http://127.0.0.1:47831/v1',
   omlx: 'http://127.0.0.1:8787/v1',
-  ollama: 'http://127.0.0.1:11434',
+  ollama: 'http://127.0.0.1:11434/v1',
   lmstudio: 'http://127.0.0.1:1234/v1',
   openai: 'https://api.openai.com/v1',
-  anthropic: 'https://api.anthropic.com',
-  gemini: 'https://generativelanguage.googleapis.com/v1beta',
-  opencode: 'https://opencode.ai/zen/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta',
+  opencode: 'https://opencode.ai/inference/openai/v1',
   openrouter: 'https://openrouter.ai/api/v1',
   nvidia: 'https://integrate.api.nvidia.com/v1',
-  custom: 'http://127.0.0.1:8000/v1',
+  xai: 'https://api.x.ai/v1',
+  mistral: 'https://api.mistral.ai/v1',
+  groq: 'https://api.groq.com/openai/v1',
+  custom: 'http://127.0.0.1:8080/v1',
 };
 
 const WIRE_OPTIONS = [
   { value: '', label: 'auto (provider default)' },
-  { value: 'openai-chat', label: 'openai-chat (/chat/completions)' },
-  { value: 'openai-responses', label: 'openai-responses (/responses)' },
-  { value: 'anthropic-messages', label: 'anthropic-messages (/v1/messages)' },
-  { value: 'gemini-generate', label: 'gemini-generate (:generateContent)' },
-  { value: 'ollama-chat', label: 'ollama-chat (/api/chat)' },
+  { value: 'chat_completions', label: 'chat_completions (/chat/completions)' },
+  { value: 'openai_responses', label: 'openai_responses (/responses)' },
+  { value: 'anthropic_messages', label: 'anthropic_messages (/v1/messages)' },
+  { value: 'gemini', label: 'gemini (:generateContent)' },
+  { value: 'ollama_native', label: 'ollama_native (/api/chat)' },
 ];
 
 function locateSaveSection(
@@ -278,7 +281,9 @@ export function LLMSettings() {
   const writable = authPhase === 'authenticated' || hasOperatorBearer();
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
-  const dirty = settings != null && baseline != null && JSON.stringify(settings) !== baseline;
+  const dirty =
+    (settings != null && baseline != null && JSON.stringify(settings) !== baseline) ||
+    Object.values(keyEdits).some((v) => v.trim() !== '');
 
   const modelLookup = useMemo(() => {
     const map = new Map<string, ModelInfo>();
@@ -539,7 +544,7 @@ export function LLMSettings() {
   const handleAttachDiscovered = (server: DiscoveredLocalServer) => {
     if (!settings) return;
     const candidateType =
-      server.provider === 'ollama' || server.provider === 'lmstudio' || server.provider === 'omlx'
+      server.provider === 'ollama' || server.provider === 'lmstudio' || server.provider === 'omlx' || server.provider === 'strata'
         ? server.provider
         : 'custom';
     const targetType = settings.providers[candidateType] ? candidateType : 'custom';
@@ -665,7 +670,7 @@ export function LLMSettings() {
       (settings.providers[settings.active_provider]?.is_local ? settings.active_model : '') ||
       '';
 
-    const cloudCandidates = ['anthropic', 'openai', 'openrouter', 'gemini', 'nvidia', 'opencode'].filter(
+    const cloudCandidates = ['anthropic', 'openai', 'openrouter', 'google', 'nvidia', 'xai', 'mistral', 'groq', 'opencode'].filter(
       (pt) => settings.providers[pt]?.enabled && !settings.providers[pt]?.is_local && settings.providers[pt]?.has_key !== false,
     );
     const cloudProv = cloudCandidates[0] || '';
@@ -828,7 +833,7 @@ export function LLMSettings() {
   const effectiveBenchTarget = benchModel.trim() || settings.active_model || '(role default)';
 
   return (
-    <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-xl p-7 space-y-6 select-none">
+    <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-xl p-7 space-y-6">
       {!writable && (
         <div role="status" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-label text-warning-ink">
           Sign in to change LLM settings. Reads and model browsing stay public; writes require an operator token or lab session. Save and acknowledgement are disabled.
@@ -1281,7 +1286,7 @@ export function LLMSettings() {
                   onChange={(e) => {
                     const raw = e.target.value.trim();
                     if (raw === '') {
-                      setTokenError('Token cap empty — enter 0 for uncapped or a finite duration.');
+                      setTokenError('Token cap empty — enter 0 for uncapped or a finite token count.');
                       return;
                     }
                     const v = parseInt(raw, 10);

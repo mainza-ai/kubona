@@ -90,7 +90,7 @@ type sealedPrediction struct {
 
 // findSealedPrediction scans newest-first for the seal with this hash.
 func (s *Server) findSealedPrediction(sessionID, hash string) (*sealedPrediction, error) {
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_sealed"}, 5000)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (s *Server) handlePredictionLatest(w http.ResponseWriter, r *http.Request) 
 	if !s.authorizeSessionRead(w, r, sess) {
 		return
 	}
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_sealed", "prediction_evaluated", "prediction_asserted"}, 5000)
 	if err != nil {
 		WriteAPIError(w, "internal", fmt.Sprintf("failed to read predictions: %v", err), nil)
 		return
@@ -435,7 +435,7 @@ func (s *Server) handlePredictionAssert(w http.ResponseWriter, r *http.Request) 
 
 // findEvaluation returns the newest evaluation for a hash, or nil.
 func (s *Server) findEvaluation(sessionID, hash string) (map[string]any, error) {
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_evaluated"}, 5000)
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +475,7 @@ func (s *Server) handlePredictionCalibration(w http.ResponseWriter, r *http.Requ
 	if !s.authorizeSessionRead(w, r, sess) {
 		return
 	}
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_sealed", "prediction_evaluated"}, 5000)
 	if err != nil {
 		WriteAPIError(w, "internal", fmt.Sprintf("failed to read predictions: %v", err), nil)
 		return
@@ -581,7 +581,7 @@ func (s *Server) handlePredictionHistory(w http.ResponseWriter, r *http.Request)
 			limit = n
 		}
 	}
-	events, err := s.ledger.GetRecentEvents(sessionID, 500)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_sealed", "prediction_evaluated", "prediction_asserted"}, limit)
 	if err != nil {
 		WriteAPIError(w, "internal", fmt.Sprintf("failed to read predictions: %v", err), nil)
 		return

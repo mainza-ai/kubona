@@ -79,6 +79,15 @@ func (s *Server) handleObservatoryAsset(w http.ResponseWriter, r *http.Request) 
 		WriteAPIError(w, "method_not_allowed", "POST required to upload an observatory asset", nil)
 		return
 	}
+	if !atlasLensEnabled() {
+		WriteAPIError(w, "feature_disabled", "optional Atlas lens disabled: set KUBONA_ATLAS_ENABLED=1 to opt in", nil)
+		return
+	}
+	if s.isAirGapped() {
+		WriteAPIError(w, "forbidden", "Sovereign Air-Gap active: external cloud Atlas asset upload refused", nil)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 14<<20)
 	var req ObservatoryAssetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteAPIError(w, "bad_request", "malformed JSON request", nil)

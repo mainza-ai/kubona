@@ -618,7 +618,7 @@ describe('LLMSettings Phase-2/3 discovery, verify race guard, failover, profiles
 
     // Edit BaseURL and Wire for NVIDIA NIM
     await screen.getByLabelText('NVIDIA NIM base URL').fill('http://127.0.0.1:9001/v1');
-    await screen.getByLabelText('NVIDIA NIM wire protocol').selectOptions('openai-responses');
+    await screen.getByLabelText('NVIDIA NIM wire protocol').selectOptions('openai_responses');
 
     // Open copilot role options, set per-role temperature/seed/reasoning_effort and add fallback
     await screen.getByLabelText('Configure copilot sampling and fallbacks').click();
@@ -639,7 +639,7 @@ describe('LLMSettings Phase-2/3 discovery, verify race guard, failover, profiles
       >;
     };
     expect(saved.providers.nvidia.base_url).toBe('http://127.0.0.1:9001/v1');
-    expect(saved.providers.nvidia.wire).toBe('openai-responses');
+    expect(saved.providers.nvidia.wire).toBe('openai_responses');
     expect(saved.role_assignments.copilot.temperature).toBe(0.15);
     expect(saved.role_assignments.copilot.seed).toBe(7);
     expect(saved.role_assignments.copilot.reasoning_effort).toBe('high');

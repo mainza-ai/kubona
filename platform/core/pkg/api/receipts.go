@@ -35,9 +35,45 @@ type undoReceipt struct {
 	ID        int64           `json:"id"`
 	EventType string          `json:"event_type"`
 	Timestamp string          `json:"timestamp"`
+	Summary   string          `json:"summary,omitempty"`
 	Payload   json.RawMessage `json:"payload"`
 	Undoable  bool            `json:"undoable"`
 	Reason    string          `json:"reason,omitempty"`
+}
+
+func formatReceiptSummary(eventType string, raw json.RawMessage) string {
+	var p map[string]any
+	_ = json.Unmarshal(raw, &p)
+	switch eventType {
+	case "agentic_mode_changed":
+		mode := "manual"
+		if en, _ := p["enabled"].(bool); en {
+			mode = "auto"
+		}
+		if locked, _ := p["locked"].(bool); locked {
+			mode += " (locked)"
+		}
+		actor, _ := p["actor"].(string)
+		if actor != "" {
+			return fmt.Sprintf("Agentic mode → %s by %s", mode, actor)
+		}
+		return fmt.Sprintf("Agentic mode → %s", mode)
+	case "plan_approval_decided":
+		decision, _ := p["decision"].(string)
+		planID, _ := p["plan_id"].(string)
+		if len(planID) > 12 {
+			planID = planID[:12]
+		}
+		return fmt.Sprintf("Plan %s: %s", planID, decision)
+	case "plan_deferred":
+		planID, _ := p["plan_id"].(string)
+		if len(planID) > 12 {
+			planID = planID[:12]
+		}
+		return fmt.Sprintf("Plan %s deferred", planID)
+	default:
+		return eventType
+	}
 }
 
 func (s *Server) handleReceiptsRoute(w http.ResponseWriter, r *http.Request, sessionID, rest string) {
@@ -75,7 +111,9 @@ func (s *Server) handleReceiptsRoute(w http.ResponseWriter, r *http.Request, ses
 }
 
 func (s *Server) listReceipts(w http.ResponseWriter, sessionID string) {
-	events, err := s.ledger.GetRecentEvents(sessionID, 200)
+	events, err := s.ledger.GetEventsByTypes(sessionID, []string{
+		"agentic_mode_changed", "plan_approval_decided", "plan_deferred", "action_undone",
+	}, 500)
 	if err != nil {
 		WriteAPIError(w, "internal", "receipt read failed", nil)
 		return
@@ -99,7 +137,13 @@ func (s *Server) listReceipts(w http.ResponseWriter, sessionID string) {
 		default:
 			continue
 		}
-		receipt := undoReceipt{ID: e.ID, EventType: e.EventType, Timestamp: e.Timestamp, Payload: e.Payload}
+		receipt := undoReceipt{
+			ID:        e.ID,
+			EventType: e.EventType,
+			Timestamp: e.Timestamp,
+			Summary:   formatReceiptSummary(e.EventType, e.Payload),
+			Payload:   e.Payload,
+		}
 		if undone[e.ID] {
 			receipt.Reason = "already undone"
 		} else {
