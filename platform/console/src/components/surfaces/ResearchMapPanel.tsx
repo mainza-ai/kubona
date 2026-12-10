@@ -34,15 +34,6 @@ interface AlienProposalItem {
   atoms: AtomItem[];
 }
 
-const DEFAULT_SEED_RECORDS = [
-  { id: 'seed-qec-1', source_kind: 'qec_run', code_family: 'weight5_bb', decoder: 'bposd', noise_model: 'si1000', backend: 'stim', status: 'completed' },
-  { id: 'seed-qec-2', source_kind: 'qec_run', code_family: 'bb_72_12_6', decoder: 'coset_ensemble', noise_model: 'si1000', backend: 'stim', status: 'completed' },
-  { id: 'seed-vqe-1', source_kind: 'vqe_run', molecule: 'H2', ansatz: 'givens_1cz', mitigation: 'isa_rz_cdr', backend: 'qiskit_aer', status: 'completed' },
-  { id: 'seed-vqe-2', source_kind: 'vqe_run', molecule: 'H2', ansatz: 'hea', mitigation: 'zne', backend: 'ibm_fez', status: 'failed', failure_mode: 'non_increasing_zne_axis' },
-  { id: 'seed-vqe-3', source_kind: 'vqe_run', molecule: 'LiH', ansatz: 'lucj', mitigation: 'vd_m3', backend: 'qiskit_aer', status: 'completed' },
-  { id: 'seed-thm-1', source_kind: 'claim', theorem_family: 'css_orthogonality', statement: 'McWeeny 1-RDM and CSS orthogonality verified on local_simulator', verdict: 'verified' },
-];
-
 export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
   const [status, setStatus] = useState<MapStatus | null>(null);
   const [beta, setBeta] = useState('1.5');
@@ -79,17 +70,23 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
         k: Math.max(1, Math.min(10, Number(countK) || 5)),
         beta: Math.max(0.2, Math.min(4.0, Number(beta) || 1.5)),
         budget_usd: 0.0,
-        records: DEFAULT_SEED_RECORDS,
+        records: [],
       });
       if (!res.ok) {
         setError(res.error);
       } else {
         const payload = res.data;
-        setAtoms(Array.isArray(payload.atoms) ? (payload.atoms as AtomItem[]) : []);
-        setProposals(Array.isArray(payload.proposals) ? (payload.proposals as AlienProposalItem[]) : []);
+        const nextAtoms = Array.isArray(payload.atoms) ? (payload.atoms as AtomItem[]) : [];
+        const nextProposals = Array.isArray(payload.proposals) ? (payload.proposals as AlienProposalItem[]) : [];
+        setAtoms(nextAtoms);
+        setProposals(nextProposals);
         setVendi(typeof payload.vendi_diversity === 'number' ? payload.vendi_diversity : null);
         setCollapseWarn(payload.mode_collapse_warning === true);
-        setNotice(`Sampled ${Array.isArray(payload.proposals) ? payload.proposals.length : 0} alien hypotheses ($0.00 QPU spend).`);
+        setNotice(
+          nextAtoms.length === 0
+            ? 'No settled jobs, QEC runs, or claims in this session yet — run at least one experiment first (synthetic seed records are disabled).'
+            : `Sampled ${nextProposals.length} alien hypotheses from ${nextAtoms.length} real ledger atoms ($0.00 QPU spend).`,
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

@@ -2305,11 +2305,19 @@ def _run_vqe_hardware_sqd(
             geom_map = {
                 "H2": f"H 0 0 0; H 0 0 {r}",
                 "LIH": f"Li 0 0 0; H 0 0 {r}",
-                "H2O": f"O 0 0 0; H 0 {r * 0.757:.6f} {r * 0.587:.6f}; H 0 {-r * 0.757:.6f} {r * 0.587:.6f}",
+                "H2O": _molecule_atom("H2O", r),
                 "BEH2": f"Be 0 0 0; H 0 0 {r}; H 0 0 {-r}",
                 "N2": f"N 0 0 0; N 0 0 {r}",
             }
-            atom_spec = geom_map.get(mol_name, f"H 0 0 0; H 0 0 {r}")
+            if mol_name not in geom_map:
+                return {
+                    "success": False,
+                    "error": (
+                        f"SQD hardware path has no built-in geometry for {mol_name!r}; "
+                        "supply explicit sqd_integrals (h1e, eri, e_core) instead of falling back to H2"
+                    ),
+                }
+            atom_spec = geom_map[mol_name]
             pmol = gto.M(atom=atom_spec, basis="sto-3g", verbose=0)
             mf = scf.RHF(pmol).run()
             mo_coeff = mf.mo_coeff
@@ -2471,17 +2479,25 @@ def _run_vqe_hardware_vncdr(
     target_isa = train_pkg["target_isa_circuit"]
     train_isas = train_pkg["circuits"]
 
+    def _isa_basis_meas(base_qc: Any, basis_str: str) -> str:
+        from qiskit import transpile as _qk_transpile
+        mc = measurement_circuit_for_basis(base_qc, basis_str)
+        # Decompose appended basis rotations (h/sdg) into Heron ISA native gates
+        # without re-routing qubits (optimization_level=0 preserves folded layers).
+        isa_mc = _qk_transpile(mc, basis_gates=["rz", "sx", "x", "cz", "id"], optimization_level=0)
+        return isa_circuit_to_qasm2(isa_mc)
+
     qasms: list[str] = []
     # Target at each scale, then each training circuit at each scale
     for s in scales:
         f_tgt = _fold_circuit(target_isa, float(s))
         for grp in groups:
-            qasms.append(isa_circuit_to_qasm2(measurement_circuit_for_basis(f_tgt, grp["basis"])))
+            qasms.append(_isa_basis_meas(f_tgt, grp["basis"]))
     for tqc in train_isas:
         for s in scales:
             f_tr = _fold_circuit(tqc, float(s))
             for grp in groups:
-                qasms.append(isa_circuit_to_qasm2(measurement_circuit_for_basis(f_tr, grp["basis"])))
+                qasms.append(_isa_basis_meas(f_tr, grp["basis"]))
 
     try:
         batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend, already_transpiled=True)
@@ -4057,7 +4073,10 @@ def _relax_geometry_rhf(
         mf.run()
         if not mf.converged:
             raise RuntimeError("RHF did not converge while evaluating the geometry")
-        g = np.asarray(grad.RHF(mf).kernel(), dtype=float).reshape(-1)
+        # PySCF nuclear gradients are returned in Hartree / Bohr while `x` is
+        # optimized in Angstroms; convert dE/dR_Ang = (dE/dR_Bohr) / 0.529177210903.
+        bohr_per_angstrom = 1.0 / 0.529177210903
+        g = np.asarray(grad.RHF(mf).kernel(), dtype=float).reshape(-1) * bohr_per_angstrom
         if not np.all(np.isfinite(g)):
             raise RuntimeError("RHF returned a non-finite nuclear gradient")
         return float(mf.e_tot), g
@@ -4192,7 +4211,15 @@ def run_geometry_optimization(
             "bond_lengths": relaxed["bond_lengths"],
             "relaxation": relaxed["relaxation"],
             "geometry_relaxed": True,
-            "classical_energy_exact": float(final["fci_exact_energy"]),
+            "classical_energy_exact": (
+                float(final["fci_exact_energy"])
+                if final.get("fci_exact_energy") is not None
+                else (
+                    float(final["active_space_fci_energy"])
+                    if final.get("active_space_fci_energy") is not None
+                    else None
+                )
+            ),
             "classical_optimizer": {
                 "name": "BFGS with analytic RHF/STO-3G nuclear gradient",
                 "function_evaluations": int(relaxed["relaxation"]["function_evaluations"]),
@@ -4203,8 +4230,20 @@ def run_geometry_optimization(
                 "degrees_of_freedom": int(relaxed["relaxation"]["degrees_of_freedom"]),
             },
             "energy": float(final["energy"]),
-            "energy_exact": float(final["energy_exact"]),
-            "fci_exact_energy": float(final["fci_exact_energy"]),
+            "energy_exact": (
+                float(final["energy_exact"])
+                if final.get("energy_exact") is not None
+                else (
+                    float(final["active_space_fci_energy"])
+                    if final.get("active_space_fci_energy") is not None
+                    else None
+                )
+            ),
+            "fci_exact_energy": (
+                float(final["fci_exact_energy"])
+                if final.get("fci_exact_energy") is not None
+                else None
+            ),
             "active_space_fci_energy": final.get("active_space_fci_energy"),
             "uncertainty": float(final["uncertainty"]),
             "delta_mha": float(final.get("delta_mha", 0.0)),

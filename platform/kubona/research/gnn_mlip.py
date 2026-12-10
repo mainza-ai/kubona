@@ -119,11 +119,14 @@ def screen_graphs(
 def _pyscf_hf_energy(coords: Any, charges: Any, basis: str = "sto-3g") -> float:
     """Compute a real classical Hartree-Fock reference energy via PySCF (optional)."""
     from pyscf import gto, scf  # type: ignore[import-not-found]
+    from pyscf.data.elements import ELEMENTS  # type: ignore[import-not-found]
 
-    z_to_sym = {1: "H", 2: "He", 3: "Li", 4: "Be", 5: "B", 6: "C", 7: "N", 8: "O", 9: "F"}
     atom_spec = []
     for xyz, z in zip(coords, charges):
-        sym = z_to_sym.get(int(round(float(z))), "H")
+        zi = int(round(float(z)))
+        if zi < 1 or zi >= len(ELEMENTS):
+            raise ValueError(f"unsupported atomic number Z={z!r} for PySCF anchoring")
+        sym = ELEMENTS[zi]
         atom_spec.append((sym, (float(xyz[0]), float(xyz[1]), float(xyz[2]))))
     mol = gto.M(atom=atom_spec, basis=basis, verbose=0)
     mf = scf.RHF(mol)

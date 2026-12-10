@@ -262,7 +262,22 @@ try:
     import ansatz
     qc = ansatz.build_circuit() if hasattr(ansatz, 'build_circuit') else ansatz.qc
     if qc.num_parameters > 0:
-        qc = qc.assign_parameters([0.5] * qc.num_parameters)
+        try:
+            import numpy as _np
+            from scipy.optimize import minimize as _minimize
+            from qiskit.quantum_info import Statevector as _SV, SparsePauliOp as _SPO
+            _h = _SPO.from_list([('II', -1.0523732), ('IZ', 0.39793742), ('ZI', -0.39793742), ('ZZ', -0.01128010), ('XX', 0.18093120)])
+            if qc.num_qubits == 2:
+                _params = list(qc.parameters)
+                def _obj(_th):
+                    _b = qc.assign_parameters(dict(zip(_params, _th)))
+                    return float(_np.real(_SV.from_instruction(_b).expectation_value(_h)))
+                _opt = _minimize(_obj, _np.zeros(len(_params)), method='COBYLA', options={'maxiter': 40})
+                qc = qc.assign_parameters(dict(zip(_params, _opt.x)))
+            else:
+                qc = qc.assign_parameters([0.0] * qc.num_parameters)
+        except Exception:
+            qc = qc.assign_parameters([0.0] * qc.num_parameters)
     try:
         from qiskit import qasm2
         qasm_text = qasm2.dumps(qc)

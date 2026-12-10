@@ -263,10 +263,14 @@ func (s *Server) handleQecSpoolIngest(w http.ResponseWriter, r *http.Request) {
 }
 
 var reportNumericClaimRE = regexp.MustCompile(`(?i)\b(?:ler|logical_error_rate)\s*[=:]\s*([0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)\b`)
+var reportCodeParamRE = regexp.MustCompile(`\[\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]\]`)
+var reportDistClaimRE = regexp.MustCompile(`(?i)\bd\s*[=:]\s*(\d+)\b`)
+var reportThresholdClaimRE = regexp.MustCompile(`(?i)\bthreshold\s*[=:]\s*([0-9]+(?:\.[0-9]+)?)`)
 var reportRunRefRE = regexp.MustCompile(`(?i)\brun_id\s*[=:]\s*([A-Za-z0-9_.-]+)\b`)
 
 // POST /api/qec/report-lint — deterministic M1 report lint verifying every
-// reported LER line cites a real qec_runs.run_id and matches the stored value.
+// reported LER, [[n,k,d]] code parameter, distance, or threshold line cites a
+// real server-measured qec_runs.run_id and matches the stored values.
 func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteAPIError(w, "method_not_allowed", "POST required", nil)
@@ -293,15 +297,13 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 	checked := 0
 	for idx, line := range strings.Split(req.ReportMarkdown, "\n") {
 		numMatch := reportNumericClaimRE.FindStringSubmatch(line)
-		if len(numMatch) < 2 {
+		codeMatch := reportCodeParamRE.FindStringSubmatch(line)
+		distMatch := reportDistClaimRE.FindStringSubmatch(line)
+		threshMatch := reportThresholdClaimRE.FindStringSubmatch(line)
+		if len(numMatch) < 2 && len(codeMatch) < 4 && len(distMatch) < 2 && len(threshMatch) < 2 {
 			continue
 		}
 		checked++
-		reportedVal, err := strconv.ParseFloat(numMatch[1], 64)
-		if err != nil {
-			violations = append(violations, violation{Line: idx + 1, Reason: "unparseable_numeric_claim", Text: strings.TrimSpace(line)})
-			continue
-		}
 		refMatch := reportRunRefRE.FindStringSubmatch(line)
 		if len(refMatch) < 2 {
 			violations = append(violations, violation{Line: idx + 1, Reason: "missing_run_id_citation", Text: strings.TrimSpace(line)})
@@ -312,13 +314,53 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 			violations = append(violations, violation{Line: idx + 1, Reason: "unknown_run_id:" + refMatch[1], Text: strings.TrimSpace(line)})
 			continue
 		}
-		relTol := math.Max(1e-6, math.Abs(runRec.LogicalErrorRate)*0.02)
-		if math.Abs(reportedVal-runRec.LogicalErrorRate) > relTol {
+		if runRec.ProvenanceTier != "" && runRec.ProvenanceTier != "server_measured" {
 			violations = append(violations, violation{
 				Line:   idx + 1,
-				Reason: fmt.Sprintf("value_mismatch (reported=%g, recorded=%g, run_id=%s)", reportedVal, runRec.LogicalErrorRate, runRec.RunID),
+				Reason: fmt.Sprintf("untrusted_provenance_tier:%s (run_id=%s)", runRec.ProvenanceTier, runRec.RunID),
 				Text:   strings.TrimSpace(line),
 			})
+		}
+		if len(numMatch) >= 2 {
+			reportedVal, err := strconv.ParseFloat(numMatch[1], 64)
+			if err != nil {
+				violations = append(violations, violation{Line: idx + 1, Reason: "unparseable_numeric_claim", Text: strings.TrimSpace(line)})
+			} else {
+				relTol := math.Max(1e-6, math.Abs(runRec.LogicalErrorRate)*0.02)
+				if math.Abs(reportedVal-runRec.LogicalErrorRate) > relTol {
+					violations = append(violations, violation{
+						Line:   idx + 1,
+						Reason: fmt.Sprintf("value_mismatch (reported=%g, recorded=%g, run_id=%s)", reportedVal, runRec.LogicalErrorRate, runRec.RunID),
+						Text:   strings.TrimSpace(line),
+					})
+				}
+			}
+		}
+		recordedD := runRec.DProved
+		if recordedD <= 0 {
+			recordedD = runRec.DCirc
+		}
+		if len(codeMatch) >= 4 {
+			rn, _ := strconv.Atoi(codeMatch[1])
+			rk, _ := strconv.Atoi(codeMatch[2])
+			rd, _ := strconv.Atoi(codeMatch[3])
+			if (runRec.N > 0 && rn != runRec.N) || (runRec.K > 0 && rk != runRec.K) || (recordedD > 0 && rd != recordedD) {
+				violations = append(violations, violation{
+					Line:   idx + 1,
+					Reason: fmt.Sprintf("code_param_mismatch (reported=[[%d,%d,%d]], recorded=[[%d,%d,%d]], run_id=%s)", rn, rk, rd, runRec.N, runRec.K, recordedD, runRec.RunID),
+					Text:   strings.TrimSpace(line),
+				})
+			}
+		}
+		if len(distMatch) >= 2 && recordedD > 0 {
+			rd, _ := strconv.Atoi(distMatch[1])
+			if rd != recordedD {
+				violations = append(violations, violation{
+					Line:   idx + 1,
+					Reason: fmt.Sprintf("distance_mismatch (reported=%d, recorded=%d, run_id=%s)", rd, recordedD, runRec.RunID),
+					Text:   strings.TrimSpace(line),
+				})
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

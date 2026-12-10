@@ -17,6 +17,7 @@ import {
   type FrontierMapState,
   type PreregistrationRecord,
 } from '@/lib/rigor';
+import { fetchHypotheses } from '@/lib/api';
 
 /**
  * Console surface for P2 Statistical Rigor (Ed25519 preregistrations + anytime-valid
@@ -33,19 +34,48 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const [endpoint, setEndpoint] = useState('logical_error_rate');
-  const [nullHyp, setNullHyp] = useState('LER(BB) >= LER(Surface d=3) under SI1000 p=0.003');
+  const [nullHyp, setNullHyp] = useState('H0: candidate shows no statistically significant improvement over baseline');
   const [stopRule, setStopRule] = useState('e_value >= 20');
+  const [alphaBudget, setAlphaBudget] = useState('0.05');
+  const [sampleRule, setSampleRule] = useState('shots >= 2000');
+  const [noiseModel, setNoiseModel] = useState('si1000');
+  const [decoder, setDecoder] = useState('bplsd');
+  const [preregShots, setPreregShots] = useState('2000');
+
+  // Editable rival hypotheses (hydrated from live session hypotheses when present)
+  const [rivalAId, setRivalAId] = useState('H_candidate');
+  const [rivalAStmt, setRivalAStmt] = useState('Candidate protocol improves primary endpoint over baseline');
+  const [rivalBId, setRivalBId] = useState('H_baseline');
+  const [rivalBStmt, setRivalBStmt] = useState('Baseline matches or outperforms candidate under matched noise');
+  const [priorA, setPriorA] = useState('0.5');
+  const [candExpId, setCandExpId] = useState('exp_matched_discriminating');
+  const [candExpDesc, setCandExpDesc] = useState('Matched discriminating experiment at target shots');
+  const [candExpCost, setCandExpCost] = useState('0');
+  const [candSensitivity, setCandSensitivity] = useState('0.90');
 
   const load = useCallback(async () => {
     if (!sessionId) return;
-    const [aw, pr, fr] = await Promise.all([
+    const [aw, pr, fr, hyps] = await Promise.all([
       fetchSessionAlphaWealth(sessionId),
       fetchSessionPreregistrations(sessionId),
       fetchSessionFrontierMap(sessionId),
+      fetchHypotheses(sessionId).catch(() => null),
     ]);
     setAlphaWealth(aw);
     setPreregs(pr);
     setFrontier(fr);
+    const activeHyps = Array.isArray(hyps?.hypotheses)
+      ? hyps.hypotheses.filter((h) => h.status !== 'rejected' && h.status !== 'retired')
+      : [];
+    if (activeHyps.length >= 2) {
+      setRivalAId(activeHyps[0].id);
+      setRivalAStmt(activeHyps[0].statement);
+      setRivalBId(activeHyps[1].id);
+      setRivalBStmt(activeHyps[1].statement);
+    } else if (activeHyps.length === 1) {
+      setRivalAId(activeHyps[0].id);
+      setRivalAStmt(activeHyps[0].statement);
+    }
   }, [sessionId]);
 
   useEffect(() => {
@@ -54,16 +84,30 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
 
   const handleCommitPrereg = async () => {
     if (!sessionId) return;
+    const alpha = Number(alphaBudget);
+    const shots = Number(preregShots);
+    if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
+      setError('alpha_budget must be in (0, 1).');
+      return;
+    }
+    if (!Number.isFinite(shots) || shots < 16) {
+      setError('shots must be >= 16.');
+      return;
+    }
     setBusy('prereg');
     setError(null);
     setNotice(null);
     const res = await commitSessionPreregistration(sessionId, {
       primary_endpoint: endpoint.trim() || 'logical_error_rate',
       null_hypothesis: nullHyp.trim() || 'H0: no improvement',
-      alpha_budget: 0.05,
-      sample_size_rule: 'shots >= 2000',
+      alpha_budget: alpha,
+      sample_size_rule: sampleRule.trim() || `shots >= ${shots}`,
       stop_rule: stopRule.trim() || 'e_value >= 20',
-      protocol_spec: { noise_model: 'si1000', decoder: 'bplsd', shots: 2000 },
+      protocol_spec: {
+        noise_model: noiseModel.trim() || 'si1000',
+        decoder: decoder.trim() || 'bplsd',
+        shots: Math.round(shots),
+      },
     });
     if (!res.ok) {
       setError(res.error);
@@ -76,26 +120,34 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
 
   const handleRunEIG = async () => {
     if (!sessionId) return;
+    const pA = Math.max(0.05, Math.min(0.95, Number(priorA) || 0.5));
+    const sens = Math.max(0.51, Math.min(0.99, Number(candSensitivity) || 0.9));
+    const cost = Math.max(0, Number(candExpCost) || 0);
+    const hA = rivalAId.trim() || 'H_candidate';
+    const hB = rivalBId.trim() || 'H_baseline';
     setBusy('eig');
     setError(null);
     setNotice(null);
     const res = await runSessionEIGSelection(sessionId, {
       hypotheses: [
-        { hypothesis_id: 'H_bb', statement: 'Bivariate Bicycle lowers LER vs rotated surface at p=0.003', prior_prob: 0.5 },
-        { hypothesis_id: 'H_surface', statement: 'Rotated surface matches or beats BB under SI1000 p=0.003', prior_prob: 0.5 },
+        { hypothesis_id: hA, statement: rivalAStmt.trim() || hA, prior_prob: pA },
+        { hypothesis_id: hB, statement: rivalBStmt.trim() || hB, prior_prob: Number((1 - pA).toFixed(4)) },
       ],
       candidates: [
         {
-          experiment_id: 'exp_uninformative_low_shots',
-          description: 'Underpowered 128-shot probe',
+          experiment_id: 'exp_low_power_control',
+          description: 'Low-power control probe (near-null discrimination)',
           estimated_usd: 0,
-          likelihoods: { H_bb: [0.52, 0.48], H_surface: [0.48, 0.52] },
+          likelihoods: { [hA]: [0.52, 0.48], [hB]: [0.48, 0.52] },
         },
         {
-          experiment_id: 'exp_si1000_matched_2000',
-          description: 'Matched SI1000 p=0.003 BP+LSD vs PyMatching 2000-shot comparison',
-          estimated_usd: 0,
-          likelihoods: { H_bb: [0.92, 0.08], H_surface: [0.08, 0.92] },
+          experiment_id: candExpId.trim() || 'exp_matched_discriminating',
+          description: candExpDesc.trim() || 'Matched discriminating experiment',
+          estimated_usd: cost,
+          likelihoods: {
+            [hA]: [sens, Number((1 - sens).toFixed(4))],
+            [hB]: [Number((1 - sens).toFixed(4)), sens],
+          },
         },
       ],
       sim_calibration_residual: 0.002,
@@ -158,6 +210,14 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Field label="Primary endpoint" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
               <Field label="Stopping rule" value={stopRule} onChange={(e) => setStopRule(e.target.value)} />
+              <Field label="Alpha budget" value={alphaBudget} onChange={(e) => setAlphaBudget(e.target.value)} />
+              <Field label="Sample size rule" value={sampleRule} onChange={(e) => setSampleRule(e.target.value)} />
+              <Field label="Noise model" value={noiseModel} onChange={(e) => setNoiseModel(e.target.value)} />
+              <Field label="Decoder / Shots" value={`${decoder}:${preregShots}`} onChange={(e) => {
+                const [d, s] = e.target.value.split(':');
+                setDecoder(d ?? '');
+                if (s !== undefined) setPreregShots(s);
+              }} />
             </div>
             <Field label="Null hypothesis (H0)" value={nullHyp} onChange={(e) => setNullHyp(e.target.value)} />
             <Button size="compact" variant="primary" pending={busy === 'prereg'} onClick={() => void handleCommitPrereg()}>
@@ -184,6 +244,21 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
                 Run EIG Rival Selection
               </Button>
             </div>
+            <details className="rounded-control border border-border bg-card px-2.5 py-1.5 text-caption">
+              <summary className="cursor-pointer font-medium text-text">
+                Configure rival hypotheses &amp; candidate experiment ({rivalAId} vs {rivalBId})
+              </summary>
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Field label="Rival A ID" value={rivalAId} onChange={(e) => setRivalAId(e.target.value)} />
+                <Field label="Rival B ID" value={rivalBId} onChange={(e) => setRivalBId(e.target.value)} />
+                <Field label="Rival A statement" value={rivalAStmt} onChange={(e) => setRivalAStmt(e.target.value)} />
+                <Field label="Rival B statement" value={rivalBStmt} onChange={(e) => setRivalBStmt(e.target.value)} />
+                <Field label="Prior P(A)" value={priorA} onChange={(e) => setPriorA(e.target.value)} />
+                <Field label="Sensitivity P(hit|A)" value={candSensitivity} onChange={(e) => setCandSensitivity(e.target.value)} />
+                <Field label="Candidate experiment ID" value={candExpId} onChange={(e) => setCandExpId(e.target.value)} />
+                <Field label="Estimated cost ($)" value={candExpCost} onChange={(e) => setCandExpCost(e.target.value)} />
+              </div>
+            </details>
             {eigSelected && (
               <div data-testid="rigor-eig-result" className="rounded-control border border-info-edge bg-info-wash/30 p-2 font-mono text-caption space-y-1">
                 <div className="text-text font-semibold">{eigSelected.experiment_id}</div>

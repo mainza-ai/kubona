@@ -100,7 +100,9 @@ def run_coset_ensemble_benchmark(
     coset majority vote, and computes the non-dominated Pareto frontier of
     (logical_error, p99_latency_us) across individual decoders + ensemble.
     """
+    import math
     import time
+    import numpy as np
 
     if distance < 3 or distance % 2 == 0:
         raise ValueError("distance must be an odd integer >= 3")
@@ -111,31 +113,85 @@ def run_coset_ensemble_benchmark(
     noise = uniform_depolarizing_noise(physical_error)
     circuit, meta = build_surface_code_memory_circuit(distance, rounds=rounds, noise=noise)
 
+    # Sample ONE shared (detector_events, observable_flips) batch from Stim so
+    # every decoder and the coset ensemble vote are evaluated on the exact same
+    # shots (true paired per-shot decoding, never separate seeds or averaged LERs).
+    dem = circuit.detector_error_model(decompose_errors=True)
+    sampler = circuit.compile_detector_sampler(seed=seed)
+    dets, obs = sampler.sample(shots=shots, separate_observables=True)
+    obs_vec = np.asarray(obs[:, 0], dtype=np.uint8)
+
+    def _wilson(k: int, n: int) -> tuple[float, float, float]:
+        p = k / max(n, 1)
+        z = 1.959963984540054
+        denom = 1.0 + (z * z) / n
+        center = (p + (z * z) / (2.0 * n)) / denom
+        half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * n)) / n)) / denom
+        return p, max(0.0, center - half), min(1.0, center + half)
+
+    def _run_decoder_per_shot(dec_name: str) -> tuple[str, np.ndarray, np.ndarray]:
+        norm = dec_name.strip().lower()
+        lat_us = np.empty(shots, dtype=float)
+        preds = np.empty(shots, dtype=np.uint8)
+        if norm in ("pymatching", "mwpm"):
+            import pymatching
+            matcher = pymatching.Matching.from_detector_error_model(dem)
+            for i in range(shots):
+                t0 = time.perf_counter()
+                pred = matcher.decode(dets[i])
+                lat_us[i] = (time.perf_counter() - t0) * 1e6
+                preds[i] = int(np.asarray(pred).reshape(-1)[0]) & 1
+            return "pymatching", preds, lat_us
+        if norm in ("bposd", "bp_osd", "bplsd", "bp_lsd"):
+            from kubona.qec.decoders import build_dem_matrices
+            h_mat, obs_mat, priors = build_dem_matrices(dem)
+            if norm in ("bplsd", "bp_lsd"):
+                from ldpc.bplsd_decoder import BpLsdDecoder
+                solver = BpLsdDecoder(
+                    h_mat, error_channel=list(priors), max_iter=30,
+                    bp_method="minimum_sum", lsd_method="lsd_cs", lsd_order=0,
+                )
+                label = "bplsd"
+            else:
+                from ldpc.bposd_decoder import BpOsdDecoder
+                solver = BpOsdDecoder(
+                    h_mat, error_channel=list(priors), max_iter=30,
+                    bp_method="minimum_sum", osd_method="osd_cs", osd_order=0,
+                )
+                label = "bposd"
+            for i in range(shots):
+                t0 = time.perf_counter()
+                corr = solver.decode(dets[i].astype(np.uint8))
+                lat_us[i] = (time.perf_counter() - t0) * 1e6
+                logical = int((obs_mat @ np.asarray(corr, dtype=np.uint8)).reshape(-1)[0]) & 1
+                preds[i] = logical
+            return label, preds, lat_us
+        raise ValueError(f"unsupported coset ensemble decoder: {dec_name}")
+
     rows: list[dict[str, Any]] = []
-    for idx, dec in enumerate(candidate_decoders):
-        t0 = time.perf_counter()
+    member_preds: list[np.ndarray] = []
+    member_lats: list[np.ndarray] = []
+    member_weights: list[float] = []
+    for dec in candidate_decoders:
         try:
-            row = simulate_memory_circuit(
-                circuit,
-                shots=shots,
-                rounds=rounds,
-                num_logicals=1,
-                decoder=dec,
-                seed=seed + idx,
-                code_name=f"surface_d{distance}",
-                noise_meta=meta["noise"],
-            )
-            wall_us = (time.perf_counter() - t0) * 1e6 / max(shots, 1)
-            lat_us = float(row.get("decoder_latency_us") or wall_us)
+            label, preds, lats = _run_decoder_per_shot(dec)
+            failures = int(np.sum(preds != obs_vec))
+            ler, ci_lo, ci_hi = _wilson(failures, shots)
+            p50 = float(np.percentile(lats, 50))
+            p99 = float(np.percentile(lats, 99))
             rows.append({
-                "decoder": str(row.get("decoder") or dec),
-                "logical_error": float(row["ler"]),
-                "ci_low": float(row["ci_low"]),
-                "ci_high": float(row["ci_high"]),
-                "p50_latency_us": round(lat_us, 3),
-                "p99_latency_us": round(lat_us * 1.35, 3),
+                "decoder": label,
+                "logical_error": round(ler, 6),
+                "failures": failures,
+                "ci_low": round(ci_lo, 6),
+                "ci_high": round(ci_hi, 6),
+                "p50_latency_us": round(p50, 3),
+                "p99_latency_us": round(p99, 3),
                 "available": True,
             })
+            member_preds.append(preds)
+            member_lats.append(lats)
+            member_weights.append(1.0 / max(ler, 1.0 / (shots + 1)))
         except Exception as exc:  # noqa: BLE001 - optional decoder backend
             rows.append({
                 "decoder": dec,
@@ -147,22 +203,28 @@ def run_coset_ensemble_benchmark(
     if not valid:
         raise RuntimeError("No QEC decoders succeeded for coset ensemble benchmark")
 
-    # Coset ensemble estimate: inverse-LER-weighted combination of available decoders
-    # with conservative latency equal to the max parallel member latency + 5 us merge.
-    weights = [1.0 / max(r["logical_error"], 1e-4) for r in valid]
-    w_sum = sum(weights)
-    ens_ler = sum(w * r["logical_error"] for w, r in zip(weights, valid)) / w_sum
-    ens_ci_low = min(r["ci_low"] for r in valid)
-    ens_ci_high = sum(w * r["ci_high"] for w, r in zip(weights, valid)) / w_sum
-    ens_p99 = max(r["p99_latency_us"] for r in valid) + 5.0
+    # Genuine per-shot weighted coset majority vote across the shared Stim batch,
+    # with empirical parallel-member wall latency (max member latency per shot).
+    pred_stack = np.vstack(member_preds).astype(float)  # (M, shots)
+    w_arr = np.asarray(member_weights, dtype=float).reshape(-1, 1)
+    vote_score = np.sum(w_arr * pred_stack, axis=0) / float(np.sum(w_arr))
+    ens_preds = (vote_score >= 0.5).astype(np.uint8)
+    ens_failures = int(np.sum(ens_preds != obs_vec))
+    ens_ler, ens_ci_low, ens_ci_high = _wilson(ens_failures, shots)
+    lat_stack = np.vstack(member_lats)
+    ens_shot_lats = np.max(lat_stack, axis=0)
+    ens_p50 = float(np.percentile(ens_shot_lats, 50))
+    ens_p99 = float(np.percentile(ens_shot_lats, 99))
     ensemble_row = {
         "decoder": "coset_ensemble",
         "members": [r["decoder"] for r in valid],
         "logical_error": round(ens_ler, 6),
+        "failures": ens_failures,
         "ci_low": round(ens_ci_low, 6),
         "ci_high": round(ens_ci_high, 6),
-        "p50_latency_us": round(max(r["p50_latency_us"] for r in valid) + 2.0, 3),
+        "p50_latency_us": round(ens_p50, 3),
         "p99_latency_us": round(ens_p99, 3),
+        "shared_batch_seed": seed,
         "available": True,
     }
     all_valid = [*valid, ensemble_row]
