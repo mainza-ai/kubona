@@ -16,15 +16,17 @@ export function AppearanceSettings() {
   const [prefs, setPrefs] = useState<AppearancePreferences>(() => loadAppearance());
 
   const update = (patch: Partial<AppearancePreferences>) => {
-    const next = { ...prefs, ...patch };
+    const apply = () => {
+      setPrefs((prev) => {
+        const next = { ...prev, ...patch };
+        saveAppearance(next);
+        return next;
+      });
+    };
     const shouldAnimate =
       (patch.theme !== undefined && patch.theme !== prefs.theme) ||
       (patch.contrast !== undefined && patch.contrast !== prefs.contrast);
-    const apply = () => {
-      setPrefs(next);
-      saveAppearance(next);
-    };
-    if (shouldAnimate && !next.reduceMotion) {
+    if (shouldAnimate && !(patch.reduceMotion ?? prefs.reduceMotion)) {
       runViewTransition(apply);
     } else {
       apply();

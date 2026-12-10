@@ -1681,6 +1681,20 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			row.Status = "blocked"
 			doc["blocker"] = stepRow.Reason
 		}
+		if stepRow.Status == "completed" {
+			if missionStepLedgerAnchored(stepRow) {
+				doc["evidence_basis"] = "ledger_jobs"
+				doc["spend_basis"] = "ledger_jobs"
+				if _, ok := doc["measured_spend_usd"]; !ok || doc["measured_spend_usd"] == nil {
+					doc["measured_spend_usd"] = 0.0
+				}
+			} else if doc["evidence_basis"] == nil || doc["evidence_basis"] == "" || doc["evidence_basis"] == "none" {
+				doc["evidence_basis"] = "in_process"
+				if doc["spend_basis"] == nil || doc["spend_basis"] == "unstarted" {
+					doc["spend_basis"] = "in_process"
+				}
+			}
+		}
 		doc["checkpoint"] = row.Checkpoint
 		doc["status"] = row.Status
 		if err := s.saveMissionDoc(*row, doc); err != nil {

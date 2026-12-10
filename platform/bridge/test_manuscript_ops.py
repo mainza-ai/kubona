@@ -459,7 +459,7 @@ def test_twocolumn_and_single_tables_never_overflow_hbox(layout_profile: str):
     import base64
     arts = {a["name"]: base64.b64decode(a["content_b64"]).decode("utf-8", errors="ignore") for a in resp["build"]["artifacts"] if a["name"] in ("paper.html", "paper.md")}
     assert "<table>" in arts["paper.html"], "paper.html missing converted HTML tables"
-    for bad in (r"\begin{table", r"\toprule", "→prule", r"\begin{tabularx"):
+    for bad in (r"\begin{table", r"\toprule", "→prule", r"\begin{tabularx", r"\par}", r"\raggedright"):
         assert bad not in arts["paper.html"], f"raw LaTeX {bad!r} leaked into paper.html"
         assert bad not in arts["paper.md"], f"raw LaTeX {bad!r} leaked into paper.md"
 

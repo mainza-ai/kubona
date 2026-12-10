@@ -199,6 +199,7 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
               <div className="space-y-1.5">
                 <div className="flex flex-wrap gap-1.5 font-mono text-caption">
                   <Badge tone="success">admitted {frontier.admitted_count}</Badge>
+                  <Badge tone="neutral">dominated {frontier.dominated_count}</Badge>
                   <Badge tone="neutral">unproved d {frontier.unproved_distance_count ?? 0}</Badge>
                   <Badge tone={frontier.rejected_untrusted_count > 0 ? 'warning' : 'neutral'}>
                     untrusted rejected {frontier.rejected_untrusted_count}
