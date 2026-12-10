@@ -894,6 +894,14 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
         )}
         {sessionId && (
           <div className="space-y-3">
+            <details className="rounded-card border border-border bg-surface p-4">
+              <summary className="text-label font-semibold text-text cursor-pointer">
+                Literature Workspace (arXiv, OpenAlex &amp; Lacuna — filter, BibTeX &amp; cite in draft)
+              </summary>
+              <div className="mt-4">
+                <LiteraturePanel initialQuery={target} sessionId={sessionId} />
+              </div>
+            </details>
             <details
               open={pipelineOpen}
               onToggle={(e) => setPipelineOpen(e.currentTarget.open)}

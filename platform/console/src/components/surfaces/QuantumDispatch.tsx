@@ -276,12 +276,18 @@ export function QuantumDispatch({
   }, [sessionId, jobStatus]);
 
   const parsedCounts = useMemo(() => {
-    const src =
+    const nested =
+      jobResult?.result && typeof jobResult.result === 'object'
+        ? (jobResult.result as Record<string, unknown>)
+        : null;
+    const rawCounts =
       jobResult?.counts && typeof jobResult.counts === 'object'
         ? (jobResult.counts as Record<string, unknown>)
-        : null;
-    if (!src) return [] as Array<{ bitstring: string; count: number; prob: number }>;
-    const entries = Object.entries(src)
+        : nested?.counts && typeof nested.counts === 'object'
+          ? (nested.counts as Record<string, unknown>)
+          : null;
+    if (!rawCounts) return [] as Array<{ bitstring: string; count: number; prob: number }>;
+    const entries = Object.entries(rawCounts)
       .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
       .map(([bitstring, v]) => ({ bitstring, count: Number(v) }))
       .sort((a, b) => b.count - a.count);
