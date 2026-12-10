@@ -163,20 +163,40 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
         </div>
 
         {drillReport && (
-          <div className="rounded-row border border-info-edge bg-info-wash p-2.5 text-caption font-code text-text" data-testid="restart-drill-report">
+          <div className="rounded-row border border-info-edge bg-info-wash p-2.5 text-caption font-code text-text space-y-1.5" data-testid="restart-drill-report">
             <div className="font-semibold text-info-ink">10-Checkpoint Restart Drill Verified</div>
-            <pre className="text-[11px] overflow-x-auto mt-1">{JSON.stringify(drillReport, null, 2)}</pre>
+            <div className="flex flex-wrap gap-3 text-[12px]">
+              <span>status: <strong>{drillReport.ok === false ? 'failed' : 'passed'}</strong></span>
+              {typeof drillReport.checkpoints === 'number' && <span>checkpoints: <strong>{drillReport.checkpoints}</strong></span>}
+              {typeof drillReport.verified === 'number' && <span>verified: <strong>{drillReport.verified}</strong></span>}
+              {typeof drillReport.restarts === 'number' && <span>restarts: <strong>{drillReport.restarts}</strong></span>}
+              {typeof drillReport.duration_ms === 'number' && <span>duration: <strong>{drillReport.duration_ms} ms</strong></span>}
+            </div>
+            <details className="text-[11px] text-muted">
+              <summary className="cursor-pointer">Raw drill payload</summary>
+              <pre className="overflow-x-auto mt-1 max-h-40">{JSON.stringify(drillReport, null, 2)}</pre>
+            </details>
           </div>
         )}
 
         {Array.isArray(ctx?.checkpoints) && ctx.checkpoints.length > 0 && (
           <div className="space-y-1 pt-1 border-t border-border text-caption font-code">
             <div className="text-muted">Recent sealed `context_checkpoint_saved` ledger events:</div>
-            {ctx.checkpoints.slice(0, 5).map((cp, idx) => (
-              <div key={cp.event_id ?? idx} className="text-text truncate">
-                #{cp.event_id ?? idx} · {cp.timestamp ?? 'sealed'} · {JSON.stringify(cp.payload ?? {}).slice(0, 100)}
-              </div>
-            ))}
+            {ctx.checkpoints.slice(0, 5).map((cp, idx) => {
+              const p = (cp.payload && typeof cp.payload === 'object' ? cp.payload : {}) as Record<string, unknown>;
+              const summary = typeof p.summary === 'string'
+                ? p.summary
+                : typeof p.stage === 'string'
+                  ? `stage ${p.stage}${typeof p.tokens === 'number' ? ` · ${p.tokens} tokens` : ''}`
+                  : typeof p.checkpoint_id === 'string'
+                    ? `checkpoint ${p.checkpoint_id}`
+                    : 'sealed context checkpoint';
+              return (
+                <div key={cp.event_id ?? idx} className="text-text truncate">
+                  #{cp.event_id ?? idx} · {cp.timestamp ?? 'sealed'} · {summary}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

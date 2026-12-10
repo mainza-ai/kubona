@@ -54,15 +54,39 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
       </header>
 
       <details className="rounded-control border border-border bg-surface px-3 py-2">
-        <summary className="cursor-pointer select-none text-label font-semibold text-text">Install a user skill</summary>
+        <summary className="cursor-pointer select-none text-label font-semibold text-text">Install or update a user skill</summary>
         <div className="mt-2 space-y-1.5">
-          <input
-            aria-label="New skill name"
-            value={installName}
-            onChange={(event) => setInstallName(event.target.value)}
-            placeholder="skill-name"
-            className="w-full rounded-inset border border-border bg-field px-2 py-1 font-code text-label text-text placeholder:text-faint"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="New skill name"
+              value={installName}
+              onChange={(event) => setInstallName(event.target.value)}
+              placeholder="skill-name"
+              className="flex-1 min-w-[160px] rounded-inset border border-border bg-field px-2 py-1 font-code text-label text-text placeholder:text-faint"
+            />
+            <label className="cursor-pointer rounded-control-compact border border-border bg-fill hover:bg-fill-hover px-2 py-1 text-caption font-medium text-text">
+              <span>Upload .md file</span>
+              <input
+                type="file"
+                accept=".md,.markdown,text/markdown,text/plain"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const text = typeof reader.result === 'string' ? reader.result : '';
+                    setInstallContent(text);
+                    if (!installName.trim()) {
+                      const base = file.name.replace(/\.(md|markdown)$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+                      setInstallName(base || 'custom-skill');
+                    }
+                  };
+                  reader.readAsText(file);
+                }}
+              />
+            </label>
+          </div>
           <textarea
             aria-label="SKILL.md content"
             value={installContent}
@@ -157,25 +181,40 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
                       {busy === skill.name ? 'Saving…' : skill.enabled ? 'Disable' : 'Enable'}
                     </button>
                     {skill.source === 'user' && (
-                      <button
-                        type="button"
-                        disabled={busy !== null}
-                        onClick={async () => {
-                          setBusy(skill.name);
-                          setStatus(null);
-                          const out = await removeSkill(skill.name);
-                          if (out.ok) {
-                            setStatus(`Removed ${skill.name}.`);
-                            await refresh();
-                          } else {
-                            setStatus(`${skill.name}: ${out.error}`);
-                          }
-                          setBusy(null);
-                        }}
-                        className="rounded-chip border border-danger-edge px-1.5 py-0.5 text-caption text-danger-ink hover:bg-danger-wash disabled:opacity-40"
-                      >
-                        Remove
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInstallName(skill.name);
+                            setInstallContent(
+                              `---\nname: ${skill.name}\ndescription: ${skill.description}\nrole: copilot\ntools: ${skill.tools.join(', ')}\n---\n# ${skill.name}\n`,
+                            );
+                            setStatus(`Loaded ${skill.name} template into the editor above.`);
+                          }}
+                          className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={async () => {
+                            setBusy(skill.name);
+                            setStatus(null);
+                            const out = await removeSkill(skill.name);
+                            if (out.ok) {
+                              setStatus(`Removed ${skill.name}.`);
+                              await refresh();
+                            } else {
+                              setStatus(`${skill.name}: ${out.error}`);
+                            }
+                            setBusy(null);
+                          }}
+                          className="rounded-chip border border-danger-edge px-1.5 py-0.5 text-caption text-danger-ink hover:bg-danger-wash disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </>
                     )}
                     {skill.tools.map((tool) => (
                       <span

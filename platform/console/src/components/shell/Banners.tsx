@@ -25,7 +25,7 @@ function SessionExpiredView({ onOpenLabs, onDismiss }: { onOpenLabs: () => void;
           onClick={onOpenLabs}
           className="k-button k-button-compact"
         >
-          Log in (Mesh → Labs)
+          Log in (Operations → Labs)
         </button>
         <button
           data-testid="auth-banner-dismiss"

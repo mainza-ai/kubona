@@ -334,15 +334,19 @@ export function extractQemAblations(jobs: Job[]): GalleryQemAblation[] {
   for (const job of jobs) {
     if (!isCompleted(job)) continue;
     const r = asRecord(job.result_json);
-    const method = str(r.mitigation_method) || str(r.mitigation);
+    const mitObj = asRecord(r.mitigation);
+    const method = str(r.mitigation_method)
+      || str(r.mitigation)
+      || str(mitObj.method)
+      || str(mitObj.strategy);
     if (!method) continue;
     const pg = asRecord(r.power_gate);
     out.push({
       jobId: job.id,
       method,
       backend: str(r.backend) || str(r.resolved_backend) || 'simulator',
-      rawErrorMha: num(r.raw_delta_mha) ?? num(r.unmitigated_delta_mha),
-      mitigatedErrorMha: num(r.delta_mha) ?? num(r.mitigated_delta_mha),
+      rawErrorMha: num(r.raw_delta_mha) ?? num(r.unmitigated_delta_mha) ?? num(mitObj.raw_delta_mha),
+      mitigatedErrorMha: num(r.delta_mha) ?? num(r.mitigated_delta_mha) ?? num(mitObj.mitigated_delta_mha),
       powerGateVerdict: str(pg.verdict)
         || (typeof pg.power_ok === 'boolean' ? (pg.power_ok ? 'PASS' : 'UNDERPOWERED') : null)
         || (typeof pg.sufficient === 'boolean' ? (pg.sufficient ? 'PASS' : 'UNDERPOWERED') : null),

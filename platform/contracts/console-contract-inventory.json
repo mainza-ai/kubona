@@ -70,6 +70,7 @@
     "hardware.launch",
     "hardware.prepare",
     "hf.cancel",
+    "hf.delete",
     "hf.details",
     "hf.download",
     "hf.downloads",
@@ -300,6 +301,7 @@
     "hardware.launch",
     "hardware.prepare",
     "hf.cancel",
+    "hf.delete",
     "hf.details",
     "hf.download",
     "hf.downloads",
@@ -664,6 +666,12 @@
       "path": "/api/agents/custom/:id",
       "method": "DELETE",
       "contract": "agents.custom.delete"
+    },
+    {
+      "function": "deleteHFDownload",
+      "path": "/api/hf/downloads/:taskId/delete",
+      "method": "POST",
+      "contract": "hf.delete"
     },
     {
       "function": "deleteManuscript",
