@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { appendLedgerEvent, closeObligation, runTribunal } from '@/lib/api';
 import { useObligationsProjection } from '@/domain/useObligationsProjection';
@@ -21,22 +21,30 @@ export function ObligationsPanel({ sessionId }: ObligationsPanelProps = {}) {
   const [acknowledgedIds, setAcknowledgedIds] = useState<Record<string, boolean>>({});
   const [write, setWrite] = useState<WriteSettlement>(IDLE_WRITE);
 
+  useEffect(() => {
+    setAcknowledgedIds({});
+    setWrite(IDLE_WRITE);
+  }, [sessionId]);
+
   const acknowledgeAnomaly = async (obId: string, subjectKind: string, reasons: string[]) => {
+    const targetSession = sessionId?.trim() || '';
+    if (!targetSession) {
+      const requestId = newWriteRequestId();
+      setWrite(settleWrite(requestId, 'refused', 'bind an active session before acknowledging anomalies'));
+      return;
+    }
     setBusy(`ack-${obId}`);
     const requestId = newWriteRequestId();
     setWrite(acceptWrite(requestId, `acknowledging anomaly ${obId.slice(0, 8)}`));
     try {
-      const targetSession = sessionId?.trim() || '';
-      if (targetSession) {
-        const res = await appendLedgerEvent(targetSession, 'operator_anomaly_acknowledged', {
-          obligation_id: obId,
-          subject_kind: subjectKind,
-          reasons,
-        });
-        if (!res) {
-          setWrite(settleWrite(requestId, 'refused', 'ledger event append returned null'));
-          return;
-        }
+      const res = await appendLedgerEvent(targetSession, 'operator_anomaly_acknowledged', {
+        obligation_id: obId,
+        subject_kind: subjectKind,
+        reasons,
+      });
+      if (!res) {
+        setWrite(settleWrite(requestId, 'refused', 'ledger event append refused — operator authority required'));
+        return;
       }
       setAcknowledgedIds((prev) => ({ ...prev, [obId]: true }));
       setWrite(settleWrite(requestId, 'applied', `anomaly ${obId.slice(0, 8)} acknowledged`));

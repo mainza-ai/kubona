@@ -1851,8 +1851,17 @@ export async function setSessionAgentic(
   }
 }
 
-export async function fetchAutoresearchLoops(): Promise<import('@/types').AutoresearchLoop[]> {
+export async function fetchAutoresearchLoops(sessionId?: string): Promise<import('@/types').AutoresearchLoop[]> {
   try {
+    if (sessionId) {
+      const res = await apiFetch(
+        `${API_BASE}/api/autoresearch/loops?session_id=${encodeURIComponent(sessionId)}`,
+        { method: 'GET', cache: 'no-store', headers: authHeaders() },
+      );
+      if (!res.ok) return [];
+      const data = (await res.json().catch(() => ({}))) as { loops?: unknown[] };
+      return (data.loops || []) as unknown as import('@/types').AutoresearchLoop[];
+    }
     const data = await requestOperation('fetchAutoresearchLoops');
     return (data.loops || []) as unknown as import('@/types').AutoresearchLoop[];
   } catch (err) {
@@ -3866,6 +3875,31 @@ export function revokeTenantAutonomy(
   });
 }
 
+export interface TenantGrantRow {
+  grant_id: string;
+  source_tenant: string;
+  target_tenant: string;
+  scopes: string[];
+  expiry: string;
+  revoked: boolean;
+}
+
+export async function fetchTenantGrants(): Promise<TenantGrantRow[]> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/tenant-grants`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const parsed = contract('grants.list', payload) as unknown as { grants?: TenantGrantRow[] };
+    return Array.isArray(parsed.grants) ? parsed.grants : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function issueTenantGrant(body: Record<string, unknown>): Promise<{ ok: true; grant: Record<string, unknown> } | { ok: false; error: string; unknown?: boolean }> {
   try {
     const data = await requestOperation('issueTenantGrant', { body });
@@ -3931,6 +3965,44 @@ export interface VaultLease {
   expires_at: string;
   session_id?: string;
   tenant_id?: string;
+}
+
+export async function fetchVaultLeases(sessionId?: string): Promise<VaultLease[]> {
+  try {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+    const res = await apiFetch(`${API_BASE}/api/vault/leases${qs}`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const parsed = contract('vault.leases.list', payload) as unknown as { leases?: VaultLease[] };
+    return Array.isArray(parsed.leases) ? parsed.leases : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function updateSession(
+  sessionId: string,
+  patch: { title?: string; spend_limit_usd?: number; status?: 'active' | 'archived'; research_goal?: string },
+): Promise<{ ok: true; session: import('@/types').Session } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(patch),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    }
+    return { ok: true, session: contract('sessions.update', payload) as unknown as import('@/types').Session };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280) };
+  }
 }
 
 export async function issueVaultLease(scope: string, ttlSeconds: number, sessionId?: string): Promise<{ ok: true; lease: VaultLease } | { ok: false; error: string }> {

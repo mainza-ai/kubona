@@ -466,16 +466,54 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// handleAuthWhoami reports the caller's auth state (public: the console
-// header needs it before any login). Never leaks validity of arbitrary tokens.
+// handleAuthWhoami reports the caller's auth state and effective capabilities
+// (public: the console header needs it before any login). Never leaks validity
+// of arbitrary tokens.
 func (s *Server) handleAuthWhoami(w http.ResponseWriter, r *http.Request) {
+	singleLab := s.singleTenantStore()
 	if tenant, fp, ok := s.sessionPrincipal(r); ok {
+		canWriteGlobal := tenant == tenants.DefaultTenantID && singleLab
 		writeJSON(w, http.StatusOK, map[string]any{
-			"authenticated": true, "tenant_id": tenant, "pubkey_fp": fp,
+			"authenticated": true,
+			"tenant_id":     tenant,
+			"pubkey_fp":     fp,
+			"multi_lab":     !singleLab,
+			"capabilities": map[string]bool{
+				"operator":                    canWriteGlobal,
+				"lab_admin":                   true,
+				"can_write_global_settings":   canWriteGlobal,
+				"can_mutate_session_autonomy": true,
+			},
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+	if !hasNoCredentials(r) {
+		if tenant, _, code := s.checkAuth(r); code == http.StatusOK && tenant == "" {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"authenticated": true,
+				"tenant_id":     "",
+				"operator":      true,
+				"multi_lab":     !singleLab,
+				"capabilities": map[string]bool{
+					"operator":                    true,
+					"lab_admin":                   true,
+					"can_write_global_settings":   true,
+					"can_mutate_session_autonomy": true,
+				},
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"authenticated": false,
+		"multi_lab":     !singleLab,
+		"capabilities": map[string]bool{
+			"operator":                    false,
+			"lab_admin":                   false,
+			"can_write_global_settings":   false,
+			"can_mutate_session_autonomy": false,
+		},
+	})
 }
 
 // handleAuthSessions lists the caller's live sessions (session auth only:

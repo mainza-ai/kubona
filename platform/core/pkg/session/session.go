@@ -238,6 +238,123 @@ func (m *Manager) ListSessionsByTenant(tenantID string, limit int) ([]Session, e
 	return sessions, nil
 }
 
+// ListSessionsFiltered supports search, status filtering, and pagination
+// without the legacy 50-campaign ceiling.
+func (m *Manager) ListSessionsFiltered(tenantID, search, status string, limit, offset int) ([]Session, int, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var clauses []string
+	var args []any
+	if strings.TrimSpace(tenantID) != "" {
+		clauses = append(clauses, "tenant_id = ?")
+		args = append(args, strings.TrimSpace(tenantID))
+	}
+	if q := strings.TrimSpace(search); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		clauses = append(clauses, "(LOWER(title) LIKE ? OR LOWER(id) LIKE ?)")
+		args = append(args, like, like)
+	}
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "active", "archived":
+		clauses = append(clauses, "status = ?")
+		args = append(args, strings.ToLower(strings.TrimSpace(status)))
+	case "all":
+		// no status filter
+	default:
+		// By default show active sessions (and legacy non-archived statuses).
+		clauses = append(clauses, "status != 'archived'")
+	}
+	where := ""
+	if len(clauses) > 0 {
+		where = " WHERE " + strings.Join(clauses, " AND ")
+	}
+	var total int
+	if err := m.ledger.DB().QueryRow(`SELECT COUNT(*) FROM sessions`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	qArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := m.ledger.DB().Query(
+		`SELECT id, title, tenant_id, created_at, updated_at, status, spend_limit_micro_usd, current_spend_micro_usd FROM sessions`+where+` ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+		qArgs...,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	sessions := []Session{}
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		sessions = append(sessions, *s)
+	}
+	return sessions, total, nil
+}
+
+// UpdateSession updates a session's title, spend limit, and/or status
+// ("active" | "archived") and records an audited session_updated ledger event.
+func (m *Manager) UpdateSession(id string, title *string, spendLimitUSD *float64, status *string) (*Session, error) {
+	sess, err := m.GetSession(id)
+	if err != nil {
+		return nil, err
+	}
+	nextTitle := sess.Title
+	if title != nil {
+		trimmed := strings.TrimSpace(*title)
+		if trimmed == "" {
+			return nil, fmt.Errorf("title cannot be empty")
+		}
+		if len(trimmed) > 200 {
+			trimmed = trimmed[:200]
+		}
+		nextTitle = trimmed
+	}
+	nextLimit := sess.SpendLimitUSD
+	if spendLimitUSD != nil {
+		if *spendLimitUSD < 0 || *spendLimitUSD > 100000 {
+			return nil, fmt.Errorf("spend_limit_usd must be between 0 and 100000")
+		}
+		nextLimit = *spendLimitUSD
+	}
+	nextStatus := sess.Status
+	if status != nil {
+		st := strings.ToLower(strings.TrimSpace(*status))
+		if st != "active" && st != "archived" {
+			return nil, fmt.Errorf("status must be active or archived")
+		}
+		nextStatus = st
+	}
+	limitMicro, err := money.FromUSD(nextLimit)
+	if err != nil {
+		return nil, fmt.Errorf("session spend limit: %w", err)
+	}
+	now := time.Now().UTC()
+	if _, err := m.ledger.DB().Exec(
+		`UPDATE sessions SET title = ?, spend_limit_micro_usd = ?, status = ?, updated_at = ? WHERE id = ?`,
+		nextTitle, int64(limitMicro), nextStatus, now, id,
+	); err != nil {
+		return nil, err
+	}
+	sess.Title = nextTitle
+	sess.SpendLimitUSD = nextLimit
+	sess.Status = nextStatus
+	sess.UpdatedAt = now
+	m.ledger.AppendEvent(id, "session_updated", map[string]any{
+		"title":           sess.Title,
+		"spend_limit_usd": sess.SpendLimitUSD,
+		"status":          sess.Status,
+	})
+	return sess, nil
+}
+
 // CountDistinctTenants backs single-lab open mode (D-09): anonymous
 // session reads are allowed only while the store holds at most one lab,
 // so the gate closes exactly when multi-tenancy begins.

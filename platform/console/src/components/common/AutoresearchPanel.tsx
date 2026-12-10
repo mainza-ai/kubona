@@ -19,6 +19,7 @@ import { needSentence, remedyFor } from '@/lib/need';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { Field, Select, Toggle } from '@/components/ui/Forms';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 
 export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
   const [harnesses, setHarnesses] = useState<AutoresearchHarness[]>([]);
@@ -32,15 +33,17 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
   // session-scoped; an operator halt locks it (session callers cannot clear it).
   const [agentic, setAgentic] = useState<{ enabled: boolean; locked: boolean; stages: Record<string, string> } | null>(null);
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({});
+  const [stopConfirmId, setStopConfirmId] = useState<string | null>(null);
   const settlement = useWriteSettlement();
 
   const load = useCallback(async () => {
     const [h, l, a] = await Promise.all([
       fetchAutoresearchHarnesses(),
-      fetchAutoresearchLoops(),
+      fetchAutoresearchLoops(sessionId || undefined),
       sessionId ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
     ]);
     setHarnesses(h.harnesses);
+    setRunner(h.docker_runner);
     setLoops(l);
     setHarnessId((cur) => cur || h.harnesses[0]?.id || '');
     if (a) setAgentic({ enabled: a.agentic_enabled, locked: a.agentic_locked, stages: a.stages });
@@ -50,7 +53,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
     let live = true;
     Promise.all([
       fetchAutoresearchHarnesses(),
-      fetchAutoresearchLoops(),
+      fetchAutoresearchLoops(sessionId || undefined),
       sessionId ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
     ]).then(([h, l, a]) => {
       if (!live) return;
@@ -162,16 +165,31 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
           inputMode="numeric"
           className="w-16 font-mono"
         />
-        <button type="button" disabled={busy !== null || !harnessId || !sessionId || !agentic?.enabled || agentic.locked} title={!agentic?.enabled ? 'Turn auto agent on to start loops' : agentic?.locked ? 'Locked by an operator halt' : 'Start loop'} onClick={() => {
-          const n = Number(maxIterations);
-          if (!Number.isInteger(n) || n < 1 || n > 1000) { setNotice('max iterations must be an integer 1..1000.'); return; }
-          void run('start', () => startAutoresearchLoop(harnessId, n, undefined, sessionId), 'Loop started.');
-        }} className="px-2 py-1 rounded-control-compact bg-soft-lilac-wash border border-soft-lilac-edge text-soft-lilac-ink disabled:opacity-40">
+        <button
+          type="button"
+          disabled={busy !== null || !harnessId || !sessionId || !agentic?.enabled || agentic.locked || (runner !== null && runner.available !== true)}
+          title={
+            runner !== null && runner.available !== true
+              ? 'Sandbox runner unavailable — configure compose.sandbox.yml or enable sandboxd first'
+              : !agentic?.enabled
+                ? 'Turn auto agent on to start loops'
+                : agentic?.locked
+                  ? 'Locked by an operator halt'
+                  : 'Start loop'
+          }
+          onClick={() => {
+            const n = Number(maxIterations);
+            if (!Number.isInteger(n) || n < 1 || n > 1000) { setNotice('max iterations must be an integer 1..1000.'); return; }
+            void run('start', () => startAutoresearchLoop(harnessId, n, undefined, sessionId), 'Loop started.');
+          }}
+          className="px-2 py-1 rounded-control-compact bg-soft-lilac-wash border border-soft-lilac-edge text-soft-lilac-ink disabled:opacity-40"
+        >
           Start loop
         </button>
       </div>
-      {(notice || writeSettlementLabel(settlement.write)) && (
-        <p role="status" className="text-[12px] text-label-secondary">{writeSettlementLabel(settlement.write) || notice}</p>
+      {notice && <p role="status" className="text-[12px] text-warning-ink">{notice}</p>}
+      {writeSettlementLabel(settlement.write) && (
+        <p role="status" className="text-[12px] text-label-secondary">{writeSettlementLabel(settlement.write)}</p>
       )}
       {loops === null && <p className="text-[12px] text-faint">Loading loops…</p>}
       {loops !== null && loops.length === 0 && <p className="text-[12px] text-muted">No autoresearch loops.</p>}
@@ -191,7 +209,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
               ) : (
                 <button type="button" disabled={busy !== null} onClick={() => void run('resume', () => resumeAutoresearchLoop(loop.id), 'Resumed.')} className="px-2 py-1 rounded-chip bg-success-wash border border-success-edge text-success-ink disabled:opacity-40">Resume</button>
               )}
-              <button type="button" disabled={busy !== null} onClick={() => void run('stop', () => stopAutoresearchLoop(loop.id), 'Stopped.')} className="px-2 py-1 rounded-chip bg-danger-wash border border-danger-edge text-danger-ink disabled:opacity-40">Stop</button>
+              <button type="button" disabled={busy !== null} onClick={() => setStopConfirmId(loop.id)} className="px-2 py-1 rounded-chip bg-danger-wash border border-danger-edge text-danger-ink disabled:opacity-40">Stop</button>
             </span>
             )}
           </div>
@@ -241,6 +259,19 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
         </div>
         );
       })}
+      <ConfirmDialog
+        open={stopConfirmId !== null}
+        title="Stop autoresearch loop?"
+        body={`Stopping loop ${stopConfirmId?.slice(0, 8) ?? ''} is terminal and releases its remaining budget reservation.`}
+        confirmLabel="Stop loop"
+        danger
+        onConfirm={() => {
+          const id = stopConfirmId;
+          setStopConfirmId(null);
+          if (id) void run('stop', () => stopAutoresearchLoop(id), 'Stopped.');
+        }}
+        onCancel={() => setStopConfirmId(null)}
+      />
     </div>
   );
 }

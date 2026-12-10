@@ -66,6 +66,7 @@
     "fleet.calibration",
     "formal.list",
     "formal.record",
+    "grants.list",
     "hardware.launch",
     "hardware.prepare",
     "hf.cancel",
@@ -198,6 +199,7 @@
     "session.refund",
     "session.rocrate",
     "sessions.list",
+    "sessions.update",
     "settings.update",
     "skills",
     "skills.install",
@@ -219,6 +221,7 @@
     "vault.latest",
     "vault.lease",
     "vault.lease.revoke",
+    "vault.leases.list",
     "workbench.layout",
     "workbench.save",
     "workbench.view",
@@ -293,6 +296,7 @@
     "fleet.calibration",
     "formal.list",
     "formal.record",
+    "grants.list",
     "hardware.launch",
     "hardware.prepare",
     "hf.cancel",
@@ -425,6 +429,7 @@
     "session.refund",
     "session.rocrate",
     "sessions.list",
+    "sessions.update",
     "settings.update",
     "skills",
     "skills.install",
@@ -446,6 +451,7 @@
     "vault.latest",
     "vault.lease",
     "vault.lease.revoke",
+    "vault.leases.list",
     "workbench.layout",
     "workbench.save",
     "workbench.view",
@@ -1254,10 +1260,22 @@
       "contract": "tenants.agentic_default"
     },
     {
+      "function": "fetchTenantGrants",
+      "path": "/api/tenant-grants",
+      "method": "GET",
+      "contract": "grants.list"
+    },
+    {
       "function": "fetchToolApprovals",
       "path": "/api/sessions/:sessionId/tool-approvals",
       "method": "GET",
       "contract": "tool_approval.inbox"
+    },
+    {
+      "function": "fetchVaultLeases",
+      "path": "/api/vault/leases",
+      "method": "GET",
+      "contract": "vault.leases.list"
     },
     {
       "function": "fetchWorkbenchLayout",
@@ -1948,6 +1966,12 @@
       "path": "/api/sessions/:sessionId/manuscripts/:id",
       "method": "PUT",
       "contract": "manuscripts.detail"
+    },
+    {
+      "function": "updateSession",
+      "path": "/api/sessions/:sessionId",
+      "method": "PATCH",
+      "contract": "sessions.update"
     },
     {
       "function": "updateTaskStatus",

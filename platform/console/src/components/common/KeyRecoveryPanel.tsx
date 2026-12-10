@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { authLogout, registerTenantAdminKey } from '@/lib/api';
 import { createRecoverableSigner, getOrCreateSigner, installRecoveryEnvelope, peekSignerPubkeyHex } from '@/lib/custody';
 import { signAdminActionWithSigner } from '@/lib/adminAction';
@@ -83,8 +84,11 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
     }
   };
 
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+
   const restore = async (file: File | null) => {
     if (!file) return;
+    setPendingRestoreFile(null);
     setNotice(null);
     setBusy(true);
     try {
@@ -110,10 +114,13 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
         <p className="text-[12px] font-mono text-muted mt-1">Current browser key: {currentKey ? `${currentKey.slice(0, 16)}…` : 'none minted yet'}</p>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <select aria-label="Recovery lab" value={tenant} onChange={(e) => setTenant(e.target.value)} className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono">
-          {labs.length === 0 && <option value="">no labs</option>}
-          {labs.map((l) => <option key={l.id} value={l.id}>{l.display_name || l.id}</option>)}
-        </select>
+        {labs.length > 0 ? (
+          <select aria-label="Recovery lab" value={tenant} onChange={(e) => setTenant(e.target.value)} className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono">
+            {labs.map((l) => <option key={l.id} value={l.id}>{l.display_name || l.id}</option>)}
+          </select>
+        ) : (
+          <input aria-label="Recovery lab" value={tenant} onChange={(e) => setTenant(e.target.value)} placeholder="lab id (e.g. my-lab)" className="w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono" />
+        )}
         <input aria-label="Recovery passphrase" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="new passphrase (12+ chars)" className="flex-1 min-w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text placeholder:text-faint" />
         <input aria-label="Confirm recovery passphrase" type="password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} placeholder="confirm passphrase" className="w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text placeholder:text-faint" />
         <button type="button" onClick={() => void rotate()} disabled={busy || !tenant} className="px-2 py-1 rounded-control-compact bg-warning-wash border border-warning-edge text-warning-ink text-[12px] disabled:opacity-40">Rotate + download kit</button>
@@ -122,9 +129,18 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
         <input aria-label="Recovery restore passphrase" type="password" value={restorePass} onChange={(e) => setRestorePass(e.target.value)} placeholder="passphrase for restore" className="flex-1 min-w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text placeholder:text-faint" />
         <label className="px-2 py-1 rounded-control-compact bg-info-wash border border-info-edge text-info-ink text-[12px] cursor-pointer">
           Restore from kit
-          <input type="file" accept="application/json,.json" aria-label="Recovery kit file" className="hidden" onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ''; void restore(f); }} />
+          <input type="file" accept="application/json,.json" aria-label="Recovery kit file" className="hidden" onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ''; if (f) setPendingRestoreFile(f); }} />
         </label>
       </div>
+      <ConfirmDialog
+        open={pendingRestoreFile !== null}
+        title="Overwrite browser admin key?"
+        body={`Restoring "${pendingRestoreFile?.name ?? ''}" will replace this browser's IndexedDB Ed25519 custody key and log you out. Make sure you have a backup of any current key first.`}
+        confirmLabel="Overwrite & restore"
+        danger
+        onConfirm={() => void restore(pendingRestoreFile)}
+        onCancel={() => setPendingRestoreFile(null)}
+      />
       {notice && <p role="status" className="text-[12px] text-label-secondary break-all">{notice}</p>}
       {writeSettlementLabel(settlement.write) && (
         <p role="status" className="text-[12px] font-mono text-muted">{writeSettlementLabel(settlement.write)}</p>

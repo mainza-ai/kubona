@@ -3875,6 +3875,26 @@
         }
       }
     },
+    "/api/tenant-grants": {
+      "get": {
+        "operationId": "fetchTenantGrants",
+        "tags": [
+          "tenant-grants"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: grants.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/grants.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/tool-approvals": {
       "get": {
         "operationId": "fetchToolApprovals",
@@ -3898,6 +3918,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/tool_approval.inbox"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vault/leases": {
+      "get": {
+        "operationId": "fetchVaultLeases",
+        "tags": [
+          "vault"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: vault.leases.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/vault.leases.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "issueVaultLease",
+        "tags": [
+          "vault"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: vault.lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/vault.lease"
                 }
               }
             }
@@ -4094,26 +4152,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/tenant.grant"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/vault/leases": {
-      "post": {
-        "operationId": "issueVaultLease",
-        "tags": [
-          "vault"
-        ],
-        "responses": {
-          "200": {
-            "description": "Response contract: vault.lease",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/vault.lease"
                 }
               }
             }
@@ -6248,6 +6286,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/receipts.undo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}": {
+      "patch": {
+        "operationId": "updateSession",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: sessions.update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/sessions.update"
                 }
               }
             }
@@ -11100,6 +11168,54 @@
           "target_id": {},
           "action": {
             "type": "string"
+          }
+        }
+      },
+      "sessions.update": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "spend_limit_usd": {
+            "type": "number"
+          }
+        }
+      },
+      "grants.list": {
+        "type": "object",
+        "required": [
+          "grants"
+        ],
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "vault.leases.list": {
+        "type": "object",
+        "required": [
+          "leases"
+        ],
+        "properties": {
+          "leases": {
+            "type": "array",
+            "items": {}
           }
         }
       },

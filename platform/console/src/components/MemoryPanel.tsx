@@ -43,6 +43,34 @@ export function MemoryPanel({
   const [lastSavedContent, setLastSavedContent] = useState<string | null>(null);
   const [retractingId, setRetractingId] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    setSnippets(null);
+    setRetainedReceipts([]);
+    setQuery('');
+    setNote('');
+    setStatus(null);
+    setLastSavedContent(null);
+  }, [sessionId]);
+
+  React.useEffect(() => {
+    if (!sessionId || !open) return;
+    let cancelled = false;
+    setLoading(true);
+    void fetchMemoryRecall(sessionId, '', { bank, limit: 20 })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res) {
+          setSnippets(null);
+          return;
+        }
+        setSnippets(res.snippets);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [sessionId, open, bank]);
+
   if (!sessionId) return null;
 
   const effectiveRetract = onRetract ?? ((id: string) => retractMemory(sessionId, id));

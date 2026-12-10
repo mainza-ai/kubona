@@ -1426,6 +1426,22 @@ export type ReceiptsUndo = {
   "action": string;
 };
 
+export type SessionsUpdate = {
+  "id": string;
+  "title": string;
+  "tenant_id"?: string;
+  "status"?: string;
+  "spend_limit_usd"?: number;
+};
+
+export type GrantsList = {
+  "grants": unknown[];
+};
+
+export type VaultLeasesList = {
+  "leases": unknown[];
+};
+
 export type OpsScience = Record<string, unknown>;
 
 export type TenantsAgenticDefault = {
@@ -1738,7 +1754,9 @@ export type ApiOperationResponse = {
   fetchSystemAgents: AgentsSystem;
   fetchTasksResult: TasksList;
   fetchTenantAgenticDefault: TenantsAgenticDefault;
+  fetchTenantGrants: GrantsList;
   fetchToolApprovals: ToolApprovalInbox;
+  fetchVaultLeases: VaultLeasesList;
   fetchWorkbenchLayout: WorkbenchLayout;
   fetchWorkbenchView: WorkbenchView;
   generateHypotheses: HypothesesGenerate;
@@ -1854,6 +1872,7 @@ export type ApiOperationResponse = {
   updateAutonomyPolicy: AutonomyPolicy;
   updateLoopSteer: LoopSteerUpdate;
   updateManuscriptDraft: ManuscriptsDetail;
+  updateSession: SessionsUpdate;
   updateTaskStatus: Task;
   uploadObservatoryAsset: LensAsset;
   verifyLLMProvider: LlmVerify;
@@ -1997,7 +2016,9 @@ export const API_OPERATIONS = {
   fetchSystemAgents: { method: "get", path: "/api/agents", response: "agents.system" },
   fetchTasksResult: { method: "get", path: "/api/tasks", response: "tasks.list" },
   fetchTenantAgenticDefault: { method: "get", path: "/api/tenants/agentic-default", response: "tenants.agentic_default" },
+  fetchTenantGrants: { method: "get", path: "/api/tenant-grants", response: "grants.list" },
   fetchToolApprovals: { method: "get", path: "/api/sessions/{sessionId}/tool-approvals", response: "tool_approval.inbox" },
+  fetchVaultLeases: { method: "get", path: "/api/vault/leases", response: "vault.leases.list" },
   fetchWorkbenchLayout: { method: "get", path: "/api/workbench/layout", response: "workbench.layout" },
   fetchWorkbenchView: { method: "get", path: "/api/workbench/view", response: "workbench.view" },
   generateHypotheses: { method: "post", path: "/api/sessions/{sessionId}/hypotheses", response: "hypotheses.generate" },
@@ -2113,6 +2134,7 @@ export const API_OPERATIONS = {
   updateAutonomyPolicy: { method: "put", path: "/api/sessions/{sessionId}/autonomy", response: "autonomy.policy" },
   updateLoopSteer: { method: "patch", path: "/api/loops/{loopId}/steers/{steerId}", response: "loop.steer.update" },
   updateManuscriptDraft: { method: "put", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.detail" },
+  updateSession: { method: "patch", path: "/api/sessions/{sessionId}", response: "sessions.update" },
   updateTaskStatus: { method: "post", path: "/api/tasks/{id}", response: "task" },
   uploadObservatoryAsset: { method: "post", path: "/api/observatory/assets", response: "lens.asset" },
   verifyLLMProvider: { method: "post", path: "/api/llm/providers/{provider}/verify", response: "llm.verify" },

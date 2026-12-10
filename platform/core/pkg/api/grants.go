@@ -224,6 +224,35 @@ func (s *Server) handleTenantGrantRevoke(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "grant_id": req.GrantID})
 }
 
+// handleTenantGrantsList lists cross-lab read grants visible to the caller:
+// operator bearer sees all; lab session cookie sees grants involving their lab;
+// anonymous single-lab sees default lab grants; multi-lab anonymous refuses 401.
+func (s *Server) handleTenantGrantsList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteAPIError(w, "method_not_allowed", "tenant grants list is GET-only", nil)
+		return
+	}
+	scopeTenant := ""
+	if hasNoCredentials(r) {
+		if !s.singleTenantStore() {
+			WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token to list grants", nil)
+			return
+		}
+	} else {
+		tenant, ok := s.checkCallerAuth(w, r)
+		if !ok {
+			return
+		}
+		scopeTenant = tenant
+	}
+	grantsList, err := s.tenantMgr.ListGrants(scopeTenant)
+	if err != nil {
+		WriteAPIError(w, "internal", "failed to list tenant grants: "+err.Error(), nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"grants": grantsList})
+}
+
 // grantingTenantFor resolves which lab issued a registered grant chain,
 // matching by root CID (whole chain) or leaf CID (exact envelope) — W0.8.
 // The scan covers ALL grant_issued events: the old LIMIT 50 made grants
