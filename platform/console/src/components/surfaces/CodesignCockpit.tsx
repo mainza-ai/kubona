@@ -305,10 +305,10 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
         if (!Number.isInteger(nIn) || nIn < 1 || nIn > 4 || rows.length !== (1 << nIn) || rows.some((v) => v !== 0 && v !== 1)) {
           throw new Error(`Truth table requires 2^${nIn} binary entries (0 or 1).`);
         }
-        const table: Record<string, string> = {};
+        const table: Record<string, { out: Record<string, number> }> = {};
         for (let idx = 0; idx < rows.length; idx += 1) {
           const bits = idx.toString(2).padStart(nIn, '0');
-          table[bits] = String(rows[idx]);
+          table[bits] = { out: { [String(nIn)]: rows[idx] } };
         }
         return {
           spec_kind: 'table',

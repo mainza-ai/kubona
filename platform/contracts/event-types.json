@@ -243,6 +243,25 @@
         "loop_id"
       ]
     },
+    "bibliography_removed": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Saved literature reference removed from the session bibliography.",
+      "required": [
+        "id"
+      ]
+    },
+    "bibliography_saved": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Literature reference persisted into the session campaign bibliography.",
+      "required": [
+        "id",
+        "title"
+      ]
+    },
     "blackboard_message": {
       "emitters": [
         "go"

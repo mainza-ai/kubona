@@ -51,6 +51,8 @@ var KnownEventTypes = map[string]bool{
 	"autoresearch_loop_woken":           true,
 	"autoresearch_stagnation_triggered": true,
 	"blackboard_message":                true,
+	"bibliography_removed":              true,
+	"bibliography_saved":                true,
 	"campaign_replanned":                true,
 	"campaign_synthesized":              true,
 	"chat_cleared":                      true,
