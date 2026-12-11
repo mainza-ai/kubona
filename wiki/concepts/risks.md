@@ -75,6 +75,7 @@ project evolves.
 | **Lean Beam probes are not an OS sandbox** | Assistant sidecar only; never the verification boundary (Q-138) | Active design |
 | **Default toolchain switched before corpus/comparator acceptance** | Keep 4.34.1 default; gate L6 on 405/405 + `--paranoid` + rollback (Q-136/Q-140) | Planned |
 | **Dependabot `GHSA-w8v5-vhqr-4h9v` / CVE-2025-69872 (diskcache ≤ 5.6.3 pickle deserialization)**: transitive dependency of `qldpc` 0.4.1; no patched release exists and the cache directory is local to the bridge container | Threat requires an attacker with write access to the cache directory (already inside the workload boundary); no untrusted cache input is accepted and the bridge runs read-only with dropped caps. Dismissed as `tolerable_risk` with this rationale; re-check when `qldpc`/`diskcache` publish a fixed release | Tolerated, tracked (2026-11-25) |
+| **`PYSEC-2026-4403..4406` (`orjson` 3.13.0 memory/hash issues)**: transitive dependency of `langgraph-sdk`, `langsmith`, and `qiskit-ibm-runtime`; `3.13.0` is the latest PyPI release with no patched version yet | Kubona core and bridge do not directly import or invoke `orjson`; bounded 120-day exception (`2027-03-15`) recorded in `platform/contracts/dependency-audit-exceptions.json`; upgrade immediately when a patched `orjson` release ships | Tolerated, tracked (2026-12-10) |
 
 ## The decision principle behind deferrals
 

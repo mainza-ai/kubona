@@ -6,6 +6,34 @@
       "owner": "mainza-ai",
       "expires": "2027-03-15",
       "reason": "diskcache 5.6.3 is a transitive dependency of qldpc 0.4.1; no patched release exists. Exploitation requires write access to the local bridge cache directory, already inside the workload boundary, and no untrusted cache input is accepted. Re-check when a fixed release lands; tracked in wiki/concepts/risks.md."
+    },
+    {
+      "id": "PYSEC-2026-4403",
+      "ecosystem": "python",
+      "owner": "mainza-ai",
+      "expires": "2027-03-15",
+      "reason": "orjson 3.13.0 is the latest PyPI release (no patched release exists) and is only a transitive dependency of langgraph-sdk/langsmith/qiskit-ibm-runtime; Kubona never imports or calls orjson directly. Re-check on next orjson release; tracked in wiki/concepts/risks.md."
+    },
+    {
+      "id": "PYSEC-2026-4404",
+      "ecosystem": "python",
+      "owner": "mainza-ai",
+      "expires": "2027-03-15",
+      "reason": "orjson 3.13.0 is the latest PyPI release (no patched release exists) and is only a transitive dependency of langgraph-sdk/langsmith/qiskit-ibm-runtime; Kubona never imports or calls orjson directly. Re-check on next orjson release; tracked in wiki/concepts/risks.md."
+    },
+    {
+      "id": "PYSEC-2026-4405",
+      "ecosystem": "python",
+      "owner": "mainza-ai",
+      "expires": "2027-03-15",
+      "reason": "orjson 3.13.0 is the latest PyPI release (no patched release exists) and is only a transitive dependency of langgraph-sdk/langsmith/qiskit-ibm-runtime; Kubona never imports or calls orjson directly. Re-check on next orjson release; tracked in wiki/concepts/risks.md."
+    },
+    {
+      "id": "PYSEC-2026-4406",
+      "ecosystem": "python",
+      "owner": "mainza-ai",
+      "expires": "2027-03-15",
+      "reason": "orjson 3.13.0 is the latest PyPI release (no patched release exists) and is only a transitive dependency of langgraph-sdk/langsmith/qiskit-ibm-runtime; Kubona never imports or calls orjson directly. Re-check on next orjson release; tracked in wiki/concepts/risks.md."
     }
   ]
 }
