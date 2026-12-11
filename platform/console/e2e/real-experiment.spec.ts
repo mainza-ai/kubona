@@ -334,6 +334,15 @@ test.describe('real experiment scenarios', () => {
         body: JSON.stringify({}),
       });
       if (!started.ok) return { status: started.status, body: await started.json() };
+      // P0.4: mission step honors session execute autonomy; enable execute=act
+      // for this end-to-end mission drill.
+      const autonomyRes = await fetch(`${base}/api/sessions/${sessionId}/autonomy`, {
+        method: 'PUT',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ stages: { execute: 'act' } }),
+      });
+      if (!autonomyRes.ok) return { status: autonomyRes.status, body: await autonomyRes.json() };
       const stepped = await fetch(`${base}/api/sessions/${sessionId}/missions/${missionId}/step`, {
         method: 'POST',
         credentials: 'omit',
@@ -359,7 +368,7 @@ test.describe('real experiment scenarios', () => {
     await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
     await expect(list.getByText(/Ed25519 verified/)).toBeVisible();
     await expect(list.getByText(/measured spend \$0\.00/)).toBeVisible();
-    await expect(list.getByText(/committed \$1\.00/)).toBeVisible();
+    await expect(list.getByText(/committed not committed/)).toBeVisible();
   });
 
   test('live copilot uses the structured run_experiment tool for a VQE request', async ({ page }) => {

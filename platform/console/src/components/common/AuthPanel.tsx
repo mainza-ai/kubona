@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AUTH_CHANGED_EVENT,
   authChallenge,
   authLogin,
   authLogout,
@@ -62,6 +63,7 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
   const [browserKey, setBrowserKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const labSelectRef = useRef<HTMLSelectElement | null>(null);
+  const selfActionRef = useRef(false);
   const [focusLabSelect, setFocusLabSelect] = useState(false);
   // Sticky expiry hint: UNAUTH_EVENT is emitted only when an authenticated
   // session is lost. An anonymous 401 arrives as AUTH_REQUIRED_EVENT and
@@ -104,29 +106,44 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
 
   useEffect(() => {
     let active = true;
-    authWhoami()
-      .then(async (me) => {
-        if (!active) return;
-        setBrowserKey(await peekSignerPubkeyHex());
-        setWhoami(me);
-        if (me?.authenticated) {
-          const list = await authSessions();
+    const sync = () => {
+      authWhoami()
+        .then(async (me) => {
           if (!active) return;
-          setSessions(Array.isArray(list) ? list : null);
-        } else {
+          setBrowserKey(await peekSignerPubkeyHex());
+          setWhoami(me);
+          if (me?.authenticated) {
+            setSawUnauthorized(false);
+            const list = await authSessions();
+            if (!active) return;
+            setSessions(Array.isArray(list) ? list : null);
+          } else {
+            setSessions(null);
+          }
+        })
+        .catch(() => {
+          if (!active) return;
           setSessions(null);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setSessions(null);
-      });
+        });
+    };
+    sync();
+    const onAuthChanged = () => {
+      if (selfActionRef.current) return;
+      sync();
+    };
+    if (typeof window !== 'undefined' && typeof AUTH_CHANGED_EVENT === 'string') {
+      window.addEventListener(AUTH_CHANGED_EVENT, onAuthChanged);
+    }
     return () => {
       active = false;
+      if (typeof window !== 'undefined' && typeof AUTH_CHANGED_EVENT === 'string') {
+        window.removeEventListener(AUTH_CHANGED_EVENT, onAuthChanged);
+      }
     };
   }, []);
 
   const run = async (kind: string, fn: () => Promise<unknown>) => {
+    selfActionRef.current = true;
     setBusy(kind);
     setNotice(null);
     try {
@@ -134,6 +151,7 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
     } catch (e) {
       setNotice(`failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
+      selfActionRef.current = false;
       setBusy(null);
     }
   };
