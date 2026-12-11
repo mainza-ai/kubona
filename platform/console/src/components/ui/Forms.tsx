@@ -77,12 +77,12 @@ export function Select({ label, hint, error, hideLabel = false, options, classNa
   const id = useId();
   const description = error || hint;
   return (
-    <div className={`k-field ${className}`.trim()}>
+    <div className={`k-field min-w-0 ${className}`.trim()}>
       <label className={`k-field-label${hideLabel ? ' sr-only' : ''}`} htmlFor={id}>{label}</label>
       <select
         {...props}
         id={id}
-        className="k-field-input k-field-select"
+        className="k-field-input k-field-select w-full min-w-0 max-w-full"
         aria-invalid={error ? true : undefined}
         aria-describedby={description ? `${id}-description` : undefined}
       >
