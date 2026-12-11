@@ -16,27 +16,27 @@ import (
 // ReplayArtifactManifest is the offline bundle specification verified with
 // zero LLM calls and zero QPU spend (P7 deterministic replay).
 type ReplayArtifactManifest struct {
-	ManuscriptID        string                  `json:"manuscript_id"`
-	ManuscriptSHA256    string                  `json:"manuscript_sha256"`
-	SignoffPayload      string                  `json:"signoff_payload"`
-	SignoffPubkeyHex    string                  `json:"signoff_pubkey_hex"`
-	SignoffSignatureHex string                  `json:"signoff_signature_hex"`
-	Files               map[string]string       `json:"files"` // relative path -> expected sha256 hex
-	ClaimedRuns         []ledger.QecRunRecord   `json:"claimed_runs"`
-	Preregistration     *stats.Preregistration  `json:"preregistration,omitempty"`
+	ManuscriptID        string                 `json:"manuscript_id"`
+	ManuscriptSHA256    string                 `json:"manuscript_sha256"`
+	SignoffPayload      string                 `json:"signoff_payload"`
+	SignoffPubkeyHex    string                 `json:"signoff_pubkey_hex"`
+	SignoffSignatureHex string                 `json:"signoff_signature_hex"`
+	Files               map[string]string      `json:"files"` // relative path -> expected sha256 hex
+	ClaimedRuns         []ledger.QecRunRecord  `json:"claimed_runs"`
+	Preregistration     *stats.Preregistration `json:"preregistration,omitempty"`
 }
 
 // ZeroLLMReplayReport is the deterministic offline verification verdict.
 type ZeroLLMReplayReport struct {
-	Passed             bool     `json:"passed"`
-	UsedLLM            bool     `json:"used_llm"`
-	UsedQPU            bool     `json:"used_qpu"`
-	Deterministic      bool     `json:"deterministic"`
-	FilesVerified      int      `json:"files_verified"`
-	RunsVerified       int      `json:"runs_verified"`
-	SignoffVerified    bool     `json:"signoff_verified"`
-	PreregVerified     bool     `json:"prereg_verified"`
-	Failures           []string `json:"failures"`
+	Passed          bool     `json:"passed"`
+	UsedLLM         bool     `json:"used_llm"`
+	UsedQPU         bool     `json:"used_qpu"`
+	Deterministic   bool     `json:"deterministic"`
+	FilesVerified   int      `json:"files_verified"`
+	RunsVerified    int      `json:"runs_verified"`
+	SignoffVerified bool     `json:"signoff_verified"`
+	PreregVerified  bool     `json:"prereg_verified"`
+	Failures        []string `json:"failures"`
 }
 
 // VerifyArtifactBundleOffline deterministically verifies every artifact digest,

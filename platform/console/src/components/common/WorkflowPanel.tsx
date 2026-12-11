@@ -7,6 +7,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { publishWorkflowPlan } from '@/domain/workflow-plan-store';
+import { Button } from '@/components/ui/Button';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
 
 const SAMPLE = `{
   "name": "provider-audit",
@@ -210,51 +212,57 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
       <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-[12px]">
         <summary className="cursor-pointer font-medium text-text">Visual step builder (appends to JSON)</summary>
         <div className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center">
-          <input
-            aria-label="Step ID"
+          <Field
+            label="Step ID"
+            hideLabel
             value={stepId}
             onChange={(e) => setStepId(e.target.value)}
             placeholder="s2"
-            className="min-w-0 w-full rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            className="min-w-0 w-full"
           />
-          <select
-            aria-label="Step tool"
+          <Select
+            label="Step tool"
+            hideLabel
             value={stepTool}
             onChange={(e) => setStepTool(e.target.value)}
-            className="min-w-0 w-full truncate rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
-          >
-            {availableTools.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <input
-            aria-label="Step args JSON"
+            options={availableTools.map((t) => ({ value: t, label: t }))}
+            className="min-w-0 w-full"
+          />
+          <Field
+            label="Step args JSON"
+            hideLabel
             value={stepArgs}
             onChange={(e) => setStepArgs(e.target.value)}
             placeholder='{"molecule":"H2"}'
-            className="min-w-0 w-full rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
+            className="min-w-0 w-full"
           />
-          <button
-            type="button"
+          <Button
+            size="compact"
             onClick={appendVisualStep}
-            className="min-w-0 w-full px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-text font-medium whitespace-nowrap"
+            className="min-w-0 w-full whitespace-nowrap"
           >
             + Add step
-          </button>
+          </Button>
         </div>
       </details>
-      <textarea aria-label="Workflow JSON" value={raw} onChange={(e) => setRaw(e.target.value)} rows={6} spellCheck={false} className="w-full rounded-control-compact bg-field border border-border px-2 py-1 text-[12px] font-mono text-text" />
-      <label className="block text-[12px] text-muted">Approval token (agent-created / approval-required workflows)
-        <input aria-label="Workflow approval token" type="password" value={approvalToken} onChange={(e) => setApprovalToken(e.target.value)} className="mt-1 w-full rounded-control-compact bg-page border border-border px-2 py-1 text-[12px] font-mono text-text" />
-      </label>
+      <TextArea label="Workflow JSON" hideLabel value={raw} onChange={(e) => setRaw(e.target.value)} rows={6} spellCheck={false} />
+      <Field
+        label="Workflow approval token"
+        hint="Agent-created / approval-required workflows"
+        type="password"
+        value={approvalToken}
+        onChange={(e) => setApprovalToken(e.target.value)}
+      />
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => void onPlan()} disabled={busy !== null} className="px-2 py-1 rounded-control-compact bg-info-wash border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
+        <Button size="compact" variant="primary" onClick={() => void onPlan()} disabled={busy !== null}>
           {busy === 'plan' ? 'Planning…' : 'Plan (dry run)'}
-        </button>
-        <button type="button" onClick={() => void onApprove()} disabled={busy !== null || !sessionId} className="px-2 py-1 rounded-control-compact bg-soft-lilac-wash border border-soft-lilac-edge text-soft-lilac-ink text-[12px] disabled:opacity-40">
+        </Button>
+        <Button size="compact" variant="secondary" onClick={() => void onApprove()} disabled={busy !== null || !sessionId}>
           {busy === 'approve' ? 'Approving…' : 'Approve current workflow'}
-        </button>
-        <button type="button" onClick={() => { const wf = parse(); if (wf) setConfirm(wf); }} disabled={busy !== null || !sessionId} className="px-2 py-1 rounded-control-compact bg-warning-wash border border-warning-edge text-warning-ink text-[12px] disabled:opacity-40">
+        </Button>
+        <Button size="compact" variant="secondary" onClick={() => { const wf = parse(); if (wf) setConfirm(wf); }} disabled={busy !== null || !sessionId}>
           Run workflow…
-        </button>
+        </Button>
       </div>
       {error && <p role="alert" className="text-[12px] text-danger-ink">{error}</p>}
       {writeSettlementLabel(runWrite.write) && (

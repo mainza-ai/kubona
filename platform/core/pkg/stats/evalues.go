@@ -14,14 +14,14 @@ import (
 // arXiv:2504.11759). Because e-values satisfy E_H0[e] <= 1 under arbitrary
 // optional stopping, sequential testing never inflates Type-I error or FDR.
 type AlphaWealthStep struct {
-	TestID       string  `json:"test_id"`
-	AlphaSpent   float64 `json:"alpha_spent"`
-	EValue       float64 `json:"e_value"`
-	Threshold    float64 `json:"threshold"` // 1 / alpha_spent
-	Rejected     bool    `json:"rejected"`
-	Reward       float64 `json:"reward"`
-	WealthAfter  float64 `json:"wealth_after"`
-	RecordedAt   string  `json:"recorded_at"`
+	TestID      string  `json:"test_id"`
+	AlphaSpent  float64 `json:"alpha_spent"`
+	EValue      float64 `json:"e_value"`
+	Threshold   float64 `json:"threshold"` // 1 / alpha_spent
+	Rejected    bool    `json:"rejected"`
+	Reward      float64 `json:"reward"`
+	WealthAfter float64 `json:"wealth_after"`
+	RecordedAt  string  `json:"recorded_at"`
 }
 
 // AlphaWealthLedger tracks online FDR / alpha-wealth across a campaign.
@@ -204,34 +204,34 @@ func HolmBonferroni(pValues []float64, alpha float64) ([]int, error) {
 // ConfirmatoryCheckInput collects the five P2 evidence artifacts required to
 // promote a scientific claim to "confirmatory" status.
 type ConfirmatoryCheckInput struct {
-	Preregistration        *Preregistration         `json:"preregistration"`
-	ExecutedAt             string                   `json:"executed_at"`
-	ExecutedSpec           map[string]any           `json:"executed_spec"`
-	EValue                 float64                  `json:"e_value"`
-	AlphaSpend             float64                  `json:"alpha_spend"`
-	CalibrationResiduals   []float64                `json:"calibration_residuals,omitempty"`
-	BaselineReproduced     bool                     `json:"baseline_reproduced"`
-	BaselineRunID          string                   `json:"baseline_run_id"`
-	BaselineProvenanceTier string                   `json:"baseline_provenance_tier"`
-	Novelty                *NoveltyCertificate      `json:"novelty"`
+	Preregistration        *Preregistration    `json:"preregistration"`
+	ExecutedAt             string              `json:"executed_at"`
+	ExecutedSpec           map[string]any      `json:"executed_spec"`
+	EValue                 float64             `json:"e_value"`
+	AlphaSpend             float64             `json:"alpha_spend"`
+	CalibrationResiduals   []float64           `json:"calibration_residuals,omitempty"`
+	BaselineReproduced     bool                `json:"baseline_reproduced"`
+	BaselineRunID          string              `json:"baseline_run_id"`
+	BaselineProvenanceTier string              `json:"baseline_provenance_tier"`
+	Novelty                *NoveltyCertificate `json:"novelty"`
 }
 
 // ConfirmatoryVerdict is the fail-closed outcome of the 5-gate P2 check.
 type ConfirmatoryVerdict struct {
-	Confirmatory    bool                     `json:"confirmatory"`
-	ClaimClass      string                   `json:"claim_class"` // "confirmatory" | "exploratory" | "rejected"
-	FailedGates     []string                 `json:"failed_gates"`
-	Reasons         []string                 `json:"reasons"`
-	ProtocolDiff    *ProtocolDiffReport      `json:"protocol_diff,omitempty"`
+	Confirmatory    bool                      `json:"confirmatory"`
+	ClaimClass      string                    `json:"claim_class"` // "confirmatory" | "exploratory" | "rejected"
+	FailedGates     []string                  `json:"failed_gates"`
+	Reasons         []string                  `json:"reasons"`
+	ProtocolDiff    *ProtocolDiffReport       `json:"protocol_diff,omitempty"`
 	ConformalResult *research.ConformalResult `json:"conformal_result,omitempty"`
 }
 
 // VerifyConfirmatoryClaim enforces all 5 P2 statistical gates:
-//   1. Committed Preregistration predating execution;
-//   2. Zero major deviations in ProtocolDiff;
-//   3. Anytime-valid statistical threshold met (eValue >= 1/alphaSpend) + optional split-conformal check;
-//   4. Reproduced baseline backed by a server_measured run;
-//   5. Structural NoveltyCertificate (never bare lexical Jaccard).
+//  1. Committed Preregistration predating execution;
+//  2. Zero major deviations in ProtocolDiff;
+//  3. Anytime-valid statistical threshold met (eValue >= 1/alphaSpend) + optional split-conformal check;
+//  4. Reproduced baseline backed by a server_measured run;
+//  5. Structural NoveltyCertificate (never bare lexical Jaccard).
 func VerifyConfirmatoryClaim(in ConfirmatoryCheckInput) ConfirmatoryVerdict {
 	v := ConfirmatoryVerdict{
 		Confirmatory: true,

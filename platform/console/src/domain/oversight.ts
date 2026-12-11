@@ -7,6 +7,8 @@ export {
   fetchApprovals,
   fetchAutonomyHistory,
   fetchAutonomyPolicy,
+  fetchCapabilities,
+  fetchCustomAgents,
   fetchScienceTelemetry,
   fetchSessionAgentic,
   fetchSessionReceipts,

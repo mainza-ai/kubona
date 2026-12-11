@@ -12,6 +12,9 @@ describe('TenantGrantPanel in a real browser', () => {
     const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const path = new URL(String(url)).pathname;
+      if ((init?.method ?? 'GET') === 'GET' && path === '/api/tenant-grants') {
+        return { ok: true, status: 200, json: async () => ({ grants: [] }) };
+      }
       if (init?.method !== 'POST') throw new Error(`unexpected fetch ${init?.method ?? 'GET'} ${url}`);
       calls.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
       if (path === '/api/tenant-grants/issue') {
@@ -54,13 +57,19 @@ describe('TenantGrantPanel in a real browser', () => {
   });
 
   it('refuses an issue with no target lab and posts nothing', async () => {
-    const fetchStub = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ grant_id: 'grant-1' }) }));
+    const fetchStub = vi.fn(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ grants: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ grant_id: 'grant-1' }) };
+    });
     vi.stubGlobal('fetch', fetchStub);
 
     const screen = await render(<TenantGrantPanel labs={LABS} />);
     await screen.getByRole('button', { name: 'Issue grant' }).click();
 
     await expect.poll(() => document.body.textContent).toContain('source, target, scope, and a positive expiry are required.');
-    expect(fetchStub).not.toHaveBeenCalled();
+    const posts = fetchStub.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'POST');
+    expect(posts).toHaveLength(0);
   });
 });

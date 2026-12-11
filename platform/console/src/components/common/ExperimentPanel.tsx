@@ -6,6 +6,7 @@ import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } 
 import { publishInvalidation } from '@/domain/invalidation';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import type { Job } from '@/types';
 import { HardwareLaunchPanel } from './HardwareLaunchPanel';
 
@@ -793,12 +794,13 @@ export function ExperimentPanel({
       {error && <p role="alert" className="text-[12px] text-danger-ink">{error}</p>}
       <div className="sticky bottom-0 z-10 -mx-4 px-4 pt-2.5 pb-1 bg-surface/95 border-t border-border flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void submit()} disabled={busy || !sessionId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-control-compact bg-info-wash hover:bg-fill-hover border border-info-edge text-info-ink text-[12px] disabled:opacity-40">
+          <Button size="compact" variant="primary" onClick={() => void submit()} disabled={busy || !sessionId}>
             <Play className="w-3.5 h-3.5" /> {busy ? 'Running…' : 'Run experiment'}
-          </button>
+          </Button>
           {job && (statusLabel === 'QUEUED' || statusLabel === 'RUNNING') && (
-            <button
-              type="button"
+            <Button
+              size="compact"
+              danger
               onClick={async () => {
                 await cancelQuantumJob(job.id, 'cancelled from Experiment Panel');
                 if (sessionId) {
@@ -807,10 +809,9 @@ export function ExperimentPanel({
                 }
                 setBusy(false);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control-compact bg-danger-wash border border-danger-edge text-danger-ink text-[12px]"
             >
               Cancel
-            </button>
+            </Button>
           )}
         </div>
         {NON_VARIATIONAL_KINDS.has(kind) && (

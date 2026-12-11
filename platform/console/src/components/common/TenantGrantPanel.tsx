@@ -6,6 +6,8 @@ import { signGrant, signGrantRevoke } from '@/lib/grants';
 import type { Lab } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
+import { Button } from '@/components/ui/Button';
+import { Field, Select } from '@/components/ui/Forms';
 
 // Cross-lab read grants. The browser key must be the SOURCE lab's current
 // admin; the server verifies the canonical signature, so a session alone
@@ -29,7 +31,8 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
   }, []);
 
   useEffect(() => {
-    void loadGrants();
+    const timer = setTimeout(() => { void loadGrants(); }, 0);
+    return () => clearTimeout(timer);
   }, [loadGrants]);
 
   const issue = async () => {
@@ -96,24 +99,27 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
           <div className="text-label font-semibold text-text">Cross-lab grants</div>
           <p className="text-[12px] text-muted">Signed by the source lab admin; grants are read-scope and expire. No wildcard scopes.</p>
         </div>
-        <button type="button" onClick={() => void loadGrants()} className="px-2 py-1 rounded-control-compact bg-tile border border-border text-[12px] text-label-secondary hover:bg-fill-hover">Refresh</button>
+        <Button size="compact" onClick={() => void loadGrants()}>Refresh</Button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-        <select aria-label="Grant source lab" value={source} onChange={(e) => setSource(e.target.value)} className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono">
-          {labs.length === 0 && <option value="">no labs</option>}
-          {labs.map((l) => <option key={l.id} value={l.id}>{l.display_name || l.id}</option>)}
-        </select>
-        <input aria-label="Grant target lab" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="target lab id" className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono" />
-        <input aria-label="Grant expiry hours" value={hours} onChange={(e) => setHours(e.target.value)} inputMode="numeric" className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono" />
+        <Select
+          label="Grant source lab"
+          hideLabel
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          options={labs.length === 0 ? [{ value: '', label: 'no labs' }] : labs.map((l) => ({ value: l.id, label: l.display_name || l.id }))}
+        />
+        <Field label="Grant target lab" hideLabel value={target} onChange={(e) => setTarget(e.target.value)} placeholder="target lab id" />
+        <Field label="Grant expiry hours" hideLabel value={hours} onChange={(e) => setHours(e.target.value)} inputMode="numeric" />
       </div>
-      <div className="flex gap-1.5">
-        <input aria-label="Grant scope" value={scope} onChange={(e) => setScope(e.target.value)} className="flex-1 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono" />
-        <button type="button" onClick={() => void issue()} disabled={busy} className="px-2 py-1 rounded-control-compact bg-info-wash border border-info-edge text-info-ink text-[12px] disabled:opacity-40">Issue grant</button>
+      <div className="flex gap-1.5 items-center">
+        <Field label="Grant scope" hideLabel value={scope} onChange={(e) => setScope(e.target.value)} className="flex-1" />
+        <Button size="compact" variant="primary" onClick={() => void issue()} disabled={busy}>Issue grant</Button>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-1.5">
-        <input aria-label="Grant ID" value={grantId} onChange={(e) => setGrantId(e.target.value)} placeholder="grant id" className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono" />
-        <input aria-label="Grant revoke reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="revoke reason" className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text" />
-        <button type="button" onClick={() => void revoke()} disabled={busy} className="px-2 py-1 rounded-control-compact bg-danger-wash border border-danger-edge text-danger-ink text-[12px] disabled:opacity-40">Revoke grant</button>
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-1.5 items-center">
+        <Field label="Grant ID" hideLabel value={grantId} onChange={(e) => setGrantId(e.target.value)} placeholder="grant id" />
+        <Field label="Grant revoke reason" hideLabel value={reason} onChange={(e) => setReason(e.target.value)} placeholder="revoke reason" />
+        <Button size="compact" danger onClick={() => void revoke()} disabled={busy}>Revoke grant</Button>
       </div>
       {grants.length > 0 && (
         <ul className="space-y-1 pt-1" aria-label="Recorded cross-lab grants">
@@ -123,14 +129,14 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
                 {g.source_tenant} → {g.target_tenant} · {(g.scopes ?? []).join(',')} · {g.revoked ? 'revoked' : `exp ${String(g.expiry).slice(0, 16)}`} · {g.grant_id.slice(0, 10)}
               </span>
               {!g.revoked && (
-                <button
-                  type="button"
+                <Button
+                  size="compact"
+                  danger
                   disabled={busy}
                   onClick={() => void revoke(g.source_tenant, g.grant_id)}
-                  className="px-2 py-0.5 rounded-chip bg-danger-wash border border-danger-edge text-danger-ink text-[11px] disabled:opacity-40"
                 >
                   Revoke
-                </button>
+                </Button>
               )}
             </li>
           ))}

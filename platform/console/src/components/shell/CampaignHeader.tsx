@@ -2,8 +2,10 @@
 
 import React, { useState } from 'react';
 import { ChevronDown, Pencil } from 'lucide-react';
-import { updateSession } from '@/lib/api';
+import { updateSession } from '@/domain/session';
 import { publishInvalidation } from '@/lib/invalidation';
+import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Forms';
 import type { CampaignState, Session } from '@/types';
 
 export const CampaignHeader = React.memo(function CampaignHeader({
@@ -130,40 +132,36 @@ export const CampaignHeader = React.memo(function CampaignHeader({
           className="absolute left-3 top-full mt-1.5 z-40 w-80 rounded-card border border-border-strong bg-surface p-3 shadow-xl space-y-2"
         >
           <div className="text-label font-semibold text-text">Edit campaign</div>
-          <input
+          <Field
+            label="Campaign title"
+            hideLabel
             type="text"
-            aria-label="Campaign title"
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
-            className="w-full rounded-control-compact border border-border bg-field px-2.5 py-1.5 text-[12px] text-text"
           />
-          <label className="flex items-center justify-between gap-2 text-[12px] text-muted">
-            <span>Spend cap ($)</span>
-            <input
-              type="number"
-              min={0}
-              step="1"
-              aria-label="Campaign spend cap USD"
-              value={capDraft}
-              onChange={(e) => setCapDraft(e.target.value)}
-              className="w-28 rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] font-mono text-text"
-            />
-          </label>
+          <Field
+            label="Campaign spend cap USD"
+            type="number"
+            min={0}
+            step="1"
+            value={capDraft}
+            onChange={(e) => setCapDraft(e.target.value)}
+          />
           {err && <p role="alert" className="text-[12px] text-danger-ink">{err}</p>}
           <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
+            <Button
+              size="compact"
+              variant="secondary"
               disabled={busy}
               onClick={() => void toggleArchive()}
-              className="px-2 py-1 rounded-control-compact border border-warning-edge bg-warning-wash text-[12px] text-warning-ink disabled:opacity-40"
             >
               {session.status === 'archived' ? 'Unarchive' : 'Archive'}
-            </button>
+            </Button>
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setEditing(false)} className="px-2 py-1 rounded-control-compact border border-border bg-tile text-[12px] text-muted">Cancel</button>
-              <button type="button" disabled={busy} onClick={() => void saveEdit()} className="px-2.5 py-1 rounded-control-compact bg-accent text-[12px] font-semibold text-on-accent disabled:opacity-40">
+              <Button size="compact" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+              <Button size="compact" variant="primary" disabled={busy} onClick={() => void saveEdit()}>
                 {busy ? 'Saving…' : 'Save'}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

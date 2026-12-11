@@ -44,18 +44,25 @@ export function MemoryPanel({
   const [retractingId, setRetractingId] = useState<string | null>(null);
 
   React.useEffect(() => {
-    setSnippets(null);
-    setRetainedReceipts([]);
-    setQuery('');
-    setNote('');
-    setStatus(null);
-    setLastSavedContent(null);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setSnippets(null);
+      setRetainedReceipts([]);
+      setQuery('');
+      setNote('');
+      setStatus(null);
+      setLastSavedContent(null);
+    });
+    return () => { cancelled = true; };
   }, [sessionId]);
 
   React.useEffect(() => {
     if (!sessionId || !open) return;
     let cancelled = false;
-    setLoading(true);
+    queueMicrotask(() => {
+      if (!cancelled) setLoading(true);
+    });
     void fetchMemoryRecall(sessionId, '', { bank, limit: 20 })
       .then((res) => {
         if (cancelled) return;
