@@ -211,7 +211,7 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
       </div>
       <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-[12px]">
         <summary className="cursor-pointer font-medium text-text">Visual step builder (appends to JSON)</summary>
-        <div className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center">
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-[88px_minmax(0,2fr)_minmax(0,1fr)_auto] gap-1.5 items-center">
           <Field
             label="Step ID"
             hideLabel

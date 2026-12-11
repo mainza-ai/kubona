@@ -308,7 +308,7 @@ export function LiteraturePanel({
               placeholder="From yr"
               value={yearFrom}
               onChange={(e) => setYearFrom(e.target.value)}
-              className="w-20"
+              className="w-24"
             />
             <Field
               label="Year to"
@@ -317,7 +317,7 @@ export function LiteraturePanel({
               placeholder="To yr"
               value={yearTo}
               onChange={(e) => setYearTo(e.target.value)}
-              className="w-20"
+              className="w-24"
             />
             <Select
               label="Sort literature"
