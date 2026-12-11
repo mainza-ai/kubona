@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
@@ -193,6 +193,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   // Hydrate verification, scholarly metadata, and layout from the selected detail
   // and clear prior draft state when switching manuscripts so Draft A never leaks onto Draft B.
   const selectedManuscript = selected?.manuscript;
+  const prevManuscriptIdRef = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
@@ -200,8 +201,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
         ? { report: selectedManuscript.verification, status: selectedManuscript.verification.summary?.status ?? 'checked' }
         : null);
       setCompleteness(null);
-      setDepositManifest(null);
-      setDiffReport(null);
+      const nextId = selectedManuscript?.id ?? null;
+      if (prevManuscriptIdRef.current !== nextId) {
+        prevManuscriptIdRef.current = nextId;
+        setDepositManifest(null);
+        setDiffReport(null);
+      }
       setSignoffNeedsAck(false);
       setActionError(null);
       if (selectedManuscript) {
