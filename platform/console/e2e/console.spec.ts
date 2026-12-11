@@ -44,21 +44,18 @@ async function ensureOperatorLoggedIn(
     && response.request().method() === 'POST'
     && response.status() === 200
   ));
+  const autoLoggedIn = page.waitForResponse((response) => (
+    response.url().endsWith('/api/auth/login')
+    && response.request().method() === 'POST'
+    && response.status() === 200
+  ));
   await page.getByRole('button', { name: 'Create lab + register admin' }).click();
   await labCreated;
   await adminRegistered;
-  await expect(page.getByText(`Lab ${labId} created and active for this browser key.`)).toBeVisible({ timeout: 20_000 });
+  await autoLoggedIn;
 
-  // PC-9 auto-signs in with the newly registered browser key; fall back to
-  // manual sign-in only if the Sign-in button is still shown.
-  const signInBtn = page.getByRole('button', { name: /Sign in with browser key|Session expired/ });
-  if (await signInBtn.isVisible({ timeout: 1_500 }).catch(() => false)) {
-    await page.getByRole('textbox', { name: 'Lab ID', exact: true }).fill(labId);
-    await signInBtn.click();
-  }
-
-  await expect(page.getByText(/Lab session/)).toBeVisible();
-  await expect(page.getByText(/not signed in/)).toHaveCount(0);
+  await expect(page.getByText(/Lab session/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/not signed in/)).toHaveCount(0, { timeout: 15_000 });
 
   // The fresh lab has no sessions; create one with the authenticated cookie
   // and wait for the projection, so the dispatch step is not racing a
