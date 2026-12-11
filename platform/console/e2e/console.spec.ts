@@ -47,11 +47,15 @@ async function ensureOperatorLoggedIn(
   await page.getByRole('button', { name: 'Create lab + register admin' }).click();
   await labCreated;
   await adminRegistered;
+  await expect(page.getByText(`Lab ${labId} created and active for this browser key.`)).toBeVisible({ timeout: 20_000 });
 
-  // A multi-lab store deliberately does not list labs anonymously; the
-  // manual lab-id path is the supported login affordance.
-  await page.getByRole('textbox', { name: 'Lab ID', exact: true }).fill(labId);
-  await page.getByRole('button', { name: /Sign in with browser key|Session expired/ }).click();
+  // PC-9 auto-signs in with the newly registered browser key; fall back to
+  // manual sign-in only if the Sign-in button is still shown.
+  const signInBtn = page.getByRole('button', { name: /Sign in with browser key|Session expired/ });
+  if (await signInBtn.isVisible({ timeout: 1_500 }).catch(() => false)) {
+    await page.getByRole('textbox', { name: 'Lab ID', exact: true }).fill(labId);
+    await signInBtn.click();
+  }
 
   await expect(page.getByText(/Lab session/)).toBeVisible();
   await expect(page.getByText(/not signed in/)).toHaveCount(0);
