@@ -433,7 +433,7 @@ jobs:
         run: python3 scripts/dependency_audit.py --check-exceptions
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache-dependency-path: platform/core/go.sum
       - name: Go reachable vulnerabilities
         working-directory: platform/core
@@ -532,7 +532,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache-dependency-path: platform/core/go.sum
       - name: Memory lifecycle + global budget
         run: go test ./pkg/memory -run 'TestGlobalBudget|TestDedupe|TestLoadRespects|TestSupersede|TestEmbeddingCache' -count=1
@@ -559,10 +559,10 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           # W2.4: must match go.mod (1.23 silently built a newer toolchain's code).
-          # 1.27.4: reachable stdlib advisories GO-2026-6809 and
-          # GO-2026-6859, which the dependency-audit job fails on.
-          # 1.27.2 had fixed CVE-2026-56857; this patch keeps that fix.
-          go-version: "1.27.4"
+          # 1.27.5: reachable stdlib advisories GO-2026-7037..7039, 7049, 7051,
+          # 7052 (plus prior GO-2026-6809/6859), which the dependency-audit job
+          # fails on.
+          go-version: "1.27.5"
           cache-dependency-path: platform/core/go.sum
       # Harness tests shell out to host python3 for embedded eval scripts
       # (numpy+qiskit): without them every harness test fails on import.
@@ -587,7 +587,7 @@ jobs:
         run: uv sync --locked --python 3.11 --extra qiskit
       - run: go test -v -race -coverprofile="$RUNNER_TEMP/cover.out" ./...
       # Phase-1 depth: Go coverage hold-the-line floor. MEASURED 66.3%
-      # with the pinned go1.27.4 toolchain (full ./..., local macOS).
+      # with the pinned go1.27.5 toolchain (full ./..., local macOS).
       # Caution, learned 2026-10-28: the same tree measures 74.4% under
       # go1.27.1 — coverage instrumentation granularity changed between
       # the two toolchains, so the ruler is toolchain-dependent. Always
@@ -599,7 +599,7 @@ jobs:
       - name: Coverage floor (ratchet, fail below 64%)
         run: |
           total=$(go tool cover -func="$RUNNER_TEMP/cover.out" | awk '/^total:/ {gsub(/%/, "", $NF); print $NF}')
-          echo "Go total coverage: ${total}% (floor 64%, toolchain go1.27.4)"
+          echo "Go total coverage: ${total}% (floor 64%, toolchain go1.27.5)"
           awk "BEGIN {exit !((${total:-0} + 0) >= 64)}" || { echo "Go coverage ${total}% below floor 64%"; exit 1; }
 
   nextjs-console-build:
@@ -712,7 +712,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache-dependency-path: platform/core/go.sum
       # go vet is the type-level gate; gofmt -l is the formatting gate.
       # Verified green 2026-10-28 (3 misaligned files fixed with gofmt -w

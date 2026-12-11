@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { DiscoveryObservatory } from '@/components/data/DiscoveryObservatory';
-import { fetchAutonomyPolicy, fetchCapabilities, updateAutonomyPolicy } from '@/lib/api';
+import { fetchAutonomyPolicy, fetchCapabilities, updateAutonomyPolicy } from '@/domain/oversight';
 import { verifyMissionReportLocally } from '@/lib/mandates';
 import {
   cloneMission,

@@ -70,10 +70,15 @@ export function RunAllowancePanel({
   const [error, setError] = useState<string | null>(null);
 
   React.useEffect(() => {
-    setSelected(null);
-    setDraft(defaultAllowanceDraft(perJobEstimateUsd, readLastUsed()));
-    setReceipt(null);
-    setError(null);
+    let live = true;
+    queueMicrotask(() => {
+      if (!live) return;
+      setSelected(null);
+      setDraft(defaultAllowanceDraft(perJobEstimateUsd, readLastUsed()));
+      setReceipt(null);
+      setError(null);
+    });
+    return () => { live = false; };
   }, [sessionId, backend, perJobEstimateUsd]);
 
   const active = rows.filter((row) => row.status === 'active');

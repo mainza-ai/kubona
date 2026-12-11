@@ -1057,10 +1057,10 @@ func screenManuscriptDualUse(ms *ledger.Manuscript) (string, string) {
 // requirePublicationGate enforces one fail-closed publication release gate across
 // deposit staging, deposit bundle ZIP, arXiv tarball export, and RO-Crate ZIP export
 // (P0.11 / M-P0-5):
-//   1. Non-expired Ed25519 signoff matching ms.ContentHash with verified signature;
-//   2. Dual-use safety screening (refuses prohibited manuscripts fail-closed);
-//   3. Review & verification-v1 check on BOTH formal and empirical tracks (0 blockers);
-//   4. Built artifacts present and publication completeness satisfied.
+//  1. Non-expired Ed25519 signoff matching ms.ContentHash with verified signature;
+//  2. Dual-use safety screening (refuses prohibited manuscripts fail-closed);
+//  3. Review & verification-v1 check on BOTH formal and empirical tracks (0 blockers);
+//  4. Built artifacts present and publication completeness satisfied.
 func (s *Server) requirePublicationGate(w http.ResponseWriter, sessionID string, ms *ledger.Manuscript, track, actionLabel string) bool {
 	if ms == nil {
 		WriteAPIError(w, "not_found", "unknown manuscript", nil)

@@ -8,6 +8,8 @@ import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { publishInvalidation } from '@/lib/invalidation';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { Button } from '@/components/ui/Button';
+import { Field, Select } from '@/components/ui/Forms';
 
 // Audited session refund. The tenant admin envelope binds tenant, session,
 // amount, and reason; the server independently verifies the session's tenant.
@@ -87,15 +89,18 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
         )}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-        <select aria-label="Refund session" value={sessionId} onChange={(e) => setSessionId(e.target.value)} className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono">
-          {sessions.length === 0 && <option value="">no sessions</option>}
-          {sessions.map((s) => <option key={s.id} value={s.id}>{s.title || s.id.slice(0, 12)}</option>)}
-        </select>
-        <input aria-label="Session refund amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="amount USD" className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono" />
+        <Select
+          label="Refund session"
+          hideLabel
+          value={sessionId}
+          onChange={(e) => setSessionId(e.target.value)}
+          options={sessions.length === 0 ? [{ value: '', label: 'no sessions' }] : sessions.map((s) => ({ value: s.id, label: s.title || s.id.slice(0, 12) }))}
+        />
+        <Field label="Session refund amount" hideLabel value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="amount USD" />
       </div>
-      <div className="flex gap-1.5">
-        <input aria-label="Session refund reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="reason (required)" className="flex-1 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text" />
-        <button type="button" onClick={validateAndConfirm} disabled={busy} className="px-2 py-1 rounded-control-compact bg-danger-wash border border-danger-edge text-danger-ink text-[12px] disabled:opacity-40">Refund session</button>
+      <div className="flex gap-1.5 items-center">
+        <Field label="Session refund reason" hideLabel value={reason} onChange={(e) => setReason(e.target.value)} placeholder="reason (required)" className="flex-1" />
+        <Button size="compact" danger onClick={validateAndConfirm} disabled={busy}>Refund session</Button>
       </div>
       <ConfirmDialog
         open={confirmOpen}

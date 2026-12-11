@@ -156,7 +156,7 @@ func (s *Server) handleLabTaskLease(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.ledger.HeartbeatLabTask(req.TaskID, req.Owner, dur); err != nil {
 			if errors.Is(err, ledger.ErrLeaseNotOwned) {
-				WriteAPIError(w, "conflict", err.Error(), nil)
+				WriteAPIError(w, "revision_conflict", err.Error(), nil)
 				return
 			}
 			WriteAPIError(w, "bad_request", err.Error(), nil)
@@ -181,7 +181,7 @@ func (s *Server) handleLabTaskLease(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.ledger.CompleteLabTask(req.TaskID, req.Owner, req.Status, req.Result); err != nil {
 			if errors.Is(err, ledger.ErrLeaseNotOwned) {
-				WriteAPIError(w, "conflict", err.Error(), nil)
+				WriteAPIError(w, "revision_conflict", err.Error(), nil)
 				return
 			}
 			WriteAPIError(w, "bad_request", err.Error(), nil)

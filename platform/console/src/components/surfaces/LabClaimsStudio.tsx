@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
-import { authWhoami, fetchAccess, hasOperatorBearer } from '@/lib/api';
+import { authWhoami, fetchAccess, hasOperatorBearer } from '@/domain/auth-state';
 import { synthesizeContradictionExperiments } from '@/lib/rigor';
 import {
   fetchLabClaims,

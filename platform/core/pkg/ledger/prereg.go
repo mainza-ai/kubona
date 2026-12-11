@@ -50,7 +50,7 @@ type PreregRecord struct {
 
 // AlphaWealthRow stores one session's sequential e-GAI alpha-wealth state.
 type AlphaWealthRow struct {
-	SessionID       string `json:"session_id"`
+	SessionID       string  `json:"session_id"`
 	AlphaInitial    float64 `json:"alpha_initial"`
 	WealthRemaining float64 `json:"wealth_remaining"`
 	TestsCount      int     `json:"tests_count"`

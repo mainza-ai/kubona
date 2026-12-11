@@ -37,11 +37,11 @@ type Preregistration struct {
 // ProtocolDeviation is one recorded difference between a committed
 // Preregistration and an executed run spec.
 type ProtocolDeviation struct {
-	Field    string `json:"field"`
-	Committed any   `json:"committed"`
-	Executed  any   `json:"executed"`
-	Severity string `json:"severity"` // "major" | "minor"
-	Reason   string `json:"reason"`
+	Field     string `json:"field"`
+	Committed any    `json:"committed"`
+	Executed  any    `json:"executed"`
+	Severity  string `json:"severity"` // "major" | "minor"
+	Reason    string `json:"reason"`
 }
 
 // ProtocolDiffReport summarizes all deviations between preregistered and

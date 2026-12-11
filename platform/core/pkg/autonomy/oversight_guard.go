@@ -24,10 +24,10 @@ type OversightCheckInput struct {
 // OversightVerdict enforces impossible-constraint abort, mandatory self-documentation
 // checkpoints under quiet oversight (act/notify), and questioning approval prompts.
 type OversightVerdict struct {
-	Allowed                  bool   `json:"allowed"`
-	Action                   string `json:"action"` // "continue" | "require_checkpoint" | "ask_human" | "abort_impossible"
+	Allowed                   bool   `json:"allowed"`
+	Action                    string `json:"action"` // "continue" | "require_checkpoint" | "ask_human" | "abort_impossible"
 	QuestioningApprovalPrompt string `json:"questioning_approval_prompt,omitempty"`
-	Reason                   string `json:"reason"`
+	Reason                    string `json:"reason"`
 }
 
 // EvaluateQuietOversightGuard checks persistence invariants before an autonomous turn.

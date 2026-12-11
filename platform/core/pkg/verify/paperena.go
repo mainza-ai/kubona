@@ -11,12 +11,12 @@ import (
 // axes for non-compensatory manuscript review (Paperena, AI4Science @ NeurIPS 2026).
 type PaperenaInput struct {
 	// Validity axis (0..1): factual, statistical, and reproducibility soundness.
-	ValidityScore     float64  `json:"validity_score"`
-	ValidityBlockers  []string `json:"validity_blockers,omitempty"`
+	ValidityScore    float64  `json:"validity_score"`
+	ValidityBlockers []string `json:"validity_blockers,omitempty"`
 	// Value axis (0..1): novelty, significance, and clarity.
-	ValueScore        float64  `json:"value_score"`
-	MinValidity       float64  `json:"min_validity,omitempty"` // default 0.75
-	MinValueForAccept float64  `json:"min_value_for_accept,omitempty"` // default 0.65
+	ValueScore        float64 `json:"value_score"`
+	MinValidity       float64 `json:"min_validity,omitempty"`         // default 0.75
+	MinValueForAccept float64 `json:"min_value_for_accept,omitempty"` // default 0.65
 }
 
 // PaperenaVerdict is the non-compensatory decision: high Value can NEVER override

@@ -13,6 +13,7 @@ import {
 import type { Job } from '@/types';
 import { CryptographicMandateCardWidget } from '@/components/widgets/CryptographicMandateCardWidget';
 import { useQuantumSettingsProjection } from '@/domain/useQuantumSettingsProjection';
+import { Button } from '@/components/ui/Button';
 
 const BELL_QASM = `OPENQASM 2.0;
 include "qelib1.inc";
@@ -263,11 +264,11 @@ export function QuantumDispatch({
   }, [jobId, pollJob]);
 
   useEffect(() => {
-    if (!sessionId) {
-      setRecentJobs([]);
-      return;
-    }
     let cancelled = false;
+    if (!sessionId) {
+      queueMicrotask(() => { if (!cancelled) setRecentJobs([]); });
+      return () => { cancelled = true; };
+    }
     void fetchJobs(sessionId).then((all) => {
       if (cancelled || !Array.isArray(all)) return;
       setRecentJobs(all.filter((j) => j.job_type === 'circuit_run').slice(0, 10));
@@ -426,14 +427,13 @@ export function QuantumDispatch({
       </div>
 
       <div className="flex items-center space-x-3">
-        <button
+        <Button
           onClick={() => void onEstimate()}
           disabled={estimating || executable.length === 0}
-          className="px-4 py-2 rounded-row font-mono text-label font-bold flex items-center space-x-2 bg-tile border border-border text-label-secondary hover:bg-fill-hover disabled:opacity-50"
         >
           <FlaskConical className="w-4 h-4" />
           <span>{estimating ? 'Estimating…' : 'Estimate (dry run)'}</span>
-        </button>
+        </Button>
         {!sessionId && (
           <span className="text-[12px] text-warning-ink font-mono">No session — estimates run on an implicit capped session.</span>
         )}
@@ -472,15 +472,15 @@ export function QuantumDispatch({
       )}
 
       <div className="flex items-center space-x-3">
-        <button
+        <Button
+          variant="primary"
           onClick={() => void onDispatch()}
           disabled={dispatching || !quoteFresh || estCost == null || (estCost > 0 && !mandateRef)}
           title={!quoteFresh || estCost == null ? 'Re-estimate the current provider/QASM/shots/session' : estCost > 0 && !mandateRef ? 'Sign the mandate card first' : 'Dispatch'}
-          className="px-4 py-2 rounded-row font-mono text-label font-bold flex items-center space-x-2 bg-success-wash text-success-ink border border-success-edge hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Play className="w-4 h-4" />
           <span>{dispatchLabel}</span>
-        </button>
+        </Button>
         {quoteFresh && estCost != null && estCost > 0 && !mandateRef && (
           <span className="text-[12px] text-warning-ink font-mono">Non-zero estimate: sign the mandate card above first.</span>
         )}
@@ -510,30 +510,20 @@ export function QuantumDispatch({
             </div>
             <div className="flex items-center space-x-2">
               {(jobStatus === 'queued' || jobStatus === 'running') && (
-                <button
-                  onClick={() => void onCancel()}
-                  className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-label-secondary hover:bg-fill-hover flex items-center space-x-1.5"
-                >
+                <Button size="compact" onClick={() => void onCancel()}>
                   <Ban className="w-3.5 h-3.5" />
                   <span>Cancel job</span>
-                </button>
+                </Button>
               )}
-              <button
-                onClick={() => pollJob(jobId)}
-                className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-muted hover:bg-fill-hover flex items-center space-x-1.5"
-              >
+              <Button size="compact" onClick={() => pollJob(jobId)}>
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Refresh</span>
-              </button>
+              </Button>
               {jobResult && (
-                <button
-                  type="button"
-                  onClick={downloadJobResultJson}
-                  className="px-3 py-1.5 rounded-control-compact bg-tile border border-border text-text hover:bg-fill-hover flex items-center space-x-1.5"
-                >
+                <Button size="compact" onClick={downloadJobResultJson}>
                   <Download className="w-3.5 h-3.5" />
                   <span>JSON</span>
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -568,13 +558,9 @@ export function QuantumDispatch({
           {pollPaused && (
             <div className="p-2.5 rounded-row bg-warning-wash border border-warning-edge text-warning-ink text-[12px] font-mono flex items-center justify-between gap-2">
               <span>backend unreachable — polling paused after repeated transport failures.</span>
-              <button
-                type="button"
-                onClick={() => pollJob(jobId)}
-                className="shrink-0 px-3 py-1.5 rounded-control-compact bg-surface hover:bg-fill-hover border border-warning-edge text-warning-ink font-semibold"
-              >
+              <Button size="compact" onClick={() => pollJob(jobId)} className="shrink-0">
                 Resume
-              </button>
+              </Button>
             </div>
           )}
           {writeSettlementLabel(cancelWrite) && (

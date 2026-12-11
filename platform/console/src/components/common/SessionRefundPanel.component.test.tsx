@@ -23,6 +23,8 @@ describe('SessionRefundPanel in a real browser', () => {
     await screen.getByLabelText('Session refund amount').fill('2.50');
     await screen.getByLabelText('Session refund reason').fill('overcharge');
     await screen.getByRole('button', { name: 'Refund session' }).click();
+    await expect.poll(() => document.body.textContent).toContain('Confirm audited spend refund');
+    await screen.getByRole('button', { name: 'Confirm refund' }).click();
 
     await expect.poll(() => document.body.textContent).toContain('Refunded $2.50 to sess-1.');
     expect(bodies).toHaveLength(1);

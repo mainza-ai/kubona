@@ -23,11 +23,12 @@ func statsSubpath(id string) (sessionID, rest string, ok bool) {
 }
 
 // handleStatsRoute serves P2 statistical rigor endpoints under /api/sessions/{id}/:
-//   GET/POST /preregistrations
-//   GET/POST /stats/alpha-wealth
-//   POST     /stats/protocol-diff
-//   POST     /stats/confirmatory-check
-//   POST     /stats/ebh
+//
+//	GET/POST /preregistrations
+//	GET/POST /stats/alpha-wealth
+//	POST     /stats/protocol-diff
+//	POST     /stats/confirmatory-check
+//	POST     /stats/ebh
 func (s *Server) handleStatsRoute(w http.ResponseWriter, r *http.Request, sessionID, rest string) {
 	if _, ok := s.authorizeKnownSession(w, r, sessionID); !ok {
 		return

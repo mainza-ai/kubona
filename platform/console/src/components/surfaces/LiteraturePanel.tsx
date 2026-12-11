@@ -17,6 +17,7 @@ import {
   type BibliographyEntry,
 } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
+import { Field, Select } from '@/components/ui/Forms';
 
 type LitSource = 'all' | 'arxiv' | 'openalex' | 'lacuna';
 type LitSort = 'relevance' | 'citations' | 'year';
@@ -300,56 +301,60 @@ export function LiteraturePanel({
         </div>
         {source !== 'lacuna' && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <input
+            <Field
+              label="Year from"
+              hideLabel
               type="number"
-              aria-label="Year from"
               placeholder="From yr"
               value={yearFrom}
               onChange={(e) => setYearFrom(e.target.value)}
-              className="w-20 px-2 py-1 rounded-control-compact bg-field border border-border text-text font-mono"
+              className="w-20"
             />
-            <input
+            <Field
+              label="Year to"
+              hideLabel
               type="number"
-              aria-label="Year to"
               placeholder="To yr"
               value={yearTo}
               onChange={(e) => setYearTo(e.target.value)}
-              className="w-20 px-2 py-1 rounded-control-compact bg-field border border-border text-text font-mono"
+              className="w-20"
             />
-            <select
-              aria-label="Sort literature"
+            <Select
+              label="Sort literature"
+              hideLabel
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as LitSort)}
-              className="px-2 py-1 rounded-control-compact bg-field border border-border text-text"
-            >
-              <option value="relevance">Sort: Relevance</option>
-              <option value="citations">Sort: Most cited</option>
-              <option value="year">Sort: Newest</option>
-            </select>
+              options={[
+                { value: 'relevance', label: 'Sort: Relevance' },
+                { value: 'citations', label: 'Sort: Most cited' },
+                { value: 'year', label: 'Sort: Newest' },
+              ]}
+            />
           </div>
         )}
       </div>
       <form onSubmit={(e) => void run(e, 0, false)} className="flex items-center space-x-2">
-        <div className="flex items-center gap-2 flex-1 px-3 py-2 rounded-row bg-field border border-border focus-within:border-info-edge">
-          <Search className="w-3.5 h-3.5 text-muted" />
-          <input
+        <div className="flex items-center gap-2 flex-1">
+          <Search className="w-3.5 h-3.5 text-muted shrink-0" />
+          <Field
+            label="Search literature"
+            hideLabel
             type="text"
-            aria-label="Search literature"
             placeholder={source === 'lacuna'
               ? 'Search Lacuna frontier papers, hypotheses & directions'
               : 'Ground this report: e.g. variational quantum eigensolver or 10.1038/...'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="flex-1 bg-transparent text-label text-text placeholder:text-faint focus:outline-none"
+            className="flex-1"
           />
         </div>
-        <button
+        <Button
           type="submit"
+          variant="primary"
           disabled={!query.trim() || busy}
-          className="px-3 py-2 rounded-row bg-accent hover:bg-lit disabled:opacity-50 text-label font-semibold text-on-accent transition"
         >
           {busy ? 'Searching…' : 'Search'}
-        </button>
+        </Button>
       </form>
 
       {saveNotice && (
@@ -377,14 +382,14 @@ export function LiteraturePanel({
       {searched && failed && (
         <div role="alert" className="flex items-center justify-between gap-2 p-2.5 rounded-row bg-danger-wash border border-danger-edge text-danger-ink text-[12px]">
           <span>{failMessage || 'search unavailable — the backend did not answer. Nothing returned, nothing assumed.'}</span>
-          <button
-            type="button"
+          <Button
+            size="compact"
             onClick={() => void run(undefined, 0, false)}
             disabled={busy}
-            className="shrink-0 px-2.5 py-1 rounded-control-compact bg-tile hover:bg-fill-hover border border-border text-text text-[12px] font-semibold disabled:opacity-50"
+            className="shrink-0"
           >
             Retry
-          </button>
+          </Button>
         </div>
       )}
 
@@ -403,37 +408,37 @@ export function LiteraturePanel({
               <div className="flex items-start justify-between gap-2">
                 <span className="text-label font-semibold text-text leading-snug">{r.title || 'Untitled record'}</span>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
+                  <Button
+                    size="compact"
+                    variant="ghost"
                     onClick={() => void handleCopyBibtex(r)}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-muted hover:text-text"
                     title="Copy BibTeX entry"
                   >
                     {copiedId === recKey ? <Check className="w-3 h-3 text-success-ink" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedId === recKey ? 'Copied' : 'BibTeX'}</span>
-                  </button>
+                  </Button>
                   {sessionId && (
                     <>
-                      <button
-                        type="button"
+                      <Button
+                        size="compact"
+                        variant="ghost"
                         disabled={bibBusyId === recKey}
                         onClick={() => void handleSaveToBibliography(r)}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-text disabled:opacity-50"
                         title="Save to persisted campaign bibliography"
                       >
                         <Bookmark className="w-3 h-3" />
                         <span>{bibBusyId === recKey ? 'Saving…' : savedBib.some((b) => b.id === recKey) ? 'Saved' : 'Save'}</span>
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="compact"
+                        variant="ghost"
                         disabled={savingId === recKey}
                         onClick={() => void handleCiteInDraft(r)}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover text-[11px] font-mono text-info-ink disabled:opacity-50"
                         title="Attach citation to the active draft manuscript"
                       >
                         <BookmarkPlus className="w-3 h-3" />
                         <span>{savingId === recKey ? 'Saving…' : 'Cite'}</span>
-                      </button>
+                      </Button>
                     </>
                   )}
                   {r.url && (
@@ -460,13 +465,13 @@ export function LiteraturePanel({
                 <div className="space-y-1">
                   <p className="text-[12px] text-muted leading-relaxed">{displayedAbstract}</p>
                   {isLong && (
-                    <button
-                      type="button"
+                    <Button
+                      size="compact"
+                      variant="ghost"
                       onClick={() => setExpandedIds((prev) => ({ ...prev, [recKey]: !prev[recKey] }))}
-                      className="text-[11px] font-mono text-info-ink hover:underline"
                     >
                       {expanded ? 'Collapse abstract' : 'Show full abstract'}
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -513,30 +518,22 @@ export function LiteraturePanel({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyBibtex(asRecord)}
-                      className="px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover font-mono text-muted hover:text-text"
-                    >
+                    <Button size="compact" variant="ghost" onClick={() => void handleCopyBibtex(asRecord)}>
                       BibTeX
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingId === entry.id}
-                      onClick={() => void handleCiteInDraft(asRecord)}
-                      className="px-1.5 py-0.5 rounded-control-compact border border-border bg-fill hover:bg-fill-hover font-mono text-info-ink disabled:opacity-50"
-                    >
+                    </Button>
+                    <Button size="compact" variant="ghost" disabled={savingId === entry.id} onClick={() => void handleCiteInDraft(asRecord)}>
                       Cite
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      danger
                       disabled={bibBusyId === entry.id}
                       onClick={() => void handleRemoveBibliography(entry.id)}
                       aria-label={`Remove ${entry.title} from bibliography`}
-                      className="p-1 rounded-control-compact border border-border bg-fill hover:bg-danger-wash text-muted hover:text-danger-ink disabled:opacity-50"
                     >
                       <Trash2 className="w-3 h-3" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               );

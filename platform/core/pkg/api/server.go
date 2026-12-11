@@ -1247,8 +1247,8 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"catalog_digest":    digest,
 		"signer_pubkey_hex": signerPubHex,
 		"tools":             json.RawMessage(body),
-		"disk":           disk,
-		"harnesses":      harnesses,
+		"disk":              disk,
+		"harnesses":         harnesses,
 		"budget": map[string]any{
 			"turn_context_runes":    budget.TurnContextRunes,
 			"max_observation_chars": budget.MaxObservationChars,
@@ -2386,7 +2386,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		})
 	case http.MethodPost:
 		var req struct {
-			Title          string  `json:"title"`
+			Title          string   `json:"title"`
 			TenantID       string   `json:"tenant_id"`
 			SpendLimitUSD  *float64 `json:"spend_limit_usd"`
 			TargetMolecule string   `json:"target_molecule,omitempty"`
@@ -2792,44 +2792,44 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPatch {
-		sess, ok := s.authorizeKnownSession(w, r, id)
-		if !ok {
-			return
-		}
-		if sess == nil {
-			WriteAPIError(w, "not_found", "session not found", nil)
-			return
-		}
-		var req struct {
-			Title         *string  `json:"title"`
-			SpendLimitUSD *float64 `json:"spend_limit_usd"`
-			Status        *string  `json:"status"`
-			ResearchGoal  *string  `json:"research_goal"`
-		}
-		if err := decodeStrict(r, &req); err != nil {
-			WriteAPIError(w, "bad_request", "invalid session patch body: "+err.Error(), nil)
-			return
-		}
-		updated, err := s.sessionMgr.UpdateSession(id, req.Title, req.SpendLimitUSD, req.Status)
-		if err != nil {
-			WriteAPIError(w, "bad_request", err.Error(), nil)
-			return
-		}
-		if req.ResearchGoal != nil {
-			if rawState, gerr := s.ledger.GetCampaignState(id); gerr == nil && len(rawState) > 0 {
-				var st map[string]any
-				if json.Unmarshal(rawState, &st) == nil && st != nil {
-					st["research_goal"] = strings.TrimSpace(*req.ResearchGoal)
-					if encoded, merr := json.Marshal(st); merr == nil {
-						_ = s.ledger.SaveCampaignState(id, encoded)
+			sess, ok := s.authorizeKnownSession(w, r, id)
+			if !ok {
+				return
+			}
+			if sess == nil {
+				WriteAPIError(w, "not_found", "session not found", nil)
+				return
+			}
+			var req struct {
+				Title         *string  `json:"title"`
+				SpendLimitUSD *float64 `json:"spend_limit_usd"`
+				Status        *string  `json:"status"`
+				ResearchGoal  *string  `json:"research_goal"`
+			}
+			if err := decodeStrict(r, &req); err != nil {
+				WriteAPIError(w, "bad_request", "invalid session patch body: "+err.Error(), nil)
+				return
+			}
+			updated, err := s.sessionMgr.UpdateSession(id, req.Title, req.SpendLimitUSD, req.Status)
+			if err != nil {
+				WriteAPIError(w, "bad_request", err.Error(), nil)
+				return
+			}
+			if req.ResearchGoal != nil {
+				if rawState, gerr := s.ledger.GetCampaignState(id); gerr == nil && len(rawState) > 0 {
+					var st map[string]any
+					if json.Unmarshal(rawState, &st) == nil && st != nil {
+						st["research_goal"] = strings.TrimSpace(*req.ResearchGoal)
+						if encoded, merr := json.Marshal(st); merr == nil {
+							_ = s.ledger.SaveCampaignState(id, encoded)
+						}
 					}
 				}
 			}
+			writeJSON(w, http.StatusOK, updated)
+			return
 		}
-		writeJSON(w, http.StatusOK, updated)
-		return
-	}
-	if r.Method == http.MethodDelete {
+		if r.Method == http.MethodDelete {
 			// Operator "clear chat": messages gone, session + campaign +
 			// ledger history survive, erasure sealed as an event.
 			n, err := s.sessionMgr.ClearMessages(sessionID)

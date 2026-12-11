@@ -17,8 +17,7 @@ import {
 import type { AutoresearchHarness, AutoresearchLoop } from '@/types';
 import { needSentence, remedyFor } from '@/lib/need';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
-import { hasOperatorBearer } from '@/lib/api';
-import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
+import { hasOperatorBearer, useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { Field, Select, Toggle } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';

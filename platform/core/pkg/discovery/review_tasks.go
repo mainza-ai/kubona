@@ -24,13 +24,13 @@ type ReviewCritique struct {
 // (P3.4 + PremiseCheck arXiv:2610.21046). Invalid reviewer premises generate a
 // polite rebuttal task rather than blindly altering valid science.
 type RemediationTask struct {
-	TaskID         string `json:"task_id"`
-	CritiqueID     string `json:"critique_id"`
-	ActionKind     string `json:"action_kind"` // "run_experiment" | "revise_prose" | "rebut_premise_error"
-	PremiseValid   bool   `json:"premise_valid"`
-	Priority       string `json:"priority"` // "high" | "medium" | "low"
-	Instruction    string `json:"instruction"`
-	TargetSection  string `json:"target_section"`
+	TaskID        string `json:"task_id"`
+	CritiqueID    string `json:"critique_id"`
+	ActionKind    string `json:"action_kind"` // "run_experiment" | "revise_prose" | "rebut_premise_error"
+	PremiseValid  bool   `json:"premise_valid"`
+	Priority      string `json:"priority"` // "high" | "medium" | "low"
+	Instruction   string `json:"instruction"`
+	TargetSection string `json:"target_section"`
 }
 
 // ReviewToTasks translates reviewer critiques into premise-checked remediation

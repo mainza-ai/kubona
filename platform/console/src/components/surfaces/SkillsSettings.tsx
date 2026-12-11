@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, FileText, ShieldCheck } from 'lucide-react';
 import { fetchSkills, installSkill, removeSkill, toggleSkill, type SkillsCatalog } from '@/domain/skills';
-import { hasOperatorBearer } from '@/lib/api';
+import { hasOperatorBearer } from '@/domain/auth-state';
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
 

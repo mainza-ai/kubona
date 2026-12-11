@@ -38,9 +38,9 @@ package tenants
 // fresh bytes, e.g. a new expiry.
 
 import (
-	"database/sql"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"

@@ -47,15 +47,15 @@ export const LADDER = {
   },
   light: {
     chroma: 0.0065,
-    canvas: 0.958, chrome: 0.918, surface: 1, raised: 1, elev: 0.968, float: 1,
-    text: 0.215, label: 0.45,
+    canvas: 0.972, chrome: 0.940, surface: 1, raised: 1, elev: 0.968, float: 1,
+    text: 0.195, label: 0.38,
     lit: 0.25, litHover: 0.315, onLit: 1,
-    trackOn: 0.5, track: 0.885, ink: 0.205, // overlays are neutral ink in light
+    trackOn: 0.5, track: 0.885, ink: 0.195, // overlays are neutral ink in light
   },
 };
 
 /** Text alpha over the ladder (muted / faint). Verified >= 4.5:1 below. */
-export const TEXT_ALPHA = { dark: { muted: 0.74, faint: 0.64 }, light: { muted: 0.74, faint: 0.67 } };
+export const TEXT_ALPHA = { dark: { muted: 0.74, faint: 0.64 }, light: { muted: 0.80, faint: 0.72 } };
 
 /**
  * One geometric alpha ladder for every overlay fill, hairline and shadow:

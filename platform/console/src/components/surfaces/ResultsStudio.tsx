@@ -381,11 +381,11 @@ export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
   // Hydrate persisted human review annotations from session ledger events so
   // review prompts survive page reloads instead of vanishing on unmount.
   useEffect(() => {
-    if (!sessionId) {
-      setAnnotations([]);
-      return;
-    }
     let live = true;
+    if (!sessionId) {
+      queueMicrotask(() => { if (live) setAnnotations([]); });
+      return () => { live = false; };
+    }
     void apiFetch(`${API_BASE}/api/events?session_id=${encodeURIComponent(sessionId)}&limit=100`, {
       cache: 'no-store',
       headers: authHeaders(),

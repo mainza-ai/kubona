@@ -35,12 +35,12 @@ func (s *Server) handleDiscoveryLoopRoute(w http.ResponseWriter, r *http.Request
 			return
 		}
 		var req struct {
-			Hypotheses              []discovery.HypothesisBelief    `json:"hypotheses"`
+			Hypotheses              []discovery.HypothesisBelief            `json:"hypotheses"`
 			ProposerPools           map[string][]discovery.HypothesisBelief `json:"proposer_pools,omitempty"`
-			NonStationaryDecay      float64                         `json:"non_stationary_decay,omitempty"`
-			Candidates              []discovery.CandidateExperiment `json:"candidates"`
-			SimCalibrationResidual  float64                         `json:"sim_calibration_residual"`
-			SimCalibrationTolerance float64                         `json:"sim_calibration_tolerance"`
+			NonStationaryDecay      float64                                 `json:"non_stationary_decay,omitempty"`
+			Candidates              []discovery.CandidateExperiment         `json:"candidates"`
+			SimCalibrationResidual  float64                                 `json:"sim_calibration_residual"`
+			SimCalibrationTolerance float64                                 `json:"sim_calibration_tolerance"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&req); err != nil {
 			WriteAPIError(w, "bad_request", "invalid EIG request JSON: "+err.Error(), nil)
