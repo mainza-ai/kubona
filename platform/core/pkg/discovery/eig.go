@@ -12,12 +12,12 @@ import (
 // CandidateExperiment is one proposed experiment with predicted outcome
 // distributions P(outcome | H_i) under each rival hypothesis and estimated USD cost.
 type CandidateExperiment struct {
-	ExperimentID string               `json:"experiment_id"`
-	Description  string               `json:"description"`
-	Spec         map[string]any       `json:"spec"`
-	EstimatedUSD float64              `json:"estimated_usd"`
+	ExperimentID string         `json:"experiment_id"`
+	Description  string         `json:"description"`
+	Spec         map[string]any `json:"spec"`
+	EstimatedUSD float64        `json:"estimated_usd"`
 	// Likelihoods maps hypothesis_id -> probability distribution over discrete outcomes (summing to 1).
-	Likelihoods  map[string][]float64 `json:"likelihoods"`
+	Likelihoods map[string][]float64 `json:"likelihoods"`
 }
 
 // EIGSelection is the chosen maximally discriminating experiment with explicit

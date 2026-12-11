@@ -24,7 +24,7 @@ import {
   type FrontierMapState,
   type PreregistrationRecord,
 } from '@/lib/rigor';
-import { fetchHypotheses } from '@/lib/api';
+import { fetchHypotheses } from '@/domain/research';
 
 /**
  * Console surface for P2 Statistical Rigor (Ed25519 preregistrations + anytime-valid

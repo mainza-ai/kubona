@@ -253,25 +253,25 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
 
           {/* Central Pulsing Sphere */}
           <div 
-            className={`w-44 h-44 rounded-capsule transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-700 flex flex-col items-center justify-center text-center p-4 shadow-xl relative border border-white/25 ${
+            className={`w-44 h-44 rounded-capsule transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-700 flex flex-col items-center justify-center text-center p-4 shadow-xl relative border-2 ${
               isVerified
-                ? 'bg-gradient-to-tr from-emerald-800 via-teal-700 to-emerald-600 text-white'
-                : 'bg-gradient-to-tr from-amber-800 via-orange-700 to-amber-600 text-white'
+                ? 'bg-success-wash border-success-edge text-success-ink'
+                : 'bg-warning-wash border-warning-edge text-warning-ink'
             }`}
           >
             {/* P5.0 / PC-9: keep Greek α² lowercase (CSS uppercase turns α into A). */}
-            <div className="text-[11px] font-bold tracking-wider text-white/95 drop-shadow-sm">
+            <div className="text-[11px] font-bold tracking-wider text-label-secondary">
               <span className="uppercase">Corroborated</span> · <span className="font-mono">α² prob</span>
             </div>
-            <div className="text-display-small font-extrabold tracking-tight font-mono tabular-nums mt-0.5 text-white drop-shadow-sm">
+            <div className="text-display-small font-extrabold tracking-tight font-mono tabular-nums mt-0.5 text-text">
               {hasLive && alphaNum != null ? `${Math.round(alphaNum * alphaNum * 100)}%` : '—'}
             </div>
             {hasLive && alphaNum != null && (
-              <div className="text-[12px] font-mono tabular-nums text-white/95">
+              <div className="text-[12px] font-mono tabular-nums text-label-secondary">
                 α = {alphaNum.toFixed(3)}
               </div>
             )}
-            <div className="text-[12px] font-semibold text-white mt-1">
+            <div className={`text-[12px] font-semibold mt-1 ${isVerified ? 'text-success-ink' : 'text-warning-ink'}`}>
               {hasLive ? (isVerified ? 'Verified True' : amplitudesEvaluated ? 'Evaluating' : 'Amplitudes pending') : 'Unverified'}
             </div>
             {!hasLive && !epistemicsLoading && (

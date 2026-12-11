@@ -53,13 +53,13 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
 
   useEffect(() => {
     let cancelled = false;
-    setState('loading');
-    setError('');
-    setPageCount(0);
-    setRenderedPages(0);
-    setPdfBytes(null);
 
     const loadBytes = async () => {
+      setState('loading');
+      setError('');
+      setPageCount(0);
+      setRenderedPages(0);
+      setPdfBytes(null);
       const res = await fetchManuscriptArtifactBlob(sessionId, manuscriptId, 'main.pdf');
       if (!res.ok) throw new Error(res.error || 'compiled PDF unavailable');
       if (cancelled) return;
@@ -72,14 +72,17 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
       setPdfBytes(bytes);
     };
 
-    void loadBytes().catch((reason: unknown) => {
-      if (cancelled) return;
-      setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
-      setState('error');
-    });
+    const timer = setTimeout(() => {
+      void loadBytes().catch((reason: unknown) => {
+        if (cancelled) return;
+        setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
+        setState('error');
+      });
+    }, 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [sessionId, manuscriptId, buildHash, reloadKey]);
 
@@ -92,6 +95,8 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
     const host = hostRef.current;
 
     const renderPages = async () => {
+      setState('loading');
+      setRenderedPages(0);
       const pdfjs = await import('pdfjs-dist');
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
       // Copy buffer because PDF.js transfers ownership to the web worker.
@@ -144,16 +149,17 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
       setState('ready');
     };
 
-    setState('loading');
-    setRenderedPages(0);
-    void renderPages().catch((reason: unknown) => {
-      if (cancelled) return;
-      setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
-      setState('error');
-    });
+    const timer = setTimeout(() => {
+      void renderPages().catch((reason: unknown) => {
+        if (cancelled) return;
+        setError(String(reason instanceof Error ? reason.message : reason).slice(0, 400));
+        setState('error');
+      });
+    }, 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       if (host) host.replaceChildren();
       observer?.disconnect();
       if (destroyDoc) void destroyDoc().catch(() => {});

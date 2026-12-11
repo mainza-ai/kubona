@@ -31,7 +31,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ChatMessage, CampaignState, RunPhase, CustomAgentManifest } from '@/types';
-import { decideToolApproval, fetchCustomAgents, fetchToolApprovals, type ToolApproval } from '@/lib/api';
+import { decideToolApproval, fetchCustomAgents, fetchToolApprovals, type ToolApproval } from '@/domain/oversight';
 import { useAuthPhase } from '@/domain/auth-state';
 import { useCopilotChat, type CopilotChatController } from '@/domain/useCopilotChat';
 import { ContextReadout } from './common/ContextReadout';

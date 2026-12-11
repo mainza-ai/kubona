@@ -58,16 +58,16 @@ const (
 )
 
 type ExperimentPlan struct {
-	ID               string   `json:"id"`
-	SessionID        string   `json:"session_id"`
-	HypothesisID     string   `json:"hypothesis_id,omitempty"`
-	Statement        string   `json:"statement"`
-	Method           string   `json:"method"`
-	Observable       string   `json:"observable"`
-	AcceptanceMetric string   `json:"acceptance_metric"`
-	Tolerance        float64  `json:"tolerance"`
-	StopRule         string   `json:"stop_rule"`
-	BudgetUSD        float64  `json:"budget_usd"`
+	ID                 string   `json:"id"`
+	SessionID          string   `json:"session_id"`
+	HypothesisID       string   `json:"hypothesis_id,omitempty"`
+	Statement          string   `json:"statement"`
+	Method             string   `json:"method"`
+	Observable         string   `json:"observable"`
+	AcceptanceMetric   string   `json:"acceptance_metric"`
+	Tolerance          float64  `json:"tolerance"`
+	StopRule           string   `json:"stop_rule"`
+	BudgetUSD          float64  `json:"budget_usd"`
 	Executor           string   `json:"executor"`
 	SpecJSON           string   `json:"spec"`
 	SpecSHA256         string   `json:"spec_sha256,omitempty"`
@@ -81,10 +81,10 @@ type ExperimentPlan struct {
 	ReviewedAt         string   `json:"reviewed_at,omitempty"`
 	ApprovalConsumedAt string   `json:"approval_consumed_at,omitempty"`
 	Status             string   `json:"status"`
-	JobID            string   `json:"job_id,omitempty"`
-	ResultJSON       string   `json:"result,omitempty"`
-	CreatedAt        string   `json:"created_at"`
-	UpdatedAt        string   `json:"updated_at"`
+	JobID              string   `json:"job_id,omitempty"`
+	ResultJSON         string   `json:"result,omitempty"`
+	CreatedAt          string   `json:"created_at"`
+	UpdatedAt          string   `json:"updated_at"`
 }
 
 var ErrPlanNotFound = errors.New("experiment plan not found")

@@ -13,6 +13,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { MetaProposal } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
+import { Button } from '@/components/ui/Button';
 
 // U1-d: human-approval surface for meta-search strategy proposals.
 // pending_approval → Approve / Reject (reject confirms: it closes the
@@ -99,13 +100,9 @@ export function MetasearchPanel() {
     <div className="w-full rounded-card border border-border bg-surface p-4 space-y-2" aria-label="Meta-search proposals">
       <div className="flex items-center justify-between">
         <span className="text-label font-semibold text-text">Strategy proposals · human approval</span>
-        <button
-          type="button"
-          onClick={() => load()}
-          className="px-2 py-1 rounded-control-compact bg-fill hover:bg-fill-hover border border-border text-[12px] text-label-secondary"
-        >
+        <Button size="compact" onClick={() => void load()}>
           Refresh
-        </button>
+        </Button>
       </div>
       {writeSettlementLabel(settlement.write) && (
         <p role="status" className="text-[12px] font-code text-label-secondary">{writeSettlementLabel(settlement.write)}</p>
@@ -116,7 +113,7 @@ export function MetasearchPanel() {
       {loadFailed && (
         <div role="alert" className="flex items-center justify-between gap-2 rounded-row border border-warning-edge bg-warning-wash px-2.5 py-1.5 text-[12px] text-warning-ink">
           <span>Meta-search proposals unavailable — backend did not answer.</span>
-          <button type="button" onClick={() => void load()} className="px-2 py-0.5 rounded-control-compact bg-surface border border-warning-edge text-warning-ink">Retry</button>
+          <Button size="compact" onClick={() => void load()}>Retry</Button>
         </div>
       )}
       {proposals !== null && proposals.length === 0 && (
@@ -133,36 +130,36 @@ export function MetasearchPanel() {
               <span className="flex items-center gap-1.5 shrink-0">
                 {p.status === 'pending_approval' && (
                   <>
-                    <button
-                      type="button"
+                    <Button
+                      size="compact"
+                      variant="primary"
                       disabled={isBusy}
                       onClick={() => act(p.id, 'approve')}
                       aria-label={`Approve proposal ${p.id}`}
-                      className="px-2 py-1 rounded-control-compact bg-success-wash border border-success-edge text-success-ink hover:opacity-90 disabled:opacity-40"
                     >
                       Approve
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="compact"
+                      danger
                       disabled={isBusy}
                       onClick={() => setRejectDraft(p.id)}
                       aria-label={`Reject proposal ${p.id}`}
-                      className="px-2 py-1 rounded-control-compact bg-danger-wash border border-danger-edge text-danger-ink hover:opacity-90 disabled:opacity-40"
                     >
                       Reject
-                    </button>
+                    </Button>
                   </>
                 )}
                 {p.status === 'approved' && (
-                  <button
-                    type="button"
+                  <Button
+                    size="compact"
+                    variant="primary"
                     disabled={isBusy}
                     onClick={() => act(p.id, 'apply')}
                     aria-label={`Apply proposal ${p.id}`}
-                    className="px-2 py-1 rounded-control-compact bg-info-wash border border-info-edge text-info-ink hover:opacity-90 disabled:opacity-40"
                   >
                     Apply
-                  </button>
+                  </Button>
                 )}
               </span>
             </div>

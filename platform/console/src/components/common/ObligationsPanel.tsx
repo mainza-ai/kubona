@@ -22,8 +22,13 @@ export function ObligationsPanel({ sessionId }: ObligationsPanelProps = {}) {
   const [write, setWrite] = useState<WriteSettlement>(IDLE_WRITE);
 
   useEffect(() => {
-    setAcknowledgedIds({});
-    setWrite(IDLE_WRITE);
+    let live = true;
+    queueMicrotask(() => {
+      if (!live) return;
+      setAcknowledgedIds({});
+      setWrite(IDLE_WRITE);
+    });
+    return () => { live = false; };
   }, [sessionId]);
 
   const acknowledgeAnomaly = async (obId: string, subjectKind: string, reasons: string[]) => {
