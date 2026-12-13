@@ -865,7 +865,11 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
             );
           })()}
 
-          <PublicationPreview sessionId={sessionId} detail={selected} />
+          <PublicationPreview
+            sessionId={sessionId}
+            detail={selected}
+            onUpdated={(next) => { setSelected(next); void refreshList(); }}
+          />
 
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-label">
             <div><dt className="text-muted">Content hash</dt><dd className="font-mono break-all">{selected.manuscript.content_hash}</dd></div>
