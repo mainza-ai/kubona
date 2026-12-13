@@ -671,7 +671,7 @@ export function useCopilotChat({
         } else {
           setMessages((prev) => prev.filter((m) => m.id !== liveId));
           chatWrite.unknown(writeId, 'unary reply not confirmed');
-          setErrorMessage('AI engine did not respond. Check the model in Sovereign settings (dock → mesh → settings).');
+          setErrorMessage('AI engine did not respond. Check the model in Settings (Command Dock → Settings).');
         }
       } catch (err: unknown) {
         if (!mountedRef.current) return;

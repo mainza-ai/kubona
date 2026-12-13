@@ -64,7 +64,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
         {loops.length} loop{loops.length === 1 ? '' : 's'} · {running} running<span className="hidden xl:inline"> · {paused} paused</span>
       </span>
       {readOnly && (
-        <span className="hidden xl:inline shrink-0 text-muted" title="Read-only access: sign in through Mesh → Labs for live loops and writes">
+        <span className="hidden xl:inline shrink-0 text-muted" title="Read-only access: sign in through Operations → Laboratories for live loops and writes">
           · read-only
         </span>
       )}

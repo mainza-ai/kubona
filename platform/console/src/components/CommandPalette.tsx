@@ -220,7 +220,7 @@ export function CommandPalette({
     },
     {
       id: 'guardrails',
-      title: 'Autonomy Cockpit & Guardrails (Spend, Rings & Mandates)',
+      title: 'Guardrails (Spend, Rings & Mandates)',
       category: 'Mesh & Governance',
       shortcut: SHORTCUTS.sentinelGuardrails,
       icon: SlidersHorizontal,
