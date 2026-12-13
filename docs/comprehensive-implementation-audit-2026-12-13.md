@@ -88,3 +88,32 @@ master plan. No ratchet baseline, coverage floor, or contract check is loosened.
 - The full local gates and both hosted workflows are green at the final SHA.
 - The report records measured outcomes; residual limitations, if any, are
   stated as limitations rather than hidden as partials.
+
+## Remediation outcome (same day)
+
+Every finding above is closed by code with a red-first acceptance test, not by
+re-labeling the item. Commits: `2ac34ab8` (Go/schema), `5556009c` (Python
+bridge), `2b3702c0` (console/contracts), `096ca87b` (Ruff + CI-generated
+baselines).
+
+| Finding | Acceptance evidence |
+|---|---|
+| B-02 / J-01–J-02 | n=5 CDR integration test calibrates M3 (2 circuits), mitigates each QWC group, records `readout_mode=m3`, and asserts `already_transpiled=True`; >10 qubits selects the stated vendor-TREX fallback; `execution_time_ms > 0` and claimability basis pinned. |
+| C-10 / J-03 | `pkg/labworker` executes a review follow-up, heartbeats through a handler longer than the lease, marks unsupported types failed, and `/api/ops/lab-worker` reports completed/failed/queue depth. |
+| F-05 / J-04 | Claim summary round-trips through schema 32 and the API; G6 badge renders; Gate 4–6 options include persisted `qecRuns` and five manual id fields. |
+| F-06 / J-05 | A 2-input/2-output table serializes `outputs:[2,3]` and renders the grid; promotion selects resolved ledger runs and posts their ids. |
+| F-09 / J-06 | A settled `vqe_run` attaches through the picker (canonical `completed` fix); chemistry fields compile to one conditions object with no QEC keys. |
+| F-10 / J-07 | Candidate count/residual are derived from frontier/runs; EIG posts derived candidates; protocol selection fills the spec; the verdict renders labeled `verdict`/`e_value` fields, not JSON. |
+| F-13 / J-08 | A 40-node graph renders through the shared DAG layout; QEC plan defaults carry `code_family/distance` (no H2); knowledge create→retract round-trips with a foreign-tenant 404. |
+| F-15 / J-09 | H2O renders 3 atoms at 104.5°; XYZ parses 3 atoms/2 bonds; unknown/QEC targets refuse and never substitute H2. |
+| F-16 / J-10 | The QEC observatory renders the measured LER-over-(p,d) terrain and an honest empty state; ball-and-stick uses the shared geometry. |
+| F-18 / J-11 | Round filter scopes the transcript, long turns expand, and resume posts the rebuttal in the prompt. |
+| F-22 / J-12 | The circuit preview renders; jurisdictions/export class come from the settings payload end-to-end. |
+| F-23 / J-13 | Selecting `catalog_not_wired` opens a typed confirmation; cancel leaves the selection unchanged. |
+| F-24 / J-14 | The sovereign filter changes tier counts and rows together; unreported queue depth renders an N/A badge. |
+
+**Verification:** schema 32 restore drill clean (`sessions=425 jobs=1161
+events=14932 claims=413`, identical backup/restore sha256); CI 23/23 on
+`49150474657` and Console E2E green on `49150474740` at `096ca87b`; Go full
+suite green; console 435 node / 863 browser; runtime budget 3/3; Ruff
+hold-the-line green. The master plan now reads **160 `[x]`, 0 `[~]`, 0 `[ ]`**.
