@@ -11972,7 +11972,9 @@
       }
     }
   },
-  "x-kubona-unmodeled-functions": [],
+  "x-kubona-unmodeled-functions": [
+    "importSessionBibliographyBibtex"
+  ],
   "x-kubona-client-only-functions": [
     "apiFetch",
     "configureApiBase",
