@@ -137,6 +137,7 @@ export const RESPONSE_SCHEMAS = {
   'skills.toggle': obj({ ok: bool, name: str, enabled: bool }),
   'skills.install': obj({ ok: bool, name: str }),
   'skills.remove': obj({ ok: bool, name: str, removed: bool }),
+  'skills.body': obj({ name: str, body: str, sections: arr(str) }),
   'claim.provenance': obj({
     ok: bool,
     claim: any,
