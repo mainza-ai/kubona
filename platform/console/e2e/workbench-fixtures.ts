@@ -92,7 +92,17 @@ export async function mockApi(
     if (path === '/api/auth/whoami') return json({ authenticated: false });
     if (path === '/api/sessions/perf-session') return json(session());
     if (path === '/api/loops') return json({ loops: loops(counts.loops) });
-    if (path === '/api/jobs') return json({ jobs: jobs(counts.jobs) });
+    if (path === '/api/jobs') {
+      const rows = jobs(counts.jobs);
+      return json({ total: rows.length, jobs: rows });
+    }
+    if (path === '/api/agents/custom') return json({ ok: true, agents: [] });
+    if (/^\/api\/sessions\/[^/]+\/tool-approvals$/.test(path)) {
+      return json({
+        session_id: 'perf-session', pending: [], recent: [],
+        counts: { pending: 0, approved: 0, denied: 0, used: 0, expired: 0 },
+      });
+    }
     if (path === '/api/obligations/open') return json({ obligations: obligations(counts.obligations) });
     if (path === '/api/tasks') return json({ tasks: [] });
     if (path === '/api/events') return json({ events: [] });

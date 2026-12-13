@@ -421,8 +421,9 @@ test.describe('real experiment scenarios', () => {
     await chat.fill('Propose a launchable VQE experiment for H2 at 0.7414 A with 1024 shots. Do not execute it yet.');
     await page.getByRole('button', { name: /Send to copilot|Send directive/ }).click();
 
-    await expect(page.getByText('LAUNCHABLE PROPOSAL')).toBeVisible({ timeout: 420_000 });
-    const card = page.getByText('LAUNCHABLE PROPOSAL').locator('xpath=..').locator('xpath=..');
+    const proposalBadge = page.getByText('LAUNCHABLE PROPOSAL', { exact: true });
+    await expect(proposalBadge).toBeVisible({ timeout: 420_000 });
+    const card = proposalBadge.locator('xpath=..').locator('xpath=..');
     await expect(card).toContainText(/H2|Hydrogen/i);
     await expect(card).toContainText(/\$|anchor/i);
 
@@ -491,14 +492,15 @@ test.describe('real experiment scenarios', () => {
       || /job[:\s`]+([0-9a-f]{8})/i.exec(content);
     if (jobMatch) {
       const jobId = jobMatch[1];
-      const job = await page.evaluate(async ({ base, token, jobId }) => {
-        const res = await fetch(`${base}/api/jobs/${jobId}`,
+      const job = await page.evaluate(async ({ base, token, sessionId, jobId }) => {
+        const res = await fetch(`${base}/api/jobs/${jobId}?session_id=${encodeURIComponent(sessionId)}`,
           { headers: { Authorization: `Bearer ${token}` } });
         return { status: res.status, body: await res.json().catch(() => null) };
-      }, { base, token, jobId });
+      }, { base, token, sessionId, jobId });
       expect(job.status, JSON.stringify(job)).toBe(200);
+      const jobRecord = ((job.body as { job?: Record<string, unknown> } | null)?.job ?? job.body) as Record<string, unknown> | null;
       const terminal = ['completed', 'failed', 'cancelled'];
-      expect(terminal, JSON.stringify(job.body)).toContain(String(job.body?.status ?? '').toLowerCase());
+      expect(terminal, JSON.stringify(job.body)).toContain(String(jobRecord?.status ?? '').toLowerCase());
     }
   });
 });

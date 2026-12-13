@@ -363,7 +363,10 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
             </span>
           )}
         </div>
-        <div className="text-label text-text font-medium">{p.target}</div>
+        <div className="text-label text-text font-medium">
+          {p.target}
+          {p.molecule && p.molecule !== p.target ? ` · ${p.molecule}` : ''}
+        </div>
         <div className="grid grid-cols-2 gap-2 text-[12px] font-code text-muted">
           <div>
             <span className="text-faint block">Tier</span>

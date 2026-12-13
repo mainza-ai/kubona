@@ -47,6 +47,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cycleReport, setCycleReport] = useState<Record<string, unknown> | null>(null);
   const [authBlocked, setAuthBlocked] = useState(false);
+  const [needsSession, setNeedsSession] = useState(false);
 
   // Post envelope composer
   const [envDomain, setEnvDomain] = useState<'qec' | 'chemistry' | 'optimization' | 'math' | 'general'>('general');
@@ -80,6 +81,13 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         }
       }
       setAuthBlocked(false);
+      if (!sessionId && !hasOperatorBearer()) {
+        setNeedsSession(true);
+        setMessages([]);
+        setTasks([]);
+        return;
+      }
+      setNeedsSession(false);
       const [m, t] = await Promise.all([
         fetchLabBoard({
           session_id: sessionId || undefined,
@@ -347,6 +355,11 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         </div>
       </div>
 
+      {needsSession && (
+        <div role="status" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink">
+          Select or create a campaign to read the lab blackboard and task queue. Unscoped reads are refused in multi-lab mode.
+        </div>
+      )}
       {authBlocked && (
         <div role="status" data-testid="board-auth-notice" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink">
           Sign in to a Lab (Operations → Laboratories) to inspect the blackboard and task queue in this multi-lab deployment.

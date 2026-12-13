@@ -3707,6 +3707,12 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	if multiProposal {
 		display += "\n\n⚠️ Multiple proposals generated — ambiguous intent, none kept. Resubmit one."
 	}
+	// Streaming is the console's primary chat path. Mirror the non-streaming
+	// fallback so a model that emits only tool calls still yields an explicitly
+	// attributed server-fallback proposal instead of a dead turn with no card.
+	if proposalJSON == nil && !multiProposal {
+		proposalJSON = s.fallbackProposal(req.Content, raw)
+	}
 	preSummary := display
 	display = sanitizeCopilotReply(display)
 	display = ensureAssistantText(display, observations, proposalJSON != nil)

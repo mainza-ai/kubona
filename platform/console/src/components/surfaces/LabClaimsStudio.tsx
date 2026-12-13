@@ -34,6 +34,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [claims, setClaims] = useState<LabClaimRecord[]>([]);
   const [disputes, setDisputes] = useState<LabDisputeRecord[]>([]);
   const [authBlocked, setAuthBlocked] = useState(false);
+  const [needsSession, setNeedsSession] = useState(false);
   const [includeHistorical, setIncludeHistorical] = useState(false);
   const [includeProposed, setIncludeProposed] = useState(false);
   const [tableFilter, setTableFilter] = useState('');
@@ -115,6 +116,15 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         }
       }
       setAuthBlocked(false);
+      if (!sessionId && !hasOperatorBearer()) {
+        setClaims([]);
+        setDisputes([]);
+        setQecRuns([]);
+        setNeedsSession(true);
+        setLoading(false);
+        return;
+      }
+      setNeedsSession(false);
       const [c, d, runs] = await Promise.all([
         fetchLabClaims({
           session_id: sessionId || undefined,
@@ -301,6 +311,11 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
         </div>
       </div>
 
+      {needsSession && (
+        <div role="status" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink">
+          Select or create a campaign to read lab claims and disputes. Unscoped reads are refused in multi-lab mode.
+        </div>
+      )}
       {authBlocked && (
         <div role="status" data-testid="claims-auth-notice" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink">
           Sign in to a Lab (Operations → Laboratories) to load claims and disputes in this multi-lab deployment.
