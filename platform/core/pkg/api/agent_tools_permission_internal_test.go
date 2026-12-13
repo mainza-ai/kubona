@@ -42,9 +42,16 @@ func TestAskGateRequestsThenSpendsOneApproval(t *testing.T) {
 	policy.ToolPermissions = map[string]string{"write_tool": "ask"}
 
 	args := `{"x":1}`
-	if err := srv.gateToolDispatch(sess.ID, policy, nil, "write_tool", args); err == nil ||
-		!strings.Contains(err.Error(), "one-time approval") {
-		t.Fatalf("ask must hold the call, got %v", err)
+	askErr := srv.gateToolDispatch(sess.ID, policy, nil, "write_tool", args)
+	if askErr == nil || !strings.Contains(askErr.Error(), "one-time approval") {
+		t.Fatalf("ask must hold the call, got %v", askErr)
+	}
+	typed, ok := askErr.(*ToolApprovalRequiredError)
+	if !ok {
+		t.Fatalf("ask must be typed for tool_approval_required SSE, got %T", askErr)
+	}
+	if typed.ApprovalID == "" || typed.Tool != "write_tool" || len(typed.ArgsHash) != 64 || typed.ArgsPreview == "" {
+		t.Fatalf("typed approval payload incomplete: %+v", typed)
 	}
 	if n := countEvents(t, l, sess.ID, "tool_approval_requested"); n != 1 {
 		t.Fatalf("one request event, got %d", n)

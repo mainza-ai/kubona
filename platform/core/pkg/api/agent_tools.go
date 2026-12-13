@@ -1590,6 +1590,18 @@ loop:
 			callSource = "dsml"
 		}
 		hist = append(hist, llm.ChatMessage{Role: "assistant", Content: "", ToolCalls: calls})
+		// C-05: every attempt announces tool_start BEFORE any dispatch, with a
+		// digest/preview instead of raw arguments, so parallel read-only calls
+		// no longer appear to start after they finished.
+		if onEvent != nil {
+			for _, c := range calls {
+				hash, preview, _ := toolCallDigest(c.Name, c.Arguments)
+				onEvent("tool_start", map[string]any{
+					"id": c.ID, "tool": c.Name, "round": round + 1,
+					"args_hash": hash, "args_preview": preview,
+				})
+			}
+		}
 		// Independent read-only calls run concurrently; every effectful or
 		// tainted batch stays sequential. Permission gates run BEFORE the
 		// parallel dispatch, so a denied tool is NEVER executed.
@@ -1600,6 +1612,16 @@ loop:
 			allowedCalls := make([]llm.ToolCall, 0, len(calls))
 			for i, c := range calls {
 				if gerr := s.gateToolDispatch(sessionID, policy, policyErr, c.Name, c.Arguments); gerr != nil {
+					if onEvent != nil {
+						if approval, ok := gerr.(*ToolApprovalRequiredError); ok {
+							onEvent("tool_approval_required", map[string]any{
+								"id": c.ID, "approval_id": approval.ApprovalID,
+								"tool": approval.Tool, "args_hash": approval.ArgsHash,
+								"args_preview":   approval.ArgsPreview,
+								"args_truncated": approval.ArgsTruncated,
+							})
+						}
+					}
 					parallel[i] = toolExecResult{err: gerr, blocked: true}
 					continue
 				}
@@ -1614,13 +1636,6 @@ loop:
 			}
 		}
 		for idx, c := range calls {
-			if onEvent != nil {
-				onEvent("tool_start", map[string]any{
-					"id":    c.ID,
-					"tool":  c.Name,
-					"round": round + 1,
-				})
-			}
 			var out any
 			var derr error
 			// B6: the taint state at dispatch time is auditable on the event.
@@ -1644,6 +1659,16 @@ loop:
 			// The parallel branch already gated every call above.
 			if derr == nil && parallel == nil {
 				derr = s.gateToolDispatch(sessionID, policy, policyErr, c.Name, c.Arguments)
+				if derr != nil && onEvent != nil {
+					if approval, ok := derr.(*ToolApprovalRequiredError); ok {
+						onEvent("tool_approval_required", map[string]any{
+							"id": c.ID, "approval_id": approval.ApprovalID,
+							"tool": approval.Tool, "args_hash": approval.ArgsHash,
+							"args_preview":   approval.ArgsPreview,
+							"args_truncated": approval.ArgsTruncated,
+						})
+					}
+				}
 			}
 			// Per-turn write bound: at most one simulator dispatch per
 			// turn. Further submit calls refuse with the bound stated —
