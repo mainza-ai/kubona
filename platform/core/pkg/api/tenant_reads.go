@@ -163,6 +163,13 @@ func (s *Server) authorizeKnownSession(w http.ResponseWriter, r *http.Request, s
 	if !s.authorizeSessionRead(w, r, sess) {
 		return nil, false
 	}
+	// E-01: a viewer member may read but may not mutate the lab.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		if role, ok := s.requestRole(r); ok && role == "viewer" {
+			WriteAPIError(w, "forbidden", "viewer role cannot write: ask an owner/admin to elevate the member", map[string]any{"role": role})
+			return nil, false
+		}
+	}
 	return sess, true
 }
 

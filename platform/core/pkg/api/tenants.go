@@ -291,6 +291,9 @@ func (s *Server) handleTenantAdminKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTenantCeiling(w http.ResponseWriter, r *http.Request) {
+	if !s.requireOperatorRole(w, r, "changing the tenant ceiling") {
+		return
+	}
 	if r.Method != http.MethodPost {
 		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
 		return
