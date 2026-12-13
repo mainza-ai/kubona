@@ -9,6 +9,7 @@ import { LabOpsPanel } from '@/components/common/LabOpsPanel';
 import { AuthPanel } from '@/components/common/AuthPanel';
 import { CreateLabPanel } from '@/components/common/CreateLabPanel';
 import { TenantGrantPanel } from '@/components/common/TenantGrantPanel';
+import { LabMembersPanel } from '@/components/common/LabMembersPanel';
 import { KeyRecoveryPanel } from '@/components/common/KeyRecoveryPanel';
 import { SessionRefundPanel } from '@/components/common/SessionRefundPanel';
 
@@ -191,6 +192,7 @@ export function LabsView() {
         <summary className="cursor-pointer text-label font-semibold text-text">Advanced lab administration</summary>
         <div className="mt-3 space-y-3">
           <CreateLabPanel onCreated={reload} />
+          <LabMembersPanel labs={labs} />
           <TenantGrantPanel labs={labs} />
           <KeyRecoveryPanel labs={labs} />
           <SessionRefundPanel labs={labs} sessions={sessions} />
