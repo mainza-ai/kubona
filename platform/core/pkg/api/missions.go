@@ -1828,7 +1828,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			if paperOut.FoldedCard != nil {
 				stepRow.FoldedCard, _ = json.Marshal(paperOut.FoldedCard)
 			}
-		} else if anchored, handled := s.runMissionExperimentJob(r.Context(), sessionID, row.Domain, nextIdx, body.Payload); handled {
+		} else if anchored, handled := s.runMissionExperimentJob(r.Context(), sessionID, mid, row.Objective, row.TenantID, row.Domain, nextIdx, body.Payload); handled {
 			stepRow.Status = anchored.Status
 			if anchored.Summary != "" {
 				stepRow.Summary = anchored.Summary
@@ -2176,7 +2176,7 @@ func (s *Server) executeSingleMissionStep(
 		if paperOut.FoldedCard != nil {
 			stepRow.FoldedCard, _ = json.Marshal(paperOut.FoldedCard)
 		}
-	} else if anchored, handled := s.runMissionExperimentJob(ctx, sessionID, row.Domain, nextIdx, payload); handled {
+	} else if anchored, handled := s.runMissionExperimentJob(ctx, sessionID, mid, row.Objective, row.TenantID, row.Domain, nextIdx, payload); handled {
 		stepRow.Status = anchored.Status
 		if anchored.Summary != "" {
 			stepRow.Summary = anchored.Summary

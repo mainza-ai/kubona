@@ -1107,7 +1107,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			var out *missionJobOutcome
 			if row.Domain == "paper" {
 				out = s.runPaperMissionStep(ctx, a.SessionID, a.MissionID, nextIdx, doc, a.Payload)
-			} else if anchored, handled := s.runMissionExperimentJob(ctx, a.SessionID, row.Domain, nextIdx, a.Payload); handled {
+			} else if anchored, handled := s.runMissionExperimentJob(ctx, a.SessionID, a.MissionID, row.Objective, row.TenantID, row.Domain, nextIdx, a.Payload); handled {
 				out = anchored
 			} else {
 				return nil, fmt.Errorf("domain %q requires HTTP /step with bridge runner", row.Domain)

@@ -191,29 +191,58 @@ func missionResultEvidence(domain, jobType, jobID, status string, result map[str
 	return ev
 }
 
-// runMissionExperimentJob executes experiment/QEC mission steps on the real
-// job rail and waits a bounded time for the local simulator. handled=false
-// means the domain has no job adapter (math/advantage/ml keep the bridge path).
+// runMissionExperimentJob executes every non-paper mission domain on the real
+// job rail and waits a bounded time for the result. experiment/qec keep their
+// typed local-simulator job kinds; math/ml/advantage dispatch the bridge
+// mission_step worker as a ledger job so their evidence is replayable too.
+// handled=false means the domain has no server-owned adapter.
 func (s *Server) runMissionExperimentJob(
 	ctx context.Context,
 	sessionID string,
+	missionID string,
+	objective string,
+	tenantID string,
 	domain string,
 	stepIndex int,
 	payload map[string]any,
 ) (*missionJobOutcome, bool) {
-	if domain != "experiment" && domain != "qec" {
-		return nil, false
-	}
-	spec := missionSpecForStep(domain, payload)
+	var spec map[string]any
+	var jobType string
 	kind := ""
-	if raw, ok := spec["kind"].(string); ok {
-		kind = strings.ToLower(strings.TrimSpace(raw))
+	switch domain {
+	case "experiment", "qec":
+		spec = missionSpecForStep(domain, payload)
+		if raw, ok := spec["kind"].(string); ok {
+			kind = strings.ToLower(strings.TrimSpace(raw))
+		}
+	case "math", "ml", "advantage":
+		jobType = "mission_step"
+		kind = "mission_step"
+		spec = map[string]any{
+			"kind":       "mission_step",
+			"mission_id": missionID,
+			"domain":     domain,
+			"objective":  objective,
+			"step_index": stepIndex,
+			"tenant_id":  tenantID,
+			"payload":    payload,
+		}
+		if v, ok := payload["budget_usd"].(float64); ok && v > 0 && v <= 5.0 {
+			spec["max_cost_usd"] = v
+		} else {
+			spec["max_cost_usd"] = 1.0
+		}
+	default:
+		return nil, false
 	}
 	budget := 1.0
 	if v, ok := payload["budget_usd"].(float64); ok && v > 0 && v <= 5.0 {
 		budget = v
 	}
-	jobType, err := validateExperimentRequest(spec, kind, budget)
+	var err error
+	if jobType == "" {
+		jobType, err = validateExperimentRequest(spec, kind, budget)
+	}
 	if err != nil {
 		return &missionJobOutcome{
 			Status:  "failed",
@@ -333,6 +362,32 @@ func (s *Server) runMissionExperimentJob(
 			outcome.Status = "blocked"
 			outcome.Reason = "job completed without a recorded result"
 			outcome.Evidence["measured"] = false
+		}
+		// math/ml/advantage return their own honest status. A blocked or failed
+		// worker must not be promoted to completed just because the job row
+		// settled.
+		if rs, _ := result["status"].(string); rs != "" && rs != "completed" && rs != "success" {
+			outcome.Status = rs
+			if rsn, _ := result["reason"].(string); strings.TrimSpace(rsn) != "" {
+				outcome.Reason = strings.TrimSpace(rsn)
+			}
+			if sum, _ := result["summary"].(string); strings.TrimSpace(sum) != "" {
+				outcome.Summary = strings.TrimSpace(sum)
+			}
+		}
+		if ev, ok := result["evidence"].(map[string]any); ok {
+			for k, v := range ev {
+				switch k {
+				case "domain", "job_id", "job_type", "evidence_mode", "job_status":
+					// Go owns the ledger anchor; the worker cannot relabel it.
+					continue
+				}
+				outcome.Evidence[k] = v
+			}
+			if measured, ok := ev["measured"].(bool); ok && !measured && outcome.Status == "completed" {
+				outcome.Status = "blocked"
+				outcome.Reason = firstNonEmpty(outcome.Reason, "job result carries no measured evidence")
+			}
 		}
 	case pb.JobStatus_JOB_STATUS_FAILED, pb.JobStatus_JOB_STATUS_CANCELLED:
 		outcome.Status = "failed"
