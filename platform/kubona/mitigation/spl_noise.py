@@ -1,13 +1,13 @@
 """IBM Runtime Sparse Pauli-Lindblad (SPL) Noise Learning + PEA / PEC (Open Plan Job-Mode Native).
 
-Uses ``qiskit-ibm-runtime >= 0.50`` client-side ``Estimator`` and ``NoiseLearnerV3``
+Uses ``qiskit-ibm-runtime >= 0.50`` client-side ``Estimator`` and ``NoiseLearner``
 strictly in **Job Mode** (``mode=backend``, never ``Session``) so workloads execute
 cleanly on both IBM Open Plan and Pay-As-You-Go instances.
 
 Workflow:
   1. Transpile circuit once to backend ISA on Kubona's calibrated physical layout.
   2. Discover unique 2Q ISA layers (``estimator.find_unique_layers``) and learn
-     their Sparse Pauli-Lindblad noise models via ``NoiseLearnerV3(mode=backend)``.
+     their Sparse Pauli-Lindblad noise models via ``NoiseLearner(mode=backend)``.
   3. Compute exact total PEC sampling overhead ``gamma = prod_l gamma_l``; fail
      closed before Estimator submission if ``method == "PEC"`` and
      ``gamma > max_overhead``.
@@ -77,6 +77,7 @@ def run_estimator_spl_mitigation(
     service_factory: Callable[[], Any] | None = None,
     estimator_factory: Callable[[Any], Any] | None = None,
     noise_learner_factory: Callable[[Any], Any] | None = None,
+    deferred: bool = False,
 ) -> dict[str, Any]:
     """Execute IBM Runtime Sparse Pauli-Lindblad ``PEA`` or ``PEC`` in Job Mode.
 
@@ -150,6 +151,18 @@ def run_estimator_spl_mitigation(
         persist_vendor_job(nl_job_id)
     except Exception:
         pass
+    if deferred:
+        # D-06: do not block the RPC on NoiseLearner. The caller persists the
+        # handle and resumes the estimator stage when the vendor job is DONE.
+        return {
+            "ok": True,
+            "deferred": True,
+            "stage": "noise_learning",
+            "method": mode,
+            "noise_learner_job_id": nl_job_id,
+            "backend": str(getattr(backend, "name", backend_name or "ibm-qiskit")),
+            "layout": layout_summary,
+        }
     nl_result = nl_job.result()
     learned_model = nl_result
     learned_gamma, layer_summaries = _extract_spl_overhead(nl_result)
@@ -175,11 +188,52 @@ def run_estimator_spl_mitigation(
     # 2. Build client-side Estimator in Job Mode (Open Plan compatible; NEVER Session!)
     if estimator_factory is not None:
         estimator = estimator_factory(backend)
+        baseline_estimator = estimator_factory(backend)
     else:
         from qiskit_ibm_runtime import Estimator
         estimator = Estimator(mode=backend)
+        baseline_estimator = Estimator(mode=backend)
 
-    # 3. Run baseline (unmitigated) Estimator PUB for paired raw-vs-mitigated CI
+    # 3. Ordered, unmitigated baseline PUB. PEC consumes shot-noise-dominated
+    # raw data that no metadata exposes (PEA's zne noise_factor=1.0 series is
+    # not a PEC baseline), so this run is explicit for both modes and gives a
+    # real paired difference CI.
+    base_opts = getattr(baseline_estimator, "options", None)
+    if base_opts is not None:
+        if hasattr(base_opts, "default_precision"):
+            base_opts.default_precision = float(precision)
+        base_res_opts = getattr(base_opts, "resilience", None)
+        if base_res_opts is not None:
+            for flag in ("pec_mitigation", "zne_mitigation", "measure_mitigation"):
+                if hasattr(base_res_opts, flag):
+                    setattr(base_res_opts, flag, False)
+            if hasattr(base_res_opts, "layer_noise_model"):
+                base_res_opts.layer_noise_model = None
+        tw = getattr(base_opts, "twirling", None)
+        if tw is not None:
+            if hasattr(tw, "enable_gates"):
+                tw.enable_gates = True
+            if hasattr(tw, "enable_measure"):
+                tw.enable_measure = True
+            if hasattr(tw, "num_randomizations"):
+                tw.num_randomizations = int(num_randomizations)
+            if hasattr(tw, "strategy"):
+                tw.strategy = "active-accum"
+    base_job = baseline_estimator.run([(isa_qc, isa_obs)])
+    base_job_id = str(base_job.job_id())
+    try:
+        from kubona.hardware_pin import persist_vendor_job
+        persist_vendor_job(base_job_id)
+    except Exception:
+        pass
+    base_result = base_job.result()
+    base_pub = base_result[0]
+    explicit_raw_elec = float(base_pub.data.evs)
+    explicit_raw_se = float(base_pub.data.stds)
+    base_usage = 0.0
+    u_base = _extract_usage_seconds(base_job, retry_attempts=0 if service_factory is not None else 4)
+    if u_base is not None:
+        base_usage = float(u_base)
     opts = getattr(estimator, "options", None)
     if opts is not None:
         if hasattr(opts, "default_precision"):
@@ -248,19 +302,19 @@ def run_estimator_spl_mitigation(
         est_usage = float(u_est)
 
     # Extract raw/unmitigated reference if exposed by PEA noise_factor=1.0 metadata
-    raw_elec = None
-    raw_se = None
+    raw_elec = explicit_raw_elec
+    raw_se = explicit_raw_se
     res_meta = pub_meta.get("resilience", {}) if isinstance(pub_meta.get("resilience"), dict) else {}
     if isinstance(res_meta.get("zne"), dict):
         evs_by_nf = res_meta["zne"].get("evs_noise_factors") or res_meta["zne"].get("evs")
         stds_by_nf = res_meta["zne"].get("stds_noise_factors") or res_meta["zne"].get("stds")
-        if isinstance(evs_by_nf, (list, tuple)) and evs_by_nf:
+        if isinstance(evs_by_nf, (list, tuple)) and evs_by_nf and raw_elec is None:
             raw_elec = float(evs_by_nf[0])
-        if isinstance(stds_by_nf, (list, tuple)) and stds_by_nf:
+        if isinstance(stds_by_nf, (list, tuple)) and stds_by_nf and raw_se is None:
             raw_se = float(stds_by_nf[0])
 
     total_energy = float(mit_elec + float(constant_energy))
-    total_usage = float(nl_usage + est_usage)
+    total_usage = float(nl_usage + base_usage + est_usage)
     diff_ha = (mit_elec - raw_elec) if raw_elec is not None else 0.0
     diff_se = math.sqrt(mit_se * mit_se + (raw_se * raw_se if raw_se is not None else 0.0))
     diff_ci = Z95 * diff_se
@@ -276,9 +330,10 @@ def run_estimator_spl_mitigation(
         "learned_gamma": learned_gamma,
         "layer_summaries": layer_summaries,
         "noise_learner_job_id": nl_job_id,
+        "baseline_estimator_job_id": base_job_id,
         "estimator_job_id": est_job_id,
         "hardware_job_id": est_job_id,
-        "hardware_job_ids": [j for j in (nl_job_id, est_job_id) if j],
+        "hardware_job_ids": [j for j in (nl_job_id, base_job_id, est_job_id) if j],
         "usage_seconds": total_usage,
         "actual_usd": provider._actual_usd(total_usage),
         "backend": str(getattr(backend, "name", backend_name or "ibm-qiskit")),
