@@ -86,6 +86,8 @@ type ChatMessage struct {
 	// C-08: persisted tool-call summaries so a reloaded transcript keeps its
 	// tool cards; full observation data is fetched by observation_id.
 	ToolCalls *json.RawMessage `json:"tool_calls,omitempty"`
+	// C-09: custom agent that produced this assistant turn (empty for copilot).
+	AgentID string `json:"agent_id,omitempty"`
 }
 
 type Manager struct {
@@ -433,6 +435,15 @@ func (m *Manager) AttachToolCalls(messageID string, calls []map[string]any) erro
 	return err
 }
 
+// AttachAgent records which custom agent produced a turn.
+func (m *Manager) AttachAgent(messageID, agentID string) error {
+	if messageID == "" || strings.TrimSpace(agentID) == "" {
+		return nil
+	}
+	_, err := m.ledger.DB().Exec(`UPDATE chat_messages SET agent_id = ? WHERE id = ?`, strings.TrimSpace(agentID), messageID)
+	return err
+}
+
 // maxTranscriptRows bounds a single session read. The LLM prompt is capped at
 // 40 messages / 48k chars anyway; loading an unbounded transcript to then
 // throw most of it away is pure heap pressure. Newest N are loaded and
@@ -440,7 +451,7 @@ func (m *Manager) AttachToolCalls(messageID string, calls []map[string]any) erro
 const maxTranscriptRows = 1000
 
 func (m *Manager) GetMessages(sessionID string) ([]ChatMessage, error) {
-	query := `SELECT id, session_id, role, content, proposal_json, created_at, duration_ms, usage_json, proposal_id, proposal_digest, citations_json, tool_calls_json FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`
+	query := `SELECT id, session_id, role, content, proposal_json, created_at, duration_ms, usage_json, proposal_id, proposal_digest, citations_json, tool_calls_json, agent_id FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`
 	rows, err := m.ledger.DB().Query(query, sessionID, maxTranscriptRows)
 	if err != nil {
 		return nil, err
@@ -458,7 +469,7 @@ func (m *Manager) GetMessages(sessionID string) ([]ChatMessage, error) {
 		var citationStr sql.NullString
 		var toolCallsStr sql.NullString
 		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &propStr, &msg.CreatedAt, &durMs, &usageStr,
-			&msg.ProposalID, &msg.ProposalDigest, &citationStr, &toolCallsStr); err != nil {
+			&msg.ProposalID, &msg.ProposalDigest, &citationStr, &toolCallsStr, &msg.AgentID); err != nil {
 			return nil, err
 		}
 		if citationStr.Valid {
