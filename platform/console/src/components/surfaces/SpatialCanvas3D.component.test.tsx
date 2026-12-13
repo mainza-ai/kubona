@@ -16,7 +16,7 @@ import type { CampaignState } from '@/types';
 // operator sees from props that were merely serialized. These assertions read
 // the rendered container in a real Chromium page (WebGL is available there, so
 // the live HUD mounts; the anchorless branch is still checked explicitly).
-type Call = { method: string; path: string };
+type Call = { method: string; path: string; body?: unknown };
 
 function ok(payload: unknown) {
   return { ok: true, status: 200, json: async () => payload };
@@ -57,6 +57,43 @@ const campaign = {
   target_system: 'H2',
   classical_anchor: { anchor_computed: true, fci_exact_energy: -1.137 },
   epistemics: { p_correlated: 0.92 },
+} as unknown as CampaignState;
+
+
+// Sealed prediction present; the evaluate rail is answered at the fetch
+// boundary so A-14 runs the real wrapper + contract path.
+function installSealedFetch(): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    const method = (init?.method ?? 'GET').toUpperCase();
+    calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'GET' && path === '/api/vault/predictions/latest') {
+      return ok({ ok: true, sealed: { prediction_hash: 'abc123def456', expected_mean: -1.137, expected_std: 0.005, quantity: 'energy' }, evaluation: null });
+    }
+    if (method === 'POST' && path === '/api/vault/predictions/evaluate') {
+      return ok({ ok: true, surprise_z: 0.1, surprise_ratio: 0.1, brier_score: 0.001, within_3sigma: true, level: 'normal' });
+    }
+    if (method === 'GET' && path === '/api/vault/predictions/calibration') {
+      return ok({ ok: true, authors: {}, evaluations: 0 });
+    }
+    if (method === 'GET' && path === '/api/vault/predictions/history') {
+      return ok({ ok: true, count: 0, predictions: [] });
+    }
+    if (method === 'POST' && path === '/api/ledger/export') {
+      return ok({ ok: true, events: [] });
+    }
+    return { ok: false, status: 404, json: async () => ({ error: `unexpected ${method} ${path}` }), text: async () => 'unexpected' };
+  });
+  return calls;
+}
+
+const measuredCampaign = {
+  session_id: 'sess-measured',
+  target_system: 'H2',
+  classical_anchor: { anchor_computed: true, fci_exact_energy: -1.137 },
+  epistemics: { p_correlated: 0.92 },
+  measurement: { method: 'vqe', energy: -1.137, job_id: 'job-42', fci_exact_energy: -1.137, uncertainty_mha: 1.2, delta_mha: 0.0 },
 } as unknown as CampaignState;
 
 const anchorless = {
@@ -144,6 +181,31 @@ describe('observatory anchor honesty (H1) in a real browser', () => {
     const text = screen.container.textContent ?? '';
     expect(text).toContain('ρ = 0.92');
     expect(text).not.toContain('UNVERIFIED terrain — illustrative');
+  });
+});
+
+
+describe('vault evaluation honesty (A-14) in a real browser', () => {
+  beforeAll(assertWebgl);
+
+  it('evaluates the latest settled ledger measurement without a pin and names its job', async () => {
+    const calls = installSealedFetch();
+    const screen = await render(<SpatialCanvas3D campaign={measuredCampaign} />);
+    // The HUD is a collapsed disclosure; open it directly (the animated canvas
+    // makes a real click unstable in the test viewport).
+    const hud = screen.container.querySelector('details');
+    if (hud) hud.open = true;
+    const btn = screen.getByRole('button', { name: 'Evaluate latest ledger measurement' });
+    await vi.waitFor(() => expect((btn.element() as HTMLButtonElement).disabled).toBe(false));
+    // The HUD panel overflows the test viewport; a DOM click still fires the real handler.
+    (btn.element() as HTMLButtonElement).click();
+    await vi.waitFor(() => {
+      const post = calls.find((c) => c.method === 'POST' && c.path === '/api/vault/predictions/evaluate');
+      expect(post).toBeTruthy();
+      const body = post?.body as Record<string, unknown>;
+      expect(body.job_id).toBe('job-42');
+      expect(body.measured_value).toBeCloseTo(-1.137, 6);
+    });
   });
 });
 
