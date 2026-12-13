@@ -456,6 +456,7 @@ func (s *Server) resolveLensOperation(sessionID, opID string) (map[string]any, e
 	if len(purged) > 0 {
 		record["purged_assets"] = purged
 	}
+	_ = s.ledger.UpsertLensOperation(opID, sessionID, "lens", "resolved", imageURLs)
 	_ = s.ledger.AppendEvent(sessionID, "annotation", map[string]any{
 		"session_id":   sessionID,
 		"text":         fmt.Sprintf("World Labs Atlas lens resolved: operation %s (%d frames)", opID, len(imageURLs)),

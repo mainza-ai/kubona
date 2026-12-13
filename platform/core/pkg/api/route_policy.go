@@ -262,6 +262,7 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/tenants/admin-key", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenants/ceiling", Methods: "POST", Class: RouteAuthBearer, Rationale: "Spend ceiling change: owner/admin role required; a researcher member is refused."},
 	{Pattern: "/api/lab-members", Methods: "GET,POST,DELETE", Class: RouteAuthBearer, Rationale: "Lab member CRUD: owner/admin role only, scoped to the caller's lab for cookie sessions."},
+	{Pattern: "/api/observatory/lens/local", Methods: "GET", Class: RouteAuthBearer, Rationale: "Serves a locally cached Atlas lens frame; owner-scoped, traversal-refusing, no upstream fetch."},
 	{Pattern: "/api/tenants/refund", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenants/autonomy", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenants/agentic-default", Methods: "GET,PUT", Class: RouteAuthBearer, Rationale: "Operator-owned default for the session agentic switch; a session policy overrides it. Tenant autonomy stays the authority boundary."},
