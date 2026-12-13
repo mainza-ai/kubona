@@ -126,8 +126,12 @@ describe('Preview Gallery (Surface 9) in a real browser', () => {
     expect(text).toContain('CASSCF(4e, 4o)');
     expect(text).toContain('No compiled circuit is recorded for this campaign.');
     expect(text).toContain('No comparator receipt');
-    expect(text).toContain('No shadow-tomography execution is recorded for this campaign.');
-    expect(text).toContain('No epistemic manifold geometry is recorded for this campaign.');
+    // F-19: the states widgets live only in the dedicated view (the old
+    // duplicate "unwired preview" disclosure is gone).
+    expect(text).not.toContain('unwired preview');
+    await screen.getByRole('button', { name: 'Quantum States' }).click();
+    await expect.poll(() => document.body.textContent ?? '').toContain('No shadow-tomography execution is recorded for this campaign.');
+    expect(document.body.textContent ?? '').toContain('No epistemic manifold geometry is recorded for this campaign.');
     expect(text).toContain('No mandate required');
     // No illustrative demo values may leak into the gallery.
     expect(text).not.toContain('14.8x');
