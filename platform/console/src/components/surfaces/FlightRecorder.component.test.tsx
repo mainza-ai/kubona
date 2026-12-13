@@ -108,3 +108,30 @@ describe('FlightRecorder measured points in a real browser', () => {
     expect(bodyText()).not.toContain('Iteration 30 of');
   });
 });
+
+describe('FlightRecorder domain neutrality (F-27)', () => {
+  it('never renders chemistry labels for a QEC campaign', async () => {
+    const qecCampaign = {
+      session_id: 'qec', research_goal: 'surface code', target_system: 'd=5 surface code',
+      trajectory: undefined, branches: [], epistemics: {}, notebook: {}, updated_at: '',
+    } as unknown as CampaignState;
+    await render(<FlightRecorder campaign={qecCampaign} />);
+    expect(bodyText()).not.toContain('Chemical Discrepancy');
+    expect(bodyText()).toContain('No chemistry metrics for this campaign');
+  });
+
+  it('offers event-type chips, export and an end-of-history state', async () => {
+    const events: LedgerEvent[] = [
+      { id: 1, timestamp: '2026-12-13T00:00:00Z', session_id: 's', event_type: 'job_completed', payload: {} },
+      { id: 2, timestamp: '2026-12-13T00:00:01Z', session_id: 's', event_type: 'job_completed', payload: {} },
+      { id: 3, timestamp: '2026-12-13T00:00:02Z', session_id: 's', event_type: 'claim_minted', payload: {} },
+    ];
+    const screen = await render(<FlightRecorder events={events} />);
+    await screen.getByText(/^Ledger history/).click();
+    await expect.poll(bodyText).toContain('End of loaded history (3 events)');
+    const chip = screen.getByRole('button', { name: 'job_completed 2' });
+    await chip.click();
+    await expect.poll(bodyText).toContain('(2 matched)');
+    expect(screen.getByRole('button', { name: 'Export JSON' })).toBeTruthy();
+  });
+});
