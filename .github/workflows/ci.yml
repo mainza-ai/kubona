@@ -641,6 +641,13 @@ jobs:
       - name: Console form ratchet
         working-directory: .
         run: node scripts/console-form-ratchet.mjs
+      # H-07: typography/number-format debt may only shrink.
+      - name: Console arbitrary text-size ratchet
+        working-directory: .
+        run: node scripts/console-text-arbitrary-ratchet.mjs --check
+      - name: Console raw toFixed ratchet
+        working-directory: .
+        run: node scripts/console-tofixed-ratchet.mjs --check
       # D8: react-test-renderer cannot test focus/keyboard/CSS. New files must
       # be *.component.test.tsx browser tests; the baseline may only shrink.
       - name: No new react-test-renderer tests
