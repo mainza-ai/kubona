@@ -562,3 +562,59 @@ def test_qaoa_refuses_bad_restart_count():
     res = run_qaoa(restarts=99)
     assert res["success"] is False
     assert "restarts" in res["error"]
+
+
+def test_parse_geometry_input_paths():
+    """B-06: one parser for atom|xyz|smiles with exactly-one-input refusal."""
+    from experiments import parse_geometry_input
+
+    atom, err = parse_geometry_input(atom="H 0 0 0; H 0 0 0.74")
+    assert err == "" and atom.startswith("H 0 0 0")
+    xyz, err = parse_geometry_input(xyz="2\ncomment\nH 0 0 0\nH 0 0 0.74\n")
+    assert err == "" and xyz.count("H") == 2 and ";" in xyz
+    smi, err = parse_geometry_input(smiles="O")
+    assert err == "" and smi.count(";") == 2  # water: O + 2 H
+    _, err = parse_geometry_input()
+    assert "exactly one" in err
+    _, err = parse_geometry_input(atom="H 0 0 0; H 0 0 1", smiles="O")
+    assert "exactly one" in err
+    _, err = parse_geometry_input(smiles="not-a-smiles[")
+    assert "invalid SMILES" in err
+
+
+def test_relaxation_supports_open_shell_and_allowlisted_basis():
+    """B-06: OH radical (spin=1) relaxes in 6-31g with an ROHF gradient."""
+    from experiments import _relax_geometry_hf
+
+    res = _relax_geometry_hf("O 0 0 0; H 0 0 0.97", "6-31g", 0, 1, 40)
+    assert res["success"] is True, res
+    assert "ROHF" in res["relaxation"]["method"]
+    assert "6-31g" in res["relaxation"]["method"]
+    # A basis outside the allowlist still refuses.
+    bad = _relax_geometry_hf("O 0 0 0; H 0 0 0.97", "made-up-basis", 0, 0, 2)
+    assert bad["success"] is False and "allowlist" in bad["error"]
+
+
+def test_generic_vqe_accepts_smiles_geometry():
+    """B-06: run_generic_vqe(smiles=...) resolves to a real 3D geometry."""
+    from experiments import run_generic_vqe
+
+    res = run_generic_vqe(atom="", smiles="O", basis="sto-3g", ncas=2, nelecas=2,
+                          layers=1, shots=128, max_iterations=2)
+    assert res["success"] is True, res
+    assert res["kind"] == "vqe"
+    assert res["energy_measured"] < 0
+
+
+def test_geometry_forwards_layers_to_final_vqe():
+    """B-06: the geometry rail used to drop `layers` before the final VQE."""
+    from experiments import run_geometry_optimization
+
+    res = run_geometry_optimization(
+        "custom",
+        atom="O 0 0 0; H 0.7586 0 0.5043; H -0.7586 0 0.5043",
+        ncas=4, nelecas=4, layers=3, shots=128, seed=7,
+        max_iterations=1, max_geometry_steps=20,
+    )
+    assert res["success"] is True, res
+    assert res["final_vqe"]["layers"] == 3

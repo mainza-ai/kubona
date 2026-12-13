@@ -3421,6 +3421,62 @@ def run_nature_vqe(
     }
 
 
+def parse_geometry_input(*, atom: str = "", smiles: str = "", xyz: str = "") -> tuple[str, str]:
+    """Resolve exactly one geometry input into a PySCF atom string.
+
+    Returns (atom_string, error). SMILES is converted through RDKit ETKDG with
+    a fixed seed (deterministic geometry), XYZ is converted verbatim, and atom
+    strings pass through after a shape check.
+    """
+    provided = [name for name, val in (("atom", atom), ("smiles", smiles), ("xyz", xyz)) if str(val or "").strip()]
+    if len(provided) != 1:
+        return "", "supply exactly one of atom, smiles or xyz"
+    if str(atom or "").strip():
+        txt = str(atom).strip()
+        if ";" not in txt:
+            return "", "atom geometry must be 'Sym x y z; Sym x y z; ...'"
+        return txt, ""
+    if str(xyz or "").strip():
+        lines = [ln.strip() for ln in str(xyz).splitlines() if ln.strip()]
+        if len(lines) < 2:
+            return "", "xyz geometry needs a count line and coordinates"
+        try:
+            n_atoms = int(lines[0])
+        except ValueError:
+            return "", "xyz first line must be the atom count"
+        body = lines[2:2 + n_atoms]
+        if len(body) != n_atoms:
+            return "", f"xyz declares {n_atoms} atoms but carries {len(body)}"
+        parts = []
+        for ln in body:
+            toks = ln.split()
+            if len(toks) < 4:
+                return "", f"xyz atom line needs symbol x y z: {ln!r}"
+            try:
+                float(toks[1])
+                float(toks[2])
+                float(toks[3])
+            except ValueError:
+                return "", f"xyz coordinates must be numeric: {ln!r}"
+            parts.append(f"{toks[0]} {toks[1]} {toks[2]} {toks[3]}")
+        return "; ".join(parts), ""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+    mol = Chem.MolFromSmiles(str(smiles).strip())
+    if mol is None:
+        return "", f"invalid SMILES {smiles!r}"
+    mol = Chem.AddHs(mol)
+    if AllChem.EmbedMolecule(mol, randomSeed=0x5EED) != 0:
+        return "", "RDKit could not embed a 3D geometry for the SMILES"
+    AllChem.MMFFOptimizeMolecule(mol, maxIters=200)
+    conf = mol.GetConformer()
+    parts = []
+    for i, a in enumerate(mol.GetAtoms()):
+        pos = conf.GetAtomPosition(i)
+        parts.append(f"{a.GetSymbol()} {pos.x:.10f} {pos.y:.10f} {pos.z:.10f}")
+    return "; ".join(parts), ""
+
+
 def run_generic_vqe(
     atom: str,
     basis: str = "sto-3g",
@@ -3433,6 +3489,8 @@ def run_generic_vqe(
     seed: int = 7,
     max_iterations: int = 80,
     mapper_mode: str = "jordan_wigner",
+    smiles: str = "",
+    xyz: str = "",
 ) -> dict[str, Any]:
     """Run a real active-space VQE for a caller-supplied PySCF geometry.
 
@@ -3443,6 +3501,10 @@ def run_generic_vqe(
     """
     if not HAS_NATURE or not HAS_QISKIT:
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing generic VQE"}
+    # B-06: one geometry parser for atom|SMILES|XYZ.
+    atom, geo_err = parse_geometry_input(atom=str(atom or ""), smiles=str(smiles or ""), xyz=str(xyz or ""))
+    if geo_err:
+        return {"success": False, "error": geo_err}
     from chemistry import BASIS_ALLOWLIST_V1
     basis_norm = str(basis or "sto-3g").strip().lower()
     if basis_norm not in BASIS_ALLOWLIST_V1:
@@ -3635,7 +3697,7 @@ def run_generic_vqe(
         "measurement_backend": "qiskit-aer-simulator",
         "measured": True,
         "limitations": (
-            "Caller-supplied geometry; closed-shell STO-3G only; "
+            "Caller-supplied geometry (atom|SMILES|XYZ); closed- or open-shell; allowlisted basis; "
             + ("" if e_full is not None else "CASCI active-space anchor only (spatial orbitals > 8 exceed local full-FCI cap); ")
             + "active-space CASCI is reported separately from the full-FCI anchor. "
             + "No geometry relaxation or basis extrapolation."
@@ -4086,23 +4148,22 @@ def run_repeated_vqe(
     }
 
 
-def _relax_geometry_rhf(
+def _relax_geometry_hf(
     atom: str,
     basis: str,
     charge: int,
     spin: int,
     max_steps: int,
 ) -> dict[str, Any]:
-    """Relax every nuclear coordinate with an analytic RHF gradient.
+    """Relax every nuclear coordinate with an analytic HF gradient.
 
-    This is a real multidimensional relaxation, but it is deliberately scoped:
-    the energy/gradient model is RHF/STO-3G, not a FCI gradient. The VQE claim
-    is made at the relaxed geometry and the relaxation method is reported.
+    Real multidimensional relaxation under the HF energy model (RHF for
+    closed shell, ROHF for open shell), never a FCI gradient. The VQE claim is
+    made at the relaxed geometry and the relaxation method is reported.
     """
-    if int(charge) != 0 or int(spin) != 0:
-        return {"success": False, "error": "multidimensional relaxation requires a neutral closed-shell molecule (charge=0, spin=0)"}
-    if str(basis).strip().lower() != "sto-3g":
-        return {"success": False, "error": "multidimensional relaxation currently supports basis=sto-3g only"}
+    from chemistry import BASIS_ALLOWLIST_V1
+    if str(basis).strip().lower() not in BASIS_ALLOWLIST_V1:
+        return {"success": False, "error": f"multidimensional relaxation basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}"}
     atom = str(atom or "").strip()
     if not atom or len(atom) > 2000 or ";" not in atom:
         return {"success": False, "error": "multidimensional relaxation requires an explicit PySCF atom geometry string"}
@@ -4131,18 +4192,21 @@ def _relax_geometry_rhf(
     def objective(x: np.ndarray) -> tuple[float, np.ndarray]:
         m = gto.M(atom=encode(np.asarray(x, dtype=float)), basis=str(basis),
                   charge=int(charge), spin=int(spin), verbose=0)
-        mf = scf.RHF(m)
+        # Open-shell systems need ROHF; a closed-shell RHF guess is invalid
+        # for an odd electron count.
+        mf = scf.RHF(m) if m.spin == 0 else scf.ROHF(m)
         mf.conv_tol = 1e-10
         mf.max_cycle = 200
         mf.run()
         if not mf.converged:
-            raise RuntimeError("RHF did not converge while evaluating the geometry")
+            raise RuntimeError("HF did not converge while evaluating the geometry")
         # PySCF nuclear gradients are returned in Hartree / Bohr while `x` is
         # optimized in Angstroms; convert dE/dR_Ang = (dE/dR_Bohr) / 0.529177210903.
         bohr_per_angstrom = 1.0 / 0.529177210903
-        g = np.asarray(grad.RHF(mf).kernel(), dtype=float).reshape(-1) * bohr_per_angstrom
+        grad_cls = grad.RHF if m.spin == 0 else grad.ROHF
+        g = np.asarray(grad_cls(mf).kernel(), dtype=float).reshape(-1) * bohr_per_angstrom
         if not np.all(np.isfinite(g)):
-            raise RuntimeError("RHF returned a non-finite nuclear gradient")
+            raise RuntimeError("HF returned a non-finite nuclear gradient")
         return float(mf.e_tot), g
 
     try:
@@ -4171,12 +4235,12 @@ def _relax_geometry_rhf(
             "success": False,
             "error": f"geometry relaxation did not converge: {opt.message}",
             "relaxation": {
-                "method": "RHF/STO-3G analytic nuclear gradient + BFGS",
+                "method": f"{'ROHF' if int(spin) else 'RHF'}/{basis} analytic nuclear gradient + BFGS",
                 "success": False,
                 "iterations": int(getattr(opt, "nit", 0)),
                 "function_evaluations": int(getattr(opt, "nfev", 0)),
                 "gradient_norm": gradient_norm,
-                "final_rhf_energy": float(opt.fun),
+                "final_hf_energy": float(opt.fun),
                 "message": str(opt.message),
             },
         }
@@ -4197,14 +4261,14 @@ def _relax_geometry_rhf(
         "bond_lengths": bonds,
         "optimized_bond_distance": float(np.linalg.norm(final_x[0] - final_x[1])) if len(symbols) == 2 else None,
         "relaxation": {
-            "method": "RHF/STO-3G analytic nuclear gradient + BFGS",
+            "method": f"{'ROHF' if int(spin) else 'RHF'}/{basis} analytic nuclear gradient + BFGS",
             "success": True,
             "converged": converged,
             "iterations": int(getattr(opt, "nit", 0)),
             "function_evaluations": int(getattr(opt, "nfev", 0)),
             "gradient_evaluations": int(getattr(opt, "njev", 0)),
             "gradient_norm": gradient_norm,
-            "final_rhf_energy": float(opt.fun),
+            "final_hf_energy": float(opt.fun),
             "minimum_pair_distance_angstrom": minimum_pair,
             "degrees_of_freedom": max(0, 3 * len(symbols) - 6),
             "message": str(opt.message),
@@ -4244,14 +4308,14 @@ def run_geometry_optimization(
             return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
         if int(max_iterations) < 1 or int(max_iterations) > 1000:
             return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,1000]"}
-        relaxed = _relax_geometry_rhf(str(atom), str(basis), int(charge), int(spin), int(max_geometry_steps))
+        relaxed = _relax_geometry_hf(str(atom), str(basis), int(charge), int(spin), int(max_geometry_steps))
         if not relaxed.get("success"):
             return {"success": False, "error": relaxed.get("error", "geometry relaxation failed"),
                     "relaxation": relaxed.get("relaxation")}
         optimized_atom = str(relaxed["optimized_atom"])
         final = run_generic_vqe(
             atom=optimized_atom, basis=str(basis), charge=int(charge), spin=int(spin),
-            ncas=int(ncas), nelecas=int(nelecas), shots=int(shots), seed=int(seed),
+            ncas=int(ncas), nelecas=int(nelecas), layers=int(layers), shots=int(shots), seed=int(seed),
             max_iterations=int(max_iterations),
         )
         if not final.get("success"):
