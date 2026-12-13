@@ -81,6 +81,8 @@ class AdaptResult:
     elapsed_s: float
     pool_size: int
     metadata: dict[str, Any] = field(default_factory=dict)
+    circuit_qasm: str = ""
+    circuit_qpy_base64: str = ""
 
 
 def _require_deps() -> None:
@@ -343,6 +345,45 @@ def _measure_state(
     return float(total + constant), float(math.sqrt(max(0.0, variance))), terms
 
 
+def synthesize_adapt_circuit(
+    hf_state: Any,
+    layers: list[tuple[str, Any, Any]],
+    params: Any,
+) -> Any:
+    """I-11: synthesize the optimized ADAPT state as a runnable circuit.
+
+    The optimizer evolves with exp(i theta B); PauliEvolutionGate implements
+    exp(-i t B), so time is negated. The HF preparation is included.
+    """
+    import numpy as np
+    from qiskit import QuantumCircuit
+    from qiskit.circuit.library import PauliEvolutionGate
+    from qiskit.quantum_info import Statevector
+
+    state = np.asarray(hf_state, dtype=complex)
+    n = int(round(math.log2(len(state))))
+    qc = QuantumCircuit(n)
+    if not (len(state) == 1 and abs(state[0]) > 0.999999):
+        qc.initialize(state, list(range(n)))
+    for theta, entry in zip(np.asarray(params, dtype=float), layers):
+        _name, op = entry[0], entry[1]
+        qc.append(PauliEvolutionGate(op, time=-float(theta)), list(range(n)))
+    return qc
+
+
+def export_adapt_circuit(circuit: Any) -> tuple[str, str]:
+    """Return (OpenQASM2, base64 QPY) for the synthesized circuit."""
+    import base64
+    import io
+
+    from qiskit import qasm2, qpy
+
+    qasm = qasm2.dumps(circuit)
+    buf = io.BytesIO()
+    qpy.dump(circuit, buf)
+    return qasm, base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def run_adapt_vqe(
     problem: Any,
     hamiltonian: SparsePauliOp,
@@ -479,7 +520,15 @@ def run_adapt_vqe(
         stopped = "exact_target_not_reached"
     elif stopped == "max_ops" or stopped == "gradient_converged":
         stopped = "shot_noise_above_target"
+    circuit_qasm, circuit_qpy = "", ""
+    try:
+        synth = synthesize_adapt_circuit(hf, layers, params)
+        circuit_qasm, circuit_qpy = export_adapt_circuit(synth)
+    except Exception:  # pragma: no cover - synthesis must not hide the result
+        circuit_qasm, circuit_qpy = "", ""
     return AdaptResult(
+        circuit_qasm=circuit_qasm,
+        circuit_qpy_base64=circuit_qpy,
         energy_exact=float(exact),
         energy_measured=float(measured_energy),
         uncertainty=float(uncertainty),
