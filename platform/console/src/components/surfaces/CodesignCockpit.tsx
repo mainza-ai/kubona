@@ -6,7 +6,7 @@ import type { CodesignBudgetResult, CodesignFamiliesResult, CodesignFrontierResu
 import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
-import { fetchQecRuns, type QecRunRecord } from '@/lib/api';
+import { fetchQecRuns, type QecRunRecord } from '@/domain/research';
 import { Button } from '@/components/ui/Button';
 import type { ChartSpec } from '@/components/data/chart';
 import { useWriteSettlement } from '@/domain/use-write-settlement';

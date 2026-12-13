@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { addLabMember, fetchLabMembers, revokeLabMember, type LabMember, type LabMemberRole } from '@/lib/api';
+import { addLabMember, fetchLabMembers, revokeLabMember, type LabMember, type LabMemberRole } from '@/domain/labs';
 import type { Lab } from '@/types';
 
 // F-28 / E-01: lab members and roles. The tenant row keeps one admin key;

@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { fetchApprovals, fetchToolApprovals, updateSession } from '@/lib/api';
 import { KeyRound, ShieldCheck, AlertOctagon, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import { CampaignState, Session } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { launchJobId, newWriteRequestId, reconcileOperationFull, UNCONFIRMED_LAUNCH, writeSettlementLabel } from '@/domain/write-settlement';
-import { emergencyAbort, launchProposal, mintProposal, fetchLLMSettings, fetchBackendStatus, type BackendStatus } from '@/lib/api';
+import { emergencyAbort, launchProposal, mintProposal, fetchLLMSettings, fetchBackendStatus, type BackendStatus, fetchApprovals, fetchToolApprovals, updateSession } from '@/lib/api';
 import { AirGapSwitchRow, useAirGapControl } from '@/components/common/AirGapControl';
 import { Badge } from '@/components/ui/Badge';
 import { ApprovalPacketCard } from '@/components/common/ApprovalPacketCard';

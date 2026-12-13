@@ -11,7 +11,8 @@ import {
   runResearchEvidenceOp,
   type ResearchCapability,
 } from '@/lib/research-evidence';
-import { fetchJobs, recordLabClaim } from '@/lib/api';
+import { fetchJobs } from '@/domain/jobs';
+import { recordLabClaim } from '@/domain/research';
 
 const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'; sample: string }> = [
   {

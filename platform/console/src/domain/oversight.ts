@@ -14,6 +14,7 @@ export {
   fetchSessionReceipts,
   fetchTenantAgenticDefault,
   fetchToolApprovals,
+  fetchToolObservation,
   haltAutonomy,
   rollbackAutonomyPolicy,
   setSessionAgentic,

@@ -34,6 +34,8 @@ export {
   runExperiment,
   runHypothesisTournament,
   runLabCycle,
+  setLabClaimStatus,
+  saveSessionMission,
   setHypothesisStatus,
   setPlanStatus,
   signSessionDiscoveryClaim,

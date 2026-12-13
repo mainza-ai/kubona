@@ -7,7 +7,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { authWhoami, fetchAccess, hasOperatorBearer } from '@/domain/auth-state';
 import { synthesizeContradictionExperiments } from '@/lib/rigor';
-import { setLabClaimStatus, fetchJobs, saveSessionMission } from '@/lib/api';
+import { setLabClaimStatus, saveSessionMission } from '@/domain/research';
+import { fetchJobs } from '@/domain/jobs';
 import {
   fetchLabClaims,
   fetchLabDisputes,

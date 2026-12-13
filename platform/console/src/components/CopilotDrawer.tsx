@@ -2,7 +2,7 @@
 
 import { CitationBadge } from '@/components/common/CitationBadge';
 import React, { useState, useEffect, useRef, useMemo, useImperativeHandle } from 'react';
-import { fetchToolObservation } from '@/lib/api';
+import { fetchToolObservation } from '@/domain/oversight';
 import {
   Sparkles,
   Atom,

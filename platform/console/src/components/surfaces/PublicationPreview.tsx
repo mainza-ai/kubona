@@ -9,7 +9,7 @@ import {
   type ManuscriptDetail,
 } from '@/domain/publication';
 import { PdfCanvasPreview } from './PdfCanvasPreview';
-import { buildManuscript, updateManuscriptDraft } from '@/lib/api';
+import { buildManuscript, updateManuscriptDraft } from '@/domain/publication';
 import { MathText } from '@/components/common/MathText';
 
 interface PublicationPreviewProps {
