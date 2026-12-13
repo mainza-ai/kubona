@@ -356,6 +356,17 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		created_at DATETIME
 	);
 
+	CREATE TABLE IF NOT EXISTS lens_operations (
+		operation_id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL,
+		task_type TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'dispatched',
+		frames_json TEXT NOT NULL DEFAULT '[]',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_lens_operations_session ON lens_operations(session_id, created_at DESC);
+
 	CREATE TABLE IF NOT EXISTS tenant_members (
 		tenant_id TEXT NOT NULL,
 		member_id TEXT NOT NULL,
@@ -1757,6 +1768,13 @@ func (l *Ledger) FindSessionByLensOperationID(opID string) (string, bool) {
 		return "", false
 	}
 	l.lock.RLock()
+	var indexed string
+	err := l.db.QueryRow(`SELECT session_id FROM lens_operations WHERE operation_id = ?`, opID).Scan(&indexed)
+	l.lock.RUnlock()
+	if err == nil && strings.TrimSpace(indexed) != "" {
+		return indexed, true
+	}
+	l.lock.RLock()
 	defer l.lock.RUnlock()
 	rows, err := l.db.Query(
 		`SELECT session_id, payload FROM ledger_events WHERE event_type = 'annotation' AND payload LIKE ? ORDER BY id DESC LIMIT 20`,
@@ -2452,4 +2470,36 @@ func (l *Ledger) Close() error {
 	releaseLock(l.lockFile)
 	l.lockFile = nil
 	return err
+}
+
+// UpsertLensOperation indexes one Atlas lens operation so owner lookups and
+// local frame serving never scan the event log (E-05).
+func (l *Ledger) UpsertLensOperation(operationID, sessionID, taskType, status string, frames []string) error {
+	operationID = strings.TrimSpace(operationID)
+	sessionID = strings.TrimSpace(sessionID)
+	if operationID == "" || sessionID == "" {
+		return errors.New("lens operation needs operation_id and session_id")
+	}
+	if frames == nil {
+		frames = []string{}
+	}
+	raw, err := json.Marshal(frames)
+	if err != nil {
+		return err
+	}
+	now := nowUTC()
+	_, err = l.db.Exec(`INSERT INTO lens_operations
+		(operation_id, session_id, task_type, status, frames_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(operation_id) DO UPDATE SET
+			status = excluded.status, frames_json = excluded.frames_json, updated_at = excluded.updated_at`,
+		operationID, sessionID, taskType, status, string(raw), now, now)
+	return err
+}
+
+// GetLensOperation returns the indexed row for one operation.
+func (l *Ledger) GetLensOperation(operationID string) (sessionID, status, framesJSON string, ok bool) {
+	err := l.db.QueryRow(`SELECT session_id, status, frames_json FROM lens_operations WHERE operation_id = ?`,
+		strings.TrimSpace(operationID)).Scan(&sessionID, &status, &framesJSON)
+	return sessionID, status, framesJSON, err == nil
 }
