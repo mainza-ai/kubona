@@ -27,9 +27,10 @@ interface EpistemicResponse {
 interface EpistemicManifoldProps {
   campaign?: CampaignState | null;
   sessionId?: string | null;
+  onOpenTribunal?: () => void;
 }
 
-export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProps) {
+export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: EpistemicManifoldProps) {
   const [showDeepMath, setShowDeepMath] = useState(false);
   const [data, setData] = useState<EpistemicResponse | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
@@ -215,6 +216,35 @@ export function EpistemicManifold({ campaign, sessionId }: EpistemicManifoldProp
               ))}
             </select>
           )}
+          <button
+            type="button"
+            disabled={!effectiveSessionId}
+            onClick={() => loadEpistemics()}
+            title="Re-read the evaluated claim records for this session"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-capsule bg-surface border border-border text-caption font-mono text-muted hover:text-text disabled:opacity-40"
+          >
+            <Scale className="w-3 h-3" />
+            <span>Evaluate</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowDeepMath((v) => !v)}
+            title="Inspect the selected claim record and its wavefunction mathematics"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-capsule bg-surface border border-border text-caption font-mono text-muted hover:text-text"
+          >
+            <CheckCircle2 className="w-3 h-3" />
+            <span>Inspect record</span>
+          </button>
+          <button
+            type="button"
+            disabled={!onOpenTribunal}
+            onClick={() => onOpenTribunal?.()}
+            title="Challenge this claim in the Research Tribunal"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-capsule bg-surface border border-border text-caption font-mono text-muted hover:text-text disabled:opacity-40"
+          >
+            <ShieldCheck className="w-3 h-3" />
+            <span>Challenge in Tribunal</span>
+          </button>
           <button
             type="button"
             disabled={!effectiveSessionId}
