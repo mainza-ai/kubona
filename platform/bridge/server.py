@@ -1435,6 +1435,12 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         sqd_batches=int(spec.get("sqd_batches") or 4),
                         sqd_max_subspace_dim=int(spec.get("sqd_max_subspace_dim") or 256),
                         sqd_iterations=int(spec.get("sqd_iterations") or 5),
+
+                        sqd_integrals=spec.get("sqd_integrals"),
+                        sqd_basis=str(spec.get("basis") or "sto-3g"),
+                        sqd_charge=int(spec.get("charge") or 0),
+                        sqd_spin=int(spec.get("spin") or 0),
+                        sqd_atom=(str(spec.get("atom")).strip() if spec.get("atom") else None),
                     )
             elif kind in ("qaoa_hardware", "qaoa_hardware_loop"):
                 from experiments import run_qaoa_hardware, run_qaoa_hardware_loop
