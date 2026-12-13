@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import logging
 import os
+import queue
 import sys
 import threading
 import time
@@ -198,6 +199,11 @@ def _workflow_auth(caller_label: str, tenant: str = "default"):
 
 # Must match cmd/kubonad/bridge_auth.go byte-for-byte. The shared vector in
 # both test suites catches drift before it can authorize a wrong ceiling.
+# D-04: streaming RPCs need a stream handler on the auth-deny path too;
+# a unary handler there makes gRPC fail with an internal code instead of
+# UNAUTHENTICATED.
+_STREAM_METHODS = {"/kubona.QuantumBridgeService/StreamExperiment"}
+
 _SESSION_ASSERTION_METHODS = {
     "/kubona.QuantumBridgeService/QuantumSubmit",
     "/kubona.QuantumBridgeService/WorkflowRun",
@@ -372,6 +378,8 @@ class _AuthInterceptor(grpc.ServerInterceptor):
             def _deny(request, context):
                 context.abort(grpc.StatusCode.UNAUTHENTICATED,
                               "bridge authentication required")
+            if str(getattr(handler_call_details, "method", "")) in _STREAM_METHODS:
+                return grpc.unary_stream_rpc_method_handler(_deny)
             return grpc.unary_unary_rpc_method_handler(_deny)
         handler = continuation(handler_call_details)
         method = getattr(handler_call_details, "method", "")
@@ -1168,6 +1176,112 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 error_code="internal",
                 error_message=f"manuscript composition failed: {e}",
             )
+
+    def StreamExperiment(self, request, context):
+        """D-04: run a multi-point experiment and yield progress frames.
+
+        PES points are computed in a worker thread and streamed as they land;
+        the client may cancel between frames, which sets the cooperative
+        cancel event and stops the next optimizer iteration.
+        """
+        import json as _json
+
+        from experiments import ExperimentCancelled, run_pes
+
+        try:
+            spec = _json.loads(request.spec_json or "{}")
+        except Exception as e:  # noqa: BLE001
+            yield kubona_pb2.ExperimentEvent(
+                sequence=1, stage="failed", progress=0.0,
+                result_json="", error_message=f"invalid experiment spec JSON: {e}")
+            return
+        if not isinstance(spec, dict):
+            yield kubona_pb2.ExperimentEvent(
+                sequence=1, stage="failed", progress=0.0,
+                result_json="", error_message="experiment spec must be a JSON object")
+            return
+        kind = str(spec.get("kind") or "").strip().lower()
+        if kind != "pes":
+            resp = self.RunExperiment(request, context)
+            yield kubona_pb2.ExperimentEvent(
+                sequence=1,
+                stage="completed" if resp.ok else "failed",
+                progress=1.0,
+                result_json=resp.result_json,
+                error_message=resp.error_message,
+            )
+            return
+
+        cancel_event = threading.Event()
+        if context is not None and hasattr(context, "add_callback"):
+            context.add_callback(cancel_event.set)
+        events: "queue.Queue[dict | None]" = queue.Queue()
+
+        def _progress(ev: dict) -> None:
+            events.put(ev)
+
+        def _worker() -> None:
+            try:
+                res = run_pes(
+                    molecule=str(spec.get("molecule") or "H2"),
+                    r_min=float(spec.get("r_min", 0.5)),
+                    r_max=float(spec.get("r_max", 2.0)),
+                    steps=int(spec.get("steps", 5)),
+                    layers=int(spec.get("layers", 2)),
+                    shots=int(spec.get("shots", 4096)),
+                    seed=int(spec.get("seed", 7)),
+                    max_iterations=int(spec.get("max_iterations", 60)),
+                    full_space=bool(spec.get("full_space", False)),
+                    full_space_pool=str(spec.get("full_space_pool") or "ceo"),
+                    progress_cb=_progress,
+                    cancel_event=cancel_event,
+                )
+                events.put({
+                    "stage": "completed" if res.get("success") else "failed",
+                    "progress": 1.0,
+                    "result_json": _json.dumps(res, default=str),
+                    "error_message": str(res.get("error") or ""),
+                })
+            except ExperimentCancelled:
+                events.put({"stage": "cancelled", "progress": 0.0,
+                            "error_message": "experiment cancelled by caller"})
+            except Exception as e:  # noqa: BLE001 — typed event, never a silent hang
+                logger.exception("StreamExperiment worker failed")
+                events.put({"stage": "failed", "progress": 0.0,
+                            "error_message": f"experiment failed: {e}"})
+            finally:
+                events.put(None)
+
+        with _admission(context, "StreamExperiment"):
+            thread = threading.Thread(target=_worker, name="bridge-stream-pes", daemon=True)
+            thread.start()
+            sequence = 0
+            try:
+                while True:
+                    if context is not None and not context.is_active():
+                        cancel_event.set()
+                        break
+                    try:
+                        ev = events.get(timeout=0.2)
+                    except queue.Empty:
+                        continue
+                    if ev is None:
+                        break
+                    sequence += 1
+                    yield kubona_pb2.ExperimentEvent(
+                        sequence=sequence,
+                        stage=str(ev.get("stage") or ""),
+                        progress=float(ev.get("progress") or 0.0),
+                        result_json=str(ev.get("result_json") or ""),
+                        error_message=str(ev.get("error_message") or ""),
+                    )
+            finally:
+                cancel_event.set()
+                thread.join(timeout=2.0)
+                try:
+                    trim_memory()
+                except Exception:
+                    pass
 
     @_trim_after_compute
     def RunExperiment(self, request, context):

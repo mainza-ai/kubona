@@ -88,6 +88,7 @@ var KnownEventTypes = map[string]bool{
 	"job_cancelled":                     true,
 	"job_settled":                       true,
 	"job_started":                       true,
+	"experiment_progress":               true,
 	"lab_claim_recorded":                true,
 	"lab_claim_retracted":               true,
 	"lab_claim_superseded":              true,

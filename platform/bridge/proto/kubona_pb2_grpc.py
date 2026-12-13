@@ -109,6 +109,11 @@ class QuantumBridgeServiceStub:
                 request_serializer=kubona__pb2.ExperimentRequest.SerializeToString,
                 response_deserializer=kubona__pb2.ExperimentResponse.FromString,
                 _registered_method=True)
+        self.StreamExperiment = channel.unary_stream(
+                '/kubona.QuantumBridgeService/StreamExperiment',
+                request_serializer=kubona__pb2.ExperimentRequest.SerializeToString,
+                response_deserializer=kubona__pb2.ExperimentEvent.FromString,
+                _registered_method=True)
         self.ComposeManuscript = channel.unary_unary(
                 '/kubona.QuantumBridgeService/ComposeManuscript',
                 request_serializer=kubona__pb2.ManuscriptRequest.SerializeToString,
@@ -224,6 +229,14 @@ class QuantumBridgeServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def StreamExperiment(self, request, context):
+        """D-04: progress-streaming variant used by the Go job runner for PES and
+        other multi-point experiments; cancellable mid-stream.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ComposeManuscript(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -325,6 +338,11 @@ def add_QuantumBridgeServiceServicer_to_server(servicer, server):
                     servicer.RunExperiment,
                     request_deserializer=kubona__pb2.ExperimentRequest.FromString,
                     response_serializer=kubona__pb2.ExperimentResponse.SerializeToString,
+            ),
+            'StreamExperiment': grpc.unary_stream_rpc_method_handler(
+                    servicer.StreamExperiment,
+                    request_deserializer=kubona__pb2.ExperimentRequest.FromString,
+                    response_serializer=kubona__pb2.ExperimentEvent.SerializeToString,
             ),
             'ComposeManuscript': grpc.unary_unary_rpc_method_handler(
                     servicer.ComposeManuscript,
@@ -752,6 +770,33 @@ class QuantumBridgeService:
             '/kubona.QuantumBridgeService/RunExperiment',
             kubona__pb2.ExperimentRequest.SerializeToString,
             kubona__pb2.ExperimentResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StreamExperiment(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/kubona.QuantumBridgeService/StreamExperiment',
+            kubona__pb2.ExperimentRequest.SerializeToString,
+            kubona__pb2.ExperimentEvent.FromString,
             options,
             channel_credentials,
             insecure,
