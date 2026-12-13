@@ -1814,7 +1814,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		// keep the bridge adapter and are labelled evidence_mode=in_process.
 		var bridgeResult map[string]any
 		if row.Domain == "paper" {
-			paperOut := s.runPaperMissionStep(sessionID, mid, nextIdx, doc, body.Payload)
+			paperOut := s.runPaperMissionStep(r.Context(), sessionID, mid, nextIdx, doc, body.Payload)
 			stepRow.Status = paperOut.Status
 			stepRow.Summary = paperOut.Summary
 			stepRow.Reason = paperOut.Reason
@@ -2162,7 +2162,7 @@ func (s *Server) executeSingleMissionStep(
 	}
 
 	if row.Domain == "paper" {
-		paperOut := s.runPaperMissionStep(sessionID, mid, nextIdx, doc, payload)
+		paperOut := s.runPaperMissionStep(ctx, sessionID, mid, nextIdx, doc, payload)
 		stepRow.Status = paperOut.Status
 		stepRow.Summary = paperOut.Summary
 		stepRow.Reason = paperOut.Reason

@@ -63,16 +63,24 @@ func TestP1LifecycleLastEventIDTerminalCloneCheckpointAndPaperDomain(t *testing.
 		t.Fatalf("clone of running mission expected 409, got %d (%s)", c.Code, c.Body.String())
 	}
 
-	// Step 1 (triage -> completed), Step 2 (literature -> completed), Step 3 (hypothesize -> blocked because 0 hypotheses).
-	for i, wantStatus := range []string{"completed", "completed", "blocked"} {
-		st := p0Do(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_p1_paper/step", "op-token", map[string]any{})
+	// Step 1: triage completes from the mission objective.
+	step := func(payload map[string]any, wantStatus string, label string) {
+		t.Helper()
+		st := p0Do(t, srv, http.MethodPost, "/api/sessions/"+sid+"/missions/mis_p1_paper/step", "op-token", payload)
 		if st.Code != http.StatusOK {
-			t.Fatalf("paper step %d: %d %s", i+1, st.Code, st.Body.String())
+			t.Fatalf("paper %s: %d %s", label, st.Code, st.Body.String())
 		}
 		if !strings.Contains(st.Body.String(), `"status":"`+wantStatus+`"`) {
-			t.Fatalf("paper step %d expected status=%s, got %s", i+1, wantStatus, st.Body.String())
+			t.Fatalf("paper %s expected status=%s, got %s", label, wantStatus, st.Body.String())
 		}
 	}
+	step(nil, "completed", "triage")
+	// C-02: literature only advances with saved citations.
+	step(map[string]any{"payload": map[string]any{"citations": []any{
+		map[string]any{"id": "arxiv:quant-ph/0000001", "title": "Steane code"},
+	}}}, "completed", "literature-with-citations")
+	// Hypothesize is genuinely blocked until a hypothesis exists.
+	step(nil, "blocked", "hypothesize-without-hypothesis")
 
 	// M-P1-2: Last-Event-ID filters mission events backlog cleanly.
 	allEv := p0Do(t, srv, http.MethodGet, "/api/sessions/"+sid+"/missions/mis_p1_paper/events", "op-token", nil)
