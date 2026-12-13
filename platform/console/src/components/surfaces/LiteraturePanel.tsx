@@ -13,6 +13,7 @@ import {
   fetchSessionBibliography,
   replaceManuscriptCitations,
   saveSessionBibliographyEntry,
+  importSessionBibliographyBibtex,
   searchLacuna,
   type BibliographyEntry,
 } from '@/lib/api';
@@ -73,6 +74,12 @@ export function LiteraturePanel({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [savedBib, setSavedBib] = useState<BibliographyEntry[]>([]);
   const [bibBusyId, setBibBusyId] = useState<string | null>(null);
+  // F-04: explicit target draft + BibTeX import/export.
+  const [drafts, setDrafts] = useState<Array<{ id: string; title?: string }>>([]);
+  const [targetDraftId, setTargetDraftId] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const [importBib, setImportBib] = useState('');
+  const [bibImporting, setBibImporting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -82,6 +89,26 @@ export function LiteraturePanel({
     }
     void fetchSessionBibliography(sessionId).then((res) => {
       if (live && res.ok) setSavedBib(res.entries);
+    });
+    return () => { live = false; };
+  }, [sessionId]);
+
+  const [draftSessionId, setDraftSessionId] = useState(sessionId);
+  if ((sessionId ?? '') !== (draftSessionId ?? '')) {
+    setDraftSessionId(sessionId);
+    setDrafts([]);
+    setTargetDraftId('');
+  }
+  useEffect(() => {
+    if (!sessionId) return;
+    let live = true;
+    void fetchManuscripts(sessionId).then((res) => {
+      if (!live || !res.ok) return;
+      const editable = res.data.manuscripts
+        .filter((m) => m.state === 'draft')
+        .map((m) => ({ id: m.id, title: m.title }));
+      setDrafts(editable);
+      setTargetDraftId((prev) => prev || editable[0]?.id || '');
     });
     return () => { live = false; };
   }, [sessionId]);
@@ -230,7 +257,7 @@ export function LiteraturePanel({
         setSaveNotice(`Unable to load manuscripts: ${listed.error}`);
         return;
       }
-      const draft = listed.data.manuscripts.find((m) => m.state === 'draft');
+      const draft = listed.data.manuscripts.find((m) => m.id === targetDraftId) ?? listed.data.manuscripts.find((m) => m.state === 'draft');
       if (!draft) {
         setSaveNotice('Create an editable manuscript draft in Publication first to attach citations.');
         return;
@@ -490,6 +517,89 @@ export function LiteraturePanel({
           >
             Load more results
           </Button>
+        </div>
+      )}
+
+      {sessionId && (
+        <div className="rounded-row border border-border bg-card p-2.5 space-y-2" data-testid="bibliography-tools">
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <label htmlFor="lit-target-draft" className="text-muted">Target draft</label>
+            <select
+              id="lit-target-draft"
+              value={targetDraftId}
+              onChange={(e) => setTargetDraftId(e.target.value)}
+              className="rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] text-text"
+            >
+              <option value="">First editable draft</option>
+              {drafts.map((d) => <option key={d.id} value={d.id}>{d.title || d.id.slice(0, 8)}</option>)}
+            </select>
+            <Button size="compact" variant="ghost" onClick={() => setImportOpen((v) => !v)}>
+              Import .bib
+            </Button>
+            <Button
+              size="compact"
+              variant="ghost"
+              onClick={() => {
+                const bib = savedBib.map((e) => {
+                  const key = (e.id || e.doi || 'entry').replace(/[^A-Za-z0-9:_-]/g, '_');
+                  const lines = [`@article{${key},`, `  title = {${e.title}}`];
+                  if (e.authors) lines.push(`  author = {${e.authors}}`);
+                  if (e.year) lines.push(`  year = {${e.year}}`);
+                  if (e.doi) lines.push(`  doi = {${e.doi}}`);
+                  if (e.url) lines.push(`  url = {${e.url}}`);
+                  lines.push('}');
+                  return lines.join('\n');
+                }).join('\n\n');
+                const blob = new Blob([bib], { type: 'application/x-bibtex' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `kubona-references-${sessionId.slice(0, 8)}.bib`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}
+              disabled={savedBib.length === 0}
+            >
+              Export .bib
+            </Button>
+          </div>
+          {importOpen && (
+            <div className="space-y-1.5">
+              <textarea
+                aria-label="BibTeX to import"
+                value={importBib}
+                onChange={(e) => setImportBib(e.target.value)}
+                rows={4}
+                placeholder="@article{key, title={...}, doi={...}}"
+                className="w-full rounded-control-compact border border-border bg-field px-2 py-1 font-mono text-[12px] text-text"
+              />
+              <div className="flex gap-1.5">
+                <Button
+                  size="compact"
+                  variant="primary"
+                  pending={bibImporting}
+                  onClick={() => {
+                    if (!importBib.trim()) return;
+                    setBibImporting(true);
+                    void importSessionBibliographyBibtex(sessionId, importBib).then((res) => {
+                      setBibImporting(false);
+                      if (!res.ok) {
+                        setSaveNotice(`BibTeX import refused: ${res.error}`);
+                        return;
+                      }
+                      setSavedBib(res.entries);
+                      setSaveNotice(`Imported ${res.imported} bibliography entr${res.imported === 1 ? 'y' : 'ies'}.`);
+                      setImportBib('');
+                      setImportOpen(false);
+                    });
+                  }}
+                >
+                  Import
+                </Button>
+                <Button size="compact" variant="ghost" onClick={() => setImportOpen(false)}>Cancel</Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
