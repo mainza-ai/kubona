@@ -28,7 +28,7 @@ describe('DiscoveryObservatory in a real browser', () => {
       />,
     );
 
-    const list = screen.getByRole('list', { name: 'Paper mission stages' }).element();
+    const list = screen.getByRole('list', { name: 'paper mission stages' }).element();
     expect(list.querySelectorAll('li').length).toBe(11);
     expect(list.querySelectorAll('li[data-state="done"]').length).toBe(3);
     expect(list.querySelector('li[data-stage="preregister"]')?.getAttribute('data-state')).toBe('active');
@@ -38,3 +38,23 @@ describe('DiscoveryObservatory in a real browser', () => {
     expect(onInspectRun).toHaveBeenCalledWith('run_001');
   });
 });
+
+  it('renders a domain-specific rail from recorded step kinds (F-32)', async () => {
+    const screen = await render(
+      <DiscoveryObservatory
+        missionId="mis_qec_01"
+        domain="qec"
+        completedSteps={0}
+        measuredSpendUsd={0}
+        completedStepKinds={['propose', 'review']}
+      />,
+    );
+    const list = screen.getByRole('list', { name: 'qec mission stages' }).element();
+    expect(Array.from(list.querySelectorAll('li')).map((li) => li.getAttribute('data-stage'))).toEqual([
+      'propose', 'review', 'execute', 'verify', 'verdict',
+    ]);
+    expect(list.querySelector('li[data-stage="propose"]')?.getAttribute('data-state')).toBe('done');
+    expect(list.querySelector('li[data-stage="review"]')?.getAttribute('data-state')).toBe('done');
+    expect(list.querySelector('li[data-stage="execute"]')?.getAttribute('data-state')).toBe('active');
+    expect(list.textContent).not.toContain('triage');
+  });
