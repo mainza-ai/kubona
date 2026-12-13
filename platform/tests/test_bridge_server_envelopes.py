@@ -126,3 +126,35 @@ def test_claim_response_carries_success():
              source_platforms=["pyscf"], total_engagement=12,
              contradiction_signal=0.0), None)
     assert res.success is True and res.error_message == ""
+
+
+def test_compute_rpcs_trim_memory_on_success_and_error(monkeypatch):
+    """D-03: every compute RPC trims the arena, on success and on exception."""
+    calls: list[int] = []
+    monkeypatch.setattr(server, "trim_memory", lambda: calls.append(1))
+
+    def boom(**kwargs):
+        raise RuntimeError("aer exploded")
+
+    monkeypatch.setattr(server, "execute_qasm", boom)
+    res = server.QuantumBridgeServicer().ExecuteCircuit(
+        _req(job_id="job-x", qasm="qreg q[1];", shots=100,
+             requested_backend="", allow_classical_fallback=False,
+             caller_jurisdictions=[], caller_export_class="",
+             export_reviewed=False), None)
+    assert res.success is False
+    # ExecuteCircuit already trims on one inner path; the wrapper guarantees it.
+    assert len(calls) >= 1, "trim must run on the exception path"
+
+    calls.clear()
+    # Normal (refusing) path: cutting is unavailable but the RPC returns.
+    server.QuantumBridgeServicer().CutCircuit(_req(qasm="garbage", max_subcircuit_qubits=2), None)
+    assert len(calls) == 1, "trim must run on the success path"
+
+    calls.clear()
+    # A trim failure must not change the RPC result.
+    def trim_boom():
+        raise RuntimeError("arena busy")
+    monkeypatch.setattr(server, "trim_memory", trim_boom)
+    out = server.QuantumBridgeServicer().CutCircuit(_req(qasm="garbage", max_subcircuit_qubits=2), None)
+    assert out.success is False
