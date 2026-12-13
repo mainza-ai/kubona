@@ -2179,7 +2179,11 @@ export default function Home() {
               {surface === 'proofs' && proofsTab === 'circuits' && <CodesignCockpit sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'research' && <ResearchEvidencePanel sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'missions' && <MissionControlPanel sessionId={currentSessionId} />}
-              {surface === 'proofs' && proofsTab === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
+              {surface === 'proofs' && proofsTab === 'manifold' && <EpistemicManifold
+                campaign={campaign}
+                sessionId={currentSessionId || null}
+                onOpenTribunal={() => { setSurface('proofs'); setProofsTab('tribunal'); }}
+              />}
               {(surface === 'fleet' || (surface === 'mesh' && meshTab === 'fleet')) && <FleetRadar campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'mesh' && <CognitiveMesh campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} focus={cockpitFocus} />}
