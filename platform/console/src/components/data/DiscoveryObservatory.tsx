@@ -4,6 +4,15 @@ import React from 'react';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { formatUSD } from '@/lib/format-science';
 
+export const DOMAIN_MISSION_STAGES: Record<string, readonly string[]> = {
+  experiment: ['plan', 'execute', 'analyze', 'claim'],
+  qec: ['propose', 'review', 'execute', 'verify', 'verdict'],
+  math: ['formalize', 'prove', 'kernel_check'],
+  ml: ['dataset', 'train', 'evaluate', 'register'],
+  advantage: ['instance', 'anchor', 'benchmark', 'certificate'],
+  paper: ['triage', 'literature', 'hypothesize', 'preregister', 'execute', 'verify', 'compose', 'review', 'revise', 'signoff', 'deposit'],
+};
+
 export const PAPER_MISSION_STAGES = [
   'triage',
   'literature',
@@ -37,6 +46,8 @@ export interface DiscoveryObservatoryProps {
   eigSelection?: RivalDiscriminatorSummary | null;
   evidenceRunIds?: string[];
   onInspectRun?: (runId: string) => void;
+  /** Actions of completed mission steps; drives the rail per domain. */
+  completedStepKinds?: string[];
 }
 
 /**
@@ -53,9 +64,16 @@ export function DiscoveryObservatory({
   eigSelection,
   evidenceRunIds = [],
   onInspectRun,
+  completedStepKinds = [],
 }: DiscoveryObservatoryProps) {
-  const isPaper = domain === 'paper';
-  const stageIdx = Math.max(0, Math.min(PAPER_MISSION_STAGES.length, completedSteps));
+  const stages = DOMAIN_MISSION_STAGES[domain] ?? DOMAIN_MISSION_STAGES.experiment;
+  const normalizedKinds = new Set(completedStepKinds.map((kind) => kind.trim().toLowerCase()));
+  const stageIdx = Math.max(0, Math.min(stages.length, completedSteps));
+  const doneFlags = stages.map((stage, idx) => {
+    const recorded = normalizedKinds.has(stage) || normalizedKinds.has(stage.replace('_', '-'));
+    return recorded || idx < stageIdx;
+  });
+  const activeIdx = doneFlags.findIndex((done) => !done);
 
   return (
     <section
@@ -74,33 +92,31 @@ export function DiscoveryObservatory({
         </div>
       </div>
 
-      {isPaper && (
-        <ol
-          aria-label="Paper mission stages"
-          className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1.5"
-        >
-          {PAPER_MISSION_STAGES.map((stage, idx) => {
-            const done = idx < stageIdx;
-            const current = idx === stageIdx && stageIdx < PAPER_MISSION_STAGES.length;
-            const cls = done
-              ? 'border-success-edge bg-success-wash text-success-ink'
-              : current
-                ? 'border-info-edge bg-info-wash text-info-ink'
-                : 'border-border bg-surface text-muted';
-            return (
-              <li
-                key={stage}
-                data-stage={stage}
-                data-state={done ? 'done' : current ? 'active' : 'pending'}
-                className={`rounded-row border px-2 py-1 font-mono text-caption flex items-center justify-between gap-1 ${cls}`}
-              >
-                <span>{idx + 1}. {stage}</span>
-                <span aria-hidden="true">{done ? '✓' : current ? '•' : ''}</span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      <ol
+        aria-label={`${domain} mission stages`}
+        className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1.5"
+      >
+        {stages.map((stage, idx) => {
+          const done = doneFlags[idx];
+          const current = idx === activeIdx;
+          const cls = done
+            ? 'border-success-edge bg-success-wash text-success-ink'
+            : current
+              ? 'border-info-edge bg-info-wash text-info-ink'
+              : 'border-border bg-surface text-muted';
+          return (
+            <li
+              key={stage}
+              data-stage={stage}
+              data-state={done ? 'done' : current ? 'active' : 'pending'}
+              className={`rounded-row border px-2 py-1 font-mono text-caption flex items-center justify-between gap-1 ${cls}`}
+            >
+              <span>{idx + 1}. {stage}</span>
+              <span aria-hidden="true">{done ? '✓' : current ? '•' : ''}</span>
+            </li>
+          );
+        })}
+      </ol>
 
       {eigSelection && (
         <div
