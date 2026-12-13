@@ -195,6 +195,9 @@ export function AirGapSwitchRow({ value, onToggle }: AirGapSwitchRowProps) {
       {(request) => (
       <button
         type="button"
+        role="switch"
+        aria-checked={value === null ? 'mixed' : value}
+        aria-label="Sovereign air-gap mode"
         onClick={request}
         disabled={value === null}
         title={value === null ? 'Air-gap state unknown — settings unreachable' : 'Persists to intelligence settings (same control as Cognitive Mesh)'}
