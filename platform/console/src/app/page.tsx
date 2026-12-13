@@ -1415,7 +1415,7 @@ export default function Home() {
           <React.Fragment key={o.id}>
             {/* G-03: grouped clusters keep a ten-tab row readable. */}
             {o.group && (i === 0 || options[i - 1].group !== o.group) && (
-              <span className="px-2 py-1 font-code text-[10px] uppercase tracking-wider text-faint" aria-hidden="true">
+              <span className="px-2 py-1 font-code text-caption uppercase tracking-wider text-faint" aria-hidden="true">
                 {o.group}
               </span>
             )}

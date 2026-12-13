@@ -622,8 +622,8 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                             return (
                               <g key={nid} onClick={() => setSelectedGraphNodeId(isSel ? null : nid)} className="cursor-pointer" data-node={nid}>
                                 <rect x={p.x - 70} y={p.y - 18} width={140} height={36} rx={6} className={isSel ? 'fill-info-wash' : 'fill-card'} stroke="currentColor" strokeOpacity={isSel ? 0.9 : 0.4} />
-                                <text x={p.x} y={p.y - 2} textAnchor="middle" className="fill-current text-[10px] font-mono">{String(n.kind ?? 'node').slice(0, 20)}</text>
-                                <text x={p.x} y={p.y + 11} textAnchor="middle" className="fill-current text-[9px] font-mono">{String(n.label || n.id || '').slice(0, 24)}</text>
+                                <text x={p.x} y={p.y - 2} textAnchor="middle" className="fill-current text-caption font-mono">{String(n.kind ?? 'node').slice(0, 20)}</text>
+                                <text x={p.x} y={p.y + 11} textAnchor="middle" className="fill-current text-caption font-mono">{String(n.label || n.id || '').slice(0, 24)}</text>
                               </g>
                             );
                           })}

@@ -76,7 +76,9 @@ func TestOpenBaoRevokeDeletesSecret(t *testing.T) {
 		switch r.Method {
 		case http.MethodPost:
 			var body struct {
-				Data struct{ Secret string `json:"secret"` } `json:"data"`
+				Data struct {
+					Secret string `json:"secret"`
+				} `json:"data"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			store[id] = body.Data.Secret

@@ -140,11 +140,11 @@ func (s *Server) handleAlienSamplerPropose(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		SessionID string           `json:"session_id"`
-		K         int              `json:"k"`
-		Beta      float64          `json:"beta"`
-		BudgetUSD float64          `json:"budget_usd"`
-		MaxQubits int              `json:"max_qubits"`
+		SessionID    string           `json:"session_id"`
+		K            int              `json:"k"`
+		Beta         float64          `json:"beta"`
+		BudgetUSD    float64          `json:"budget_usd"`
+		MaxQubits    int              `json:"max_qubits"`
 		Records      []map[string]any `json:"records"`
 		FocusAtomIDs []string         `json:"focus_atom_ids"`
 	}

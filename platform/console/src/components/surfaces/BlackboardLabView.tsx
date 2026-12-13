@@ -547,7 +547,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                       <div className="text-muted">{t.task_id.slice(0, 12)}</div>
                       <details className="mt-1">
                         <summary className="cursor-pointer text-[11px] text-accent-ink">payload / result</summary>
-                        <pre className="mt-1 max-h-40 overflow-auto rounded-chip bg-fill p-1 text-[10px] text-label-secondary">
+                        <pre className="mt-1 max-h-40 overflow-auto rounded-chip bg-fill p-1 text-caption text-label-secondary">
 {JSON.stringify({ payload: t.payload, result: t.result, lease_owner: t.lease_owner, status: t.status }, null, 2)}
                         </pre>
                       </details>

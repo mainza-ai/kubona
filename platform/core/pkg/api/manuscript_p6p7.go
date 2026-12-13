@@ -183,8 +183,8 @@ func (s *Server) handleManuscriptRebuttal(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var body struct {
-		Tasks    []discovery.RemediationTask `json:"tasks"`
-		Critiques []discovery.ReviewCritique `json:"critiques"`
+		Tasks     []discovery.RemediationTask `json:"tasks"`
+		Critiques []discovery.ReviewCritique  `json:"critiques"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
 		WriteAPIError(w, "bad_request", "invalid rebuttal JSON", nil)

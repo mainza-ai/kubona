@@ -222,7 +222,7 @@ function ParityMatrixEditor({ label, raw, n, onChange }: { label: string; raw: s
     <div className="space-y-1" aria-label={`${label} editor`}>
       <div className="text-caption font-semibold text-text">{label} ({normalized.length}×{cols})</div>
       <div className="overflow-x-auto">
-        <table className="border-collapse text-[10px]">
+        <table className="border-collapse text-caption">
           <tbody>
             {normalized.map((row, r) => (
               <tr key={r}>

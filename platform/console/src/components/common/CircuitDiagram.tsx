@@ -126,7 +126,7 @@ export function CircuitDiagram({ qasm, ariaLabel = 'Circuit diagram' }: { qasm: 
             {gate.qubits.map((q, qi) => (
               <g key={`${i}-${qi}`}>
                 <circle cx={x} cy={yOf(q)} r={4} className="fill-current" />
-                {qi === 0 && gate.qubits.length === 2 && <text x={x + 8} y={yOf(q) - 6} className="fill-current text-[10px] font-mono">{gate.name}</text>}
+                {qi === 0 && gate.qubits.length === 2 && <text x={x + 8} y={yOf(q) - 6} className="fill-current text-caption font-mono">{gate.name}</text>}
               </g>
             ))}
           </g>
@@ -137,7 +137,7 @@ export function CircuitDiagram({ qasm, ariaLabel = 'Circuit diagram' }: { qasm: 
         return (
           <g key={`m-${i}`} data-gate="measure">
             <rect x={x - 15} y={yOf(m.qubit) - 12} width={30} height={24} rx={3} className="fill-surface" stroke="currentColor" />
-            <text x={x} y={yOf(m.qubit) + 4} textAnchor="middle" className="fill-current text-[10px] font-mono">M</text>
+            <text x={x} y={yOf(m.qubit) + 4} textAnchor="middle" className="fill-current text-caption font-mono">M</text>
           </g>
         );
       })}

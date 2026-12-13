@@ -9,10 +9,24 @@ from __future__ import annotations
 
 import base64
 import shutil
+import subprocess
 
 import pytest
 
 import manuscript_ops
+
+def _tex_class_available(name: str) -> bool:
+    try:
+        out = subprocess.run(["kpsewhich", f"{name}.cls"], capture_output=True, text=True, timeout=20)
+        return bool(out.stdout.strip())
+    except Exception:
+        return False
+
+
+def _require_tex_class(name: str) -> None:
+    if not _tex_class_available(name):
+        pytest.skip(f"{name}.cls is not installed in this TeX distribution")
+
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -491,6 +505,8 @@ def test_venue_template_reaches_the_built_tex():
     A minimal REVTeX document builds; the generated tabularx tables remain
     incompatible with REVTeX (recorded follow-up).
     """
+    _require_tex_class("revtex4-2")
+    _require_tex_class("IEEEtran")
     resp = manuscript_ops.run(_req(venue_template="revtex4-2"))
     assert resp["ok"], resp
     main_tex = resp["main_tex"]
@@ -507,6 +523,7 @@ def test_venue_template_reaches_the_built_tex():
 @requires_tex
 def test_minimal_revtex_document_builds():
     """B-07: a REVTeX request really compiles (minimal document)."""
+    _require_tex_class("revtex4-2")
     req = _req(campaign=_campaign(measured=False), venue_template="revtex4-2",
                build=True, source_date_epoch=1700000000)
     resp = manuscript_ops.run(req)
@@ -532,6 +549,7 @@ def test_failed_build_returns_build_log_artifact(monkeypatch):
 @requires_tex
 def test_revtex_tables_compile_with_measured_rows():
     """B-07: REVTeX tables must compile (tabularx is incompatible there)."""
+    _require_tex_class("revtex4-2")
     resp = manuscript_ops.run(
         _req(campaign=_campaign(measured=True), venue_template="revtex4-2",
              build=True, source_date_epoch=1700000000)
