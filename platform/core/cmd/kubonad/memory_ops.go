@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/memory"
 )
 
@@ -26,7 +25,7 @@ func runMemoryStatus(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: --db must be an absolute path")
 		return 1
 	}
-	l, err := ledger.OpenLedger(*dbPath)
+	l, err := openLedgerForMaintenance(*dbPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error: open ledger:", err)
 		return 1
@@ -76,7 +75,7 @@ func runMemoryFeedback(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: memory-feedback --db <abs> --id <id> --tenant <t> (--useful|--harmful)")
 		return 2
 	}
-	l, err := ledger.OpenLedger(*dbPath)
+	l, err := openLedgerForMaintenance(*dbPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error: open ledger:", err)
 		return 1
@@ -104,7 +103,7 @@ func runMemoryGraph(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: --db is required")
 		return 1
 	}
-	l, err := ledger.OpenLedger(*dbPath)
+	l, err := openLedgerForMaintenance(*dbPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error: open ledger:", err)
 		return 1

@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
 // kubonad fk-quarantine --db /abs/ledger.db [--apply]
@@ -34,7 +32,7 @@ func runFKQuarantine(args []string) int {
 		return 1
 	}
 
-	l, err := ledger.OpenLedger(*dbPath)
+	l, err := openLedgerForMaintenance(*dbPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error: open for quarantine (is the daemon running?):", err)
 		return 1
