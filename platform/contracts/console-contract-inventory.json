@@ -1259,7 +1259,7 @@
     },
     {
       "function": "fetchSessionsResult",
-      "path": "/api/sessions${suffix",
+      "path": "/api/sessions",
       "method": "GET",
       "contract": "sessions.list"
     },

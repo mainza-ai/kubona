@@ -56,6 +56,16 @@ CLIENT_ONLY = {
 }
 NEXT_EXPORT_RE = re.compile(r"\nexport\s+(?:async\s+)?(?:function|const|interface|type|class)\s+")
 PATH_RE = re.compile(r"\$\{API_BASE\}(/api/[^`\"\s]*)")
+
+
+def normalize_template_path(path: str) -> str:
+    """Strip a TS template interpolation/query suffix from a discovered path.
+
+    `api.ts` builds `/api/sessions${suffix}`; the contract path is
+    `/api/sessions`. Without this the inventory records a bogus path that no
+    route policy registers.
+    """
+    return path.split("${", 1)[0].split("?", 1)[0]
 QUOTED_PATH_RE = re.compile(r"['\"](/api/[^'\"]+)['\"]")
 CONTRACT_RE = re.compile(r"\b(?:contract|reportResponseContract|validateResponse)\(\s*['\"]([^'\"]+)['\"]")
 REQUEST_OP_RE = re.compile(r"requestOperation\(\s*['\"]([^'\"]+)['\"]")
@@ -101,7 +111,8 @@ def api_functions() -> list[dict[str, object]]:
         path = None
         m = PATH_RE.search(body) or QUOTED_PATH_RE.search(body)
         if m:
-            path = normalize(m.group(1).split("?")[0])
+            raw_path = re.sub(r"\$\{[^}]*$", "", m.group(1))
+            path = normalize(raw_path.split("?")[0])
         contract_match = CONTRACT_RE.search(body)
         method_match = METHOD_RE.search(body)
         operation = REQUEST_OP_RE.search(body) or HELPER_OP_RE.search(body)
