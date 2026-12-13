@@ -9,15 +9,18 @@ import {
   type ManuscriptDetail,
 } from '@/domain/publication';
 import { PdfCanvasPreview } from './PdfCanvasPreview';
+import { buildManuscript, updateManuscriptDraft } from '@/lib/api';
+import { MathText } from '@/components/common/MathText';
 
 interface PublicationPreviewProps {
   sessionId: string;
   detail: ManuscriptDetail;
+  onUpdated?: (detail: ManuscriptDetail) => void;
 }
 
 type PreviewTab = 'reader' | 'pdf' | 'figures' | 'sections';
 
-export function PublicationPreview({ sessionId, detail }: PublicationPreviewProps) {
+export function PublicationPreview({ sessionId, detail, onUpdated }: PublicationPreviewProps) {
   const { manuscript } = detail;
   const hasHtml = manuscript.artifacts.some((a) => a.name === 'paper.html');
   const hasPdf = manuscript.artifacts.some((a) => a.name === 'main.pdf');
@@ -38,6 +41,11 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
   const [buildLog, setBuildLog] = useState<string | null>(null);
   const [buildLogError, setBuildLogError] = useState<string | null>(null);
   const [buildLogLoading, setBuildLogLoading] = useState(false);
+  // F-02: draft sections are editable and rebuildable from the preview.
+  const [editingSection, setEditingSection] = useState<string | null>(null);
+  const [sectionDraft, setSectionDraft] = useState('');
+  const [sectionBusy, setSectionBusy] = useState(false);
+  const [sectionStatus, setSectionStatus] = useState<string | null>(null);
 
   const [figureUrls, setFigureUrls] = useState<Record<string, string>>({});
   const [figureErrors, setFigureErrors] = useState<Record<string, string>>({});
@@ -272,19 +280,24 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
                 </div>
                 <div>
                   <h6 className="text-caption font-semibold uppercase tracking-wide text-muted">Abstract</h6>
-                  <p className="text-label text-text leading-relaxed mt-1 whitespace-pre-line">
-                    {manuscript.abstract}
-                  </p>
+                  <div className="text-label text-text leading-relaxed mt-1 whitespace-pre-line">
+                    <MathText text={manuscript.abstract} block />
+                  </div>
                 </div>
                 <div className="space-y-1.5 pt-2 border-t border-border">
                   <h6 className="text-caption font-semibold uppercase tracking-wide text-muted">
                     Sections ({manuscript.sections.length})
                   </h6>
-                  <ol className="space-y-1 text-label">
+                  <ol className="space-y-2 text-label">
                     {manuscript.sections.map((sec, i) => (
-                      <li key={sec.slug} className="flex items-center justify-between gap-2 py-0.5">
-                        <span className="text-text">{i + 1}. {sec.title}</span>
-                        <span className="text-caption font-mono text-muted">{sec.slug}</span>
+                      <li key={sec.slug} className="rounded-control border border-border bg-page px-2.5 py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-text font-medium">{i + 1}. {sec.title}</span>
+                          <span className="text-caption font-mono text-muted">{sec.slug}</span>
+                        </div>
+                        <div className="mt-1 text-caption text-label-secondary whitespace-pre-wrap">
+                          <MathText text={sec.latex} block />
+                        </div>
                       </li>
                     ))}
                   </ol>
@@ -398,15 +411,81 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
 
         {tab === 'sections' && (
           <div className="space-y-2">
+            {sectionStatus && <p role="status" className="text-caption font-mono text-muted">{sectionStatus}</p>}
             {manuscript.sections.map((s) => (
-              <details key={s.slug} className="rounded-control border border-border bg-page px-3 py-2">
+              <details key={s.slug} className="rounded-control border border-border bg-page px-3 py-2" open={editingSection === s.slug || manuscript.state === 'draft'}>
                 <summary className="cursor-pointer flex items-center justify-between gap-2 text-label font-medium text-text">
                   <span>{s.title}</span>
                   <span className="text-caption font-mono text-muted">{s.slug} · {s.latex.length} chars</span>
                 </summary>
-                <pre className="mt-2 p-2.5 rounded-control bg-surface border border-border text-caption font-mono overflow-x-auto max-h-64 whitespace-pre-wrap">
-                  {s.latex}
-                </pre>
+                {editingSection === s.slug ? (
+                  <div className="mt-2 space-y-1.5">
+                    <textarea
+                      aria-label={`Edit ${s.title}`}
+                      value={sectionDraft}
+                      onChange={(e) => setSectionDraft(e.target.value)}
+                      rows={12}
+                      spellCheck={false}
+                      className="w-full rounded-control border border-border bg-surface p-2 font-mono text-caption text-text"
+                    />
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="compact"
+                        variant="primary"
+                        pending={sectionBusy}
+                        onClick={() => {
+                          if (manuscript.state !== 'draft') {
+                            setSectionStatus('Only a draft can be edited; create a new draft first.');
+                            return;
+                          }
+                          setSectionBusy(true);
+                          setSectionStatus(null);
+                          const overrides: Record<string, string> = {};
+                          for (const sec of manuscript.sections) {
+                            if (sec.slug === s.slug) overrides[sec.slug] = sectionDraft;
+                          }
+                          void updateManuscriptDraft(sessionId, manuscript.id, { section_overrides: overrides }).then((updated) => {
+                            if (!updated.ok) {
+                              setSectionStatus(`Save refused: ${updated.error}`);
+                              setSectionBusy(false);
+                              return;
+                            }
+                            void buildManuscript(sessionId, manuscript.id).then((built) => {
+                              setSectionBusy(false);
+                              if (!built.ok) {
+                                setSectionStatus(`Saved; rebuild refused: ${built.error}`);
+                                onUpdated?.(updated.data);
+                                return;
+                              }
+                              setSectionStatus(`Saved and rebuilt ${s.slug}.`);
+                              setEditingSection(null);
+                              onUpdated?.(built.data);
+                            });
+                          });
+                        }}
+                      >
+                        Save + rebuild
+                      </Button>
+                      <Button size="compact" variant="ghost" onClick={() => setEditingSection(null)}>Cancel</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <pre className="mt-2 p-2.5 rounded-control bg-surface border border-border text-caption font-mono overflow-x-auto max-h-64 whitespace-pre-wrap">
+                      {s.latex}
+                    </pre>
+                    {manuscript.state === 'draft' && (
+                      <Button
+                        size="compact"
+                        variant="ghost"
+                        className="mt-1.5"
+                        onClick={() => { setEditingSection(s.slug); setSectionDraft(s.latex); setSectionStatus(null); }}
+                      >
+                        Edit section
+                      </Button>
+                    )}
+                  </>
+                )}
               </details>
             ))}
           </div>
