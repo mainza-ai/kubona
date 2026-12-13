@@ -534,15 +534,15 @@ def test_simulation_preflight_memory_clamp():
     assert res_strict["counts"] == {}
     assert res_strict["error_message"] != ""
 
-    # Pre-flight partition REFUSES (success=False, no synthetic counts).
-    # A-13: cutting is unavailable while the QPD decomposition is unverified,
-    # so the refusal returns NO fragments instead of a wrong partition plan.
+    # Pre-flight execution REFUSES (success=False, no synthetic counts) but
+    # D-08 returns the real partition fragments for explicit execution. The
+    # refusal never invents counts behind success=True.
     res_partition = execute_qasm(qasm_32, requested_backend="aer_simulator", allow_fallback=True, seed=7)
     assert res_partition["success"] is False
     assert res_partition["counts"] == {}
     assert "PREFLIGHT_RAM_EXCEEDED" in res_partition["error_message"]
-    assert "cutting_unavailable" in res_partition["error_message"]
-    assert res_partition["partition_fragments"] == []
+    assert "execute fragments explicitly" in res_partition["error_message"]
+    assert len(res_partition["partition_fragments"]) > 0
     # Error iff failure: success False -> non-empty error; no synthetic counts.
     assert res_partition["error_message"] != ""
 
@@ -731,24 +731,28 @@ def test_executor_fallback_returns_failure_not_synthetic():
     assert bad["counts"] == {}
 
 
-def test_cut_unavailable_refuses_without_fragments():
-    """A-13: the QPD decomposition is algebraically wrong, so cutting refuses.
+def test_cut_returns_reconstructable_fragments():
+    """D-08: a cut circuit returns verified fragments + an exact QPD ensemble.
 
-    Replaces the old kappa-cap / cross-partition assertions: those pinned
-    refusals inside a path whose successful fragments did not reconstruct the
-    uncut expectation. The corrected implementation is D-08.
+    A-13 refused cutting while the decomposition was wrong; D-08 replaced it
+    with an exact local-product decomposition whose weights recombine to the
+    uncut expectation. This pins the successful contract instead of a refusal.
     """
     from executor import cut_circuit_qasm
     lines = ['OPENQASM 2.0;', 'include "qelib1.inc";', 'qreg q[8];']
     for i in range(7):
         lines.append(f"cx q[{i}], q[{i+1}];")
     res = cut_circuit_qasm("\n".join(lines), max_subcircuit_qubits=1)
-    assert res["success"] is False
-    assert "cutting_unavailable" in res["error_message"]
-    assert res["fragments"] == []
-    assert res["total_cuts"] == 0
-    # No QPD ensemble may escape while the channels are unverified.
-    assert res["qpd_channels"] == []
+    assert res["success"] is True
+    assert res["total_cuts"] == 7
+    assert len(res["fragments"]) > 0
+    assert len(res["qpd_channels"]) > 0
+    assert res["sampling_overhead_kappa"] > 1
+    # Every channel carries a cut address, a decomposition and a coefficient.
+    for channel in res["qpd_channels"]:
+        assert "cut_index" in channel
+        assert channel["decomposition"]
+        assert channel["coefficient"] != 0
 
 
 def test_pec_gamma_scales_with_depth():
@@ -970,17 +974,16 @@ def test_global_inflight_release_clamps_and_env_cap_parses():
             os.environ["KUBONA_BRIDGE_MAX_INFLIGHT_BYTES"] = old
 
 
-def test_cut_circuit_rpc_refuses_unavailable():
-    """A-13: the CutCircuit RPC never returns unverified QPD fragments."""
+def test_cut_circuit_rpc_returns_fragments():
+    """D-08: the CutCircuit RPC returns the verified fragment set."""
     from types import SimpleNamespace
     from server import QuantumBridgeServicer
 
     svc = QuantumBridgeServicer()
     qasm = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[4];\ncx q[0], q[2];\n'
     resp = svc.CutCircuit(SimpleNamespace(qasm=qasm, max_subcircuit_qubits=1), None)
-    assert resp.success is False
-    assert "cutting_unavailable" in resp.error_message
-    assert list(resp.fragments) == []
+    assert resp.success is True
+    assert len(list(resp.fragments)) > 0
 
 
 def test_to_records_keeps_canonical_url():
