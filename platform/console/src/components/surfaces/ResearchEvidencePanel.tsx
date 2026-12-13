@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Select, TextArea } from '@/components/ui/Forms';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { DiscoveryRigorPanel } from '@/components/surfaces/DiscoveryRigorPanel';
 import { ResearchMapPanel } from './ResearchMapPanel';
 import {
@@ -11,6 +11,7 @@ import {
   runResearchEvidenceOp,
   type ResearchCapability,
 } from '@/lib/research-evidence';
+import { fetchJobs, recordLabClaim } from '@/lib/api';
 
 const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'; sample: string }> = [
   {
@@ -75,6 +76,59 @@ const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'
   },
 ];
 
+const PRA_FIELD_SPECS: Record<string, Array<{ key: string; label: string; kind?: 'csv' | 'text' }>> = {
+  conformal: [
+    { key: 'residuals', label: 'Residuals (comma-separated)', kind: 'csv' },
+    { key: 'predictions', label: 'Predictions (comma-separated)', kind: 'csv' },
+    { key: 'alpha', label: 'Alpha' },
+  ],
+  symbolic_regression: [
+    { key: 'x', label: 'x values', kind: 'csv' },
+    { key: 'y', label: 'y values', kind: 'csv' },
+    { key: 'max_terms', label: 'Max terms' },
+    { key: 'threshold', label: 'Threshold' },
+    { key: 'holdout', label: 'Holdout fraction' },
+  ],
+  qec_lab: [
+    { key: 'distances', label: 'Distances', kind: 'csv' },
+    { key: 'rounds', label: 'Rounds' },
+    { key: 'shots', label: 'Shots' },
+    { key: 'physical_error', label: 'Physical error' },
+    { key: 'decoder', label: 'Decoder', kind: 'text' },
+    { key: 'seed', label: 'Seed' },
+  ],
+  barren_plateau: [
+    { key: 'n_qubits', label: 'Qubits' },
+    { key: 'depth', label: 'Depth' },
+    { key: 'samples', label: 'Samples' },
+    { key: 'seed', label: 'Seed' },
+  ],
+  mitigation: [
+    { key: 'two_qubit_error', label: 'Two-qubit error' },
+    { key: 'readout_error', label: 'Readout error' },
+    { key: 'drift', label: 'Drift' },
+    { key: 'depth', label: 'Depth' },
+  ],
+};
+
+function parseCsv(raw: string): number[] {
+  return raw.split(',').map((v) => v.trim()).filter(Boolean).map(Number).filter((v) => Number.isFinite(v));
+}
+
+function initialFormValues(kind: string): Record<string, string> {
+  const preset = PRA_PRESETS.find((p) => p.kind === kind);
+  const spec = PRA_FIELD_SPECS[kind];
+  if (!preset || !spec) return {};
+  let sample: Record<string, unknown> = {};
+  try { sample = JSON.parse(preset.sample) as Record<string, unknown>; } catch { return {}; }
+  const out: Record<string, string> = {};
+  for (const f of spec) {
+    const v = sample[f.key];
+    out[f.key] = Array.isArray(v) ? v.join(',') : v == null ? '' : String(v);
+  }
+  return out;
+}
+
 export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}) {
   const [caps, setCaps] = useState<ResearchCapability[]>([]);
   const [pythonCaps, setPythonCaps] = useState<string[]>([]);
@@ -84,6 +138,8 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
   const [runBusy, setRunBusy] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [runOutput, setRunOutput] = useState<Record<string, unknown> | null>(null);
+  const [formValues, setFormValues] = useState<Record<string, string>>(() => initialFormValues(PRA_PRESETS[0].kind));
+  const [claimNotice, setClaimNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,6 +161,8 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
     setSelectedKind(kind);
     const preset = PRA_PRESETS.find((p) => p.kind === kind);
     if (preset) setPayloadJson(preset.sample);
+    setFormValues(initialFormValues(kind));
+    setClaimNotice(null);
     setRunError(null);
   };
 
@@ -114,7 +172,15 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
     setRunOutput(null);
     try {
       let parsed: Record<string, unknown> = {};
-      if (payloadJson.trim()) {
+      const spec = PRA_FIELD_SPECS[selectedKind];
+      if (spec) {
+        for (const f of spec) {
+          const raw = formValues[f.key] ?? '';
+          if (f.kind === 'csv') parsed[f.key] = parseCsv(raw);
+          else if (f.kind === 'text') parsed[f.key] = raw;
+          else if (raw.trim() !== '') parsed[f.key] = Number(raw);
+        }
+      } else if (payloadJson.trim()) {
         const raw = JSON.parse(payloadJson) as unknown;
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
           throw new Error('Payload must be a JSON object.');
@@ -130,6 +196,52 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
       setRunBusy(false);
     }
   };
+
+  const loadFromSession = async () => {
+    if (!sessionId) { setRunError('Select a campaign session first.'); return; }
+    const jobs = await fetchJobs(sessionId);
+    const settled = jobs.filter((j) => j.result_json && typeof j.result_json === 'object');
+    const next: Record<string, string> = { ...formValues };
+    const pairs = settled
+      .map((j) => j.result_json as Record<string, unknown>)
+      .filter((r) => typeof r.bond_distance === 'number' && typeof r.energy === 'number')
+      .map((r) => [Number(r.bond_distance), Number(r.energy)] as const);
+    if (selectedKind === 'symbolic_regression' && pairs.length >= 4) {
+      next.x = pairs.map(([x]) => x).join(',');
+      next.y = pairs.map(([, y]) => y).join(',');
+    }
+    if (selectedKind === 'conformal') {
+      const residuals = settled
+        .map((j) => j.result_json as Record<string, unknown>)
+        .filter((r) => typeof r.delta_mha === 'number')
+        .map((r) => Math.abs(Number(r.delta_mha)) / 1000);
+      if (residuals.length >= 4) next.residuals = residuals.join(',');
+    }
+    setFormValues(next);
+    setRunError(pairs.length === 0 && selectedKind === 'symbolic_regression'
+      ? 'No settled jobs with bond_distance/energy in this session; nothing loaded.'
+      : null);
+  };
+
+  const recordAsClaim = async () => {
+    if (!runOutput) return;
+    const numeric = Object.entries(runOutput).find(([, v]) => typeof v === 'number');
+    const out = await recordLabClaim({
+      subject: selectedKind,
+      predicate: 'research_evidence_output',
+      conditions: { operation: selectedKind, output: runOutput },
+      value: numeric ? Number(numeric[1]) : undefined,
+      has_value: Boolean(numeric),
+      polarity: 'supports',
+      evidence_run_ids: [],
+      author: 'research-evidence-panel',
+    });
+    setClaimNotice(out.ok ? `Claim recorded: ${out.result.claim.claim_id}` : `Claim refused: ${out.error}`);
+  };
+
+  const numericSeries = runOutput
+    ? Object.entries(runOutput).filter(([, v]) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'number'))
+    : [];
 
   return (
     <section aria-labelledby="research-evidence-title" className="space-y-4">
@@ -165,17 +277,57 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
             </Button>
           </div>
         </div>
-        <TextArea
-          label="JSON Payload"
-          rows={3}
-          value={payloadJson}
-          onChange={(e) => setPayloadJson(e.target.value)}
-        />
+        {PRA_FIELD_SPECS[selectedKind] ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {PRA_FIELD_SPECS[selectedKind].map((f) => (
+              <Field
+                key={f.key}
+                label={f.label}
+                value={formValues[f.key] ?? ''}
+                onChange={(e) => setFormValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
+              />
+            ))}
+          </div>
+        ) : (
+          <TextArea
+            label="JSON Payload"
+            rows={3}
+            value={payloadJson}
+            onChange={(e) => setPayloadJson(e.target.value)}
+          />
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="compact" variant="secondary" onClick={() => void loadFromSession()} disabled={!sessionId}>
+            Load from session
+          </Button>
+          <Button size="compact" variant="secondary" onClick={() => void recordAsClaim()} disabled={!runOutput}>
+            Record as claim
+          </Button>
+        </div>
+        {claimNotice && <p role="status" className="text-caption font-code text-label-secondary">{claimNotice}</p>}
         {runError && <p role="alert" className="text-caption font-code text-danger-ink">{runError}</p>}
         {runOutput && (
           <pre className="rounded-control border border-border bg-page p-2.5 text-caption font-code overflow-x-auto max-h-60" data-testid="research-run-output">
             {JSON.stringify(runOutput, null, 2)}
           </pre>
+        )}
+        {numericSeries.length > 0 && (
+          <div className="space-y-1" aria-label="Research result series">
+            {numericSeries.slice(0, 4).map(([key, values]) => {
+              const arr = values as number[];
+              const max = Math.max(...arr.map((v) => Math.abs(v)), 1e-12);
+              return (
+                <div key={key}>
+                  <div className="text-[11px] font-code text-muted">{key}</div>
+                  <div className="flex items-end gap-0.5 h-8">
+                    {arr.map((v, i) => (
+                      <span key={i} className="w-1.5 bg-accent" style={{ height: `${Math.max(2, (Math.abs(v) / max) * 32)}px` }} title={String(v)} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
