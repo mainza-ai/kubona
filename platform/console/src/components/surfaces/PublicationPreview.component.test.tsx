@@ -162,3 +162,31 @@ describe('PublicationPreview', () => {
     });
   });
 });
+
+describe('PublicationPreview draft section editing (F-02)', () => {
+  it('saves a section override and rebuilds', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), method: String(init?.method ?? 'GET'), body: init?.body ? String(init.body) : undefined });
+      const body = init?.method === 'PUT'
+        ? detail({ state: 'draft', artifacts: [], sections: [{ slug: 'results', title: 'Results', latex: '\\section{Results} edited $E=-1.137\\,\\mathrm{Ha}$', position: 0 }] })
+        : detail({ state: 'built', build_hash: 'build-2' });
+      return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    });
+    const updates: ManuscriptDetail[] = [];
+    const screen = await render(
+      <PublicationPreview sessionId="s1" detail={detail({ state: 'draft', artifacts: [] })} onUpdated={(d) => updates.push(d)} />,
+    );
+    await screen.getByRole('tab', { name: /LaTeX Source/ }).click();
+    await screen.getByRole('button', { name: 'Edit section' }).first().click();
+    const editor = screen.getByLabelText('Edit Results');
+    await editor.fill('\\section{Results} edited $E=-1.137\\,\\mathrm{Ha}$');
+    await screen.getByRole('button', { name: 'Save + rebuild' }).click();
+    await expect.poll(() => calls.filter((c) => c.method === 'PUT').length).toBe(1);
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(String(put?.body)).toContain('section_overrides');
+    expect(String(put?.body)).toContain('mathrm{Ha}');
+    await expect.poll(() => calls.filter((c) => c.method === 'POST').length).toBe(1);
+    await expect.poll(() => updates.length).toBeGreaterThan(0);
+  });
+});
