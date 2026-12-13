@@ -71,7 +71,7 @@ func TestErrorRegistryMatchesCatalog(t *testing.T) {
 		"ghost_session", "unknown_rail", "method_not_allowed",
 		"ceiling_exceeded", "budget_exceeded", "mandate_invalid", "request_conflict",
 		"request_in_progress", "storage_blocked", "resource_constraint",
-		"not_ready", "bridge_unavailable", "llm_unavailable",
+		"not_ready", "bridge_unavailable", "bridge_busy", "cancelled", "llm_unavailable",
 		"unknown_tool", "internal", "server_misconfigured",
 		"not_found", "unpriced_model",
 	} {
@@ -101,8 +101,8 @@ func TestErrorCatalogShape(t *testing.T) {
 			lines++
 		}
 	}
-	if lines != 70 { // header + 69 codes (trailing newline is uncounted)
-		t.Fatalf("catalog must carry header + 69 codes, got %d lines", lines)
+	if lines != 72 { // header + 71 codes (trailing newline is uncounted)
+		t.Fatalf("catalog must carry header + 71 codes, got %d lines", lines)
 	}
 	_ = http.StatusOK
 }

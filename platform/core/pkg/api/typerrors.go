@@ -136,6 +136,11 @@ func (e *APIError) Write(w http.ResponseWriter) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if e.Code == "bridge_busy" {
+		// D-01/D-07: a saturated bridge is retryable on a short horizon; the
+		// hint is explicit so callers never blind-retry a compute saturation.
+		w.Header().Set("Retry-After", strconv.Itoa(2))
+	}
 	w.WriteHeader(e.HTTPStatus)
 	_, _ = w.Write(raw)
 }

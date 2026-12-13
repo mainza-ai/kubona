@@ -18,6 +18,8 @@ storage_blocked,resource,503,true,"free disk above the resume threshold, then re
 resource_constraint,resource,503,false,shrink inputs or page evidence via evidence_continue
 not_ready,state,503,true,"wait for readiness (disk recovery, bridge connect) then retry"
 bridge_unavailable,upstream,502,true,"retry when the Python bridge is reachable; sim-only paths stay available"
+bridge_busy,upstream,429,true,"the bridge is at its compute concurrency limit: retry after the hinted delay"
+cancelled,state,409,false,"the run was cancelled: resubmit only if the result is still wanted"
 llm_unavailable,upstream,503,true,retry when a provider is configured; fallback paths stay open
 unknown_tool,validation,400,false,call a tool from the pinned catalog (/api/capabilities)
 unpriced_model,validation,400,false,pick a priced model in Model Settings for metered loops (unknown models never bill)
