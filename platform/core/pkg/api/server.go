@@ -255,7 +255,13 @@ func ephemeralAllowed() bool {
 // restarts (a revoked lease stays revoked); unset means dev-only in-memory
 // leases. An unusable persistence path fails server construction loudly —
 // an undurable revocation must never report success.
-func newVaultLeases() *vault.VaultClient {
+// newVaultLeases builds the credential-lease registry. A-01: the durable
+// SQLite registry is the source of truth when a ledger database is present;
+// the file-backed/dev client remains for nil-db unit paths.
+func newVaultLeases(db *sql.DB) *vault.VaultClient {
+	if db != nil {
+		return vault.NewVaultClientWithDB(db)
+	}
 	if path := strings.TrimSpace(os.Getenv("KUBONA_VAULT_REVOCATIONS")); path != "" {
 		vc, err := vault.NewVaultClientWithPersistence(path)
 		if err != nil {
@@ -417,7 +423,7 @@ func NewServer(
 		evalStore:             evals.Store{Dir: evals.DefaultDir()},
 		hfClient:              hf.NewHubClient(""),
 		customAgents:          agents.NewCustomAgentRegistryWithDB(l.DB()),
-		vaultLeases:           newVaultLeases(),
+		vaultLeases:           newVaultLeases(l.DB()),
 		pqcKeypair:            pqcKey,
 		qirCompiler:           qirComp,
 		signerPubKey:          pub,
@@ -6494,14 +6500,17 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows, err := s.ledger.DB().Query(
-			`SELECT event_type, payload, timestamp FROM ledger_events WHERE event_type IN ('lease_issued','lease_revoked') ORDER BY id DESC LIMIT 200`,
+			`SELECT lease_id, scope, tenant_id, session_id, expires_at, revoked_at, consumed_at, created_at
+			 FROM vault_leases
+			 WHERE (? = '' OR tenant_id = ?) AND (? = '' OR session_id = ?)
+			 ORDER BY created_at DESC LIMIT 200`,
+			scopeTenant, scopeTenant, sessionFilter, sessionFilter,
 		)
 		if err != nil {
 			WriteAPIError(w, "internal", "failed to read leases", nil)
 			return
 		}
 		defer rows.Close()
-		revoked := map[string]bool{}
 		type leaseRow struct {
 			LeaseID        string `json:"lease_id"`
 			Scope          string `json:"scope"`
@@ -6514,50 +6523,32 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 			Valid          bool   `json:"valid"`
 			Revoked        bool   `json:"revoked"`
 		}
-		var issued []leaseRow
+		issued := []leaseRow{}
+		now := time.Now().UTC()
 		for rows.Next() {
-			var evType, payloadStr, ts string
-			if err := rows.Scan(&evType, &payloadStr, &ts); err != nil {
+			var (
+				lid, scope, tid, sid  string
+				expires, created      time.Time
+				revokedAt, consumedAt sql.NullTime
+			)
+			if err := rows.Scan(&lid, &scope, &tid, &sid, &expires, &revokedAt, &consumedAt, &created); err != nil {
 				continue
 			}
-			var p map[string]any
-			if json.Unmarshal([]byte(payloadStr), &p) != nil {
-				continue
+			isRevoked := revokedAt.Valid
+			isValid := !isRevoked && !consumedAt.Valid && now.Before(expires)
+			// Derived fields are recomputed from the row, never stored twice.
+			ttl := int(expires.Sub(created).Seconds())
+			sig := ""
+			if key := os.Getenv("KUBONA_LEASE_HMAC_KEY"); len(key) >= 32 {
+				mac := hmac.New(sha256.New, []byte(key))
+				mac.Write([]byte(fmt.Sprintf("%s:%s:%d", scope, lid, expires.Unix())))
+				sig = hex.EncodeToString(mac.Sum(nil))
 			}
-			lid, _ := p["lease_id"].(string)
-			if lid == "" {
-				continue
-			}
-			if evType == "lease_revoked" {
-				revoked[lid] = true
-				continue
-			}
-			tid, _ := p["tenant_id"].(string)
-			sid, _ := p["session_id"].(string)
-			if scopeTenant != "" && tid != scopeTenant {
-				continue
-			}
-			if sessionFilter != "" && sid != sessionFilter {
-				continue
-			}
-			scope, _ := p["scope"].(string)
-			sig, _ := p["lease_signature"].(string)
-			expStr, _ := p["expires_at"].(string)
-			ttl := 0
-			if f, ok := p["ttl_seconds"].(float64); ok {
-				ttl = int(f)
-			}
-			isRevoked := revoked[lid]
-			expTime, perr := time.Parse(time.RFC3339, expStr)
-			isValid := !isRevoked && perr == nil && time.Now().UTC().Before(expTime)
 			issued = append(issued, leaseRow{
 				LeaseID: lid, Scope: scope, TTLSeconds: ttl, LeaseSignature: sig,
-				IssuedAt: ts, ExpiresAt: expStr, SessionID: sid, TenantID: tid,
-				Valid: isValid, Revoked: isRevoked,
+				IssuedAt: created.Format(time.RFC3339), ExpiresAt: expires.Format(time.RFC3339),
+				SessionID: sid, TenantID: tid, Valid: isValid, Revoked: isRevoked,
 			})
-		}
-		if issued == nil {
-			issued = []leaseRow{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"leases": issued})
 		return
@@ -6596,7 +6587,17 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("ttl_seconds %d exceeds maximum %d: short-lived leases only", req.TTLSeconds, maxLeaseTTLSeconds), http.StatusBadRequest)
 		return
 	}
+	// A-01: the lease's tenant is the authenticated caller's lab, never a
+	// silent default. Operator bearer (tenant "") keeps the default tenant
+	// unless a session is named.
+	callerTenant, ok := s.checkCallerAuth(w, r)
+	if !ok {
+		return
+	}
 	tenantID := tenants.DefaultTenantID
+	if callerTenant != "" {
+		tenantID = callerTenant
+	}
 	if req.SessionID != "" {
 		sess, gerr := s.sessionMgr.GetSession(req.SessionID)
 		if gerr != nil {
@@ -6624,7 +6625,7 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 	// namespace, so revoke/consume resolve what issuance returned. The
 	// receipt carries no secret value by design; values live in
 	// Bao/env/process memory, never in events.
-	issued, lerr := s.vaultLeases.IssueLease(req.Scope, tenantID, "", time.Duration(req.TTLSeconds)*time.Second)
+	issued, lerr := s.vaultLeases.IssueLeaseFor(req.Scope, tenantID, req.SessionID, time.Duration(req.TTLSeconds)*time.Second)
 	if lerr != nil {
 		http.Error(w, fmt.Sprintf("lease registry refused: %v", lerr), http.StatusInternalServerError)
 		return
@@ -6675,7 +6676,22 @@ func (s *Server) handleVaultLeaseRevoke(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "revoke requires {\"lease_id\": ...}", http.StatusBadRequest)
 		return
 	}
-	if ok, _ := s.vaultLeases.ValidateLease(req.LeaseID); !ok {
+	// A-01: revoke is tenant-bound. The lease row names its owner; a lab
+	// session may only revoke its own leases (operator bearer: tenant "").
+	callerTenant, ok := s.checkCallerAuth(w, r)
+	if !ok {
+		return
+	}
+	lease, lerr := s.vaultLeases.GetLease(req.LeaseID)
+	if lerr != nil {
+		http.Error(w, fmt.Sprintf("lease %q is not active (unknown, consumed, expired, or already revoked)", req.LeaseID), http.StatusNotFound)
+		return
+	}
+	if callerTenant != "" && lease.TenantID != callerTenant {
+		WriteAPIError(w, "forbidden", "lease belongs to another lab: refused", nil)
+		return
+	}
+	if valid, _ := s.vaultLeases.ValidateLease(req.LeaseID); !valid {
 		http.Error(w, fmt.Sprintf("lease %q is not active (unknown, consumed, expired, or already revoked)", req.LeaseID), http.StatusNotFound)
 		return
 	}
@@ -6684,7 +6700,8 @@ func (s *Server) handleVaultLeaseRevoke(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.ledger.AppendEvent("vault-plane", "lease_revoked", map[string]any{
-		"lease_id": req.LeaseID,
+		"lease_id":  req.LeaseID,
+		"tenant_id": lease.TenantID,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"lease_id": req.LeaseID, "revoked": true})
 }
