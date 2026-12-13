@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useAirGapControl } from '@/components/common/AirGapControl';
+import React, { useEffect, useState } from 'react';
 import {
   Radio,
   ShieldCheck,
@@ -27,12 +28,16 @@ interface FleetRadarProps {
 
 export function FleetRadar({ campaign }: FleetRadarProps) {
   const [sovereignOnly, setSovereignOnly] = useState(false);
+  const { airGap } = useAirGapControl();
   const [expandedBackend, setExpandedBackend] = useState<string | null>(null);
   const { fleet, status, error, intervalMs, refresh } = useFleetProjection();
   const { data: spend } = useCostProjection();
   const [calibrationBackend, setCalibrationBackend] = useState('');
   const [calibrationNote, setCalibrationNote] = useState<string | null>(null);
   const [calibrationBusy, setCalibrationBusy] = useState(false);
+  useEffect(() => {
+    if (airGap) setSovereignOnly(true);
+  }, [airGap]);
   const backends = fleet.backends;
   const radarEndpoints = fleet.radarEndpoints;
   const refused = fleet.refused ?? (status === 'refused' ? error : null);
@@ -160,6 +165,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                 : 'bg-fill hover:bg-fill-hover border-border text-label-secondary'
             }`}
           >
+            {airGap && <span className="text-[11px] text-warning-ink">air-gap posture forces local-only</span>}
             {sovereignOnly ? (
               <>
                 <Lock className="w-3.5 h-3.5 text-success-ink" />
