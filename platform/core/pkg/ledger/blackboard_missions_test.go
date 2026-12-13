@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -419,5 +420,57 @@ func TestLeaseLabTaskByIDClaimsOnlyTheRequestedTask(t *testing.T) {
 	other, _ := l.EnqueueLabTask(LabTask{SessionID: "sess-other", TaskType: "qec_verify", Payload: map[string]any{}})
 	if _, err := l.LeaseLabTaskByID(other.TaskID, "sess-lease", "worker-1", time.Minute); err == nil {
 		t.Fatal("cross-session lease must refuse")
+	}
+}
+
+func TestPredictionHashExpressionIndexAndLookup(t *testing.T) {
+	l := openTestLedgerForMissions(t)
+	for _, pair := range []struct{ hash, author string }{
+		{"hash-a", "alpha"}, {"hash-b", "beta"},
+	} {
+		if err := l.AppendEvent("sess-vault", "prediction_sealed", map[string]any{
+			"prediction_hash": pair.hash, "author": pair.author,
+		}); err != nil {
+			t.Fatalf("append seal: %v", err)
+		}
+	}
+	if err := l.AppendEvent("sess-vault", "prediction_evaluated", map[string]any{
+		"prediction_hash": "hash-b", "brier_score": 0.1,
+	}); err != nil {
+		t.Fatalf("append eval: %v", err)
+	}
+	sealed, err := l.FindEventByPredictionHash("sess-vault", "prediction_sealed", "hash-b")
+	if err != nil || sealed == nil {
+		t.Fatalf("sealed lookup: %+v err=%v", sealed, err)
+	}
+	var payload map[string]any
+	_ = json.Unmarshal(sealed.Payload, &payload)
+	if payload["author"] != "beta" {
+		t.Fatalf("wrong seal returned: %+v", payload)
+	}
+	evaluated, err := l.FindEventByPredictionHash("sess-vault", "prediction_evaluated", "hash-b")
+	if err != nil || evaluated == nil {
+		t.Fatalf("evaluation lookup: %+v err=%v", evaluated, err)
+	}
+	if missing, err := l.FindEventByPredictionHash("sess-vault", "prediction_sealed", "nope"); err != nil || missing != nil {
+		t.Fatalf("missing lookup = %+v err=%v", missing, err)
+	}
+
+	var plan string
+	rows, err := l.DB().Query(`EXPLAIN QUERY PLAN SELECT id FROM ledger_events WHERE session_id = ? AND event_type = ? AND json_extract(payload, '$.prediction_hash') = ?`, "sess-vault", "prediction_sealed", "hash-a")
+	if err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	defer rows.Close()
+	var id, parent, notused int
+	var detail string
+	for rows.Next() {
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			t.Fatalf("scan plan: %v", err)
+		}
+		plan += detail + " "
+	}
+	if !strings.Contains(plan, "idx_ledger_prediction_hash") {
+		t.Fatalf("query plan does not use the expression index: %s", plan)
 	}
 }

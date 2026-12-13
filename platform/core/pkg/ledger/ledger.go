@@ -112,7 +112,7 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 26
+const CurrentSchemaVersion = 27
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -614,6 +614,9 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 	CREATE INDEX IF NOT EXISTS idx_jobs_session ON jobs(session_id);
 	CREATE INDEX IF NOT EXISTS idx_ledger_session ON ledger_events(session_id);
 	CREATE INDEX IF NOT EXISTS idx_ledger_type ON ledger_events(event_type, id);
+	-- E-11: indexed (session, event_type, prediction_hash) lookup. The vault
+	-- used to replay up to 5000 events per seal/evaluation fetch.
+	CREATE INDEX IF NOT EXISTS idx_ledger_prediction_hash ON ledger_events(session_id, event_type, json_extract(payload, '$.prediction_hash'));
 
 	-- Idempotency receipts (S1): content-bound deduplication keys for spend
 	-- mutations. One row per (session, request_id): the first execution
@@ -1600,6 +1603,30 @@ func (l *Ledger) CountStepEvents(sessionID string, eventTypes []string) (int, er
 	var total int
 	err := l.db.QueryRow(`SELECT COUNT(*) FROM ledger_events WHERE session_id = ? AND event_type IN (`+strings.Join(ph, ",")+`)`, args...).Scan(&total)
 	return total, err
+}
+
+// FindEventByPredictionHash reads the newest event of one type whose payload
+// carries prediction_hash, using the expression index instead of replaying
+// the session's event window.
+func (l *Ledger) FindEventByPredictionHash(sessionID, eventType, hash string) (*EventRecord, error) {
+	l.lock.RLock()
+	defer l.lock.RUnlock()
+	var e EventRecord
+	var payloadStr string
+	err := l.db.QueryRow(`SELECT id, timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain
+		FROM ledger_events
+		WHERE session_id = ? AND event_type = ? AND json_extract(payload, '$.prediction_hash') = ?
+		ORDER BY id DESC LIMIT 1`, sessionID, eventType, hash).Scan(
+		&e.ID, &e.Timestamp, &e.SessionID, &e.TenantID, &e.ConfLabel, &e.EventType, &payloadStr, &e.PrevHash, &e.EntryHash, &e.SignerPubkey, &e.Signature, &e.HashVersion, &e.SignatureDomain,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	e.Payload = json.RawMessage(payloadStr)
+	return &e, nil
 }
 
 func (l *Ledger) GetRecentEvents(sessionID string, limit int) ([]EventRecord, error) {
