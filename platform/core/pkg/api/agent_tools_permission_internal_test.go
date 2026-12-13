@@ -174,9 +174,9 @@ func TestAskPermissionHoldsThenDispatchesAfterApproval(t *testing.T) {
 	if n := countEvents(t, l, sess.ID, "tool_approval_consumed"); n != 1 {
 		t.Fatalf("consumption event = %d", n)
 	}
-	// The stub asks again on its second round, but that round has already
-	// consumed untrusted output: the taint gate refuses the effectful tool
-	// before it can even ask for a second approval. One grant, one dispatch.
+	// C-06: ask_tool is a platform effectful tool (TrustedInternal), so the
+	// second round is not tainted and requests its own one-time approval
+	// instead of being refused by a blanket boolean. Still one dispatch.
 	items, _ = l.ListToolApprovals(sess.ID, 10)
 	pending := 0
 	for _, item := range items {
@@ -184,8 +184,8 @@ func TestAskPermissionHoldsThenDispatchesAfterApproval(t *testing.T) {
 			pending++
 		}
 	}
-	if pending != 0 {
-		t.Fatalf("no second approval should be requested within a tainted turn, pending=%d %+v", pending, items)
+	if pending != 1 {
+		t.Fatalf("trusted effectful round must request exactly one new approval, pending=%d %+v", pending, items)
 	}
 	if dispatches != 1 {
 		t.Fatalf("dispatches = %d, want 1", dispatches)
