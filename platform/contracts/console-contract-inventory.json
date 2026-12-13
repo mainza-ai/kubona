@@ -2130,5 +2130,12 @@
       "reason": "auth timing helper"
     }
   ],
-  "unmodeled_functions": []
+  "unmodeled_functions": [
+    {
+      "function": "importSessionBibliographyBibtex",
+      "path": "/api/sessions/:sessionId/bibliography",
+      "method": "POST",
+      "contract": null
+    }
+  ]
 }
