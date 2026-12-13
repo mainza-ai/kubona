@@ -1197,8 +1197,30 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if runReq.MaxSteps <= 0 {
 			runReq.MaxSteps = 3
 		}
+		// C-01: a larger budget is a durable background run (202) instead of
+		// silently clamping to five synchronous steps.
 		if runReq.MaxSteps > 5 {
-			runReq.MaxSteps = 5
+			if strings.TrimSpace(runReq.PlanID) != "" {
+				WriteAPIError(w, "bad_request", "a bound plan authorizes exactly one step; omit plan_id for a background run", nil)
+				return
+			}
+			budget := missionStepBudget(runReq.MaxSteps)
+			if !s.enqueueMissionRun(missionRunRequest{
+				SessionID: sessionID, MissionID: mid, TenantID: tenantID,
+				Action: runReq.Action, Payload: runReq.Payload, MaxSteps: budget,
+				AutoComplete: runReq.AutoComplete,
+			}) {
+				WriteAPIError(w, "bridge_busy", "mission runner queue is full; retry shortly", nil)
+				return
+			}
+			go s.StartMissionRunner(context.Background())
+			s.emitMissionEvent(mid, sessionID, "mission_queued", map[string]any{
+				"max_steps": budget, "async": true,
+			})
+			writeJSON(w, http.StatusAccepted, map[string]any{
+				"ok": true, "mission_id": mid, "status": "queued", "max_steps": budget,
+			})
+			return
 		}
 		if lvl, rsn := screenMissionDualUse(runReq.Action, runReq.Payload); lvl == "prohibited" {
 			WriteAPIError(w, "forbidden", rsn, map[string]any{"risk_level": lvl})
