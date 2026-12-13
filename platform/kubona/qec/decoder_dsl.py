@@ -296,3 +296,137 @@ def evolve_decoders(
         "best_latency_ms": best.mean_latency_ms if best else None,
         "archive": archive,
     }
+
+
+def lp_dual_lower_bound(
+    parity_check: np.ndarray,
+    syndrome: np.ndarray,
+    *,
+    channel_probs: np.ndarray | None = None,
+) -> float | None:
+    """LP relaxation lower bound on the minimum-weight coset representative.
+
+    For each check row with syndrome 1, the unknown error must cover it; the
+    fractional cover min sum x_i (0<=x<=1) is a valid lower bound for the
+    binary minimum-weight solution. Returns None when the LP is infeasible or
+    the solver is unavailable (never a fabricated bound).
+    """
+    try:
+        from scipy.optimize import linprog
+    except Exception:
+        return None
+    H = np.asarray(parity_check, dtype=np.float64) % 2
+    s = np.asarray(syndrome, dtype=np.int64).reshape(-1) % 2
+    if H.ndim != 2 or H.shape[0] != s.shape[0]:
+        return None
+    n = H.shape[1]
+    if channel_probs is not None:
+        p = np.clip(np.asarray(channel_probs, dtype=np.float64).reshape(-1), 1e-12, 0.5 - 1e-12)
+        cost = np.log((1.0 - p) / p)
+    else:
+        cost = np.ones(n, dtype=np.float64)
+    cover = H[s == 1]
+    if cover.size == 0:
+        return 0.0
+    try:
+        res = linprog(cost, A_ub=-cover, b_ub=-np.ones(cover.shape[0]), bounds=(0.0, 1.0), method="highs")
+    except Exception:
+        return None
+    if not res.success or res.fun is None or not math.isfinite(float(res.fun)):
+        return None
+    return float(res.fun)
+
+
+def evaluate_decoder_genome(
+    genome: DecoderGenome,
+    parity_check: np.ndarray,
+    syndrome_samples: list[np.ndarray],
+    *,
+    channel_probs: np.ndarray | None = None,
+    d_proved: int = 0,
+    seed: int = 7,
+) -> DecoderEvaluation:
+    """Measure one DecoderGenome on sampled syndromes with a certified LP bound."""
+    import time
+
+    import ldpc
+
+    genome.validate()
+    H = np.asarray(parity_check, dtype=np.int64) % 2
+    n = H.shape[1]
+    p = None
+    if channel_probs is not None:
+        p = np.clip(np.asarray(channel_probs, dtype=np.float64).reshape(-1), 1e-12, 0.5 - 1e-12)
+    bp_method = "ms" if genome.bp_method == "minimum_sum" else "ps"
+    decoder = ldpc.bp_decoder(H, error_rate=(float(np.mean(p)) if p is not None else 0.05),
+                              max_iter=genome.max_iter, bp_method=bp_method,
+                              ms_scaling_factor=genome.ms_scaling_factor)
+    failures = 0
+    certified = 0
+    converged = 0
+    latencies: list[float] = []
+    for syndrome in syndrome_samples:
+        s = np.asarray(syndrome, dtype=np.int64).reshape(-1) % 2
+        start = time.perf_counter()
+        try:
+            correction = np.asarray(decoder.decode(s), dtype=np.int64).reshape(-1) % 2
+        except Exception:
+            correction = np.zeros(n, dtype=np.int64)
+        latencies.append((time.perf_counter() - start) * 1000.0)
+        residual = (H @ correction) % 2
+        if not np.array_equal(residual, s):
+            failures += 1
+            continue
+        converged += 1
+        dual = lp_dual_lower_bound(H, s, channel_probs=p)
+        cert = certify_ldpc_decoding(H, s, correction, d_proved=d_proved, channel_probs=p, dual_lower_bound=dual)
+        if cert.certified_optimal:
+            certified += 1
+    total = max(1, len(syndrome_samples))
+    ler = failures / total
+    # Wilson upper bound for a binomial proportion.
+    z = 1.959963984540054
+    denom = 1.0 + z * z / total
+    centre = (ler + z * z / (2 * total)) / denom
+    half = z * math.sqrt(max(0.0, ler * (1.0 - ler) / total + z * z / (4 * total * total))) / denom
+    return DecoderEvaluation(
+        genome=genome,
+        logical_error_rate=float(ler),
+        ci_high=float(min(1.0, centre + half)),
+        mean_latency_ms=float(np.mean(latencies)) if latencies else 0.0,
+        bp_convergence_rate=float(converged / total),
+        certified_fraction=float(certified / total),
+    )
+
+
+def qec_decoder_evolve(
+    parity_check: np.ndarray,
+    syndrome_samples: list[np.ndarray],
+    *,
+    channel_probs: np.ndarray | None = None,
+    generations: int = 4,
+    seed: int = 7,
+    d_proved: int = 0,
+) -> dict[str, Any]:
+    """Run MAP-Elites over the DSL with the measured LP-certified evaluator."""
+
+    def evaluator(genome: DecoderGenome) -> DecoderEvaluation:
+        return evaluate_decoder_genome(
+            genome, parity_check, syndrome_samples,
+            channel_probs=channel_probs, d_proved=d_proved, seed=seed,
+        )
+
+    result = evolve_decoders(evaluator, generations=generations, rng_seed=seed)
+    archive = result.pop("archive")
+    result["frontier"] = [
+        {
+            "genome_id": ev.genome.genome_id(),
+            "schedule": ev.genome.schedule,
+            "bp_method": ev.genome.bp_method,
+            "logical_error_rate": ev.logical_error_rate,
+            "mean_latency_ms": ev.mean_latency_ms,
+            "certified_fraction": ev.certified_fraction,
+        }
+        for ev in archive.frontier()
+    ]
+    return result
