@@ -325,3 +325,39 @@ describe('AutonomyCockpit emergency abort typed gate in a real browser', () => {
     expect(screen.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
   });
 });
+
+describe('AutonomyCockpit oversight-first layout (F-26)', () => {
+  it('opens on Oversight & Approvals and supports inline cap editing', async () => {
+    const calls = stubDaemon({
+      ...scenarioRoutes({ airGapped: false, reachable: true, ready: true }),
+      '/api/sessions/sess-1/approvals': () => ok({
+        pending: [{
+          id: 'p1', statement: 'Run H2', risk: 'low', method: 'vqe', observable: 'energy',
+          acceptance_metric: 'energy_exact', tolerance: 0.05, stop_rule: 'one run', budget_usd: 1,
+          spec: '{"kind":"vqe"}', created_at: '2026-11-18T10:00:00Z',
+        }],
+        deferred: [],
+      }),
+      '/api/sessions/sess-1/tool-approvals': () => ok({ pending: [], recent: [] }),
+      '/api/sessions/sess-1': (call) => {
+        if (call.method === 'PATCH') return ok({ ...SESSION, spend_limit_usd: 42 });
+        return ok(SESSION);
+      },
+    });
+    const screen = await renderCockpit();
+
+    // First paint is oversight only, with a real pending-approval badge.
+    await expect.poll(() => text(screen)).toContain('Oversight & Approvals (1)');
+    const oversight = screen.getByRole('button', { name: /Oversight & Approvals/ });
+    expect(oversight.element().getAttribute('aria-pressed')).toBe('true');
+    expect(text(screen)).not.toContain('Workflow planner / runner');
+
+    const cap = screen.getByLabelText('Session cap (USD)');
+    await userEvent.clear(cap.element() as HTMLInputElement);
+    await userEvent.type(cap.element() as HTMLInputElement, '42');
+    await screen.getByRole('button', { name: 'Save cap' }).click();
+    await expect.poll(() => text(screen)).toContain('Cap saved: $42.00');
+    const patch = calls.find((c) => c.method === 'PATCH' && c.url.includes('/api/sessions/sess-1'));
+    expect(JSON.parse(String(patch?.body))).toMatchObject({ spend_limit_usd: 42 });
+  });
+});

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { fetchApprovals, fetchToolApprovals, updateSession } from '@/lib/api';
 import { KeyRound, ShieldCheck, AlertOctagon, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import { CampaignState, Session } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -54,8 +55,35 @@ export function AutonomyCockpit({
   const [lastReceipt, setLastReceipt] = useState<{ sigPreview: string; verifiedAt: string; tenant: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCryptoDetails, setShowCryptoDetails] = useState(false);
-  const [cockpitTab, setCockpitTab] = useState<'all' | 'oversight' | 'automation' | 'obligations'>(focus?.tab ?? 'all');
+  const [cockpitTab, setCockpitTab] = useState<'all' | 'oversight' | 'automation' | 'obligations'>(focus?.tab ?? 'oversight');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [capDraft, setCapDraft] = useState(String(session?.spend_limit_usd ?? 25));
+  const [capSaving, setCapSaving] = useState(false);
+  const [capMessage, setCapMessage] = useState<string | null>(null);
+  // F-26: tab badges are real inbox counts, not decorative numbers.
+  useEffect(() => {
+    const id = (session?.id ?? '').trim();
+    if (!id) return;
+    let live = true;
+    void Promise.all([fetchApprovals(id), fetchToolApprovals(id)])
+      .then(([plans, tools]) => {
+        if (!live) return;
+        const planCount = plans ? plans.pending.length : 0;
+        const toolCount = tools ? tools.pending.length : 0;
+        setPendingApprovals(planCount + toolCount);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [session?.id]);
+  // Render-phase adjustment (same pattern as the focus tab): a session switch
+  // resets the cap editor without a setState-in-effect cascade.
+  const [capSessionId, setCapSessionId] = useState(session?.id);
+  if ((session?.id ?? '') !== (capSessionId ?? '')) {
+    setCapSessionId(session?.id);
+    setCapDraft(String(session?.spend_limit_usd ?? 25));
+    setCapMessage(null);
+  }
 
   // G-07: a routed notification selects the owning tab (render-phase
   // adjustment; the operator can still switch tabs afterwards).
@@ -362,7 +390,7 @@ export function AutonomyCockpit({
       </div>
 
       {/* Main Guardrail Stage */}
-      <div className="flex-1 flex flex-col items-center justify-center my-6 max-w-xl mx-auto w-full space-y-6">
+      <div className="flex-1 flex flex-col items-center justify-center my-6 max-w-3xl lg:max-w-5xl mx-auto w-full space-y-6">
         {/* Action Message Banner */}
         {actionMessage && (
           <div className="w-full p-3.5 rounded-card bg-info-wash border border-info-edge text-info-ink text-label font-medium text-center animate-pulse">
@@ -459,8 +487,42 @@ export function AutonomyCockpit({
                   <span>Spent (server): ${fmtFixed(serverSpent, 2)}</span>
                   <span>Available: ${fmtFixed(serverAvail, 2)}</span>
                 </div>
+                {session?.id && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <label htmlFor="cockpit-spend-cap" className="text-[12px] font-mono text-muted">Session cap (USD)</label>
+                    <input
+                      id="cockpit-spend-cap"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={capDraft}
+                      onChange={(e) => setCapDraft(e.target.value)}
+                      className="w-28 rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] font-mono text-text"
+                    />
+                    <button
+                      type="button"
+                      disabled={capSaving}
+                      onClick={() => {
+                        const next = Number(capDraft);
+                        if (!Number.isFinite(next) || next < 0) {
+                          setCapMessage('Cap must be a non-negative number.');
+                          return;
+                        }
+                        setCapSaving(true);
+                        void updateSession(session.id, { spend_limit_usd: next }).then((res) => {
+                          setCapMessage(res.ok ? `Cap saved: $${next.toFixed(2)}` : `Refused: ${res.error}`);
+                          setCapSaving(false);
+                        });
+                      }}
+                      className="rounded-control-compact border border-border bg-tile px-2 py-1 text-[12px] text-text disabled:opacity-40"
+                    >
+                      {capSaving ? 'Saving…' : 'Save cap'}
+                    </button>
+                    {capMessage && <span role="status" className="text-[12px] font-mono text-muted">{capMessage}</span>}
+                  </div>
+                )}
                 <p className="text-[12px] font-code text-muted">
-                  Enforced by the Go ledger &amp; AP2 mandate rail — edit session caps from Campaign settings.
+                  Enforced by the Go ledger &amp; AP2 mandate rail; the cap above writes through PATCH /api/sessions/{'{'}id{'}'}.
                 </p>
               </>
             );
@@ -490,7 +552,7 @@ export function AutonomyCockpit({
         <div className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-border" role="group" aria-label="Guardrail sections">
           {([
             ['all', 'All panels'],
-            ['oversight', 'Oversight & Approvals'],
+            ['oversight', pendingApprovals > 0 ? `Oversight & Approvals (${pendingApprovals})` : 'Oversight & Approvals'],
             ['automation', 'Autoresearch & Workflows'],
             ['obligations', 'Obligations & Metasearch'],
           ] as const).map(([id, label]) => (
