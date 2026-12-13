@@ -950,7 +950,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/tenants/ceiling", s.requireBearer(s.handleTenantCeiling))
 	s.route("/api/tenants/refund", s.requireBearer(s.handleTenantRefund))
 	s.route("/api/tenants/autonomy", s.requireBearer(s.handleTenantAutonomy))
-	s.route("/api/tenants/agentic-default", s.requireOperatorBearer(s.handleTenantAgenticDefault))
+	s.route("/api/tenants/agentic-default", s.requireBearer(s.handleTenantAgenticDefault))
 	s.route("/api/tenants/revoke", s.requireBearer(s.handleTenantRevoke))
 	s.route("/api/tenants/status", s.requireBearer(s.handleTenantStatus))
 }
