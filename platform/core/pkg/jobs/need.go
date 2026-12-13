@@ -136,3 +136,23 @@ func backendTarget(params []byte) string {
 	}
 	return ""
 }
+
+// BridgeErrorCode maps a gRPC bridge status onto the typed API error
+// vocabulary (D-07) so a caller can retry-vs-cancel from the catalog alone.
+// Empty means the status has no specific code (callers keep their default).
+func BridgeErrorCode(err error) string {
+	st, ok := status.FromError(err)
+	if !ok {
+		return ""
+	}
+	switch st.Code() {
+	case codes.ResourceExhausted:
+		return "bridge_busy"
+	case codes.Canceled:
+		return "cancelled"
+	case codes.Unavailable, codes.DeadlineExceeded:
+		return "bridge_unavailable"
+	default:
+		return ""
+	}
+}

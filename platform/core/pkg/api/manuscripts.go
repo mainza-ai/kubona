@@ -458,7 +458,7 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 		req.Figures = figures
 	}
 	if err := verifyBridgeFigureHashes(figures, resp.FigureSHA); err != nil {
-		WriteAPIError(w, "bridge_unavailable", err.Error(), nil)
+		WriteAPIError(w, bridgeErrorCode(err), err.Error(), nil)
 		return
 	}
 	// W4-02 / P4-P5: persist composition options in evidence so storedManuscriptRequest
@@ -2208,7 +2208,7 @@ func (s *Server) handleManuscriptUpdate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if err := verifyBridgeFigureHashes(req.Figures, resp.FigureSHA); err != nil {
-		WriteAPIError(w, "bridge_unavailable", err.Error(), nil)
+		WriteAPIError(w, bridgeErrorCode(err), err.Error(), nil)
 		return
 	}
 	// H2: capture pre-reopen state & content hash BEFORE overwriting ms.ContentHash.
@@ -2408,7 +2408,7 @@ func (s *Server) handleManuscriptCitations(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := verifyBridgeFigureHashes(req.Figures, resp.FigureSHA); err != nil {
-		WriteAPIError(w, "bridge_unavailable", err.Error(), nil)
+		WriteAPIError(w, bridgeErrorCode(err), err.Error(), nil)
 		return
 	}
 	citationInput := body.Citations
