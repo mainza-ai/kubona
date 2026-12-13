@@ -96,6 +96,13 @@ class JobStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._lock_path = self.path.parent / (self.path.name + ".lock")
+        # D-01: status reads must stay O(1). _load() replays every retained
+        # JSONL segment; doing it per status poll made QuantumJobStatus p99
+        # ~70 ms even when idle (worse under a compute burst). Cache the parsed
+        # map and invalidate on any file signature change (covers other
+        # processes and rotated segments).
+        self._cache: dict[str, Job] | None = None
+        self._cache_sig: tuple[tuple[str, int, int], ...] | None = None
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -172,9 +179,22 @@ class JobStore:
             self._save(j)
             return j, True
 
+    def _signature(self) -> tuple[tuple[str, int, int], ...] | None:
+        try:
+            return tuple(
+                (str(seg), int(seg.stat().st_mtime_ns), int(seg.stat().st_size))
+                for seg in rotated_paths(self.path)
+            )
+        except OSError:
+            return None
+
     def get(self, job_id: str) -> Job | None:
         with self._lock:
-            return self._load().get(job_id)
+            sig = self._signature()
+            if self._cache is None or sig != self._cache_sig:
+                self._cache = self._load()
+                self._cache_sig = sig
+            return self._cache.get(job_id)
 
     def transition(self, job_id: str, status: str, **updates: Any) -> Job | None:
         with self._exclusive():
