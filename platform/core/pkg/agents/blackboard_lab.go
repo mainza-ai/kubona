@@ -232,7 +232,7 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 		if err != nil {
 			return rep, err
 		}
-		leased, err := c.Ledger.LeaseLabTaskForSession(c.SessionID, []string{"qec_verify_run"}, c.Roster.ExecutorName, 2*time.Minute)
+		leased, err := c.Ledger.LeaseLabTaskByID(task.TaskID, c.SessionID, c.Roster.ExecutorName, 2*time.Minute)
 		if err != nil || leased == nil {
 			return rep, fmt.Errorf("failed to lease enqueued task %s: %v", task.TaskID, err)
 		}
