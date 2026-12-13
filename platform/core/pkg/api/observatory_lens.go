@@ -93,6 +93,23 @@ func (s *Server) handleObservatoryLensStatus(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// A-03: an operation id is not a capability. Bind the caller to the
+	// session that owns the operation (operator bearer keeps full access);
+	// an unattributable id is not proxied for labs.
+	if owner := s.lensOwnerSession(opID); owner != "" {
+		if sess, serr := s.sessionMgr.GetSession(owner); serr == nil && sess != nil {
+			if !s.authorizeSessionRead(w, r, sess) {
+				return
+			}
+		} else if !s.operatorOrLocal(r) {
+			WriteAPIError(w, "forbidden", "lens operation owner is unresolved: operator authority required", nil)
+			return
+		}
+	} else if !s.operatorOrLocal(r) {
+		WriteAPIError(w, "not_found", "unknown Atlas operation", nil)
+		return
+	}
+
 	apiKey := os.Getenv("WLT_API_KEY")
 	apiBase := os.Getenv("WLT_API_BASE_URL")
 	if apiBase == "" {

@@ -145,6 +145,7 @@ var KnownEventTypes = map[string]bool{
 	"notebook_entry_appended":           true,
 	"obligation_closed":                 true,
 	"obligation_opened":                 true,
+	"observatory_lens_failed":           true,
 	"prediction_evaluated":              true,
 	"prediction_sealed":                 true,
 	"prediction_asserted":               true,
