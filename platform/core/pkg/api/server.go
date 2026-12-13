@@ -45,6 +45,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/memory"
 	"github.com/mainza-ai/kubona/core/pkg/metasearch"
 	"github.com/mainza-ai/kubona/core/pkg/qir"
+	"github.com/mainza-ai/kubona/core/pkg/rates"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
 	"github.com/mainza-ai/kubona/core/pkg/secret"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -1443,7 +1444,11 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		// Production transport is UDS-exclusive. TCP dialing localhost:50051
 		// reports the healthy bridge as DEGRADED in the shipped topology.
 		localSimStatus = "DEGRADED"
-		if fi, err := os.Stat(strings.TrimPrefix(sock, "unix://")); err == nil && fi.Mode()&os.ModeSocket != 0 {
+		// A unix socket FILE can outlive its listener (stale after a crash).
+		// Only a successful dial proves liveness; stat alone reported ONLINE.
+		sockPath := strings.TrimPrefix(sock, "unix://")
+		if conn, err := net.DialTimeout("unix", sockPath, 200*time.Millisecond); err == nil {
+			conn.Close()
 			localSimStatus = "ONLINE"
 		}
 	} else if s.bridgeAddr != "" {
@@ -1550,6 +1555,13 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 				row["calibration_at"] = prof.CalibratedAt
 				row["fidelity_source"] = prof.Source
 				row["fidelity_version"] = prof.Version
+				if prof.T1Us > 0 {
+					row["avg_t1_us"] = prof.T1Us
+					row["t1_us"] = prof.T1Us
+				}
+				if prof.T2Us > 0 {
+					row["avg_t2_us"] = prof.T2Us
+				}
 				if at, terr := time.Parse(time.RFC3339, prof.CalibratedAt); terr == nil {
 					age := time.Since(at).Hours()
 					if age < 0 {
@@ -1577,6 +1589,18 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			row["jurisdiction"] = "LOCAL_SOVEREIGN"
 			row["itar_ear"] = "EXEMPT"
 			row["cost_per_shot"] = 0.0
+			row["cost_per_second"] = 0.0
+		} else if rate, ok := rates.QPUPrice(qb.Provider); ok {
+			row["rate_source"] = rate.Source
+			row["rate_retrieved_at"] = rate.RetrievedAt
+			row["rate_plan"] = rate.Plan
+			row["pricing_type"] = rate.PricingType
+			if rate.PricingType == "per_second" {
+				row["cost_per_second"] = rate.PerSecondUSD
+			} else if rate.PricingType == "free" {
+				row["cost_per_second"] = 0.0
+				row["cost_per_shot"] = 0.0
+			}
 		}
 		backends = append(backends, row)
 	}
