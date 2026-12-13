@@ -1068,6 +1068,16 @@
         "subject_id"
       ]
     },
+    "observatory_lens_failed": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Atlas lens operation failed; the reserved session spend was released exactly once.",
+      "required": [
+        "session_id",
+        "operation_id"
+      ]
+    },
     "notebook_entry_appended": {
       "emitters": [
         "go"
