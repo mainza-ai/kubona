@@ -27,7 +27,11 @@ interface AutonomyCockpitProps {
   session?: Session | null;
 }
 
-export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
+export function AutonomyCockpit({
+  campaign,
+  session,
+  focus,
+}: AutonomyCockpitProps & { focus?: { tab: 'oversight' | 'automation'; id: string } | null }) {
   // No silent money defaults: an absent estimate disables authorization
   // (same costKnown gate as ActionGate — never an invented ??0.12 cap).
   const rawEstimated = campaign?.quantum_factors?.estimated_spend_usd;
@@ -50,8 +54,16 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
   const [lastReceipt, setLastReceipt] = useState<{ sigPreview: string; verifiedAt: string; tenant: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCryptoDetails, setShowCryptoDetails] = useState(false);
-  const [cockpitTab, setCockpitTab] = useState<'all' | 'oversight' | 'automation' | 'obligations'>('all');
+  const [cockpitTab, setCockpitTab] = useState<'all' | 'oversight' | 'automation' | 'obligations'>(focus?.tab ?? 'all');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  // G-07: a routed notification selects the owning tab (render-phase
+  // adjustment; the operator can still switch tabs afterwards).
+  const [prevFocus, setPrevFocus] = useState(focus);
+  if (focus !== prevFocus) {
+    setPrevFocus(focus);
+    if (focus) setCockpitTab(focus.tab);
+  }
   const {
     airGap,
     setAirGap,
@@ -500,7 +512,7 @@ export function AutonomyCockpit({ campaign, session }: AutonomyCockpitProps) {
 
         {(cockpitTab === 'all' || cockpitTab === 'obligations') && <MetasearchPanel />}
         {(cockpitTab === 'all' || cockpitTab === 'oversight') && <AgenticDigestPanel sessionId={session?.id ?? ''} />}
-        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <ApprovalInbox sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <ApprovalInbox sessionId={session?.id ?? ''} focusPlanId={focus?.tab === 'oversight' ? focus.id : null} />}
         {(cockpitTab === 'all' || cockpitTab === 'oversight') && <OversightGovernancePanel sessionId={session?.id ?? ''} />}
         {(cockpitTab === 'all' || cockpitTab === 'automation') && <AutoresearchPanel sessionId={session?.id ?? ''} />}
         {(cockpitTab === 'all' || cockpitTab === 'automation') && <WorkflowPanel sessionId={session?.id ?? ''} />}
