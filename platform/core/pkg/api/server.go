@@ -2815,6 +2815,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		s.handleJobAnnotationsRoute(w, r, sid, jobID, annotationID)
 		return
 	}
+	if strings.HasSuffix(id, "/frontier-dossier") {
+		s.handleFrontierDossier(w, r, strings.TrimSuffix(id, "/frontier-dossier"))
+		return
+	}
 	if strings.HasSuffix(id, "/messages") {
 		sessionID := strings.TrimSuffix(id, "/messages")
 		if r.Method != http.MethodGet && r.Method != http.MethodDelete {
