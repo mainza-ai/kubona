@@ -382,3 +382,42 @@ func TestPreregAndAlphaWealthLedger(t *testing.T) {
 		t.Fatalf("reload alpha wealth = %+v, err=%v", aw2, err)
 	}
 }
+
+func TestLeaseLabTaskByIDClaimsOnlyTheRequestedTask(t *testing.T) {
+	l := openTestLedgerForMissions(t)
+	older, err := l.EnqueueLabTask(LabTask{
+		SessionID: "sess-lease", CampaignID: "camp", TaskType: "qec_verify", Priority: 99,
+		Payload: map[string]any{"code": "priority-trap"},
+	})
+	if err != nil {
+		t.Fatalf("enqueue older: %v", err)
+	}
+	target, err := l.EnqueueLabTask(LabTask{
+		SessionID: "sess-lease", CampaignID: "camp", TaskType: "qec_verify", Priority: 1,
+		Payload: map[string]any{"code": "target"},
+	})
+	if err != nil {
+		t.Fatalf("enqueue target: %v", err)
+	}
+
+	leased, err := l.LeaseLabTaskByID(target.TaskID, "sess-lease", "worker-1", time.Minute)
+	if err != nil || leased == nil || leased.TaskID != target.TaskID {
+		t.Fatalf("lease by id = %+v, err=%v", leased, err)
+	}
+	if leased.AttemptCount != 1 || leased.Status != "leased" {
+		t.Fatalf("leased task not claimed: %+v", leased)
+	}
+	// The unrelated higher-priority task is untouched.
+	if err := l.HeartbeatLabTask(older.TaskID, "worker-1", time.Minute); !errors.Is(err, ErrLeaseNotOwned) {
+		t.Fatalf("older task must stay unleased, got %v", err)
+	}
+	// A second by-ID claim of an already-leased task refuses.
+	if _, err := l.LeaseLabTaskByID(target.TaskID, "sess-lease", "worker-2", time.Minute); err == nil {
+		t.Fatal("already leased task must refuse a second lease")
+	}
+	// Wrong session refuses.
+	other, _ := l.EnqueueLabTask(LabTask{SessionID: "sess-other", TaskType: "qec_verify", Payload: map[string]any{}})
+	if _, err := l.LeaseLabTaskByID(other.TaskID, "sess-lease", "worker-1", time.Minute); err == nil {
+		t.Fatal("cross-session lease must refuse")
+	}
+}
