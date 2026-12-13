@@ -11,6 +11,7 @@ import {
   runSessionEIGSelection,
   runStoppedEBH,
   runTasteAudit,
+  parseJudgeCases,
   synthesizeContradictionExperiments,
 } from './rigor';
 import { classifyTribunalVerdict } from './verdict';
@@ -218,5 +219,46 @@ describe('verdict, time, and vault-view helpers', () => {
     const partial = replayFrame([{ rho: 0.5 }], 0);
     expect(partial?.label).toBe('event ????');
     expect(partial?.mean).toBeNull();
+  });
+});
+
+describe('parseJudgeCases (A-11)', () => {
+  const base = Array.from({ length: 10 }, (_, i) => ({
+    id: `c${i}`,
+    chosen: i % 2 ? 'B' : 'A',
+    a_position: i % 3 ? 'first' : 'second',
+    a_labeled_expert: i % 2 === 0,
+    ...(i < 5 ? { human_choice: i % 2 ? 'B' : 'A' } : {}),
+  }));
+
+  it('refuses empty input with guidance instead of auditing a fixture', () => {
+    expect(parseJudgeCases('').error).toContain('Paste at least 10');
+  });
+
+  it('refuses fewer than 10 cases', () => {
+    expect(parseJudgeCases(JSON.stringify(base.slice(0, 9))).error).toContain('at least 10 cases');
+  });
+
+  it('refuses fewer than 5 human labels', () => {
+    const unlabeled = base.map((c) => ({ ...c, human_choice: undefined }));
+    expect(parseJudgeCases(JSON.stringify(unlabeled)).error).toContain('at least 5 human-labelled');
+  });
+
+  it('accepts 10 cases with 5 labels', () => {
+    const out = parseJudgeCases(JSON.stringify(base));
+    expect(out.error).toBeNull();
+    expect(out.cases).toHaveLength(10);
+    expect(out.labels).toBe(5);
+  });
+
+  it('refuses invalid field values', () => {
+    expect(parseJudgeCases(JSON.stringify([{ ...base[0], chosen: 'X' }])).error).toContain('chosen');
+    expect(parseJudgeCases(JSON.stringify([{ ...base[0], a_position: 'middle' }])).error).toContain('a_position');
+    expect(parseJudgeCases(JSON.stringify([{ ...base[0], human_choice: 'C' }])).error).toContain('human_choice');
+  });
+
+  it('refuses non-JSON and non-array input', () => {
+    expect(parseJudgeCases('{bad').error).toContain('valid JSON');
+    expect(parseJudgeCases('{"a":1}').error).toContain('JSON array');
   });
 });
