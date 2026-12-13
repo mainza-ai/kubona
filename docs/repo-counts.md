@@ -8,16 +8,16 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | HTTP route patterns (Go API) | 189 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
 | OpenAPI paths | 220 | generated `platform/contracts/console-openapi.json` |
 | OpenAPI operations | 262 | method+path operations in the generated document |
-| Go packages | 53 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1413 | top-level `func Test...` in `*_test.go` |
-| Python test files (tests/) | 248 | `test_*.py` under `platform/tests` |
+| Go packages | 54 | directories under `platform/core` containing `.go` files |
+| Go test functions | 1421 | top-level `func Test...` in `*_test.go` |
+| Python test files (tests/) | 251 | `test_*.py` under `platform/tests` |
 | Bridge test files | 9 | `test_*.py` under `platform/bridge` |
-| Console test files | 191 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 988 | `it(` / `test(` declarations in console test files |
-| Rust tests | 34 | `#[test]` attributes under `platform/crates` |
+| Console test files | 192 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
+| Console test cases | 992 | `it(` / `test(` declarations in console test files |
+| Rust tests | 36 | `#[test]` attributes under `platform/crates` |
 | MCP servers | 8 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 64 | reviewed `platform/contracts/mcp-catalog.json` |
-| Wiki pages | 205 | markdown files under `wiki/` |
+| Wiki pages | 207 | markdown files under `wiki/` |
 
 The console case count is a source-level count. Vitest is the runtime authority;
 when it differs, regenerate this file and note the runtime count in the change.
