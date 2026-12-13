@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 
+	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -203,6 +205,71 @@ func (s *Server) handlePredictionSeal(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// predictionQuantityAliases maps sealed quantity names (free text, e.g.
+// "ground_state_energy_ha") onto the canonical measured scalars a decoded
+// experiment result exposes. Order is the precedence: the first alias whose
+// key exists in the result wins.
+var predictionQuantityAliases = []struct {
+	key     string
+	aliases []string
+}{
+	{"energy", []string{"energy"}},
+	{"ler", []string{"logical_error", "ler"}},
+	{"cut_value", []string{"cut"}},
+	{"gap", []string{"gap"}},
+	{"reaction_energy", []string{"reaction"}},
+	{"excited_energy", []string{"excited"}},
+	{"ground_energy", []string{"ground"}},
+	{"fom", []string{"figure_of_merit", "fom"}},
+}
+
+// predictionQuantities extracts the measured scalars from a completed job
+// through the canonical experiment-result decoder. An empty map means the job
+// carries nothing scoreable (callers refuse; they never trust the client).
+func predictionQuantities(jobType string, resultJSON []byte) (map[string]float64, error) {
+	res, err := experimentresult.Decode(jobType, resultJSON)
+	if err != nil {
+		return nil, err
+	}
+	q := map[string]float64{}
+	add := func(k string, v *float64) {
+		if v != nil {
+			q[k] = *v
+		}
+	}
+	add("energy", res.Energy)
+	add("ground_energy", res.GroundEnergy)
+	add("excited_energy", res.ExcitedEnergy)
+	add("gap", res.Gap)
+	add("reaction_energy", res.ReactionEnergy)
+	add("ler", res.LER)
+	add("cut_value", res.MeasuredCut)
+	add("fom", res.FOM)
+	return q, nil
+}
+
+// matchPredictionQuantity resolves a sealed quantity name to one available
+// measured scalar. ok=false means the job cannot evidence this prediction.
+func matchPredictionQuantity(quantity string, available map[string]float64) (string, float64, bool) {
+	norm := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, strings.ToLower(quantity))
+	for _, m := range predictionQuantityAliases {
+		for _, alias := range m.aliases {
+			if !strings.Contains(norm, alias) {
+				continue
+			}
+			if v, ok := available[m.key]; ok {
+				return m.key, v, true
+			}
+		}
+	}
+	return "", 0, false
+}
+
 func (s *Server) handlePredictionEvaluate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteAPIError(w, "method_not_allowed", "POST required to evaluate a prediction", nil)
@@ -262,6 +329,28 @@ func (s *Server) handlePredictionEvaluate(w http.ResponseWriter, r *http.Request
 		}
 		if job.Status != pb.JobStatus_JOB_STATUS_COMPLETED {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("evidence job %q is not completed (status=%s)", evidenceJobID, job.Status.String()), nil)
+			return
+		}
+		// A-04: a completed job is not evidence until the measured quantity is
+		// extracted server-side and matched to the sealed prediction. The
+		// client's measured_value is never trusted on its own.
+		available, qerr := predictionQuantities(job.JobType, job.ResultJSON)
+		if qerr != nil {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("evidence job %q result is not a canonical measured result: %v", evidenceJobID, qerr), nil)
+			return
+		}
+		qname, qvalue, ok := matchPredictionQuantity(sealed.Quantity, available)
+		if !ok {
+			names := make([]string, 0, len(available))
+			for k := range available {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			WriteAPIError(w, "bad_request", fmt.Sprintf("sealed quantity %q is not present in evidence job %q (available: %s): refusing to mark evidence verified", sealed.Quantity, evidenceJobID, strings.Join(names, ", ")), nil)
+			return
+		}
+		if math.Abs(req.MeasuredValue-qvalue) > 1e-9 {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("measured_value %.12g does not match the job's measured %s %.12g", req.MeasuredValue, qname, qvalue), nil)
 			return
 		}
 		evidenceVerified = true
