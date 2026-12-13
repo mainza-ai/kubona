@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,9 @@ type VaultClient struct {
 	// of truth for issue/validate/revoke/list; the in-memory maps remain
 	// the dev/test path. Secret material is never written to it.
 	db *sql.DB
+	// broker is the OpenBao KV-v2 secret store (E-13). Set from
+	// KUBONA_OPENBAO_ADDR/TOKEN (or BAO_*) or explicitly for tests.
+	broker *openBaoBroker
 }
 
 func NewVaultClient() *VaultClient {
@@ -70,7 +74,31 @@ func NewVaultClientWithDB(db *sql.DB) *VaultClient {
 		leases:  make(map[string]*SecretLease),
 		revoked: make(map[string]bool),
 		db:      db,
+		broker:  newOpenBaoBrokerFromEnv(),
 	}
+}
+
+// SetOpenBao configures the KV-v2 broker explicitly (tests or a host whose
+// credentials arrive after construction). Empty addr/token clears it.
+func (v *VaultClient) SetOpenBao(addr, token, prefix string) {
+	addr = strings.TrimSpace(addr)
+	token = strings.TrimSpace(token)
+	if addr == "" || token == "" {
+		v.mu.Lock()
+		v.broker = nil
+		v.mu.Unlock()
+		return
+	}
+	if strings.TrimSpace(prefix) == "" {
+		prefix = "secret/data/kubona/leases"
+	}
+	v.mu.Lock()
+	v.broker = &openBaoBroker{
+		addr: strings.TrimRight(addr, "/"), token: token,
+		prefix: strings.Trim(strings.TrimSpace(prefix), "/"),
+		client: &http.Client{Timeout: 5 * time.Second},
+	}
+	v.mu.Unlock()
 }
 
 // NewVaultClientWithPersistence returns a client whose revocations survive
@@ -147,6 +175,11 @@ func (v *VaultClient) IssueLease(scope, tenantID, secretValue string, ttl time.D
 	if err != nil {
 		return nil, err
 	}
+	if v.broker != nil && secretValue != "" {
+		if err := v.broker.put(lease.LeaseID, secretValue); err != nil {
+			return nil, fmt.Errorf("store lease secret in openbao: %w", err)
+		}
+	}
 	if v.db == nil {
 		// Dev/test memory registry only: the durable registry never holds
 		// secret material (ConsumeLease refuses there).
@@ -201,6 +234,43 @@ func (v *VaultClient) IssueLeaseFor(scope, tenantID, sessionID string, ttl time.
 
 // ConsumeLease retrieves the credential and marks the lease as consumed (single-use)
 func (v *VaultClient) ConsumeLease(leaseID string) (string, error) {
+	if v.broker != nil {
+		// Single-use broker read+delete. Validate the registry first so a
+		// revoked/expired lease can never be revived by a leftover secret.
+		if v.db != nil {
+			var revoked, consumed sql.NullTime
+			var expires time.Time
+			err := v.db.QueryRow(`SELECT expires_at, consumed_at, revoked_at FROM vault_leases WHERE lease_id = ?`, leaseID).
+				Scan(&expires, &consumed, &revoked)
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", ErrLeaseNotFound
+			}
+			if err != nil {
+				return "", fmt.Errorf("read lease: %w", err)
+			}
+			if revoked.Valid || consumed.Valid {
+				return "", ErrLeaseNotFound
+			}
+			if time.Now().UTC().After(expires) {
+				return "", ErrLeaseExpired
+			}
+		}
+		secret, err := v.broker.consume(leaseID)
+		if err != nil {
+			return "", err
+		}
+		if v.db != nil {
+			res, uerr := v.db.Exec(`UPDATE vault_leases SET consumed_at = ? WHERE lease_id = ? AND consumed_at IS NULL AND revoked_at IS NULL`,
+				time.Now().UTC(), leaseID)
+			if uerr != nil {
+				return "", fmt.Errorf("mark lease consumed: %w", uerr)
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return "", ErrLeaseNotFound
+			}
+		}
+		return secret, nil
+	}
 	if v.db != nil {
 		// The durable registry stores no secret material: refuse explicitly
 		// instead of returning an empty string as if it were a credential.
@@ -236,6 +306,10 @@ func (v *VaultClient) ConsumeLease(leaseID string) (string, error) {
 func (v *VaultClient) RevokeLease(leaseID string) error {
 	if strings.TrimSpace(leaseID) == "" {
 		return errors.New("refusing to revoke an empty lease id")
+	}
+	if v.broker != nil {
+		// A revoked lease must not keep a usable secret behind it.
+		v.broker.delete(strings.TrimSpace(leaseID))
 	}
 	if v.db != nil {
 		res, err := v.db.Exec(`UPDATE vault_leases SET revoked_at = ? WHERE lease_id = ? AND revoked_at IS NULL`,
