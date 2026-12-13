@@ -54,7 +54,7 @@ export function AppearanceSettings() {
       <div className="space-y-2">
         <span className="k-field-label block">Theme</span>
         <div className="k-segmented" role="radiogroup" aria-label="Theme mode">
-          {(['dark', 'light'] as ThemeMode[]).map((mode) => (
+          {(['dark', 'light', 'auto'] as ThemeMode[]).map((mode) => (
             <button
               key={mode}
               type="button"
@@ -63,7 +63,7 @@ export function AppearanceSettings() {
               onClick={() => update({ theme: mode })}
               className={`k-segmented-item ${prefs.theme === mode ? 'is-selected' : ''}`}
             >
-              {mode === 'dark' ? 'Dark graphite' : 'Light paper'}
+              {mode === 'dark' ? 'Dark graphite' : mode === 'light' ? 'Light paper' : 'Auto (system)'}
             </button>
           ))}
         </div>

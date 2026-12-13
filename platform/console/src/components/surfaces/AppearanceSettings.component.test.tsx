@@ -21,6 +21,17 @@ beforeEach(resetAppearanceAxes);
 afterEach(resetAppearanceAxes);
 
 describe('AppearanceSettings in a real browser', () => {
+  it('offers auto and resolves it to the OS theme', async () => {
+    const screen = await render(<AppearanceSettings />);
+    await screen.getByRole('radio', { name: 'Auto (system)' }).click();
+    await expect.element(screen.getByRole('radio', { name: 'Auto (system)' })).toHaveAttribute('aria-checked', 'true');
+    const stored = JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) || '{}');
+    expect(stored.theme).toBe('auto');
+    // Auto resolves against the real media query of this browser.
+    const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    await expect.poll(() => document.documentElement.dataset.theme).toBe(sysDark ? 'dark' : 'light');
+  });
+
   it('applies theme, tint, contrast, density and reduced motion to the real document, then resets', async () => {
     const screen = await render(<AppearanceSettings />);
     const root = document.documentElement;
