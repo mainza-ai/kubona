@@ -105,6 +105,31 @@ export function pesMarkerCoordinates(points: Array<{ bond_distance: number; ener
   })).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.energy));
 }
 
+// F-16: small deterministic ball-and-stick geometry for the target molecule.
+// H2O uses the experimental 104.5° angle rather than a linear stand-in.
+export function moleculeGeometry(system: string | undefined): { atoms: Array<{ element: string; x: number; y: number; z: number }>; bonds: Array<[number, number]> } {
+  const key = String(system || '').toUpperCase();
+  if (key.includes('H2O')) {
+    const half = (104.5 / 2) * (Math.PI / 180);
+    const len = 0.96;
+    return {
+      atoms: [
+        { element: 'O', x: 0, y: 0, z: 0 },
+        { element: 'H', x: Math.sin(half) * len, y: Math.cos(half) * len, z: 0 },
+        { element: 'H', x: -Math.sin(half) * len, y: Math.cos(half) * len, z: 0 },
+      ],
+      bonds: [[0, 1], [0, 2]],
+    };
+  }
+  if (key.includes('LIH')) {
+    return { atoms: [{ element: 'Li', x: -0.8, y: 0, z: 0 }, { element: 'H', x: 0.8, y: 0, z: 0 }], bonds: [[0, 1]] };
+  }
+  if (key.includes('BEH2')) {
+    return { atoms: [{ element: 'Be', x: 0, y: 0, z: 0 }, { element: 'H', x: -1.3, y: 0, z: 0 }, { element: 'H', x: 1.3, y: 0, z: 0 }], bonds: [[0, 1], [0, 2]] };
+  }
+  return { atoms: [{ element: 'H', x: -0.37, y: 0, z: 0 }, { element: 'H', x: 0.37, y: 0, z: 0 }], bonds: [[0, 1]] };
+}
+
 export interface SpatialCanvas3DProps {
   campaign?: CampaignState | null;
   initialCamera?: CanvasCamera | null;
@@ -1395,6 +1420,61 @@ export function SpatialCanvas3D({
       });
     };
   }, [campaign?.pes_points, campaign?.target_system]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const prior = scene.getObjectByName('molecule-ball-stick');
+    if (prior) {
+      scene.remove(prior);
+      prior.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry?.dispose?.();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose?.();
+      });
+    }
+    const geo = moleculeGeometry(campaign?.target_system);
+    const group = new THREE.Group();
+    group.name = 'molecule-ball-stick';
+    const colors: Record<string, number> = { H: 0xffffff, O: 0xff4444, Li: 0xaa66ff, Be: 0x44cc88, C: 0x666666, N: 0x4466ff };
+    const scale = 1.1;
+    const offsetY = 0.55;
+    for (const atom of geo.atoms) {
+      const radius = atom.element === 'H' ? 0.10 : 0.17;
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 16, 16),
+        new THREE.MeshStandardMaterial({ color: colors[atom.element] ?? 0x999999, roughness: 0.4 }),
+      );
+      sphere.position.set(atom.x * scale, offsetY + atom.y * scale, atom.z * scale - 1.2);
+      group.add(sphere);
+    }
+    for (const [a, b] of geo.bonds) {
+      const start = new THREE.Vector3(geo.atoms[a].x * scale, offsetY + geo.atoms[a].y * scale, geo.atoms[a].z * scale - 1.2);
+      const end = new THREE.Vector3(geo.atoms[b].x * scale, offsetY + geo.atoms[b].y * scale, geo.atoms[b].z * scale - 1.2);
+      const mid = start.clone().add(end).multiplyScalar(0.5);
+      const dir = end.clone().sub(start);
+      const stick = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, dir.length(), 10),
+        new THREE.MeshStandardMaterial({ color: 0xbbbbbb }),
+      );
+      stick.position.copy(mid);
+      stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      group.add(stick);
+    }
+    scene.add(group);
+    return () => {
+      scene.remove(group);
+      group.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry?.dispose?.();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose?.();
+      });
+    };
+  }, [campaign?.target_system]);
 
   // Wave-3 fail-closed: renderer creation threw or the GPU context was
   // lost. Render the panel INSTEAD of the canvas + live HUD — a blank
