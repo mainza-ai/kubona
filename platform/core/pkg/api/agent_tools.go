@@ -10,6 +10,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/autonomy"
+	"github.com/mainza-ai/kubona/core/pkg/ifc"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
@@ -1548,8 +1549,10 @@ func (s *Server) resolveWithToolsWithEvents(
 	// observation and gates effectful dispatch for the rest of the turn.
 	// M-P1-3: external literature text (query_literature) sets externalTainted
 	// which blocks EVEN AllowAfterUntrusted effectful tools in the same turn.
-	tainted := false
-	externalTainted := false
+	// C-06: integrity is a lattice, not a boolean. Trusted lifecycle/ledger
+	// tools no longer taint the turn; only external text does.
+	integrity := ifc.TrustedInternal
+	externalSource := false
 	// AG-21: per-tool allow/ask/block policy. An unreadable policy refuses
 	// tools rather than silently allowing them.
 	policy, _, policyErr := s.loadAutonomyPolicyStrict(sessionID)
@@ -1606,7 +1609,7 @@ loop:
 		// tainted batch stays sequential. Permission gates run BEFORE the
 		// parallel dispatch, so a denied tool is NEVER executed.
 		var parallel []toolExecResult
-		if !tainted && s.allToolCallsReadOnly(calls) {
+		if !integrity.IsExternal() && s.allToolCallsReadOnly(calls) {
 			parallel = make([]toolExecResult, len(calls))
 			allowedIdx := make([]int, 0, len(calls))
 			allowedCalls := make([]llm.ToolCall, 0, len(calls))
@@ -1639,19 +1642,16 @@ loop:
 			var out any
 			var derr error
 			// B6: the taint state at dispatch time is auditable on the event.
-			taintedAtCall := tainted
+			integrityAtCall := integrity
 			// B6 + M-P1-3: once this turn has consumed untrusted output, an effectful
 			// tool must opt in explicitly (AllowAfterUntrusted). Once external
 			// literature has tainted the turn, NO effectful tool may dispatch.
-			if tainted {
-				if def, ok := s.toolRegistry.Definition(c.Name); ok && !def.ReadOnly {
-					if externalTainted {
-						derr = fmt.Errorf("tool %q is effectful and this turn has consumed external untrusted literature: refusing to prevent indirect prompt injection", c.Name)
-						_ = s.ledger.AppendEvent(sessionID, "tool_taint_refused", map[string]any{"tool": c.Name, "source": "external_literature"})
-					} else if !def.AllowAfterUntrusted {
-						derr = fmt.Errorf("tool %q is effectful and this turn has already consumed untrusted output: refusing without explicit approval", c.Name)
-						_ = s.ledger.AppendEvent(sessionID, "tool_taint_refused", map[string]any{"tool": c.Name})
-					}
+			if integrity.IsExternal() {
+				if def, ok := s.toolRegistry.Definition(c.Name); ok && !def.ReadOnly && (externalSource || !def.AllowAfterUntrusted) {
+					derr = fmt.Errorf("tool %q is effectful and this turn has consumed external untrusted output: refusing to prevent indirect prompt injection", c.Name)
+					_ = s.ledger.AppendEvent(sessionID, "tool_taint_refused", map[string]any{
+						"tool": c.Name, "integrity": integrity.String(), "source": "external",
+					})
 				}
 			}
 			// AG-21/AG-21b: tool-level permission gate (allow/ask/block). The
@@ -1691,21 +1691,23 @@ loop:
 					out, derr = s.toolRegistry.Dispatch(ctx, CopilotRole, toRegistryCall(c))
 				}
 			}
-			// Even a refused or failed call returns attacker-influenced text.
-			tainted = true
-			if c.Name == "query_literature" {
-				externalTainted = true
+			// Only tools that can carry external text raise the label.
+			def, _ := s.toolRegistry.Definition(c.Name)
+			if isKnownExternalTool(c.Name) {
+				externalSource = true
 			}
+			integrity = integrity.Join(toolOutputIntegrity(c.Name, def.ReadOnly))
 			// Audit every invocation: a tool call that is not also a
 			// ledger event is unverifiable afterwards (was it executed or
 			// confabulated?). Arguments stay out of the event; the name,
 			// outcome, and error text are what the audit needs.
 			_ = s.ledger.AppendEvent(sessionID, "tool_called", map[string]any{
-				"tool":    c.Name,
-				"source":  callSource,
-				"ok":      derr == nil,
-				"error":   errorText(derr),
-				"tainted": taintedAtCall,
+				"tool":              c.Name,
+				"source":            callSource,
+				"ok":                derr == nil,
+				"error":             errorText(derr),
+				"tainted":           integrityAtCall.IsExternal(),
+				"integrity_at_call": integrityAtCall.String(),
 			})
 			obsID := fmt.Sprintf("o%d", len(observations)+1)
 			obs, _ := json.Marshal(map[string]any{
@@ -1809,4 +1811,42 @@ func errorText(err error) string {
 
 func toRegistryCall(c llm.ToolCall) tools.Call {
 	return tools.Call{ID: c.ID, Name: c.Name, Arguments: c.Arguments}
+}
+
+// toolOutputIntegrity classifies a tool's output for the C-06 lattice.
+// Literature/web fetches and raw vendor/bridge text are external; ledger/DB
+// reads and the platform's own mission operations are trusted internal.
+// isKnownExternalTool marks the tools whose output is genuinely external
+// text. Even an AllowAfterUntrusted opt-in cannot override these.
+func isKnownExternalTool(tool string) bool {
+	name := strings.ToLower(strings.TrimSpace(tool))
+	switch name {
+	case "query_literature", "ground_literature", "web_search", "web_fetch",
+		"fetch_url", "read_url", "search_web", "arxiv_search", "openalex_search":
+		return true
+	}
+	return false
+}
+
+func toolOutputIntegrity(tool string, readOnly bool) ifc.Integrity {
+	name := strings.ToLower(strings.TrimSpace(tool))
+	if isKnownExternalTool(name) {
+		return ifc.ExternalUntrusted
+	}
+	if !readOnly {
+		// Effectful platform tools (mission/lifecycle/job operations) are ours.
+		return ifc.TrustedInternal
+	}
+	// A read-only tool is trusted only when it reads the platform's own
+	// ledger/DB state. An unknown read is assumed to fetch external text:
+	// fail closed on integrity rather than trust it.
+	for _, prefix := range []string{
+		"get_", "list_", "have_", "remaining_", "recall_", "recent_",
+		"load_", "evidence_", "read_mission", "read_campaign",
+	} {
+		if strings.HasPrefix(name, prefix) {
+			return ifc.TrustedInternal
+		}
+	}
+	return ifc.ExternalUntrusted
 }
