@@ -2165,7 +2165,7 @@ def _run_vqe_hardware_spl(
     method: str,
     noise_factors: list[float] | None = None,
 ) -> dict[str, Any]:
-    """Execute IBM Runtime Sparse Pauli-Lindblad PEA or PEC via NoiseLearnerV3 + Estimator."""
+    """Execute IBM Runtime Sparse Pauli-Lindblad PEA or PEC via NoiseLearner + Estimator."""
     t0 = time.perf_counter()
     from kubona.mitigation.spl_noise import run_estimator_spl_mitigation
     precision = max(0.0005, min(0.02, 1.0 / math.sqrt(max(1024, int(shots)))))
@@ -2192,7 +2192,7 @@ def _run_vqe_hardware_spl(
         "molecule": str(molecule or "H2"),
         "bond_distance": float(bond_distance),
         "basis": "sto-3g",
-        "method": f"VQE {molecule} IBM Sparse Pauli-Lindblad {method} (NoiseLearnerV3 + Estimator Job Mode)",
+        "method": f"VQE {molecule} IBM Sparse Pauli-Lindblad {method} (NoiseLearner (SPL) + Estimator Job Mode)",
         "ansatz": (f"active-space UCCSD ({qc.num_qubits} qubits)" if ansatz_qasm and str(molecule).upper() != "H2" else f"compact/hardware-efficient layers={int(layers)}"),
         "layers": int(layers),
         "shots": int(shots),
@@ -2201,7 +2201,7 @@ def _run_vqe_hardware_spl(
         "constant_energy": float(constant_energy),
         "energy": energy,
         "energy_measured": energy,
-        "energy_measured_source": f"IBM Runtime NoiseLearnerV3 Sparse Pauli-Lindblad {method}",
+        "energy_measured_source": f"IBM Runtime NoiseLearner Sparse Pauli-Lindblad {method}",
         "measured": False,
         "mitigated": True,
         "mitigation": {**res, "mitigated_measured": False, "measured": False},
