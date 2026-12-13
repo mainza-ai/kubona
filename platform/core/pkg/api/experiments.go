@@ -246,6 +246,24 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
+	// E-07: the per-harness backend override applies to the direct experiment
+	// rail too, not only quantum job submission. Hardware-reachable kinds keep
+	// requiring an explicit device (a local default cannot serve a QPU).
+	if !jobs.VendorReachableJobTypes[jobType] {
+		if _, has := spec["requested_backend"]; !has {
+			if _, hasBackend := spec["backend"]; !hasBackend {
+				harness := strings.ToLower(strings.TrimSpace(req.Kind))
+				if harness == "" {
+					if k, ok := spec["kind"].(string); ok {
+						harness = strings.ToLower(strings.TrimSpace(k))
+					}
+				}
+				if resolved := s.ResolveBackendForHarness(harness, ""); resolved != "" {
+					spec["requested_backend"] = resolved
+				}
+			}
+		}
+	}
 	sid, serr := s.requireSession(req.SessionID)
 	if serr != nil {
 		WriteAPIError(w, "not_found", serr.Error(), nil)
