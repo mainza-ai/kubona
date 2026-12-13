@@ -12,6 +12,9 @@ describe('SessionRefundPanel in a real browser', () => {
   it('signs the tenant-bound refund and reports success', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET' && String(url).includes('/api/events')) {
+        return { ok: true, status: 200, json: async () => ({ events: [] }) };
+      }
       if (init?.method !== 'POST' || !String(url).includes('/api/sessions/refund')) {
         throw new Error(`unexpected fetch ${init?.method ?? 'GET'} ${url}`);
       }
@@ -43,7 +46,15 @@ describe('SessionRefundPanel in a real browser', () => {
   });
 
   it('refuses a non-positive amount without calling the backend', async () => {
-    const fetchStub = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 'sess-1', current_spend_usd: 0 }) }));
+    const posts: string[] = [];
+    const fetchStub = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method !== 'GET') posts.push(String(url));
+      if (String(url).includes('/api/events')) {
+        return { ok: true, status: 200, json: async () => ({ events: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ id: 'sess-1', current_spend_usd: 0 }) };
+    });
     vi.stubGlobal('fetch', fetchStub);
 
     const screen = await render(<SessionRefundPanel labs={LABS} sessions={SESSIONS} />);
@@ -52,6 +63,6 @@ describe('SessionRefundPanel in a real browser', () => {
     await screen.getByRole('button', { name: 'Refund session' }).click();
 
     await expect.poll(() => document.body.textContent).toContain('amount must be positive.');
-    expect(fetchStub).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
   });
 });

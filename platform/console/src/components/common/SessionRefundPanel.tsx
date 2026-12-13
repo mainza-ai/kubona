@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { refundSessionSpend } from '@/lib/api';
+import React, { useEffect, useState } from 'react';
+import { fetchEventsResult, refundSessionSpend } from '@/lib/api';
 import { signAdminActionWithCustody } from '@/lib/adminAction';
 import type { Lab, Session } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -21,8 +21,32 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'custody' | 'lab-admin' | null>(null);
+  const [history, setHistory] = useState<Array<{ id: number; amount: number; reason: string; at: string }>>([]);
   const settlement = useWriteSettlement();
   const selectedSession = sessions.find((x) => x.id === sessionId) ?? null;
+
+  useEffect(() => {
+    if (!sessionId) { setHistory([]); return; }
+    let live = true;
+    void fetchEventsResult(sessionId).then((res) => {
+      if (!live || !res.ok) return;
+      const rows = (res.data ?? [])
+        .filter((ev) => ev.event_type === 'session_spend_refunded')
+        .slice(0, 20)
+        .map((ev) => {
+          const p = ev.payload ?? {};
+          return {
+            id: ev.id,
+            amount: typeof p.amount_usd === 'number' ? p.amount_usd : Number(p.amount_usd ?? 0),
+            reason: typeof p.reason === 'string' ? p.reason : '',
+            at: ev.timestamp,
+          };
+        });
+      setHistory(rows);
+    });
+    return () => { live = false; };
+  }, [sessionId]);
 
   const validateAndConfirm = () => {
     setNotice(null);
@@ -56,9 +80,13 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
           action: 'session_refund_spend',
           params: { tenant_id: tenantId, session_id: sessionId, amount_usd: v, reason: reason.trim() },
         })) as unknown as Record<string, unknown>;
+        setAuthMode('custody');
       } catch {
-        // Fall back to lab-admin cookie session when browser custody key is absent.
+        // No browser custody key: the server accepts the lab-admin cookie
+        // session instead. Say so explicitly rather than trusting silently.
         action = {};
+        setAuthMode('lab-admin');
+        setNotice('Browser custody key unavailable — using the CSRF-protected lab-admin session for this refund.');
       }
       const out = await refundSessionSpend(sessionId, v, reason.trim(), action as unknown as Parameters<typeof refundSessionSpend>[3]);
       if (!out.ok) { settlement[out.unknown ? 'unknown' : 'refused'](requestId!, out.error || 'not confirmed'); setNotice(`refund refused: ${out.error}`); return; }
@@ -67,6 +95,13 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
       setAmount('');
       setReason('');
       publishInvalidation(new Set(['cost', 'campaign']));
+      void fetchEventsResult(sessionId).then((res) => {
+        if (!res.ok) return;
+        setHistory((res.data ?? []).filter((ev) => ev.event_type === 'session_spend_refunded').slice(0, 20).map((ev) => {
+          const p = ev.payload ?? {};
+          return { id: ev.id, amount: typeof p.amount_usd === 'number' ? p.amount_usd : Number(p.amount_usd ?? 0), reason: typeof p.reason === 'string' ? p.reason : '', at: ev.timestamp };
+        }));
+      });
     } catch (err) {
       if (requestId) settlement.unknown(requestId, err instanceof Error ? err.message : String(err));
       setNotice(`refund failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -82,6 +117,11 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
         <p className="text-[12px] text-muted">
           Admin-signed, tenant-bound, reason-required. Refunds return consumed spend; they do not alter vendor charges.
         </p>
+        {authMode && (
+          <p className="text-[12px] text-label-secondary mt-1">
+            Authority: {authMode === 'custody' ? 'browser custody key (Ed25519 admin action)' : 'lab-admin cookie session (no browser custody key)'}
+          </p>
+        )}
         {selectedSession && (
           <p className="text-[12px] font-mono text-label-secondary mt-1">
             Current spend: ${(selectedSession.current_spend_usd ?? 0).toFixed(2)} / ${(selectedSession.spend_limit_usd ?? 0).toFixed(2)}
@@ -111,6 +151,16 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
         onConfirm={() => void refund()}
         onCancel={() => setConfirmOpen(false)}
       />
+      {history.length > 0 && (
+        <div className="text-[12px]" aria-label="Refund history">
+          <div className="font-semibold text-text">Recent refunds</div>
+          <ul className="mt-1 space-y-0.5 font-mono text-label-secondary">
+            {history.slice(0, 5).map((h) => (
+              <li key={h.id}>${h.amount.toFixed(2)} · {h.reason || 'no reason'} · {h.at}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {notice && <p role="status" className="text-[12px] text-text">{notice}</p>}
       {writeSettlementLabel(settlement.write) && (
         <p role="status" className="text-[12px] font-mono text-muted">{writeSettlementLabel(settlement.write)}</p>
