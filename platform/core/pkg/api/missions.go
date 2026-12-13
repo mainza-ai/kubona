@@ -1210,6 +1210,15 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		stoppedReason := "max_steps_reached"
 		for i := 0; i < runReq.MaxSteps; i++ {
 			payload := mergeMissionDefaultSpec(doc, runReq.Payload)
+			if row.Domain == "advantage" {
+				// A-05: intervals come from settled ledger jobs, never the caller.
+				resolved, code, aerr := s.resolveAdvantagePayload(sessionID, payload)
+				if aerr != nil {
+					WriteAPIError(w, advantageHTTPError(code), aerr.Error(), nil)
+					return
+				}
+				payload = resolved
+			}
 			stRow, stopErr := s.executeSingleMissionStep(r.Context(), sessionID, mid, row, doc, stepAction, payload)
 			if stopErr != nil {
 				WriteAPIError(w, "internal", stopErr.Error(), nil)
@@ -1658,6 +1667,16 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				return
 			}
 			persistedRunning = true
+		}
+
+		if row.Domain == "advantage" {
+			// A-05: intervals come from settled ledger jobs, never the caller.
+			resolved, code, aerr := s.resolveAdvantagePayload(sessionID, body.Payload)
+			if aerr != nil {
+				WriteAPIError(w, advantageHTTPError(code), aerr.Error(), nil)
+				return
+			}
+			body.Payload = resolved
 		}
 
 		// P1.3 / P1.6: paper missions advance through the 11-stage server-owned
