@@ -82,7 +82,7 @@ func (s *Server) handleLiteratureSearch(w http.ResponseWriter, r *http.Request) 
 	client := literature.NewClient(endpoint)
 	out, err := client.Search(r.Context(), cleanQuery, req.SearchType, req.Limit)
 	if err != nil {
-		WriteAPIError(w, "bridge_unavailable", err.Error(), nil)
+		WriteAPIError(w, bridgeErrorCode(err), err.Error(), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -271,7 +271,7 @@ func (s *Server) handleAlienSamplerPropose(w http.ResponseWriter, r *http.Reques
 		SessionId: sessionID,
 	})
 	if berr != nil {
-		WriteAPIError(w, "bridge_unavailable", berr.Error(), nil)
+		WriteAPIError(w, bridgeErrorCode(berr), berr.Error(), nil)
 		return
 	}
 	if !resp.Ok {

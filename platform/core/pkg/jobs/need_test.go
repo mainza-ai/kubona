@@ -204,3 +204,28 @@ func TestFailJobPersistsNeed(t *testing.T) {
 		t.Fatalf("reason must be verbatim, got %q", payload.Need.Reason)
 	}
 }
+
+func TestBridgeErrorCode(t *testing.T) {
+	cases := []struct {
+		code codes.Code
+		want string
+	}{
+		{codes.ResourceExhausted, "bridge_busy"},
+		{codes.Canceled, "cancelled"},
+		{codes.Unavailable, "bridge_unavailable"},
+		{codes.DeadlineExceeded, "bridge_unavailable"},
+		{codes.InvalidArgument, ""},
+	}
+	for _, tc := range cases {
+		err := status.Error(tc.code, "drill")
+		if got := BridgeErrorCode(err); got != tc.want {
+			t.Fatalf("%v: got %q want %q", tc.code, got, tc.want)
+		}
+	}
+	if got := BridgeErrorCode(errors.New("plain")); got != "" {
+		t.Fatalf("non-status error must map to empty, got %q", got)
+	}
+	if got := BridgeErrorCode(nil); got != "" {
+		t.Fatalf("nil must map to empty, got %q", got)
+	}
+}
