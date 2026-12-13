@@ -6,6 +6,7 @@ import type { WorkbenchObject } from '@/components/workbench/workbench-model';
 import { cancelQuantumJob, jobStatusLabel } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 
 export type InspectorTab = 'details' | 'evidence' | 'jobs' | 'copilot';
 
@@ -82,6 +83,7 @@ export const Inspector = React.memo(function Inspector({
     jobs: readStoredWidth('jobs'),
     copilot: readStoredWidth('copilot'),
   }));
+  const [cancelJobId, setCancelJobId] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() => (
     typeof window === 'undefined' ? 1440 : window.innerWidth
   ));
@@ -334,10 +336,7 @@ export const Inspector = React.memo(function Inspector({
                           type="button"
                           size="compact"
                           variant="ghost"
-                          onClick={async () => {
-                            await cancelQuantumJob(job.id, 'cancelled from Inspector');
-                            onRefreshJobs?.();
-                          }}
+                          onClick={() => setCancelJobId(job.id)}
                         >
                           Cancel job
                         </Button>
@@ -352,6 +351,22 @@ export const Inspector = React.memo(function Inspector({
           {tab === 'copilot' && <section role="tabpanel" aria-label="Copilot" className="h-full">{copilot}</section>}
         </div>
       </aside>
+      <ConfirmDialog
+        open={cancelJobId !== null}
+        title="Cancel this job?"
+        body="Cancellation is final for queued work and requests a vendor cancel for a dispatched job; measured usage is still settled. The job row stays in the ledger."
+        confirmLabel="Cancel job"
+        danger
+        onCancel={() => setCancelJobId(null)}
+        onConfirm={async () => {
+          const id = cancelJobId;
+          setCancelJobId(null);
+          if (id) {
+            await cancelQuantumJob(id, 'cancelled from Inspector');
+            onRefreshJobs?.();
+          }
+        }}
+      />
     </>
   );
 });
