@@ -28,8 +28,12 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
   const settlement = useWriteSettlement();
 
   const loadGrants = useCallback(async () => {
-    const list = await fetchTenantGrants();
-    setGrants(list);
+    try {
+      const list = await fetchTenantGrants();
+      setGrants(list);
+    } catch (err) {
+      setNotice(`grant list unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }, []);
 
   useEffect(() => {
