@@ -33,6 +33,7 @@ import {
   type VerifyProviderResult,
 } from '@/lib/api';
 import { subscribeInvalidation } from '@/domain/invalidation';
+import { modelDrift } from '@/lib/model-catalogue';
 import { AirGapToggleButton } from '@/components/common/AirGapControl';
 import { BudgetSummaryStrip } from '@/components/common/BudgetSummaryStrip';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -1370,6 +1371,11 @@ export function LLMSettings() {
                   aria-label="Active model"
                   className="w-full bg-field border border-border rounded-row p-2.5 text-label text-text font-mono focus:border-info-edge focus:outline-none"
                 />
+                {modelDrift(settings.active_provider, settings.active_model, omlxModels, modelErrors) && (
+                  <p role="status" className="mt-1 text-caption text-warning-ink">
+                    “{settings.active_model}” is not in {settings.active_provider}’s live model catalogue. Check the exact id from GET /v1/models.
+                  </p>
+                )}
               </div>
             </div>
             <datalist id="kubona-model-options">
@@ -1386,6 +1392,17 @@ export function LLMSettings() {
             <h3 className="text-label font-semibold text-label-secondary uppercase tracking-wider font-mono flex items-center space-x-2">
               <Globe className="w-4 h-4 text-accent-ink" />
               <span>Agent Routing {settings.air_gapped ? '(air-gapped: local only)' : ''}</span>
+              {(() => {
+                const drifted = Object.values(settings.role_assignments).filter((a) =>
+                  modelDrift(a.provider, a.model, omlxModels, modelErrors),
+                ).length;
+                if (drifted === 0) return null;
+                return (
+                  <span role="status" className="rounded-chip border border-warning-edge bg-warning-wash px-2 py-0.5 text-caption normal-case text-warning-ink">
+                    {drifted} role model{drifted === 1 ? '' : 's'} not in the live catalogue
+                  </span>
+                );
+              })()}
             </h3>
             <div className="flex flex-wrap gap-1.5">
               <button
