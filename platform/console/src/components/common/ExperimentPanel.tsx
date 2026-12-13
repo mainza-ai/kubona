@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
-import { publishInvalidation } from '@/domain/invalidation';
+import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
 import { asRecord } from '@/lib/guards';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
@@ -153,6 +153,7 @@ export function ExperimentPanel({
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
+  const [watchJobId, setWatchJobId] = useState<string | null>(null);
   const [existingJobs, setExistingJobs] = useState<Job[]>([]);
   // A-10: the only real Heron calibration source is a recorded snapshot in a
   // completed job. Never a hard-coded profile.
@@ -374,21 +375,29 @@ export function ExperimentPanel({
       setBusy(false);
       return;
     }
-    let current: Job | null = out.job;
-    setJob(current);
-    for (let i = 0; i < 180; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!mountedRef.current) return;
-      current = await fetchJob(current.id, sessionId);
-      if (!mountedRef.current || !current) break;
-      setJob(current);
-      const st = jobStatusLabel(current.status).toUpperCase();
-      if (st !== 'QUEUED' && st !== 'RUNNING') break;
-    }
-    if (!mountedRef.current) return;
+    setJob(out.job);
+    setWatchJobId(out.job.id);
     publishInvalidation(new Set(['campaign', 'jobs', 'obligations', 'loops', 'cost']));
     setBusy(false);
   };
+
+  useEffect(() => {
+    if (!watchJobId || !sessionId) return;
+    let alive = true;
+    const refresh = async () => {
+      const updated = await fetchJob(watchJobId, sessionId);
+      if (!alive || !updated) return;
+      setJob(updated);
+      const st = jobStatusLabel(updated.status).toUpperCase();
+      if (st !== 'QUEUED' && st !== 'RUNNING') setWatchJobId(null);
+    };
+    const unsub = subscribeInvalidation(['jobs'], refresh);
+    void refresh();
+    const timer = setTimeout(() => {
+      if (alive) setError('The job is still queued; the server will refresh this card when it settles.');
+    }, 120_000);
+    return () => { alive = false; unsub(); clearTimeout(timer); };
+  }, [watchJobId, sessionId]);
 
   const energy = num(job, 'energy');
   const exact = num(job, 'energy_exact');
