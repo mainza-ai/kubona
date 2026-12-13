@@ -26,6 +26,9 @@ export function SkillsSettings({
   const [installContent, setInstallContent] = useState('');
   const [installing, setInstalling] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
+  // F-29: the preview is the exact body the runtime load_skill tool returns,
+  // shown with its UTF-8 byte count against the per-skill budget.
+  const [preview, setPreview] = useState<{ name: string; body: string; sections: string[] } | null>(null);
   const loadSeq = useRef(0);
 
   useEffect(() => {
@@ -131,6 +134,31 @@ export function SkillsSettings({
         </div>
       </details>
 
+      {preview && (() => {
+        const bytes = new TextEncoder().encode(preview.body).length;
+        const budget = catalog?.limits.max_skill_bytes ?? null;
+        const over = budget !== null && bytes > budget;
+        return (
+          <div data-testid="skill-preview" className="rounded-control border border-border bg-surface px-3 py-2 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-code text-label text-text">{preview.name}</span>
+              <span className={`text-caption ${over ? 'text-danger-ink' : 'text-muted'}`}>
+                {bytes} bytes{budget !== null ? ` · limit ${budget}${over ? ' (over budget)' : ''}` : ''} · sections:{' '}
+                {preview.sections.length > 0 ? preview.sections.join(', ') : '(none)'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreview(null)}
+                className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
+              >
+                Close preview
+              </button>
+            </div>
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-code text-[12px] text-text">{preview.body}</pre>
+          </div>
+        );
+      })()}
+
       {state === 'loading' && (
         <p role="status" className="text-label-secondary text-body">
           Loading skills…
@@ -191,6 +219,18 @@ export function SkillsSettings({
                       className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text disabled:opacity-40"
                     >
                       {busy === skill.name ? 'Saving…' : skill.enabled ? 'Disable' : 'Enable'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Preview ${skill.name}`}
+                      onClick={async () => {
+                        const out = await loadBody(skill.name);
+                        if (out.ok) setPreview(out.body);
+                        else setStatus(`${skill.name}: ${out.error}`);
+                      }}
+                      className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
+                    >
+                      Preview
                     </button>
                     {skill.source === 'user' && (
                       <>
