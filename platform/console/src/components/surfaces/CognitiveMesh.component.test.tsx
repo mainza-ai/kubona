@@ -171,4 +171,30 @@ describe('CognitiveMesh in a real browser', () => {
     expect(text).not.toContain('local inference $0');
     expect(unexpected).toEqual([]);
   });
+
+  it('runs a test task under the selected agent', async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stubMesh((url, init) => {
+      const method = (init.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/radar')) return { body: { radar_endpoints: [] } };
+      if (url.includes('/api/llm/settings')) return { body: { air_gapped: true } };
+      if (url.includes('/api/cost/summary')) return { body: SPEND };
+      if (url.includes('/api/agents/custom')) {
+        return { body: { agents: [{ id: 'agent-1', name: 'Theory Scout', role: 'theorist', description: 'd', system_prompt: 'p', modalities: ['text'], is_system_agent: false }] } };
+      }
+      if (url.includes('/api/agents')) return { body: { roles: [] } };
+      if (method === 'POST' && url.includes('/chat')) {
+        posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return { body: { user: { id: 'u', role: 'user', content: 'q' }, assistant: { id: 'a', role: 'assistant', content: 'scoped answer' } } };
+      }
+      return undefined;
+    });
+    const screen = await render(<CognitiveMesh campaign={{ session_id: 'sess-mesh' } as never} />);
+    await waitForText(screen, 'Theory Scout');
+    await screen.getByLabelText('Agent to test').selectOptions('agent-1');
+    await screen.getByRole('button', { name: 'Run test task' }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].agent_id).toBe('agent-1');
+    await waitForText(screen, 'scoped answer');
+  });
 });

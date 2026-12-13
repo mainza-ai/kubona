@@ -800,11 +800,11 @@ export async function fetchMessages(sessionId: string): Promise<ChatMessage[]> {
   }
 }
 
-export async function sendChatMessage(sessionId: string, content: string, requestId?: string): Promise<{ user: ChatMessage; assistant: ChatMessage } | null> {
+export async function sendChatMessage(sessionId: string, content: string, requestId?: string, agentId?: string): Promise<{ user: ChatMessage; assistant: ChatMessage } | null> {
   try {
     const data = (await requestOperation('sendChatMessage', {
       query: { session_id: sessionId },
-      body: { session_id: sessionId, role: 'user', content, ...(requestId ? { request_id: requestId } : {}) },
+      body: { session_id: sessionId, role: 'user', content, ...(requestId ? { request_id: requestId } : {}), ...(agentId ? { agent_id: agentId } : {}) },
     })) as unknown as {
       user?: ChatMessage;
       user_message?: ChatMessage;
