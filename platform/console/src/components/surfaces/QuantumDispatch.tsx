@@ -52,6 +52,9 @@ export function QuantumDispatch({
   const backends = quantumSettings?.backends ?? [];
   const defaultProvider = typeof quantumSettings?.settings?.default_backend === 'string' ? quantumSettings.settings.default_backend : 'local-simulator';
   const [providerDraft, setProvider] = useState('');
+  // F-22: route the estimate through a configured per-harness backend.
+  const harnessMap = (quantumSettings?.settings?.harness_backends ?? {}) as Record<string, string>;
+  const [harness, setHarness] = useState('');
   const provider = providerDraft || defaultProvider;
   const [qasm, setQasm] = useState(BELL_QASM);
   const [shots, setShots] = useState(1024);
@@ -371,6 +374,25 @@ export function QuantumDispatch({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <label className="block text-label font-mono text-label-secondary space-y-1.5">
+          <span className="uppercase tracking-wider text-[12px]">Harness</span>
+          <select
+            aria-label="Harness"
+            value={harness}
+            onChange={(e) => {
+              const next = e.target.value;
+              setHarness(next);
+              const mapped = harnessMap[next];
+              if (mapped) setProvider(mapped);
+            }}
+            className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
+          >
+            <option value="">No harness override</option>
+            {Object.entries(harnessMap).map(([name, backend]) => (
+              <option key={name} value={name}>{name} → {backend}</option>
+            ))}
+          </select>
+        </label>
         <label className="block text-label font-mono text-label-secondary space-y-1.5">
           <span className="uppercase tracking-wider text-[12px]">Backend</span>
           <select
