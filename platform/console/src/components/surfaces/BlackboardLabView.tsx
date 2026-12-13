@@ -61,6 +61,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
 
   // Enqueue task form
   const [taskType, setTaskType] = useState('qec_schedule_rank');
+  const [cycleDomain, setCycleDomain] = useState<'qec' | 'chemistry'>('qec');
   const [taskPriority, setTaskPriority] = useState('10');
 
   const campaignId = sessionId || '';
@@ -155,6 +156,27 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
     setBusy(true);
     setErrorMsg(null);
     try {
+      if (cycleDomain === 'chemistry') {
+        const ts = Date.now().toString(36);
+        const res = await runLabCycle({
+          session_id: sessionId,
+          campaign_id: campaignId,
+          max_runs: 1,
+          proposals: [{
+            proposal_id: `prop-chem-${ts}`,
+            proposer: 'proposer-schedule',
+            domain: 'chemistry',
+            spec: { molecule: 'H2', bond_distance: 0.735, shots: 512, layers: 1 },
+          }],
+        });
+        if (!res.ok) setErrorMsg(res.error);
+        else {
+          setCycleReport(res.report);
+          setStatusMsg('Chemistry proposal ran through the same blinded coordinator cycle.');
+          await load();
+        }
+        return;
+      }
       const settled = await fetchQecRuns({ session_id: sessionId, limit: 6 });
       const ts = Date.now().toString(36);
       const fromRuns = settled
@@ -309,6 +331,15 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
+          <select
+            aria-label="Cycle proposal domain"
+            value={cycleDomain}
+            onChange={(e) => setCycleDomain(e.target.value as 'qec' | 'chemistry')}
+            className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
+          >
+            <option value="qec">QEC proposals</option>
+            <option value="chemistry">Chemistry (VQE) proposal</option>
+          </select>
           <Button size="compact" variant="primary" pending={busy} disabled={!sessionId} onClick={() => void handleRunCycle()}>
             Run Blinded Coordinator Cycle
           </Button>
@@ -514,6 +545,12 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                     <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
                       <div>{t.task_type}</div>
                       <div className="text-muted">{t.task_id.slice(0, 12)}</div>
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-[11px] text-accent-ink">payload / result</summary>
+                        <pre className="mt-1 max-h-40 overflow-auto rounded-chip bg-fill p-1 text-[10px] text-label-secondary">
+{JSON.stringify({ payload: t.payload, result: t.result, lease_owner: t.lease_owner, status: t.status }, null, 2)}
+                        </pre>
+                      </details>
                     </th>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
                       <Badge tone={t.status === 'completed' ? 'success' : t.status === 'leased' ? 'info' : 'neutral'}>
