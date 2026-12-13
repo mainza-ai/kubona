@@ -1015,6 +1015,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   if (competingInterests.trim()) scholarly.competing_interests = competingInterests.trim();
                   if (funding.trim()) scholarly.funding = funding.trim();
                   if (license.trim()) scholarly.license = license.trim();
+                  // B-07: a revision keeps the manuscript's venue template.
+                  if (venueTemplate !== 'article') scholarly.venue_template = venueTemplate;
                   const structuredAuthors = buildStructuredAuthors();
                   const existingOverrides =
                     (selected.manuscript as unknown as { section_overrides?: Record<string, string> }).section_overrides ??
