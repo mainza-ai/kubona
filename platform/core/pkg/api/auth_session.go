@@ -98,9 +98,15 @@ func initAuthSessionTable(db *sql.DB) error {
 			token_hash TEXT NOT NULL UNIQUE,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			expires_at TIMESTAMP NOT NULL,
-			revoked INTEGER NOT NULL DEFAULT 0
+			revoked INTEGER NOT NULL DEFAULT 0,
+			role TEXT NOT NULL DEFAULT 'owner'
 		)`)
-	return err
+	if err != nil {
+		return err
+	}
+	// Existing deployments predate the role column.
+	_, _ = db.Exec(`ALTER TABLE auth_sessions ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'`)
+	return nil
 }
 
 // issueChallenge mints a single-use login nonce.
@@ -130,7 +136,11 @@ func (st *AuthSessionStore) consumeChallenge(nonce string) bool {
 
 // createSession mints a session token for a verified tenant+key.
 // Returns the bare token (set as httpOnly cookie) — only its SHA-256 is stored.
-func (st *AuthSessionStore) createSession(tenantID, fp string) (token string, expires time.Time, err error) {
+func (st *AuthSessionStore) createSession(tenantID, fp string, roles ...string) (token string, expires time.Time, err error) {
+	role := "owner"
+	if len(roles) > 0 && strings.TrimSpace(roles[0]) != "" {
+		role = strings.ToLower(strings.TrimSpace(roles[0]))
+	}
 	var b [sessionTokenBytes]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", time.Time{}, fmt.Errorf("cannot mint session: %w", err)
@@ -140,9 +150,9 @@ func (st *AuthSessionStore) createSession(tenantID, fp string) (token string, ex
 	expires = time.Now().UTC().Add(st.sessionTTL)
 	id := hex.EncodeToString(sum[:])[:16]
 	_, err = st.db.Exec(
-		`INSERT INTO auth_sessions (id, tenant_id, pubkey_fp, token_hash, expires_at, revoked)
-		 VALUES (?, ?, ?, ?, ?, 0)`,
-		id, tenantID, fp, hex.EncodeToString(sum[:]), expires.UTC().Format("2006-01-02 15:04:05"))
+		`INSERT INTO auth_sessions (id, tenant_id, pubkey_fp, token_hash, expires_at, revoked, role)
+		 VALUES (?, ?, ?, ?, ?, 0, ?)`,
+		id, tenantID, fp, hex.EncodeToString(sum[:]), expires.UTC().Format("2006-01-02 15:04:05"), role)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("cannot persist session: %w", err)
 	}
@@ -152,35 +162,41 @@ func (st *AuthSessionStore) createSession(tenantID, fp string) (token string, ex
 // validateToken checks a presented token: known, unrevoked, unexpired.
 // Returns tenant + fingerprint for audit attribution.
 func (st *AuthSessionStore) validateToken(token string) (tenantID, fp string, ok bool) {
+	tid, f, _, ok := st.validateTokenFull(token)
+	return tid, f, ok
+}
+
+// validateTokenFull also returns the member role stored with the session.
+func (st *AuthSessionStore) validateTokenFull(token string) (tenantID, fp, role string, ok bool) {
 	if token == "" || st.db == nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	sum := sha256.Sum256([]byte(token))
-	var tid, f, exp, adminPub string
+	var tid, f, exp, adminPub, storedRole string
 	err := st.db.QueryRow(
-		`SELECT a.tenant_id, a.pubkey_fp, a.expires_at, COALESCE(t.admin_pubkey_hex, '')
+		`SELECT a.tenant_id, a.pubkey_fp, a.expires_at, COALESCE(t.admin_pubkey_hex, ''), COALESCE(a.role, 'owner')
 		 FROM auth_sessions a
 		 LEFT JOIN tenants t ON t.id = a.tenant_id
 		 WHERE a.token_hash = ? AND a.revoked = 0`,
-		hex.EncodeToString(sum[:])).Scan(&tid, &f, &exp, &adminPub)
+		hex.EncodeToString(sum[:])).Scan(&tid, &f, &exp, &adminPub, &storedRole)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	// If the tenant's admin key was rotated or cleared after this session was
 	// minted, invalidate immediately instead of waiting up to defaultSessionTTL.
 	if adminPub != "" && tenants.Fingerprint(adminPub) != f {
-		return "", "", false
+		return "", "", "", false
 	}
 	// SQLite timestamp formats vary; parse leniently, fail closed.
 	for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339, "2006-01-02T15:04:05Z07:00"} {
 		if t, perr := time.Parse(layout, exp); perr == nil {
 			if time.Now().UTC().After(t) {
-				return "", "", false
+				return "", "", "", false
 			}
-			return tid, f, true
+			return tid, f, storedRole, true
 		}
 	}
-	return "", "", false
+	return "", "", "", false
 }
 
 // revokeToken marks a session revoked. Unknown tokens still succeed —
@@ -299,6 +315,41 @@ func csrfAllowed(r *http.Request) bool {
 	return corsAllowOrigin(r) != ""
 }
 
+// requestRole resolves the caller's effective role. Cookie sessions carry the
+// member role; the operator bearer and (single-tenant) anonymous local callers
+// are owners. Unknown credentials return ok=false.
+func (s *Server) requestRole(r *http.Request) (role string, ok bool) {
+	if s != nil && s.authSessions != nil {
+		if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+			if _, _, role, valid := s.authSessions.validateTokenFull(c.Value); valid {
+				return role, true
+			}
+		}
+	}
+	if hasNoCredentials(r) {
+		return "owner", s.singleTenantStore()
+	}
+	if _, _, code := s.checkAuth(r); code == http.StatusOK {
+		return "owner", true
+	}
+	return "", false
+}
+
+// requireOperatorRole refuses member roles that may not perform an operator
+// action. It is used for spend-ceiling and member-management mutations.
+func (s *Server) requireOperatorRole(w http.ResponseWriter, r *http.Request, action string) bool {
+	role, ok := s.requestRole(r)
+	if !ok {
+		WriteAPIError(w, "unauthorized", action+" requires operator or lab-member credentials", nil)
+		return false
+	}
+	if role != "owner" && role != "admin" {
+		WriteAPIError(w, "forbidden", action+" requires an owner or admin role", map[string]any{"role": role})
+		return false
+	}
+	return true
+}
+
 // checkAuth is the single auth decision point: session cookie first (with
 // CSRF enforcement on unsafe methods), then the shared bearer (unchanged
 // semantics for machines and CI). Returns the tenant + key fingerprint for
@@ -405,10 +456,16 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "not_found", "unknown tenant: check the lab id", nil)
 		return
 	}
+	role := "owner"
 	if t.AdminPubkeyHex == "" || !strings.EqualFold(t.AdminPubkeyHex, strings.TrimSpace(req.PubkeyHex)) {
-		s.auditAuth("auth_login_refused", t.ID, "", "key is not this lab's admin")
-		WriteAPIError(w, "unauthorized", "key is not this lab's admin: register it first or use the lab admin key", nil)
-		return
+		// E-01: a registered active member may log in with their own key.
+		mem, merr := s.tenantMgr.FindMember(t.ID, strings.TrimSpace(req.PubkeyHex))
+		if merr != nil || mem == nil {
+			s.auditAuth("auth_login_refused", t.ID, "", "key is not a member or the lab admin")
+			WriteAPIError(w, "unauthorized", "key is not this lab's admin or an active member", nil)
+			return
+		}
+		role = mem.Role
 	}
 	if err := verifyLoginSignature(strings.TrimSpace(req.PubkeyHex), strings.TrimSpace(req.Nonce), strings.TrimSpace(req.Signature)); err != nil {
 		s.auditAuth("auth_login_refused", t.ID, adminFingerprint(req.PubkeyHex), "bad signature: "+err.Error())
@@ -416,7 +473,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fp := adminFingerprint(req.PubkeyHex)
-	token, exp, err := s.authSessions.createSession(t.ID, fp)
+	token, exp, err := s.authSessions.createSession(t.ID, fp, role)
 	if err != nil {
 		WriteAPIError(w, "internal", "cannot establish session: refusing login", nil)
 		return
@@ -436,7 +493,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	})
 	s.auditAuth("auth_login", t.ID, fp, "session established")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "tenant_id": t.ID, "pubkey_fp": fp,
+		"ok": true, "tenant_id": t.ID, "pubkey_fp": fp, "role": role,
 		"expires_at": exp.UTC().Format(time.RFC3339),
 	})
 }

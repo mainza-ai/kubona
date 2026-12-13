@@ -356,6 +356,20 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		created_at DATETIME
 	);
 
+	CREATE TABLE IF NOT EXISTS tenant_members (
+		tenant_id TEXT NOT NULL,
+		member_id TEXT NOT NULL,
+		pubkey_hex TEXT NOT NULL,
+		role TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'active',
+		invited_by TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		revoked_at DATETIME,
+		PRIMARY KEY (tenant_id, member_id)
+	);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_tenant_members_pubkey
+		ON tenant_members(tenant_id, lower(pubkey_hex));
+
 	CREATE TABLE IF NOT EXISTS sessions (
 		id TEXT PRIMARY KEY,
 		title TEXT,
