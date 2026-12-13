@@ -254,6 +254,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[availability-adjusted-discovery-value]] | Portfolio diversity + temporal recovery + availability; Kubona scorecard and execution-availability extension (`candidate`) |
 | [[kubona-alien-sampler]] | In-house Alien sampler on Kubona experiments/data (846 jobs, 23 kinds, 111 hypotheses, 91 QEC runs); dual-track with Lacuna; MVP L3a (`candidate`) |
 | [[lacuna-alien-space-integration-audit-2026-11-29]] | Integration audit: sidecar vs nested MCP, quantum coverage correction, every surface/rail matrix, A-01…A-24, L0–L6 plan, Q-69…Q-79 (`tracked`) |
+| [[frontier-decisions-2026-12-13-b]] | I-13…I-16: deferred register, external currency, scope, reference refresh (`adopted`) |
 | [[frontier-scope-decisions-2026-12-13]] | I-01/I-08/I-12 refusals by design: no second provider, retire `ifc-core`, x402 stays disabled (`adopted`) |
 | [[lacuna-quantum-coverage-2026-11-29]] | Measured Lacuna quantum coverage: 318 directions, papers/concepts/proposals, precision and entity-resolution caveats (`reference`) |
 | [[lacuna-alien-space-page-coverage-2026-11-29]] | Every wiki page with Lacuna/Alien relevance and enhancement note (182 pages listed) (`reference`) |
