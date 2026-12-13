@@ -1239,8 +1239,17 @@ type QuantumKrylovRequest struct {
 	TimeStep          float64                `protobuf:"fixed64,4,opt,name=time_step,json=timeStep,proto3" json:"time_step,omitempty"`
 	Shots             int32                  `protobuf:"varint,5,opt,name=shots,proto3" json:"shots,omitempty"`
 	RequestedBackend  string                 `protobuf:"bytes,6,opt,name=requested_backend,json=requestedBackend,proto3" json:"requested_backend,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// B-04: non-H2 targets and an explicit active space.
+	Atom    string `protobuf:"bytes,7,opt,name=atom,proto3" json:"atom,omitempty"`
+	Basis   string `protobuf:"bytes,8,opt,name=basis,proto3" json:"basis,omitempty"`
+	Ncas    int32  `protobuf:"varint,9,opt,name=ncas,proto3" json:"ncas,omitempty"`
+	Nelecas int32  `protobuf:"varint,10,opt,name=nelecas,proto3" json:"nelecas,omitempty"`
+	Charge  int32  `protobuf:"varint,11,opt,name=charge,proto3" json:"charge,omitempty"`
+	Spin    int32  `protobuf:"varint,12,opt,name=spin,proto3" json:"spin,omitempty"`
+	// classical_expm (default, supported) | circuit (QKSD, item I-09).
+	ExecutionMode string `protobuf:"bytes,13,opt,name=execution_mode,json=executionMode,proto3" json:"execution_mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QuantumKrylovRequest) Reset() {
@@ -1315,6 +1324,55 @@ func (x *QuantumKrylovRequest) GetRequestedBackend() string {
 	return ""
 }
 
+func (x *QuantumKrylovRequest) GetAtom() string {
+	if x != nil {
+		return x.Atom
+	}
+	return ""
+}
+
+func (x *QuantumKrylovRequest) GetBasis() string {
+	if x != nil {
+		return x.Basis
+	}
+	return ""
+}
+
+func (x *QuantumKrylovRequest) GetNcas() int32 {
+	if x != nil {
+		return x.Ncas
+	}
+	return 0
+}
+
+func (x *QuantumKrylovRequest) GetNelecas() int32 {
+	if x != nil {
+		return x.Nelecas
+	}
+	return 0
+}
+
+func (x *QuantumKrylovRequest) GetCharge() int32 {
+	if x != nil {
+		return x.Charge
+	}
+	return 0
+}
+
+func (x *QuantumKrylovRequest) GetSpin() int32 {
+	if x != nil {
+		return x.Spin
+	}
+	return 0
+}
+
+func (x *QuantumKrylovRequest) GetExecutionMode() string {
+	if x != nil {
+		return x.ExecutionMode
+	}
+	return ""
+}
+
 type QuantumKrylovResponse struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
 	Success                  bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
@@ -1329,7 +1387,11 @@ type QuantumKrylovResponse struct {
 	// expm + Hc=ESc solve (H2); "analytical-sequence" = corridor schedule
 	// off the FCI anchor (other molecules). Consumers must not treat the
 	// analytical path as a measurement (MW folds only for numerical).
-	Solver        string `protobuf:"bytes,9,opt,name=solver,proto3" json:"solver,omitempty"`
+	Solver string `protobuf:"bytes,9,opt,name=solver,proto3" json:"solver,omitempty"`
+	// B-04: false for the classical expm emulation (no quantum sampling was
+	// performed); true only for a future circuit-based measurement (I-09).
+	Measured      bool   `protobuf:"varint,10,opt,name=measured,proto3" json:"measured,omitempty"`
+	EvidenceMode  string `protobuf:"bytes,11,opt,name=evidence_mode,json=evidenceMode,proto3" json:"evidence_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1423,6 +1485,20 @@ func (x *QuantumKrylovResponse) GetErrorMessage() string {
 func (x *QuantumKrylovResponse) GetSolver() string {
 	if x != nil {
 		return x.Solver
+	}
+	return ""
+}
+
+func (x *QuantumKrylovResponse) GetMeasured() bool {
+	if x != nil {
+		return x.Measured
+	}
+	return false
+}
+
+func (x *QuantumKrylovResponse) GetEvidenceMode() string {
+	if x != nil {
+		return x.EvidenceMode
 	}
 	return ""
 }
@@ -3746,14 +3822,22 @@ const file_kubona_proto_rawDesc = "" +
 	"\aoutages\x18\x03 \x03(\v20.kubona.LiteratureGroundingResponse.OutagesEntryR\aoutages\x1a:\n" +
 	"\fOutagesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x91\x03\n" +
 	"\x14QuantumKrylovRequest\x12\x1a\n" +
 	"\bmolecule\x18\x01 \x01(\tR\bmolecule\x12#\n" +
 	"\rbond_distance\x18\x02 \x01(\x01R\fbondDistance\x12-\n" +
 	"\x12subspace_dimension\x18\x03 \x01(\x05R\x11subspaceDimension\x12\x1b\n" +
 	"\ttime_step\x18\x04 \x01(\x01R\btimeStep\x12\x14\n" +
 	"\x05shots\x18\x05 \x01(\x05R\x05shots\x12+\n" +
-	"\x11requested_backend\x18\x06 \x01(\tR\x10requestedBackend\"\x9c\x03\n" +
+	"\x11requested_backend\x18\x06 \x01(\tR\x10requestedBackend\x12\x12\n" +
+	"\x04atom\x18\a \x01(\tR\x04atom\x12\x14\n" +
+	"\x05basis\x18\b \x01(\tR\x05basis\x12\x12\n" +
+	"\x04ncas\x18\t \x01(\x05R\x04ncas\x12\x18\n" +
+	"\anelecas\x18\n" +
+	" \x01(\x05R\anelecas\x12\x16\n" +
+	"\x06charge\x18\v \x01(\x05R\x06charge\x12\x12\n" +
+	"\x04spin\x18\f \x01(\x05R\x04spin\x12%\n" +
+	"\x0eexecution_mode\x18\r \x01(\tR\rexecutionMode\"\xdd\x03\n" +
 	"\x15QuantumKrylovResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12.\n" +
 	"\x13ground_state_energy\x18\x02 \x01(\x01R\x11groundStateEnergy\x120\n" +
@@ -3763,7 +3847,10 @@ const file_kubona_proto_rawDesc = "" +
 	"\x1ameyer_wallach_entanglement\x18\x06 \x01(\x01R\x18meyerWallachEntanglement\x12*\n" +
 	"\x11execution_time_ms\x18\a \x01(\x01R\x0fexecutionTimeMs\x12#\n" +
 	"\rerror_message\x18\b \x01(\tR\ferrorMessage\x12\x16\n" +
-	"\x06solver\x18\t \x01(\tR\x06solver\"O\n" +
+	"\x06solver\x18\t \x01(\tR\x06solver\x12\x1a\n" +
+	"\bmeasured\x18\n" +
+	" \x01(\bR\bmeasured\x12#\n" +
+	"\revidence_mode\x18\v \x01(\tR\fevidenceMode\"O\n" +
 	"\x11ExperimentRequest\x12\x1b\n" +
 	"\tspec_json\x18\x01 \x01(\tR\bspecJson\x12\x1d\n" +
 	"\n" +

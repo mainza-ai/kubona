@@ -84,13 +84,29 @@ def test_krylov_solver_attribution_both_paths():
              time_step=0.2, shots=1024), None)
     assert h2.success is True
     assert h2.solver == "numerical-krylov"
+    # B-04: the classical expm emulation is explicitly not a measurement.
+    assert h2.measured is False
+    assert h2.evidence_mode == "exact_classical_expm"
 
+    # B-04: the RPC now sets active_space=True and passes the target, so a
+    # non-H2 molecule runs the real active-space solve instead of the
+    # refusing analytical corridor.
     lih = servicer.ExecuteQuantumKrylov(
         _req(molecule="LiH", bond_distance=1.5957, subspace_dimension=4,
              time_step=0.2, shots=1024), None)
-    assert lih.success is False  # fail-closed: no synthetic corridor
-    assert lih.solver == "analytical-sequence-refused"
-    assert "allow_heuristic" in lih.error_message
+    assert lih.success is True, lih.error_message
+    assert lih.measured is False
+    assert lih.ground_state_energy == pytest.approx(lih.classical_fci_energy, abs=1e-3)
+
+
+def test_krylov_circuit_mode_refused():
+    """B-04: circuit-based QKSD is item I-09; the RPC refuses it explicitly."""
+    res = server.QuantumBridgeServicer().ExecuteQuantumKrylov(
+        _req(molecule="H2", bond_distance=0.7414, subspace_dimension=4,
+             time_step=0.2, shots=1024, execution_mode="circuit"), None)
+    assert res.success is False
+    assert "I-09" in res.error_message
+    assert res.measured is False
 
 
 def test_krylov_hardware_backend_refused():
