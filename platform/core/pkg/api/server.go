@@ -3443,6 +3443,7 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 			"proposal_digest":   proposalDigest,
 			"proposal_error":    proposalErr,
 			"citations":         citationReport,
+			"follow_ups":        buildCopilotFollowUps(observations, proposalJSON, &citationReport),
 			"duration_ms":       genMs,
 		})
 	default:
@@ -3693,6 +3694,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		"proposal": proposalJSON, "proposal_id": proposalID,
 		"proposal_digest": proposalDigest, "proposal_error": proposalErr,
 		"citations": citationReport, "model": servedModel,
+		"follow_ups":  buildCopilotFollowUps(observations, proposalJSON, &citationReport),
 		"duration_ms": streamRes.Duration.Milliseconds(), "usage": streamRes.Usage,
 	})
 }
