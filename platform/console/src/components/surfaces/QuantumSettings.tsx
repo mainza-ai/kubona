@@ -326,8 +326,12 @@ function QuantumSettingsForm({
             aria-label="New harness name"
             onChange={(e) => setNewHarness(e.target.value)}
             placeholder="harness name (e.g. vqe-ansatz)"
+            list="quantum-harness-suggestions"
             className="bg-field border border-border rounded-control-compact px-3 py-2 text-text flex-1 placeholder:text-faint"
           />
+          <datalist id="quantum-harness-suggestions">
+            {['vqe', 'qaoa', 'pes', 'spin_chain', 'qec_memory_sim', 'mission_step'].map((h) => <option key={h} value={h} />)}
+          </datalist>
           <span className="text-muted">→</span>
           <label htmlFor="quantum-new-harness-backend" className="sr-only">Backend for new harness</label>
           <select
