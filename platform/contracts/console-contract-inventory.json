@@ -2138,6 +2138,18 @@
       "contract": null
     },
     {
+      "function": "addLabMember",
+      "path": "/api/lab-members",
+      "method": "POST",
+      "contract": null
+    },
+    {
+      "function": "fetchLabMembers",
+      "path": "/api/lab-members",
+      "method": "GET",
+      "contract": null
+    },
+    {
       "function": "fetchToolObservation",
       "path": "/api/sessions/:sessionId/observations/:observationId",
       "method": "GET",
@@ -2147,6 +2159,12 @@
       "function": "importSessionBibliographyBibtex",
       "path": "/api/sessions/:sessionId/bibliography",
       "method": "POST",
+      "contract": null
+    },
+    {
+      "function": "revokeLabMember",
+      "path": "/api/lab-members",
+      "method": "DELETE",
       "contract": null
     },
     {
