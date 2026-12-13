@@ -204,6 +204,18 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
       </div>
 
       {error && <p role="alert" className="text-[12px] text-danger-ink">{error}</p>}
+      <ConfirmDialog
+        open={confirmDrill}
+        title="Run the 10-checkpoint restart drill?"
+        body="The drill writes ten validated context checkpoints and seals them in the ledger. It does not spend QPU budget, but it mutates the session's checkpoint history."
+        confirmLabel="Run drill"
+        busy={drillBusy}
+        onCancel={() => setConfirmDrill(false)}
+        onConfirm={async () => {
+          setConfirmDrill(false);
+          await handleRestartDrill();
+        }}
+      />
     </div>
   );
 }

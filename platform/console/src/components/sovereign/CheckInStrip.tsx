@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { AUTH_REQUIRED_EVENT } from '@/lib/api';
@@ -101,7 +102,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
         <span className="text-muted">Presence</span>
         <div className="flex flex-wrap gap-1">
           {PRESENCE.map((p) => (
-            <button
+            <Button
               key={p.id}
               type="button"
               onClick={() => setPresence(p.id)}
@@ -112,7 +113,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
               }`}
             >
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -161,7 +162,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
       )}
       <span className="hidden sm:flex shrink-0 items-center gap-0.5 ml-auto" title="Presence dial: your current degree of presence gates what the Director may surface">
         {PRESENCE.map((p) => (
-          <button
+          <Button
             key={p.id}
             type="button"
             onClick={() => setPresence(p.id)}
@@ -174,17 +175,17 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
             }`}
           >
             {p.label}
-          </button>
+          </Button>
         ))}
       </span>
-      <button
+      <Button
         type="button"
         onClick={() => setShowDetails(true)}
         aria-haspopup="dialog"
         className="sm:hidden shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-[11px] text-muted hover:text-text"
       >
         Details
-      </button>
+      </Button>
       {showDetails && (
         <div
           className="sm:hidden fixed inset-0 z-50 flex items-end bg-overlay"
@@ -199,27 +200,27 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
           >
             <div className="flex items-center justify-between">
               <span className="font-medium text-text">Check-in</span>
-              <button
+              <Button
                 ref={closeRef}
                 type="button"
                 onClick={() => setShowDetails(false)}
                 className="rounded-control-compact border border-border px-2 py-1 text-[12px] text-label-secondary hover:text-text"
               >
                 Close
-              </button>
+              </Button>
             </div>
             {detailRows}
           </div>
         </div>
       )}
-      <button
+      <Button
         type="button"
         onClick={toggleMute}
         title={muted ? 'Unmute ambient laboratory sound' : 'Mute ambient laboratory sound'}
         className="shrink-0 text-muted hover:text-text transition-colors flex items-center"
       >
         {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-      </button>
+      </Button>
     </div>
   );
 }

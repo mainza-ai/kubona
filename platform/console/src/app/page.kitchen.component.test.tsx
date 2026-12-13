@@ -176,7 +176,7 @@ describe('Home shell kitchen sink', () => {
     await userEvent.click(bell);
     await vi.waitFor(() => expect(screen.container.querySelector('[aria-label="Notification list"]')).toBeTruthy());
     const openButtons = Array.from(screen.container.querySelectorAll('[aria-label="Notification list"] button'));
-    for (const button of openButtons.slice(0, 7)) {
+    for (let i = 0; i < openButtons.slice(0, 7).length; i += 1) {
       const bellAgain = screen.container.querySelector('[aria-label^="Notifications"]') as HTMLButtonElement;
       if (!screen.container.querySelector('[aria-label="Notification list"]')) await userEvent.click(bellAgain);
       const current = Array.from(screen.container.querySelectorAll('[aria-label="Notification list"] button'));
@@ -224,7 +224,7 @@ describe('Home shell kitchen sink', () => {
 
   it('opens the copilot inspector with the keyboard shortcut and cycles tabs', async () => {
     installFetch();
-    const screen = await renderHome();
+    await renderHome();
     const press = (key: string, meta = true) => window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: meta, bubbles: true }));
     press('j');
     await new Promise((resolve) => setTimeout(resolve, 120));

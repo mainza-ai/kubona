@@ -664,7 +664,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   };
 
   useEffect(() => {
-    if (!sessionId) { setQecJoint([]); return; }
+    if (!sessionId) { queueMicrotask(() => setQecJoint([])); return; }
     let alive = true;
     void fetchQecRuns({ session_id: sessionId, limit: 6 }).then((runs) => {
       if (alive) setQecJoint(runs);

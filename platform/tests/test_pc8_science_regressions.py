@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import math
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -34,6 +36,13 @@ from kubona.science.manuscript import ManuscriptSection, ScientificManuscript  #
 def test_manuscript_venue_templates_compile_distinct_profiles(
     venue: str, expected_paper: str, expected_hex: str
 ) -> None:
+    class_name = {"revtex4-2": "revtex4-2", "ieee": "IEEEtran", "quantum": "quantumarticle"}.get(venue)
+    if class_name:
+        if shutil.which("kpsewhich") is None:
+            pytest.skip("kpsewhich unavailable: cannot prove the venue class is installed")
+        found = subprocess.run(["kpsewhich", f"{class_name}.cls"], capture_output=True, text=True, timeout=20)
+        if not found.stdout.strip():
+            pytest.skip(f"{class_name}.cls is not installed in this TeX distribution")
     ms = ScientificManuscript(
         manuscript_id=f"ms-{venue}",
         title="Venue Template Regression",

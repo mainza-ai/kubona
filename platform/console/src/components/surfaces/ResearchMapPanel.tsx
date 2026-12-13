@@ -204,7 +204,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
               {atoms.map((a) => {
                 const pinned = pinnedAtomIds.includes(a.atom_id);
                 return (
-                  <button
+                  <Button
                     key={a.atom_id}
                     type="button"
                     aria-pressed={pinned}
@@ -212,7 +212,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
                     className={`rounded-capsule border px-2 py-0.5 text-[11px] ${pinned ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'border-border bg-fill text-label-secondary'}`}
                   >
                     {a.atom_type}:{a.label}{a.is_negative ? ' (neg)' : ''}{pinned ? ' · pinned' : ''}
-                  </button>
+                  </Button>
                 );
               })}
             </div>

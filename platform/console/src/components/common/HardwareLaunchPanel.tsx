@@ -100,6 +100,26 @@ export function HardwareLaunchPanel({
   });
   const bindingFresh = Boolean(prepared && preparedFingerprint === currentFingerprint);
 
+  React.useEffect(() => {
+    if (!watchJobId || !sessionId) return;
+    let alive = true;
+    const refresh = async () => {
+      const updated = await fetchJob(watchJobId, sessionId);
+      if (!alive || !updated) return;
+      setLaunched(updated);
+      const st = jobStatusLabel(updated.status).toUpperCase();
+      if (st !== 'QUEUED' && st !== 'RUNNING') {
+        setWatchJobId(null);
+      }
+    };
+    const unsub = subscribeInvalidation(['jobs'], refresh);
+    void refresh();
+    const timer = setTimeout(() => {
+      if (alive) setNote('The hardware job is still queued or running; the server will refresh this card when it settles.');
+    }, 120_000);
+    return () => { alive = false; unsub(); clearTimeout(timer); };
+  }, [watchJobId, sessionId]);
+
   if (!sourceJob || jobStatusLabel(sourceJob.status) !== 'COMPLETED') return null;
   const result = sourceJob.result_json && typeof sourceJob.result_json === 'object'
     ? sourceJob.result_json as Record<string, unknown>
@@ -191,25 +211,7 @@ export function HardwareLaunchPanel({
     }
   };
 
-  React.useEffect(() => {
-    if (!watchJobId || !sessionId) return;
-    let alive = true;
-    const refresh = async () => {
-      const updated = await fetchJob(watchJobId, sessionId);
-      if (!alive || !updated) return;
-      setLaunched(updated);
-      const st = jobStatusLabel(updated.status).toUpperCase();
-      if (st !== 'QUEUED' && st !== 'RUNNING') {
-        setWatchJobId(null);
-      }
-    };
-    const unsub = subscribeInvalidation(['jobs'], refresh);
-    void refresh();
-    const timer = setTimeout(() => {
-      if (alive) setNote('The hardware job is still queued or running; the server will refresh this card when it settles.');
-    }, 120_000);
-    return () => { alive = false; unsub(); clearTimeout(timer); };
-  }, [watchJobId, sessionId]);
+
 
   const launchedResult = launched?.result_json && typeof launched.result_json === 'object'
     ? launched.result_json as Record<string, unknown>

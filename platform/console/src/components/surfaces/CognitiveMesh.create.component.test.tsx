@@ -78,7 +78,7 @@ describe('CognitiveMesh custom-agent validation', () => {
 
 describe('CognitiveMesh router and refusal states', () => {
   it('surfaces cost and router refusals and renders a routed decision', async () => {
-    let routeBody: any = null;
+    let routeBody: Record<string, unknown> | null = null;
     let mode: 'refuse' | 'ok' = 'refuse';
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const path = new URL(String(input)).pathname;
@@ -100,7 +100,7 @@ describe('CognitiveMesh router and refusal states', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('Spend refused');
     await screen.getByRole('button', { name: 'Evaluate Route' }).click();
     await expect.poll(() => screen.container.textContent ?? '').toContain('no local model for this modality');
-    expect(routeBody?.spend_budget_usd).toBe(1);
+    expect((routeBody as Record<string, unknown> | null)?.spend_budget_usd).toBe(1);
 
     mode = 'ok';
     await screen.getByRole('button', { name: 'Evaluate Route' }).click();

@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React, { useId, useState } from 'react';
 import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import type { CitationClaim, CitationReport } from '@/types';
@@ -42,7 +43,7 @@ export function CitationBadge({ report }: { report?: CitationReport | null }) {
         if (event.key === 'Escape') setOpen(false);
       }}
     >
-      <button
+      <Button
         type="button"
         data-testid="citation-badge"
         data-state={tone}
@@ -58,7 +59,7 @@ export function CitationBadge({ report }: { report?: CitationReport | null }) {
       >
         {unverified.length > 0 ? <AlertTriangle className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
         <span>{`${report.verified}/${total} numeric claims verified${unverified.length > 0 ? ` · ${unverified.length} unverified` : ''}`}</span>
-      </button>
+      </Button>
       {open && (
         <div
           id={detailId}
@@ -87,9 +88,9 @@ export function CitationBadge({ report }: { report?: CitationReport | null }) {
               );
             })}
           </ul>
-          <button type="button" onClick={() => setOpen(false)} className="mt-1 text-caption text-muted hover:text-text">
+          <Button type="button" onClick={() => setOpen(false)} className="mt-1 text-caption text-muted hover:text-text">
             Close
-          </button>
+          </Button>
         </div>
       )}
     </div>

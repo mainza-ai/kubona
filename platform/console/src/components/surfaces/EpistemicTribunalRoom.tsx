@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
@@ -478,7 +479,7 @@ export function EpistemicTribunalRoom({
               ))}
             </select>
           )}
-          <button
+          <Button
             onClick={handleRunDeliberation}
             disabled={isSimulating}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-control-compact bg-tile hover:bg-fill-hover text-label text-text border border-border transition"
@@ -494,10 +495,10 @@ export function EpistemicTribunalRoom({
                 <span>Rerun Tribunal</span>
               </>
             )}
-          </button>
+          </Button>
 
           {turns && turns.length > 0 && (
-            <button
+            <Button
               type="button"
               onClick={() => void handleResumeDeliberation()}
               disabled={isSimulating || !sessionId}
@@ -505,10 +506,10 @@ export function EpistemicTribunalRoom({
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Resume Deliberation</span>
-            </button>
+            </Button>
           )}
 
-          <button
+          <Button
             onClick={() => {
               if (!sessionId) {
                 setCommitError('No active session: open or create a session before committing.');
@@ -528,11 +529,11 @@ export function EpistemicTribunalRoom({
           >
             <FileCheck className="w-4 h-4" />
             <span>{committedReceipt ? 'Committed to Ledger' : isCommitting ? 'Committing…' : 'Commit Discovery to Merkle Ledger'}</span>
-          </button>
+          </Button>
 
           {/* U2-b: formulate campaign state from the deliberation. Same
               quorum bar as commit — formulation follows consensus. */}
-          <button
+          <Button
             onClick={handleSynthesizeCampaign}
             disabled={quorumPercent == null || quorumPercent < 75.0 || isSynthesizing}
             title={quorumPercent == null || quorumPercent < 75.0 ? 'Needs supermajority consensus (≥ 75%) first' : 'Formulate campaign state from this deliberation'}
@@ -544,7 +545,7 @@ export function EpistemicTribunalRoom({
           >
             <Sparkles className="w-4 h-4" />
             <span>{isSynthesizing ? 'Synthesizing…' : 'Synthesize Campaign'}</span>
-          </button>
+          </Button>
         </div>
       </div>
       {synthNotice && (
@@ -626,8 +627,8 @@ export function EpistemicTribunalRoom({
           <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-label-secondary">
             <div className="text-muted mb-1">Deliberation record ({turns.length} turns):</div>
             <div className="mb-2 flex items-center justify-end gap-1.5 text-[11px]">
-              <button type="button" aria-pressed={personaOnly} onClick={() => setPersonaOnly(true)} className={`rounded-chip border px-2 py-0.5 ${personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Latest per persona</button>
-              <button type="button" aria-pressed={!personaOnly} onClick={() => setPersonaOnly(false)} className={`rounded-chip border px-2 py-0.5 ${!personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Full transcript</button>
+              <Button type="button" aria-pressed={personaOnly} onClick={() => setPersonaOnly(true)} className={`rounded-chip border px-2 py-0.5 ${personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Latest per persona</Button>
+              <Button type="button" aria-pressed={!personaOnly} onClick={() => setPersonaOnly(false)} className={`rounded-chip border px-2 py-0.5 ${!personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Full transcript</Button>
             </div>
             {displayTurns.map((t, i) => (
               <div key={i} className="py-1 border-t border-border first:border-0 space-y-0.5">

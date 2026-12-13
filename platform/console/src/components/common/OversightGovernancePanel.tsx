@@ -64,6 +64,8 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
     if (ops) setTelemetry(ops);
   }, [sessionId]);
 
+  useEffect(() => subscribeInvalidation(['approvals', 'cost'], () => { void load(); }), [load]);
+
   useEffect(() => {
     if (!sessionId) return;
     let live = true;

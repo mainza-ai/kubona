@@ -241,14 +241,14 @@ function ParityMatrixEditor({ label, raw, n, onChange }: { label: string; raw: s
                   </td>
                 ))}
                 <td className="pl-1">
-                  <button type="button" aria-label={`Remove ${label} row ${r + 1}`} onClick={() => emit(normalized.filter((_, i) => i !== r))} className="text-danger-ink">×</button>
+                  <Button type="button" aria-label={`Remove ${label} row ${r + 1}`} onClick={() => emit(normalized.filter((_, i) => i !== r))} className="text-danger-ink">×</Button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <button type="button" className="text-caption text-accent-ink" onClick={() => emit([...normalized, Array.from({ length: cols }, () => 0)])}>Add row</button>
+      <Button type="button" className="text-caption text-accent-ink" onClick={() => emit([...normalized, Array.from({ length: cols }, () => 0)])}>Add row</Button>
     </div>
   );
 }

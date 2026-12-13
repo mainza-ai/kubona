@@ -3,6 +3,7 @@
 import React from 'react';
 
 type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: React.Ref<HTMLButtonElement>;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'compact' | 'regular';
   /** Busy state: disables the control and announces it via aria-busy. */
@@ -25,11 +26,13 @@ export function Button({
   disabled,
   type = 'button',
   children,
+  ref,
   ...props
 }: Props) {
   return (
     <button
       {...props}
+      ref={ref}
       type={type}
       disabled={disabled || pending}
       aria-busy={pending || undefined}

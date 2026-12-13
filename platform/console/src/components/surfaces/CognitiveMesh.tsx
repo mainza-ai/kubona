@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Network,
@@ -352,14 +353,14 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
         </div>
 
         <div className="flex items-center space-x-3">
-          <button
+          <Button
             onClick={scanRadar}
             disabled={loading}
             className="px-3 py-1.5 bg-tile hover:bg-fill-hover text-text text-label font-semibold rounded-row flex items-center space-x-1.5 border border-border transition-colors shadow-sm"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Scan Ports</span>
-          </button>
+          </Button>
 
           {/* Sovereign Air-Gap Toggle */}
           <AirGapToggleButton value={airGapped} onToggle={() => void toggleAirGap()} />
@@ -455,14 +456,14 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
             title="Explicit model to route; empty uses the server's configured default, never a baked-in ID"
             className="px-4 py-2 rounded-row bg-field border border-border text-text text-label font-mono placeholder:text-faint focus:outline-none focus:border-info-edge"
           />
-          <button
+          <Button
             onClick={handleTestRoute}
             disabled={routingLoading}
             className="px-4 py-2 rounded-row bg-warning-wash hover:opacity-90 border border-warning-edge text-warning-ink text-label font-semibold flex items-center space-x-1.5 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-sm shrink-0"
           >
             {routingLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
             <span>Evaluate Route</span>
-          </button>
+          </Button>
         </div>
 
         {routingDecision && (
@@ -516,13 +517,13 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
             </span>
           </div>
 
-          <button
+          <Button
             onClick={() => { setMeshError(null); setIsCreatingAgent(true); }}
             className="px-3 py-1.5 rounded-row bg-soft-indigo-wash hover:opacity-90 border border-soft-indigo-edge text-accent-ink text-label font-semibold flex items-center space-x-1.5 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Create Custom Agent</span>
-          </button>
+          </Button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -544,14 +545,14 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                 onChange={(e) => setTestTask(e.target.value)}
                 className="flex-1 min-w-48 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
               />
-              <button
+              <Button
                 type="button"
                 onClick={() => void runAgentTest()}
                 disabled={agentBusy || !campaign?.session_id}
                 className="px-2 py-1 rounded-control-compact bg-accent text-on-accent text-[12px] disabled:opacity-40"
               >
                 {agentBusy ? 'Running…' : 'Run test task'}
-              </button>
+              </Button>
             </div>
             <p className="text-[11px] text-muted">The server applies this agent&apos;s system prompt and intersects its tool allowlist with the session policy; the response is produced under that scope.</p>
             {agentResult && (
@@ -593,7 +594,7 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                 </div>
                 {!agent.is_system_agent && (
                   <div className="pt-2 flex justify-end gap-3">
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         setEditingAgentId(agent.id);
@@ -614,14 +615,14 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                       className="text-info-ink hover:opacity-80 text-label"
                     >
                       Edit
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       onClick={() => handleDeleteAgent(agent.id)}
                       className="text-danger-ink hover:opacity-80 text-label flex items-center space-x-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Remove</span>
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -647,13 +648,13 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
               <h3 id="create-agent-title" className="text-body-large font-bold text-text flex items-center space-x-2">
                 <span>Define Custom Scientific Agent</span>
               </h3>
-              <button
+              <Button
                 onClick={() => setIsCreatingAgent(false)}
                 aria-label="Close create agent dialog"
                 className="p-1.5 rounded-control-compact text-muted hover:text-text"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
 
             <div className="space-y-3 text-label">
@@ -801,18 +802,18 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                   {meshError}
                 </p>
               )}
-              <button
+              <Button
                 onClick={() => setIsCreatingAgent(false)}
                 className="px-4 py-1.5 rounded-row bg-tile hover:bg-fill-hover border border-border text-label-secondary text-label font-semibold"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={handleSaveCustomAgent}
                 className="px-4 py-1.5 rounded-row bg-accent hover:bg-lit text-on-accent text-label font-semibold shadow-sm"
               >
                 Save &amp; Register Agent
-              </button>
+              </Button>
             </div>
           </div>
         </div>

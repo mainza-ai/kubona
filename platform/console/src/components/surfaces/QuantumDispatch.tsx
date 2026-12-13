@@ -243,7 +243,7 @@ export function QuantumDispatch({
     setJobStatus('queued');
     setJobResult(null);
     pollJob(res.job_id);
-  }, [qasm, provider, shots, sessionId, mandateRef, pollJob, quoteFresh, estCost]);
+  }, [qasm, provider, shots, sessionId, mandateRef, pollJob, quoteFresh, estCost, jurisdictions, exportClass]);
 
   const onCancel = useCallback(async () => {
     if (!jobId) return;
@@ -433,9 +433,9 @@ export function QuantumDispatch({
       </div>
 
       <div className="flex flex-wrap gap-1.5" aria-label="Circuit presets">
-        <button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm(BELL_QASM)}>Bell pair</button>
-        <button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[3];\nh q[0];\ncx q[0],q[1];\ncx q[1],q[2];\n')}>GHZ-3</button>
-        <button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\nrz(0.74) q[0];\ncx q[0],q[1];\n')}>H2-style ansatz</button>
+        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm(BELL_QASM)}>Bell pair</Button>
+        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[3];\nh q[0];\ncx q[0],q[1];\ncx q[1],q[2];\n')}>GHZ-3</Button>
+        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\nrz(0.74) q[0];\ncx q[0],q[1];\n')}>H2-style ansatz</Button>
       </div>
 
       <div className="space-y-1.5">
@@ -615,7 +615,7 @@ export function QuantumDispatch({
           </div>
           <div className="space-y-1">
             {recentJobs.map((rj) => (
-              <button
+              <Button
                 key={rj.id}
                 type="button"
                 onClick={() => {
@@ -631,7 +631,7 @@ export function QuantumDispatch({
               >
                 <span className="text-text">{rj.id.slice(0, 12)}</span>
                 <span className="text-muted">{String(rj.status)}</span>
-              </button>
+              </Button>
             ))}
           </div>
         </div>

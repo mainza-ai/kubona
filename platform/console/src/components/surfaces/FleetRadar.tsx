@@ -36,7 +36,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
   const [calibrationNote, setCalibrationNote] = useState<string | null>(null);
   const [calibrationBusy, setCalibrationBusy] = useState(false);
   useEffect(() => {
-    if (airGap) setSovereignOnly(true);
+    if (airGap) queueMicrotask(() => setSovereignOnly(true));
   }, [airGap]);
   const backends = fleet.backends;
   const radarEndpoints = fleet.radarEndpoints;

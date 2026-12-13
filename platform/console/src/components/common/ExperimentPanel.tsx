@@ -990,6 +990,25 @@ export function ExperimentPanel({
         </div>
         );
       })()}
+      <ConfirmDialog
+        open={confirmCancel}
+        title="Cancel this experiment?"
+        body="Cancellation is final for queued work and requests a vendor cancel for a dispatched job; measured usage is still settled. The job row stays in the ledger."
+        confirmLabel="Cancel experiment"
+        danger
+        busy={busy}
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={async () => {
+          setConfirmCancel(false);
+          if (!job) return;
+          await cancelQuantumJob(job.id, 'cancelled from Experiment Panel');
+          if (sessionId) {
+            const updated = await fetchJob(job.id, sessionId);
+            if (updated) setJob(updated);
+          }
+          setBusy(false);
+        }}
+      />
     </div>
   );
 }

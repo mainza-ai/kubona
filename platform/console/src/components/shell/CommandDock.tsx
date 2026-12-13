@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AgenticModeChip } from './AgenticModeChip';
 import { ArrowUp, Brain, ChevronUp, Cpu, Paperclip, Sparkles, X } from 'lucide-react';
@@ -420,19 +421,19 @@ export const CommandDock = React.memo(function CommandDock({
             <span className="font-code text-[11px] uppercase tracking-wider text-muted">
               Scientific Follow-ups &amp; Tribunal
             </span>
-            <button
+            <Button
               type="button"
               onClick={() => setMorph(null)}
               aria-label="Close quick actions"
               className="rounded-inset p-0.5 text-muted hover:text-text hover:bg-fill"
             >
               <X className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
           {followUps.length > 0 && onFollowUp && (
             <div className="flex flex-wrap gap-1.5">
               {followUps.map((f) => (
-                <button
+                <Button
                   key={f.label}
                   type="button"
                   onClick={() => {
@@ -443,7 +444,7 @@ export const CommandDock = React.memo(function CommandDock({
                 >
                   <span className={toneClass(f.tone)}>✦</span>
                   <span>{f.label}</span>
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -457,7 +458,7 @@ export const CommandDock = React.memo(function CommandDock({
                 aria-label="Tribunal deliberation topic"
                 className="min-w-[180px] flex-1 rounded-row border border-border bg-field px-2.5 py-1.5 text-label text-text placeholder:text-faint focus:outline-none focus:border-accent-edge"
               />
-              <button
+              <Button
                 type="button"
                 disabled={isBusy}
                 onClick={() => {
@@ -469,7 +470,7 @@ export const CommandDock = React.memo(function CommandDock({
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>Convene Multi-Agent Research Tribunal</span>
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -485,14 +486,14 @@ export const CommandDock = React.memo(function CommandDock({
             <span className="font-code text-[11px] uppercase tracking-wider text-muted">
               Session Memory
             </span>
-            <button
+            <Button
               type="button"
               onClick={() => setMorph(null)}
               aria-label="Close session memory"
               className="rounded-inset p-0.5 text-muted hover:text-text hover:bg-fill"
             >
               <X className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
           <MemoryPanel
             key={sessionId ?? 'none'}
@@ -542,8 +543,8 @@ export const CommandDock = React.memo(function CommandDock({
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-code text-label-secondary">{a.tool} · {a.reason || 'operator approval'}</span>
               <span className="flex gap-1">
-                <button type="button" onClick={() => void decideApproval(a, 'approve')} className="rounded-chip bg-accent px-2 py-0.5 text-on-accent">Approve</button>
-                <button type="button" onClick={() => void decideApproval(a, 'deny')} className="rounded-chip border border-border px-2 py-0.5 text-label-secondary">Deny</button>
+                <Button type="button" onClick={() => void decideApproval(a, 'approve')} className="rounded-chip bg-accent px-2 py-0.5 text-on-accent">Approve</Button>
+                <Button type="button" onClick={() => void decideApproval(a, 'deny')} className="rounded-chip border border-border px-2 py-0.5 text-label-secondary">Deny</Button>
               </span>
             </div>
           ))}
@@ -576,9 +577,9 @@ export const CommandDock = React.memo(function CommandDock({
               <span className="inline-flex max-w-full items-center gap-1 rounded-capsule border border-border bg-fill px-2 py-0.5 text-[12px] text-label-secondary">
                 <span className="truncate">{contextLabel}</span>
                 {onClearContext && (
-                  <button type="button" aria-label="Clear context" onClick={onClearContext} className="text-muted hover:text-text">
+                  <Button type="button" aria-label="Clear context" onClick={onClearContext} className="text-muted hover:text-text">
                     <X className="h-3 w-3" />
-                  </button>
+                  </Button>
                 )}
               </span>
             )}
@@ -589,14 +590,14 @@ export const CommandDock = React.memo(function CommandDock({
               >
                 <Paperclip className="h-3 w-3 shrink-0" />
                 <span className="truncate">{attachment.name}</span>
-                <button
+                <Button
                   type="button"
                   aria-label={`Remove ${attachment.name}`}
                   onClick={() => detach(attachment.name)}
                   className="text-accent-ink hover:text-text"
                 >
                   <X className="h-3 w-3" />
-                </button>
+                </Button>
               </span>
             ))}
             {text.startsWith('/') && (
@@ -631,7 +632,7 @@ export const CommandDock = React.memo(function CommandDock({
             }}
             aria-label="Attach a text file"
           />
-          <button
+          <Button
             type="button"
             aria-label="Attach a text file"
             title="Attach structure or text file (PDB · CIF · XYZ · 4,000 chars)"
@@ -639,7 +640,7 @@ export const CommandDock = React.memo(function CommandDock({
             className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-row text-muted hover:bg-fill-hover hover:text-text"
           >
             <Paperclip className="h-4 w-4" />
-          </button>
+          </Button>
 
           <textarea
             ref={areaRef}
@@ -663,7 +664,7 @@ export const CommandDock = React.memo(function CommandDock({
 
           <div className="flex flex-wrap items-center justify-end gap-1 ml-auto min-w-0 max-w-full">
           {(onTribunal || followUps.length > 0) && (
-            <button
+            <Button
               type="button"
               aria-label="Quick actions and tribunal"
               aria-expanded={morph === 'actions'}
@@ -676,11 +677,11 @@ export const CommandDock = React.memo(function CommandDock({
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Tribunal</span>
-            </button>
+            </Button>
           )}
 
           {sessionId && (
-            <button
+            <Button
               type="button"
               aria-label={rememberedCount > 0 ? `Session memory — Remembered (${rememberedCount})` : 'Session memory'}
               aria-expanded={morph === 'memory'}
@@ -693,13 +694,13 @@ export const CommandDock = React.memo(function CommandDock({
             >
               <Brain className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden md:inline">{rememberedCount > 0 ? `Remembered (${rememberedCount})` : 'Memory'}</span>
-            </button>
+            </Button>
           )}
 
           <AgenticModeChip sessionId={sessionId} />
 
           <div className="mb-0.5 inline-flex items-center">
-            <button
+            <Button
               type="button"
               data-testid="open-model-hub"
               aria-label={effectiveModelLabel === 'Model Hub' ? 'Open Model Hub' : `Open Model Hub — ${effectiveModelLabel}`}
@@ -716,8 +717,8 @@ export const CommandDock = React.memo(function CommandDock({
             >
               <Cpu className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{effectiveModelLabel}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               ref={quickModelRef}
               type="button"
               aria-label="Quick switch model"
@@ -736,11 +737,11 @@ export const CommandDock = React.memo(function CommandDock({
               }`}
             >
               <ChevronUp className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
 
           {streaming && onStop ? (
-            <button
+            <Button
               type="button"
               onClick={onStop}
               aria-label="Stop generation"
@@ -749,21 +750,21 @@ export const CommandDock = React.memo(function CommandDock({
             >
               <span className="h-2.5 w-2.5 rounded-[2px] bg-current" />
               <span className="hidden sm:inline">Stop</span>
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="submit"
               disabled={!text.trim() || isBusy}
               aria-label="Send to copilot"
               className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-row bg-accent text-on-accent disabled:opacity-35 hover:bg-lit transition-colors"
             >
               <ArrowUp className="h-4 w-4" />
-            </button>
+            </Button>
           )}
           </div>
           </div>
           {onOpenInspector && (
-            <button
+            <Button
               type="button"
               onClick={onOpenInspector}
               title={inspectorShortcut ? `Open Inspector (${inspectorShortcut})` : 'Open Inspector'}
@@ -779,7 +780,7 @@ export const CommandDock = React.memo(function CommandDock({
                   {inspectorShortcut}
                 </kbd>
               )}
-            </button>
+            </Button>
           )}
         </div>
 

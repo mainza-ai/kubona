@@ -1,6 +1,6 @@
+/* eslint-disable react-hooks/immutability */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
-import { userEvent } from 'vitest/browser';
 import React from 'react';
 import { formatCopilotTargetName, useCopilotChat, type CopilotChatController } from '@/domain/useCopilotChat';
 import type { CampaignState, ChatMessage } from '@/types';
@@ -233,7 +233,7 @@ describe('useCopilotChat session bootstrap', () => {
   it('creates a session when none is selected', async () => {
     const calls = installFetch();
     const holder = newHolder();
-    const screen = await render(<Harness holder={holder} sessionId="" campaign={null} />);
+    await render(<Harness holder={holder} sessionId="" campaign={null} />);
     await new Promise((resolve) => setTimeout(resolve, 20));
     await holder.controller!.send('measure H2');
     await expect.poll(() => holder.sessionsSwitched.length).toBeGreaterThan(0);

@@ -43,6 +43,7 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
   const pageTextRef = useRef<string[]>([]);
   const thumbHostRef = useRef<HTMLDivElement | null>(null);
   const pageAspectRef = useRef(1.294);
+  const goToPageRef = useRef<(page: number) => void>(() => {});
   const hostRef = useRef<HTMLDivElement | null>(null);
   const downloadUrlRef = useRef<string | null>(null);
 
@@ -191,7 +192,7 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
           thumb.type = 'button';
           thumb.className = 'shrink-0 rounded border border-border bg-white p-0.5';
           thumb.setAttribute('aria-label', `Go to page ${index}`);
-          thumb.onclick = () => goToPage(index);
+          thumb.onclick = () => goToPageRef.current(index);
           const tcanvas = document.createElement('canvas');
           const tvp = page.getViewport({ scale: 90 / base.width });
           tcanvas.width = Math.max(1, Math.floor(tvp.width));
@@ -234,6 +235,7 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
     const top = canvas.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
     host.scrollTo({ top, behavior: 'smooth' });
   };
+  useEffect(() => { goToPageRef.current = goToPage; });
 
   const fitPage = () => {
     const host = hostRef.current;

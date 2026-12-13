@@ -135,7 +135,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   }, [includeHistorical, includeProposed, sessionId]);
 
   useEffect(() => {
-    if (!sessionId) { setJobs([]); return; }
+    if (!sessionId) { queueMicrotask(() => setJobs([])); return; }
     let alive = true;
     void fetchJobs(sessionId).then((list) => {
       if (alive) setJobs(list.filter((j) => j.status === 'COMPLETED' || j.status === 'JOB_STATUS_COMPLETED').map((j) => ({ id: j.id, job_type: j.job_type })));

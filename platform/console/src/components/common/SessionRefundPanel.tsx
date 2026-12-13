@@ -27,7 +27,7 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
   const selectedSession = sessions.find((x) => x.id === sessionId) ?? null;
 
   useEffect(() => {
-    if (!sessionId) { setHistory([]); return; }
+    if (!sessionId) { queueMicrotask(() => setHistory([])); return; }
     let live = true;
     void fetchEventsResult(sessionId).then((res) => {
       if (!live || !res.ok) return;
