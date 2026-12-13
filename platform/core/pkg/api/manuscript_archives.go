@@ -545,7 +545,10 @@ func (s *Server) handleManuscriptDiff(w http.ResponseWriter, r *http.Request, se
 	writeJSON(w, http.StatusOK, out)
 }
 
-// computeUnifiedDiff renders a deterministic line-level diff using bounded LCS.
+// computeUnifiedDiff renders a unified diff with real @@ hunks and three
+// lines of context. The old implementation emitted a single stream of
+// +/- lines with no hunk header and chopped the first 300 input lines, so a
+// change at line 450 of a 500-line section was invisible.
 func computeUnifiedDiff(baseText, curText string, maxLines int) string {
 	if baseText == curText {
 		return ""
@@ -558,18 +561,20 @@ func computeUnifiedDiff(baseText, curText string, maxLines int) string {
 	if len(b) == 1 && b[0] == "" {
 		b = nil
 	}
-	// Bound DP table size so huge sections stay fast and O(1) memory.
-	const maxSeq = 300
+	const maxSeq = 2000
+	truncatedInput := false
 	if len(a) > maxSeq {
 		a = a[:maxSeq]
+		truncatedInput = true
 	}
 	if len(b) > maxSeq {
 		b = b[:maxSeq]
+		truncatedInput = true
 	}
 	m, n := len(a), len(b)
-	dp := make([][]int, m+1)
+	dp := make([][]int32, m+1)
 	for i := range dp {
-		dp[i] = make([]int, n+1)
+		dp[i] = make([]int32, n+1)
 	}
 	for i := m - 1; i >= 0; i-- {
 		for j := n - 1; j >= 0; j-- {
@@ -582,26 +587,95 @@ func computeUnifiedDiff(baseText, curText string, maxLines int) string {
 			}
 		}
 	}
-	lines := make([]string, 0, m+n)
+
+	type op struct {
+		kind byte // ' ', '-', '+'
+		text string
+		i, j int
+	}
+	ops := make([]op, 0, m+n)
 	i, j := 0, 0
 	for i < m || j < n {
-		if i < m && j < n && a[i] == b[j] {
-			lines = append(lines, " "+a[i])
+		switch {
+		case i < m && j < n && a[i] == b[j]:
+			ops = append(ops, op{' ', a[i], i, j})
 			i++
 			j++
-		} else if j < n && (i == m || dp[i][j+1] >= dp[i+1][j]) {
-			lines = append(lines, "+"+b[j])
+		case j < n && (i == m || dp[i][j+1] >= dp[i+1][j]):
+			ops = append(ops, op{'+', b[j], i, j})
 			j++
-		} else {
-			lines = append(lines, "-"+a[i])
+		default:
+			ops = append(ops, op{'-', a[i], i, j})
 			i++
-		}
-		if maxLines > 0 && len(lines) >= maxLines {
-			lines = append(lines, "... (diff truncated)")
-			break
 		}
 	}
-	return strings.Join(lines, "\n")
+
+	// Group changes within 2*context equal lines into one hunk.
+	const context = 3
+	changeIdx := make([]int, 0)
+	for k, o := range ops {
+		if o.kind != ' ' {
+			changeIdx = append(changeIdx, k)
+		}
+	}
+	if len(changeIdx) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	lineBudget := maxLines
+	if lineBudget <= 0 {
+		lineBudget = 100000
+	}
+	written := 0
+	for idx := 0; idx < len(changeIdx); {
+		first := changeIdx[idx]
+		last := first
+		next := idx + 1
+		for next < len(changeIdx) && changeIdx[next]-last <= 2*context {
+			last = changeIdx[next]
+			next++
+		}
+		start := first - context
+		if start < 0 {
+			start = 0
+		}
+		end := last + context + 1
+		if end > len(ops) {
+			end = len(ops)
+		}
+		// 1-based starts and counts for each side.
+		aStart, bStart := 1, 1
+		if start > 0 {
+			aStart = ops[start-1].i + 2
+			bStart = ops[start-1].j + 2
+		}
+		aCount, bCount := 0, 0
+		for _, o := range ops[start:end] {
+			if o.kind != '+' {
+				aCount++
+			}
+			if o.kind != '-' {
+				bCount++
+			}
+		}
+		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", aStart, aCount, bStart, bCount)
+		written++
+		for _, o := range ops[start:end] {
+			if written >= lineBudget {
+				out.WriteString("... (diff truncated)\n")
+				return out.String()
+			}
+			out.WriteByte(o.kind)
+			out.WriteString(o.text)
+			out.WriteByte('\n')
+			written++
+		}
+		idx = next
+	}
+	if truncatedInput {
+		out.WriteString("... (input truncated at 2000 lines)\n")
+	}
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 func parseManuscriptEvidence(raw string) map[string]any {
