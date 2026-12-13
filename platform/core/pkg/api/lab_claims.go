@@ -193,3 +193,42 @@ func (s *Server) handleQecDisputes(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(disputes), "disputes": disputes})
 }
+
+// handleQecClaimStatus serves POST /api/qec/claims/{id}/status with an
+// explicit promote/supersede/retract transition.
+func (s *Server) handleQecClaimStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteAPIError(w, "method_not_allowed", "claim status is POST-only", nil)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/qec/claims/")
+	claimID := strings.TrimSuffix(path, "/status")
+	if claimID == "" || strings.Contains(claimID, "/") {
+		WriteAPIError(w, "not_found", "unknown claim status path", nil)
+		return
+	}
+	existing, err := s.ledger.GetLabClaim(claimID)
+	if err != nil || existing == nil {
+		WriteAPIError(w, "not_found", "unknown claim", nil)
+		return
+	}
+	if _, ok := s.authorizeLabWrite(w, r, existing.SessionID); !ok {
+		return
+	}
+	var req struct {
+		Status       string `json:"status"`
+		Reason       string `json:"reason"`
+		SupersededBy string `json:"superseded_by"`
+		Actor        string `json:"actor"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		WriteAPIError(w, "bad_request", "invalid claim status JSON: "+err.Error(), nil)
+		return
+	}
+	updated, err := s.ledger.SetLabClaimStatus(claimID, req.Status, req.Reason, req.SupersededBy, req.Actor)
+	if err != nil {
+		WriteAPIError(w, "bad_request", err.Error(), nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "claim": updated})
+}

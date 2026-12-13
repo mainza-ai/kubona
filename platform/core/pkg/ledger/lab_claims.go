@@ -989,3 +989,62 @@ func (l *Ledger) RetractLabClaim(claimID, reason string) error {
 	})
 	return nil
 }
+
+// SetLabClaimStatus applies an explicit bitemporal status transition to a
+// structured claim (promote/retract/supersede). Unknown ids refuse; an
+// invalid transition refuses; the event is appended after the row update.
+func (l *Ledger) SetLabClaimStatus(claimID, status, reason, supersededBy, actor string) (*LabClaim, error) {
+	if l == nil || l.db == nil {
+		return nil, fmt.Errorf("ledger not initialized")
+	}
+	claimID = strings.TrimSpace(claimID)
+	status = strings.ToLower(strings.TrimSpace(status))
+	if !validLabClaimStatuses[status] || status == "proposed" {
+		return nil, fmt.Errorf("invalid target status %q (use accepted|reproduced|contested|superseded|retracted)", status)
+	}
+	l.lock.Lock()
+	var sessionID, current string
+	err := l.db.QueryRow(`SELECT session_id, status FROM lab_claims WHERE claim_id = ?`, claimID).Scan(&sessionID, &current)
+	if errors.Is(err, sql.ErrNoRows) {
+		l.lock.Unlock()
+		return nil, ErrClaimNotFound
+	}
+	if err != nil {
+		l.lock.Unlock()
+		return nil, err
+	}
+	allowed := map[string]map[string]bool{
+		"proposed":   {"accepted": true, "retracted": true},
+		"executed":   {"reproduced": true, "accepted": true, "contested": true, "retracted": true},
+		"reproduced": {"accepted": true, "superseded": true, "retracted": true},
+		"contested":  {"accepted": true, "retracted": true},
+		"accepted":   {"superseded": true, "retracted": true},
+	}
+	if !allowed[current][status] {
+		l.lock.Unlock()
+		return nil, fmt.Errorf("cannot move claim from %q to %q", current, status)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	sets := []string{"status = ?", "valid_to = ?", "version = version + 1"}
+	args := []any{status, now}
+	if strings.TrimSpace(supersededBy) != "" {
+		sets = append(sets, "superseded_by = ?")
+		args = append(args, strings.TrimSpace(supersededBy))
+	}
+	if status == "retracted" {
+		sets = append(sets, "retract_reason = ?")
+		args = append(args, strings.TrimSpace(reason))
+	}
+	args = append(args, claimID)
+	if _, err := l.db.Exec(`UPDATE lab_claims SET `+strings.Join(sets, ", ")+` WHERE claim_id = ?`, args...); err != nil {
+		l.lock.Unlock()
+		return nil, err
+	}
+	l.lock.Unlock()
+	_ = l.AppendEvent(sessionID, "lab_claim_status_changed", map[string]any{
+		"claim_id": claimID, "from": current, "to": status,
+		"reason": strings.TrimSpace(reason), "superseded_by": strings.TrimSpace(supersededBy),
+		"actor": strings.TrimSpace(actor),
+	})
+	return l.GetLabClaim(claimID)
+}

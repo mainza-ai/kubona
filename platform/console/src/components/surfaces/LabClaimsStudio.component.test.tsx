@@ -18,3 +18,24 @@ describe('LabClaimsStudio in a real browser (H-03)', () => {
     expect(screen.container.textContent ?? '').not.toContain('undefined');
   });
 });
+
+describe('LabClaimsStudio status actions (F-09)', () => {
+  it('promotes a proposed claim through the status route', async () => {
+    const calls: Array<{ method: string; path: string; body?: string }> = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      calls.push({ method: String(init?.method ?? 'GET'), path, body: init?.body ? String(init.body) : undefined });
+      const claim = { claim_id: 'c1', session_id: 's1', subject: 'code', predicate: 'ler', conditions: {}, polarity: 'positive', evidence_run_ids: [], lineage_hash: 'abc123', corroboration_count: 1, status: 'proposed' };
+      if (path.endsWith('/claims/c1/status')) return { ok: true, status: 200, json: async () => ({ ok: true, claim: { ...claim, status: 'accepted' } }), text: async () => '{}' };
+      if (path.endsWith('/claims')) return { ok: true, status: 200, json: async () => ({ ok: true, claims: [claim] }), text: async () => '{}' };
+      if (path.endsWith('/disputes')) return { ok: true, status: 200, json: async () => ({ ok: true, disputes: [] }), text: async () => '{}' };
+      if (path.endsWith('/qec/runs')) return { ok: true, status: 200, json: async () => ({ ok: true, runs: [] }), text: async () => '{}' };
+      return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
+    });
+    const screen = await render(<LabClaimsStudio sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Promote');
+    await screen.getByRole('button', { name: 'Promote' }).click();
+    await expect.poll(() => calls.filter((c) => c.path.endsWith('/claims/c1/status')).length).toBe(1);
+    expect(JSON.parse(String(calls.find((c) => c.path.endsWith('/claims/c1/status'))?.body))).toMatchObject({ status: 'accepted' });
+  });
+});

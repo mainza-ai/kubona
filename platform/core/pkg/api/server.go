@@ -856,6 +856,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/qec/report-lint", s.handleQecReportLint)
 	// M3: Bitemporal structured claims & scientific dispute resolution.
 	s.route("/api/qec/claims", s.handleQecClaims)
+	s.route("/api/qec/claims/", s.handleQecClaimStatus)
 	s.route("/api/qec/disputes", s.handleQecDisputes)
 	s.route("/api/qec/disputes/", s.handleQecDisputes)
 	// M4: Typed Blackboard & durable leased task queue.
