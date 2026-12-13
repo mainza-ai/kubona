@@ -257,7 +257,7 @@ export function PublicationPreview({ sessionId, detail }: PublicationPreviewProp
                 )}
               </>
             ) : (
-              <div className="space-y-3 rounded-control border border-border bg-page p-4">
+              <div className="space-y-3 rounded-control border border-border bg-page p-4 font-editorial">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                   <div>
                     <h5 className="text-subtitle font-semibold text-text">{manuscript.title}</h5>
