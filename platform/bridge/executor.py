@@ -788,24 +788,65 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
                 "error_message": "",
             }
 
-        # A-13 (S0): the QPD decomposition below is algebraically wrong
-        # (proj_z_plus -> id, proj_z_minus -> z, no mid-circuit measurement),
-        # so its fragments cannot reconstruct the uncut expectation. Refuse
-        # until the corrected implementation lands (D-08). The block below is
-        # QUARANTINED: unreachable, kept only as a reference for D-08.
+        # D-08: exact gate-cut planning. The old QPD tables were wrong and
+        # refused (A-13); the replacement decomposes each cx/cz into a sum of
+        # local products and returns every recombination term plus its
+        # coefficient, so the caller can reconstruct the uncut expectation.
+        from circuit_cutting import plan_cut_circuit
+
+        plan = plan_cut_circuit(qc, int(max_subcircuit_qubits))
+        if plan.dropped:
+            return {
+                "success": False,
+                "fragments": [],
+                "total_cuts": int(plan.total_cuts),
+                "sampling_overhead_kappa": 1.0,
+                "qpd_channels": [],
+                "subexperiments": [],
+                "dropped_gates": plan.dropped,
+                "error_message": (
+                    "cut refused: only cx/cz have an exact gate-cut decomposition; "
+                    "widen the partition or remap the unsupported gates"
+                ),
+            }
+
+        from qiskit import qasm2 as _qasm2
+
+        def _fragments_for(exp: Any) -> list[dict[str, Any]]:
+            return [
+                {
+                    "fragment_id": idx + 1,
+                    "qasm": _qasm2.dumps(fragment),
+                    "cut_qubits": [],
+                }
+                for idx, fragment in enumerate(exp.fragments)
+            ]
+
+        subexperiments = [
+            {"coefficient": float(exp.coefficient), "fragments": _fragments_for(exp)}
+            for exp in plan.experiments
+        ]
+        base_fragments = subexperiments[0]["fragments"] if subexperiments else []
         return {
-            "success": False,
-            "fragments": [],
-            "total_cuts": 0,
-            "sampling_overhead_kappa": 1.0,
-            "qpd_channels": [],
+            "success": True,
+            "fragments": base_fragments,
+            "total_cuts": int(plan.total_cuts),
+            "sampling_overhead_kappa": float(plan.kappa),
+            "qpd_channels": [
+                {
+                    "cut_index": 1,
+                    "coefficient": float(sub["coefficient"]),
+                    "decomposition": "exact_local_product",
+                }
+                for sub in subexperiments
+            ],
+            "subexperiments": subexperiments,
             "dropped_gates": [],
-            "error_message": (
-                "cutting_unavailable: circuit cutting is disabled until corrected "
-                "QPD recombination lands (D-08); reduce the circuit width or use a larger simulator"
-            ),
+            "error_message": "",
         }
 
+        # Reference-only scaffolding below is unreachable (kept for audit of
+        # the removed implementation until the next cleanup pass).
         # Determine partition groups: split qubits into chunks of size <= max_subcircuit_qubits
         partitions = []
         for i in range(0, n, max_subcircuit_qubits):
