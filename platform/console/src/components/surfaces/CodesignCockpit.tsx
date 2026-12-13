@@ -5,6 +5,8 @@ import { API_BASE, apiFetch, authHeaders, createSessionDiscoveryClaim, evaluateC
 import type { CodesignBudgetResult, CodesignFamiliesResult, CodesignFrontierResult, CodesignPacksResult, CodesignRerunResult, CodesignVerifiedResult } from '@/lib/api';
 import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
+import { CircuitDiagram } from '@/components/common/CircuitDiagram';
+import { fetchQecRuns, type QecRunRecord } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import type { ChartSpec } from '@/components/data/chart';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -64,6 +66,19 @@ function DqiBoundWidget() {
   );
 }
 
+export function artifactToQasm(artifact: unknown): string {
+  if (!Array.isArray(artifact)) return '';
+  const gates = artifact.filter((g): g is [string, number[], number[]?] => Array.isArray(g) && typeof g[0] === 'string');
+  const maxQubit = gates.reduce((m, g) => Math.max(m, ...(Array.isArray(g[1]) ? g[1] : [0])), 0);
+  const lines = ['OPENQASM 2.0;', 'include "qelib1.inc";', `qreg q[${maxQubit + 1}];`];
+  for (const [name, qubits, params] of gates) {
+    const q = (qubits || []).map((x) => `q[${Number(x)}]`).join(',');
+    const p = (params || []).length > 0 ? `(${(params || []).join(',')})` : '';
+    lines.push(`${String(name).toLowerCase()}${p} ${q};`);
+  }
+  return lines.join('\n');
+}
+
 export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {}) {
   const [toffoli, setToffoli] = useState('5');
   const [qubits, setQubits] = useState('10');
@@ -78,6 +93,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [budgetBusy, setBudgetBusy] = useState(false);
   const [frontier, setFrontier] = useState<CodesignFrontierResult | null>(null);
+  const [qecJoint, setQecJoint] = useState<QecRunRecord[]>([]);
   const [frontierError, setFrontierError] = useState<string | null>(null);
   const [verified, setVerified] = useState<CodesignVerifiedResult | null>(null);
   const [verifiedError, setVerifiedError] = useState<string | null>(null);
@@ -647,6 +663,15 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
     }
   };
 
+  useEffect(() => {
+    if (!sessionId) { setQecJoint([]); return; }
+    let alive = true;
+    void fetchQecRuns({ session_id: sessionId, limit: 6 }).then((runs) => {
+      if (alive) setQecJoint(runs);
+    });
+    return () => { alive = false; };
+  }, [sessionId]);
+
   const frontierSpec: ChartSpec | undefined =
     frontier && frontier.entries.length > 0
       ? {
@@ -864,6 +889,22 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
               >
                 Download JSON
               </Button>
+              {Array.isArray(evalRes.artifact) && evalRes.artifact.length > 0 && (
+                <div className="mt-2 rounded-row border border-border bg-surface p-2">
+                  <div className="text-caption font-semibold text-text">Artifact circuit</div>
+                  <CircuitDiagram qasm={artifactToQasm(evalRes.artifact)} />
+                </div>
+              )}
+              {qecJoint.length > 0 && (
+                <div className="mt-2 rounded-row border border-border bg-surface p-2" aria-label="QEC joint evidence">
+                  <div className="text-caption font-semibold text-text">QEC joint evidence ({qecJoint.length})</div>
+                  <ul className="mt-1 space-y-0.5 text-[11px] font-code text-label-secondary">
+                    {qecJoint.slice(0, 4).map((r) => (
+                      <li key={r.run_id}>{r.code_family} [[{r.n},{r.k},{r.d_proved}]] · LER {Number(r.logical_error_rate).toExponential(2)} · {r.decoder}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {Boolean(evalRes.valid) && Boolean((sessionId || rerunSessionId || '').trim()) && (
                 <Button
                   size="compact"
