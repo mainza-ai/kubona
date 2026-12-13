@@ -7031,6 +7031,11 @@ func (s *Server) handleAutoresearchStart(w http.ResponseWriter, r *http.Request)
 		HarnessID       string `json:"harness_id"`
 		InitialArtifact string `json:"initial_artifact"`
 		MaxIterations   int    `json:"max_iterations"`
+		// B-10: target selection for the parameterized ansatz harness.
+		// target_preset names a built-in (H2 | HeH+ | TFIM-4); target_spec is a
+		// full AnsatzTargetSpec (validated, mutually exclusive with preset).
+		TargetPreset string          `json:"target_preset"`
+		TargetSpec   json.RawMessage `json:"target_spec"`
 		// S1: optional content-bound idempotency key (slow rail: the
 		// baseline run executes once; retries replay the stored state).
 		RequestID string `json:"request_id"`
@@ -7076,6 +7081,18 @@ func (s *Server) handleAutoresearchStart(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// B-10: the ansatz harness runs against a selected target instead of the
+	// hard-coded H2 default. Presets and a full spec are mutually exclusive;
+	// both go through the same validation as the harness constructor.
+	if req.HarnessID == "ansatz-search" && (strings.TrimSpace(req.TargetPreset) != "" || len(req.TargetSpec) > 0) {
+		param, perr := resolveAutoresearchTarget(req.TargetPreset, req.TargetSpec)
+		if perr != nil {
+			WriteAPIError(w, "bad_request", perr.Error(), nil)
+			return
+		}
+		harness = param
+	}
+
 	// AG-17/F1: a loop cannot evaluate without the sandboxed quantum runner.
 	// Refuse BEFORE any reservation, baseline run, or LLM call — a missing
 	// runner must never burn tokens to discover itself.
@@ -7091,11 +7108,20 @@ func (s *Server) handleAutoresearchStart(w http.ResponseWriter, r *http.Request)
 
 	// S1: claim-or-replay after all 400-validation, before the baseline
 	// run (the first spend-adjacent work). A replayed start returns the
-	// original loop state — never a second loop.
-	arIdem, arRef := s.idemBegin(req.SessionID, req.RequestID, map[string]any{
+	// original loop state — never a second loop. Target fields join the
+	// content hash only when present, so requests without a target keep
+	// their pre-upgrade hash (an old request id still replays).
+	idemBody := map[string]any{
 		"session_id": req.SessionID, "harness_id": req.HarnessID,
 		"initial_artifact": req.InitialArtifact, "max_iterations": req.MaxIterations,
-	}, idemRailSlow)
+	}
+	if strings.TrimSpace(req.TargetPreset) != "" {
+		idemBody["target_preset"] = strings.TrimSpace(req.TargetPreset)
+	}
+	if len(req.TargetSpec) > 0 {
+		idemBody["target_spec"] = string(req.TargetSpec)
+	}
+	arIdem, arRef := s.idemBegin(req.SessionID, req.RequestID, idemBody, idemRailSlow)
 	if arRef != nil {
 		arRef.write(w)
 		return
