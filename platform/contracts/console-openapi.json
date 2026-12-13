@@ -979,24 +979,6 @@
             }
           }
         }
-      },
-      "get": {
-        "operationId": "fetchSessionsResult",
-        "tags": [
-          "sessions"
-        ],
-        "responses": {
-          "200": {
-            "description": "Response contract: sessions.list",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/sessions.list"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/sessions/{sessionId}/discovery-claims": {
@@ -3888,6 +3870,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/receipts.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions${suffix": {
+      "get": {
+        "operationId": "fetchSessionsResult",
+        "tags": [
+          "sessions${suffix"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: sessions.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/sessions.list"
                 }
               }
             }

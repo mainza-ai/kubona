@@ -2049,7 +2049,7 @@ export const API_OPERATIONS = {
   fetchSessionMissions: { method: "get", path: "/api/sessions/{sessionId}/missions", response: "missions.list" },
   fetchSessionROCrate: { method: "get", path: "/api/sessions/{sessionId}/rocrate", response: "session.rocrate" },
   fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },
-  fetchSessionsResult: { method: "get", path: "/api/sessions", response: "sessions.list" },
+  fetchSessionsResult: { method: "get", path: "/api/sessions${suffix", response: "sessions.list" },
   fetchSkillBody: { method: "get", path: "/api/skills/{name}", response: "skills.body" },
   fetchSkills: { method: "get", path: "/api/skills", response: "skills" },
   fetchSystemAgents: { method: "get", path: "/api/agents", response: "agents.system" },
