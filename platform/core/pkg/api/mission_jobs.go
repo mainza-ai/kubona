@@ -385,6 +385,7 @@ var paperMissionStages = []string{
 }
 
 func (s *Server) runPaperMissionStep(
+	ctx context.Context,
 	sessionID string,
 	missionID string,
 	stepIndex int,
@@ -409,119 +410,63 @@ func (s *Server) runPaperMissionStep(
 	}
 	stage := paperMissionStages[stageIdx]
 
-	var hypsCount, plansCount, completedJobs, manuscriptsCount int
-	var latestMSID, latestReview, latestVerifyStatus string
-	var hasSignoff bool
-	if s.ledger != nil {
-		if hyps, err := s.ledger.ListHypotheses(sessionID, 50); err == nil {
-			hypsCount = len(hyps)
-		}
-		if plans, err := s.ledger.ListPlans(sessionID, 50); err == nil {
-			plansCount = len(plans)
-		}
-		if jlist, err := s.ledger.ListJobRecords(sessionID, 50); err == nil {
-			for _, j := range jlist {
-				if j.Status == "completed" {
-					completedJobs++
-				}
-			}
-		}
-		if mlist, err := s.ledger.ListManuscripts(sessionID); err == nil {
-			manuscriptsCount = len(mlist)
-			if len(mlist) > 0 {
-				if full, gerr := s.ledger.GetManuscript(sessionID, mlist[0].ID); gerr == nil && full != nil {
-					latestMSID = full.ID
-					latestReview = reviewRecommendation(full.ReviewJSON)
-					hasSignoff = full.Signoff != nil && full.Signoff.ContentHash == full.ContentHash
-					var vr struct {
-						Summary struct {
-							Status   string `json:"status"`
-							Blocking int    `json:"blocking"`
-						} `json:"summary"`
-					}
-					if json.Unmarshal([]byte(full.VerificationJSON), &vr) == nil {
-						if vr.Summary.Blocking == 0 {
-							latestVerifyStatus = vr.Summary.Status
-						} else {
-							latestVerifyStatus = "blocked"
-						}
-					}
-				}
-			}
-		}
+	counts := s.loadPaperStageCounts(sessionID)
+	action, railErr := s.paperStageAction(ctx, sessionID, missionID, stepIndex, stage, doc, payload, counts)
+	blockedReason := action.Blocked
+	if railErr != nil {
+		blockedReason = railErr.Error()
 	}
-
-	blockedReason := ""
-	switch stage {
-	case "triage", "literature":
-		// Ready once the mission objective is defined.
-	case "hypothesize":
-		if hypsCount == 0 {
-			blockedReason = "paper stage 'hypothesize' requires at least one recorded hypothesis in this session"
-		}
-	case "preregister":
-		if plansCount == 0 {
-			blockedReason = "paper stage 'preregister' requires at least one pre-registered experiment plan"
-		}
-	case "execute":
-		if completedJobs == 0 {
-			blockedReason = "paper stage 'execute' requires at least one completed experiment job in the ledger"
-		}
-	case "verify":
-		if completedJobs == 0 {
-			blockedReason = "paper stage 'verify' requires completed experiment evidence before verification"
-		}
-	case "compose":
-		if manuscriptsCount == 0 {
-			blockedReason = "paper stage 'compose' requires a drafted manuscript in this session"
-		}
-	case "review":
-		if latestMSID == "" || latestReview == "" {
-			blockedReason = "paper stage 'review' requires a peer-review record on the manuscript"
-		}
-	case "revise":
-		if latestMSID == "" {
-			blockedReason = "paper stage 'revise' requires an existing manuscript"
-		}
-	case "signoff":
-		if !hasSignoff || latestVerifyStatus != "verified" {
-			blockedReason = "paper stage 'signoff' requires verified evidence (0 blockers) and a matching Ed25519 signoff"
-		}
-	case "deposit":
-		if !hasSignoff || latestVerifyStatus != "verified" || latestReview == "REJECT" {
-			blockedReason = "paper stage 'deposit' requires verified evidence, non-REJECT review, and valid Ed25519 signoff"
-		}
-	}
-
 	ev := map[string]any{
 		"domain":            "paper",
 		"stage":             stage,
 		"stage_index":       stageIdx,
 		"total_stages":      len(paperMissionStages),
-		"hypotheses_count":  hypsCount,
-		"plans_count":       plansCount,
-		"completed_jobs":    completedJobs,
-		"manuscripts_count": manuscriptsCount,
-		"manuscript_id":     latestMSID,
-		"review":            latestReview,
-		"verification":      latestVerifyStatus,
-		"has_signoff":       hasSignoff,
-		"evidence_mode":     "in_process",
-		"measured":          blockedReason == "",
+		"hypotheses_count":  counts.Hypotheses,
+		"preregistrations":  counts.Preregistrations,
+		"plans_count":       counts.Plans,
+		"completed_jobs":    counts.CompletedJobs,
+		"manuscripts_count": counts.Manuscripts,
+		"manuscript_id":     counts.LatestMSID,
+		"review":            rangesafeReview(counts.LatestReview),
+		"verification":      counts.LatestVerifyStatus,
+		"has_signoff":       counts.HasSignoff,
+		"artifact":          action.Artifact,
+		"evidence_mode":     "server_rail",
+		"measured":          blockedReason == "" && action.Artifact != nil,
 	}
 	if blockedReason != "" {
+		layer := "prerequisite_missing"
+		if railErr != nil {
+			layer = "rail_error"
+		}
 		return &missionJobOutcome{
 			Status:   "blocked",
 			Summary:  fmt.Sprintf("Paper mission %s blocked at stage '%s' (%d/%d)", missionID, stage, stageIdx+1, len(paperMissionStages)),
 			Reason:   blockedReason,
 			Evidence: ev,
 			Blame: map[string]any{
-				"layer": "prerequisite_missing", "action": "complete_stage_" + stage,
-				"should_mutate_code": false, "should_retry_identical": false,
+				"layer": layer, "action": "complete_stage_" + stage,
+				"should_mutate_code": railErr != nil, "should_retry_identical": false,
 			},
 			FoldedCard: map[string]any{
 				"folded": true, "step_index": stepIndex, "domain": "paper",
 				"stage": stage, "outcome": "blocked", "reason": blockedReason,
+			},
+		}
+	}
+	if err := s.recordPaperStage(sessionID, missionID, stage, action.Artifact); err != nil {
+		return &missionJobOutcome{
+			Status:   "blocked",
+			Summary:  fmt.Sprintf("Paper mission %s failed to record stage '%s' artifact", missionID, stage),
+			Reason:   "paper stage artifact could not be persisted: " + err.Error(),
+			Evidence: ev,
+			Blame: map[string]any{
+				"layer": "rail_error", "action": "retry_stage_" + stage,
+				"should_mutate_code": false, "should_retry_identical": true,
+			},
+			FoldedCard: map[string]any{
+				"folded": true, "step_index": stepIndex, "domain": "paper",
+				"stage": stage, "outcome": "blocked", "reason": "artifact persistence failed",
 			},
 		}
 	}
@@ -533,11 +478,15 @@ func (s *Server) runPaperMissionStep(
 	doc["paper_stage_index"] = nextStageIdx
 	return &missionJobOutcome{
 		Status:   "completed",
-		Summary:  fmt.Sprintf("Paper mission %s passed stage '%s' (%d/%d)", missionID, stage, stageIdx+1, len(paperMissionStages)),
+		Summary:  fmt.Sprintf("Paper mission %s executed stage '%s' (%d/%d)", missionID, stage, stageIdx+1, len(paperMissionStages)),
 		Evidence: ev,
 		FoldedCard: map[string]any{
 			"folded": true, "step_index": stepIndex, "domain": "paper",
 			"stage": stage, "next_stage": paperMissionStages[nextStageIdx], "outcome": "completed",
 		},
 	}
+}
+
+func rangesafeReview(v string) string {
+	return strings.ToLower(strings.TrimSpace(v))
 }

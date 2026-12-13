@@ -1106,7 +1106,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			}
 			var out *missionJobOutcome
 			if row.Domain == "paper" {
-				out = s.runPaperMissionStep(a.SessionID, a.MissionID, nextIdx, doc, a.Payload)
+				out = s.runPaperMissionStep(ctx, a.SessionID, a.MissionID, nextIdx, doc, a.Payload)
 			} else if anchored, handled := s.runMissionExperimentJob(ctx, a.SessionID, row.Domain, nextIdx, a.Payload); handled {
 				out = anchored
 			} else {
