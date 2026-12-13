@@ -58,6 +58,8 @@ export function QuantumDispatch({
   const provider = providerDraft || defaultProvider;
   const [qasm, setQasm] = useState(BELL_QASM);
   const [shots, setShots] = useState(1024);
+  const [jurisdictions, setJurisdictions] = useState('US, UK, EU, CA, DE');
+  const [exportClass, setExportClass] = useState('allied');
   const [estimating, setEstimating] = useState(false);
   const [estimate, setEstimate] = useState<Record<string, unknown> | null>(null);
   const [fidelity, setFidelity] = useState<Record<string, unknown> | null>(null);
@@ -177,8 +179,8 @@ export function QuantumDispatch({
       shots,
       idempotency_key: `estimate-${Date.now()}`,
       dry_run: true,
-      caller_jurisdictions: ['US', 'UK', 'EU', 'CA', 'DE'],
-      caller_export_class: 'allied',
+      caller_jurisdictions: jurisdictions.split(',').map((x) => x.trim()).filter(Boolean),
+      caller_export_class: exportClass,
     });
     setEstimating(false);
     if (!res.ok) {
@@ -188,7 +190,7 @@ export function QuantumDispatch({
     setEstimate((res.estimate ?? {}) as Record<string, unknown>);
     setFidelity((res.fidelity ?? {}) as Record<string, unknown>);
     setQuoteFingerprint(fingerprint);
-  }, [qasm, provider, shots, sessionId]);
+  }, [qasm, provider, shots, sessionId, jurisdictions, exportClass]);
 
   // A quote is only valid for the exact provider/QASM/shots/session it was
   // produced from (2026-10-26 audit UI-01). Editing any of them makes the
@@ -227,8 +229,8 @@ export function QuantumDispatch({
       idempotency_key: key,
       dry_run: false,
       mandate_ref: mandateRef ?? undefined,
-      caller_jurisdictions: ['US', 'UK', 'EU', 'CA', 'DE'],
-      caller_export_class: 'allied',
+      caller_jurisdictions: jurisdictions.split(',').map((x) => x.trim()).filter(Boolean),
+      caller_export_class: exportClass,
     });
     setDispatching(false);
     if (!res.ok || !res.job_id) {
@@ -420,6 +422,20 @@ export function QuantumDispatch({
             className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
           />
         </label>
+        <label className="block text-label font-mono text-label-secondary space-y-1.5">
+          <span className="uppercase tracking-wider text-[12px]">Caller jurisdictions</span>
+          <input aria-label="Caller jurisdictions" value={jurisdictions} onChange={(e) => setJurisdictions(e.target.value)} className="w-full bg-field border border-border rounded-row px-3 py-2 text-text" />
+        </label>
+        <label className="block text-label font-mono text-label-secondary space-y-1.5">
+          <span className="uppercase tracking-wider text-[12px]">Export class</span>
+          <input aria-label="Export class" value={exportClass} onChange={(e) => setExportClass(e.target.value)} className="w-full bg-field border border-border rounded-row px-3 py-2 text-text" />
+        </label>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5" aria-label="Circuit presets">
+        <button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm(BELL_QASM)}>Bell pair</button>
+        <button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[3];\nh q[0];\ncx q[0],q[1];\ncx q[1],q[2];\n')}>GHZ-3</button>
+        <button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\nrz(0.74) q[0];\ncx q[0],q[1];\n')}>H2-style ansatz</button>
       </div>
 
       <div className="space-y-1.5">
