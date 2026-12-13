@@ -661,11 +661,40 @@ export async function fetchAccess(): Promise<AccessState | null> {
   }
 }
 
-export async function fetchSessionsResult(): Promise<{ ok: true; sessions: Session[] } | { ok: false; error: string; failure: ApiFailure }> {
+export interface SessionListParams {
+  limit?: number;
+  offset?: number;
+  q?: string;
+  status?: string;
+}
+
+// E-14: the server already supports limit/offset/q/status; the console sent
+// none, so a large workspace loaded everything and filtered 50 rows locally.
+export async function fetchSessionsResult(
+  params: SessionListParams = {},
+): Promise<
+  | { ok: true; sessions: Session[]; total: number; hasMore: boolean }
+  | { ok: false; error: string; failure: ApiFailure }
+> {
   try {
-    const data = await dedupedGet<{ sessions?: Session[] }>(`${API_BASE}/api/sessions`, { headers: authHeaders() });
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset) qs.set('offset', String(params.offset));
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    if (params.status) qs.set('status', params.status);
+    const suffix = qs.toString();
+    const data = await dedupedGet<{ sessions?: Session[]; total?: number; has_more?: boolean }>(
+      `${API_BASE}/api/sessions${suffix ? `?${suffix}` : ''}`,
+      { headers: authHeaders() },
+    );
     contract('sessions.list', data);
-    return { ok: true, sessions: data.sessions || [] };
+    const sessions = data.sessions || [];
+    return {
+      ok: true,
+      sessions,
+      total: typeof data.total === 'number' ? data.total : sessions.length,
+      hasMore: data.has_more === true,
+    };
   } catch (err) {
     const failure = failedResult(err, '/api/sessions');
     if (failure.failure.status !== 401) {
