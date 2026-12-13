@@ -185,6 +185,8 @@ var KnownEventTypes = map[string]bool{
 	"tenant_autonomy_revoked":           true,
 	"tenant_ceiling_changed":            true,
 	"tenant_created":                    true,
+	"tenant_member_added":               true,
+	"tenant_member_revoked":             true,
 	"tenant_jobs_aborted":               true,
 	"tenant_spend_released":             true,
 	"tenant_spend_refunded":             true,

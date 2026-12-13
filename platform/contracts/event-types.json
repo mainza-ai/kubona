@@ -2070,6 +2070,27 @@
         "content_hash",
         "passed"
       ]
+    },
+    "tenant_member_added": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "A lab member key was added with a bounded role.",
+      "required": [
+        "tenant_id",
+        "member_id",
+        "role"
+      ]
+    },
+    "tenant_member_revoked": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "A lab member was revoked and their sessions invalidated.",
+      "required": [
+        "tenant_id",
+        "member_id"
+      ]
     }
   },
   "version": 1

@@ -940,6 +940,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/ledger/export", s.handleLedgerExport)
 	s.route("/api/supervisor/abort", s.requireBearer(s.handleSupervisorAbort))
 	s.route("/api/tenants", s.handleTenants)
+	s.route("/api/lab-members", s.handleLabMembers)
 	s.route("/api/tenants/", s.handleTenantByID)
 	// R4: spend-adjacent mutations sit behind the bearer rail as well as
 	// their own cryptographic envelopes. Tenant self-provisioning
