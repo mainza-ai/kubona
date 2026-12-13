@@ -113,3 +113,24 @@ describe('EpistemicManifold verification chrome in a real browser', () => {
     expect(text).not.toContain('-100%');
   });
 });
+
+describe('EpistemicManifold actions (F-17)', () => {
+  it('evaluates, inspects the record and challenges in the Tribunal', async () => {
+    vi.stubGlobal('fetch', async () => ({
+      ok: false, status: 404, json: async () => ({}), text: async () => '{}',
+    }));
+    const onOpenTribunal = vi.fn();
+    const screen = await render(
+      <EpistemicManifold
+        campaign={campaignWith('PROJECTED', 0.8)}
+        sessionId="s1"
+        onOpenTribunal={onOpenTribunal}
+      />,
+    );
+    await screen.getByRole('button', { name: 'Evaluate' }).click();
+    await screen.getByRole('button', { name: 'Inspect record' }).click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Epistemic Wavefunction Mathematics');
+    await screen.getByRole('button', { name: 'Challenge in Tribunal' }).click();
+    expect(onOpenTribunal).toHaveBeenCalledTimes(1);
+  });
+});
