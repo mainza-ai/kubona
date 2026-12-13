@@ -766,6 +766,10 @@ def run_vqe_hardware(
     sqd_max_subspace_dim: int = 256,
     sqd_iterations: int = 5,
     sqd_integrals: dict[str, Any] | None = None,
+    sqd_basis: str = "sto-3g",
+    sqd_charge: int = 0,
+    sqd_spin: int = 0,
+    sqd_atom: str | None = None,
 ) -> dict[str, Any]:
     """Execute a locally optimized H2 ansatz on a real QPU as one batch.
 
@@ -901,6 +905,10 @@ def run_vqe_hardware(
             max_subspace_dim=int(sqd_max_subspace_dim),
             n_iterations=int(sqd_iterations),
             sqd_integrals=sqd_integrals,
+            basis=sqd_basis,
+            charge=sqd_charge,
+            spin=sqd_spin,
+            atom=sqd_atom,
         )
         return _attach_qem_receipts(out_sqd)
 
@@ -2295,6 +2303,10 @@ def _run_vqe_hardware_sqd(
     max_subspace_dim: int = 256,
     n_iterations: int = 5,
     sqd_integrals: dict[str, Any] | None = None,
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    atom: str | None = None,
 ) -> dict[str, Any]:
     """Execute Sample-based Quantum Diagonalization (SQD) with S-CORE on hardware Z-basis counts.
 
@@ -2339,9 +2351,13 @@ def _run_vqe_hardware_sqd(
                         "supply explicit sqd_integrals (h1e, eri, e_core) instead of falling back to H2"
                     ),
                 }
-            atom_spec = geom_map[mol_name]
-            pmol = gto.M(atom=atom_spec, basis="sto-3g", verbose=0)
-            mf = scf.RHF(pmol).run()
+            from chemistry import BASIS_ALLOWLIST_V1
+            if str(basis).strip().lower() not in BASIS_ALLOWLIST_V1:
+                return {"success": False, "error": f"SQD basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}"}
+            atom_spec = str(atom).strip() or geom_map[mol_name]
+            pmol = gto.M(atom=atom_spec, basis=str(basis), charge=int(charge), spin=int(spin), verbose=0)
+            # Open-shell references need ROHF; RHF is invalid for an odd count.
+            mf = (scf.RHF(pmol) if pmol.spin == 0 else scf.ROHF(pmol)).run()
             mo_coeff = mf.mo_coeff
             n_mo_total = int(mo_coeff.shape[1])
             if n_spatial > n_mo_total:
