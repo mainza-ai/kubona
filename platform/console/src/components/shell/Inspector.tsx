@@ -355,7 +355,7 @@ export const Inspector = React.memo(function Inspector({
         open={cancelJobId !== null}
         title="Cancel this job?"
         body="Cancellation is final for queued work and requests a vendor cancel for a dispatched job; measured usage is still settled. The job row stays in the ledger."
-        confirmLabel="Cancel job"
+        confirmLabel="Confirm cancel"
         danger
         onCancel={() => setCancelJobId(null)}
         onConfirm={async () => {
