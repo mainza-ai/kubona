@@ -215,6 +215,18 @@ func TestWave3ConcurrentStepReturns409AndPreservesRows(t *testing.T) {
 	if rep["verification_status"] != "measured" || rep["measured_steps"].(float64) != 1 || rep["signed"] != true {
 		t.Fatalf("expected signed measured report with measured_steps=1, got %+v", rep)
 	}
+	summary, ok := rep["summary"].(map[string]any)
+	if !ok {
+		t.Fatalf("report.summary missing: %+v", rep)
+	}
+	perStep, _ := summary["per_step"].([]any)
+	if len(perStep) == 0 {
+		t.Fatalf("summary.per_step empty: %+v", summary)
+	}
+	verification, _ := summary["verification"].(map[string]any)
+	if verification["measured_steps"].(float64) != 1 {
+		t.Fatalf("summary verification disagrees: %+v", summary)
+	}
 }
 
 func TestWave3HTTPMethodGuardsAndLeaseSameOwnerRejection(t *testing.T) {
