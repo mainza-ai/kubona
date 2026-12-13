@@ -44,7 +44,10 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
     : backends;
   // EAR99 banner only when a backend flag actually carries it — never static.
   const showEar99 = backends.some((b) => ((b.itar_ear || '') as string).toUpperCase().includes('EAR99'));
-  const canRefreshCalibration = backends.some((b) => (b.provider || '').toLowerCase() === 'ibm-qiskit');
+  const canRefreshCalibration = backends.some((b) => {
+    const provider = (b.provider || '').toLowerCase();
+    return provider === 'ibm-qiskit' || provider === 'ibm' || String(b.name || '').toLowerCase().startsWith('ibm_');
+  });
   async function onRefreshCalibration() {
     const backend = calibrationBackend.trim();
     if (!backend) {
@@ -63,7 +66,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
     setCalibrationNote(`Calibration installed${typeof pending === 'number' ? `; vendor pending ${pending}` : ''}.`);
     refresh();
   }
-  const queued = backends.filter((b) => typeof b.queue_depth === 'number' && Number.isFinite(b.queue_depth));
+  const queued = filteredBackends.filter((b) => typeof b.queue_depth === 'number' && Number.isFinite(b.queue_depth));
   const queueSpec: ChartSpec | undefined =
     queued.length > 0
       ? {
@@ -103,6 +106,14 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
         }
       : undefined;
 
+  const ibmBackends = filteredBackends
+    .filter((b) => {
+      const provider = (b.provider || '').toLowerCase();
+      const name = String(b.name || '').toLowerCase();
+      return provider === 'ibm-qiskit' || provider === 'ibm' || name.startsWith('ibm_');
+    })
+    .map((b) => String(b.name || ''))
+    .filter((name) => name.trim() !== '');
   const tiers = [
     { tier: 0, title: 'Tier 0 · Classical Physics Ground Truth', desc: 'PySCF FCI / RHF / CASCI exact classical anchor' },
     { tier: 1, title: 'Tier 1 · Sovereign Local Emulation', desc: 'Qiskit Aer GPU/MPS, ISA-RZ CDR, VD+M3, QPD gate cutting' },
@@ -228,11 +239,15 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
           <span className="text-muted">IBM calibration refresh</span>
           <input
             aria-label="IBM backend for calibration refresh"
+            list="fleet-ibm-backends"
             value={calibrationBackend}
             onChange={(event) => setCalibrationBackend(event.target.value)}
             placeholder="ibm_fez"
             className="w-36 rounded-chip border border-border bg-fill px-2 py-1 font-mono text-text"
           />
+          <datalist id="fleet-ibm-backends">
+            {ibmBackends.map((name) => <option key={name} value={name} />)}
+          </datalist>
           <button
             type="button"
             onClick={onRefreshCalibration}
@@ -488,7 +503,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                   <div>
                     <span className="text-muted block text-[12px] font-medium">Coherence T₁</span>
                     <strong className="text-info-ink text-label font-bold">
-                      {b.t1_us && b.t1_us !== 'unknown' ? `${b.t1_us}${/^[0-9.]+$/.test(b.t1_us) ? ' µs' : ''}` : 'T1 UNKNOWN'}
+                      {b.t1_us && b.t1_us !== 'unknown' ? `${b.t1_us}${/^[0-9.]+$/.test(b.t1_us) ? ' µs' : ''}` : 'N/A (T1 not reported)'}
                     </strong>
                   </div>
                   <div>
