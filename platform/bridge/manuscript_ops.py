@@ -85,8 +85,13 @@ _DANGEROUS_TEX_RE = re.compile(
     r"\\(?:input|include|write\d*|openin|openout|read|catcode|def|edef|gdef|xdef|let|csname|immediate|special|directlua|shell|usepackage|documentclass)\b",
     re.IGNORECASE,
 )
+_SAFE_ENV_NAMES = r"(?:equation|align|gather|multline|eqnarray)\*?"
 _SAFE_INLINE_TOKEN_RE = re.compile(
-    r"(\\\[[\s\S]*?\\\]|\$(?!\s)[^$\n]+?(?<!\s)\$|\\(?:cite|ref|eqref)\{[A-Za-z0-9_.:-]+\}|\\(?:textbf|emph|textit)\{[^{}\\]+\})"
+    r"(\\begin\{" + _SAFE_ENV_NAMES + r"\}[\s\S]*?\\end\{" + _SAFE_ENV_NAMES + r"\}"
+    r"|\\\[[\s\S]*?\\\]"
+    r"|\$(?!\s)[^$\n]+?(?<!\s)\$"
+    r"|\\(?:cite|ref|eqref)\{[A-Za-z0-9_.:,-]+\}"
+    r"|\\(?:textbf|emph|textit)\{[^{}\\]+\})"
 )
 
 
@@ -1180,6 +1185,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
             structured_authors=structured_authors,
             lean4_proof_hash=manuscript.lean4_proof_hash,
             reviews=[review],
+            venue_template=venue_template,
         )
     response["document_type"] = doc_type
     return response
@@ -1208,6 +1214,7 @@ def build_project(
     structured_authors: Optional[List[Dict[str, Any]]] = None,
     lean4_proof_hash: Optional[str] = None,
     reviews: Optional[List[Any]] = None,
+    venue_template: str = "article",
 ) -> Dict[str, Any]:
     """Compile the project and return artifacts with hashes."""
     if not _pdflatex_available("pdflatex"):
@@ -1230,6 +1237,7 @@ def build_project(
         keywords=keywords,
         date_str=date_str,
         layout_profile=layout_profile,
+        venue_template=venue_template,
         structured_authors=structured_authors,
         lean4_proof_hash=lean4_proof_hash,
         reviews=reviews,
@@ -1383,6 +1391,10 @@ def run(req: Dict[str, Any]) -> Dict[str, Any]:
         out: Dict[str, Any] = {"ok": False, "error_code": exc.code, "error": exc.message}
         if exc.build_log:
             out["build_log"] = exc.build_log
+            # B-07: a failed build returns the log as a downloadable artifact,
+            # not only an inline string (the temp project is removed).
+            raw = exc.build_log.encode("utf-8")
+            out["artifacts"] = [{"name": "build.log", "sha256": _dig(raw), "content_b64": _b64(raw)}]
         return out
     except Exception as exc:  # noqa: BLE001 - never leak a stack trace over gRPC
         return {"ok": False, "error_code": "internal", "error": f"manuscript composition failed: {exc}"}
