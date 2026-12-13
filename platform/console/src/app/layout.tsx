@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, JetBrains_Mono } from "next/font/google";
+import { Geist, JetBrains_Mono, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import { APPEARANCE_PREPAINT_SCRIPT } from "@/lib/appearance-prepaint";
 import { AppearanceSystemWatcher } from "@/components/AppearanceSystemWatcher";
@@ -14,6 +14,14 @@ const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
+});
+
+// H-08: editorial serif for manuscript reading surfaces (loaded once, via
+// next/font, never a render-blocking third-party stylesheet).
+const editorial = Source_Serif_4({
+  variable: "--font-serif-source",
+  subsets: ["latin"],
+  weight: ["400", "600", "700"],
 });
 
 export const metadata: Metadata = {
@@ -46,7 +54,7 @@ export default function RootLayout({
       lang="en"
       data-theme="dark"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${jetbrains.variable} dark h-full antialiased`}
+      className={`${geistSans.variable} ${jetbrains.variable} ${editorial.variable} dark h-full antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: APPEARANCE_PREPAINT_SCRIPT }} />
