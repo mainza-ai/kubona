@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { dedupedGet, fetchCampaignState, fetchSessionsResult, resetDedupForTests, reportError } from './api';
+import { dedupedGet, deleteSession, fetchCampaignState, fetchSessionsResult, resetDedupForTests, reportError } from './api';
 
 // Wave-3 inflight GET coalescing contract: module state is the dedup map,
 // so every case starts from a cleared map and a fresh fetch stub.
@@ -131,5 +131,21 @@ describe('fetchSessionsResult paging (E-14)', () => {
     expect(url).toContain('limit=50');
     expect(url).toContain('offset=100');
     expect(url).toContain('q=h2');
+  });
+});
+
+describe('deleteSession acknowledgement (G-08)', () => {
+  it('adds the publication-loss acknowledgement only when requested', async () => {
+    const ok = () => ({ ok: true, status: 200, json: async () => ({ deleted: true }), text: async () => '{}' });
+    const fetch = stubFetch(async () => ok());
+    const res = await deleteSession('s1', { acknowledgePublicationLoss: true });
+    expect(res.ok).toBe(true);
+    const url = String((fetch.mock.calls[0] as unknown[])[0]);
+    expect(url).toContain('/api/sessions/s1');
+    expect(url).toContain('acknowledge_publication_loss=1');
+
+    const fetch2 = stubFetch(async () => ok());
+    await deleteSession('s1');
+    expect(String((fetch2.mock.calls[0] as unknown[])[0])).not.toContain('acknowledge');
   });
 });
