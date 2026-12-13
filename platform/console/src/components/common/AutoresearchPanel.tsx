@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { subscribeInvalidation } from '@/domain/invalidation';
 import {
   fetchAutoresearchHarnesses,
   fetchAutoresearchLoops,
@@ -52,6 +53,8 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
     setHarnessId((cur) => cur || h.harnesses[0]?.id || '');
     if (a) setAgentic({ enabled: a.agentic_enabled, locked: a.agentic_locked, stages: a.stages });
   }, [authBlocked, sessionId]);
+
+  useEffect(() => subscribeInvalidation(['loops', 'cost'], () => { void load(); }), [load]);
 
   useEffect(() => {
     let live = true;

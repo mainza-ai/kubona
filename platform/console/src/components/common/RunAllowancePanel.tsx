@@ -10,6 +10,7 @@ import {
 } from '@/lib/api';
 import { signWithCustody } from '@/lib/custody';
 import { useSharedResource } from '@/domain/shared-resource';
+import { subscribeInvalidation } from '@/domain/invalidation';
 import { Field } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { isMeteredBackend } from '@/lib/approvalPacket';
@@ -70,6 +71,8 @@ export function RunAllowancePanel({
   const [confirm, setConfirm] = useState<{ kind: 'mint' } | { kind: 'revoke'; id: string } | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  React.useEffect(() => subscribeInvalidation(['cost', 'notifications'], refresh), [refresh]);
 
   React.useEffect(() => {
     let live = true;
