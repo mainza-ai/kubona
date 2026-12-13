@@ -92,6 +92,7 @@ export function GenerativeUIStudio({
   const receipts = useGalleryReceipts(campaign?.session_id ?? null);
   const signed = signedReceiptCount(campaign);
   const qf = campaign?.quantum_factors;
+  const epistemics = (campaign?.epistemics ?? {}) as unknown as Record<string, unknown>;
 
   const showAll = view === 'all';
   const counts = [
@@ -265,24 +266,41 @@ export function GenerativeUIStudio({
                 numQubits={qf?.qubit_count}
                 onOpenExperimentLab={onLaunchExperiment}
               />
-              <EpistemicManifoldSurfaceWidget onOpenManifold={onOpenManifold} />
+              <EpistemicManifoldSurfaceWidget
+                currentCurvatureScalar={typeof epistemics.curvature_scalar === 'number' ? epistemics.curvature_scalar as number : undefined}
+                fisherInfoNorm={typeof epistemics.fisher_info_norm === 'number' ? epistemics.fisher_info_norm as number : undefined}
+                entropyReduction={typeof epistemics.entropy_reduction === 'number' ? epistemics.entropy_reduction as number : undefined}
+                onOpenManifold={onOpenManifold}
+              />
             </div>
           )}
-          {showAll && (
-            <details className="rounded-card border border-border bg-surface px-4 py-3">
-              <summary className="cursor-pointer text-label font-medium text-muted">
-                Additional quantum state widgets (unwired preview — click to expand)
-              </summary>
-              <div className="mt-3 grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-                <ShadowTomographyRadarWidget
-                  numQubits={qf?.qubit_count}
-                  onOpenExperimentLab={onLaunchExperiment}
-                />
-                <EpistemicManifoldSurfaceWidget onOpenManifold={onOpenManifold} />
-              </div>
-            </details>
+          {view === 'states' && (
+            <div className="flex justify-end">
+              <Button
+                size="compact"
+                variant="ghost"
+                onClick={() => {
+                  const epi = epistemics;
+                  const rows = [
+                    ['curvature_scalar', epi.curvature_scalar],
+                    ['fisher_info_norm', epi.fisher_info_norm],
+                    ['entropy_reduction', epi.entropy_reduction],
+                  ];
+                  const csv = 'metric,value\n' + rows.map(([k, v]) => `${k},${typeof v === 'number' && Number.isFinite(v) ? v : ''}`).join('\n');
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = `kubona-states-${campaign?.session_id?.slice(0, 8) ?? 'session'}.csv`;
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download states CSV</span>
+              </Button>
+            </div>
           )}
-
           {(showAll || view === 'spend') && (
             <CryptographicMandateCardWidget
               actionDescription={campaign.research_goal || (campaign.target_system ? `Execute VQE on ${campaign.target_system}` : undefined)}
