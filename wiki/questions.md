@@ -164,6 +164,10 @@ Evidence: [[lean-4-36-migration-audit-2026-11-29]].
 | **Q-103** | 2026-11-29 | A mission is a **first-class durable server object**, not a chat loop. | [[autonomous-scientific-mission-mode-2026-11-29]] §Mission object |
 | **Q-102** | 2026-11-29 | Adopt **RT-01…RT-12** as a standing gate: fix critical/high findings before new features; Phase D tracks cleanup, stub truth, coverage, optional-SDK suites, and the Research Evidence console panel. | [[red-team-audit-2026-11-29]] §Remaining plan |
 | **Q-101** | 2026-11-29 | **Hybrid inference:** NVIDIA cloud is the primary reasoning provider when `KUBONA_LLM_CLOUD=1`; oMLX/Ollama remain per-role fallback, local embeddings/ML, and the offline/air-gap profile. | [[kubona-platform-research-audit-2026-11-29]] §Hybrid |
+
+| **Q-119** | 2026-12-13 | **I-01:** no second quantum provider; every non-IBM vendor stays `catalog_not_wired` and is labelled as such. | [[frontier-scope-decisions-2026-12-13]] |
+| **Q-120** | 2026-12-13 | **I-08:** retire `ifc-core` as a shipping dependency; `pkg/ifc` is the single integrity lattice. | [[frontier-scope-decisions-2026-12-13]] |
+| **Q-121** | 2026-12-13 | **I-12:** x402 payments remain disabled; no UI or A2A default offers settlement. | [[frontier-scope-decisions-2026-12-13]] |
 | **Q-93** | 2026-11-29 | Adopt **conformal/calibrated intervals as first-class evidence**; no claim without an interval and coverage card. | [[kubona-platform-research-audit-2026-11-29]] §PRA-01 |
 | **Q-58** | 2026-11-12 | Console palette re-derived from Kubona-owned parameters (no relicensing): generator + WCAG/CVD gate, drift-checked in CI; reference project no longer named in code. | [[runtime-honesty-and-commit-policy]] §1 |
 | **Q-59** | 2026-11-12 | Jobs with unknown vendor outcome get `OUTCOME_UNKNOWN`: non-terminal, non-live, reservation kept, never auto-retried, blocks deletion; exits only on vendor evidence or a signed evidence-stating operator resolution. | [[runtime-honesty-and-commit-policy]] §2 |
