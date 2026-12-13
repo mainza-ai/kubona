@@ -9,7 +9,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.reportsDirectory=coverage-node && vitest run --config vitest.browser.config.ts --coverage --coverage.reportsDirectory=coverage-browser && node scripts/merge-coverage.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings=0",
     "test:e2e": "playwright test"
   },
   "dependencies": {
