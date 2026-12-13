@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { Atom, Code, Copy, Check, Orbit } from 'lucide-react';
 import { CampaignState } from '@/types';
+import { CircuitDiagram } from '@/components/common/CircuitDiagram';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
@@ -128,7 +129,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
   const setBondDistance = (val: number) => setUserBondDistance(val);
 
   const [disclosureDepth, setDisclosureDepth] = useState<1 | 2 | 3>(1);
-  const [circuitViewMode, setCircuitViewMode] = useState<'schematic' | 'qasm'>('schematic');
+  const [circuitViewMode, setCircuitViewMode] = useState<'schematic' | 'qasm' | 'diagram'>('schematic');
   const [copiedQasm, setCopiedQasm] = useState(false);
   const [vqeBusy, setVqeBusy] = useState(false);
   const [vqeNotice, setVqeNotice] = useState<string | null>(null);
@@ -930,6 +931,14 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
                     Schematic
                   </button>
                   <button
+                    onClick={() => setCircuitViewMode('diagram')}
+                    className={`px-2.5 py-1 rounded-control-compact transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] font-medium ${
+                      circuitViewMode === 'diagram' ? 'bg-surface-elev text-text shadow-sm' : 'text-muted hover:text-text'
+                    }`}
+                  >
+                    Diagram
+                  </button>
+                  <button
                     onClick={() => setCircuitViewMode('qasm')}
                     className={`px-2.5 py-1 rounded-control-compact transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] font-medium flex items-center space-x-1 ${
                       circuitViewMode === 'qasm' ? 'bg-surface-elev text-text shadow-sm' : 'text-muted hover:text-text'
@@ -946,7 +955,15 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
               </div>
             </div>
 
-            {circuitViewMode === 'schematic' ? (
+            {circuitViewMode === 'diagram' ? (
+              !circuitData.hasCircuit ? (
+                <div className="p-4 rounded-row border border-danger-edge bg-danger-wash text-label text-danger-ink">
+                  No circuit in this campaign — nothing to render.
+                </div>
+              ) : (
+                <div className="overflow-x-auto py-2"><CircuitDiagram qasm={circuitData.rawQasm} ariaLabel="OpenQASM circuit diagram" /></div>
+              )
+            ) : circuitViewMode === 'schematic' ? (
               !circuitData.hasCircuit ? (
                 <div className="p-4 rounded-row border border-danger-edge bg-danger-wash text-label text-danger-ink">
                   No circuit in this campaign — nothing to render. Propose a circuit to populate this view.
