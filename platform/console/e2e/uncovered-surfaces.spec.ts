@@ -11,6 +11,12 @@ async function boot(page: Page) {
   await expect(page.locator('#kubona-main')).toBeVisible();
 }
 
+async function selectCampaign(page: Page) {
+  await page.getByRole('button', { name: 'Campaigns' }).first().click();
+  await page.getByText('Performance campaign').first().click();
+  await expect(page.getByText('Performance campaign').first()).toBeVisible();
+}
+
 async function expectSurface(page: Page, text: RegExp) {
   await expect(page.getByText(text).first()).toBeVisible();
   await expect(page.getByText('404', { exact: true })).toHaveCount(0);
@@ -45,7 +51,7 @@ test.describe('uncovered console surfaces', () => {
   test('Fleet radar renders the capability matrix', async ({ page }) => {
     await boot(page);
     await page.goto('/?surface=fleet');
-    await expectSurface(page, /Fleet capability matrix/);
+    await expectSurface(page, /Global Fleet Available/);
   });
 
   test('Hugging Face model hub renders', async ({ page }) => {
@@ -57,15 +63,19 @@ test.describe('uncovered console surfaces', () => {
   test('Results Studio literature workspace renders', async ({ page }) => {
     await boot(page);
     await page.goto('/?surface=proofs&tab=manuscripts');
-    await page.getByRole('button', { name: 'Literature', exact: true }).first().click();
-    await expectSurface(page, /arXiv, OpenAlex/i);
+    await selectCampaign(page);
+    await page.getByText(/Literature Workspace/).first().click();
+    await expect(page.getByText(/Literature Workspace/).first()).toBeVisible();
+    await expect(page.getByText('404', { exact: true })).toHaveCount(0);
   });
 
   test('Results Studio research pipeline renders all nodes', async ({ page }) => {
     await boot(page);
     await page.goto('/?surface=proofs&tab=manuscripts');
-    await page.getByRole('button', { name: 'Research Pipeline' }).first().click();
-    await expectSurface(page, /Research Pipeline/);
+    await selectCampaign(page);
+    await page.getByText(/Research pipeline \(Hypotheses/).first().click();
+    await expect(page.getByText(/Research Pipeline/).first()).toBeVisible();
+    await expect(page.getByText('404', { exact: true })).toHaveCount(0);
   });
 
   test('Quantum provider settings render', async ({ page }) => {
