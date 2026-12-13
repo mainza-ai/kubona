@@ -189,11 +189,26 @@ function QuantumSettingsForm({
         <details data-testid="canary-results" className="text-[12px] text-label-secondary font-mono bg-surface border border-border rounded-row px-3 py-2">
           <summary className="cursor-pointer text-info-ink">Measured canary results (live, no QPU spend)</summary>
           <ul className="mt-2 space-y-1">
-            {Object.entries(canaryResults).map(([provider, result]) => (
-              <li key={provider} className="break-all">
-                <span className="text-text">{provider}</span>: {JSON.stringify(result).slice(0, 500)}
-              </li>
-            ))}
+            {Object.entries(canaryResults).map(([provider, result]) => {
+              const r = (result ?? {}) as Record<string, unknown>;
+              const status = String(r.status ?? r.state ?? (r.ok === true ? 'ok' : r.ok === false ? 'failed' : 'unknown'));
+              const qubits = typeof r.qubits === 'number' ? r.qubits : typeof r.num_qubits === 'number' ? r.num_qubits : null;
+              const latency = typeof r.latency_ms === 'number' ? `${r.latency_ms} ms` : null;
+              const reason = typeof r.reason === 'string' ? r.reason : typeof r.error === 'string' ? r.error : null;
+              return (
+                <li key={provider} className="rounded-control border border-border bg-card px-2 py-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-text font-semibold">{provider}</span>
+                    <span className="rounded-chip border border-border px-1.5 py-0.5 text-[11px]">{status}</span>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] text-muted">
+                    {qubits != null && <span>{qubits} qubits</span>}
+                    {latency && <span>{latency}</span>}
+                    {reason && <span className="text-warning-ink">{reason}</span>}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}
