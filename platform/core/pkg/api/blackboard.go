@@ -224,7 +224,11 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 			N                 int     `json:"n"`
 			K                 int     `json:"k"`
 			DProved           int     `json:"d_proved"`
-			BaselineRunID     string  `json:"baseline_run_id,omitempty"`
+			// Optional binary parity-check matrices (rows of 0/1, length n).
+			// When present the server checks CSS orthogonality and rank→k.
+			Hx            [][]int `json:"hx,omitempty"`
+			Hz            [][]int `json:"hz,omitempty"`
+			BaselineRunID string  `json:"baseline_run_id,omitempty"`
 		} `json:"proposals"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&req); err != nil {
@@ -291,6 +295,14 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		if proposer == "" {
 			proposer = roster.Proposers[i%len(roster.Proposers)]
 		}
+		// A-06: the rung 0-3 gate is server-computed, never the client boolean.
+		// A caller claiming it passed is refused when the server cannot verify.
+		runN, runK, runD, haveRun := s.settledQecRunForCode(req.SessionID, p.CodeCanonicalHash)
+		rungVerdict := evaluateQecRungs(p.N, p.K, p.DProved, p.Hx, p.Hz, runN, runK, runD, haveRun)
+		if p.Rung0To3Passed && !rungVerdict.Passed {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("proposal %q claims rung0_to_3_passed but server verification failed (source=%s)", pid, rungVerdict.Source), map[string]any{"rung_verdict": rungVerdict})
+			return
+		}
 		props = append(props, agents.CandidateProposal{
 			ProposalID:        pid,
 			Proposer:          proposer,
@@ -302,7 +314,7 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 			PPhysical:         p.PPhysical,
 			Rounds:            p.Rounds,
 			Basis:             p.Basis,
-			Rung0To3Passed:    p.Rung0To3Passed,
+			Rung0To3Passed:    rungVerdict.Passed,
 			N:                 p.N,
 			K:                 p.K,
 			DProved:           p.DProved,
