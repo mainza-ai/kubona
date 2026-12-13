@@ -11974,8 +11974,11 @@
   },
   "x-kubona-unmodeled-functions": [
     "activateHFDownload",
+    "addLabMember",
+    "fetchLabMembers",
     "fetchToolObservation",
     "importSessionBibliographyBibtex",
+    "revokeLabMember",
     "setLabClaimStatus"
   ],
   "x-kubona-client-only-functions": [
