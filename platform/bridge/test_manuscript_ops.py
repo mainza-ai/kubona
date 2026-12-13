@@ -527,3 +527,15 @@ def test_failed_build_returns_build_log_artifact(monkeypatch):
     art = out["artifacts"][0]
     assert art["name"] == "build.log"
     assert base64.b64decode(art["content_b64"]).decode() == out["build_log"]
+
+
+@requires_tex
+def test_revtex_tables_compile_with_measured_rows():
+    """B-07: REVTeX tables must compile (tabularx is incompatible there)."""
+    resp = manuscript_ops.run(
+        _req(campaign=_campaign(measured=True), venue_template="revtex4-2",
+             build=True, source_date_epoch=1700000000)
+    )
+    assert resp["ok"], resp
+    assert "main.pdf" in {a["name"] for a in resp["build"]["artifacts"]}
+    assert r"\begin{tabularx}" not in resp["main_tex"]

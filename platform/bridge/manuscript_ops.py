@@ -387,7 +387,15 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
     return " ".join(parts)
 
 
-def _results_table(rows: List[Dict[str, Any]]) -> str:
+def _table_env(venue: str, tabularx_spec: str, plain_spec: str) -> tuple[str, str]:
+    """REVTeX's tabularx interaction is broken ('Extra \or'); use a plain
+    tabular with fixed-width p-columns there instead."""
+    if str(venue or "").strip().lower() == "revtex4-2":
+        return (r"\begin{tabular}{" + plain_spec + "}", r"\end{tabular}")
+    return (r"\begin{tabularx}{\linewidth}{" + tabularx_spec + "}", r"\end{tabularx}")
+
+
+def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
     if not rows:
         return (
             "No measured result is present in the campaign projection. "
@@ -420,7 +428,9 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
-            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X@{}}",
+            _table_env(venue,
+                r"@{}ll>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X@{}",
+                r"@{}llp{2.4cm}lrrp{3.2cm}@{}")[0],
             r"\toprule",
             r"Job & Protocol & Status & Measured / Value & Exact Reference & $\Delta$ / Summary & Solver \\",
             r"\midrule",
@@ -478,7 +488,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             )
         t += [
             r"\bottomrule",
-            r"\end{tabularx}",
+            _table_env(venue, "", "")[1],
             r"\caption{Quantum chemistry and many-body energy measurements anchored to exact classical references (short IDs map to full UUIDs in Appendix~A).}",
             r"\label{tab:results-energy}",
             r"\end{table*}",
@@ -498,7 +508,9 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
-            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
+            _table_env(venue,
+                r"@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}",
+                r"@{}llp{2.4cm}p{2.4cm}p{2.4cm}p{2.4cm}@{}")[0],
             r"\toprule",
             r"Job & QEC Protocol & Code / Schedule & Primary Metric & Verification / Detail & Solver \\",
             r"\midrule",
@@ -555,7 +567,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             )
         t += [
             r"\bottomrule",
-            r"\end{tabularx}",
+            _table_env(venue, "", "")[1],
             r"\caption{Quantum error correction code evaluations, MILP distance proofs, Stim circuit-level memory simulations, and magic-state factory benchmarks.}",
             r"\label{tab:results-qec}",
             r"\end{table*}",
@@ -568,7 +580,9 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
             r"\setlength{\tabcolsep}{4pt}",
-            r"\begin{tabularx}{\linewidth}{@{}ll>{\raggedright\arraybackslash}Xll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
+            _table_env(venue,
+                r"@{}ll>{\raggedright\arraybackslash}Xll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}",
+                r"@{}llp{3cm}llp{2.4cm}p{2.4cm}@{}")[0],
             r"\toprule",
             r"Job & Protocol & Status & Primary Result & Reference / Bound & Summary & Solver \\",
             r"\midrule",
@@ -614,7 +628,7 @@ def _results_table(rows: List[Dict[str, Any]]) -> str:
             )
         t += [
             r"\bottomrule",
-            r"\end{tabularx}",
+            _table_env(venue, "", "")[1],
             r"\caption{Combinatorial optimization (QAOA), non-equilibrium quench dynamics, circuit co-design, and symbolic conjecture benchmarks.}",
             r"\label{tab:results-other}",
             r"\end{table*}",
@@ -803,6 +817,22 @@ def _compute_empirical_grounding(rows: List[Dict[str, Any]], point: Optional[Tup
     return round(sum(scores) / len(scores), 2)
 
 
+def _revtex_table_compat(tex: str) -> str:
+    """REVTeX 4.2 conflicts with array/tabularx in current TeX Live; rewrite
+    every tabularx environment to a core tabular with fixed p-columns."""
+    import re
+
+    def replace_begin(match: "re.Match[str]") -> str:
+        spec = match.group(1)
+        spec = spec.replace(r">{\raggedright\arraybackslash}", "")
+        spec = spec.replace("X", r"p{2.6cm}")
+        return r"\begin{tabular}{" + spec + "}"
+
+    tex = re.sub(r"\\begin\{tabularx\}\{\\linewidth\}\{([^\n]*)\}",
+                 replace_begin, tex)
+    return tex.replace(r"\end{tabularx}", r"\end{tabular}")
+
+
 def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     """Compose a manuscript draft and (optionally) build it.
 
@@ -962,7 +992,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     narrative = build_results_narrative(reportable, campaign)
     if narrative:
         results_parts.append(narrative)
-    results_parts.append(_results_table(reportable))
+    results_parts.append(_results_table(reportable, str(req.get("venue_template") or (evidence.get("_scholarly") or {}).get("venue_template") or "article")))
     if figures:
         results_parts.append(_figures_section(figures, figure_captions))
     results = "\n\n".join(results_parts)
@@ -1075,6 +1105,10 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     if venue_template not in ("article", "revtex4-2", "nature", "ieee", "quantum"):
         venue_template = "article"
 
+    if venue_template == "revtex4-2":
+        for sec in sections:
+            sec.latex_content = _revtex_table_compat(sec.latex_content)
+
     manuscript = _new_manuscript(
         manuscript_id=str(req.get("manuscript_id") or "ms_draft"),
         title=title,
@@ -1130,6 +1164,8 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     manuscript.reviews = [review]
 
     main_tex = manuscript.compile_latex()
+    if venue_template == "revtex4-2":
+        main_tex = _revtex_table_compat(main_tex)
     bibtex = manuscript.compile_bibtex()
 
     review_json = {
