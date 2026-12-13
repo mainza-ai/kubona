@@ -1,6 +1,7 @@
 #!/bin/sh
 # Regenerate protobuf bindings from the single source of truth:
-#   platform/bridge/proto/kubona.proto  (root proto/kubona.proto is a synced mirror)
+#   proto/kubona.proto  (platform/bridge/proto/kubona.proto is a synced mirror;
+#                        CI diffs them so the two rails cannot drift)
 #
 # Pinned toolchain (must match the version stamps in the generated files):
 #   protoc            v7.35.1  (system, `protoc --version`)
@@ -16,11 +17,12 @@
 # A noisy diff means toolchain drift — stop, do not commit.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/platform/bridge/proto/kubona.proto"
+SRC="$ROOT/proto/kubona.proto"
+PROTO_DIR="$ROOT/proto"
 GOBIN_DIR="${GOBIN:-$HOME/go/bin}"
 export PATH="$GOBIN_DIR:$PATH"
 
-protoc -I"$ROOT/platform/bridge/proto" \
+protoc -I"$PROTO_DIR" \
   --plugin=protoc-gen-go="$GOBIN_DIR/protoc-gen-go" \
   --go_out="$ROOT/platform/core/proto" --go_opt=paths=source_relative \
   --plugin=protoc-gen-go-grpc="$GOBIN_DIR/protoc-gen-go-grpc" \
@@ -28,11 +30,11 @@ protoc -I"$ROOT/platform/bridge/proto" \
   "$SRC"
 
 SCRATCH="${PROTOGEN_VENV:-/tmp/protogen}"
-"$SCRATCH/bin/python" -m grpc_tools.protoc -I"$ROOT/platform/bridge/proto" \
+"$SCRATCH/bin/python" -m grpc_tools.protoc -I"$PROTO_DIR" \
   --python_out="$ROOT/platform/bridge/proto" \
   --grpc_python_out="$ROOT/platform/bridge/proto" \
   "$SRC"
 
-cp "$SRC" "$ROOT/proto/kubona.proto"
-echo "regenerated: core/proto/*.pb.go, bridge/proto/kubona_pb2*.py, proto/kubona.proto mirror"
+cp "$SRC" "$ROOT/platform/bridge/proto/kubona.proto"
+echo "regenerated: core/proto/*.pb.go, bridge/proto/kubona_pb2*.py, bridge/proto/kubona.proto mirror"
 echo "verify: git diff --stat (only the intended change may appear)"
