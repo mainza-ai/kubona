@@ -34,6 +34,7 @@ from simulator import trim_memory  # noqa: E402
 from literature import search_arxiv, search_openalex, to_records  # noqa: E402
 from krylov import solve_quantum_krylov  # noqa: E402
 from mitigation import mitigate_circuit  # noqa: E402
+from advantage_step import run_advantage_step  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("kubona-bridge")
@@ -2353,83 +2354,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             },
                         }
                 elif domain == "advantage":
-                    inst = payload.get("instance") if isinstance(payload.get("instance"), dict) else None
-                    hw_m = payload.get("hardware") if isinstance(payload.get("hardware"), dict) else None
-                    cl_m = payload.get("classical") if isinstance(payload.get("classical"), dict) else None
-                    if not (inst and hw_m and cl_m):
-                        reason = "no advantage certifier / measured hardware & classical challenger intervals provided"
-                        result = {
-                            "success": True,
-                            "status": "blocked",
-                            "summary": f"advantage step #{step_index} blocked: {reason}",
-                            "reason": reason,
-                            "evidence": {"domain": "advantage", "measured": False, "evidence_mode": "in_process"},
-                            "blame": {
-                                "layer": "missing_challenger",
-                                "action": "supply_classical_challenger",
-                                "confidence": 1.0,
-                                "should_mutate_code": False,
-                                "should_retry_identical": False,
-                            },
-                            "folded_card": {
-                                "folded": True,
-                                "step_index": step_index,
-                                "domain": "advantage",
-                                "outcome": "blocked",
-                                "reason": reason,
-                            },
-                        }
-                    else:
-                        from kubona.mission.advantage import AdvantageInstance, MetricResult, certify as certify_advantage
-
-                        a_inst = AdvantageInstance(
-                            instance_id=str(inst.get("instance_id") or f"adv_{step_index}"),
-                            family=str(inst.get("family") or "custom"),
-                            size=int(inst.get("size", 1)),
-                            metric=str(inst.get("metric") or "energy"),
-                            lower_is_better=bool(inst.get("lower_is_better", True)),
-                        )
-                        hw_r = MetricResult(
-                            value=float(hw_m["value"]),
-                            ci_low=float(hw_m["ci_low"]),
-                            ci_high=float(hw_m["ci_high"]),
-                            wall_seconds=float(hw_m.get("wall_seconds", 0.0)),
-                            cost_usd=float(hw_m.get("cost_usd", 0.0)),
-                            backend=str(hw_m.get("backend") or "local_simulator"),
-                        )
-                        cl_r = MetricResult(
-                            value=float(cl_m["value"]),
-                            ci_low=float(cl_m["ci_low"]),
-                            ci_high=float(cl_m["ci_high"]),
-                            wall_seconds=float(cl_m.get("wall_seconds", 0.0)),
-                            cost_usd=float(cl_m.get("cost_usd", 0.0)),
-                            backend=str(cl_m.get("backend") or "classical"),
-                        )
-                        cert = certify_advantage(a_inst, hw_r, cl_r)
-                        cert_dict = cert.to_dict() if hasattr(cert, "to_dict") else vars(cert)
-                        cert_sha = hashlib.sha256(_json.dumps(cert_dict, sort_keys=True, default=str).encode()).hexdigest()
-                        verdict_s = str(cert_dict.get("verdict") or "")
-                        st = "completed" if verdict_s == "advantage" else "blocked"
-                        result = {
-                            "success": True,
-                            "status": st,
-                            "summary": f"Advantage certification verdict: {verdict_s}",
-                            "reason": "" if st == "completed" else f"classical challenger not outperformed (verdict={verdict_s})",
-                            "evidence": {
-                                "domain": "advantage",
-                                "measured": True,
-                                "verdict": verdict_s,
-                                "certificate_sha256": cert_sha,
-                                "certificate": cert_dict,
-                            },
-                            "folded_card": {
-                                "folded": True,
-                                "step_index": step_index,
-                                "domain": "advantage",
-                                "outcome": st,
-                                "verdict": verdict_s,
-                            },
-                        }
+                    result = run_advantage_step(payload, step_index)
                 elif domain == "qec":
                     # Real local Stim circuit-level QEC memory benchmark ($0.00 QPU spend)
                     from kubona.qec.circuits import build_surface_code_memory_circuit, uniform_depolarizing_noise
