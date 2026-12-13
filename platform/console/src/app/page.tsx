@@ -1338,7 +1338,7 @@ export default function Home() {
   );
 
   const subToggle = (
-    options: Array<{ id: string; label: string }>,
+    options: Array<{ id: string; label: string; group?: string }>,
     value: string,
     onChange: (id: string) => void,
     label = 'Section',
@@ -1349,17 +1349,24 @@ export default function Home() {
         aria-label={label}
         className="bg-float border border-border-strong rounded-card sm:rounded-capsule p-1 flex flex-wrap items-center justify-center max-w-full shadow-[var(--shadow-float)]"
       >
-        {options.map((o) => (
-          <button
-            key={o.id}
-            aria-pressed={value === o.id}
-            onClick={() => onChange(o.id)}
-            className={`px-3.5 py-1.5 rounded-capsule text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
-              value === o.id ? 'bg-fill-active text-text' : 'text-muted hover:text-text'
-            }`}
-          >
-            {o.label}
-          </button>
+        {options.map((o, i) => (
+          <React.Fragment key={o.id}>
+            {/* G-03: grouped clusters keep a ten-tab row readable. */}
+            {o.group && (i === 0 || options[i - 1].group !== o.group) && (
+              <span className="px-2 py-1 font-code text-[10px] uppercase tracking-wider text-faint" aria-hidden="true">
+                {o.group}
+              </span>
+            )}
+            <button
+              aria-pressed={value === o.id}
+              onClick={() => onChange(o.id)}
+              className={`px-3.5 py-1.5 rounded-capsule text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
+                value === o.id ? 'bg-fill-active text-text' : 'text-muted hover:text-text'
+              }`}
+            >
+              {o.label}
+            </button>
+          </React.Fragment>
         ))}
       </div>
     </div>
@@ -1914,16 +1921,16 @@ export default function Home() {
           <main id="kubona-main" ref={mainScrollRef} tabIndex={-1} className="relative z-10 flex-1 overflow-y-auto bg-page">
             {surface === 'proofs' && subToggle(
               [
-                { id: 'manuscripts', label: 'Manuscripts' },
-                { id: 'qec', label: 'QEC Frontier' },
-                { id: 'claims', label: 'Lab Claims & Disputes' },
-                { id: 'board', label: 'Blackboard & Agents' },
-                { id: 'tribunal', label: 'Tribunal' },
-                { id: 'gallery', label: 'Preview Gallery' },
-                { id: 'circuits', label: 'Circuit Codesign' },
-                { id: 'research', label: 'Research Evidence' },
-                { id: 'missions', label: 'Mission Control' },
-                { id: 'manifold', label: 'Epistemic Manifold' },
+                { id: 'manuscripts', label: 'Manuscripts', group: 'Publish' },
+                { id: 'gallery', label: 'Preview Gallery', group: 'Publish' },
+                { id: 'qec', label: 'QEC Frontier', group: 'Verify' },
+                { id: 'circuits', label: 'Circuit Codesign', group: 'Verify' },
+                { id: 'research', label: 'Research Evidence', group: 'Verify' },
+                { id: 'manifold', label: 'Epistemic Manifold', group: 'Verify' },
+                { id: 'tribunal', label: 'Tribunal', group: 'Govern' },
+                { id: 'claims', label: 'Lab Claims & Disputes', group: 'Govern' },
+                { id: 'board', label: 'Blackboard & Agents', group: 'Govern' },
+                { id: 'missions', label: 'Mission Control', group: 'Program' },
               ],
               proofsTab,
               (id) => setProofsTab(id as ProofsTab),
@@ -1937,7 +1944,6 @@ export default function Home() {
                 { id: 'models', label: 'Model Hub' },
                 { id: 'recorder', label: 'Flight Recorder' },
                 { id: 'labs', label: 'Laboratories' },
-                { id: 'settings', label: 'Sovereign Settings' },
               ],
               meshTab,
               (id) => setMeshTab(id as typeof meshTab)
