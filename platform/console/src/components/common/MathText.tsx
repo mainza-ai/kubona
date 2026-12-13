@@ -12,7 +12,11 @@ type KatexRenderer = typeof import('katex')['default'];
 let katexPromise: Promise<KatexRenderer> | null = null;
 
 function loadKatex(): Promise<KatexRenderer> {
-  katexPromise ??= import('katex').then((mod) => mod.default ?? (mod as unknown as KatexRenderer));
+  // H-08: the KaTeX stylesheet loads with the renderer, not on the initial
+  // route. A page that never typesets math never downloads it.
+  katexPromise ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(
+    ([mod]) => mod.default ?? (mod as unknown as KatexRenderer),
+  );
   return katexPromise;
 }
 

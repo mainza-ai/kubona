@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "katex/dist/katex.min.css";
 @import "../styles/palette.css";
 @import "../styles/tokens.css";
 @import "../styles/axes.css";
@@ -141,6 +140,8 @@
   --font-mono: var(--font-jetbrains);
   --font-sovereign: var(--font-geist-sans), system-ui, sans-serif;
   --font-code: var(--font-jetbrains), monospace;
+  /* H-08: editorial serif for manuscript surfaces. */
+  --font-editorial: var(--font-serif-source), Georgia, "Times New Roman", serif;
 }
 
 body {
