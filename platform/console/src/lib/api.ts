@@ -6480,6 +6480,31 @@ export async function lintQecReport(reportMarkdown: string, sessionId?: string):
   }
 }
 
+export async function setLabClaimStatus(
+  claimId: string,
+  status: 'accepted' | 'reproduced' | 'contested' | 'superseded' | 'retracted',
+  options: { reason?: string; supersededBy?: string; actor?: string } = {},
+): Promise<{ ok: true; claim: LabClaimRecord } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/claims/${encodeURIComponent(claimId)}/status`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        status,
+        ...(options.reason ? { reason: options.reason } : {}),
+        ...(options.supersededBy ? { superseded_by: options.supersededBy } : {}),
+        ...(options.actor ? { actor: options.actor } : {}),
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    return { ok: true, claim: payload.claim as LabClaimRecord };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function fetchLabClaims(params: {
   session_id?: string;
   campaign_id?: string;
