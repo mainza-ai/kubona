@@ -645,12 +645,14 @@ describe('LLMSettings Phase-2/3 discovery, verify race guard, failover, profiles
     expect(saved.role_assignments.copilot.reasoning_effort).toBe('high');
     expect(saved.role_assignments.copilot.fallback?.length).toBe(1);
 
+    // F-21: benchmark a specific tribunal role, not always copilot.
+    await screen.getByLabelText('Benchmark role').selectOptions('ansatz-scout');
     // Explicit benchmark provider+model override
     await screen.getByLabelText('Benchmark provider override').selectOptions('nvidia');
     await screen.getByLabelText('Benchmark model override').fill('nvidia/bench-override');
     await screen.getByRole('button', { name: /test model/i }).click();
     await expect.poll(() => testPayloads.length).toBe(1);
-    expect(testPayloads[0]).toMatchObject({ provider: 'nvidia', model: 'nvidia/bench-override' });
+    expect(testPayloads[0]).toMatchObject({ role: 'ansatz-scout', provider: 'nvidia', model: 'nvidia/bench-override' });
     await expect.poll(() => bodyText(screen)).toContain('openai-chat');
     expect(bodyText(screen)).toContain('$0.00012');
 
