@@ -19,7 +19,7 @@ export interface MeasuredOutputsProps {
 }
 
 export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps) {
-  const [rows, setRows] = useState<Array<{ type: string; text: string; at: string }> | null>(null);
+  const [rows, setRows] = useState<Array<{ type: string; text: string; at: string; jobId: string }> | null>(null);
   const [excludedCount, setExcludedCount] = useState(0);
   // S8b/c: in-flight jobs render live progress (JobProgress polls the
   // record); completed jobs keep the measured table below. Active IDs
@@ -89,10 +89,10 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
         const prev = latest.get(j.job_type);
         if (!prev || (prev.completed_at ?? '') < (j.completed_at ?? '')) latest.set(j.job_type, j);
       }
-      const out: Array<{ type: string; text: string; at: string }> = [];
+      const out: Array<{ type: string; text: string; at: string; jobId: string }> = [];
       for (const [type, job] of latest) {
         const text = summarizeJob(job);
-        if (text) out.push({ type, text, at: job.completed_at ?? '' });
+        if (text) out.push({ type, text, at: job.completed_at ?? '', jobId: job.id });
       }
       out.sort((a, b) => a.type.localeCompare(b.type));
       setExcludedCount(offTarget);
@@ -131,7 +131,7 @@ export function MeasuredOutputs({ sessionId, targetScope }: MeasuredOutputsProps
 }
 
 export interface MeasuredOutputsListProps {
-  rows: Array<{ type: string; text: string; at: string }> | null;
+  rows: Array<{ type: string; text: string; at: string; jobId?: string }> | null;
   activeIds?: string[] | null;
   excludedCount?: number;
   sessionId?: string | null;
@@ -185,7 +185,10 @@ export function MeasuredOutputsList({
               className="flex items-baseline justify-between gap-3 rounded-control-compact bg-fill border border-border px-2.5 py-1.5"
             >
               <span className="text-[12px] font-code text-info-ink shrink-0">{r.type}</span>
-              <span data-metric className="text-[12px] font-code text-label-secondary text-right">{r.text}</span>
+              <span data-metric className="text-[12px] font-code text-label-secondary text-right">
+                {r.text}
+                {r.jobId ? <span className="block text-[11px] text-muted">job {r.jobId.slice(0, 8)}</span> : null}
+              </span>
             </li>
           ))}
         </ul>

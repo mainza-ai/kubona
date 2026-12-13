@@ -26,8 +26,13 @@ export function VaultLeasePanel({ sessionId }: { sessionId?: string }) {
       setLeases([]);
       return;
     }
-    const list = await fetchVaultLeases(sessionId);
-    setLeases(list);
+    try {
+      const list = await fetchVaultLeases(sessionId);
+      setLeases(list);
+    } catch (err) {
+      setNotice(`lease list unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      setLeases([]);
+    }
   }, [authBlocked, sessionId]);
 
   useEffect(() => {
