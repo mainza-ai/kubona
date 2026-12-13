@@ -115,4 +115,27 @@ describe('MissionControlPanel', () => {
       expect(step?.body).toMatchObject({ action: 'experiment', payload: { shots: 512, molecule: 'H2' } });
     });
   });
+
+  it('builds every mission domain without raw JSON', async () => {
+    const mathMission = {
+      mission_id: 'mis_math', session_id: 's1', objective: 'Prove the bound', domain: 'math',
+      status: 'running', novelty_class: 'reproduction', evidence_basis: 'none',
+      measured_spend_usd: 0, budget_committed_usd: 1, spend_basis: 'planned',
+      oversight: { approvals_granted: 0, approvals_required: 0, human_minutes: 0 },
+      steps: [], checkpoints: [],
+    };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && parsed.pathname === '/api/sessions/s1/missions') {
+        return ok({ session_id: 's1', missions: [mathMission] });
+      }
+      return { ok: false, status: 404, json: async () => ({ message: 'unexpected' }), text: async () => 'unexpected' };
+    });
+    const screen = await render(<MissionControlPanel sessionId="s1" />);
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('mis_math'));
+    await userEvent.click(button(screen.container, 'Timeline')!);
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Statement / goal'));
+    expect(screen.container.textContent).not.toContain('Payload (JSON)');
+  });
 });

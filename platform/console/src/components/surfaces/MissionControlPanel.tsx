@@ -39,6 +39,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const [stepDrafts, setStepDrafts] = useState<Record<string, Record<string, string>>>({});
   const [report, setReport] = useState<{ missionId: string; bundle: MissionReportBundle } | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
+  const [runSteps, setRunSteps] = useState('3');
+  const [runBudget, setRunBudget] = useState('');
   const [reportError, setReportError] = useState('');
   const [pinnedSignerPubkey, setPinnedSignerPubkey] = useState<string>('');
   const [executeMode, setExecuteMode] = useState<'suggest' | 'approve' | 'act' | 'notify'>('approve');
@@ -275,6 +277,30 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
         n_sites: String(spec?.n_sites ?? '4'),
       };
     }
+    if (m.domain === 'math') {
+      return {
+        statement: String(spec?.statement ?? ''),
+        goal: String(spec?.goal ?? ''),
+        theorem_name: String(spec?.theorem_name ?? ''),
+        lean_source: String(spec?.lean_source ?? ''),
+      };
+    }
+    if (m.domain === 'advantage') {
+      return {
+        hardware_job_id: String(spec?.hardware_job_id ?? ''),
+        classical_job_id: String(spec?.classical_job_id ?? ''),
+      };
+    }
+    if (m.domain === 'ml') {
+      return {
+        ml_domain: String(spec?.domain ?? ''),
+        train_samples: spec?.train_samples ? JSON.stringify(spec.train_samples, null, 2) : '',
+        eval_samples: spec?.eval_samples ? JSON.stringify(spec.eval_samples, null, 2) : '',
+      };
+    }
+    if (m.domain === 'paper') {
+      return { stage: String(spec?.stage ?? 'triage'), manuscript_id: String(spec?.manuscript_id ?? '') };
+    }
     return { payloadJson: spec ? JSON.stringify(spec, null, 2) : '{}' };
   };
 
@@ -334,6 +360,36 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
         physical_error_rate: Number(draft.physical_error_rate),
       };
     }
+    if (m.domain === 'math') {
+      const out: Record<string, unknown> = { statement: draft.statement || 'Prove the mission objective' };
+      if (draft.goal) out.goal = draft.goal;
+      if (draft.theorem_name) out.theorem_name = draft.theorem_name;
+      if (draft.lean_source) out.lean_source = draft.lean_source;
+      return out;
+    }
+    if (m.domain === 'advantage') {
+      return { hardware_job_id: draft.hardware_job_id, classical_job_id: draft.classical_job_id };
+    }
+    if (m.domain === 'ml') {
+      const parse = (raw: string, field: string) => {
+        if (!raw.trim()) return undefined;
+        const val = JSON.parse(raw) as unknown;
+        if (!Array.isArray(val)) throw new Error(`${field} must be a JSON array`);
+        return val;
+      };
+      const out: Record<string, unknown> = {};
+      if (draft.ml_domain) out.domain = draft.ml_domain;
+      const train = parse(draft.train_samples ?? '', 'train_samples');
+      const evalS = parse(draft.eval_samples ?? '', 'eval_samples');
+      if (train) out.train_samples = train;
+      if (evalS) out.eval_samples = evalS;
+      return out;
+    }
+    if (m.domain === 'paper') {
+      const out: Record<string, unknown> = { stage: draft.stage || 'triage' };
+      if (draft.manuscript_id) out.manuscript_id = draft.manuscript_id;
+      return out;
+    }
     const parsed = JSON.parse(draft.payloadJson || '{}') as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('Step payload must be a JSON object');
@@ -352,7 +408,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     await handleServerAction(m, 'step', { action: m.domain, payload });
   };
 
-  const handleBoundedRun = async (m: Mission, maxSteps = 3) => {
+  const handleBoundedRun = async (m: Mission, maxSteps = Number(runSteps) || 3) => {
     let payload: Record<string, unknown>;
     try {
       payload = stepPayload(m);
@@ -360,6 +416,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       setError(e instanceof Error ? e.message : 'invalid step payload');
       return;
     }
+    if (runBudget.trim()) payload.budget_usd = Number(runBudget);
     await handleServerAction(m, 'run', { action: m.domain, payload, max_steps: maxSteps });
   };
 
@@ -595,7 +652,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                       <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleStep(m)}>
                         Run Step
                       </Button>
-                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleBoundedRun(m, 3)}>
+                      <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleBoundedRun(m)}>
                         Run 3 Steps
                       </Button>
                       <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'checkpoint', { branch_label: `cp-${steps.length + 1}` })}>
@@ -743,7 +800,41 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                           <p className="text-caption text-muted sm:col-span-3">Runs as a real qec_memory_sim job on the ledger (rotated surface, Stim, local).</p>
                         </div>
                       )}
-                      {!['experiment', 'qec'].includes(m.domain) && (
+                      {m.domain === 'math' && (
+                        <div className="space-y-2">
+                          <TextArea label="Statement / goal" rows={2} value={draft.statement ?? ''} onChange={(e) => setDraftField(m, 'statement', e.target.value)} />
+                          <div className="grid grid-cols-2 gap-2">
+                            <Field label="Theorem name" value={draft.theorem_name ?? ''} onChange={(e) => setDraftField(m, 'theorem_name', e.target.value)} />
+                            <Field label="Goal (optional)" value={draft.goal ?? ''} onChange={(e) => setDraftField(m, 'goal', e.target.value)} />
+                          </div>
+                          <TextArea label="Lean source (optional)" rows={3} value={draft.lean_source ?? ''} onChange={(e) => setDraftField(m, 'lean_source', e.target.value)} />
+                        </div>
+                      )}
+                      {m.domain === 'advantage' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <Field label="Hardware job id" value={draft.hardware_job_id ?? ''} onChange={(e) => setDraftField(m, 'hardware_job_id', e.target.value)} />
+                          <Field label="Classical job id" value={draft.classical_job_id ?? ''} onChange={(e) => setDraftField(m, 'classical_job_id', e.target.value)} />
+                        </div>
+                      )}
+                      {m.domain === 'ml' && (
+                        <div className="space-y-2">
+                          <Field label="ML domain" value={draft.ml_domain ?? ''} onChange={(e) => setDraftField(m, 'ml_domain', e.target.value)} />
+                          <TextArea label="Training samples (JSON array)" rows={3} value={draft.train_samples ?? ''} onChange={(e) => setDraftField(m, 'train_samples', e.target.value)} />
+                          <TextArea label="Eval samples (JSON array)" rows={2} value={draft.eval_samples ?? ''} onChange={(e) => setDraftField(m, 'eval_samples', e.target.value)} />
+                        </div>
+                      )}
+                      {m.domain === 'paper' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <Select
+                            label="Publication stage"
+                            value={draft.stage ?? 'triage'}
+                            onChange={(e) => setDraftField(m, 'stage', e.target.value)}
+                            options={['triage','literature','hypothesize','preregister','execute','verify','compose','review','revise','signoff','deposit'].map((v) => ({ value: v, label: v }))}
+                          />
+                          <Field label="Manuscript id (optional)" value={draft.manuscript_id ?? ''} onChange={(e) => setDraftField(m, 'manuscript_id', e.target.value)} />
+                        </div>
+                      )}
+                      {!['experiment', 'qec', 'math', 'advantage', 'ml', 'paper'].includes(m.domain) && (
                         <TextArea
                           label="Payload (JSON)"
                           rows={3}
@@ -808,6 +899,11 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
         )}
       </div>
 
+      <div className="flex flex-wrap items-end gap-2 rounded-card border border-border bg-surface p-2">
+        <Field label="Run up to (steps)" type="number" min={1} max={20} value={runSteps} onChange={(e) => setRunSteps(e.target.value)} className="w-32" />
+        <Field label="Step budget USD (optional)" type="number" min={0} step="0.01" value={runBudget} onChange={(e) => setRunBudget(e.target.value)} className="w-40" />
+        <p className="text-caption text-muted">Bounded run executes steps until the mission is blocked, fails, or the step budget is spent. The server enforces the committed ceiling.</p>
+      </div>
       {reportError && <p role="alert" className="text-body text-danger">Report unavailable: {reportError}</p>}
       {report && (
         <section aria-label="Mission report" className="rounded-card border border-border bg-card p-3 space-y-2">
