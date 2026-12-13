@@ -8110,3 +8110,10 @@ Reconciled the deferred-program batch, kept `submodules/math` untracked/stale
 and Lean 4.34.1 default, declared ML/mission/frontier programs in scope, and
 re-checked Wave-I references. Recorded on [[frontier-decisions-2026-12-13-b]];
 no code changed; no QPU spend.
+
+## [2026-12-13] verification | Wave C correction register
+
+Recorded landed Wave C behaviour (durable mission runner, committed budget,
+typed tool approvals, integrity lattice, task lease, persisted beliefs,
+signed report summary, retry-from-checkpoint, objective warning) and the open
+items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
