@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { SurfaceLoading } from '@/components/shell/SurfaceLoading';
-import { Sparkles, Plus, Zap, Info, HelpCircle, Trash2, Clock, X } from 'lucide-react';
+import { Sparkles, Plus, Zap, Info, HelpCircle, Trash2, Clock, X, Pencil, Archive } from 'lucide-react';
 import { Session, LedgerEvent, RunPhase, ProbeId } from '@/types';
-import { fetchSessionsResult, fetchSession, createSession, deleteSession, settleSessionLoops, createTask, createTasksBatch, updateTaskStatus, closeObligation, fetchLoopsResult, fetchEventsResult, fetchCampaignState, authWhoami, fetchAccess, wasRecentAuthFailure, hasOperatorBearer, type AccessState, ApiFailureError, API_BASE, CONSOLE_WORKBENCH_ENABLED, authHeaders, configureApiBase, apiFetch } from '@/lib/api';
+import { fetchSessionsResult, fetchSession, createSession, deleteSession, updateSession, settleSessionLoops, createTask, createTasksBatch, updateTaskStatus, closeObligation, fetchLoopsResult, fetchEventsResult, fetchCampaignState, authWhoami, fetchAccess, wasRecentAuthFailure, hasOperatorBearer, type AccessState, ApiFailureError, API_BASE, CONSOLE_WORKBENCH_ENABLED, authHeaders, configureApiBase, apiFetch } from '@/lib/api';
 import { useJobsProjection } from '@/domain/useJobsProjection';
 import { useObligationsProjection } from '@/domain/useObligationsProjection';
 import { useTasksProjection } from '@/domain/useTasksProjection';
@@ -604,6 +604,28 @@ export default function Home() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteBlockers, setDeleteBlockers] = useState<string[]>([]);
+  // G-08: the server refuses a delete that would lose publication evidence
+  // until the operator explicitly acknowledges it.
+  const [deleteNeedsAck, setDeleteNeedsAck] = useState(false);
+  // G-08: rename/archive from the Campaigns menu (PATCH /api/sessions/{id}).
+  const [renameDraft, setRenameDraft] = useState<{ id: string; title: string } | null>(null);
+  const patchSession = useCallback(async (id: string, patch: { title?: string; status?: 'active' | 'archived' }) => {
+    const res = await updateSession(id, patch);
+    if (!res.ok) {
+      setToast({ key: Date.now(), text: `Campaign update refused: ${res.error}` });
+    } else {
+      setSessions((prev) => prev.map((x) => (x.id === id ? { ...x, ...res.session } : x)));
+      setCampaignPage((prev) =>
+        prev ? { ...prev, rows: prev.rows.map((x) => (x.id === id ? { ...x, ...res.session } : x)) } : prev,
+      );
+      setToast({
+        key: Date.now(),
+        text: patch.status ? (patch.status === 'archived' ? 'Campaign archived.' : 'Campaign restored.') : 'Campaign renamed.',
+      });
+    }
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }, [setSessions, setCampaignPage]);
   const deleteWrite = useWriteSettlement();
 
   const handleDeleteSession = useCallback(
@@ -613,12 +635,13 @@ export default function Home() {
       const name = sessionToDelete?.title || 'this campaign';
       setDeleteError(null);
       setDeleteBlockers([]);
+      setDeleteNeedsAck(false);
       setDeleteDraft({ id: sessionId, name });
     },
     [sessions]
   );
 
-  const handleConfirmDelete = useCallback(async () => {
+  const handleConfirmDelete = useCallback(async (acknowledgePublicationLoss = false) => {
     if (!deleteDraft || deleteBusy) return;
     const sessionId = deleteDraft.id;
     setDeleteBusy(true);
@@ -626,8 +649,9 @@ export default function Home() {
     setDeleteBlockers([]);
     const requestId = deleteWrite.begin(`deleting campaign ${sessionId.slice(0, 8)}`);
     try {
-      const result = await deleteSession(sessionId);
+      const result = await deleteSession(sessionId, { acknowledgePublicationLoss });
       if (!result.ok) {
+        if (result.code === 'publication_evidence_present') setDeleteNeedsAck(true);
         // Fail-closed: stay open with the backend's exact reason + blockers.
         const detail = result.blockers.length > 0
           ? `${result.error} Blockers: ${result.blockers.join('; ')}.`
@@ -1473,6 +1497,23 @@ export default function Home() {
                 This will permanently remove its state and transcripts. Type{' '}
                 <code className="rounded-chip bg-fill text-text px-1 font-mono">{deleteDraft.id.slice(0, 8)}</code> to confirm.
               </p>
+              {deleteNeedsAck && (
+                <div className="rounded-control border border-warning-edge bg-warning-wash p-2.5 space-y-2 text-label">
+                  <p className="text-warning-ink">
+                    This campaign holds signed or built manuscripts (publication evidence). Export them first with{' '}
+                    <code className="rounded-chip bg-fill text-text px-1 font-mono">kubonad manuscript-export</code>{' '}
+                    if you want to keep them.
+                  </p>
+                  <Button
+                    size="compact"
+                    variant="danger"
+                    pending={deleteBusy}
+                    onClick={() => void handleConfirmDelete(true)}
+                  >
+                    Acknowledge publication loss &amp; delete
+                  </Button>
+                </div>
+              )}
               {deleteBlockers.includes('live loops') && (
                 <div className="rounded-control border border-warning-edge bg-warning-wash p-2.5 space-y-2 text-label">
                   <p className="text-warning-ink">
@@ -1501,6 +1542,7 @@ export default function Home() {
             setDeleteDraft(null);
             setDeleteError(null);
             setDeleteBlockers([]);
+            setDeleteNeedsAck(false);
           }}
         />
       )}
@@ -1737,13 +1779,63 @@ export default function Home() {
                       <span className="text-warning-ink">${spend.toFixed(2)} / ${limit.toFixed(2)}</span>
                     </div>
                   </button>
-                  <button
-                    onClick={(e) => handleDeleteSession(e, s.id)}
-                    aria-label={`Delete ${s.title}`}
-                    className="absolute top-2 right-2 p-1.5 rounded-control-compact text-faint hover:text-danger-ink hover:bg-danger-wash opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="absolute top-2 right-2 flex gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => setRenameDraft({ id: s.id, title: s.title })}
+                      aria-label={`Rename ${s.title}`}
+                      className="p-1.5 rounded-control-compact text-faint hover:text-info-ink hover:bg-info-wash"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => void patchSession(s.id, { status: s.status === 'archived' ? 'active' : 'archived' })}
+                      aria-label={`${s.status === 'archived' ? 'Restore' : 'Archive'} ${s.title}`}
+                      className="p-1.5 rounded-control-compact text-faint hover:text-warning-ink hover:bg-warning-wash"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={(e) => handleDeleteSession(e, s.id)}
+                      aria-label={`Delete ${s.title}`}
+                      className="p-1.5 rounded-control-compact text-faint hover:text-danger-ink hover:bg-danger-wash"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {renameDraft?.id === s.id && (
+                    <div className="mt-1 flex items-center gap-1">
+                      <input
+                        value={renameDraft.title}
+                        onChange={(e) => setRenameDraft({ id: s.id, title: e.target.value })}
+                        aria-label={`New title for ${s.title}`}
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            if (renameDraft.title.trim()) void patchSession(s.id, { title: renameDraft.title.trim() });
+                            setRenameDraft(null);
+                          } else if (e.key === 'Escape') {
+                            setRenameDraft(null);
+                          }
+                        }}
+                        className="flex-1 min-w-0 rounded-row border border-border bg-field px-2 py-1 text-[12px] text-text"
+                      />
+                      <button
+                        onClick={() => {
+                          if (renameDraft.title.trim()) void patchSession(s.id, { title: renameDraft.title.trim() });
+                          setRenameDraft(null);
+                        }}
+                        className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
+                      >
+                        Save
+                      </button>
+                      <button
+                        onClick={() => setRenameDraft(null)}
+                        className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
                 })}
