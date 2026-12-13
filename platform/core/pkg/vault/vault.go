@@ -2,6 +2,7 @@ package vault
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,12 +16,18 @@ import (
 var (
 	ErrLeaseExpired  = errors.New("credential lease has expired")
 	ErrLeaseNotFound = errors.New("credential lease not found or already consumed")
+	// ErrSecretBrokerUnavailable refuses lease consumption in the durable
+	// registry: no secret material is stored there. Real consumption lands
+	// with the OpenBao broker (E-13); returning an empty secret as success
+	// would be a lie.
+	ErrSecretBrokerUnavailable = errors.New("secret broker unavailable: lease secrets are not consumable in this build")
 )
 
 type SecretLease struct {
 	LeaseID   string    `json:"lease_id"`
 	Scope     string    `json:"scope"`
 	TenantID  string    `json:"tenant_id"`
+	SessionID string    `json:"session_id,omitempty"`
 	Secret    string    `json:"secret"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Consumed  bool      `json:"consumed"`
@@ -42,12 +49,27 @@ type VaultClient struct {
 	leases      map[string]*SecretLease
 	revoked     map[string]bool
 	persistPath string
+	// db is the durable registry (A-01). When set it is the single source
+	// of truth for issue/validate/revoke/list; the in-memory maps remain
+	// the dev/test path. Secret material is never written to it.
+	db *sql.DB
 }
 
 func NewVaultClient() *VaultClient {
 	return &VaultClient{
 		leases:  make(map[string]*SecretLease),
 		revoked: make(map[string]bool),
+	}
+}
+
+// NewVaultClientWithDB returns a client backed by the durable vault_leases
+// table (ledger schema 26). Issue/validate/revoke read and write the table,
+// so a restart neither resurrects a revoked lease nor 404s a valid one.
+func NewVaultClientWithDB(db *sql.DB) *VaultClient {
+	return &VaultClient{
+		leases:  make(map[string]*SecretLease),
+		revoked: make(map[string]bool),
+		db:      db,
 	}
 }
 
@@ -121,8 +143,27 @@ func (v *VaultClient) RevokedCount() int {
 
 // IssueLease creates a single-use credential lease with strict TTL
 func (v *VaultClient) IssueLease(scope, tenantID, secretValue string, ttl time.Duration) (*SecretLease, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	lease, err := v.IssueLeaseFor(scope, tenantID, "", ttl)
+	if err != nil {
+		return nil, err
+	}
+	if v.db == nil {
+		// Dev/test memory registry only: the durable registry never holds
+		// secret material (ConsumeLease refuses there).
+		v.mu.Lock()
+		lease.Secret = secretValue
+		v.mu.Unlock()
+	}
+	return lease, nil
+}
+
+// IssueLeaseFor creates a lease bound to a tenant and (optionally) the
+// session that requested it. In the durable registry the row is written to
+// SQLite before success is reported.
+func (v *VaultClient) IssueLeaseFor(scope, tenantID, sessionID string, ttl time.Duration) (*SecretLease, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, errors.New("lease requires a tenant: refusing an unscoped credential lease")
+	}
 
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -130,22 +171,41 @@ func (v *VaultClient) IssueLease(scope, tenantID, secretValue string, ttl time.D
 	}
 	leaseID := fmt.Sprintf("lease_%s_%s", scope, hex.EncodeToString(b))
 
+	now := time.Now().UTC()
 	lease := &SecretLease{
 		LeaseID:   leaseID,
 		Scope:     scope,
 		TenantID:  tenantID,
-		Secret:    secretValue,
-		ExpiresAt: time.Now().UTC().Add(ttl),
+		SessionID: sessionID,
+		ExpiresAt: now.Add(ttl),
 		Consumed:  false,
 		Revoked:   false,
 	}
 
+	if v.db != nil {
+		if _, err := v.db.Exec(
+			`INSERT INTO vault_leases (lease_id, tenant_id, session_id, scope, expires_at, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+			leaseID, tenantID, sessionID, scope, lease.ExpiresAt, now,
+		); err != nil {
+			return nil, fmt.Errorf("persist lease: %w", err)
+		}
+		return lease, nil
+	}
+
+	v.mu.Lock()
 	v.leases[leaseID] = lease
+	v.mu.Unlock()
 	return lease, nil
 }
 
 // ConsumeLease retrieves the credential and marks the lease as consumed (single-use)
 func (v *VaultClient) ConsumeLease(leaseID string) (string, error) {
+	if v.db != nil {
+		// The durable registry stores no secret material: refuse explicitly
+		// instead of returning an empty string as if it were a credential.
+		return "", ErrSecretBrokerUnavailable
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
@@ -177,6 +237,21 @@ func (v *VaultClient) RevokeLease(leaseID string) error {
 	if strings.TrimSpace(leaseID) == "" {
 		return errors.New("refusing to revoke an empty lease id")
 	}
+	if v.db != nil {
+		res, err := v.db.Exec(`UPDATE vault_leases SET revoked_at = ? WHERE lease_id = ? AND revoked_at IS NULL`,
+			time.Now().UTC(), leaseID)
+		if err != nil {
+			return fmt.Errorf("revoke lease: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("revoke lease: %w", err)
+		}
+		if n == 0 {
+			return ErrLeaseNotFound
+		}
+		return nil
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
@@ -195,6 +270,22 @@ func (v *VaultClient) RevokeLease(leaseID string) error {
 
 // ValidateLease checks if a lease is currently active and unexpired
 func (v *VaultClient) ValidateLease(leaseID string) (bool, string) {
+	if v.db != nil {
+		lease, err := v.GetLease(leaseID)
+		if err != nil {
+			return false, "lease not found"
+		}
+		if lease.Revoked {
+			return false, "lease revoked"
+		}
+		if lease.Consumed {
+			return false, "lease consumed"
+		}
+		if time.Now().UTC().After(lease.ExpiresAt) {
+			return false, "lease expired"
+		}
+		return true, "valid"
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
@@ -215,4 +306,43 @@ func (v *VaultClient) ValidateLease(leaseID string) (bool, string) {
 		return false, "lease expired"
 	}
 	return true, "valid"
+}
+
+// GetLease resolves one lease record. In the durable registry it is the
+// tenant-binding read used by the API: the handler compares TenantID with
+// the authenticated caller before allowing a revoke. Missing rows are
+// ErrLeaseNotFound (never a zero-value lease).
+func (v *VaultClient) GetLease(leaseID string) (*SecretLease, error) {
+	if v.db == nil {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.revoked[leaseID] {
+			return &SecretLease{LeaseID: leaseID, Revoked: true}, nil
+		}
+		lease, ok := v.leases[leaseID]
+		if !ok {
+			return nil, ErrLeaseNotFound
+		}
+		cp := *lease
+		return &cp, nil
+	}
+	var (
+		lease                 SecretLease
+		expires               time.Time
+		revokedAt, consumedAt sql.NullTime
+	)
+	err := v.db.QueryRow(
+		`SELECT lease_id, tenant_id, session_id, scope, expires_at, revoked_at, consumed_at
+		 FROM vault_leases WHERE lease_id = ?`, leaseID,
+	).Scan(&lease.LeaseID, &lease.TenantID, &lease.SessionID, &lease.Scope, &expires, &revokedAt, &consumedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrLeaseNotFound
+		}
+		return nil, fmt.Errorf("read lease: %w", err)
+	}
+	lease.ExpiresAt = expires
+	lease.Revoked = revokedAt.Valid
+	lease.Consumed = consumedAt.Valid
+	return &lease, nil
 }
