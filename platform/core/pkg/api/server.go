@@ -7611,7 +7611,17 @@ func (s *Server) handleAutoresearchLoopAction(w http.ResponseWriter, r *http.Req
 			sess = &session.Session{ID: engine.State().SessionID, TenantID: reservedTenant}
 		}
 	}
-	if !s.authorizeSessionRead(w, r, sess) {
+	if sess == nil {
+		// A-02: an unresolvable loop owner is operator-only in multi-lab;
+		// the zero-login single-lab flow keeps working.
+		if !s.singleTenantStore() {
+			callerTenant, _, code := s.checkAuth(r)
+			if code != http.StatusOK || callerTenant != "" {
+				WriteAPIError(w, "forbidden", "loop owner is unresolved: operator authority required", nil)
+				return
+			}
+		}
+	} else if !s.authorizeSessionRead(w, r, sess) {
 		return
 	}
 
@@ -7796,17 +7806,38 @@ func (s *Server) metasearchLoopTenant(loopID string) string {
 	return ""
 }
 
+// metasearchProposalOwner resolves a proposal's lab: the owner persisted at
+// creation wins; the loop row is only a legacy fallback. Empty means
+// unresolved (pruned loop / pre-owner row) and is operator-only.
+func (s *Server) metasearchProposalOwner(prop *metasearch.MetaProposal) string {
+	if prop == nil {
+		return ""
+	}
+	if prop.TenantID != "" {
+		return prop.TenantID
+	}
+	return s.metasearchLoopTenant(prop.LoopID)
+}
+
+// authorizeMetasearchProposal binds approve/reject/apply to the proposal's
+// lab. Fail-closed (A-02): an unresolved owner is operator-only, and a
+// non-OK caller auth is refused instead of passed through.
 func (s *Server) authorizeMetasearchProposal(w http.ResponseWriter, r *http.Request, proposalID string) bool {
 	callerTenant, _, code := s.checkAuth(r)
-	if code != http.StatusOK || callerTenant == "" {
-		return true
+	if code != http.StatusOK {
+		WriteAPIError(w, "unauthorized", "metasearch proposal actions require a session or the operator token", nil)
+		return false
+	}
+	if callerTenant == "" {
+		return true // operator bearer
 	}
 	prop, err := s.metaSearchEngine.GetProposal(proposalID)
 	if err != nil || prop == nil {
+		// The action itself reports 404; nothing is disclosed here.
 		return true
 	}
-	ownerTenant := s.metasearchLoopTenant(prop.LoopID)
-	if ownerTenant != "" && ownerTenant != callerTenant {
+	owner := s.metasearchProposalOwner(prop)
+	if owner == "" || owner != callerTenant {
 		WriteAPIError(w, "forbidden", "cross-tenant metasearch proposal refused", nil)
 		return false
 	}
@@ -7830,8 +7861,9 @@ func (s *Server) handleMetasearchProposals(w http.ResponseWriter, r *http.Reques
 	}
 	filtered := make([]*metasearch.MetaProposal, 0, len(all))
 	for _, prop := range all {
-		owner := s.metasearchLoopTenant(prop.LoopID)
-		if owner == "" || owner == callerTenant {
+		// Ownerless rows are operator-only: a lab never sees a proposal
+		// whose owner cannot be proven.
+		if s.metasearchProposalOwner(prop) == callerTenant {
 			filtered = append(filtered, prop)
 		}
 	}
