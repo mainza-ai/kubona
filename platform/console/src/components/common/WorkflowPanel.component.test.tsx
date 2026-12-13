@@ -100,3 +100,46 @@ describe('WorkflowPanel in a real browser', () => {
     expect(calls[1].body.approval_token).toBe('signed-token');
   });
 });
+
+describe('WorkflowPanel step cards (F-31)', () => {
+  it('reorders, edits and deletes steps without raw JSON typing', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => ({}) }));
+    const screen = await render(<WorkflowPanel sessionId="s1" />);
+    await screen.getByText(/Visual step builder/).click();
+
+    await screen.getByRole('button', { name: /Add step/ }).click();
+    await expect.poll(() => screen.container.querySelectorAll('[data-testid^="workflow-step-"]').length).toBe(2);
+
+    await screen.getByRole('button', { name: 'Move step 2 up' }).click();
+    const raw = (): string => (screen.container.querySelector('textarea') as HTMLTextAreaElement).value;
+    await expect.poll(() => JSON.parse(raw()).steps[0].id).toBe('s2');
+
+    await screen.getByRole('button', { name: 'Delete step 1' }).click();
+    await expect.poll(() => JSON.parse(raw()).steps.length).toBe(1);
+    expect(screen.container.querySelectorAll('[data-testid^="workflow-step-"]').length).toBe(1);
+  });
+
+  it('shows the full result payload, not a 400-char slice', async () => {
+    const wide = { workflow_id: 'wf-full', steps_completed: 1, spent_usd: 0, last_results: { note: 'x'.repeat(600) } };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      if (init?.method === 'POST' && path === '/api/workflows/plan') {
+        return { ok: true, status: 200, json: async () => PLAN };
+      }
+      if (init?.method === 'POST' && path === '/api/workflows/run') {
+        return { ok: true, status: 200, json: async () => wide };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+    const screen = await render(<WorkflowPanel sessionId="s1" />);
+    await screen.getByRole('button', { name: 'Run workflow…' }).click();
+    const dialog = await openConfirmDialog(screen);
+    await dialog.getByRole('textbox').fill('provider-audit');
+    const confirm = screen.getByRole('button', { name: 'Run workflow' });
+    await expect.poll(() => (confirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await confirm.click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Full result');
+    const pre = screen.container.querySelector('pre');
+    expect(pre?.textContent ?? '').toContain('x'.repeat(600));
+  });
+});
