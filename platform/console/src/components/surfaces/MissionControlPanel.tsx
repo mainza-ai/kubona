@@ -49,19 +49,19 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
   const missionsRef = useRef<Mission[]>([]);
   const visibleMissions = sessionId ? missions : [];
   const expandedStatus = visibleMissions.find((m) => m.mission_id === expandedId)?.status;
-  const objectiveIssue = (() => {
+  const objectiveTooLong = newObjective.trim().length > 500;
+  const objectiveWarning = (() => {
     const text = newObjective.trim();
     if (!text) return '';
-    if (text.length > 500) return 'Objectives are capped at 500 characters.';
     let depth = 0;
     for (const ch of text) {
       if (ch === '(') depth += 1;
       else if (ch === ')') {
         depth -= 1;
-        if (depth < 0) return 'Unbalanced parentheses: close every "(" before saving.';
+        if (depth < 0) return 'Warning: unbalanced parentheses (closing ) without an opening (). The raw objective is kept for audit.';
       }
     }
-    return depth !== 0 ? 'Unbalanced parentheses: close every "(" before saving.' : '';
+    return depth !== 0 ? 'Warning: unbalanced parentheses (an opening ( is never closed). The raw objective is kept for audit.' : '';
   })();
 
   useEffect(() => {
@@ -467,9 +467,12 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                 placeholder="e.g. Benchmark Weight-5 BB [[18,4,3]] under SI1000 p=0.003"
                 value={newObjective}
                 maxLength={500}
-                error={objectiveIssue || undefined}
+                error={objectiveTooLong ? 'Objectives are capped at 500 characters.' : undefined}
                 onChange={(e) => setNewObjective(e.target.value)}
               />
+              {objectiveWarning && (
+                <p role="status" className="text-caption text-warning-ink">{objectiveWarning}</p>
+              )}
             </div>
             <Select
               label="Domain"
@@ -499,7 +502,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
               size="compact"
               variant="primary"
               pending={busy}
-              disabled={!newObjective.trim() || Boolean(objectiveIssue)}
+              disabled={!newObjective.trim() || objectiveTooLong}
               onClick={() => void handleCreateMission()}
             >
               Save Mission Draft

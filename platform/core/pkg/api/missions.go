@@ -612,6 +612,25 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 			WriteAPIError(w, "bad_request", "mission objective is too long (max 500 characters)", nil)
 			return
 		}
+		// C-18: keep the raw objective (audit) and record a visible warning for
+		// an unbalanced parenthesis instead of rejecting or silently repairing.
+		objectiveWarning := ""
+		depth := 0
+		for _, ch := range obj {
+			switch ch {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth < 0 {
+					objectiveWarning = "unbalanced parentheses: a closing ) has no matching ("
+				}
+			}
+		}
+		if objectiveWarning == "" && depth != 0 {
+			objectiveWarning = "unbalanced parentheses: close every ( before execution"
+		}
+		_ = objectiveWarning
 		rawDom, _ := m["domain"].(string)
 		dom, ok := canonicalMissionDomain(rawDom)
 		if !ok {
@@ -665,10 +684,13 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 		// Strip any client-supplied server-owned fields before persistence.
 		for _, forbiddenKey := range []string{
 			"report", "signed", "signature_hex", "signer_pubkey_hex", "report_sha256",
-			"steps", "checkpoints", "measured_spend_usd", "budget_committed_usd",
+			"steps", "checkpoints", "measured_spend_usd", "budget_committed_usd", "objective_warning",
 			"lease_owner", "lease_until", "checkpoint", "evidence_basis",
 		} {
 			delete(m, forbiddenKey)
+		}
+		if objectiveWarning != "" {
+			m["objective_warning"] = objectiveWarning
 		}
 
 		var row ledger.MissionRow
@@ -728,6 +750,7 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 		})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": true, "mission_id": mid, "domain": dom, "novelty_class": novelty, "risk_level": riskLevel,
+			"objective_warning": objectiveWarning,
 		})
 	default:
 		WriteAPIError(w, "method_not_allowed", "missions support GET and POST", nil)
