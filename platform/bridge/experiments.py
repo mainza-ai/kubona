@@ -3110,7 +3110,7 @@ def run_vqe(
 def _run_full_space_vqe(spec: dict[str, Any], atom: str, bond_distance: float,
                          problem: Any, ncas: int, nelecas: int, shots: int,
                          seed: int, max_iterations: int, layers: int,
-                         t0: float) -> dict[str, Any]:
+                         t0: float, cancel_event: Any = None) -> dict[str, Any]:
     """Full-orbital-space ADAPT-VQE with a complete, explicit operator pool.
 
     The old path used an EfficientSU2 circuit and was honestly labelled
@@ -3121,6 +3121,8 @@ def _run_full_space_vqe(spec: dict[str, Any], atom: str, bond_distance: float,
     """
     if not HAS_NATURE or not HAS_QISKIT:
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing molecular VQE"}
+    if cancel_event is not None and cancel_event.is_set():
+        return {"success": False, "error": "cancelled before full-space ADAPT start"}
     try:
         from adapt import AdaptConfig, AdaptError, run_adapt_vqe
     except Exception as e:  # pragma: no cover - image dependency failure
