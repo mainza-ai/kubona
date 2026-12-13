@@ -126,6 +126,19 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
     { tier: 3, title: 'Tier 3 · Physical QPUs', desc: 'IBM Heron (wired); Quantinuum/Rigetti/IonQ/Braket catalog-only' },
   ];
 
+  const tierOf = (b: (typeof filteredBackends)[number]): number => {
+    const name = String(b.name || '').toLowerCase();
+    const type = String((b as { type?: string }).type || '').toLowerCase();
+    const jurisdiction = String(b.jurisdiction || '').toUpperCase();
+    if (jurisdiction === 'LOCAL' || jurisdiction === 'LOCAL_SOVEREIGN' || name.includes('local')) {
+      return type.includes('anneal') || name.includes('qec') ? 2 : 1;
+    }
+    if (name.startsWith('ibm') || type === 'qpu') return 3;
+    return 3;
+  };
+  const tierCount = (tier: number) => (tier === 0 ? 1 : filteredBackends.filter((b) => tierOf(b) === tier).length);
+
+
   return (
     <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-[var(--shadow-float)] p-7 space-y-6">
       {/* Serene Header */}
@@ -221,8 +234,8 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
               <p className="text-[12px] text-muted leading-tight font-sans">
                 {t.desc}
               </p>
-              <p className="text-[12px] font-mono text-faint" title="Tier list is vendor-declared until live canary data backs it">
-                declared — not live canary data
+              <p data-testid={`tier-count-${t.tier}`} className="text-[12px] font-mono text-faint" title="Tier list is vendor-declared until live canary data backs it">
+                {tierCount(t.tier)} backend{tierCount(t.tier) === 1 ? '' : 's'} in view · declared — not live canary data
               </p>
             </div>
           ))}
@@ -286,11 +299,11 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
               {filteredBackends.map((backend) => (
                 <tr key={backend.name} className="border-t border-border">
                   <th scope="row" className="py-1.5 pr-3 font-sans font-medium text-text">{backend.name}</th>
-                  <td className="py-1.5 pr-3">{typeof backend.qubits === 'number' ? backend.qubits : '—'}</td>
+                  <td className="py-1.5 pr-3">{typeof backend.qubits === 'number' ? backend.qubits : <span className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-muted" title="Qubit count not reported by this backend">N/A</span>}</td>
                   <td className="py-1.5 pr-3">
                     {typeof backend.queue_depth === 'number'
                       ? `${backend.queue_depth}${typeof backend.queue_eta_s === 'number' ? ` · ~${Math.round(backend.queue_eta_s)}s ETA` : backend.queue_eta_reason ? ' · ETA unknown' : ''}`
-                      : '—'}
+                      : <span className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-muted" title="Queue depth is not reported by this backend">N/A</span>}
                   </td>
                   <td className="py-1.5 pr-3" title={backend.fidelity_source || undefined}>
                     {typeof backend.calibration_age_hours === 'number'

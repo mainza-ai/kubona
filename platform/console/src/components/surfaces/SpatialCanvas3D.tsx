@@ -15,6 +15,8 @@ import {
   Camera
 } from 'lucide-react';
 import { CampaignState } from '@/types';
+import { admetGeometry, builtinGeometry, builtinKey, type MoleculeGeometry } from '@/lib/molecule-geometry';
+import { QecLerTerrain } from './QecLerTerrain';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import {
   appendLedgerEvent,
@@ -32,6 +34,7 @@ import {
   sealPrediction,
   uploadObservatoryAsset,
   lensImageProxyUrl,
+  fetchMolecularADMET,
 } from '@/lib/api';
 import { ghostBandHeights, replayFrame } from '@/lib/vault-view';
 import { createFpsAccumulator, pixelRatioStepDown, pixelRatioStepUp, COARSE_DPR_CAP, DESKTOP_DPR_CAP, type FpsAccumulator } from '@/lib/fps';
@@ -108,26 +111,13 @@ export function pesMarkerCoordinates(points: Array<{ bond_distance: number; ener
 // F-16: small deterministic ball-and-stick geometry for the target molecule.
 // H2O uses the experimental 104.5° angle rather than a linear stand-in.
 export function moleculeGeometry(system: string | undefined): { atoms: Array<{ element: string; x: number; y: number; z: number }>; bonds: Array<[number, number]> } {
-  const key = String(system || '').toUpperCase();
-  if (key.includes('H2O')) {
-    const half = (104.5 / 2) * (Math.PI / 180);
-    const len = 0.96;
-    return {
-      atoms: [
-        { element: 'O', x: 0, y: 0, z: 0 },
-        { element: 'H', x: Math.sin(half) * len, y: Math.cos(half) * len, z: 0 },
-        { element: 'H', x: -Math.sin(half) * len, y: Math.cos(half) * len, z: 0 },
-      ],
-      bonds: [[0, 1], [0, 2]],
-    };
-  }
-  if (key.includes('LIH')) {
-    return { atoms: [{ element: 'Li', x: -0.8, y: 0, z: 0 }, { element: 'H', x: 0.8, y: 0, z: 0 }], bonds: [[0, 1]] };
-  }
-  if (key.includes('BEH2')) {
-    return { atoms: [{ element: 'Be', x: 0, y: 0, z: 0 }, { element: 'H', x: -1.3, y: 0, z: 0 }, { element: 'H', x: 1.3, y: 0, z: 0 }], bonds: [[0, 1], [0, 2]] };
-  }
-  return { atoms: [{ element: 'H', x: -0.37, y: 0, z: 0 }, { element: 'H', x: 0.37, y: 0, z: 0 }], bonds: [[0, 1]] };
+  const key = builtinKey(system);
+  const geom = key ? builtinGeometry(key) : null;
+  if (!geom) return { atoms: [], bonds: [] };
+  return {
+    atoms: geom.atoms.map((a) => ({ element: a.element, x: a.x, y: a.y, z: a.z ?? 0 })),
+    bonds: geom.bonds,
+  };
 }
 
 export interface SpatialCanvas3DProps {
@@ -244,7 +234,24 @@ export function SpatialCanvas3D({
 
   // Target system & equilibrium parameters (single source of truth:
   // @/lib/morse — shared with the 2D workbench so both surfaces agree).
-  const targetSystem = campaign?.target_system || 'No target';
+  const targetSystem = campaign?.target_system || 'No target';  const qecMode = useMemo(
+    () => /qec|surface code|logical|stabilizer|magic state|repetition code/i.test(`${campaign?.target_system ?? ''} ${campaign?.research_goal ?? ''}`)
+      || (campaign?.experiments ?? []).some((e) => String(e.kind).startsWith('qec')),
+    [campaign?.target_system, campaign?.research_goal, campaign?.experiments],
+  );
+  const [smilesGeom, setSmilesGeom] = useState<MoleculeGeometry | null>(null);
+  useEffect(() => {
+    const smiles = String(campaign?.smiles ?? '').trim();
+    const hasBuiltin = Boolean(builtinKey(campaign?.target_system));
+    let live = true;
+    if (!smiles || hasBuiltin) {
+      queueMicrotask(() => { if (live) setSmilesGeom(null); });
+      return () => { live = false; };
+    }
+    void fetchMolecularADMET(smiles).then((payload) => { if (live) setSmilesGeom(admetGeometry(payload)); }).catch(() => {});
+    return () => { live = false; };
+  }, [campaign?.smiles, campaign?.target_system]);
+
   const equilibriumR = useMemo(() => {
     if (campaign?.quantum_factors?.bond_distance) return campaign.quantum_factors.bond_distance;
     return equilibriumBondDistanceAngstrom(campaign?.target_system);
@@ -1435,7 +1442,8 @@ export function SpatialCanvas3D({
         else mat?.dispose?.();
       });
     }
-    const geo = moleculeGeometry(campaign?.target_system);
+    const geo = smilesGeom ? { atoms: smilesGeom.atoms.map((a) => ({ element: a.element, x: a.x, y: a.y, z: a.z ?? 0 })), bonds: smilesGeom.bonds } : moleculeGeometry(campaign?.target_system);
+    if (geo.atoms.length === 0) return;
     const group = new THREE.Group();
     group.name = 'molecule-ball-stick';
     const colors: Record<string, number> = { H: 0xffffff, O: 0xff4444, Li: 0xaa66ff, Be: 0x44cc88, C: 0x666666, N: 0x4466ff };
@@ -1474,7 +1482,15 @@ export function SpatialCanvas3D({
         else mat?.dispose?.();
       });
     };
-  }, [campaign?.target_system]);
+  }, [campaign?.target_system, smilesGeom]);
+
+  if (qecMode) {
+    return (
+      <div className="relative flex-1 my-4" data-testid="qec-observatory-mode">
+        <QecLerTerrain sessionId={campaign?.session_id} target={targetSystem} />
+      </div>
+    );
+  }
 
   // Wave-3 fail-closed: renderer creation threw or the GPU context was
   // lost. Render the panel INSTEAD of the canvas + live HUD — a blank

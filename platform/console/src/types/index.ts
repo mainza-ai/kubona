@@ -61,6 +61,8 @@ export interface TribunalTurn {
   content: string;
   verdict: string;
   timestamp?: string;
+  /** Debate round; absent on legacy transcripts, inferred from turn_index. */
+  round?: number;
 }
 
 export interface TribunalResult {

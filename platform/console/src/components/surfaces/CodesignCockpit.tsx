@@ -6,6 +6,7 @@ import type { CodesignBudgetResult, CodesignFamiliesResult, CodesignFrontierResu
 import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
+import { Field, Select } from '@/components/ui/Forms';
 import { fetchQecRuns, type QecRunRecord } from '@/domain/research';
 import { Button } from '@/components/ui/Button';
 import type { ChartSpec } from '@/components/data/chart';
@@ -116,6 +117,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   // PC-5: Custom Truth-Table Builder + Pack Promotion state
   const [useTruthTable, setUseTruthTable] = useState(false);
   const [ttInputs, setTtInputs] = useState('2');
+  const [ttOutputs, setTtOutputs] = useState('1');
   const [ttBits, setTtBits] = useState('0,0,0,1');
   const [promotePackName, setPromotePackName] = useState('');
   const [promoteAnchorRef, setPromoteAnchorRef] = useState('');
@@ -317,21 +319,36 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
       const truthTablePayload = (() => {
         if (!useTruthTable) return { spec_kind: evalSpec };
         const nIn = Number(ttInputs);
-        const rows = ttBits.split(/[,\s]+/).filter(Boolean).map((x) => Number(x));
-        if (!Number.isInteger(nIn) || nIn < 1 || nIn > 4 || rows.length !== (1 << nIn) || rows.some((v) => v !== 0 && v !== 1)) {
-          throw new Error(`Truth table requires 2^${nIn} binary entries (0 or 1).`);
+        const nOut = Number(ttOutputs);
+        const rawRows = ttBits.split(/[;\s]+/).map((r) => r.trim()).filter(Boolean);
+        // Accept both the legacy flat list (m=1) and whitespace-separated
+        // per-row groups (m>1): "0,1 1,0 0,0 1,1".
+        const groups = nOut === 1
+          ? ttBits.split(/[,\s]+/).filter(Boolean).map((x) => [x])
+          : rawRows.map((r) => r.split(/[,\s]+/).filter(Boolean));
+        if (!Number.isInteger(nIn) || nIn < 1 || nIn > 4 || !Number.isInteger(nOut) || nOut < 1 || nOut > 4) {
+          throw new Error('Truth table requires 1–4 inputs and 1–4 outputs.');
         }
+        if (groups.length !== (1 << nIn) || groups.some((g) => g.length !== nOut)) {
+          throw new Error(`Truth table requires 2^${nIn} rows with ${nOut} output bit(s) each.`);
+        }
+        if (groups.some((g) => g.some((v) => v !== '0' && v !== '1'))) {
+          throw new Error('Truth table entries must be binary (0 or 1).');
+        }
+        const outputQubits = Array.from({ length: nOut }, (_, o) => nIn + o);
         const table: Record<string, { out: Record<string, number> }> = {};
-        for (let idx = 0; idx < rows.length; idx += 1) {
+        for (let idx = 0; idx < groups.length; idx += 1) {
           const bits = idx.toString(2).padStart(nIn, '0');
-          table[bits] = { out: { [String(nIn)]: rows[idx] } };
+          const out: Record<string, number> = {};
+          outputQubits.forEach((q, o) => { out[String(q)] = Number(groups[idx][o]); });
+          table[bits] = { out };
         }
         return {
           spec_kind: 'table',
           spec_table: {
-            num_qubits: nIn + 1,
+            num_qubits: nIn + nOut,
             inputs: Array.from({ length: nIn }, (_, b) => b),
-            outputs: [nIn],
+            outputs: outputQubits,
             table,
           },
         };
@@ -788,12 +805,46 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
               Inputs (1–4)
               <input aria-label="Truth table inputs" value={ttInputs} onChange={(e) => setTtInputs(e.target.value)} className="w-14 rounded bg-surface border border-border px-1.5 py-0.5 font-mono text-text" />
             </label>
+            <label className="flex items-center gap-1 text-muted">
+              Outputs (1–4)
+              <input aria-label="Truth table outputs" value={ttOutputs} onChange={(e) => setTtOutputs(e.target.value)} className="w-14 rounded bg-surface border border-border px-1.5 py-0.5 font-mono text-text" />
+            </label>
             <label className="flex flex-1 items-center gap-1 text-muted min-w-[180px]">
-              Output bits (comma-separated)
-              <input aria-label="Truth table bits" value={ttBits} onChange={(e) => setTtBits(e.target.value)} placeholder="0,0,0,1" className="flex-1 rounded bg-surface border border-border px-2 py-0.5 font-mono text-text" />
+              Output bits per row
+              <input aria-label="Truth table bits" value={ttBits} onChange={(e) => setTtBits(e.target.value)} placeholder="0,1 1,0 0,0 1,1" className="flex-1 rounded bg-surface border border-border px-2 py-0.5 font-mono text-text" />
             </label>
           </div>
         )}
+        {useTruthTable && (() => {
+          const nIn = Number(ttInputs);
+          const nOut = Number(ttOutputs);
+          if (!Number.isInteger(nIn) || nIn < 1 || nIn > 4 || !Number.isInteger(nOut) || nOut < 1 || nOut > 4) return null;
+          const rows = ttBits.split(/[;\s]+/).map((r) => r.trim()).filter(Boolean);
+          const groups = nOut === 1
+            ? ttBits.split(/[,\s]+/).filter(Boolean).map((x) => [x])
+            : rows.map((r) => r.split(/[,\s]+/).filter(Boolean));
+          if (groups.length !== (1 << nIn) || groups.some((g) => g.length !== nOut)) return null;
+          return (
+            <div className="mt-2 overflow-x-auto rounded-control border border-border bg-surface p-2" data-testid="truth-table-grid">
+              <table className="font-mono text-caption text-text">
+                <thead>
+                  <tr className="text-muted">
+                    {Array.from({ length: nIn }, (_, i) => <th key={`in-${i}`} className="px-1">in{i}</th>)}
+                    {Array.from({ length: nOut }, (_, o) => <th key={`out-${o}`} className="px-1">out{nIn + o}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.map((g, idx) => (
+                    <tr key={`row-${idx}`}>
+                      {idx.toString(2).padStart(nIn, '0').split('').map((b, i) => <td key={`b-${i}`} className="px-1 text-center">{b}</td>)}
+                      {g.map((b, o) => <td key={`o-${o}`} className="px-1 text-center">{b}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
         <details className="mt-2 rounded-control border border-border bg-field px-2.5 py-1.5 text-[12px]">
           <summary className="cursor-pointer font-medium text-text">Import OpenQASM / Gate List → Artifact JSON</summary>
           <div className="mt-2 space-y-1.5">
@@ -1131,20 +1182,40 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                 <option key={name} value={name} className="bg-surface text-text">{name}</option>
               ))}
             </select>
-            <input
-              aria-label="Anchor ref"
-              placeholder="anchor_ref (e.g. fci_sha256)"
-              value={promoteAnchorRef}
-              onChange={(e) => setPromoteAnchorRef(e.target.value)}
-              className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
-            />
-            <input
-              aria-label="Proof ref"
-              placeholder="proof_ref (e.g. drat_sha256)"
-              value={promoteProofRef}
-              onChange={(e) => setPromoteProofRef(e.target.value)}
-              className="rounded-control-compact bg-field border border-border px-2 py-1 font-mono text-text"
-            />
+            {recentRuns.length > 0 ? (
+              <Select
+                label="Anchor run (ledger)"
+                hideLabel
+                value={promoteAnchorRef}
+                onChange={(e) => setPromoteAnchorRef(e.target.value)}
+                options={[
+                  { value: '', label: 'anchor_ref (resolved ledger run)…' },
+                  ...recentRuns.map((r) => ({
+                    value: String(r.run_id ?? ''),
+                    label: `${String(r.run_id ?? '')} · ${String(r.spec_kind ?? 'run')}${r.valid === true ? ' · valid' : ''}`,
+                  })),
+                ]}
+              />
+            ) : (
+              <Field label="Anchor ref" hideLabel placeholder="anchor_ref (run id)" value={promoteAnchorRef} onChange={(e) => setPromoteAnchorRef(e.target.value)} />
+            )}
+            {recentRuns.some((r) => r.valid === true) ? (
+              <Select
+                label="Proof run (ledger, verified)"
+                hideLabel
+                value={promoteProofRef}
+                onChange={(e) => setPromoteProofRef(e.target.value)}
+                options={[
+                  { value: '', label: 'proof_ref (verified ledger run)…' },
+                  ...recentRuns.filter((r) => r.valid === true).map((r) => ({
+                    value: String(r.run_id ?? ''),
+                    label: `${String(r.run_id ?? '')} · ${String(r.spec_kind ?? 'run')} · verified`,
+                  })),
+                ]}
+              />
+            ) : (
+              <Field label="Proof ref" hideLabel placeholder="proof_ref (verified run id)" value={promoteProofRef} onChange={(e) => setPromoteProofRef(e.target.value)} />
+            )}
             <button
               type="button"
               disabled={promoteBusy || !promoteAnchorRef.trim() || !promoteProofRef.trim()}

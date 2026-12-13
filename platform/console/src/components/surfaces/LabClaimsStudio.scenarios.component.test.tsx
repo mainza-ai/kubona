@@ -264,6 +264,35 @@ describe('LabClaimsStudio recording', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('subject is required');
   });
 
+  it('switches to chemistry conditions and lists non-QEC settled evidence', async () => {
+    const calls = installFetch({
+      jobs: [
+        { id: 'job-qec-1', session_id: 's1', status: 'completed', job_type: 'qec_memory_sim', params_json: {}, result_json: {}, created_at: '2026-12-01T00:00:00Z' },
+        { id: 'job-vqe-1', session_id: 's1', status: 'JOB_STATUS_COMPLETED', job_type: 'vqe_run', params_json: {}, result_json: {}, created_at: '2026-12-01T00:00:00Z' },
+      ],
+    });
+    const screen = await render(<LabClaimsStudio sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('vqe_run job · job-vqe-1');
+    await userEvent.selectOptions(fieldByLabel(screen.container, 'Add settled QEC run') as HTMLSelectElement, 'job-vqe-1');
+
+    await userEvent.fill(fieldByLabel(screen.container, 'Subject')!, 'h2_vqe');
+    await userEvent.selectOptions(fieldByLabel(screen.container, 'Condition domain') as HTMLSelectElement, 'chemistry');
+    await userEvent.fill(fieldByLabel(screen.container, 'Condition: molecule')!, 'H2O');
+    await userEvent.fill(fieldByLabel(screen.container, 'Condition: bond distance (Å)')!, '0.96');
+    await userEvent.fill(fieldByLabel(screen.container, 'Condition: basis')!, 'sto-3g');
+    await userEvent.fill(fieldByLabel(screen.container, 'Value')!, '-75.0');
+    await userEvent.fill(fieldByLabel(screen.container, 'Shots')!, '2048');
+    await userEvent.click(buttonByText(screen.container, 'Record & Classify Claim')!);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const posted = calls.find((c) => c.method === 'POST' && c.path === '/api/qec/claims');
+    expect(posted?.body).toMatchObject({
+      subject: 'h2_vqe',
+      evidence_run_ids: ['job-vqe-1'],
+      conditions: { molecule: 'H2O', bond_distance: 0.96, basis: 'sto-3g' },
+    });
+  });
+
   it('adds a settled run to the evidence list from the picker', async () => {
     const calls = installFetch();
     const screen = await render(<LabClaimsStudio sessionId="s1" />);

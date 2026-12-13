@@ -16,7 +16,8 @@ describe('moleculeGeometry', () => {
     expect(g.bonds).toEqual([[0, 1], [0, 2]]);
   });
 
-  it('falls back to H2 for an unknown target', () => {
-    expect(moleculeGeometry('unknown').atoms.map((a) => a.element)).toEqual(['H', 'H']);
+  it('refuses an unknown target instead of substituting H2', () => {
+    expect(moleculeGeometry('unknown').atoms).toEqual([]);
+    expect(moleculeGeometry('QEC surface d5').atoms).toEqual([]);
   });
 });

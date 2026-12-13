@@ -15,6 +15,7 @@ import { CryptographicMandateCardWidget } from '@/components/widgets/Cryptograph
 import { useQuantumSettingsProjection } from '@/domain/useQuantumSettingsProjection';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Forms';
+import { CircuitDiagram } from '@/components/common/CircuitDiagram';
 
 const BELL_QASM = `OPENQASM 2.0;
 include "qelib1.inc";
@@ -61,6 +62,27 @@ export function QuantumDispatch({
   const [shots, setShots] = useState(1024);
   const [jurisdictions, setJurisdictions] = useState('US, UK, EU, CA, DE');
   const [exportClass, setExportClass] = useState('allied');
+  const defaultsApplied = useRef(false);
+  useEffect(() => {
+    if (defaultsApplied.current) return;
+    const sj = quantumSettings?.settings?.default_jurisdictions;
+    const se = quantumSettings?.settings?.default_export_class;
+    // Defer to a microtask so the async settings read never triggers a
+    // synchronous cascading render inside the effect body.
+    queueMicrotask(() => {
+      if (defaultsApplied.current) return;
+      let applied = false;
+      if (Array.isArray(sj)) {
+        setJurisdictions(sj.filter((x): x is string => typeof x === 'string').join(', '));
+        applied = true;
+      }
+      if (typeof se === 'string' && se) {
+        setExportClass(se);
+        applied = true;
+      }
+      if (applied) defaultsApplied.current = true;
+    });
+  }, [quantumSettings?.settings]);
   const [estimating, setEstimating] = useState(false);
   const [estimate, setEstimate] = useState<Record<string, unknown> | null>(null);
   const [fidelity, setFidelity] = useState<Record<string, unknown> | null>(null);
@@ -454,6 +476,14 @@ export function QuantumDispatch({
           spellCheck={false}
           className="w-full bg-field border border-border rounded-row px-3 py-2 text-text font-mono text-[12px]"
         />
+        {!isQuboModality && qasm.trim() && (
+          <div className="rounded-row border border-border bg-surface p-2" data-testid="quantum-circuit-preview">
+            <div className="text-caption font-semibold text-text">Circuit preview</div>
+            <div className="mt-1 overflow-x-auto">
+              <CircuitDiagram qasm={qasm} ariaLabel="Quantum dispatch circuit preview" />
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center space-x-3">

@@ -1,5 +1,5 @@
 {
-  "total": 345,
+  "total": 348,
   "files": {
     "platform/console/src/app/page.tsx": 2,
     "platform/console/src/components/CopilotDrawer.tsx": 2,
@@ -28,7 +28,7 @@
     "platform/console/src/components/sovereign/WidgetStage.tsx": 3,
     "platform/console/src/components/surfaces/CodesignCockpit.tsx": 2,
     "platform/console/src/components/surfaces/CognitiveMesh.tsx": 1,
-    "platform/console/src/components/surfaces/DiscoveryRigorPanel.tsx": 10,
+    "platform/console/src/components/surfaces/DiscoveryRigorPanel.tsx": 12,
     "platform/console/src/components/surfaces/EpistemicManifold.tsx": 13,
     "platform/console/src/components/surfaces/EpistemicTribunalRoom.tsx": 3,
     "platform/console/src/components/surfaces/FleetRadar.tsx": 8,
@@ -43,7 +43,7 @@
     "platform/console/src/components/surfaces/ResearchMapPanel.tsx": 5,
     "platform/console/src/components/surfaces/ResearchPipelinePanel.tsx": 2,
     "platform/console/src/components/surfaces/ResultsStudio.tsx": 25,
-    "platform/console/src/components/surfaces/SpatialCanvas.tsx": 15,
+    "platform/console/src/components/surfaces/SpatialCanvas.tsx": 16,
     "platform/console/src/components/surfaces/SpatialCanvas3D.tsx": 17,
     "platform/console/src/components/widgets/ConformalIntervalWidget.tsx": 3,
     "platform/console/src/components/widgets/CryptographicMandateCardWidget.tsx": 2,

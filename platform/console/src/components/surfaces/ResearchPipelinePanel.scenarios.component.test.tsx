@@ -114,7 +114,13 @@ function installFetch(overrides: {
     if (/^\/api\/sessions\/s1\/plans\/[^/]+$/.test(path) && method === 'PATCH') return ok({ ok: true, id: 'plan-1', status: 'approved' });
     if (/^\/api\/sessions\/s1\/plans\/[^/]+\/execute$/.test(path)) return ok({ plan: PLANS[1], job_id: 'job-1', status: 'running' });
     if (path === '/api/sessions/s1/research-graph') return ok(graph);
-    if (path === '/api/sessions/s1/lab-knowledge') return ok({ tenant_id: 'default', entries: knowledge });
+    if (path === '/api/sessions/s1/lab-knowledge' && method === 'GET') return ok({ tenant_id: 'default', entries: knowledge });
+    if (path === '/api/sessions/s1/lab-knowledge' && method === 'POST') {
+      return ok({ ok: true, entry: { id: 'k-new', kind: (body as Record<string, unknown>)?.kind, title: 'Curator note', statement: 'Curator statement' } });
+    }
+    if (path === '/api/sessions/s1/lab-knowledge/k1' && method === 'DELETE') {
+      return ok({ ok: true, entry: { id: 'k1', kind: 'negative_result', title: 'ZNE did not separate', statement: 'Intervals overlap.' } });
+    }
     if (path === '/api/jobs') return ok({ total: 0, ...(jobs as Record<string, unknown>) });
     return bad(404, { message: 'unavailable' });
   });
@@ -125,6 +131,12 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement |
   return Array.from(container.querySelectorAll('button')).find((button) =>
     (button.textContent ?? '').trim().toLowerCase().includes(text.toLowerCase())
   ) as HTMLButtonElement | undefined;
+}
+
+function buttonsByText(container: HTMLElement, text: string): HTMLButtonElement[] {
+  return Array.from(container.querySelectorAll('button')).filter((button) =>
+    (button.textContent ?? '').trim().toLowerCase().includes(text.toLowerCase())
+  ) as HTMLButtonElement[];
 }
 
 function buttonByExactText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
@@ -217,6 +229,16 @@ describe('ResearchPipelinePanel populated scenarios', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('Pre-registered plan plan-new created');
   });
 
+  it('renders more than 36 research nodes through the shared DAG layout', async () => {
+    const nodes = Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, kind: i % 2 ? 'plan' : 'hypothesis', label: `node ${i}` }));
+    const edges = Array.from({ length: 39 }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}`, relation: 'supports' }));
+    installFetch({ graph: { nodes, edges } });
+    const screen = await render(<ResearchPipelinePanel sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Research Graph');
+    await userEvent.click(buttonByText(screen.container, 'Research Graph')!);
+    await expect.poll(() => screen.container.querySelectorAll('[data-node]').length).toBe(40);
+  });
+
   it('opens the spec fields per method and switches methods', async () => {
     installFetch();
     const screen = await render(<ResearchPipelinePanel sessionId="s1" />);
@@ -280,6 +302,38 @@ describe('ResearchPipelinePanel graph and knowledge tabs', () => {
     await userEvent.click(buttonByExactText(screen.container, 'Search')!);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls.some((c) => c.url.searchParams.get('q') === 'CDR')).toBe(true);
+  });
+
+  it('creates and retracts lab knowledge through the tenant route', async () => {
+    const calls = installFetch();
+    const screen = await render(<ResearchPipelinePanel sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Lab Knowledge (2)');
+    await userEvent.click(buttonByText(screen.container, 'Lab Knowledge (2)')!);
+    await userEvent.fill(fieldByLabel(screen.container, 'Title')!, 'Curator note');
+    await userEvent.fill(fieldByLabel(screen.container, 'Statement')!, 'The d=5 surface reproduces at 2048 shots.');
+    await userEvent.click(buttonByText(screen.container, 'Record knowledge')!);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Recorded lab knowledge k-new');
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/s1/lab-knowledge');
+    expect(post?.body).toMatchObject({ kind: 'negative_result', statement: 'The d=5 surface reproduces at 2048 shots.' });
+
+    await userEvent.click(buttonsByText(screen.container, 'Retract')[0]!);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Retracted lab knowledge k1');
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/sessions/s1/lab-knowledge/k1')).toBe(true);
+  });
+
+  it('edits a QEC plan spec without falling back to H2', async () => {
+    const calls = installFetch();
+    const screen = await render(<ResearchPipelinePanel sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Plans (3)');
+    await userEvent.click(buttonByText(screen.container, 'Plans (3)')!);
+    await userEvent.selectOptions(fieldByLabel(screen.container, 'Method') as HTMLSelectElement, 'qec_memory_sim');
+    await userEvent.fill(fieldByLabel(screen.container, 'Spec overrides (JSON, optional)')!, '{"code_family":"surface_d5","distance":5,"decoder":"bplsd","shots":4096}');
+    await userEvent.click(buttonByText(screen.container, 'Register plan')!);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Pre-registered plan plan-new created');
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/s1/plans');
+    const spec = (post?.body as Record<string, unknown>)?.spec as Record<string, unknown>;
+    expect(spec).toMatchObject({ kind: 'qec_memory_sim', code_family: 'surface_d5', distance: 5, decoder: 'bplsd', shots: 4096 });
+    expect(spec.molecule).toBeUndefined();
   });
 
   it('renders QEC claims from recorded jobs and the empty graph state', async () => {

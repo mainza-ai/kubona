@@ -165,6 +165,30 @@ describe('SpatialCanvas Depth 1 in a real browser', () => {
   });
 });
 
+describe('SpatialCanvas multi-atom geometry (F-15)', () => {
+  it('renders H2O as three atoms with the experimental angle', async () => {
+    installCanvasFetch(ADMET_LIH);
+    const screen = await render(<SpatialCanvas campaign={campaign({
+      ...H2_ANCHORED,
+      target_system: 'H2O',
+      quantum_factors: { target_molecule: 'H2O', molecular_formula: 'H2O', bond_distance: 0.96 },
+    })} />);
+    await expect.poll(() => screen.container.querySelector('[data-testid="multi-atom-geometry"]')).toBeTruthy();
+    expect(screen.container.querySelectorAll('[data-testid="multi-atom-geometry"] circle')).toHaveLength(3);
+    expect(screen.container.textContent ?? '').toContain('H–O–H 104.5°');
+  });
+
+  it('refuses an unknown non-chemical target instead of substituting H2', async () => {
+    installCanvasFetch(ADMET_LIH);
+    const screen = await render(<SpatialCanvas campaign={campaign({
+      ...H2_ANCHORED,
+      target_system: 'QEC surface d5',
+      quantum_factors: { target_molecule: '', molecular_formula: '', bond_distance: 0.96 },
+    })} />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('unsupported target');
+  });
+});
+
 describe('SpatialCanvas progressive disclosure in a real browser', () => {
   it('switches Depth 2 (Quantum Circuit) and Depth 3 (Integrals) by real clicks', async () => {
     installCanvasFetch(ADMET_LIH);

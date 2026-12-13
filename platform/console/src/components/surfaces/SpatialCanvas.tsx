@@ -5,7 +5,9 @@ import dynamic from 'next/dynamic';
 import { Atom, Code, Copy, Check, Orbit } from 'lucide-react';
 import { CampaignState } from '@/types';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
+import { admetGeometry, builtinGeometry, builtinKey, bondAngle, parseXyz, project2D, type MoleculeGeometry } from '@/lib/molecule-geometry';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import { TextArea } from '@/components/ui/Forms';
 import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
 
@@ -127,6 +129,40 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
 
   const bondDistance = userBondDistance ?? (campaignBondDist || equilibriumR);
   const setBondDistance = (val: number) => setUserBondDistance(val);
+  // F-15: multi-atom geometry from a recorded optimized structure, exact
+  // built-ins, an explicit XYZ block, or RDKit 2D depiction for a SMILES.
+  const [smilesGeometry, setSmilesGeometry] = useState<MoleculeGeometry | null>(null);
+  const [geometryError, setGeometryError] = useState<string | null>(null);
+  const builtinMol = useMemo(
+    () => builtinKey(campaign?.target_system, campaign?.quantum_factors?.target_molecule),
+    [campaign?.target_system, campaign?.quantum_factors?.target_molecule],
+  );
+  const [xyzText, setXyzText] = useState('');
+  const xyzMol = useMemo(() => parseXyz(xyzText), [xyzText]);
+  useEffect(() => {
+    const smiles = String(campaign?.smiles ?? '').trim();
+    let live = true;
+    if (!smiles || builtinMol || xyzMol) {
+      queueMicrotask(() => { if (live) setSmilesGeometry(null); });
+      return () => { live = false; };
+    }
+    void fetchMolecularADMET(smiles).then((payload) => {
+      if (!live) return;
+      const geom = admetGeometry(payload);
+      setSmilesGeometry(geom);
+      setGeometryError(geom ? null : 'The chemistry bridge returned no geometry for this SMILES.');
+    }).catch(() => { if (live) setGeometryError('The chemistry bridge did not return a geometry for this SMILES.'); });
+    return () => { live = false; };
+  }, [campaign?.smiles, builtinMol, xyzMol]);
+  const moleculeGeom = useMemo(
+    () => (builtinMol ? builtinGeometry(builtinMol) : null) ?? xyzMol ?? smilesGeometry,
+    [builtinMol, xyzMol, smilesGeometry],
+  );
+  const h2oAngle = useMemo(
+    () => (moleculeGeom && moleculeGeom.atoms.length === 3 ? bondAngle(moleculeGeom, 1, 0, 2) : null),
+    [moleculeGeom],
+  );
+
 
   const [disclosureDepth, setDisclosureDepth] = useState<1 | 2 | 3>(1);
   const [circuitViewMode, setCircuitViewMode] = useState<'schematic' | 'qasm' | 'diagram'>('schematic');
@@ -139,8 +175,13 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
     if (!sid || vqeBusy) return;
     setVqeBusy(true);
     setVqeNotice(null);
-    const rawMol = (campaign?.quantum_factors?.target_molecule || campaign?.target_system || 'H2').toUpperCase();
-    const molecule = rawMol.includes('LIH') ? 'LiH' : rawMol.includes('BEH2') ? 'BeH2' : rawMol.includes('H2O') ? 'H2O' : 'H2';
+    const rawMol = (campaign?.quantum_factors?.target_molecule || campaign?.target_system || '').toUpperCase();
+    const molecule = rawMol.includes('LIH') ? 'LiH' : rawMol.includes('BEH2') ? 'BeH2' : rawMol.includes('H2O') ? 'H2O'
+      : (rawMol === '' || rawMol === 'H2' || rawMol === 'H₂' || rawMol.includes('HYDROGEN')) ? 'H2' : '';
+    if (!molecule) {
+      setVqeNotice(`Unsupported molecule ${rawMol || '(none)'}: refusing to dispatch a VQE run rather than substituting H2.`);
+      return;
+    }
     const rVal = Number(bondDistance.toFixed(4));
     try {
       const res = await runExperiment(
@@ -776,33 +817,77 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
               style={{ width: `${atomOffset}px` }}
             />
 
-            {/* Left Nucleus */}
-            <div 
-              className="absolute flex flex-col items-center transform -translate-x-1/2 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-200"
-              style={{ left: `calc(50% - ${atomOffset / 2}px)` }}
-            >
-              <div className="w-14 h-14 rounded-capsule bg-gradient-to-br from-cyan-500 to-blue-600 shadow-xl flex items-center justify-center text-on-accent font-bold text-body-large border-2 border-border-strong">
-                {atom1}
+            {moleculeGeom && moleculeGeom.atoms.length > 2 ? (
+              <svg
+                viewBox="0 0 384 180"
+                width={384}
+                height={180}
+                role="img"
+                aria-label={`${systemDisplayName} ${moleculeGeom.atoms.length}-atom geometry`}
+                data-testid="multi-atom-geometry"
+                className="relative z-10"
+              >
+                {moleculeGeom.bonds.map(([a, b], i) => {
+                  const pa = project2D(moleculeGeom, 384, 180)[a];
+                  const pb = project2D(moleculeGeom, 384, 180)[b];
+                  if (!pa || !pb) return null;
+                  return <line key={`bond-${i}`} x1={pa.px} y1={pa.py} x2={pb.px} y2={pb.py} stroke="currentColor" strokeOpacity="0.55" strokeWidth="3" />;
+                })}
+                {project2D(moleculeGeom, 384, 180).map((a, i) => (
+                  <g key={`atom-${i}`}>
+                    <circle cx={a.px} cy={a.py} r={a.element === 'H' ? 12 : 18} className="fill-info-wash" stroke="currentColor" strokeOpacity="0.65" />
+                    <text x={a.px} y={a.py + 4} textAnchor="middle" className="fill-current font-mono text-caption font-semibold">{a.element}</text>
+                  </g>
+                ))}
+              </svg>
+            ) : moleculeGeom ? (
+              <>
+                <div
+                  className="absolute flex flex-col items-center transform -translate-x-1/2 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-200"
+                  style={{ left: `calc(50% - ${atomOffset / 2}px)` }}
+                >
+                  <div className="w-14 h-14 rounded-capsule bg-gradient-to-br from-cyan-500 to-blue-600 shadow-xl flex items-center justify-center text-on-accent font-bold text-body-large border-2 border-border-strong">
+                    {moleculeGeom.atoms[0]?.element ?? atom1}
+                  </div>
+                  <span className="text-[12px] font-mono text-info-ink mt-2 font-medium">Nuclear Core</span>
+                </div>
+                <div
+                  className="absolute flex flex-col items-center transform translate-x-1/2 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-200"
+                  style={{ left: `calc(50% + ${atomOffset / 2}px)` }}
+                >
+                  <div className="w-14 h-14 rounded-capsule bg-gradient-to-br from-emerald-500 to-teal-600 shadow-xl flex items-center justify-center text-on-accent font-bold text-body-large border-2 border-border-strong">
+                    {moleculeGeom.atoms[1]?.element ?? atom2}
+                  </div>
+                  <span className="text-[12px] font-mono text-success-ink mt-2 font-medium">Nuclear Core</span>
+                </div>
+              </>
+            ) : (
+              <div role="status" className="relative z-10 max-w-xs rounded-row border border-warning-edge bg-warning-wash p-3 text-center text-caption text-warning-ink">
+                {geometryError ?? `No geometry for ${systemDisplayName}: unsupported target. Supply an XYZ structure or a SMILES the chemistry bridge can resolve; nothing is substituted.`}
               </div>
-              <span className="text-[12px] font-mono text-info-ink mt-2 font-medium">Nuclear Core</span>
-            </div>
-
-            {/* Right Nucleus */}
-            <div 
-              className="absolute flex flex-col items-center transform translate-x-1/2 transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] duration-200"
-              style={{ left: `calc(50% + ${atomOffset / 2}px)` }}
-            >
-              <div className="w-14 h-14 rounded-capsule bg-gradient-to-br from-emerald-500 to-teal-600 shadow-xl flex items-center justify-center text-on-accent font-bold text-body-large border-2 border-border-strong">
-                {atom2}
-              </div>
-              <span className="text-[12px] font-mono text-success-ink mt-2 font-medium">Nuclear Core</span>
-            </div>
-
+            )}
             {/* Bond Length Badge (Floating on bond center) */}
             <div className="absolute -top-4 px-3 py-1 rounded-capsule bg-float border border-border-strong text-[12px] font-mono font-bold text-info-ink shadow-md">
               R = {typeof bondDistance === 'number' && Number.isFinite(bondDistance) ? bondDistance.toFixed(4) : 'UNVERIFIED'} Å
             </div>
           </div>
+
+          {moleculeGeom && moleculeGeom.atoms.length > 2 && (
+            <p className="mt-2 text-caption font-mono text-muted" data-testid="molecule-geometry-source">
+              {moleculeGeom.atoms.length} atoms · {moleculeGeom.source} · {moleculeGeom.label}
+              {h2oAngle != null ? ` · H–O–H ${h2oAngle.toFixed(1)}°` : ''}
+            </p>
+          )}
+          {disclosureDepth >= 2 && (
+            <TextArea
+              label="XYZ geometry override (count, comment, then element x y z)"
+              rows={3}
+              value={xyzText}
+              onChange={(e) => setXyzText(e.target.value)}
+              placeholder={'3\nwater\nO 0 0 0\nH 0.756 0.585 0\nH -0.756 0.585 0'}
+              className="mt-2 max-w-md"
+            />
+          )}
 
           {/* Direct Manipulation Tactile Bond Slider */}
           <div className="w-full max-w-md mt-6 space-y-3">

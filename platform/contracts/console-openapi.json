@@ -726,6 +726,92 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/lab-knowledge": {
+      "post": {
+        "operationId": "createLabKnowledge",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "statement": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "statement"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: lab_knowledge.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab_knowledge.create"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchLabKnowledge",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab_knowledge.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab_knowledge.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/manuscripts": {
       "post": {
         "operationId": "createManuscript",
@@ -2882,36 +2968,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/qec.disputes.list"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/sessions/{sessionId}/lab-knowledge": {
-      "get": {
-        "operationId": "fetchLabKnowledge",
-        "tags": [
-          "sessions"
-        ],
-        "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response contract: lab_knowledge.list",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/lab_knowledge.list"
                 }
               }
             }
@@ -5086,6 +5142,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/memory.retain"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/lab-knowledge/{entryId}": {
+      "delete": {
+        "operationId": "retractLabKnowledge",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab_knowledge.retract",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab_knowledge.retract"
                 }
               }
             }
@@ -11267,6 +11361,32 @@
             "type": "array",
             "items": {}
           }
+        }
+      },
+      "lab_knowledge.create": {
+        "type": "object",
+        "required": [
+          "ok",
+          "entry"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entry": {}
+        }
+      },
+      "lab_knowledge.retract": {
+        "type": "object",
+        "required": [
+          "ok",
+          "entry"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entry": {}
         }
       },
       "autonomy.policy": {

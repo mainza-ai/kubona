@@ -323,9 +323,13 @@ describe('QecDiscoveryStudio gate-7 claims', () => {
     await userEvent.click(buttonByText(screen.container, 'Re-Verify All Claims')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Re-verified 1 discovery claim');
     await userEvent.fill(byPlaceholder(screen.container, 'Eval job ID (qec_code_eval)')!, 'job-code-1');
+    await userEvent.fill(byPlaceholder(screen.container, 'Evidence summary + CI')!, 'Held-out seeds agree at 2 sigma.');
     await userEvent.click(buttonByText(screen.container, 'Create Claim')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('derived server-side');
-    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sessions/s1/discovery-claims')).toBe(true);
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/s1/discovery-claims');
+    expect(post?.body).toMatchObject({ summary: 'Held-out seeds agree at 2 sigma.' });
+    await userEvent.click(buttonByText(screen.container, 'Frontier & qec_runs')!);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('G6 Independent Repro');
   });
 
   it('refuses a manual signature through the backend error', async () => {

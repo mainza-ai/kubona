@@ -68,6 +68,9 @@ function installFetch(stub: TribunalStub = {}) {
     if (path === '/api/chat/tribunal') {
       return json({ tribunal: { turns: TURNS }, assistant_message: {} });
     }
+    if (path === '/api/tribunal/resume') {
+      return json({ tribunal: { turns: TURNS, consensus_passed: true, target: 'H2', molecule: 'H2', synthesis: '' }, assistant_message: {} });
+    }
     if (path.endsWith('/campaign/synthesize')) {
       return stub.synthesize
         ? stub.synthesize()
@@ -266,5 +269,38 @@ describe('EpistemicTribunalRoom reload (F-18)', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('consensus: CONSENSUS');
     expect(screen.container.textContent ?? '').toContain('stop: supermajority');
     expect(screen.container.textContent ?? '').toContain('anchored');
+  });
+});
+
+
+describe('EpistemicTribunalRoom rounds, expansion and rebuttal (F-18)', () => {
+  it('filters by round, expands a long turn, and sends a rebuttal on resume', async () => {
+    const long = 'x'.repeat(400);
+    const turns = [
+      { role: 'ansatz_scout', name: 'Scout', content: 'round one scout', verdict: 'corroborated', turn_index: 1, round: 1 },
+      { role: 'device_auditor', name: 'Auditor', content: 'round one auditor', verdict: 'corroborated', turn_index: 2, round: 1 },
+      { role: 'ansatz_scout', name: 'Scout', content: long, verdict: 'corroborated', turn_index: 3, round: 2 },
+      { role: 'device_auditor', name: 'Auditor', content: 'round two auditor', verdict: 'contested', turn_index: 4, round: 2 },
+    ];
+    const calls = installFetch({
+      messages: () => [{ id: 'm1', session_id: 's1', role: 'assistant', content: '', created_at: '', tribunal: { turns, consensus_passed: false, target: 'H2', molecule: 'H2', synthesis: '' } }],
+    });
+    const screen = await render(<EpistemicTribunalRoom sessionId="s1" targetSystem="H2" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Deliberation record (4 turns)');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Full transcript' }).element());
+    await userEvent.selectOptions(screen.getByLabelText('Tribunal round').element() as HTMLSelectElement, '2');
+    const transcript = () => screen.getByTestId('tribunal-transcript').element().textContent ?? '';
+    await expect.poll(transcript).toContain('round two auditor');
+    expect(transcript()).not.toContain('round one auditor');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show full turn' }).element());
+    await expect.poll(() => screen.container.textContent ?? '').toContain('x'.repeat(400));
+
+    await userEvent.fill(screen.getByLabelText('Rebuttal / new evidence (optional)').element() as HTMLTextAreaElement, 'the calibration snapshot is stale');
+    await userEvent.click(screen.getByRole('button', { name: 'Resume Deliberation' }).element());
+    await expect.poll(() => calls.some((c) => c.path === '/api/tribunal/resume')).toBe(true);
+    const resume = calls.find((c) => c.path === '/api/tribunal/resume');
+    expect(String((resume?.body as Record<string, unknown>)?.prompt)).toContain('the calibration snapshot is stale');
   });
 });

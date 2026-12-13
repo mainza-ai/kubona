@@ -213,6 +213,20 @@ describe('FleetRadar loading + stale chrome (Wave-3) in a real browser', () => {
 });
 
 describe('FleetRadar sovereign filter + IBM picker (F-24)', () => {
+  it('filters the continuum counts and marks unreported queue depth as N/A', async () => {
+    stubDaemon({ fleet: () => ({ backends: [
+      localSimulator,
+      { ...ibmHeron, name: 'ibm_missing_queue', queue_depth: null },
+    ] }) });
+    const screen = await render(<FleetRadar />);
+    await expect.poll(bodyText).toContain('ibm_missing_queue');
+    expect(screen.container.querySelector('[data-testid="tier-count-3"]')?.textContent).toContain('1 backend');
+    expect(bodyText()).toContain('N/A');
+    await screen.getByRole('button', { name: 'Global Fleet Available' }).click();
+    await expect.poll(() => screen.container.querySelector('[data-testid="tier-count-3"]')?.textContent).toContain('0 backends');
+    expect(screen.container.querySelector('[data-testid="tier-count-1"]')?.textContent).toContain('1 backend');
+  });
+
   it('offers served IBM backends in the calibration picker and keeps the table filtered', async () => {
     stubDaemon({ fleet: () => ({ backends: [localSimulator, ibmHeron, { ...ibmHeron, name: 'ibm_fez', jurisdiction: 'US' }] }) });
     const screen = await render(<FleetRadar />);

@@ -208,6 +208,28 @@ describe('CodesignCockpit read-only in a real browser', () => {
     expect(screen.container.textContent).toContain('within accuracy budget');
   });
 
+  it('builds a multi-output truth table and renders its grid', async () => {
+    const calls = stubDaemon(mountRoutes({
+      '/api/codesign/evaluate': () =>
+        ok({ ok: true, spec_kind: 'table', result: { valid: true, toffoli: 2, peak_qubits: 4, depth: 1, toffoli_depth: 1, active_qubits: 4 } }),
+    }));
+    const screen = await render(<CodesignCockpit />);
+
+    await screen.getByLabelText('Custom Truth Table').click();
+    await screen.getByLabelText('Truth table inputs').fill('2');
+    await screen.getByLabelText('Truth table outputs').fill('2');
+    await screen.getByLabelText('Truth table bits').fill('0,1 1,0 0,0 1,1');
+    await expect.poll(() => screen.getByTestId('truth-table-grid').element().textContent ?? '').toContain('out3');
+    await button(screen, 'Run evaluation').click();
+
+    await expect.poll(() => callsTo(calls, '/api/codesign/evaluate').length).toBe(1);
+    const body = callsTo(calls, '/api/codesign/evaluate')[0].body as Record<string, unknown>;
+    const spec = body.spec_table as Record<string, unknown>;
+    expect(spec.num_qubits).toBe(4);
+    expect(spec.outputs).toEqual([2, 3]);
+    expect((spec.table as Record<string, { out: Record<string, number> }>)['10'].out).toEqual({ '2': 0, '3': 0 });
+  });
+
   it('refuses to send malformed artifact JSON or partial factory spec', async () => {
     const calls = stubDaemon(mountRoutes());
     const screen = await render(<CodesignCockpit />);
@@ -328,6 +350,28 @@ describe('CodesignCockpit read-only in a real browser', () => {
     expect(text).toContain('live registry');
     expect(text).toContain('numerics');
     expect(text).toContain('0.1.0');
+  });
+
+  it('promotes a pack using verified ledger runs as anchor and proof', async () => {
+    const calls = stubDaemon(mountRoutes({
+      '/api/codesign/runs': () => ok({ runs: [
+        { run_id: 'cs_valid_1', spec_kind: 'and2', valid: true },
+        { run_id: 'cs_invalid_1', spec_kind: 'and2', valid: false },
+      ] }),
+      '/api/codesign/packs/numerics/promote': () => ok({ ok: true, pack: { name: 'numerics', status: 'active' } }),
+    }));
+    const screen = await render(<CodesignCockpit sessionId="s1" />);
+    const summary = screen.getByText('Domain packs — live registry (served, never hand-typed)');
+    await summary.click();
+    await expect.poll(() => callsTo(calls, '/api/codesign/runs').length).toBeGreaterThan(0);
+
+    await screen.getByLabelText('Anchor run (ledger)').selectOptions('cs_valid_1');
+    await screen.getByLabelText('Proof run (ledger, verified)').selectOptions('cs_valid_1');
+    await button(screen, 'Promote pack').click();
+
+    await expect.poll(() => callsTo(calls, '/promote').length).toBe(1);
+    const body = callsTo(calls, '/promote')[0].body as Record<string, unknown>;
+    expect(body).toEqual({ anchor_ref: 'cs_valid_1', proof_ref: 'cs_valid_1' });
   });
 
   it('shows the registry refusal instead of a stale hardcoded list', async () => {

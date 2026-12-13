@@ -38,6 +38,11 @@ describe('DiscoveryRigorPanel in a real browser', () => {
           }),
         };
       }
+      if (method === 'GET' && parsed.pathname === '/api/qec/runs') {
+        return { ok: true, status: 200, json: async () => ({ runs: [
+          { run_id: 'qec_1', code_family: 'bb', n: 72, k: 12, d_proved: 6, noise_model: 'si1000', decoder: 'bposd', p_physical: 0.003, shots: 2000, logical_error_rate: 0.01, ci_high: 0.02 },
+        ] }) };
+      }
       if (method === 'POST' && parsed.pathname.endsWith('/discovery-loop/eig')) {
         return {
           ok: true,

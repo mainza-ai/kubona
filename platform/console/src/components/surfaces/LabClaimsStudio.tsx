@@ -42,6 +42,10 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [condDecoder, setCondDecoder] = useState('');
   const [condRounds, setCondRounds] = useState('');
   const [condP, setCondP] = useState('');
+  const [condDomain, setCondDomain] = useState<'qec' | 'chemistry'>('qec');
+  const [condMolecule, setCondMolecule] = useState('');
+  const [condBond, setCondBond] = useState('');
+  const [condBasis, setCondBasis] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -139,7 +143,9 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
     if (!sessionId) { queueMicrotask(() => setJobs([])); return; }
     let alive = true;
     void fetchJobs(sessionId).then((list) => {
-      if (alive) setJobs(list.filter((j) => j.status === 'COMPLETED' || j.status === 'JOB_STATUS_COMPLETED').map((j) => ({ id: j.id, job_type: j.job_type })));
+      if (alive) setJobs(list
+        .filter((j) => String(j.status).replace(/^JOB_STATUS_/i, '').toLowerCase() === 'completed')
+        .map((j) => ({ id: j.id, job_type: j.job_type })));
     });
     return () => { alive = false; };
   }, [sessionId]);
@@ -159,6 +165,9 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
       if (condDecoder.trim()) parsedConditions.decoder = condDecoder.trim();
       if (condRounds.trim() && Number.isFinite(Number(condRounds))) parsedConditions.rounds = Number(condRounds);
       if (condP.trim() && Number.isFinite(Number(condP))) parsedConditions.p = Number(condP);
+      if (condMolecule.trim()) parsedConditions.molecule = condMolecule.trim();
+      if (condBond.trim() && Number.isFinite(Number(condBond))) parsedConditions.bond_distance = Number(condBond);
+      if (condBasis.trim()) parsedConditions.basis = condBasis.trim();
       if (conditionsJson.trim()) {
         try {
           const parsed = JSON.parse(conditionsJson);
@@ -348,10 +357,29 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
             <Field label="Author" placeholder="researcher" value={author} onChange={(e) => setAuthor(e.target.value)} />
           </div>
           <div className="md:col-span-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <Field label="Condition: noise" placeholder="si1000" value={condNoise} onChange={(e) => setCondNoise(e.target.value)} />
-            <Field label="Condition: decoder" placeholder="bplsd" value={condDecoder} onChange={(e) => setCondDecoder(e.target.value)} />
-            <Field label="Condition: rounds" placeholder="2" value={condRounds} onChange={(e) => setCondRounds(e.target.value)} />
-            <Field label="Condition: p" placeholder="0.003" value={condP} onChange={(e) => setCondP(e.target.value)} />
+            <Select
+              label="Condition domain"
+              value={condDomain}
+              onChange={(e) => setCondDomain(e.target.value as 'qec' | 'chemistry')}
+              options={[
+                { value: 'qec', label: 'QEC (noise, decoder, rounds, p)' },
+                { value: 'chemistry', label: 'Chemistry (molecule, bond, basis)' },
+              ]}
+            />
+            {condDomain === 'qec' ? (
+              <>
+                <Field label="Condition: noise" placeholder="si1000" value={condNoise} onChange={(e) => setCondNoise(e.target.value)} />
+                <Field label="Condition: decoder" placeholder="bplsd" value={condDecoder} onChange={(e) => setCondDecoder(e.target.value)} />
+                <Field label="Condition: rounds" placeholder="2" value={condRounds} onChange={(e) => setCondRounds(e.target.value)} />
+                <Field label="Condition: p" placeholder="0.003" value={condP} onChange={(e) => setCondP(e.target.value)} />
+              </>
+            ) : (
+              <>
+                <Field label="Condition: molecule" placeholder="H2 / LiH / H2O" value={condMolecule} onChange={(e) => setCondMolecule(e.target.value)} />
+                <Field label="Condition: bond distance (Å)" placeholder="0.7414" value={condBond} onChange={(e) => setCondBond(e.target.value)} />
+                <Field label="Condition: basis" placeholder="sto-3g" value={condBasis} onChange={(e) => setCondBasis(e.target.value)} />
+              </>
+            )}
           </div>
           <Field label="Extra Conditions (optional JSON)" placeholder='{"basis":"z"}' className="md:col-span-1" value={conditionsJson} onChange={(e) => setConditionsJson(e.target.value)} />
           <Select

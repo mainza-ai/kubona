@@ -178,6 +178,16 @@ const REQUEST_BODY_SCHEMAS = {
       candidates: { type: 'array', items: { type: 'object' } },
     },
   },
+  'POST /api/sessions/{sessionId}/lab-knowledge': {
+    type: 'object',
+    properties: {
+      kind: { type: 'string' },
+      title: { type: 'string' },
+      statement: { type: 'string' },
+      evidence: { type: 'object' },
+    },
+    required: ['kind', 'statement'],
+  },
   'POST /api/memory/retain': {
     type: 'object',
     properties: {

@@ -34,6 +34,8 @@ type DispatchStub = {
   cancel?: () => unknown;
   /** Answer for POST /api/mandates/verify. */
   mandate?: () => unknown;
+  /** Quantum settings payload (defaults come from the server). */
+  settings?: Record<string, unknown>;
 };
 
 // The surface reads the real transport wrappers through the shared quantum
@@ -51,7 +53,7 @@ function installFetch(stub: DispatchStub) {
       case path === '/api/quantum/backends':
         return json({ backends: BACKENDS });
       case path === '/api/quantum/settings':
-        return json({ default_backend: 'local-simulator', harness_backends: {} });
+        return json({ default_backend: 'local-simulator', harness_backends: {}, ...(stub.settings ?? {}) });
       case path === '/api/quantum/jobs' && method === 'POST': {
         submits.push({ method, path, body });
         return stub.submit(body, submits.length - 1);
@@ -134,6 +136,20 @@ describe('QuantumDispatch human flow in a real browser', () => {
     expect(String(dispatch.idempotency_key).length).toBeGreaterThan(8);
     // The status poll then resolved the job through the real route.
     await expect.poll(() => screen.container.textContent, { timeout: 3000 }).toContain('status: completed');
+  });
+
+  it('uses server-provided jurisdiction/export defaults and previews the circuit', async () => {
+    const stub = installFetch({
+      settings: { default_jurisdictions: ['US', 'EU'], default_export_class: 'uk-only' },
+      submit: () => json({ ok: true, estimate: { estimated_usd: 0 }, fidelity: { admitted: true } }),
+    });
+    const screen = await renderDispatch({ sessionId: 's1' });
+    await expect.poll(() => screen.container.querySelector('[data-testid="quantum-circuit-preview"]')).toBeTruthy();
+    await estimateBtn(screen).click();
+    await expect.poll(() => stub.submits.length).toBe(1);
+    expect(stub.submits[0].body).toMatchObject({
+      caller_jurisdictions: ['US', 'EU'], caller_export_class: 'uk-only',
+    });
   });
 
   it('gates non-zero dispatch behind the mandate card', async () => {

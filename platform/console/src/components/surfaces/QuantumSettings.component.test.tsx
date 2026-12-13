@@ -33,6 +33,7 @@ const BACKENDS = [
     credential_state: 'unavailable',
     telemetry: 'declared',
     executable_now: false,
+    integration_status: 'catalog_not_wired',
   },
 ];
 
@@ -131,6 +132,28 @@ describe('QuantumSettings provider selection in a real browser', () => {
     const text = screen.container.textContent ?? '';
     expect(text).toContain('Quantum provider selection saved.');
     expect(text).toContain('applied · quantum provider selection');
+  });
+
+  it('confirms before selecting a catalog_not_wired backend', async () => {
+    const calls = installFetch();
+    const screen = await render(<QuantumSettings />);
+    const radio = screen.getByRole('radio', { name: /Neutral atom \(not wired\)/ });
+    await radio.click();
+    await expect.element(screen.getByText('Select a catalog-only backend?')).toBeVisible();
+    expect((radio.element() as HTMLInputElement).checked).toBe(false);
+    await screen.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => screen.container.textContent ?? '').not.toContain('Select a catalog-only backend?');
+
+    await radio.click();
+    const confirm = screen.getByRole('button', { name: 'Select catalog-only backend' });
+    await expect.poll(() => (confirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await confirm.click();
+    await expect.element(radio).toBeChecked();
+    await screen.getByRole('button', { name: /^save selection$/i }).click();
+    await expect.poll(() => calls.filter((c) => c.method === 'PUT').length).toBe(1);
+    expect(JSON.parse(String(calls.find((c) => c.method === 'PUT')!.body))).toMatchObject({
+      default_backend: 'neutral-atom-quera-pasqal',
+    });
   });
 
   it('surfaces backend refusals verbatim', async () => {

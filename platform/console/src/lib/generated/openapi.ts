@@ -1406,6 +1406,16 @@ export type LabKnowledgeList = {
   "entries": unknown[];
 };
 
+export type LabKnowledgeCreate = {
+  "ok": boolean;
+  "entry": unknown;
+};
+
+export type LabKnowledgeRetract = {
+  "ok": boolean;
+  "entry": unknown;
+};
+
 export type AutonomyPolicy = {
   "policy": unknown;
   "source"?: string;
@@ -1675,6 +1685,7 @@ export type ApiOperationResponse = {
   collapseHypothesis: HypothesesCollapse;
   createCustomAgent: AgentOne;
   createLab: Lab;
+  createLabKnowledge: LabKnowledgeCreate;
   createManuscript: ManuscriptsCreate;
   createManuscriptAnnotation: ManuscriptsAnnotation;
   createPlan: PlansCreate;
@@ -1840,6 +1851,7 @@ export type ApiOperationResponse = {
   resumeAutoresearchLoop: AutoresearchLoop;
   resumeTribunal: TribunalResume;
   retainMemory: MemoryRetain;
+  retractLabKnowledge: LabKnowledgeRetract;
   retractMemory: MemoryRetract;
   reverifySessionDiscoveryClaims: DiscoveryClaimsReverify;
   reviewClaim: ClaimsReview;
@@ -1942,6 +1954,7 @@ export const API_OPERATIONS = {
   collapseHypothesis: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/{id}/collapse", response: "hypotheses.collapse" },
   createCustomAgent: { method: "post", path: "/api/agents/custom", response: "agent.one" },
   createLab: { method: "post", path: "/api/tenants", response: "lab" },
+  createLabKnowledge: { method: "post", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.create" },
   createManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts", response: "manuscripts.create" },
   createManuscriptAnnotation: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations", response: "manuscripts.annotation" },
   createPlan: { method: "post", path: "/api/sessions/{sessionId}/plans", response: "plans.create" },
@@ -2107,6 +2120,7 @@ export const API_OPERATIONS = {
   resumeAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/resume", response: "autoresearch.loop" },
   resumeTribunal: { method: "post", path: "/api/tribunal/resume", response: "tribunal.resume" },
   retainMemory: { method: "post", path: "/api/memory/retain", response: "memory.retain" },
+  retractLabKnowledge: { method: "delete", path: "/api/sessions/{sessionId}/lab-knowledge/{entryId}", response: "lab_knowledge.retract" },
   retractMemory: { method: "post", path: "/api/memory/retract", response: "memory.retract" },
   reverifySessionDiscoveryClaims: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims/reverify", response: "discovery_claims.reverify" },
   reviewClaim: { method: "post", path: "/api/sessions/{sessionId}/claims/{claimId}/review", response: "claims.review" },

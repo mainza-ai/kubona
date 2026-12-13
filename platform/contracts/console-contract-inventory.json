@@ -92,7 +92,9 @@
     "lab.tasks.enqueue",
     "lab.tasks.lease",
     "lab.tasks.list",
+    "lab_knowledge.create",
     "lab_knowledge.list",
+    "lab_knowledge.retract",
     "labs.list",
     "ledger.append",
     "ledger.export.document",
@@ -327,7 +329,9 @@
     "lab.tasks.enqueue",
     "lab.tasks.lease",
     "lab.tasks.list",
+    "lab_knowledge.create",
     "lab_knowledge.list",
+    "lab_knowledge.retract",
     "labs.list",
     "ledger.append",
     "ledger.export.document",
@@ -614,6 +618,12 @@
       "path": "/api/tenants",
       "method": "POST",
       "contract": "lab"
+    },
+    {
+      "function": "createLabKnowledge",
+      "path": "/api/sessions/:sessionId/lab-knowledge",
+      "method": "POST",
+      "contract": "lab_knowledge.create"
     },
     {
       "function": "createManuscript",
@@ -1604,6 +1614,12 @@
       "path": "/api/memory/retain",
       "method": "POST",
       "contract": "memory.retain"
+    },
+    {
+      "function": "retractLabKnowledge",
+      "path": "/api/sessions/:sessionId/lab-knowledge/:entryId",
+      "method": "DELETE",
+      "contract": "lab_knowledge.retract"
     },
     {
       "function": "retractMemory",

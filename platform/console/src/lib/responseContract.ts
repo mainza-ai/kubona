@@ -1009,6 +1009,8 @@ export const RESPONSE_SCHEMAS = {
   'plans.execute': obj({ ok: bool, plan: any, job_id: str, status: str }, []),
   'research_graph.detail': obj({ session_id: str, nodes: arr(any), edges: arr(any) }, ['session_id']),
   'lab_knowledge.list': obj({ tenant_id: str, entries: arr(any) }),
+  'lab_knowledge.create': obj({ ok: bool, entry: any }),
+  'lab_knowledge.retract': obj({ ok: bool, entry: any }),
   'autonomy.policy': obj({ policy: any, source: str }, ['policy']),
   'autonomy.halt': obj({ policy: any, cancelled_jobs: num, paused_loops: num }, ['policy']),
   'autonomy.history': obj({ session_id: str, entries: arr(any) }),

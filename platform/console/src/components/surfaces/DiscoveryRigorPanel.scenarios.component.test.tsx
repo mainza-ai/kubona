@@ -48,6 +48,12 @@ function installFetch(options: { preregs?: typeof PREREG[]; eigWarning?: boolean
       return json({ ok: true, preregistration: { ...PREREG, id: 'pre_new' } }, 201);
     }
     if (path.endsWith('/discovery-loop/frontier')) return json({ ok: true, frontier: FRONTIER });
+    if (path.endsWith('/api/qec/runs') || path === '/api/qec/runs') {
+      return json({ runs: [
+        { run_id: 'run-1', code_family: 'bb', n: 72, k: 12, d_proved: 6, noise_model: 'si1000', decoder: 'bposd', p_physical: 0.003, shots: 2000, logical_error_rate: 0.010, ci_high: 0.02 },
+        { run_id: 'run-1b', code_family: 'bb', n: 72, k: 12, d_proved: 6, noise_model: 'si1000', decoder: 'bposd', p_physical: 0.003, shots: 2000, logical_error_rate: 0.012, ci_high: 0.02 },
+      ] });
+    }
     if (path.endsWith('/discovery-loop/eig')) {
       return json({
         ok: true,
@@ -141,10 +147,11 @@ describe('DiscoveryRigorPanel preregistration and EIG', () => {
     await userEvent.click(buttonByText(screen.container, 'Commit Ed25519 Preregistration')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('alpha_budget must be in (0, 1)');
     await userEvent.fill(fieldByLabel(screen.container, 'Alpha budget')!, '0.05');
-    await userEvent.fill(fieldByLabel(screen.container, 'Decoder / Shots')!, 'bplsd:4');
+    await userEvent.fill(fieldByLabel(screen.container, 'Decoder')!, 'bplsd');
+    await userEvent.fill(fieldByLabel(screen.container, 'Shots')!, '4');
     await userEvent.click(buttonByText(screen.container, 'Commit Ed25519 Preregistration')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('shots must be >= 16');
-    await userEvent.fill(fieldByLabel(screen.container, 'Decoder / Shots')!, 'bplsd:2000');
+    await userEvent.fill(fieldByLabel(screen.container, 'Shots')!, '2000');
     await userEvent.click(buttonByText(screen.container, 'Commit Ed25519 Preregistration')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Committed Ed25519-sealed preregistration pre_new');
     const post = calls.find((c) => c.method === 'POST' && c.path.endsWith('/preregistrations'));
@@ -155,6 +162,8 @@ describe('DiscoveryRigorPanel preregistration and EIG', () => {
     installFetch({ eigWarning: true });
     const screen = await render(<DiscoveryRigorPanel sessionId="s1" />);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Run EIG Rival Selection');
+    await expect.poll(() => screen.container.textContent ?? '').toContain('1 measured EIG candidate');
+    expect(screen.container.textContent).toContain('residual');
     await userEvent.click(buttonByText(screen.container, 'Run EIG Rival Selection')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('EIG selected exp_matched');
     expect(screen.container.textContent).toContain('Discriminates H_bb vs H_surface');
@@ -179,6 +188,10 @@ describe('DiscoveryRigorPanel advanced audits', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('Protocol diff checked against pre_1');
     await userEvent.click(buttonByText(screen.container, 'Confirmatory Check')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Confirmatory claim gate evaluated');
+    const verdict = screen.container.querySelector('[data-testid="rigor-audit-output"]')?.textContent ?? '';
+    expect(verdict).toContain('verdict');
+    expect(verdict).toContain('25');
+    expect(verdict).not.toContain('{"');
     await userEvent.fill(fieldByLabel(screen.container, 'e-BH e-values (comma-separated)')!, 'x');
     await userEvent.click(buttonByText(screen.container, 'Run e-BH FDR')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Enter comma-separated non-negative e-values');

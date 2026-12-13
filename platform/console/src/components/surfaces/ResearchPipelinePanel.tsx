@@ -1,13 +1,16 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Field, Select } from '@/components/ui/Forms';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { QecDiscoveryStudio } from './QecDiscoveryStudio';
+import { buildFallbackDagLayout, parseDagInputs, type DagLayoutResult } from '@/components/sovereign/proof-dag-layout';
+import type { ProofDagWorkerRequest, ProofDagWorkerResponse } from '@/components/sovereign/proof-dag.worker';
 import {
   collapseHypothesis,
+  createLabKnowledge,
   createPlan,
   executePlan,
   fetchHypotheses,
@@ -16,6 +19,7 @@ import {
   fetchPlans,
   fetchResearchGraph,
   generateHypotheses,
+  retractLabKnowledge,
   runHypothesisTournament,
   setHypothesisStatus,
   setPlanStatus,
@@ -44,6 +48,18 @@ function defaultPlanSpecForMethod(method: string): Record<string, unknown> {
       return { kind: 'spin_chain', model: 'tfim', n_sites: 4, coupling: 1.0, field: 1.0, layers: 2, shots: 2048 };
     case 'pes':
       return { kind: 'pes', molecule: 'H2', r_min: 0.5, r_max: 2.0, steps: 5, layers: 2, shots: 4096 };
+    case 'qec_memory_sim':
+      return { kind: 'qec_memory_sim', code_family: 'surface_d3', distance: 3, rounds: 3, decoder: 'bplsd', p_physical: 0.003, shots: 2048 };
+    case 'qec_code_eval':
+      return { kind: 'qec_code_eval', code_family: 'weight5_bb', n: 72, k: 12, d: 6, decoder: 'bplsd', p_physical: 0.003, shots: 2048 };
+    case 'qec_distance':
+      return { kind: 'qec_distance', code_family: 'weight5_bb', n: 72, k: 12, d: 6, decoder: 'bplsd' };
+    case 'qec_campaign_a':
+      return { kind: 'qec_campaign_a', code_family: 'weight5_bb', generations: 2, p_physical: 0.003, shots: 2048 };
+    case 'qec_campaign_b':
+      return { kind: 'qec_campaign_b', code_family: 'weight5_bb', schedules: ['serial', 'parallel'], p_physical: 0.003, shots: 2048 };
+    case 'qec_magic_state_search':
+      return { kind: 'qec_magic_state_search', code_family: 'magic_15_1_3', p_physical: 0.001, shots: 2048 };
     case 'vqe_repeats':
       return { kind: 'vqe_repeats', molecule: 'H2', bond_distance: 0.7414, layers: 2, shots: 4096, repeats: 3 };
     case 'excited_state':
@@ -58,6 +74,8 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [hypotheses, setHypotheses] = useState<HypothesisRecord[]>([]);
   const [plans, setPlans] = useState<ExperimentPlanRecord[]>([]);
   const [graph, setGraph] = useState<ResearchGraphPayload | null>(null);
+  const [workerLayout, setWorkerLayout] = useState<{ key: string; layout: DagLayoutResult } | null>(null);
+  const layoutSeqRef = useRef(0);
   const [knowledge, setKnowledge] = useState<LabKnowledgeEntry[]>([]);
   const [qecJobs, setQecJobs] = useState<Job[]>([]);
   const [goal, setGoal] = useState('');
@@ -69,6 +87,7 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [planHypId, setPlanHypId] = useState('');
   const [planStatement, setPlanStatement] = useState('');
   const [planMethod, setPlanMethod] = useState('vqe');
+  const [planSpecExtra, setPlanSpecExtra] = useState('');
   const [planMolecule, setPlanMolecule] = useState('');
   const [planBond, setPlanBond] = useState('');
   const [planShots, setPlanShots] = useState('');
@@ -82,9 +101,43 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [graphKindFilter, setGraphKindFilter] = useState<string>('all');
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
+  const [knowledgeKind, setKnowledgeKind] = useState('negative_result');
+  const [knowledgeTitle, setKnowledgeTitle] = useState('');
+  const [knowledgeStatement, setKnowledgeStatement] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const pipelineLayout = useMemo(() => {
+    if (!graph) return null;
+    const rawNodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+    const rawEdges = Array.isArray(graph.edges) ? graph.edges : [];
+    const { nodes, edges } = parseDagInputs(rawNodes, rawEdges);
+    return buildFallbackDagLayout(nodes, edges, []);
+  }, [graph]);
+
+  const layoutKey = useMemo(() => (pipelineLayout ? pipelineLayout.nodes.map((n) => n.id).join(',') : ''), [pipelineLayout]);
+
+  useEffect(() => {
+    if (!pipelineLayout || typeof Worker === 'undefined') return;
+    const seq = (layoutSeqRef.current += 1);
+    const activeKey = layoutKey;
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker(new URL('../sovereign/proof-dag.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<ProofDagWorkerResponse>) => {
+        if (event.data.seq !== seq) return;
+        if ('layout' in event.data) setWorkerLayout({ key: activeKey, layout: event.data.layout });
+      };
+      const payload: ProofDagWorkerRequest = {
+        seq, nodes: pipelineLayout.nodes, edges: pipelineLayout.edges, wireCuts: [], hasCycle: pipelineLayout.hasCycle,
+      };
+      worker.postMessage(payload);
+    } catch {
+      // The synchronous layout is already rendered.
+    }
+    return () => { worker?.terminate(); };
+  }, [pipelineLayout, layoutKey]);
 
   const loadAll = useCallback(async () => {
     if (!sessionId) return;
@@ -212,6 +265,42 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
     setBusy(null);
   };
 
+  const handleCreateKnowledge = async () => {
+    if (!sessionId) return;
+    if (!knowledgeStatement.trim()) {
+      setError('Knowledge statement is required.');
+      return;
+    }
+    setBusy('knowledge-create');
+    setError(null);
+    const res = await createLabKnowledge(sessionId, {
+      kind: knowledgeKind,
+      title: knowledgeTitle.trim() || knowledgeStatement.trim().slice(0, 80),
+      statement: knowledgeStatement.trim(),
+    });
+    if (!res.ok) setError(res.error);
+    else {
+      setKnowledgeTitle('');
+      setKnowledgeStatement('');
+      setNotice(`Recorded lab knowledge ${res.entry.id}.`);
+      await loadAll();
+    }
+    setBusy(null);
+  };
+
+  const handleRetractKnowledge = async (id: string) => {
+    if (!sessionId) return;
+    setBusy(`knowledge-retract-${id}`);
+    setError(null);
+    const res = await retractLabKnowledge(sessionId, id);
+    if (!res.ok) setError(res.error);
+    else {
+      setNotice(`Retracted lab knowledge ${id}.`);
+      await loadAll();
+    }
+    setBusy(null);
+  };
+
   const handleCreatePlan = async (acknowledgePriorNegative = false) => {
     const tol = Number(planTolerance);
     const bud = Number(planBudget);
@@ -222,6 +311,20 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
     if (!Number.isFinite(bud) || bud < 0) {
       setError('Budget must be >= 0.');
       return;
+    }
+    let specExtra: Record<string, unknown> = {};
+    if (planSpecExtra.trim()) {
+      try {
+        const parsed = JSON.parse(planSpecExtra);
+        if (parsed === null || Array.isArray(parsed) || typeof parsed !== 'object') {
+          setError('Spec overrides must be a JSON object.');
+          return;
+        }
+        specExtra = parsed as Record<string, unknown>;
+      } catch {
+        setError('Spec overrides are not valid JSON.');
+        return;
+      }
     }
     setBusy('create-plan');
     setError(null);
@@ -246,6 +349,7 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                 ...(Number(planShots) > 0 ? { shots: Math.round(Number(planShots)) } : {}),
               }
             : {}),
+          ...specExtra,
         },
       }),
     });
@@ -482,6 +586,12 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                   { value: 'excited_state', label: 'excited_state' },
                   { value: 'spin_chain', label: 'spin_chain' },
                   { value: 'qaoa', label: 'qaoa' },
+                  { value: 'qec_memory_sim', label: 'qec_memory_sim' },
+                  { value: 'qec_code_eval', label: 'qec_code_eval' },
+                  { value: 'qec_distance', label: 'qec_distance' },
+                  { value: 'qec_campaign_a', label: 'qec_campaign_a' },
+                  { value: 'qec_campaign_b', label: 'qec_campaign_b' },
+                  { value: 'qec_magic_state_search', label: 'qec_magic_state_search' },
                 ]}
               />
               <Field label="Statement" value={planStatement} onChange={(e) => setPlanStatement(e.target.value)} placeholder="Protocol statement" />
@@ -498,6 +608,13 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                 </>
               )}
             </div>
+            <TextArea
+              label="Spec overrides (JSON, optional)"
+              rows={3}
+              value={planSpecExtra}
+              onChange={(e) => setPlanSpecExtra(e.target.value)}
+              placeholder='{"code_family":"surface_d5","distance":5,"decoder":"bplsd"}'
+            />
             <div className="flex flex-wrap items-center gap-2">
               <Button size="compact" variant="primary" pending={busy === 'create-plan'} onClick={() => void handleCreatePlan(false)}>
                 Register plan
@@ -583,22 +700,13 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                   </div>
                 </div>
                 {visibleNodes.length > 0 && (() => {
-                  // F-13: every node/edge renders (no 36 cap) in a pan/zoom SVG.
-                  const layerOf = new Map<string, number>();
-                  const kindsSorted = Array.from(new Set(visibleNodes.map((n) => String(n.kind ?? 'node'))));
-                  visibleNodes.forEach((n, idx) => layerOf.set(String(n.id ?? idx), kindsSorted.indexOf(String(n.kind ?? 'node')) + (idx % 3) * 0.001));
-                  const byLayer = new Map<number, typeof visibleNodes>();
-                  for (const n of visibleNodes) {
-                    const layer = Math.floor(layerOf.get(String(n.id ?? '')) ?? 0);
-                    if (!byLayer.has(layer)) byLayer.set(layer, []);
-                    byLayer.get(layer)!.push(n);
-                  }
-                  const pos = new Map<string, { x: number; y: number }>();
-                  for (const [layer, nodes] of byLayer) {
-                    nodes.forEach((n, i) => pos.set(String(n.id ?? ''), { x: 60 + layer * 220, y: 40 + i * 70 }));
-                  }
-                  const width = Math.max(360, (Math.max(...Array.from(byLayer.keys()), 0) + 1) * 220 + 120);
-                  const height = Math.max(160, Math.max(...Array.from(byLayer.values()).map((v) => v.length), 1) * 70 + 40);
+                  // F-13: every node/edge renders (no 36 cap) using the shared
+                  // proof-DAG layout worker, with the synchronous ELK fallback.
+                  const layout = workerLayout?.key === layoutKey ? workerLayout.layout : pipelineLayout;
+                  if (!layout) return null;
+                  const pos = new Map(Object.entries(layout.pos));
+                  const width = Math.max(360, layout.width);
+                  const height = Math.max(160, layout.height);
                   return (
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-1">
@@ -678,15 +786,41 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
             />
             <Button size="compact" onClick={() => void loadAll()}>Search</Button>
           </div>
+          <div className="rounded-row border border-border bg-card p-3 space-y-2">
+            <div className="text-label font-semibold text-text">Create lab knowledge</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Select
+                label="Kind"
+                value={knowledgeKind}
+                onChange={(e) => setKnowledgeKind(e.target.value)}
+                options={[
+                  { value: 'negative_result', label: 'negative_result' },
+                  { value: 'claim', label: 'claim' },
+                  { value: 'hypothesis', label: 'hypothesis' },
+                  { value: 'report', label: 'report' },
+                ]}
+              />
+              <Field label="Title" value={knowledgeTitle} onChange={(e) => setKnowledgeTitle(e.target.value)} />
+              <Field label="Statement" value={knowledgeStatement} onChange={(e) => setKnowledgeStatement(e.target.value)} />
+            </div>
+            <Button size="compact" variant="primary" pending={busy === 'knowledge-create'} onClick={() => void handleCreateKnowledge()}>
+              Record knowledge
+            </Button>
+          </div>
           {knowledge.length === 0 ? (
-            <EmptyState title="No lab knowledge entries">Rejected plans, collapsed hypotheses, and signed manuscripts publish here automatically.</EmptyState>
+            <EmptyState title="No lab knowledge entries">Rejected plans, collapsed hypotheses, and signed manuscripts publish here automatically; curators can also record and retract entries above.</EmptyState>
           ) : (
             <ul className="space-y-2">
               {knowledge.map((entry) => (
                 <li key={entry.id} className="rounded-row border border-border bg-card p-3 space-y-1 text-label">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-text">{entry.title || entry.id}</span>
-                    <Badge tone={entry.kind === 'negative_result' ? 'warning' : 'success'}>{entry.kind}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={entry.kind === 'negative_result' ? 'warning' : 'success'}>{entry.kind}</Badge>
+                      <Button size="compact" variant="ghost" pending={busy === `knowledge-retract-${entry.id}`} onClick={() => void handleRetractKnowledge(entry.id)}>
+                        Retract
+                      </Button>
+                    </div>
                   </div>
                   <p className="text-caption text-muted">{entry.statement}</p>
                 </li>

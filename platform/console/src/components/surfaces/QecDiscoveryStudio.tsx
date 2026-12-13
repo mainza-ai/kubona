@@ -574,6 +574,7 @@ export function QecDiscoveryStudio({
         ...(claimHeldOutJobId.trim() ? { held_out_sim_job_id: claimHeldOutJobId.trim() } : {}),
         ...(claimHeldOutBaselineJobId.trim() ? { held_out_baseline_sim_job_id: claimHeldOutBaselineJobId.trim() } : {}),
         ...(claimReproJobId.trim() ? { repro_sim_job_id: claimReproJobId.trim() } : {}),
+        ...(claimSummary.trim() ? { summary: claimSummary.trim() } : {}),
       });
       if (!res.ok) {
         setErrorMsg(res.error);
@@ -1555,6 +1556,19 @@ export function QecDiscoveryStudio({
                 <Badge tone={selectedHeron?.calibrationSnapshotId ? 'info' : 'neutral'}>
                   G5 Held-Out Cal: {selectedHeron?.calibrationSnapshotId ?? 'pending for this code'}
                 </Badge>
+                {(() => {
+                  let gate6Passed = false;
+                  try {
+                    const report = JSON.parse(String(selectedClaim?.gate_report_json ?? '{}')) as Record<string, unknown>;
+                    const g6 = report.gate6_reproduced as Record<string, unknown> | undefined;
+                    gate6Passed = g6?.passed === true;
+                  } catch { /* malformed report = not verified */ }
+                  return (
+                    <Badge tone={gate6Passed ? 'success' : 'neutral'}>
+                      G6 Independent Repro: {gate6Passed ? 'passed (distinct seed)' : 'pending'}
+                    </Badge>
+                  );
+                })()}
                 <Badge tone={selectedClaim?.status === 'claimed' ? 'success' : 'neutral'}>
                   G7 Ed25519 Signoff: {selectedClaim?.status === 'claimed' ? 'CLAIMED' : 'requires G0–G6 verified'}
                 </Badge>
@@ -1769,10 +1783,14 @@ export function QecDiscoveryStudio({
               <div className="mt-2 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {(() => {
                   const simOpts = [
-                    { value: '', label: 'Select settled qec_memory_sim job…' },
+                    { value: '', label: 'Select settled qec_memory_sim job or qec_run…' },
                     ...simJobs.map((p) => ({
                       value: p.job.id,
                       label: `${p.codeName} · ${p.job.id.slice(0, 8)} (${p.ler != null ? `LER ${p.ler.toExponential(2)}` : 'sim'})`,
+                    })),
+                    ...qecRuns.map((r) => ({
+                      value: r.run_id,
+                      label: `${r.code_family || 'qec'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.run_id.slice(0, 14)} (run)`,
                     })),
                   ];
                   return (
@@ -1782,6 +1800,11 @@ export function QecDiscoveryStudio({
                       <Select label="Held-out candidate (Gate 5)" value={claimHeldOutJobId} onChange={(e) => setClaimHeldOutJobId(e.target.value)} options={simOpts} />
                       <Select label="Held-out baseline (Gate 5)" value={claimHeldOutBaselineJobId} onChange={(e) => setClaimHeldOutBaselineJobId(e.target.value)} options={simOpts} />
                       <Select label="Repro seed sim (Gate 6)" value={claimReproJobId} onChange={(e) => setClaimReproJobId(e.target.value)} options={simOpts} />
+                      <Field label="Candidate sim job/run id (manual)" hideLabel placeholder="manual candidate id" value={claimSimJobId} onChange={(e) => setClaimSimJobId(e.target.value)} />
+                      <Field label="Baseline sim job/run id (manual)" hideLabel placeholder="manual baseline id" value={claimBaselineJobId} onChange={(e) => setClaimBaselineJobId(e.target.value)} />
+                      <Field label="Held-out candidate id (manual)" hideLabel placeholder="manual held-out id" value={claimHeldOutJobId} onChange={(e) => setClaimHeldOutJobId(e.target.value)} />
+                      <Field label="Held-out baseline id (manual)" hideLabel placeholder="manual held-out baseline id" value={claimHeldOutBaselineJobId} onChange={(e) => setClaimHeldOutBaselineJobId(e.target.value)} />
+                      <Field label="Repro seed sim job/run id (manual)" hideLabel placeholder="manual repro id" value={claimReproJobId} onChange={(e) => setClaimReproJobId(e.target.value)} />
                     </>
                   );
                 })()}

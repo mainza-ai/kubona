@@ -5967,6 +5967,42 @@ export async function fetchLabKnowledge(
   }
 }
 
+export async function createLabKnowledge(
+  sessionId: string,
+  body: { kind: string; title: string; statement: string; evidence?: unknown },
+): Promise<{ ok: true; entry: LabKnowledgeEntry } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/lab-knowledge`, {
+      method: 'POST', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('lab_knowledge.create', payload) as { entry: LabKnowledgeEntry };
+    return { ok: true, entry: checked.entry };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export async function retractLabKnowledge(
+  sessionId: string,
+  entryId: string,
+): Promise<{ ok: true; entry: LabKnowledgeEntry } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/lab-knowledge/${encodeURIComponent(entryId)}`, {
+      method: 'DELETE', cache: 'no-store', headers: authHeaders(),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('lab_knowledge.retract', payload) as { entry: LabKnowledgeEntry };
+    return { ok: true, entry: checked.entry };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
 export interface AutonomyPolicyRecord {
   stages: Record<string, string>;
   max_act_budget_usd: number;

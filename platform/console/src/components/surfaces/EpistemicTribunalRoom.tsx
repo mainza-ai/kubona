@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { Select, TextArea } from '@/components/ui/Forms';
 import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
@@ -89,6 +90,9 @@ export function EpistemicTribunalRoom({
   const [synthNotice, setSynthNotice] = useState<string | null>(null);
   const [turns, setTurns] = useState<TribunalTurn[] | null>(null);
   const [personaOnly, setPersonaOnly] = useState(true);
+  const [roundFilter, setRoundFilter] = useState<'all' | number>('all');
+  const [expandedTurns, setExpandedTurns] = useState<Set<number>>(() => new Set());
+  const [rebuttal, setRebuttal] = useState('');
   const [praMeta, setPraMeta] = useState<{
     debateConsensus?: string;
     debateStopReason?: string;
@@ -401,11 +405,9 @@ export function EpistemicTribunalRoom({
         synthesis: turns[turns.length - 1]?.content ?? '',
         consensus_passed: (quorumPercent ?? 0) >= 75,
       };
-      const res = await resumeTribunal(
-        sessionId,
-        topic.trim() || `Continue deliberation on ${effectiveTarget}`,
-        bundle,
-      );
+      const basePrompt = topic.trim() || `Continue deliberation on ${effectiveTarget}`;
+      const prompt = rebuttal.trim() ? `${basePrompt}\n\nRebuttal / new evidence: ${rebuttal.trim()}` : basePrompt;
+      const res = await resumeTribunal(sessionId, prompt, bundle);
       if (!res) {
         setDelibError('Tribunal resume unavailable: check backend connectivity.');
       } else if ('error' in res) {
@@ -424,12 +426,15 @@ export function EpistemicTribunalRoom({
     }
   };
 
-  const latestByPersona = (turns ?? []).reduce<TribunalTurn[]>((acc, turn) => {
-    const idx = acc.findIndex((t) => (t.role || t.name) === (turn.role || turn.name));
-    if (idx >= 0) acc[idx] = turn; else acc.push(turn);
+  const roundOf = (turn: TribunalTurn, index: number) =>
+    typeof turn.round === 'number' && turn.round > 0 ? turn.round : Math.floor(index / 4) + 1;
+  const rounds = Array.from(new Set((turns ?? []).map((turn, index) => roundOf(turn, index)))).sort((a, b) => a - b);
+  const roundTurns = (turns ?? []).filter((turn, index) => roundFilter === 'all' || roundOf(turn, index) === roundFilter);
+  const displayTurns = personaOnly ? roundTurns.reduce<TribunalTurn[]>((acc, turn) => {
+    const exists = acc.findIndex((t) => t.role === turn.role);
+    if (exists >= 0) acc[exists] = turn; else acc.push(turn);
     return acc;
-  }, []);
-  const displayTurns = personaOnly ? latestByPersona : (turns ?? []);
+  }, []) : roundTurns;
 
   return (
     <div className="space-y-6">
@@ -498,15 +503,24 @@ export function EpistemicTribunalRoom({
           </Button>
 
           {turns && turns.length > 0 && (
-            <Button
-              type="button"
-              onClick={() => void handleResumeDeliberation()}
-              disabled={isSimulating || !sessionId}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-control-compact bg-info-wash hover:opacity-90 text-label text-info-ink border border-info-edge transition disabled:opacity-50"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Resume Deliberation</span>
-            </Button>
+            <div className="flex w-full flex-col gap-1.5">
+              <TextArea
+                label="Rebuttal / new evidence (optional)"
+                value={rebuttal}
+                onChange={(e) => setRebuttal(e.target.value)}
+                rows={2}
+                placeholder="Answer a specific objection or cite new evidence before resuming…"
+              />
+              <Button
+                type="button"
+                onClick={() => void handleResumeDeliberation()}
+                disabled={isSimulating || !sessionId}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-control-compact bg-info-wash hover:opacity-90 text-label text-info-ink border border-info-edge transition disabled:opacity-50 self-start"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Resume Deliberation</span>
+              </Button>
+            </div>
           )}
 
           <Button
@@ -624,21 +638,53 @@ export function EpistemicTribunalRoom({
         )}
 
         {turns ? (
-          <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-label-secondary">
+          <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-label-secondary" data-testid="tribunal-transcript">
             <div className="text-muted mb-1">Deliberation record ({turns.length} turns):</div>
-            <div className="mb-2 flex items-center justify-end gap-1.5 text-caption">
+            <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5 text-caption">
+              <label className="flex items-center gap-1 text-muted">
+                Round
+                <Select
+                  label="Tribunal round"
+                  hideLabel
+                  value={roundFilter === 'all' ? 'all' : String(roundFilter)}
+                  onChange={(e) => setRoundFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                  options={[
+                    { value: 'all', label: `all (${rounds.length})` },
+                    ...rounds.map((r) => ({ value: String(r), label: `round ${r}` })),
+                  ]}
+                />
+              </label>
               <Button type="button" aria-pressed={personaOnly} onClick={() => setPersonaOnly(true)} className={`rounded-chip border px-2 py-0.5 ${personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Latest per persona</Button>
               <Button type="button" aria-pressed={!personaOnly} onClick={() => setPersonaOnly(false)} className={`rounded-chip border px-2 py-0.5 ${!personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Full transcript</Button>
             </div>
-            {displayTurns.map((t, i) => (
-              <div key={i} className="py-1 border-t border-border first:border-0 space-y-0.5">
-                <span className="text-info-ink">[{t.role}]</span>
-                <MathText
-                  text={`${t.content.slice(0, 260)}${t.content.length > 260 ? '…' : ''}`}
-                  className="text-label-secondary font-sans"
-                />
-              </div>
-            ))}
+            {displayTurns.map((t, i) => {
+              const expanded = expandedTurns.has(i);
+              const long = t.content.length > 260;
+              return (
+                <div key={i} className="py-1 border-t border-border first:border-0 space-y-0.5">
+                  <span className="text-info-ink">[{t.role}]</span>
+                  <MathText
+                    text={expanded || !long ? t.content : `${t.content.slice(0, 260)}…`}
+                    className="text-label-secondary font-sans"
+                  />
+                  {long && (
+                    <Button
+                      type="button"
+                      size="compact"
+                      variant="ghost"
+                      aria-expanded={expanded}
+                      onClick={() => setExpandedTurns((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(i)) next.delete(i); else next.add(i);
+                        return next;
+                      })}
+                    >
+                      {expanded ? 'Show less' : 'Show full turn'}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-faint">

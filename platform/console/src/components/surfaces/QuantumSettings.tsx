@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback } from 'react';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import {
   Cpu,
   RefreshCw,
@@ -65,6 +66,7 @@ function QuantumSettingsForm({
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const settlement = useWriteSettlement();
   const [canarying, setCanarying] = useState(false);
+  const [pendingCatalog, setPendingCatalog] = useState<{ provider: string; name: string } | null>(null);
   const [canaryIncludeHW, setCanaryIncludeHW] = useState(false);
   const [canaryOut, setCanaryOut] = useState<string | null>(null);
   const [canaryResults, setCanaryResults] = useState<Record<string, unknown> | null>(null);
@@ -229,7 +231,13 @@ function QuantumSettingsForm({
                 type="radio"
                 name="quantum-default-backend"
                 checked={defaultBackend === b.provider}
-                onChange={() => setDefaultBackend(b.provider)}
+                onChange={() => {
+                  if (b.integration_status === 'catalog_not_wired') {
+                    setPendingCatalog({ provider: b.provider, name: b.display_name });
+                  } else {
+                    setDefaultBackend(b.provider);
+                  }
+                }}
                 className="accent-accent"
               />
               <div>
@@ -397,6 +405,22 @@ function QuantumSettingsForm({
           <span>Selection only — keys stay in daemon env/Bao and are never accepted here.</span>
         </span>
       </div>
+      <ConfirmDialog
+        open={pendingCatalog !== null}
+        title="Select a catalog-only backend?"
+        body={
+          <span>
+            <strong>{pendingCatalog?.name}</strong> is listed for planning only: local solving works, but cloud
+            execution is not wired. It will be saved as the human default and will refuse cloud dispatch.
+          </span>
+        }
+        confirmLabel="Select catalog-only backend"
+        onConfirm={() => {
+          if (pendingCatalog) setDefaultBackend(pendingCatalog.provider);
+          setPendingCatalog(null);
+        }}
+        onCancel={() => setPendingCatalog(null)}
+      />
     </div>
   );
 }

@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field, TextArea } from '@/components/ui/Forms';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { formatLER } from '@/lib/format-science';
 import {
@@ -27,7 +27,7 @@ import {
   type FrontierMapState,
   type PreregistrationRecord,
 } from '@/lib/rigor';
-import { fetchHypotheses } from '@/domain/research';
+import { fetchHypotheses, fetchQecRuns, type QecRunRecord } from '@/domain/research';
 
 /**
  * Console surface for P2 Statistical Rigor (Ed25519 preregistrations + anytime-valid
@@ -38,6 +38,8 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   const [alphaWealth, setAlphaWealth] = useState<AlphaWealthState | null>(null);
   const [preregs, setPreregs] = useState<PreregistrationRecord[]>([]);
   const [frontier, setFrontier] = useState<FrontierMapState | null>(null);
+  const [qecRuns, setQecRuns] = useState<QecRunRecord[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState('');
   const [eigSelected, setEigSelected] = useState<EIGSelectionResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -61,7 +63,6 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   const [rivalBStmt, setRivalBStmt] = useState('');
   const [priorA, setPriorA] = useState('0.5');
   const [candExpId, setCandExpId] = useState('');
-  const [candExpDesc] = useState('');
   const [candExpCost, setCandExpCost] = useState('0');
   const [candSensitivity, setCandSensitivity] = useState('');
 
@@ -76,15 +77,17 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
 
   const load = useCallback(async () => {
     if (!sessionId) return;
-    const [aw, pr, fr, hyps] = await Promise.all([
+    const [aw, pr, fr, hyps, runs] = await Promise.all([
       fetchSessionAlphaWealth(sessionId),
       fetchSessionPreregistrations(sessionId),
       fetchSessionFrontierMap(sessionId),
       fetchHypotheses(sessionId).catch(() => null),
+      fetchQecRuns({ session_id: sessionId, limit: 50 }).catch(() => [] as QecRunRecord[]),
     ]);
     setAlphaWealth(aw);
     setPreregs(pr);
     setFrontier(fr);
+    setQecRuns(runs);
     const activeHyps = Array.isArray(hyps?.hypotheses)
       ? hyps.hypotheses.filter((h) => h.status !== 'rejected' && h.status !== 'retired')
       : [];
@@ -122,6 +125,47 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
     }, 0);
     return () => clearTimeout(timer);
   }, [load]);
+
+  // F-10: every EIG candidate comes from a measured frontier run, and the
+  // simulator-trust residual is the spread of repeated runs on the same
+  // configuration. No literals, no canned candidate list.
+  const eigCandidates = useMemo(() => {
+    const entries = frontier?.frontier ?? [];
+    if (entries.length === 0) return [] as Array<{ id: string; description: string; spec: Record<string, unknown>; ler: number; se: number; baseline: number }>;
+    const baseline = Math.max(...entries.map((e) => e.logical_error_rate));
+    return entries.map((e) => ({
+      id: `eig_${e.run_id}`,
+      description: `Re-measure ${e.code_family || 'code'} [[${e.n},${e.k},${e.d_proved}]] at p=${e.noise_model || 'matched'} with ${e.decoder || 'decoder'}`,
+      spec: {
+        run_id: e.run_id, code_family: e.code_family, n: e.n, k: e.k, d: e.d_proved,
+        noise_model: e.noise_model, decoder: e.decoder, baseline_ler: baseline,
+      },
+      ler: e.logical_error_rate,
+      se: Math.max(e.ci_high - e.logical_error_rate, 1e-9),
+      baseline,
+    }));
+  }, [frontier]);
+
+  const simCalibrationResidual = useMemo(() => {
+    const groups = new Map<string, number[]>();
+    for (const r of qecRuns) {
+      if (!(r.logical_error_rate > 0)) continue;
+      const key = [r.code_family, r.n, r.k, r.d_proved, r.noise_model, r.decoder, r.p_physical].join('|');
+      const list = groups.get(key) ?? [];
+      list.push(Math.log(r.logical_error_rate));
+      groups.set(key, list);
+    }
+    const spreads: number[] = [];
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const mean = list.reduce((a, b) => a + b, 0) / list.length;
+      const variance = list.reduce((a, b) => a + (b - mean) ** 2, 0) / (list.length - 1);
+      spreads.push(Math.sqrt(variance));
+    }
+    if (spreads.length === 0) return { residual: 0, basis: 'no repeated settled runs; EIG left uncorrected' };
+    spreads.sort((a, b) => a - b);
+    return { residual: spreads[Math.floor(spreads.length / 2)], basis: `median log-LER spread across ${spreads.length} repeated configuration(s)` };
+  }, [qecRuns]);
 
   const handleCommitPrereg = async () => {
     if (!sessionId) return;
@@ -162,37 +206,38 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   const handleRunEIG = async () => {
     if (!sessionId) return;
     const pA = Math.max(0.05, Math.min(0.95, Number(priorA) || 0.5));
-    const sens = Math.max(0.51, Math.min(0.99, Number(candSensitivity) || 0.9));
     const cost = Math.max(0, Number(candExpCost) || 0);
     const hA = rivalAId.trim() || 'H_candidate';
     const hB = rivalBId.trim() || 'H_baseline';
     setBusy('eig');
     setError(null);
     setNotice(null);
+    if (eigCandidates.length === 0) {
+      setError('No measured frontier runs: record a settled QEC run before selecting an EIG experiment.');
+      setBusy(null);
+      return;
+    }
+    const candidates = eigCandidates.map((c) => {
+      // The discrimination probability comes from the measured gap divided by
+      // the run's own upper confidence width; no hand-entered fixture.
+      const signal = Math.abs(c.baseline - c.ler) / c.se;
+      const pSupportA = 1 / (1 + Math.exp(-2 * signal));
+      return {
+        experiment_id: c.id,
+        description: c.description,
+        spec: { ...c.spec, shots: Number(preregShots) || 2000 },
+        estimated_usd: cost,
+        likelihoods: { [hA]: [Number((1 - pSupportA).toFixed(6)), Number(pSupportA.toFixed(6))], [hB]: [Number(pSupportA.toFixed(6)), Number((1 - pSupportA).toFixed(6))] },
+      };
+    });
     const res = await runSessionEIGSelection(sessionId, {
       hypotheses: [
         { hypothesis_id: hA, statement: rivalAStmt.trim() || hA, prior_prob: pA },
         { hypothesis_id: hB, statement: rivalBStmt.trim() || hB, prior_prob: Number((1 - pA).toFixed(4)) },
       ],
-      candidates: [
-        {
-          experiment_id: 'exp_low_power_control',
-          description: 'Low-power control probe (near-null discrimination)',
-          estimated_usd: 0,
-          likelihoods: { [hA]: [0.52, 0.48], [hB]: [0.48, 0.52] },
-        },
-        {
-          experiment_id: candExpId.trim() || 'exp_matched_discriminating',
-          description: candExpDesc.trim() || 'Matched discriminating experiment',
-          estimated_usd: cost,
-          likelihoods: {
-            [hA]: [sens, Number((1 - sens).toFixed(4))],
-            [hB]: [Number((1 - sens).toFixed(4)), sens],
-          },
-        },
-      ],
-      sim_calibration_residual: 0.002,
-      sim_calibration_tolerance: 0.005,
+      candidates,
+      sim_calibration_residual: simCalibrationResidual.residual,
+      sim_calibration_tolerance: 0.01,
     });
     if (!res.ok) {
       setError(res.error);
@@ -384,12 +429,30 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
               <Field label="Stopping rule" value={stopRule} onChange={(e) => setStopRule(e.target.value)} />
               <Field label="Alpha budget" value={alphaBudget} onChange={(e) => setAlphaBudget(e.target.value)} />
               <Field label="Sample size rule" value={sampleRule} onChange={(e) => setSampleRule(e.target.value)} />
+              <Select
+                label="Settled run (fills protocol)"
+                value={selectedRunId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedRunId(id);
+                  const run = qecRuns.find((r) => r.run_id === id);
+                  if (run) {
+                    setNoiseModel(run.noise_model || '');
+                    setDecoder(run.decoder || '');
+                    setPreregShots(String(run.shots || ''));
+                  }
+                }}
+                options={[
+                  { value: '', label: qecRuns.length > 0 ? `Pick from ${qecRuns.length} settled run(s)…` : 'No settled runs recorded yet' },
+                  ...qecRuns.map((r) => ({
+                    value: r.run_id,
+                    label: `${r.code_family || 'qec'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.noise_model || 'noise'} · ${r.run_id.slice(0, 10)}`,
+                  })),
+                ]}
+              />
               <Field label="Noise model" value={noiseModel} onChange={(e) => setNoiseModel(e.target.value)} />
-              <Field label="Decoder / Shots" value={`${decoder}:${preregShots}`} onChange={(e) => {
-                const [d, s] = e.target.value.split(':');
-                setDecoder(d ?? '');
-                if (s !== undefined) setPreregShots(s);
-              }} />
+              <Field label="Decoder" value={decoder} onChange={(e) => setDecoder(e.target.value)} />
+              <Field label="Shots" value={preregShots} onChange={(e) => setPreregShots(e.target.value)} />
             </div>
             <Field label="Null hypothesis (H0)" value={nullHyp} onChange={(e) => setNullHyp(e.target.value)} />
             <Button size="compact" variant="primary" pending={busy === 'prereg'} onClick={() => void handleCommitPrereg()}>
@@ -416,6 +479,9 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
                 Run EIG Rival Selection
               </Button>
             </div>
+            <p className="text-caption font-mono text-muted" data-testid="rigor-eig-sources">
+              {eigCandidates.length} measured EIG candidate{eigCandidates.length === 1 ? '' : 's'} · residual {simCalibrationResidual.residual.toExponential(2)} ({simCalibrationResidual.basis})
+            </p>
             <details className="rounded-control border border-border bg-card px-2.5 py-1.5 text-caption">
               <summary className="cursor-pointer font-medium text-text">
                 Configure rival hypotheses &amp; candidate experiment ({rivalAId} vs {rivalBId})
@@ -541,13 +607,49 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
             </div>
           </div>
           {auditOutput && (
-            <div className="rounded-control border border-info-edge bg-card p-2.5 space-y-1 text-caption font-mono" data-testid="rigor-audit-output">
+            <div className="rounded-control border border-info-edge bg-card p-2.5 space-y-1" data-testid="rigor-audit-output">
               <div className="font-semibold text-info-ink">{auditOutput.label}</div>
-              <pre className="text-caption text-text overflow-x-auto max-h-48">{JSON.stringify(auditOutput.payload, null, 2)}</pre>
+              <VerdictValue value={auditOutput.payload} />
             </div>
           )}
         </details>
       )}
     </section>
   );
+}
+
+
+/** Structured verdict card: labeled checks instead of a raw JSON dump. */
+function VerdictValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined) return <span className="text-muted">—</span>;
+  if (typeof value === 'boolean') {
+    return <Badge tone={value ? 'success' : 'warning'}>{value ? 'pass' : 'fail'}</Badge>;
+  }
+  if (typeof value === 'number') {
+    return <span className="font-mono tabular-nums text-text">{Number.isFinite(value) ? Number(value.toPrecision(6)).toString() : String(value)}</span>;
+  }
+  if (typeof value === 'string') return <span className="font-mono text-text break-words">{value}</span>;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return <span className="text-muted">none</span>;
+    return (
+      <ul className="space-y-0.5 pl-3 list-disc">
+        {value.map((item, i) => (
+          <li key={i} className="text-caption"><VerdictValue value={item} /></li>
+        ))}
+      </ul>
+    );
+  }
+  if (typeof value === 'object') {
+    return (
+      <dl className="space-y-0.5">
+        {Object.entries(value as Record<string, unknown>).map(([key, item]) => (
+          <div key={key} className="flex flex-wrap items-baseline gap-2 text-caption">
+            <dt className="font-mono text-muted">{key}</dt>
+            <dd><VerdictValue value={item} /></dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  return <span className="font-mono text-text">{String(value)}</span>;
 }
