@@ -25,6 +25,16 @@ func (s *Server) onLoopStagnation(sessionID, harnessID, loopID string, discards 
 		"loop_id": loopID, "discards": discards, "harness_id": harnessID,
 	}
 	if perr == nil && prop != nil {
+		// A-02: bind ownership at creation; the loop row may be pruned later.
+		tenant := ""
+		if s.sessionMgr != nil {
+			if sess, serr := s.sessionMgr.GetSession(sessionID); serr == nil && sess != nil {
+				tenant = sess.TenantID
+			}
+		}
+		if aerr := s.metaSearchEngine.AssignOwner(prop.ID, tenant, sessionID); aerr != nil {
+			fields["proposal_owner_error"] = aerr.Error()
+		}
 		fields["proposal_id"] = prop.ID
 		fields["proposal_status"] = string(prop.Status)
 	} else if perr != nil {

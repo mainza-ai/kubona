@@ -29,8 +29,13 @@ const (
 )
 
 type MetaProposal struct {
-	ID                  string         `json:"id"`
-	LoopID              string         `json:"loop_id"`
+	ID     string `json:"id"`
+	LoopID string `json:"loop_id"`
+	// TenantID/SessionID bind the proposal to the lab that caused it at
+	// creation time (A-02). Deriving ownership by looking the loop up on
+	// every read fails open once the loop row is pruned.
+	TenantID            string         `json:"tenant_id,omitempty"`
+	SessionID           string         `json:"session_id,omitempty"`
 	HarnessID           string         `json:"harness_id"`
 	TargetFile          string         `json:"target_file"` // e.g. "search.md"
 	Status              ProposalStatus `json:"status"`
@@ -159,6 +164,21 @@ func (e *MetaSearchEngine) ProposeSearchRefinement(
 	e.proposals[p.ID] = p
 	e.saveLocked(p)
 	return p
+}
+
+// AssignOwner binds a proposal to the lab/session that caused it. Called at
+// creation time so ownership survives the loop row being pruned (A-02).
+func (e *MetaSearchEngine) AssignOwner(proposalID, tenantID, sessionID string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p, ok := e.proposals[proposalID]
+	if !ok {
+		return ErrProposalNotFound
+	}
+	p.TenantID = tenantID
+	p.SessionID = sessionID
+	e.saveLocked(p)
+	return nil
 }
 
 // GenerateStagnationProposal automatically formulates a refinement when the loop plateaus

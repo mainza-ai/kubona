@@ -151,7 +151,7 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/autoresearch/start", Methods: "POST", Class: RouteAuthSessionScoped, Rationale: "Loop spend: attributed session required (G7), dispatch autonomy enforced, caller bound to session tenant, worst-case spend reserved up front (I3), slow-rail idempotent."},
 	{Pattern: "/api/autoresearch/loops", Methods: "GET", Class: RouteAuthSessionScoped, Rationale: "Operational loop-state listing scoped to caller tenant and optional session_id (multi-lab enforces caller-vs-loop tenant binding; single-lab local mode stays open)."},
 	{Pattern: "/api/autoresearch/loops/", Methods: "GET,POST", Class: RouteAuthSessionScoped, Rationale: "Loop read and step/pause/resume/stop/sleep/wake actions bind caller to the loop session's tenant (single-lab anonymous local mode stays allowed via singleTenantStore; multi-lab enforces caller-vs-loop tenant binding)."},
-	{Pattern: "/api/metasearch/proposals", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Read-only strategy-proposal listing; mutations (approve/reject/apply) are bearer-gated."},
+	{Pattern: "/api/metasearch/proposals", Methods: "GET", Class: RouteAuthSessionScoped, Rationale: "Read-only strategy-proposal listing. Single-lab local mode is open; multi-lab binds the caller to the proposal owner's tenant inside the handler (ownerless rows are operator-only). Mutations (approve/reject/apply) are bearer-gated."},
 	{Pattern: "/api/metasearch/approve", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/metasearch/reject", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/metasearch/apply", Methods: "POST", Class: RouteAuthBearer},
