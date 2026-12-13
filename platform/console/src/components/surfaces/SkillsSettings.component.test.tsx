@@ -70,6 +70,26 @@ describe('SkillsSettings in a real browser', () => {
     await vi.waitFor(() => expect(saved).toEqual({ name: 'lab-check', content: realBody }));
   });
 
+  it('previews the exact runtime body with its byte budget', async () => {
+    const realBody = '---\nname: lab-check\n---\n# Lab check\n\nΔ unicode body.\n';
+    const screen = await render(
+      <SkillsSettings
+        load={async () => catalog}
+        loadBody={async () => ({ ok: true, body: { name: 'lab-check', body: realBody, sections: ['Lab check'] } })}
+      />,
+    );
+    await screen.getByRole('button', { name: 'Preview lab-check' }).click();
+    const panel = screen.getByTestId('skill-preview');
+    await vi.waitFor(() => {
+      expect(panel.element().querySelector('pre')?.textContent).toBe(realBody);
+    });
+    const bytes = new TextEncoder().encode(realBody).length;
+    expect(panel.element().textContent).toContain(`${bytes} bytes`);
+    expect(panel.element().textContent).toContain('limit 16384');
+    await screen.getByRole('button', { name: 'Close preview' }).click();
+    await vi.waitFor(() => expect(screen.container.querySelector('[data-testid="skill-preview"]')).toBeNull());
+  });
+
   it('keeps the editor empty when the body cannot be loaded', async () => {
     const screen = await render(
       <SkillsSettings
