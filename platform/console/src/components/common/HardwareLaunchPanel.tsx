@@ -18,7 +18,7 @@ import {
 } from '@/lib/api';
 import { createSignedSpendMandateWithCustody } from '@/lib/mandates';
 import { verifySpendMandate } from '@/lib/api';
-import { publishInvalidation } from '@/domain/invalidation';
+import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
@@ -69,6 +69,7 @@ export function HardwareLaunchPanel({
   const [launched, setLaunched] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmLaunch, setConfirmLaunch] = useState(false);
+  const [watchJobId, setWatchJobId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const mountedRef = React.useRef(true);
   const cancelPollRef = React.useRef(false);
@@ -180,18 +181,8 @@ export function HardwareLaunchPanel({
             : launchSpinChainHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-spin-hw-${Date.now()}`, jurisdiction.trim() || 'ZM');
       const job = await launch;
       if (!job) throw new Error('launch returned no job');
-      let current: Job | null = job;
-      if (mountedRef.current) setLaunched(current);
-      for (let i = 0; i < 120; i++) {
-        if (!mountedRef.current || cancelPollRef.current) break;
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        if (!mountedRef.current || cancelPollRef.current) break;
-        current = await fetchJob(current.id, sessionId);
-        if (!current || !mountedRef.current) break;
-        setLaunched(current);
-        const st = jobStatusLabel(current.status).toUpperCase();
-        if (st !== 'QUEUED' && st !== 'RUNNING') break;
-      }
+      if (mountedRef.current) setLaunched(job);
+      setWatchJobId(job.id);
       publishInvalidation(new Set(['campaign', 'jobs', 'obligations', 'loops', 'cost']));
     } catch (err) {
       if (mountedRef.current) setNote(err instanceof Error ? err.message : String(err));
@@ -199,6 +190,26 @@ export function HardwareLaunchPanel({
       if (mountedRef.current) setBusy(false);
     }
   };
+
+  React.useEffect(() => {
+    if (!watchJobId || !sessionId) return;
+    let alive = true;
+    const refresh = async () => {
+      const updated = await fetchJob(watchJobId, sessionId);
+      if (!alive || !updated) return;
+      setLaunched(updated);
+      const st = jobStatusLabel(updated.status).toUpperCase();
+      if (st !== 'QUEUED' && st !== 'RUNNING') {
+        setWatchJobId(null);
+      }
+    };
+    const unsub = subscribeInvalidation(['jobs'], refresh);
+    void refresh();
+    const timer = setTimeout(() => {
+      if (alive) setNote('The hardware job is still queued or running; the server will refresh this card when it settles.');
+    }, 120_000);
+    return () => { alive = false; unsub(); clearTimeout(timer); };
+  }, [watchJobId, sessionId]);
 
   const launchedResult = launched?.result_json && typeof launched.result_json === 'object'
     ? launched.result_json as Record<string, unknown>

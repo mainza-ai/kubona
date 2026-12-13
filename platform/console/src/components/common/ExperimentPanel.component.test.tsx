@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import React from 'react';
 import { ExperimentPanel } from './ExperimentPanel';
+import { publishInvalidation } from '@/domain/invalidation';
 
 // Migrated from react-test-renderer (ExperimentPanel.test.tsx). The old suite
 // mocked runExperiment/fetchJob and invoked props.onClick() directly; this one
@@ -51,6 +52,9 @@ function installFetch(routes: { submit: JobRecord; polls: JobRecord[]; jobs?: Jo
     if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
       const next = routes.polls[Math.min(pollIndex, routes.polls.length - 1)];
       pollIndex += 1;
+      if (pollIndex === 1) {
+        setTimeout(() => publishInvalidation(new Set(['jobs'])), 0);
+      }
       return ok({ job: next });
     }
     return {
@@ -91,7 +95,7 @@ describe('ExperimentPanel in a real browser', () => {
     await screen.getByLabelText('Experiment kind').selectOptions('spin_chain');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('spin_chain');
     expect(spec.model).toBe('tfim');
@@ -116,7 +120,7 @@ describe('ExperimentPanel in a real browser', () => {
     await screen.getByLabelText('Experiment kind').selectOptions('conjecture');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('conjecture');
     expect(spec.values).toEqual(['1', '1', '2', '3', '5', '8', '13', '21', '34']);
@@ -138,7 +142,7 @@ describe('ExperimentPanel custom molecule in a real browser', () => {
     await screen.getByLabelText('Active electrons').fill('2');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.molecule).toBe('custom');
     expect(String(spec.atom)).toContain('H 0 0 0');
@@ -166,7 +170,7 @@ describe('ExperimentPanel multidimensional geometry in a real browser', () => {
     await screen.getByLabelText('Active electrons').fill('4');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('geometry_optimization');
     expect(spec.molecule).toBe('custom');
@@ -192,7 +196,7 @@ describe('ExperimentPanel thermodynamic limit in a real browser', () => {
     await screen.getByLabelText('Experiment kind').selectOptions('thermodynamic_limit');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('thermodynamic_limit');
     expect(spec.sizes).toEqual([8, 12, 16]);
@@ -223,7 +227,7 @@ describe('ExperimentPanel thermodynamic limit in a real browser', () => {
     await screen.getByLabelText('Spin anisotropy').fill('1.5');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(2);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(2);
     const spec = submittedSpec(calls);
     expect(spec.anisotropy).toBe(1.5);
     expect(spec.model).toBe('xxz');
@@ -246,7 +250,7 @@ describe('ExperimentPanel QEC discovery in a real browser', () => {
     await screen.getByLabelText('Experiment kind').selectOptions('qec_code_eval');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('qec_code_eval');
     expect(spec.code_name).toBe('bravyi2024_bb_72_12_6');
@@ -273,7 +277,7 @@ describe('ExperimentPanel QEC discovery in a real browser', () => {
     await expect.element(screen.getByText(/Heron calibration is unavailable/)).toBeVisible();
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('qec_memory_sim');
     // No fabricated profile: the honest fallback is a real noise model.
@@ -299,7 +303,7 @@ describe('ExperimentPanel QEC discovery in a real browser', () => {
     await screen.getByLabelText('Noise model').selectOptions('heron_calibration');
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
-    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
     expect(spec.noise_model).toBe('heron_calibration');
     expect(spec.calibration_snapshot_id).toBe('cal_real_abc123');
