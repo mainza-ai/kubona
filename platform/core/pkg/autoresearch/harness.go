@@ -247,11 +247,18 @@ func (h *AnsatzSearchHarness) Evaluate(runner *sandbox.SandboxRunner, artifact s
 
 	runner = ensureRunner(runner)
 
+	// B-10: Stage 1 optimizes against the SAME resolved target Stage 2 scores
+	// (it used to hard-code the 2-qubit H2 Hamiltonian and zero every other
+	// width). The target is injected as data, never as code.
+	spec := h.resolvedTarget()
+	termsJSON, _ := json.Marshal(spec.PauliTerms)
+	minEnt := spec.MinEntanglement
+
 	// Stage 1 is the ONLY stage that imports the artifact. It returns a
 	// circuit (QASM) and nothing else. Stage 2 runs in a separate sandbox
 	// invocation with no artifact mounted and computes the metric itself,
 	// so the artifact cannot forge or patch the score.
-	stage1 := `
+	stage1 := fmt.Sprintf(`
 import json
 import sys
 import os
@@ -266,16 +273,14 @@ try:
             import numpy as _np
             from scipy.optimize import minimize as _minimize
             from qiskit.quantum_info import Statevector as _SV, SparsePauliOp as _SPO
-            _h = _SPO.from_list([('II', -1.0523732), ('IZ', 0.39793742), ('ZI', -0.39793742), ('ZZ', -0.01128010), ('XX', 0.18093120)])
-            if qc.num_qubits == 2:
-                _params = list(qc.parameters)
-                def _obj(_th):
-                    _b = qc.assign_parameters(dict(zip(_params, _th)))
-                    return float(_np.real(_SV.from_instruction(_b).expectation_value(_h)))
-                _opt = _minimize(_obj, _np.zeros(len(_params)), method='COBYLA', options={'maxiter': 40})
-                qc = qc.assign_parameters(dict(zip(_params, _opt.x)))
-            else:
-                qc = qc.assign_parameters([0.0] * qc.num_parameters)
+            _raw_terms = json.loads(%q)
+            _h = _SPO.from_list([(t["pauli"], float(t["coeff"])) for t in _raw_terms])
+            _params = list(qc.parameters)
+            def _obj(_th):
+                _b = qc.assign_parameters(dict(zip(_params, _th)))
+                return float(_np.real(_SV.from_instruction(_b).expectation_value(_h)))
+            _opt = _minimize(_obj, _np.zeros(len(_params)), method='COBYLA', options={'maxiter': 40})
+            qc = qc.assign_parameters(dict(zip(_params, _opt.x)))
         except Exception:
             qc = qc.assign_parameters([0.0] * qc.num_parameters)
     try:
@@ -286,7 +291,7 @@ try:
     print(json.dumps({"valid": True, "qasm": qasm_text}))
 except Exception as e:
     print(json.dumps({"valid": False, "error": f"Artifact error: {str(e)}"}))
-`
+`, string(termsJSON))
 	nonce1 := newRunNonce()
 	stage1 = fenceBenchmarkOutputs(stage1, nonce1)
 	res1, err := runner.ExecuteHarness(stage1, h.MutableArtifact(), artifact)
@@ -318,9 +323,6 @@ except Exception as e:
 		}, nil
 	}
 	qasmJSON, _ := json.Marshal(qasm)
-	spec := h.resolvedTarget()
-	termsJSON, _ := json.Marshal(spec.PauliTerms)
-	minEnt := spec.MinEntanglement
 
 	stage2 := fmt.Sprintf(`
 import json
