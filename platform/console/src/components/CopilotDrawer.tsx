@@ -174,11 +174,11 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
     const trimmed = rawText.trim();
     if (!trimmed) return;
     const chosen = customAgents.find((a) => a.id === selectedAgentId);
-    const finalPrompt = chosen
-      ? `[Persona: ${chosen.name}${chosen.role ? ` (${chosen.role})` : ''}] ${trimmed}`
-      : trimmed;
+    // C-09: the server applies the agent's system prompt from agent_id; the
+    // prompt stays clean instead of leaking a "[Persona: …]" prefix.
+    const finalPrompt = trimmed;
     setInput('');
-    void chat.send(finalPrompt);
+    void chat.send(finalPrompt, undefined, chosen?.id);
   };
 
   const authPhase = useAuthPhase();

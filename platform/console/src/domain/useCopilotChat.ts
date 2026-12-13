@@ -439,7 +439,7 @@ export function useCopilotChat({
     }
   };
 
-  const send = async (rawTextInput: string, retryRequestId?: string) => {
+  const send = async (rawTextInput: string, retryRequestId?: string, agentId?: string) => {
     const rawText = rawTextInput.trim();
     if (!rawText || loading || runningTribunal) return;
 
@@ -594,6 +594,7 @@ export function useCopilotChat({
             }),
           );
         },
+        agentId,
       );
       settleStream(done);
     } catch (streamErr) {

@@ -868,11 +868,12 @@ export async function streamChatMessage(
   signal?: AbortSignal,
   requestId?: string,
   onToolEvent?: (ev: StreamToolEvent) => void,
+  agentId?: string,
 ): Promise<StreamDone> {
   const res = await apiFetch(`${API_BASE}/api/chat/stream?session_id=${encodeURIComponent(sessionId)}`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ session_id: sessionId, role: 'user', content, ...(requestId ? { request_id: requestId } : {}) }),
+    body: JSON.stringify({ session_id: sessionId, role: 'user', content, ...(requestId ? { request_id: requestId } : {}), ...(agentId ? { agent_id: agentId } : {}) }),
     signal,
   });
   if (!res.ok || !res.body) throw new Error(`stream refused (HTTP ${res.status})`);

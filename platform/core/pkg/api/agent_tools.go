@@ -1592,6 +1592,18 @@ loop:
 		if len(calls) > 0 && strings.HasPrefix(calls[0].ID, "dsml-") {
 			callSource = "dsml"
 		}
+		if allowed := agentToolsFromContext(ctx); allowed != nil {
+			filtered := calls[:0]
+			for _, c := range calls {
+				if allowed[c.Name] {
+					filtered = append(filtered, c)
+				}
+			}
+			calls = filtered
+			if len(calls) == 0 {
+				break
+			}
+		}
 		hist = append(hist, llm.ChatMessage{Role: "assistant", Content: "", ToolCalls: calls})
 		// C-05: every attempt announces tool_start BEFORE any dispatch, with a
 		// digest/preview instead of raw arguments, so parallel read-only calls
@@ -1872,4 +1884,22 @@ func toolCallSummaries(observations []ToolObservation) []map[string]any {
 		})
 	}
 	return out
+}
+
+type agentToolContextKey struct{}
+
+func withAgentTools(ctx context.Context, tools []string) context.Context {
+	if len(tools) == 0 {
+		return ctx
+	}
+	allowed := make(map[string]bool, len(tools))
+	for _, t := range tools {
+		allowed[t] = true
+	}
+	return context.WithValue(ctx, agentToolContextKey{}, allowed)
+}
+
+func agentToolsFromContext(ctx context.Context) map[string]bool {
+	allowed, _ := ctx.Value(agentToolContextKey{}).(map[string]bool)
+	return allowed
 }
