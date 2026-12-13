@@ -45,6 +45,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
   const [proposals, setProposals] = useState<AlienProposalItem[]>([]);
   const [vendi, setVendi] = useState<number | null>(null);
   const [collapseWarn, setCollapseWarn] = useState(false);
+  const [pinnedAtomIds, setPinnedAtomIds] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +72,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
         beta: Math.max(0.2, Math.min(4.0, Number(beta) || 1.5)),
         budget_usd: 0.0,
         records: [],
+        ...(pinnedAtomIds.length > 0 ? { focus_atom_ids: pinnedAtomIds } : {}),
       });
       if (!res.ok) {
         setError(res.error);
@@ -80,6 +82,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
         const nextProposals = Array.isArray(payload.proposals) ? (payload.proposals as AlienProposalItem[]) : [];
         setAtoms(nextAtoms);
         setProposals(nextProposals);
+        setPinnedAtomIds([]);
         setVendi(typeof payload.vendi_diversity === 'number' ? payload.vendi_diversity : null);
         setCollapseWarn(payload.mode_collapse_warning === true);
         setNotice(
@@ -93,6 +96,14 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const visibleProposals = pinnedAtomIds.length === 0
+    ? proposals
+    : proposals.filter((p) => p.atoms.some((a) => pinnedAtomIds.includes(a.atom_id)));
+
+  const togglePin = (atomId: string) => {
+    setPinnedAtomIds((prev) => prev.includes(atomId) ? prev.filter((id) => id !== atomId) : [...prev, atomId]);
   };
 
   const handleSendToMission = async (p: AlienProposalItem) => {
@@ -190,18 +201,49 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
           <div className="space-y-1">
             <div className="text-caption font-semibold text-muted">Extracted Experiment Atoms ({atoms.length})</div>
             <div className="flex flex-wrap gap-1.5">
-              {atoms.map((a) => (
-                <Badge key={a.atom_id} tone={a.is_negative ? 'warning' : 'neutral'}>
-                  {a.atom_type}:{a.label}{a.is_negative ? ' (neg)' : ''}
-                </Badge>
-              ))}
+              {atoms.map((a) => {
+                const pinned = pinnedAtomIds.includes(a.atom_id);
+                return (
+                  <button
+                    key={a.atom_id}
+                    type="button"
+                    aria-pressed={pinned}
+                    onClick={() => togglePin(a.atom_id)}
+                    className={`rounded-capsule border px-2 py-0.5 text-[11px] ${pinned ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'border-border bg-fill text-label-secondary'}`}
+                  >
+                    {a.atom_type}:{a.label}{a.is_negative ? ' (neg)' : ''}{pinned ? ' · pinned' : ''}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
+        {pinnedAtomIds.length > 0 && (
+          <p className="text-caption text-muted" role="status">
+            Pinned atoms constrain the view: showing {visibleProposals.length} of {proposals.length} proposal(s). {pinnedAtomIds.length} pin(s) are also sent with the next sample request.
+          </p>
+        )}
         {proposals.length > 0 && (
           <div className="space-y-2">
-            {proposals.map((p) => (
+            <svg role="img" aria-label="Atom-proposal bipartite graph" width="100%" height={Math.max(80, Math.min(240, (atoms.length + proposals.length) * 14))} className="rounded border border-border bg-surface">
+              {atoms.map((a, i) => (
+                <g key={a.atom_id}>
+                  <circle cx={18} cy={16 + i * 14} r={5} fill={pinnedAtomIds.includes(a.atom_id) ? '#7c3aed' : '#5b6b7a'} />
+                  <text x={28} y={20 + i * 14} fontSize={9} fill="currentColor">{a.atom_type}:{a.label.slice(0, 18)}</text>
+                  {proposals.map((p, j) => p.atoms.some((x) => x.atom_id === a.atom_id) ? (
+                    <line key={`${a.atom_id}-${p.proposal_id}`} x1={24} y1={16 + i * 14} x2="60%" y2={16 + j * 14} stroke="#7c3aed" strokeOpacity={0.35} />
+                  ) : null)}
+                </g>
+              ))}
+              {proposals.map((p, j) => (
+                <g key={p.proposal_id}>
+                  <circle cx="62%" cy={16 + j * 14} r={5} fill="#0ea5e9" />
+                  <text x="63%" y={20 + j * 14} fontSize={9} fill="currentColor">{p.proposal_id}</text>
+                </g>
+              ))}
+            </svg>
+            {visibleProposals.map((p) => (
               <article key={p.proposal_id} className="rounded-row border border-border bg-surface p-3 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
