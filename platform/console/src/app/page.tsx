@@ -28,6 +28,7 @@ import type { Need } from '@/types';
 import { useNeedsYouSeen } from '@/domain/needs-you-seen';
 import { NeedsYouTray } from '@/components/shell/NeedsYouTray';
 import { NotificationCenter } from '@/components/shell/NotificationCenter';
+import { routeNotification } from '@/lib/notification-routing';
 import { NotificationAttentionBridge } from '@/components/shell/NotificationAttentionBridge';
 import { SHORTCUTS, SHORTCUT_TARGETS, shortcutFromEvent, type ShortcutKey } from '@/lib/shortcuts';
 import { CopilotDrawer } from '@/components/CopilotDrawer';
@@ -225,6 +226,7 @@ export default function Home() {
   });
   const [needsYouOpen, setNeedsYouOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [cockpitFocus, setCockpitFocus] = useState<{ tab: 'oversight' | 'automation'; id: string } | null>(null);
   const notificationInbox = useNotificationsProjection(currentSessionId || null);
   const [campaignFilter, setCampaignFilter] = useState('');
   const [sessionListError, setSessionListError] = useState<string | null>(null);
@@ -1542,20 +1544,37 @@ export default function Home() {
         onUpdatePrefs={(next) => void notificationInbox.updatePrefs(next)}
         onOpenAction={(action) => {
           setNotificationsOpen(false);
-          if (action.startsWith('obligation:')) {
-            setNeedsYouOpen(true);
-          } else if (action.startsWith('plan:')) {
-            setMeshTab('guardrails');
-            setSurface('mesh');
-          } else if (action.startsWith('job:') || action.startsWith('run:')) {
-            setSurface('recorder');
-            setInspectorTab('jobs');
-            setInspectorOpen(true);
-          } else if (action.startsWith('claim:')) {
-            setSurface('manifold');
-          } else if (action.startsWith('proposal:')) {
-            setSurface('arena');
-            setInspectorOpen(true);
+          // G-07: one typed router owns the mapping (workflow/memory/allowance
+          // used to do nothing and ids were dropped).
+          const target = routeNotification(action);
+          switch (target.surface) {
+            case 'needs-you':
+              setNeedsYouOpen(true);
+              break;
+            case 'guardrails':
+              setSurface('mesh');
+              setMeshTab('guardrails');
+              setCockpitFocus({ tab: target.cockpitTab, id: target.focusId ?? '' });
+              break;
+            case 'recorder':
+              setSurface('mesh');
+              setMeshTab('recorder');
+              setInspectorTab('jobs');
+              setInspectorOpen(true);
+              break;
+            case 'manifold':
+              setSurface('proofs');
+              setProofsTab('manifold');
+              break;
+            case 'arena':
+              setSurface('arena');
+              setInspectorOpen(true);
+              break;
+            case 'copilot-memory':
+              setIsCopilotExpanded(true);
+              break;
+            default:
+              break;
           }
         }}
       />
@@ -2024,7 +2043,7 @@ export default function Home() {
               {surface === 'proofs' && proofsTab === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
               {(surface === 'fleet' || (surface === 'mesh' && meshTab === 'fleet')) && <FleetRadar campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'mesh' && <CognitiveMesh campaign={campaign} />}
-              {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} />}
+              {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} focus={cockpitFocus} />}
               {surface === 'mesh' && meshTab === 'models' && <HuggingFaceModelHub />}
               {surface === 'mesh' && meshTab === 'recorder' && (
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
