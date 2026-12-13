@@ -96,3 +96,36 @@ describe('LiteraturePanel in a real browser', () => {
     expect(screen.container.textContent ?? '').toContain('live fetch');
   });
 });
+
+describe('LiteraturePanel bibliography tools (F-04)', () => {
+  it('imports BibTeX with DOI preserved and lists the target draft', async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stubFetch((url, init) => {
+      if (url.includes('/manuscripts') && !url.includes('/bibliography')) {
+        return literatureOk({ manuscripts: [{ id: 'ms1', title: 'Draft paper', state: 'draft' }] });
+      }
+      if (url.includes('/bibliography') && init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return literatureOk({
+          ok: true, imported: 1,
+          entries: [{ id: 'smith2024', title: 'Imported paper', authors: 'Smith, A', year: '2024', doi: '10.1/imported' }],
+        });
+      }
+      if (url.includes('/bibliography')) return literatureOk({ ok: true, entries: [] });
+      throw new Error(`unexpected ${url}`);
+    });
+    const screen = await render(<LiteraturePanel sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Target draft');
+    const select = screen.getByLabelText('Target draft');
+    expect(select.element().tagName).toBe('SELECT');
+    await expect.poll(() => (select.element() as HTMLSelectElement).textContent ?? '').toContain('Draft paper');
+
+    await screen.getByRole('button', { name: 'Import .bib' }).click();
+    await screen.getByLabelText('BibTeX to import').fill('@article{smith2024, title={Imported paper}, doi={10.1/imported}}');
+    await screen.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(String(posts[0].bibtex)).toContain('10.1/imported');
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Imported paper');
+    expect(screen.container.textContent ?? '').toContain('DOI 10.1/imported');
+  });
+});
