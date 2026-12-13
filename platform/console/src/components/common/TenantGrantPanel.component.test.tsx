@@ -44,6 +44,9 @@ describe('TenantGrantPanel in a real browser', () => {
     expect((screen.getByLabelText('Grant ID').element() as HTMLInputElement).value).toBe('grant-1');
 
     await screen.getByRole('button', { name: 'Revoke grant' }).click();
+    const confirmRevoke = screen.getByRole('button', { name: 'Confirm revoke' });
+    await expect.poll(() => (confirmRevoke.element() as HTMLButtonElement).disabled).toBe(false);
+    await confirmRevoke.click();
 
     await expect.poll(() => document.body.textContent).toContain('Grant grant-1 revoked.');
     expect(calls).toHaveLength(2);
