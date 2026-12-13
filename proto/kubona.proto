@@ -213,6 +213,8 @@ message MitigationResponse {
   // W1.8: PEC sampling overhead (gamma); 0 when N/A (ZNE/CDR carry no
   // kappa concept — 0 means unset, never a measurement).
   double sampling_overhead_kappa = 7;
+  // B-12: wall-clock time of the mitigation computation (0 = not timed).
+  double execution_time_ms = 8;
 }
 
 // Chemistry rails (T-01a): schemaless science payloads ride as JSON

@@ -996,6 +996,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             method_used=res["method_used"],
             error_message=res["error_message"],
             sampling_overhead_kappa=float(res.get("sampling_overhead_kappa", 0.0)),
+            execution_time_ms=float(res.get("execution_time_ms") or 0.0),
         )
 
     def ComposeManuscript(self, request, context):
