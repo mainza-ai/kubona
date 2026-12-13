@@ -229,16 +229,16 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
             <svg role="img" aria-label="Atom-proposal bipartite graph" width="100%" height={Math.max(80, Math.min(240, (atoms.length + proposals.length) * 14))} className="rounded border border-border bg-surface">
               {atoms.map((a, i) => (
                 <g key={a.atom_id}>
-                  <circle cx={18} cy={16 + i * 14} r={5} fill={pinnedAtomIds.includes(a.atom_id) ? '#7c3aed' : '#5b6b7a'} />
+                  <circle cx={18} cy={16 + i * 14} r={5} fill="currentColor" opacity={pinnedAtomIds.includes(a.atom_id) ? 1 : 0.55} />
                   <text x={28} y={20 + i * 14} fontSize={9} fill="currentColor">{a.atom_type}:{a.label.slice(0, 18)}</text>
                   {proposals.map((p, j) => p.atoms.some((x) => x.atom_id === a.atom_id) ? (
-                    <line key={`${a.atom_id}-${p.proposal_id}`} x1={24} y1={16 + i * 14} x2="60%" y2={16 + j * 14} stroke="#7c3aed" strokeOpacity={0.35} />
+                    <line key={`${a.atom_id}-${p.proposal_id}`} x1={24} y1={16 + i * 14} x2="60%" y2={16 + j * 14} stroke="currentColor" strokeOpacity={0.3} />
                   ) : null)}
                 </g>
               ))}
               {proposals.map((p, j) => (
                 <g key={p.proposal_id}>
-                  <circle cx="62%" cy={16 + j * 14} r={5} fill="#0ea5e9" />
+                  <circle cx="62%" cy={16 + j * 14} r={5} fill="currentColor" opacity={0.8} />
                   <text x="63%" y={20 + j * 14} fontSize={9} fill="currentColor">{p.proposal_id}</text>
                 </g>
               ))}
