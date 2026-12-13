@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -329,6 +330,8 @@ func hydrateMissionDoc(row ledger.MissionRow, steps []ledger.MissionStepRow, che
 	doc["lease_until"] = row.LeaseUntil
 	doc["updated_at"] = row.UpdatedAt
 	doc["created_at"] = row.CreatedAt
+	doc["budget_committed_usd"] = float64(row.BudgetCommittedMicro) / 1e6
+	doc["measured_spend_usd"] = float64(row.MeasuredSpendMicro) / 1e6
 	if len(steps) > 0 {
 		outSteps := make([]map[string]any, 0, len(steps))
 		ledgerAnchored, inProcess := 0, 0
@@ -658,9 +661,13 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 			WriteAPIError(w, "bad_request", "measured_spend_usd is server-owned and cannot be set by clients", nil)
 			return
 		}
-		if bc, ok := m["budget_committed_usd"].(float64); ok && bc < 0 {
-			WriteAPIError(w, "bad_request", "budget_committed_usd must be non-negative", nil)
-			return
+		budgetCommitted := 0.0
+		if bc, ok := m["budget_committed_usd"].(float64); ok {
+			if bc < 0 {
+				WriteAPIError(w, "bad_request", "budget_committed_usd must be non-negative", nil)
+				return
+			}
+			budgetCommitted = bc
 		}
 
 		novelty, _ := m["novelty_class"].(string)
@@ -736,6 +743,16 @@ func (s *Server) handleMissionRoute(w http.ResponseWriter, r *http.Request, sess
 			row = ledger.MissionRow{MissionID: mid, SessionID: sessionID, TenantID: tenantID}
 		}
 		m["status"] = status
+		if budgetCommitted > 0 {
+			limit := 0.0
+			if sess, serr := s.sessionMgr.GetSession(sessionID); serr == nil && sess != nil {
+				limit = sess.SpendLimitUSD
+			}
+			if limit > 0 && budgetCommitted > limit {
+				budgetCommitted = limit
+			}
+			row.BudgetCommittedMicro = int64(math.Round(budgetCommitted * 1e6))
+		}
 		row.Objective = strings.TrimSpace(obj)
 		row.Domain = dom
 		row.Status = status
@@ -1281,6 +1298,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				}
 				payload = resolved
 			}
+			if exceeded, spent, committed := s.missionBudgetExceeded(row, payload); exceeded {
+				WriteAPIError(w, "ceiling_exceeded", fmt.Sprintf("mission budget exceeded: spent $%.6f + estimate > committed $%.6f", spent, committed), map[string]any{
+					"mission_id": mid, "spent_usd": spent, "committed_usd": committed,
+				})
+				return
+			}
 			stRow, stopErr := s.executeSingleMissionStep(r.Context(), sessionID, mid, row, doc, stepAction, payload)
 			if stopErr != nil {
 				WriteAPIError(w, "internal", stopErr.Error(), nil)
@@ -1652,6 +1675,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			IdempotencyKey string         `json:"idempotency_key,omitempty"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body)
+		if exceeded, spent, committed := s.missionBudgetExceeded(row, body.Payload); exceeded {
+			WriteAPIError(w, "ceiling_exceeded", fmt.Sprintf("mission budget exceeded: spent $%.6f + estimate > committed $%.6f", spent, committed), map[string]any{
+				"mission_id": mid, "spent_usd": spent, "committed_usd": committed,
+			})
+			return
+		}
 		// Screen step action & payload for dual-use bypasses too.
 		if lvl, rsn := screenMissionDualUse(body.Action, body.Payload); lvl == "prohibited" {
 			WriteAPIError(w, "forbidden", rsn, map[string]any{"risk_level": lvl})
@@ -1935,6 +1964,10 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		}
 
 		row.Checkpoint = nextIdx
+		if usd, ok := s.missionStepActualUSD(stepRow.JobID); ok && usd > 0 {
+			row.MeasuredSpendMicro += int64(math.Round(usd * 1e6))
+			doc["measured_spend_usd"] = float64(row.MeasuredSpendMicro) / 1e6
+		}
 		if stepRow.Status == "blocked" {
 			row.Status = "blocked"
 			doc["blocker"] = stepRow.Reason
@@ -2241,6 +2274,10 @@ func (s *Server) executeSingleMissionStep(
 		})
 	}
 	row.Checkpoint = nextIdx
+	if usd, ok := s.missionStepActualUSD(stepRow.JobID); ok && usd > 0 {
+		row.MeasuredSpendMicro += int64(math.Round(usd * 1e6))
+		doc["measured_spend_usd"] = float64(row.MeasuredSpendMicro) / 1e6
+	}
 	if stepRow.Status == "blocked" {
 		row.Status = "blocked"
 		doc["blocker"] = stepRow.Reason
@@ -2265,4 +2302,50 @@ func (s *Server) executeSingleMissionStep(
 		"step_id": stepID, "step_index": nextIdx, "status": stepRow.Status, "summary": stepRow.Summary, "job_id": stepRow.JobID,
 	})
 	return stepRow, nil
+}
+
+// missionBudgetExceeded reports whether a step's estimate would pass the
+// committed mission budget. Zero committed means unbudgeted (session rail only).
+func (s *Server) missionBudgetExceeded(row *ledger.MissionRow, payload map[string]any) (bool, float64, float64) {
+	if row == nil || row.BudgetCommittedMicro <= 0 {
+		return false, 0, 0
+	}
+	estimate := 0.0
+	for _, key := range []string{"budget_usd", "max_cost_usd", "estimated_cost_usd"} {
+		if v, ok := payload[key].(float64); ok && v > 0 {
+			estimate = v
+			break
+		}
+	}
+	spent := float64(row.MeasuredSpendMicro) / 1e6
+	committed := float64(row.BudgetCommittedMicro) / 1e6
+	return spent+estimate > committed, spent, committed
+}
+
+// missionStepActualUSD reads settled spend from a job result (both top-level
+// and nested result shapes), returning ok=false when unreadable/unknown.
+func (s *Server) missionStepActualUSD(jobID string) (float64, bool) {
+	if s.jobRunner == nil || strings.TrimSpace(jobID) == "" {
+		return 0, false
+	}
+	job, err := s.jobRunner.GetJob(jobID)
+	if err != nil || job == nil || strings.TrimSpace(string(job.ResultJSON)) == "" {
+		return 0, false
+	}
+	var payload struct {
+		ActualUSD *float64 `json:"actual_usd"`
+		Result    struct {
+			ActualUSD *float64 `json:"actual_usd"`
+		} `json:"result"`
+	}
+	if json.Unmarshal([]byte(job.ResultJSON), &payload) != nil {
+		return 0, false
+	}
+	if payload.ActualUSD != nil && !math.IsNaN(*payload.ActualUSD) && !math.IsInf(*payload.ActualUSD, 0) && *payload.ActualUSD >= 0 {
+		return *payload.ActualUSD, true
+	}
+	if payload.Result.ActualUSD != nil && !math.IsNaN(*payload.Result.ActualUSD) && !math.IsInf(*payload.Result.ActualUSD, 0) && *payload.Result.ActualUSD >= 0 {
+		return *payload.Result.ActualUSD, true
+	}
+	return 0, false
 }
