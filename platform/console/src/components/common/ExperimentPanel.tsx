@@ -7,6 +7,7 @@ import { publishInvalidation } from '@/domain/invalidation';
 import { asRecord } from '@/lib/guards';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 import type { Job } from '@/types';
 import { HardwareLaunchPanel } from './HardwareLaunchPanel';
@@ -150,6 +151,7 @@ export function ExperimentPanel({
   const [qecCampAMaxWeight, setQecCampAMaxWeight] = useState('5');
   const [qecMagicCode, setQecMagicCode] = useState<'reed_muller_15_1_3' | 'triorthogonal_15_1_3' | 'color_d3'>('reed_muller_15_1_3');
   const [busy, setBusy] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [existingJobs, setExistingJobs] = useState<Job[]>([]);
   // A-10: the only real Heron calibration source is a recorded snapshot in a
@@ -813,14 +815,7 @@ export function ExperimentPanel({
             <Button
               size="compact"
               danger
-              onClick={async () => {
-                await cancelQuantumJob(job.id, 'cancelled from Experiment Panel');
-                if (sessionId) {
-                  const updated = await fetchJob(job.id, sessionId);
-                  if (updated) setJob(updated);
-                }
-                setBusy(false);
-              }}
+              onClick={() => setConfirmCancel(true)}
             >
               Cancel
             </Button>
