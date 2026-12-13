@@ -65,14 +65,42 @@ def test_pistis_five_condition_audit_and_circuitprover_library() -> None:
 
 
 def test_coset_ensemble_qec_pareto_frontier() -> None:
-    """F-06: Coset ensemble benchmark measures decoders + accuracy-vs-p99-latency Pareto."""
+    """F-06/A-12: Coset ensemble measures decoders + accuracy-vs-p99-latency Pareto."""
     res = run_coset_ensemble_benchmark(
-        distance=3, rounds=2, shots=64, physical_error=0.003, decoders=["pymatching"], seed=7
+        distance=3, rounds=2, shots=64, physical_error=0.003, decoders=["pymatching", "bposd", "bplsd"], seed=7
     )
     assert res["kind"] == "qec_coset_ensemble_lab"
     assert res["measured"] is True and res["hardware"] is False
     assert len(res["pareto_frontier"]) >= 1
     assert res["ensemble"]["decoder"] == "coset_ensemble"
+    # A-12: every real decoder is a member (no silent BP-OSD/BP-LSD drop).
+    assert len(res["ensemble"]["members"]) == 3, res["decoders"]
+    # Weights come from an independent calibration batch, never the test batch.
+    assert res["ensemble"]["calibration_seed"] != res["ensemble"]["test_seed"]
+    assert res["ensemble"]["logicals"] >= 1
+
+
+def test_coset_ensemble_helpers_are_multilogical() -> None:
+    """A-12: failure counting and voting handle k > 1."""
+    from kubona.research.qec_lab import _shot_failures, _weighted_coset_vote
+
+    observed = np.array([[0, 0, 0], [1, 1, 1]], dtype=np.uint8)
+    # Shot 0: only logical 2 is wrong -> still a failed shot.
+    # Shot 1: all correct.
+    preds = np.array([[0, 0, 1], [1, 1, 1]], dtype=np.uint8)
+    assert _shot_failures(preds, observed) == 1
+
+    # 3 members, 2 shots, 2 logicals: per-logical majority.
+    stack = np.array(
+        [
+            [[1, 0], [0, 0]],
+            [[1, 1], [0, 0]],
+            [[0, 0], [1, 1]],
+        ],
+        dtype=np.uint8,
+    )
+    vote = _weighted_coset_vote(stack, [1.0, 1.0, 1.0])
+    assert vote.tolist() == [[1, 0], [0, 0]]
 
 
 def test_cut_gnn_drift_adversarial_mitigator_reduces_error() -> None:
