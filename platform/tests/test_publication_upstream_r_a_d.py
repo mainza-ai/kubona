@@ -516,6 +516,8 @@ def test_r3_qaoa_hardware_emits_error_suppression_and_layout_quality(monkeypatch
     assert out["layout_quality"]["suspicious"] is False
     assert out["readout_mitigation"]["method"] == "none"
     assert out["readout_mitigation"]["applied"] is False
+    # B-02: the hardware rail reports a measured wall clock, not a hard zero.
+    assert out["execution_time_ms"] > 0.0
 
 
 def test_c_a_qaoa_ratio_interval_matches_sampled_cut_convention():

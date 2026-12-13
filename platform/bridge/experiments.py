@@ -777,6 +777,7 @@ def run_vqe_hardware(
     energy term comes from hardware counts. One provider batch is one vendor
     job, one usage reading, and one settlement — not N circuit jobs.
     """
+    t0 = time.perf_counter()  # B-02: wall-clock timing for execution_time_ms
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit unavailable: refusing hardware VQE"}
     if ansatz_qasm is None and (theta is None or not isinstance(theta, (list, tuple))):
@@ -1430,9 +1431,32 @@ def run_vqe_hardware(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     })
+
+
+def _claimability(
+    *,
+    model_adequate: bool,
+    fci_exact_energy: float,
+    calibration_fresh: bool,
+    delta_mha: float,
+) -> tuple[bool, bool, dict[str, bool]]:
+    """Claimability is a measured conjunction, never a constant.
+
+    A mitigated result is claimable only with an adequate model, a real FCI
+    anchor and a fresh device calibration; chemical accuracy additionally
+    needs the delta inside 1.6 mHa.
+    """
+    has_anchor = math.isfinite(float(fci_exact_energy)) and float(fci_exact_energy) != 0.0
+    claimable = bool(model_adequate) and has_anchor and bool(calibration_fresh)
+    chemical_accuracy = bool(claimable and float(delta_mha) <= 1.6)
+    return claimable, chemical_accuracy, {
+        "model_adequate": bool(model_adequate),
+        "anchor_present": has_anchor,
+        "calibration_fresh": bool(calibration_fresh),
+    }
 
 
 def _run_vqe_hardware_cdr(
@@ -1457,6 +1481,7 @@ def _run_vqe_hardware_cdr(
     target_shots: list[int] | None,
 ) -> dict[str, Any]:
     """Execute same-batch QWC + Live Readout (4x4 or M3) + Z2 Symmetry + ISA-RZ ODR CDR."""
+    t0 = time.perf_counter()  # B-02: wall-clock timing for execution_time_ms
     from qiskit import qasm2
 
     from kubona.mitigation.cdr import (
@@ -1757,8 +1782,15 @@ def _run_vqe_hardware_cdr(
         "measured": False,
     }
     calibration_quality = _calibration_quality(batch.get("calibration"))
-    # CDR is a statistical regression estimator, not a direct raw measurement:
-    # keep measured=False, claimable=False, chemical_accuracy=False (G6 gates audit it).
+    # CDR is a statistical regression estimator, not a direct raw measurement
+    # (measured stays False), but claimability is not a constant: it requires
+    # an adequate model, a real FCI anchor and a fresh device calibration.
+    claimable, chemical_accuracy, claimability_basis = _claimability(
+        model_adequate=bool(cdr_fit["model_adequate"]),
+        fci_exact_energy=float(fci_exact_energy),
+        calibration_fresh=calibration_quality.get("calibration_fresh") is True,
+        delta_mha=float(delta * 1000.0),
+    )
     return {
         "success": True,
         "kind": "vqe_hardware",
@@ -1804,9 +1836,10 @@ def _run_vqe_hardware_cdr(
         "per_term_uncertainty": None,
         "fci_exact_energy": float(fci_exact_energy),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": False,
+        "chemical_accuracy": chemical_accuracy,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": False,
+        "claimable": claimable,
+        "claimability_basis": claimability_basis,
         "below_fci": bool(energy < float(fci_exact_energy) - 3.0 * uncertainty),
         "simulated_optimizer": True,
         "hardware": True,
@@ -1820,7 +1853,7 @@ def _run_vqe_hardware_cdr(
         **calibration_quality,
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
@@ -4952,6 +4985,7 @@ def run_qaoa_hardware(
     calibration circuits, O(1) overhead for any graph width) and optional CVaR
     tail aggregation (Barkoutsos et al., Quantum 4, 256, 2020).
     """
+    t0 = time.perf_counter()  # B-02: wall-clock timing for execution_time_ms
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit unavailable: refusing hardware QAOA"}
     if not str(qasm or "").strip():
@@ -5072,7 +5106,7 @@ def run_qaoa_hardware(
         **_calibration_quality(batch.get("calibration")),
         "usage_seconds": batch.get("usage_seconds"),
         "actual_usd": batch.get("actual_usd"),
-        "execution_time_ms": 0.0,
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
 
