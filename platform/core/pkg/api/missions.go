@@ -1314,19 +1314,27 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		}
 		writeJSON(w, http.StatusOK, resp)
 
-	case "clone":
+	case "clone", "retry":
 		// P1.1 / P1.3: a terminal mission is immutable, and only terminal missions
 		// (aborted|completed|failed) can be cloned into a fresh draft so active
-		// runners never fork un-settled state.
+		// runners never fork un-settled state. C-17 retry is the failure-only
+		// alias that resumes from the last checkpoint by default.
+		retryMode := action == "retry"
 		if r.Method != http.MethodPost {
-			WriteAPIError(w, "method_not_allowed", "clone supports POST", nil)
+			WriteAPIError(w, "method_not_allowed", action+" supports POST", nil)
 			return
 		}
 		switch row.Status {
 		case "aborted", "completed", "failed":
+			if retryMode && row.Status == "completed" {
+				WriteAPIError(w, "request_conflict", "retry is for failed/aborted missions; a completed mission is immutable", map[string]any{
+					"current_status": row.Status, "action": "retry",
+				})
+				return
+			}
 		default:
 			WriteAPIError(w, "request_conflict", fmt.Sprintf("only terminal missions (aborted|completed|failed) can be cloned; current status is %q", row.Status), map[string]any{
-				"current_status": row.Status, "action": "clone",
+				"current_status": row.Status, "action": action,
 			})
 			return
 		}
@@ -1335,6 +1343,17 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			FromCheckpoint string `json:"from_checkpoint"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
+		if retryMode && strings.TrimSpace(body.FromCheckpoint) == "" && s.ledger != nil {
+			if cps, lerr := s.ledger.ListMissionCheckpoints(mid); lerr == nil && len(cps) > 0 {
+				last := cps[0]
+				for i := range cps {
+					if cps[i].StepIndex > last.StepIndex {
+						last = cps[i]
+					}
+				}
+				body.FromCheckpoint = last.CheckpointID
+			}
+		}
 		newID := strings.TrimSpace(body.MissionID)
 		if newID == "" {
 			newID = newMissionID()
@@ -1385,6 +1404,9 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		cloneDoc["measured_spend_usd"] = nil
 		cloneDoc["spend_basis"] = "unstarted"
 		cloneDoc["cloned_from"] = mid
+		if retryMode {
+			cloneDoc["retried_from"] = mid
+		}
 		cloneDoc["created_at"] = now
 		cloneDoc["updated_at"] = now
 		cloneCheckpoint := 0
@@ -1434,9 +1456,10 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		}
 		s.emitMissionEvent(newID, sessionID, "mission_cloned", map[string]any{
 			"cloned_from": mid, "resumed_from_checkpoint": resumedFrom, "source_status": row.Status,
+			"retry": retryMode,
 		})
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "mission_id": newID, "status": "draft",
+			"ok": true, "mission_id": newID, "status": "draft", "action": action,
 			"cloned_from": mid, "resumed_from_checkpoint": resumedFrom,
 		})
 
