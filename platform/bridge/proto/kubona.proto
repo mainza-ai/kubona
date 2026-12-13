@@ -130,6 +130,12 @@ message ClaimEvaluationResponse {
 message LiteratureGroundingRequest {
   string query = 1;
   int32 limit = 2;
+  // B-11: the RPC used to ignore every filter beyond query/limit.
+  int32 offset = 3;
+  string sort = 4;      // relevance | year | citations
+  string source = 5;    // "" (all) | arxiv | openalex | crossref
+  int32 year_min = 6;
+  int32 year_max = 7;
 }
 
 message LiteratureRecord {
@@ -145,6 +151,9 @@ message LiteratureRecord {
 message LiteratureGroundingResponse {
   repeated LiteratureRecord records = 1;
   bool cached = 2;
+  // B-11: per-source upstream outage ("arxiv": "Timeout: ..."), so a caller
+  // can tell "nothing matched" from "the source was unreachable".
+  map<string, string> outages = 3;
 }
 
 message QuantumKrylovRequest {

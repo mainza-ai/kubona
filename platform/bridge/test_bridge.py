@@ -535,11 +535,14 @@ def test_simulation_preflight_memory_clamp():
     assert res_strict["error_message"] != ""
 
     # Pre-flight partition REFUSES (success=False, no synthetic counts).
+    # A-13: cutting is unavailable while the QPD decomposition is unverified,
+    # so the refusal returns NO fragments instead of a wrong partition plan.
     res_partition = execute_qasm(qasm_32, requested_backend="aer_simulator", allow_fallback=True, seed=7)
     assert res_partition["success"] is False
     assert res_partition["counts"] == {}
     assert "PREFLIGHT_RAM_EXCEEDED" in res_partition["error_message"]
-    assert len(res_partition["partition_fragments"]) > 0
+    assert "cutting_unavailable" in res_partition["error_message"]
+    assert res_partition["partition_fragments"] == []
     # Error iff failure: success False -> non-empty error; no synthetic counts.
     assert res_partition["error_message"] != ""
 
@@ -975,3 +978,79 @@ def test_cut_circuit_rpc_refuses_unavailable():
     assert resp.success is False
     assert "cutting_unavailable" in resp.error_message
     assert list(resp.fragments) == []
+
+
+def test_to_records_keeps_canonical_url():
+    """B-11: a record's URL is never replaced by its bare id."""
+    from literature import to_records
+    recs = to_records([{
+        "id": "10.1234/xyz", "title": "T", "url": "https://doi.org/10.1234/xyz",
+        "abstract": "A", "year": 2024, "cited_by_count": 3,
+    }])
+    assert recs[0]["url"] == "https://doi.org/10.1234/xyz"
+
+
+def test_merge_rank_filters_dedupes_and_pages():
+    """B-11: one merge point for year filters, ranking and pagination."""
+    from literature import merge_rank
+    rows = [{"id": f"p{i}", "year": 2000 + i, "cited_by_count": i} for i in range(10)]
+    assert [r["id"] for r in merge_rank(rows, year_min=2005, sort="year", limit=2)] == ["p9", "p8"]
+    assert [r["id"] for r in merge_rank(rows, offset=8, limit=5)] == ["p8", "p9"]
+    assert [r["id"] for r in merge_rank(rows, year_max=2002)] == ["p0", "p1", "p2"]
+    assert len(merge_rank(rows + rows, limit=20)) == 10
+    assert [r["id"] for r in merge_rank(rows, sort="citations", limit=2)] == ["p9", "p8"]
+
+
+def test_ground_literature_merges_sources_and_reports_outage(monkeypatch):
+    """B-11: both sources are consulted and an outage is returned, not hidden."""
+    import literature
+    import server as bridge_server
+
+    monkeypatch.setattr(bridge_server, "search_arxiv", lambda *a, **k: [{
+        "id": "arxiv:1", "title": "A", "authors": ["x"], "abstract": "aa",
+        "url": "https://arxiv.org/abs/1", "year": 2024, "cited_by_count": 0,
+    }])
+    monkeypatch.setattr(bridge_server, "search_openalex", lambda *a, **k: [])
+    monkeypatch.setitem(literature._LAST_LITERATURE_OUTAGES, "openalex", "Timeout: read timed out")
+
+    from types import SimpleNamespace
+    req = SimpleNamespace(query="graphene", limit=5, offset=0, sort="", source="", year_min=0, year_max=0)
+    resp = bridge_server.QuantumBridgeServicer().GroundLiterature(req, None)
+    assert len(resp.records) == 1
+    assert resp.records[0].url == "https://arxiv.org/abs/1"
+    assert dict(resp.outages)["openalex"].startswith("Timeout")
+
+
+def test_ground_literature_doi_keeps_url_and_strips_jats(monkeypatch):
+    """B-11: DOI lookup keeps https://doi.org/... and the abstract (JATS stripped)."""
+    import json as _json
+    import urllib.request
+
+    import literature
+    import server as bridge_server
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return _json.dumps({"message": {
+                "DOI": "10.1000/xyz", "title": ["Paper"],
+                "URL": "https://doi.org/10.1000/xyz",
+                "abstract": "<jats:p>Hello <jats:italic>world</jats:italic></jats:p>",
+            }}).encode()
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: FakeResp())
+    monkeypatch.setattr(bridge_server, "search_arxiv", lambda *a, **k: [])
+    monkeypatch.setattr(bridge_server, "search_openalex", lambda *a, **k: [])
+    literature._LAST_LITERATURE_OUTAGES.clear()
+
+    from types import SimpleNamespace
+    req = SimpleNamespace(query="10.1000/xyz", limit=5, offset=0, sort="", source="", year_min=0, year_max=0)
+    resp = bridge_server.QuantumBridgeServicer().GroundLiterature(req, None)
+    assert len(resp.records) == 1
+    assert resp.records[0].url == "https://doi.org/10.1000/xyz"
+    assert resp.records[0].abstract_text == "Hello world"
