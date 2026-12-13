@@ -34,6 +34,31 @@ interface PersonaState {
   matchKeys: string[];
 }
 
+function extractPraMeta(tribunal: unknown): { debateConsensus?: string; debateStopReason?: string; processTraces?: Array<{ step?: string; score?: number; rationale?: string }> } | null {
+  if (!tribunal || typeof tribunal !== 'object') return null;
+  const t = tribunal as Record<string, unknown>;
+  const procEval = (t.process_eval ?? null) as Record<string, unknown> | null;
+  const rawTraces = (t.process_traces ?? t.step_traces ?? (Array.isArray(procEval?.steps) ? procEval.steps : undefined)) as
+    | Array<{ step?: string; score?: number; rationale?: string }>
+    | undefined;
+  const stopReason = typeof t.debate_stop_reason === 'string'
+    ? t.debate_stop_reason
+    : typeof t.stop_reason === 'string'
+      ? t.stop_reason
+      : typeof (t.tribunal_consensus as Record<string, unknown> | undefined)?.stop_reason === 'string'
+        ? String((t.tribunal_consensus as Record<string, unknown>).stop_reason)
+        : undefined;
+  const debateCons = typeof t.debate_consensus === 'string'
+    ? t.debate_consensus
+    : typeof (t.tribunal_consensus as Record<string, unknown> | undefined)?.verdict === 'string'
+      ? String((t.tribunal_consensus as Record<string, unknown>).verdict)
+      : typeof t.consensus_passed === 'boolean'
+        ? (t.consensus_passed ? 'CONSENSUS' : 'CONTESTED')
+        : undefined;
+  if (!rawTraces?.length && !stopReason && !debateCons) return null;
+  return { debateConsensus: debateCons, debateStopReason: stopReason, processTraces: rawTraces };
+}
+
 export function EpistemicTribunalRoom({
   hypothesisId = '',
   targetSystem = '',
@@ -100,6 +125,7 @@ export function EpistemicTribunalRoom({
             classifyTribunalVerdict(t.verdict) === 'corroborated'
           ).length;
           setQuorumPercent((corroborated / tribunalMsg.tribunal.turns.length) * 100);
+          setPraMeta(extractPraMeta(tribunalMsg.tribunal));
           setCurrentPhase(5);
           return;
         }
@@ -254,36 +280,7 @@ export function EpistemicTribunalRoom({
         setDelibError('Tribunal unreachable (transport failure) — nothing deliberated, nothing recorded.');
       } else if (res?.tribunal?.turns?.length) {
         setTurns(res.tribunal.turns);
-        const tribAny = res.tribunal as unknown as Record<string, unknown>;
-        const procEval = (tribAny.process_eval ?? null) as Record<string, unknown> | null;
-        const rawTraces = (
-          tribAny.process_traces ??
-          tribAny.step_traces ??
-          (Array.isArray(procEval?.steps) ? procEval.steps : undefined)
-        ) as Array<{ step?: string; score?: number; rationale?: string }> | undefined;
-        const stopReason = typeof tribAny.debate_stop_reason === 'string'
-          ? tribAny.debate_stop_reason
-          : typeof tribAny.stop_reason === 'string'
-            ? tribAny.stop_reason
-            : typeof (tribAny.tribunal_consensus as Record<string, unknown> | undefined)?.stop_reason === 'string'
-              ? String((tribAny.tribunal_consensus as Record<string, unknown>).stop_reason)
-              : undefined;
-        const debateCons = typeof tribAny.debate_consensus === 'string'
-          ? tribAny.debate_consensus
-          : typeof (tribAny.tribunal_consensus as Record<string, unknown> | undefined)?.verdict === 'string'
-            ? String((tribAny.tribunal_consensus as Record<string, unknown>).verdict)
-            : typeof tribAny.consensus_passed === 'boolean'
-              ? (tribAny.consensus_passed ? 'CONSENSUS' : 'CONTESTED')
-              : undefined;
-        if (rawTraces?.length || stopReason || debateCons) {
-          setPraMeta({
-            debateConsensus: debateCons,
-            debateStopReason: stopReason,
-            processTraces: rawTraces,
-          });
-        } else {
-          setPraMeta(null);
-        }
+        setPraMeta(extractPraMeta(res.tribunal));
         const corroborated = res.tribunal.turns.filter((t) =>
           classifyTribunalVerdict(t.verdict) === 'corroborated'
         ).length;

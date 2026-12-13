@@ -44,6 +44,8 @@ function campaignBody(sessionId: string, targetSystem: string) {
 }
 
 type TribunalStub = {
+  /** Reloaded transcript. */
+  messages?: () => unknown;
   /** Body for POST /api/sessions/{id}/campaign/synthesize. */
   synthesize?: () => unknown;
   /** Body for POST /api/ledger/append. */
@@ -61,7 +63,7 @@ function installFetch(stub: TribunalStub = {}) {
     const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
     calls.push({ method, path, body });
     if (method === 'GET' && /\/messages$/.test(path)) {
-      return json({ messages: [] });
+      return json({ messages: stub.messages ? stub.messages() : [] });
     }
     if (path === '/api/chat/tribunal') {
       return json({ tribunal: { turns: TURNS }, assistant_message: {} });
@@ -244,5 +246,25 @@ describe('EpistemicTribunalRoom ledger-commit typed gate (Wave-2) in a real brow
     // Four corroborated turns → 100%.
     await expect.poll(() => bar.element().getAttribute('aria-valuenow'), { timeout: 3000 }).toBe('100');
     expect(screen.container.textContent).toContain('100.0%');
+  });
+});
+
+describe('EpistemicTribunalRoom reload (F-18)', () => {
+  it('restores consensus turns and process traces from the persisted transcript', async () => {
+    installFetch({
+      messages: () => [{
+        id: 'm1', session_id: 's1', role: 'assistant', content: 'tribunal', created_at: new Date().toISOString(),
+        tribunal: {
+          turns: TURNS,
+          debate_consensus: 'CONSENSUS',
+          debate_stop_reason: 'supermajority',
+          process_traces: [{ step: 'evidence', score: 0.9, rationale: 'anchored' }],
+        },
+      }],
+    });
+    const screen = await render(<EpistemicTribunalRoom sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('consensus: CONSENSUS');
+    expect(screen.container.textContent ?? '').toContain('stop: supermajority');
+    expect(screen.container.textContent ?? '').toContain('anchored');
   });
 });
