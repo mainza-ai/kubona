@@ -142,7 +142,7 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	rec, err := s.ledger.AppendSignedEvent(granting, "grant_revoked", map[string]any{
 		"root_cid": req.RootCID, "leaf_cid": req.LeafCID,
-		"reason": req.Reason, "revoked_by": req.Action.PubkeyHex,
+		"reason": req.Reason, "revoked_by": bound.PubkeyHex, "via_session": bound.ViaSession,
 	}, s.signerPrivKey)
 	if err != nil {
 		WriteAPIError(w, "internal", err.Error(), nil)
