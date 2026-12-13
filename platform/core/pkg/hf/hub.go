@@ -702,10 +702,21 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 		},
 	}
 
+	// E-03: a retained .part file is resumed with an HTTP Range request so a
+	// daemon restart or transient network failure does not restart a multi-GB
+	// weight download. The part path is stable across retry task ids.
+	partPath := task.LocalPath + ".part"
+	resumeOffset := int64(0)
+	if st, statErr := os.Stat(partPath); statErr == nil && st.Size() > 0 {
+		resumeOffset = st.Size()
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		c.setTerminal(task, "failed", err.Error())
 		return
+	}
+	if resumeOffset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", resumeOffset))
 	}
 	req.Header.Set("User-Agent", "Kubona-Platform/1.0")
 	if tok := strings.TrimSpace(os.Getenv("HF_TOKEN")); tok != "" {
@@ -719,30 +730,62 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	resumed := resp.StatusCode == http.StatusPartialContent && resumeOffset > 0
+	if resp.StatusCode != http.StatusOK && !resumed {
 		c.setTerminal(task, "failed", fmt.Sprintf("hub returned status %d for %s/%s", resp.StatusCode, task.RepoID, task.Filename))
 		return
 	}
+	if !resumed {
+		resumeOffset = 0
+	}
 
-	// Stream to a per-task temp path and rename only on verified complete EOF,
+	// Stream to the stable temp path and rename only on verified complete EOF,
 	// so concurrent or truncated downloads never corrupt the final weight file.
-	partPath := fmt.Sprintf("%s.%s.part", task.LocalPath, task.TaskID)
-	f, err := os.Create(partPath)
+	hasher := sha256.New()
+	if resumed {
+		existing, rerr := os.Open(partPath)
+		if rerr != nil {
+			c.setTerminal(task, "failed", rerr.Error())
+			return
+		}
+		if _, herr := io.Copy(hasher, existing); herr != nil {
+			existing.Close()
+			c.setTerminal(task, "failed", herr.Error())
+			return
+		}
+		existing.Close()
+	} else {
+		_ = os.Remove(partPath)
+		if mkErr := os.MkdirAll(filepath.Dir(task.LocalPath), 0o755); mkErr != nil {
+			c.setTerminal(task, "failed", mkErr.Error())
+			return
+		}
+	}
+	flags := os.O_CREATE | os.O_WRONLY
+	if resumed {
+		flags |= os.O_APPEND
+	} else {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(partPath, flags, 0o644)
 	if err != nil {
 		c.setTerminal(task, "failed", err.Error())
 		return
 	}
 
-	hasher := sha256.New()
 	multi := io.MultiWriter(f, hasher)
 	start := time.Now()
 	buf := make([]byte, 128*1024)
 
+	c.mu.Lock()
+	task.BytesDownloaded = resumeOffset
 	if resp.ContentLength > 0 {
-		c.mu.Lock()
-		task.TotalBytes = resp.ContentLength
-		c.mu.Unlock()
+		task.TotalBytes = resp.ContentLength + resumeOffset
+		if task.TotalBytes > 0 {
+			task.ProgressPercent = (float64(task.BytesDownloaded) / float64(task.TotalBytes)) * 100.0
+		}
 	}
+	c.mu.Unlock()
 
 	streamErr := func() error {
 		defer f.Close()
@@ -784,11 +827,12 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 	}()
 
 	if streamErr != nil {
-		_ = os.Remove(partPath)
+		// Keep the .part file for a Range resume; only the terminal record is
+		// settled. The retry hint names the retained bytes.
 		if ctx.Err() != nil {
-			c.setTerminal(task, "cancelled", "")
+			c.setTerminal(task, "cancelled", "download cancelled; partial file retained for resume")
 		} else {
-			c.setTerminal(task, "failed", fmt.Sprintf("download stream failed: %v", streamErr))
+			c.setTerminal(task, "failed", fmt.Sprintf("download stream failed (partial retained for resume): %v", streamErr))
 		}
 		return
 	}
