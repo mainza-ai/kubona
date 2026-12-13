@@ -298,6 +298,17 @@ def _hardware_batch(qasm_list: list[str], shots: int, seed: int,
     return provider.submit_batch(qasm_list, shots=int(shots), seed=int(seed), **kwargs)
 
 
+def _hardware_backend_and_layout(qc: Any, backend_name: str | None):
+    """Resolve the device and a low-error connected layout BEFORE compiling the
+    ISA-RZ template. Compiling against the real backend (not just basis gates)
+    is what makes the frozen template's CZ edges valid on the device."""
+    from kubona.providers.qiskit_provider import QiskitProvider
+    from kubona.schema import load_provider
+    provider = QiskitProvider(load_provider("ibm-qiskit"), backend_name=backend_name)
+    backend = provider.resolve_backend()
+    return backend, provider.select_initial_layout(qc, backend)
+
+
 def _layout_physical_qubits(layout: Any) -> list[int] | None:
     """Logical→physical qubits in logical order (falls back to layout.initial)."""
     if not isinstance(layout, dict):
@@ -2549,9 +2560,14 @@ def _run_vqe_hardware_vncdr(
     grouped = group_pauli_terms(coeffs)
     groups = grouped["groups"]
     syms = detect_z_symmetries(coeffs, exact_circuit=qc) if symmetry_verification else []
+    try:
+        backend_obj, selected_layout = _hardware_backend_and_layout(qc, backend)
+    except Exception as exc:  # noqa: BLE001 — no backend, no valid ISA template
+        return {"success": False, "error": f"hardware vnCDR layout selection refused: {exc}"}
     train_pkg = generate_isa_rz_cdr_training_circuits(
         qc, coeffs, n_circuits=int(cdr_training_circuits), seed=int(seed),
         symmetries=(syms if syms else None), min_distinct_energies=min(6, int(cdr_training_circuits)),
+        backend=backend_obj, initial_layout=selected_layout,
     )
     target_isa = train_pkg["target_isa_circuit"]
     train_isas = train_pkg["circuits"]
@@ -2576,8 +2592,16 @@ def _run_vqe_hardware_vncdr(
             for grp in groups:
                 qasms.append(_isa_basis_meas(f_tr, grp["basis"]))
 
+    # B-01: the training circuits are logical-width ISA-RZ templates; the
+    # provider embeds them onto the exact physical layout chosen when the
+    # template was compiled (never re-routes, so fold parity is preserved).
+    layout_physical = list(train_pkg["isa_template"].get("layout_physical_qubits") or [])
     try:
-        batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend, already_transpiled=True)
+        batch = _hardware_batch(
+            qasms, int(shots), int(seed), backend=backend,
+            already_transpiled=True,
+            initial_layout=(layout_physical if len(layout_physical) == int(qc.num_qubits) else None),
+        )
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "error": f"hardware vnCDR batch refused: {exc}"}
 
@@ -2586,13 +2610,31 @@ def _run_vqe_hardware_vncdr(
         return {"success": False, "error": "hardware vnCDR batch returned mismatched counts"}
 
     g_cnt = len(groups)
+    # B-01: apply the live device readout correction to every target and
+    # training estimate (previously vnCDR was the only hardware CDR path with
+    # no TREX/readout treatment at all, biasing both the fit and its anchor).
+    cal_data = batch.get("calibration") if isinstance(batch.get("calibration"), dict) else None
+    used_q = _layout_physical_qubits(batch.get("layout")) or (layout_physical or None)
+    diag_factors = (
+        {t: float(_readout_mitigation_factor(t, cal_data, used_q)) for t in coeffs if not (set(t) <= {"I"})}
+        if cal_data is not None
+        else None
+    )
+    def _energy_for(chunk: list[dict[str, int]]) -> dict[str, Any]:
+        # estimate_energy_from_qwc_counts has no symmetry argument; the
+        # symmetry-verified projector is its own estimator. Passing the old
+        # `symmetries=` keyword raised TypeError on every live vnCDR run.
+        if syms:
+            from kubona.mitigation.symmetry import symmetry_verified_energy
+            return symmetry_verified_energy(grouped, chunk, coeffs)
+        return estimate_energy_from_qwc_counts(
+            grouped, chunk, diagonal_readout_factors=diag_factors,
+        )
+
     cursor = 0
     tgt_noisy_s, tgt_ses_s = [], []
     for _ in scales:
-        est = estimate_energy_from_qwc_counts(
-            grouped, counts_list[cursor : cursor + g_cnt],
-            symmetries=(syms if syms else None),
-        )
+        est = _energy_for(counts_list[cursor : cursor + g_cnt])
         cursor += g_cnt
         tgt_noisy_s.append(float(est["energy"]))
         tgt_ses_s.append(float(est["uncertainty"]))
@@ -2601,10 +2643,7 @@ def _run_vqe_hardware_vncdr(
     for _ in train_isas:
         row_e, row_se = [], []
         for _ in scales:
-            est = estimate_energy_from_qwc_counts(
-                grouped, counts_list[cursor : cursor + g_cnt],
-                symmetries=(syms if syms else None),
-            )
+            est = _energy_for(counts_list[cursor : cursor + g_cnt])
             cursor += g_cnt
             row_e.append(float(est["energy"]))
             row_se.append(float(est["uncertainty"]))

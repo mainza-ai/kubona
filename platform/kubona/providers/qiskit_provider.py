@@ -473,6 +473,23 @@ class QiskitProvider(Provider):
         self._detect_plan(svc)
         return svc
 
+    def resolve_backend(self, service_factory=None):
+        """Public backend resolution for callers that must pre-compile an ISA
+        template (e.g. hardware vnCDR needs the device coupling map/layout)."""
+        self._ensure_ready()
+        token = self._credential()
+        if not token:
+            raise ProviderError(
+                "cannot resolve a hardware backend without credentials: KUBONA_IBM_QISKIT_TOKEN unset"
+            )
+        return self._resolve_backend(self._service(token, service_factory))
+
+    def select_initial_layout(self, qc, backend=None, service_factory=None):
+        """Low-error connected physical subgraph for ``qc`` (public wrapper)."""
+        if backend is None:
+            backend = self.resolve_backend(service_factory)
+        return self._calibrated_initial_layout(qc, backend)
+
     def _resolve_backend(self, service):
         """Return the explicitly requested backend (failing closed if unknown or
         unavailable — N-01), or the least-busy operational hardware backend ONLY
@@ -809,6 +826,91 @@ class QiskitProvider(Provider):
             optimization_level=_transpile_level(2), backend=backend, initial_layout=layout
         ).run(qc)
 
+    # B-01: circuits that were compiled for the device elsewhere (ISA-RZ CDR,
+    # virtual-RZ training templates) arrive as logical-width QASM2 with
+    # ``sx`` rewritten to ``rx(pi/2)``. Hardware rejects them as non-ISA: the
+    # sampler needs the device width and only native operations. This pass
+    # embeds a logical circuit onto its physical layout and translates the
+    # known-safe gates, WITHOUT routing or re-optimising (optimization_level=0
+    # semantics), so fold depth and 1Q/2Q counts stay bit-for-bit identical.
+    _ISA_FALLBACK_OPS = frozenset({"rz", "sx", "x", "cz", "barrier", "measure", "delay"})
+
+    def _complete_isa_circuit(self, qc, backend, initial_layout=None):
+        from qiskit import QuantumCircuit
+        from qiskit.circuit.library import SXGate, RZGate, XGate
+
+        target = getattr(backend, "target", None)
+        width = getattr(target, "num_qubits", None) if target is not None else None
+        if not isinstance(width, int) or width <= 0:
+            width = getattr(backend, "num_qubits", None)
+        if not isinstance(width, int) or width <= 0:
+            raise ProviderError("backend exposes no target width; cannot verify ISA submission")
+        allowed = set(getattr(target, "operation_names", []) or []) if target is not None else set(self._ISA_FALLBACK_OPS)
+        allowed |= self._ISA_FALLBACK_OPS
+
+        n = int(qc.num_qubits)
+        if n > width:
+            raise ProviderError(f"pre-transpiled circuit uses {n} qubits but backend has {width}")
+        if initial_layout is not None:
+            layout = [int(p) for p in initial_layout]
+            if len(layout) != n:
+                raise ProviderError(
+                    f"initial_layout length {len(layout)} does not match the {n}-qubit circuit"
+                )
+            if len(set(layout)) != n or any(p < 0 or p >= width for p in layout):
+                raise ProviderError(f"initial_layout {layout} is not a distinct set within [0, {width})")
+        elif n == width:
+            layout = list(range(width))
+        else:
+            raise ProviderError(
+                f"pre-transpiled {n}-qubit circuit needs initial_layout to embed onto a {width}-qubit backend"
+            )
+
+        full = QuantumCircuit(width)
+        for creg in qc.cregs:
+            full.add_register(creg)
+
+        def _canonical(operation, name):
+            params = list(getattr(operation, "params", []) or [])
+            if name in ("id",):
+                return None
+            if name in ("u1", "p"):
+                return ("rz", [float(params[0])] if params else [0.0])
+            if name == "rx" and len(params) == 1:
+                theta = float(params[0])
+                if abs(abs(theta) - math.pi / 2.0) <= 1e-6:
+                    return ("sx", [])
+                raise ProviderError(
+                    f"pre-transpiled rx({theta}) is not a native IBM gate; only rx(+-pi/2) maps to sx"
+                )
+            return (name, params)
+
+        for inst in qc.data:
+            name = str(getattr(inst.operation, "name", "")).lower()
+            canon = _canonical(inst.operation, name)
+            if canon is None:
+                continue
+            gate_name, params = canon
+            if gate_name not in allowed and gate_name not in ("barrier", "measure"):
+                raise ProviderError(
+                    f"pre-transpiled circuit carries non-ISA operation {name!r} "
+                    f"(backend basis: {sorted(allowed)})"
+                )
+            qubits = []
+            for q in inst.qubits:
+                logical = int(qc.find_bit(q).index)
+                qubits.append(full.qubits[layout[logical]])
+            clbits = [full.clbits[int(qc.find_bit(c).index)] for c in inst.clbits]
+            if gate_name == "sx" and not params:
+                full.append(SXGate(), qubits, clbits)
+            elif gate_name == "rz":
+                full.append(RZGate(float(params[0])), qubits, clbits)
+            elif gate_name == "x":
+                full.append(XGate(), qubits, clbits)
+            else:
+                full.append(inst.operation, qubits, clbits)
+        return full
+
     def _layout_summary(self, original, isa) -> dict[str, Any] | None:
         """Logical→physical mapping for post-hoc device/layout diagnosis."""
         layout = getattr(isa, "layout", None)
@@ -1108,6 +1210,7 @@ class QiskitProvider(Provider):
             if hasattr(backend, "target"):
                 if already_transpiled:
                     chosen = list(initial_layout) if initial_layout is not None else None
+                    qc = self._complete_isa_circuit(original, backend, chosen)
                 else:
                     n_q = int(original.num_qubits)
                     if initial_layout is not None and len(initial_layout) == n_q:
