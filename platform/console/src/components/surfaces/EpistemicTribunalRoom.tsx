@@ -82,8 +82,10 @@ export function EpistemicTribunalRoom({
         if (!live) return;
         const list = res?.hypotheses ?? [];
         setSessionHypotheses(list);
-        if (list.length > 0 && !selectedHypId) {
-          setSelectedHypId(list[0].id);
+        if (list.length > 0) {
+          // Functional update: reading selectedHypId here would make the
+          // effect re-run (and refetch) on every selection change.
+          setSelectedHypId((prev) => prev ?? list[0].id);
         }
       })
       .catch(() => {});
