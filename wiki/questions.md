@@ -165,6 +165,11 @@ Evidence: [[lean-4-36-migration-audit-2026-11-29]].
 | **Q-102** | 2026-11-29 | Adopt **RT-01…RT-12** as a standing gate: fix critical/high findings before new features; Phase D tracks cleanup, stub truth, coverage, optional-SDK suites, and the Research Evidence console panel. | [[red-team-audit-2026-11-29]] §Remaining plan |
 | **Q-101** | 2026-11-29 | **Hybrid inference:** NVIDIA cloud is the primary reasoning provider when `KUBONA_LLM_CLOUD=1`; oMLX/Ollama remain per-role fallback, local embeddings/ML, and the offline/air-gap profile. | [[kubona-platform-research-audit-2026-11-29]] §Hybrid |
 
+| **Q-122** | 2026-12-13 | **I-13:** the deferred-program batch is reconciled (keep-conditional / track / retire); each conditional names its trigger. | [[frontier-decisions-2026-12-13-b]] |
+| **Q-123** | 2026-12-13 | **I-14:** `submodules/math` stays an untracked stale mirror; Lean 4.34.1 stays default with 4.36.0 opt-in. | [[frontier-decisions-2026-12-13-b]] |
+| **Q-124** | 2026-12-13 | **I-15:** ML self-reliance, mission mode and research frontier are in scope; unlisted work is out until added. | [[frontier-decisions-2026-12-13-b]] |
+| **Q-125** | 2026-12-13 | **I-16:** Wave-I references were re-checked (arXiv 2507.00254 for I-05; mid-circuit mitigation superseded by exact QPD for D-08). | [[frontier-decisions-2026-12-13-b]] |
+
 | **Q-119** | 2026-12-13 | **I-01:** no second quantum provider; every non-IBM vendor stays `catalog_not_wired` and is labelled as such. | [[frontier-scope-decisions-2026-12-13]] |
 | **Q-120** | 2026-12-13 | **I-08:** retire `ifc-core` as a shipping dependency; `pkg/ifc` is the single integrity lattice. | [[frontier-scope-decisions-2026-12-13]] |
 | **Q-121** | 2026-12-13 | **I-12:** x402 payments remain disabled; no UI or A2A default offers settlement. | [[frontier-scope-decisions-2026-12-13]] |
