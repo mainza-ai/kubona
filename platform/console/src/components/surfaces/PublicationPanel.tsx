@@ -107,6 +107,9 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [primaryCreditRoles, setPrimaryCreditRoles] = useState('Conceptualization, Methodology, Software');
   const [coAuthors, setCoAuthors] = useState<Array<{ name: string; affiliation: string; orcid: string; creditRoles: string }>>([]);
   const [sectionOverrides, setSectionOverrides] = useState<Record<string, string>>({});
+  const [citeKey, setCiteKey] = useState('');
+  const [citeTarget, setCiteTarget] = useState('abstract');
+  const [diffSideBySide, setDiffSideBySide] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [competingInterests, setCompetingInterests] = useState('');
   const [funding, setFunding] = useState('');
@@ -1189,12 +1192,47 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 <Field label="Funding" value={funding} onChange={(e) => setFunding(e.target.value)} placeholder="Grant / infrastructure" />
                 <Field label="License" value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0 / Apache-2.0" />
               </div>
+              {selected.manuscript.citations.length > 0 && (
+                <div className="flex flex-wrap items-end gap-2 rounded-row border border-border bg-card p-2">
+                  <label className="text-caption text-muted">
+                    <span className="block">Insert citation</span>
+                    <select aria-label="Citation to insert" value={citeKey} onChange={(e) => setCiteKey(e.target.value)} className="mt-0.5 rounded-control border border-border bg-surface px-1.5 py-0.5 text-caption">
+                      <option value="">choose a citation</option>
+                      {selected.manuscript.citations.map((c) => <option key={c.key} value={c.key}>{c.key}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-caption text-muted">
+                    <span className="block">Target</span>
+                    <select aria-label="Citation target section" value={citeTarget} onChange={(e) => setCiteTarget(e.target.value)} className="mt-0.5 rounded-control border border-border bg-surface px-1.5 py-0.5 text-caption">
+                      <option value="abstract">abstract</option>
+                      {(selected.manuscript.sections.length > 0 ? selected.manuscript.sections.map((sec) => sec.slug) : ['introduction', 'methods', 'results', 'discussion']).map((slug) => (
+                        <option key={slug} value={slug}>{slug}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    size="compact"
+                    variant="secondary"
+                    disabled={!citeKey}
+                    onClick={() => {
+                      const token = ` \\cite{${citeKey}}`;
+                      if (citeTarget === 'abstract') setDraftAbstract((prev) => `${prev}${token}`);
+                      else setSectionOverrides((prev) => ({ ...prev, [citeTarget]: `${prev[citeTarget] ?? ''}${token}` }));
+                    }}
+                  >
+                    Insert
+                  </Button>
+                </div>
+              )}
               <details className="rounded-row border border-border bg-card px-2.5 py-2">
                 <summary className="cursor-pointer text-caption font-semibold text-text">
                   Narrative section overrides (optional)
                 </summary>
                 <div className="mt-2 space-y-2">
-                  {(['introduction', 'methods', 'discussion', 'limitations', 'conclusions'] as const).map((secKey) => (
+                  {(selected.manuscript.sections.length > 0
+                    ? selected.manuscript.sections.map((sec) => sec.slug)
+                    : ['introduction', 'methods', 'results', 'discussion', 'limitations', 'conclusions']
+                  ).map((secKey) => (
                     <TextArea
                       key={secKey}
                       label={`Override: ${secKey}`}
@@ -1542,6 +1580,9 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   <Button size="compact" variant="secondary" pending={diffBusy} onClick={() => void loadRevisionDiff()}>
                     Compare revisions
                   </Button>
+                  <Button size="compact" variant="ghost" onClick={() => setDiffSideBySide((v) => !v)}>
+                    {diffSideBySide ? 'Unified view' : 'Side-by-side view'}
+                  </Button>
                 </div>
               </div>
               {diffReport && (
@@ -1579,9 +1620,30 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                           <Badge tone={sec.status === 'unchanged' ? 'neutral' : 'info'}>{sec.status}</Badge>
                         </div>
                       </summary>
-                      {sec.unified_diff ? (
+                      {diffSideBySide && (sec.base_excerpt || sec.cur_excerpt) ? (
+                        <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                          <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap text-danger-ink">
+                            {sec.base_excerpt || '—'}
+                          </pre>
+                          <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap text-success-ink">
+                            {sec.cur_excerpt || '—'}
+                          </pre>
+                        </div>
+                      ) : sec.unified_diff ? (
                         <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-56 font-mono text-[11px] whitespace-pre-wrap">
-                          {sec.unified_diff}
+                          {sec.unified_diff.split('\n').map((line, idx) => (
+                            <span
+                              key={idx}
+                              className={
+                                line.startsWith('+') ? 'block text-success-ink'
+                                  : line.startsWith('-') ? 'block text-danger-ink'
+                                    : line.startsWith('@@') ? 'block text-info-ink'
+                                      : 'block text-label-secondary'
+                              }
+                            >
+                              {line || ' '}
+                            </span>
+                          ))}
                         </pre>
                       ) : (sec.base_excerpt || sec.cur_excerpt) ? (
                         <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
