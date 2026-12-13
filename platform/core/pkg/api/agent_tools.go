@@ -1032,6 +1032,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 				"session_id": map[string]any{"type": "string"},
 				"mission_id": map[string]any{"type": "string"},
 				"action":     map[string]any{"type": "string"},
+				"plan_id":    map[string]any{"type": "string", "description": "Approved plan to bind this step to (required in approve mode)."},
 				"payload":    map[string]any{"type": "object", "additionalProperties": true},
 			},
 			"required": []any{"session_id", "mission_id"},
@@ -1044,6 +1045,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 				SessionID string         `json:"session_id"`
 				MissionID string         `json:"mission_id"`
 				Action    string         `json:"action"`
+				PlanID    string         `json:"plan_id"`
 				Payload   map[string]any `json:"payload"`
 			}
 			if err := json.Unmarshal(raw, &a); err != nil {
@@ -1074,15 +1076,24 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if _, ok := validateMissionTransition(row.Status, "step"); !ok {
 				return nil, fmt.Errorf("cannot step mission from status %q", row.Status)
 			}
-			planStatus := "proposed"
-			if row.ApprovalsGranted > 0 {
-				planStatus = ledger.PlanApproved
+			// A-15: same plan binding as HTTP /step (A-09) — never infer an
+			// approved plan from ApprovalsGranted.
+			stepAction := strings.TrimSpace(a.Action)
+			if stepAction == "" {
+				stepAction = row.Domain
 			}
-			dec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
+			binding, _, berr := s.resolveMissionPlanBinding(a.SessionID, a.PlanID, stepAction, a.Payload, 0, policy)
+			if berr != nil {
+				return nil, berr
+			}
+			dec := autonomy.DecideExecute(policy, binding.Status, autonomy.RiskInput{
 				Method: row.Domain, Spec: a.Payload, Statement: row.Objective, MaxActBudgetUSD: policy.MaxActBudgetUSD,
 			})
 			if !dec.Allowed {
 				return nil, fmt.Errorf("autonomy refused step (%s): %s", dec.Code, dec.Reason)
+			}
+			if ccode, cerr := s.consumeMissionPlanBinding(a.SessionID, binding); cerr != nil {
+				return nil, fmt.Errorf("%w (status %d)", cerr, ccode)
 			}
 			nextIdx := row.Checkpoint + 1
 			stepID := fmt.Sprintf("step_%s_%d", a.MissionID, nextIdx)
@@ -1103,7 +1114,7 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			stepRow := ledger.MissionStepRow{
 				StepID: stepID, MissionID: a.MissionID, StepIndex: nextIdx,
 				Action: row.Domain, Status: out.Status, Summary: out.Summary, Reason: out.Reason,
-				JobID: out.JobID, Evidence: evBytes, Blame: blBytes, FoldedCard: fcBytes,
+				JobID: out.JobID, PlanID: boundPlanID(binding), Evidence: evBytes, Blame: blBytes, FoldedCard: fcBytes,
 				StartedAt: time.Now().UTC().Format(time.RFC3339), EndedAt: time.Now().UTC().Format(time.RFC3339),
 			}
 			if stepRow.Status == "completed" && !stepHasMeasuredEvidence(stepRow) {
