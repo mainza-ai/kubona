@@ -4505,6 +4505,7 @@ export async function evaluatePrediction(params: {
   sessionId: string;
   predictionHash: string;
   measuredValue: number;
+  jobId?: string;
 }): Promise<{
   ok: boolean;
   surprise_z?: number;
@@ -4520,6 +4521,7 @@ export async function evaluatePrediction(params: {
         session_id: params.sessionId,
         prediction_hash: params.predictionHash,
         measured_value: params.measuredValue,
+        ...(params.jobId ? { job_id: params.jobId } : {}),
       },
     })) as {
       ok: boolean;
