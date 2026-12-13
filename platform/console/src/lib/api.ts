@@ -800,7 +800,7 @@ export async function fetchMessages(sessionId: string): Promise<ChatMessage[]> {
   }
 }
 
-export async function sendChatMessage(sessionId: string, content: string, requestId?: string, agentId?: string): Promise<{ user: ChatMessage; assistant: ChatMessage } | null> {
+export async function sendChatMessage(sessionId: string, content: string, requestId?: string, agentId?: string): Promise<{ user: ChatMessage; assistant: ChatMessage; followUps?: Array<{ label: string; prompt: string; kind?: string }> } | null> {
   try {
     const data = (await requestOperation('sendChatMessage', {
       query: { session_id: sessionId },
@@ -812,6 +812,7 @@ export async function sendChatMessage(sessionId: string, content: string, reques
       assistant_message?: ChatMessage;
       model?: string;
       duration_ms?: number;
+      follow_ups?: Array<{ label: string; prompt: string; kind?: string }>;
     };
     const assistant = data.assistant || data.assistant_message;
     if (assistant && data.model && !assistant.model) assistant.model = data.model;
@@ -819,7 +820,7 @@ export async function sendChatMessage(sessionId: string, content: string, reques
       assistant.duration_ms = data.duration_ms;
     }
     const user = data.user || data.user_message;
-    return user && assistant ? { user, assistant } : null;
+    return user && assistant ? { user, assistant, followUps: data.follow_ups } : null;
   } catch (err) {
     console.error('Failed to send chat message:', err);
     return null;

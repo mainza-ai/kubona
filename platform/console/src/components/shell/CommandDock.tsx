@@ -5,6 +5,7 @@ import { AgenticModeChip } from './AgenticModeChip';
 import { ArrowUp, Brain, ChevronUp, Cpu, Paperclip, Sparkles, X } from 'lucide-react';
 import type { ChatAttachment, FollowUpSpec } from '@/domain/useCopilotChat';
 import { subscribeInvalidation } from '@/domain/invalidation';
+import { decideToolApproval, fetchCustomAgents, fetchToolApprovals, type ToolApproval } from '@/domain/oversight';
 import { fetchLLMModels, fetchLLMSettings, hasOperatorBearer, saveLLMSettings } from '@/lib/api';
 import { useDismissiblePopover } from '@/lib/useDismissiblePopover';
 import { useAuthPhase } from '@/domain/auth-state';
@@ -23,7 +24,7 @@ type MorphPanel = 'actions' | 'memory' | 'model' | null;
 type LlmModelItem = PickerModelItem;
 
 export interface CommandDockProps {
-  onSubmit: (text: string) => Promise<void> | void;
+  onSubmit: (text: string, agentId?: string) => Promise<void> | void;
   contextLabel?: string | null;
   onClearContext?: () => void;
   /** Navigate to the sign-in surface (Operations → Laboratories). */
@@ -81,6 +82,9 @@ export const CommandDock = React.memo(function CommandDock({
   const [text, setText] = useState('');
   const [localAttachments, setLocalAttachments] = useState<Array<{ name: string }>>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState<ToolApproval[]>([]);
+  const [agentOptions, setAgentOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [agentId, setAgentId] = useState('');
   const [attachError, setAttachError] = useState<string | null>(null);
   const [morph, setMorph] = useState<MorphPanel>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -106,6 +110,31 @@ export const CommandDock = React.memo(function CommandDock({
     setPrevSessionId(sessionId);
     setRememberedCount(0);
   }
+
+  React.useEffect(() => {
+    if (!sessionId) { setPendingApprovals([]); return; }
+    let alive = true;
+    const load = () => {
+      void fetchToolApprovals(sessionId).then((res) => { if (alive) setPendingApprovals(res?.pending ?? []); });
+    };
+    load();
+    void fetchCustomAgents().then((list) => {
+      if (!alive) return;
+      const agents = (list ?? []).filter((a) => !a.is_system_agent);
+      setAgentOptions(agents.map((a) => ({ id: a.id, name: a.name })));
+    });
+    const unsub = subscribeInvalidation(['approvals', 'notifications'], load);
+    return () => { alive = false; unsub(); };
+  }, [sessionId]);
+
+  const decideApproval = async (approval: ToolApproval, decision: 'approve' | 'deny') => {
+    if (!sessionId) return;
+    const res = await decideToolApproval(sessionId, approval.id, decision);
+    if (res) {
+      setPendingApprovals((prev) => prev.filter((p) => p.id !== approval.id));
+      if (decision === 'approve') await onSubmit(`Proceed with approved tool call ${approval.tool}.`, agentId || undefined);
+    }
+  };
 
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -217,7 +246,7 @@ export const CommandDock = React.memo(function CommandDock({
     setSubmitting(true);
     setMorph(null);
     try {
-      await onSubmit(value);
+      await onSubmit(value, agentId || undefined);
       setText('');
       if (!controlledAttachments) setLocalAttachments([]);
       if (areaRef.current) areaRef.current.style.height = 'auto';
@@ -506,6 +535,34 @@ export const CommandDock = React.memo(function CommandDock({
         />
       )}
 
+      {pendingApprovals.length > 0 && (
+        <div data-testid="dock-tool-approvals" className="mb-2 rounded-row border border-warning-edge bg-warning-wash p-2.5 space-y-1.5 text-[12px]">
+          <div className="font-semibold text-warning-ink">One-time tool approval required ({pendingApprovals.length})</div>
+          {pendingApprovals.map((a) => (
+            <div key={a.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-code text-label-secondary">{a.tool} · {a.reason || 'operator approval'}</span>
+              <span className="flex gap-1">
+                <button type="button" onClick={() => void decideApproval(a, 'approve')} className="rounded-chip bg-accent px-2 py-0.5 text-on-accent">Approve</button>
+                <button type="button" onClick={() => void decideApproval(a, 'deny')} className="rounded-chip border border-border px-2 py-0.5 text-label-secondary">Deny</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {agentOptions.length > 0 && (
+        <label className="mb-2 flex items-center gap-1.5 text-[12px] text-muted">
+          <span>Persona</span>
+          <select
+            aria-label="Copilot persona"
+            value={agentId}
+            onChange={(e) => setAgentId(e.target.value)}
+            className="rounded-control border border-border bg-surface px-1.5 py-0.5 text-[12px] text-text"
+          >
+            <option value="">default copilot</option>
+            {agentOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();
