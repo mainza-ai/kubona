@@ -31,6 +31,7 @@ import {
   listHFDownloads,
   cancelHFDownload,
   deleteHFDownload,
+  activateHFDownload,
   hasOperatorBearer,
 } from '@/lib/api';
 import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
@@ -66,6 +67,7 @@ export function HuggingFaceModelHub() {
   // T-11: pending cancel survives the 3 s poll re-render (component-level
   // state, not row-level) and disables the button, so the control stays
   // actionable mid-click instead of vanishing under the cursor.
+  const [activations, setActivations] = useState<Record<string, string>>({});
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [copiedPathId, setCopiedPathId] = useState<string | null>(null);
@@ -366,6 +368,23 @@ export function HuggingFaceModelHub() {
                     <>
                       <button
                         type="button"
+                        onClick={() => {
+                          setActivations((prev) => ({ ...prev, [task.task_id]: 'Activating…' }));
+                          void activateHFDownload(task.task_id).then((res) => {
+                            setActivations((prev) => ({
+                              ...prev,
+                              [task.task_id]: res.ok ? `Activated on ${res.runtime}` : `Not activated: ${res.error}`,
+                            }));
+                          });
+                        }}
+                        aria-label={`Activate ${task.filename} on the configured local runtime`}
+                        title="Register this file with KUBONA_LOCAL_RUNTIME_URL (Ollama/llama.cpp). No runtime configured = refused."
+                        className="px-2.5 py-1 rounded-control-compact bg-success-wash hover:opacity-90 border border-success-edge text-success-ink text-label font-mono"
+                      >
+                        Activate
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleCopyPath(task)}
                         aria-label={`Copy local path for ${task.filename}`}
                         title={task.local_path || 'Copy local path'}
@@ -387,13 +406,16 @@ export function HuggingFaceModelHub() {
                     </>
                   )}
                 </div>
+                {activations[task.task_id] && (
+                  <p role="status" className="w-full text-[12px] font-mono text-muted">{activations[task.task_id]}</p>
+                )}
               </div>
             ))}
           </div>
           <div className="p-3 rounded-row bg-card border border-border text-[12px] text-muted space-y-1">
             <div className="font-semibold text-text">Using downloaded weights with a local runner</div>
             <p>
-              Kubona stores weights in <code className="font-mono text-text">~/.kubona/models</code> but does not run an embedded GGUF/MLX inference runtime. Load the downloaded file into your local runner (e.g., <code className="font-mono text-text">ollama create</code>, <code className="font-mono text-text">llama-server -m &lt;path&gt;</code>, LM Studio, or <code className="font-mono text-text">omlx</code>), then point <strong>Settings → Models</strong> at that local endpoint.
+              Kubona stores weights in <code className="font-mono text-text">~/.kubona/models</code>. <strong>Activate</strong> registers a completed file with the runtime at <code className="font-mono text-text">KUBONA_LOCAL_RUNTIME_URL</code>; when no runtime is configured the action is refused (<code className="font-mono text-text">runtime_not_configured</code>) and the file is not claimed runnable. You can still load it manually in Ollama/llama.cpp/LM Studio/oMLX and point Settings → Models at that endpoint.
             </p>
           </div>
         </div>

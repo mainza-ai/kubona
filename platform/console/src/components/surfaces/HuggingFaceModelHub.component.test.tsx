@@ -52,6 +52,15 @@ const DOWNLOADING_TASK = {
   started_at: 1,
 };
 
+const COMPLETED_TASK = {
+  ...DOWNLOADING_TASK,
+  task_id: 'dl-done',
+  status: 'completed',
+  progress_percent: 100,
+  sha256: 'a'.repeat(64),
+  local_path: '/tmp/models/big-q6k.gguf',
+};
+
 type Route = (call: Call) => unknown | undefined;
 
 /** Answers the hub endpoints by URL + method, recording every call. */
@@ -292,5 +301,35 @@ describe('HuggingFaceModelHub icon-only button names (Wave-2, real browser)', ()
     expect(screen.getByRole('button', { name: 'Download big-q6k.gguf' }).element().getAttribute('title')).toBe(
       'Download big-q6k.gguf',
     );
+  });
+});
+
+describe('HuggingFaceModelHub activation (F-20/E-03)', () => {
+  it('posts activation for a completed file and reports the configured runtime', async () => {
+    const calls = stubHub(
+      (call) => (call.path.endsWith('/activate') ? ok({ ok: true, runtime: 'http://ollama:11434' }) : undefined),
+      [COMPLETED_TASK],
+    );
+    const screen = await render(<HuggingFaceModelHub />);
+    const activate = screen.getByRole('button', { name: /Activate big-q6k.gguf/ });
+    await activate.click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Activated on http://ollama:11434');
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/hf/downloads/dl-done/activate')).toBe(true);
+  });
+
+  it('shows runtime_not_configured without claiming the model is runnable', async () => {
+    stubHub(
+      (call) => (call.path.endsWith('/activate') ? {
+        ok: false,
+        status: 503,
+        json: async () => ({ code: 'runtime_not_configured', message: 'set KUBONA_LOCAL_RUNTIME_URL' }),
+        text: async () => 'runtime_not_configured',
+      } : undefined),
+      [COMPLETED_TASK],
+    );
+    const screen = await render(<HuggingFaceModelHub />);
+    await screen.getByRole('button', { name: /Activate big-q6k.gguf/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('runtime_not_configured');
+    expect(screen.container.textContent ?? '').not.toContain('Activated on');
   });
 });
