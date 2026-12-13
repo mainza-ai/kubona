@@ -345,17 +345,22 @@ export function SpatialCanvas3D({
     }
   }, [campaign?.session_id, anchorComputed, sealBusy, sealMeanStr, sealStdStr, fciGround, targetSystem, rho]);
 
-  // Evaluate sealed prediction strictly against a settled ledger measurement
-  // (never against a synthetic Morse-mesh raycast click).
-  const handleEvaluatePinned = useCallback(async () => {
+  // Evaluate the sealed prediction strictly against the latest settled
+  // ledger measurement (never against a synthetic Morse-mesh raycast click).
+  // A-14: the request names the job so the server verifies the value (A-04).
+  const settledEnergy =
+    typeof campaign?.measurement?.energy === 'number' && Number.isFinite(campaign.measurement.energy)
+      ? campaign.measurement.energy
+      : null;
+  const settledJobId =
+    typeof campaign?.measurement?.job_id === 'string' && campaign.measurement.job_id
+      ? campaign.measurement.job_id
+      : null;
+  const handleEvaluateLatest = useCallback(async () => {
     const sid = campaign?.session_id;
     if (!sid || !sealed || sealBusy) return;
-    const settledEnergy =
-      typeof campaign?.measurement?.energy === 'number' && Number.isFinite(campaign.measurement.energy)
-        ? campaign.measurement.energy
-        : (campaign?.pes_points ?? []).find((pt) => typeof pt.energy === 'number' && Number.isFinite(pt.energy))?.energy;
-    if (settledEnergy == null) {
-      setSealMsg('Evaluation refused: run a settled VQE/PES experiment first (synthetic 3D Morse clicks cannot be scored as ledger measurements).');
+    if (settledEnergy == null || !settledJobId) {
+      setSealMsg('Evaluation refused: needs a settled ledger measurement carrying its job id.');
       return;
     }
     setSealBusy(true);
@@ -365,6 +370,7 @@ export function SpatialCanvas3D({
         sessionId: sid,
         predictionHash: sealed.prediction_hash,
         measuredValue: settledEnergy,
+        jobId: settledJobId,
       });
       if (!resp.ok) {
         setSealMsg(resp.error || 'Evaluate failed');
@@ -379,7 +385,7 @@ export function SpatialCanvas3D({
     } finally {
       setSealBusy(false);
     }
-  }, [campaign?.session_id, campaign?.measurement?.energy, campaign?.pes_points, sealed, sealBusy, notify]);
+  }, [campaign?.session_id, settledEnergy, settledJobId, sealed, sealBusy, notify]);
 
   // R-09: formal assertion. rho and evidence are caller judgment typed in
   // by the operator — the server validates shape, lineage, and bounds, and
@@ -1559,18 +1565,18 @@ export function SpatialCanvas3D({
             </button>
           </div>
           <button
-            onClick={handleEvaluatePinned}
-            disabled={!sealed || !selectedCoordinates || sealBusy}
+            onClick={handleEvaluateLatest}
+            disabled={!sealed || !settledJobId || sealBusy}
             title={
               !sealed
                 ? 'Seal an expectation first'
-                : !selectedCoordinates
-                  ? 'Pin a terrain point first (click) — the pin is the measurement'
-                  : `Score pinned E=${selectedCoordinates.energy} Ha against sealed μ`
+                : !settledJobId
+                  ? 'Run a settled VQE/PES experiment first: no ledger measurement (with job id) to evaluate'
+                  : `Evaluate settled E=${settledEnergy?.toFixed(6)} Ha (job ${settledJobId.slice(0, 12)}) against sealed μ`
             }
             className="mt-2 w-full px-3 py-1.5 rounded-control-compact text-label font-medium border border-info-edge text-info-ink hover:bg-info-wash disabled:opacity-40 disabled:cursor-not-allowed transition-[color,background-color,border-color,box-shadow,opacity,transform,filter]"
           >
-            Evaluate pinned point
+            Evaluate latest ledger measurement
           </button>
           {assertion && (
             <div className="mt-1.5 rounded-control-compact px-2 py-1 text-[12px] font-code bg-soft-lilac-wash border border-soft-lilac-edge text-soft-lilac-ink" title={`Evidence: ${(assertion.evidence_refs ?? []).join(', ') || '—'}`}>
