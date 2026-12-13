@@ -39,6 +39,70 @@ def _build_noise_model(p: float = 0.02, p_2q: Optional[float] = None) -> Optiona
     return nm
 
 
+def _resolve_device_profile(device_name: str) -> Optional[Dict[str, Any]]:
+    """Resolve a backend or family name to a noise profile.
+
+    The shared fidelity contract (live-calibrated, alias-aware) wins: it knows
+    real IBM backends such as ibm_fez through the ibm-heron aliases. The
+    bridge's static family profiles are the fallback. Unknown names return
+    None; callers refuse rather than default to a profile.
+    """
+    key = (device_name or "").strip().lower()
+    if not key:
+        return None
+    try:
+        from kubona.fidelity.accounting import DEVICE_CATALOG
+    except Exception:  # noqa: BLE001 - optional package in bridge-only runs
+        DEVICE_CATALOG = {}
+    for cand in (key, key.replace("_", "-")):
+        prof = DEVICE_CATALOG.get(cand)
+        if prof is not None:
+            return {
+                "t1_us": prof.t1_us,
+                "t2_us": prof.t2_us,
+                "single_qubit_error": prof.single_qubit_error,
+                "two_qubit_error": prof.two_qubit_error,
+                "readout_error": prof.readout_error,
+                "qubits": prof.qubits,
+                "source": prof.source,
+            }
+    try:
+        from fidelity import DEVICE_PROFILES as _PROFILES
+    except ImportError:
+        from bridge.fidelity import DEVICE_PROFILES as _PROFILES  # type: ignore
+    prof = _PROFILES.get(key)
+    return dict(prof) if isinstance(prof, dict) else None
+
+
+def _build_profile_noise_model(profile: Dict[str, Any]) -> Optional[Any]:
+    """Thermal + depolarizing + readout noise from a resolved device profile."""
+    if not HAS_QISKIT:
+        return None
+    try:
+        from qiskit_aer.noise import ReadoutError, thermal_relaxation_error
+    except ImportError:
+        return None
+    nm = NoiseModel()
+    p1 = max(1e-6, min(0.25, float(profile.get("single_qubit_error") or 0.0)))
+    p2 = max(1e-6, min(0.50, float(profile.get("two_qubit_error") or 0.0)))
+    t1 = float(profile.get("t1_us") or 0.0) * 1e3  # ns
+    t2 = min(float(profile.get("t2_us") or 0.0) * 1e3, 2.0 * t1) if t1 > 0 else 0.0
+    g1 = float(profile.get("single_qubit_gate_time_ns") or 20.0)
+    g2 = float(profile.get("two_qubit_gate_time_ns") or 60.0)
+    err_1q = depolarizing_error(p1, 1)
+    err_2q = depolarizing_error(p2, 2)
+    if t1 > 0 and t2 > 0:
+        err_1q = thermal_relaxation_error(t1, t2, g1).compose(err_1q)
+        err_2q = thermal_relaxation_error(t1, t2, g2).tensor(
+            thermal_relaxation_error(t1, t2, g2)).compose(err_2q)
+    nm.add_all_qubit_quantum_error(err_1q, ["u1", "u2", "u3", "rx", "ry", "rz", "h", "s", "x", "y", "z", "sx"])
+    nm.add_all_qubit_quantum_error(err_2q, ["cx", "cz"])
+    p_ro = max(0.0, min(0.5, float(profile.get("readout_error") or 0.0)))
+    if p_ro > 0:
+        nm.add_all_qubit_readout_error(ReadoutError([[1.0 - p_ro, p_ro], [p_ro, 1.0 - p_ro]]))
+    return nm
+
+
 # --- Shared consts (single source; no inline magic) ---
 DEPOL_P_1Q_V1 = 0.015
 DEPOL_P_2Q_V1 = 0.030  # 2x single-qubit, matching _build_noise_model
@@ -526,34 +590,56 @@ def mitigate_circuit(
     seed: int = 7,
     pauli_coefficients: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
-    """Apply requested error mitigation technique to an OpenQASM circuit."""
+    """Timed entry point: every result carries execution_time_ms (B-12)."""
+    import time as _time
+
+    _t0 = _time.perf_counter()
+    result = _mitigate_circuit_impl(
+        qasm, method=method, scale_factors=scale_factors, shots=shots,
+        device_name=device_name, seed=seed, pauli_coefficients=pauli_coefficients,
+    )
+    if isinstance(result, dict):
+        result.setdefault("execution_time_ms", round((_time.perf_counter() - _t0) * 1000.0, 3))
+    return result
+
+
+def _mitigate_circuit_impl(
+    qasm: str,
+    method: str = "ZNE",
+    scale_factors: Optional[List[float]] = None,
+    shots: int = 1024,
+    device_name: Optional[str] = None,
+    seed: int = 7,
+    pauli_coefficients: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
     if scale_factors is None:
         scale_factors = [1.0, 1.5, 2.0]
-    elif len(scale_factors) < 2:
+
+    method = method.upper()
+    # B-12: scale factors are the ZNE extrapolation axis only. CDR calibrates
+    # near-Clifford circuits and PEC samples quasi-probability channels, so a
+    # one-point list is not a tautology for them.
+    if method == "ZNE" and len(scale_factors) < 2:
         return {
             "success": False,
             "unmitigated_value": 0.0,
             "mitigated_value": 0.0,
             "error_bound": None,
-            "method_used": (method or "ZNE").upper(),
+            "method_used": "ZNE",
             "measured": False,
             "error_message": (
-                f"CDR/ZNE calibration requires at least 2 noise levels, got "
+                f"ZNE calibration requires at least 2 noise levels, got "
                 f"{len(scale_factors)}: refusing instead of fitting a "
                 "single-point tautology"
             ),
         }
 
-    method = method.upper()
-
     p_1q = DEPOL_P_1Q_V1
     p_2q = DEPOL_P_2Q_V1
+    device_profile: Optional[Dict[str, Any]] = None
     if device_name is not None:
-        try:
-            from fidelity import DEVICE_PROFILES as _PROFILES
-        except ImportError:
-            from bridge.fidelity import DEVICE_PROFILES as _PROFILES  # type: ignore
-        if device_name.lower() not in _PROFILES:
+        device_profile = _resolve_device_profile(device_name)
+        if device_profile is None:
             return {
                 "success": False,
                 "unmitigated_value": 0.0,
@@ -566,16 +652,14 @@ def mitigate_circuit(
                     "silently defaulting to ibm_heron"
                 ),
             }
-        prof = _PROFILES[device_name.lower()]
-        if isinstance(prof, dict):
-            raw_p1 = prof.get("single_qubit_error") or prof.get("1q_error") or prof.get("err_1q")
-            raw_p2 = prof.get("two_qubit_error") or prof.get("2q_error") or prof.get("err_2q")
-            if raw_p1 is not None and float(raw_p1) > 0:
-                p_1q = max(1e-5, min(0.15, float(raw_p1)))
-            if raw_p2 is not None and float(raw_p2) > 0:
-                p_2q = max(1e-5, min(0.25, float(raw_p2)))
-            elif raw_p1 is not None and float(raw_p1) > 0:
-                p_2q = min(0.25, p_1q * 2.0)
+        raw_p1 = device_profile.get("single_qubit_error")
+        raw_p2 = device_profile.get("two_qubit_error")
+        if raw_p1 is not None and float(raw_p1) > 0:
+            p_1q = max(1e-5, min(0.15, float(raw_p1)))
+        if raw_p2 is not None and float(raw_p2) > 0:
+            p_2q = max(1e-5, min(0.25, float(raw_p2)))
+        elif raw_p1 is not None and float(raw_p1) > 0:
+            p_2q = min(0.25, p_1q * 2.0)
 
     if not HAS_QISKIT:
         return {
@@ -602,7 +686,9 @@ def mitigate_circuit(
             "error_message": f"Failed to parse QASM: {e}",
         }
 
-    noise_model = _build_noise_model(p_1q, p_2q)
+    noise_model = _build_profile_noise_model(device_profile) if device_profile is not None else None
+    if noise_model is None:
+        noise_model = _build_noise_model(p_1q, p_2q)
     sim = sim_policy.aer_simulator(circuit=qc, noise_model=noise_model)
 
     validated_paulis: Optional[Dict[str, float]] = None
