@@ -158,6 +158,20 @@ func (s *Server) handleToolApprovalsRoute(w http.ResponseWriter, r *http.Request
 // `ask` is a real one-time approval rail: a matching unexpired grant is spent
 // atomically; otherwise the request is recorded and the call refuses with the
 // request id. A denied call is not retried automatically.
+// ToolApprovalRequiredError is the typed "ask" refusal (C-05) so the copilot
+// SSE can emit tool_approval_required instead of parsing prose.
+type ToolApprovalRequiredError struct {
+	Tool          string
+	ApprovalID    string
+	ArgsHash      string
+	ArgsPreview   string
+	ArgsTruncated bool
+}
+
+func (e *ToolApprovalRequiredError) Error() string {
+	return fmt.Sprintf("tool %q needs a one-time approval for these exact arguments: approve request %s in the Approvals inbox, then ask again", e.Tool, e.ApprovalID)
+}
+
 func (s *Server) gateToolDispatch(sessionID string, policy autonomy.Policy, policyErr error, toolName, argsJSON string) error {
 	if policyErr != nil {
 		_ = s.recordManuscriptEvent(sessionID, "tool_permission_refused", map[string]any{
@@ -196,6 +210,9 @@ func (s *Server) gateToolDispatch(sessionID string, policy autonomy.Policy, poli
 		_ = s.recordManuscriptEvent(sessionID, "tool_permission_refused", map[string]any{
 			"tool": toolName, "permission": "ask", "approval_id": request.ID,
 		})
-		return fmt.Errorf("tool %q needs a one-time approval for these exact arguments: approve request %s in the Approvals inbox, then ask again", toolName, request.ID)
+		return &ToolApprovalRequiredError{
+			Tool: toolName, ApprovalID: request.ID, ArgsHash: hash,
+			ArgsPreview: preview, ArgsTruncated: truncated,
+		}
 	}
 }
