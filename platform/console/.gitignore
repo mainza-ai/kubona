@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/coverage-node
+/coverage-browser
 
 # next.js
 /.next/

@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated coverage reports (CI runs coverage before lint); these are
+    // istanbul HTML/JS artifacts, not our source.
+    "coverage/**",
+    "coverage-node/**",
+    "coverage-browser/**",
     // Copied verbatim from pdfjs-dist by scripts/copy-pdf-worker.mjs; it is
     // third-party minified output, not our source, and is gitignored.
     "public/pdf.worker.min.mjs",
