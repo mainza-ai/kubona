@@ -367,6 +367,20 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 		}
 		evidence["citation_distance"] = *body.CitationDistance
 	}
+	// E-08: saved bibliography entries join the composed references.bib unless
+	// the caller already cited the same key.
+	if bibEntries, berr := s.listSessionBibliography(sessionID); berr == nil && len(bibEntries) > 0 {
+		have := map[string]bool{}
+		for _, c := range body.Citations {
+			have[c.Key] = true
+		}
+		for _, c := range bibliographyCitations(bibEntries) {
+			if !have[c.Key] {
+				body.Citations = append(body.Citations, c)
+				have[c.Key] = true
+			}
+		}
+	}
 	verifiedClaims := map[string]bool{}
 	for _, c := range body.Citations {
 		if c.ClaimID == "" {

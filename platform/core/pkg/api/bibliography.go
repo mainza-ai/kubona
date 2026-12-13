@@ -100,6 +100,12 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 			WriteAPIError(w, "internal", "bibliography read failed: "+err.Error(), nil)
 			return
 		}
+		if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "bibtex") {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(formatBibTeX(entries)))
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":         true,
 			"session_id": sessionID,
@@ -107,12 +113,35 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 			"entries":    entries,
 			"total":      len(entries),
 		})
-	case http.MethodPost:
-		var req BibliographyEntry
-		if err := decodeStrict(r, &req); err != nil {
+	case http.MethodPost, http.MethodPatch:
+		var raw struct {
+			BibliographyEntry
+			Bibtex string `json:"bibtex"`
+		}
+		if err := decodeStrict(r, &raw); err != nil {
 			WriteAPIError(w, "bad_request", "invalid bibliography entry: "+err.Error(), nil)
 			return
 		}
+		if strings.TrimSpace(raw.Bibtex) != "" {
+			imported, perr := parseBibTeX(raw.Bibtex)
+			if perr != nil {
+				WriteAPIError(w, "bad_request", "invalid BibTeX: "+perr.Error(), nil)
+				return
+			}
+			for _, entry := range imported {
+				if err := s.ledger.AppendEvent(sessionID, "bibliography_saved", entry); err != nil {
+					WriteAPIError(w, "internal", "failed to import bibliography entry: "+err.Error(), nil)
+					return
+				}
+			}
+			entries, _ := s.listSessionBibliography(sessionID)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok": true, "imported": len(imported), "count": len(entries),
+				"entries": entries, "total": len(entries),
+			})
+			return
+		}
+		req := raw.BibliographyEntry
 		req.ID = strings.TrimSpace(req.ID)
 		req.Title = strings.TrimSpace(req.Title)
 		req.Year = strings.TrimSpace(req.Year)
@@ -169,7 +198,7 @@ func (s *Server) handleSessionBibliography(w http.ResponseWriter, r *http.Reques
 			"total":    len(entries),
 		})
 	default:
-		w.Header().Set("Allow", "GET, POST, DELETE")
-		WriteAPIError(w, "method_not_allowed", "bibliography supports GET, POST, DELETE", nil)
+		w.Header().Set("Allow", "GET, POST, PATCH, DELETE")
+		WriteAPIError(w, "method_not_allowed", "bibliography supports GET, POST, PATCH, DELETE", nil)
 	}
 }
