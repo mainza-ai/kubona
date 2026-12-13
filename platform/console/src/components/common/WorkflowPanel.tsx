@@ -124,6 +124,42 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
     setError(null);
   };
 
+  const mutateSteps = (mutator: (steps: WorkflowDefinition['steps']) => WorkflowDefinition['steps'] | null) => {
+    setError(null);
+    let wf: WorkflowDefinition;
+    try {
+      wf = JSON.parse(raw) as WorkflowDefinition;
+    } catch {
+      setError('workflow must be valid JSON before editing steps.');
+      return;
+    }
+    if (!wf || !Array.isArray(wf.steps)) {
+      setError('workflow must have a steps[] array.');
+      return;
+    }
+    const next = mutator(wf.steps);
+    if (!next) return;
+    setRaw(JSON.stringify({ ...wf, steps: next }, null, 2));
+  };
+
+  const moveStep = (index: number, delta: number) => {
+    mutateSteps((steps) => {
+      const target = index + delta;
+      if (target < 0 || target >= steps.length) return null;
+      const copy = [...steps];
+      [copy[index], copy[target]] = [copy[target], copy[index]];
+      return copy;
+    });
+  };
+
+  const updateStep = (index: number, patch: Partial<WorkflowDefinition['steps'][number]>) => {
+    mutateSteps((steps) => steps.map((step, i) => (i === index ? { ...step, ...patch } : step)));
+  };
+
+  const deleteStep = (index: number) => {
+    mutateSteps((steps) => steps.filter((_, i) => i !== index));
+  };
+
   const parse = (): WorkflowDefinition | null => {
     setError(null);
     try {
@@ -246,6 +282,66 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
         </div>
       </details>
       <TextArea label="Workflow JSON" hideLabel value={raw} onChange={(e) => setRaw(e.target.value)} rows={6} spellCheck={false} />
+      {/* F-31: editable, reorderable step cards. Every action rewrites the
+          same JSON the planner consumes, so there is one source of truth. */}
+      <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-[12px]" open>
+        <summary className="cursor-pointer font-medium text-text">Steps ({((): number => { try { const wf = JSON.parse(raw) as WorkflowDefinition; return Array.isArray(wf.steps) ? wf.steps.length : 0; } catch { return 0; } })()})</summary>
+        <div className="mt-2 space-y-1.5">
+          {((): WorkflowDefinition['steps'] => {
+            try {
+              const wf = JSON.parse(raw) as WorkflowDefinition;
+              return Array.isArray(wf.steps) ? wf.steps : [];
+            } catch {
+              return [];
+            }
+          })().map((step, index, steps) => (
+            <div key={`${step.id}-${index}`} className="rounded-row border border-border bg-surface p-2 space-y-1" data-testid={`workflow-step-${index}`}>
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] gap-1.5 items-center">
+                <Field
+                  label={`Step ${index + 1} id`}
+                  hideLabel
+                  value={step.id}
+                  onChange={(e) => updateStep(index, { id: e.target.value })}
+                  className="min-w-0 w-full"
+                />
+                <Select
+                  label={`Step ${index + 1} tool`}
+                  hideLabel
+                  value={step.tool}
+                  onChange={(e) => updateStep(index, { tool: e.target.value })}
+                  options={availableTools.map((t) => ({ value: t, label: t }))}
+                  className="min-w-0 w-full"
+                />
+                <div className="flex items-center gap-1">
+                  <Button size="compact" variant="ghost" aria-label={`Move step ${index + 1} up`} onClick={() => moveStep(index, -1)} disabled={index === 0}>↑</Button>
+                  <Button size="compact" variant="ghost" aria-label={`Move step ${index + 1} down`} onClick={() => moveStep(index, 1)} disabled={index === steps.length - 1}>↓</Button>
+                  <Button size="compact" variant="ghost" aria-label={`Delete step ${index + 1}`} onClick={() => deleteStep(index)}>✕</Button>
+                </div>
+              </div>
+              <TextArea
+                label={`Step ${index + 1} args`}
+                hideLabel
+                value={JSON.stringify(step.args ?? {}, null, 2)}
+                onChange={(e) => {
+                  try {
+                    const parsed = JSON.parse(e.target.value || '{}') as unknown;
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                      updateStep(index, { args: parsed as Record<string, unknown> });
+                    }
+                  } catch {
+                    // Keep typing; invalid JSON simply is not written back.
+                  }
+                }}
+                rows={2}
+                spellCheck={false}
+              />
+            </div>
+          ))}
+          {(() => { try { const wf = JSON.parse(raw) as WorkflowDefinition; return !Array.isArray(wf.steps) || wf.steps.length === 0; } catch { return true; } })() && (
+            <p className="text-muted">No steps yet. Add one above.</p>
+          )}
+        </div>
+      </details>
       <Field
         label="Workflow approval token"
         hint="Agent-created / approval-required workflows"
@@ -280,7 +376,10 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
       {result && (
         <div className="rounded-row bg-success-wash border border-success-edge p-2 text-[12px] font-code text-success-ink space-y-0.5">
           <div>workflow {String(result.workflow_id ?? '—')} · completed {String(result.steps_completed ?? '—')} · spent ${String(result.spent_usd ?? '—')}</div>
-          <div className="text-success-ink opacity-85 break-all">{JSON.stringify(result.last_results ?? {}).slice(0, 400)}</div>
+          <details>
+            <summary className="cursor-pointer text-success-ink">Full result</summary>
+            <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[11px] text-text">{JSON.stringify(result, null, 2)}</pre>
+          </details>
         </div>
       )}
       {history.length > 0 && (
