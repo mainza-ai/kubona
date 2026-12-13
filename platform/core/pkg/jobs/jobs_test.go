@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 	pb "github.com/mainza-ai/kubona/core/proto"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 // fakeBridge is a deterministic test double for the quantum bridge: it echoes
@@ -29,6 +31,32 @@ type fakeBridge struct {
 	// break this fake (the methods below override the embedded nils
 	// actually exercised; the rest panic loudly if ever called).
 	pb.QuantumBridgeServiceClient
+	streamEvents []*pb.ExperimentEvent
+}
+
+type fakeExperimentStream struct {
+	events []*pb.ExperimentEvent
+	index  int
+}
+
+func (s *fakeExperimentStream) Recv() (*pb.ExperimentEvent, error) {
+	if s.index >= len(s.events) {
+		return nil, io.EOF
+	}
+	ev := s.events[s.index]
+	s.index++
+	return ev, nil
+}
+
+func (s *fakeExperimentStream) Header() (metadata.MD, error) { return metadata.MD{}, nil }
+func (s *fakeExperimentStream) Trailer() metadata.MD         { return metadata.MD{} }
+func (s *fakeExperimentStream) CloseSend() error             { return nil }
+func (s *fakeExperimentStream) Context() context.Context     { return context.Background() }
+func (s *fakeExperimentStream) SendMsg(any) error            { return nil }
+func (s *fakeExperimentStream) RecvMsg(any) error            { return nil }
+
+func (f *fakeBridge) StreamExperiment(ctx context.Context, in *pb.ExperimentRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[pb.ExperimentEvent], error) {
+	return &fakeExperimentStream{events: f.streamEvents}, nil
 }
 
 func (f *fakeBridge) ExecuteCircuit(ctx context.Context, in *pb.CircuitExecutionRequest, opts ...grpc.CallOption) (*pb.CircuitExecutionResponse, error) {
@@ -1556,5 +1584,36 @@ func TestHardwareJobCanDrawParentRunAllowance(t *testing.T) {
 	cp.MaxCostUSD = 3
 	if err := r.planRunAllowance("default", "sess-1", "hardware_experiment", &cp); err == nil {
 		t.Fatal("per-job cap must still refuse")
+	}
+}
+
+func TestPesStreamForwardsProgressEvents(t *testing.T) {
+	bridge := &fakeBridge{streamEvents: []*pb.ExperimentEvent{
+		{Sequence: 1, Stage: "started", Progress: 0},
+		{Sequence: 2, Stage: "point", Progress: 0.5, ResultJson: `{"bond_distance":0.75,"energy":-1.1,"fci_exact_energy":-1.137}`},
+		{Sequence: 3, Stage: "completed", Progress: 1, ResultJson: `{"success":true,"kind":"pes","result_version":"experiment-result-v1","points":[{"bond_distance":0.75,"energy":-1.1,"fci_exact_energy":-1.137}]}`},
+	}}
+	r, cleanup := setupRunner(t, bridge)
+	defer cleanup()
+
+	j, err := r.SubmitJob("sess-1", "vqe_pes", map[string]any{
+		"molecule": "H2", "r_min": 0.5, "r_max": 2.0, "steps": 3, "max_cost_usd": 1.0,
+	})
+	if err != nil {
+		t.Fatalf("SubmitJob vqe_pes: %v", err)
+	}
+	settled := pollJob(t, r, j.ID)
+	if settled.Status != pb.JobStatus_JOB_STATUS_COMPLETED {
+		t.Fatalf("stream job not completed: %+v", settled)
+	}
+	var events int
+	if err := r.ledger.DB().QueryRow(
+		`SELECT COUNT(*) FROM ledger_events WHERE session_id = ? AND event_type = 'experiment_progress'`,
+		"sess-1",
+	).Scan(&events); err != nil {
+		t.Fatalf("count progress events: %v", err)
+	}
+	if events != 3 {
+		t.Fatalf("progress events = %d, want 3", events)
 	}
 }

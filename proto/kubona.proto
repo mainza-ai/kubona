@@ -207,6 +207,17 @@ message ExperimentResponse {
   string result_json = 3;
 }
 
+// D-04: one progress frame from a streaming experiment. ``stage`` is a
+// closed vocabulary: started | point | completed | failed | cancelled.
+message ExperimentEvent {
+  int32 sequence = 1;
+  string stage = 2;
+  double progress = 3;
+  // Full result envelope on ``completed``; the per-point envelope on ``point``.
+  string result_json = 4;
+  string error_message = 5;
+}
+
 message MitigationRequest {
   string qasm = 1;
   string method = 2;
@@ -320,6 +331,9 @@ service QuantumBridgeService {
   rpc QuantumCancel(QuantumCancelRequest) returns (QuantumCancelResponse);
   rpc RunCanary(CanaryRunRequest) returns (CanaryRunResponse);
   rpc RunExperiment(ExperimentRequest) returns (ExperimentResponse);
+  // D-04: progress-streaming variant used by the Go job runner for PES and
+  // other multi-point experiments; cancellable mid-stream.
+  rpc StreamExperiment(ExperimentRequest) returns (stream ExperimentEvent);
   rpc ComposeManuscript(ManuscriptRequest) returns (ManuscriptResponse);
   rpc WorkflowPlan(WorkflowPlanRequest) returns (WorkflowPlanResponse);
   rpc WorkflowRun(WorkflowRunRequest) returns (WorkflowRunResponse);
