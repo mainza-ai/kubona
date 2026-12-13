@@ -48,6 +48,14 @@ func TestQuantumSettingsDefaultsSafe(t *testing.T) {
 	if body["default_backend"] != "local-simulator" {
 		t.Fatalf("default backend must be local-simulator, got %v", body["default_backend"])
 	}
+	// F-22: the console must not invent its own jurisdiction/export list.
+	js, _ := body["default_jurisdictions"].([]any)
+	if len(js) == 0 || js[0] != "US" {
+		t.Fatalf("default jurisdictions missing: %v", body["default_jurisdictions"])
+	}
+	if body["default_export_class"] != "allied" {
+		t.Fatalf("default export class = %v", body["default_export_class"])
+	}
 }
 
 func TestQuantumSettingsWriteGatedAndValidated(t *testing.T) {

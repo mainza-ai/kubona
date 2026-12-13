@@ -245,3 +245,23 @@ func fingerprintID(statement string) string {
 	}
 	return fp
 }
+
+// RetractKnowledge deletes one tenant-owned entry and returns what was removed.
+// A foreign tenant id refuses without revealing whether the row exists.
+func (l *Ledger) RetractKnowledge(tenantID, id string) (*KnowledgeEntry, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	entry, err := l.GetKnowledge(strings.TrimSpace(tenantID), strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
+	}
+	res, err := l.db.Exec(`DELETE FROM lab_knowledge WHERE tenant_id = ? AND id = ?`, entry.TenantID, entry.ID)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrKnowledgeNotFound
+	}
+	return entry, nil
+}

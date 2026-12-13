@@ -423,6 +423,7 @@ func main() {
 	// 4. Start HTTP / REST / WebSocket Gateway
 	server := api.NewServer(l, sessionMgr, jobRunner, loopSupervisor, taskWatchdog)
 	server.StartMissionRunner(context.Background())
+	server.StartLabTaskWorker(context.Background())
 	server.SetDiskGuard(diskGuard)
 	server.SetBridgeAddr(bridgeTarget)
 	jobRunner.SetDiskGuard(diskGuard)

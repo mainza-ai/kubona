@@ -110,6 +110,7 @@ type discoveryClaimCreateReq struct {
 	HeldOutSimJobID       string `json:"held_out_sim_job_id"`
 	HeldOutBaselineSimJob string `json:"held_out_baseline_sim_job_id"`
 	ReproSimJobID         string `json:"repro_sim_job_id"`
+	Summary               string `json:"summary"`
 	// Phase 1 CircuitClaim fields (kind="circuit")
 	EvalRunID     string `json:"eval_run_id"`
 	BaselineRunID string `json:"baseline_run_id"`
@@ -496,6 +497,7 @@ func (s *Server) deriveServerSideCircuitClaim(
 		ArtifactSHA256:  artHex,
 		GatesDigest:     gatesHex,
 		Gates0To6Passed: allPassed,
+		Summary:         req.Summary,
 		GateReportJSON:  string(gatesBytes),
 	}, nil
 }
@@ -858,6 +860,7 @@ func (s *Server) deriveServerSideDiscoveryClaim(
 		ArtifactSHA256:  artHex,
 		GatesDigest:     gatesHex,
 		Gates0To6Passed: allPassed,
+		Summary:         req.Summary,
 		GateReportJSON:  string(gatesBytes),
 	}, nil
 }

@@ -259,7 +259,15 @@ func quantumBackends() []quantumBackendRow {
 func (s *Server) handleQuantumSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, s.quantumSettings)
+		// F-22: the console renders the same defaults the dispatcher applies,
+		// instead of duplicating literal jurisdiction/export lists.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"default_backend":       s.quantumSettings.DefaultBackend,
+			"harness_backends":      s.quantumSettings.HarnessBackends,
+			"updated_at":            s.quantumSettings.UpdatedAt,
+			"default_jurisdictions": defaultHumanJurisdictions(),
+			"default_export_class":  defaultHumanExportClass(),
+		})
 	case http.MethodPut, http.MethodPost:
 		// Writes get edge auth at REGISTRATION (requireBearerForWrites,
 		// same rule as LLM settings): a settings writer could redirect

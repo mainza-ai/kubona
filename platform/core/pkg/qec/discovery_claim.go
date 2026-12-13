@@ -36,6 +36,7 @@ type DiscoveryClaimRecord struct {
 	OperatorPubkeyHex    string               `json:"operator_pubkey_hex,omitempty"`
 	OperatorSignatureHex string               `json:"operator_signature_hex,omitempty"`
 	RetractionReason     string               `json:"retraction_reason,omitempty"`
+	Summary              string               `json:"summary,omitempty"`
 	GateReportJSON       string               `json:"gate_report_json,omitempty"`
 	Gates0To6Passed      bool                 `json:"gates_0_to_6_passed"`
 }

@@ -39,6 +39,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/hf"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
+	"github.com/mainza-ai/kubona/core/pkg/labworker"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
@@ -63,6 +64,8 @@ import (
 type Server struct {
 	httpMetrics   *httpMetrics
 	ledger        *ledger.Ledger
+	labWorkerMu   sync.RWMutex
+	labWorker     *labworker.Worker
 	sessionMgr    *session.Manager
 	tenantMgr     *tenants.Manager
 	jobRunner     *jobs.Runner
@@ -661,6 +664,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/health", s.handleHealth)
 	s.route("/metrics", s.requireOperatorBearer(s.handleMetrics))
 	s.route("/api/ops/science", s.requireBearer(s.handleScienceMetrics))
+	s.route("/api/ops/lab-worker", s.requireBearer(s.handleLabWorkerHealth))
 	s.route("/api/ready", s.handleReady)
 	s.route("/api/capabilities", s.handleCapabilities)
 	// B11: body-free skill catalogue + closed loader faults for Settings.

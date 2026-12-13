@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/qec"
@@ -204,6 +205,7 @@ func TestDiscoveryClaimsHTTPFlowAndEd25519Signoff(t *testing.T) {
 		"held_out_sim_job_id":          "job_ho_cand",
 		"held_out_baseline_sim_job_id": "job_ho_base",
 		"repro_sim_job_id":             "job_sim_repro",
+		"summary":                      "Weight-5 BB beats serial baseline on held-out seeds.",
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create claim status = %d, want 201 (body=%s)", w.Code, w.Body.String())
@@ -216,6 +218,14 @@ func TestDiscoveryClaimsHTTPFlowAndEd25519Signoff(t *testing.T) {
 	}
 	if !created.Claim.Gates0To6Passed || len(created.Claim.ArtifactSHA256) != 64 || len(created.Claim.GatesDigest) != 64 {
 		t.Fatalf("expected server-derived gates + sha256 digests, got %+v", created.Claim)
+	}
+	// F-05: the operator's summary is persisted and returned by the ledger.
+	if created.Claim.Summary != "Weight-5 BB beats serial baseline on held-out seeds." {
+		t.Fatalf("summary = %q", created.Claim.Summary)
+	}
+	listed := doJSON(t, srv, http.MethodGet, "/api/sessions/"+sidA+"/discovery-claims", "", nil)
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), "Weight-5 BB beats serial baseline") {
+		t.Fatalf("listed claims missing summary: %d %s", listed.Code, listed.Body.String())
 	}
 
 	// N8: Cross-session IDOR transition from session B MUST be refused (404)

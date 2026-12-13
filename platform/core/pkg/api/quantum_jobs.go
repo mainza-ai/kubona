@@ -37,6 +37,13 @@ const quantumJobTimeout = 60 * time.Second
 // KUBONA_DEFAULT_JURISDICTIONS (comma-separated ISO/region codes); an
 // explicit empty array in the JSON request ([]string{}) is preserved as
 // empty so jurisdiction-mismatch refusals remain testable and enforceable.
+func defaultHumanExportClass() string {
+	if raw := strings.TrimSpace(os.Getenv("KUBONA_DEFAULT_EXPORT_CLASS")); raw != "" {
+		return raw
+	}
+	return "allied"
+}
+
 func defaultHumanJurisdictions() []string {
 	if raw := strings.TrimSpace(os.Getenv("KUBONA_DEFAULT_JURISDICTIONS")); raw != "" {
 		var out []string

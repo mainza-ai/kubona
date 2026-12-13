@@ -187,3 +187,49 @@ func TestCollapseAndSignoffPublishKnowledgeEntries(t *testing.T) {
 		t.Fatalf("report entry missing: %+v", all.Entries)
 	}
 }
+
+func TestLabKnowledgeCreateAndRetractIsTenantScoped(t *testing.T) {
+	bridge := &fakeManuscriptBridge{}
+	srv, cleanup := setupManuscriptServer(t, bridge)
+	defer cleanup()
+	sid := createSession(t, srv, "default")
+	other := createSession(t, srv, "other")
+
+	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/lab-knowledge", "op-token", map[string]any{
+		"kind": "claim", "title": "Curator note",
+		"statement": "The d=5 surface reproduces at 2048 shots.",
+		"evidence":  map[string]any{"run_id": "run-1"},
+	})
+	if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), "Curator note") {
+		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		Entry struct {
+			ID string `json:"id"`
+		} `json:"entry"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &created)
+	if created.Entry.ID == "" {
+		t.Fatalf("create returned no id: %s", w.Body.String())
+	}
+
+	w = doJSON(t, srv, http.MethodGet, "/api/sessions/"+sid+"/lab-knowledge", "op-token", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), created.Entry.ID) {
+		t.Fatalf("list after create = %d: %s", w.Code, w.Body.String())
+	}
+
+	// A foreign tenant gets the same 404 as a missing id (no existence oracle).
+	w = doJSON(t, srv, http.MethodDelete, "/api/sessions/"+other+"/lab-knowledge/"+created.Entry.ID, "op-token", nil)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("foreign retract = %d: %s", w.Code, w.Body.String())
+	}
+
+	w = doJSON(t, srv, http.MethodDelete, "/api/sessions/"+sid+"/lab-knowledge/"+created.Entry.ID, "op-token", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("retract = %d: %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, srv, http.MethodGet, "/api/sessions/"+sid+"/lab-knowledge", "op-token", nil)
+	if strings.Contains(w.Body.String(), created.Entry.ID) {
+		t.Fatalf("retracted entry still listed: %s", w.Body.String())
+	}
+}

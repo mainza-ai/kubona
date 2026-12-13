@@ -27,6 +27,7 @@ const discoveryClaimsSchema = `
 		operator_pubkey_hex TEXT NOT NULL DEFAULT '',
 		operator_signature_hex TEXT NOT NULL DEFAULT '',
 		retraction_reason TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
 		gate_report_json TEXT NOT NULL DEFAULT '{}',
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -76,9 +77,9 @@ func (l *Ledger) SaveDiscoveryClaim(rec qec.DiscoveryClaimRecord) error {
 		INSERT INTO discovery_claims (
 			claim_id, session_id, kind, code_name, status, evidence_tier, credibility_tier,
 			artifact_sha256, gates_digest, gates_0_to_6_passed,
-			operator_pubkey_hex, operator_signature_hex, retraction_reason,
+			operator_pubkey_hex, operator_signature_hex, retraction_reason, summary,
 			gate_report_json, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(claim_id) DO UPDATE SET
 			kind=excluded.kind,
 			code_name=excluded.code_name,
@@ -91,13 +92,14 @@ func (l *Ledger) SaveDiscoveryClaim(rec qec.DiscoveryClaimRecord) error {
 			operator_pubkey_hex=excluded.operator_pubkey_hex,
 			operator_signature_hex=excluded.operator_signature_hex,
 			retraction_reason=excluded.retraction_reason,
+			summary=excluded.summary,
 			gate_report_json=excluded.gate_report_json,
 			updated_at=excluded.updated_at
 		WHERE discovery_claims.session_id = excluded.session_id
 	`,
 		cid, sid, rec.Kind, rec.CodeName, string(rec.Status), rec.EvidenceTier, rec.CredibilityTier,
 		rec.ArtifactSHA256, rec.GatesDigest, passedInt,
-		rec.OperatorPubkeyHex, rec.OperatorSignatureHex, rec.RetractionReason,
+		rec.OperatorPubkeyHex, rec.OperatorSignatureHex, rec.RetractionReason, rec.Summary,
 		rec.GateReportJSON, now, now,
 	)
 	return err
@@ -121,13 +123,13 @@ func (l *Ledger) GetDiscoveryClaim(sessionID, claimID string) (*qec.DiscoveryCla
 	err := l.db.QueryRow(`
 		SELECT claim_id, session_id, kind, code_name, status, evidence_tier, credibility_tier,
 		       artifact_sha256, gates_digest, gates_0_to_6_passed,
-		       operator_pubkey_hex, operator_signature_hex, retraction_reason, gate_report_json
+		       operator_pubkey_hex, operator_signature_hex, retraction_reason, summary, gate_report_json
 		FROM discovery_claims
 		WHERE session_id = ? AND claim_id = ?
 	`, sid, cid).Scan(
 		&rec.ClaimID, &rec.SessionID, &rec.Kind, &rec.CodeName, &statusStr, &rec.EvidenceTier, &rec.CredibilityTier,
 		&rec.ArtifactSHA256, &rec.GatesDigest, &passedInt,
-		&rec.OperatorPubkeyHex, &rec.OperatorSignatureHex, &rec.RetractionReason, &rec.GateReportJSON,
+		&rec.OperatorPubkeyHex, &rec.OperatorSignatureHex, &rec.RetractionReason, &rec.Summary, &rec.GateReportJSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %q", ErrDiscoveryClaimNotFound, cid)
@@ -153,7 +155,7 @@ func (l *Ledger) ListDiscoveryClaims(sessionID string) ([]qec.DiscoveryClaimReco
 		rows, err = l.db.Query(`
 			SELECT claim_id, session_id, kind, code_name, status, evidence_tier, credibility_tier,
 			       artifact_sha256, gates_digest, gates_0_to_6_passed,
-			       operator_pubkey_hex, operator_signature_hex, retraction_reason, gate_report_json
+			       operator_pubkey_hex, operator_signature_hex, retraction_reason, summary, gate_report_json
 			FROM discovery_claims
 			WHERE session_id = ?
 			ORDER BY updated_at DESC
@@ -162,7 +164,7 @@ func (l *Ledger) ListDiscoveryClaims(sessionID string) ([]qec.DiscoveryClaimReco
 		rows, err = l.db.Query(`
 			SELECT claim_id, session_id, kind, code_name, status, evidence_tier, credibility_tier,
 			       artifact_sha256, gates_digest, gates_0_to_6_passed,
-			       operator_pubkey_hex, operator_signature_hex, retraction_reason, gate_report_json
+			       operator_pubkey_hex, operator_signature_hex, retraction_reason, summary, gate_report_json
 			FROM discovery_claims
 			ORDER BY updated_at DESC
 		`)
@@ -181,7 +183,7 @@ func (l *Ledger) ListDiscoveryClaims(sessionID string) ([]qec.DiscoveryClaimReco
 		if err := rows.Scan(
 			&rec.ClaimID, &rec.SessionID, &rec.Kind, &rec.CodeName, &statusStr, &rec.EvidenceTier, &rec.CredibilityTier,
 			&rec.ArtifactSHA256, &rec.GatesDigest, &passedInt,
-			&rec.OperatorPubkeyHex, &rec.OperatorSignatureHex, &rec.RetractionReason, &rec.GateReportJSON,
+			&rec.OperatorPubkeyHex, &rec.OperatorSignatureHex, &rec.RetractionReason, &rec.Summary, &rec.GateReportJSON,
 		); err != nil {
 			return nil, err
 		}

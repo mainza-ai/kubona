@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/session"
 )
 
 const priorNegativeThreshold = 0.8
@@ -53,8 +54,12 @@ func (s *Server) handleLabKnowledgeRoute(w http.ResponseWriter, r *http.Request,
 	}
 	switch {
 	case rest == "":
+		if r.Method == http.MethodPost {
+			s.handleKnowledgeCreate(w, r, sess, tenant)
+			return
+		}
 		if r.Method != http.MethodGet {
-			WriteAPIError(w, "method_not_allowed", "lab knowledge is GET-only; entries publish from outcomes", nil)
+			WriteAPIError(w, "method_not_allowed", "lab knowledge supports GET and POST", nil)
 			return
 		}
 		limit := 100
@@ -103,6 +108,10 @@ func (s *Server) handleLabKnowledgeRoute(w http.ResponseWriter, r *http.Request,
 		parts := strings.Split(rest, "/")
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "share" {
 			s.handleKnowledgeShare(w, r, tenant, parts[0])
+			return
+		}
+		if len(parts) == 1 && parts[0] != "" {
+			s.handleKnowledgeItem(w, r, tenant, parts[0])
 			return
 		}
 		WriteAPIError(w, "not_found", "unknown lab-knowledge route", nil)
@@ -192,4 +201,66 @@ func clipText(s string, n int) string {
 		return s
 	}
 	return s[:n-1] + "…"
+}
+
+// handleKnowledgeCreate publishes one operator/curator entry. Outcomes still
+// publish automatically; this route is the explicit create the F-13 acceptance
+// requires, with the same tenant/session binding as the read.
+func (s *Server) handleKnowledgeCreate(w http.ResponseWriter, r *http.Request, sess *session.Session, tenant string) {
+	var req struct {
+		Kind      string `json:"kind"`
+		Title     string `json:"title"`
+		Statement string `json:"statement"`
+		Evidence  any    `json:"evidence"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024))
+	if err := dec.Decode(&req); err != nil {
+		WriteAPIError(w, "bad_request", "invalid knowledge JSON: "+err.Error(), nil)
+		return
+	}
+	kind := strings.TrimSpace(req.Kind)
+	statement := strings.TrimSpace(req.Statement)
+	if kind == "" || statement == "" {
+		WriteAPIError(w, "bad_request", "kind and statement are required", nil)
+		return
+	}
+	evidence := ""
+	if req.Evidence != nil {
+		raw, err := json.Marshal(req.Evidence)
+		if err != nil || len(raw) > 64*1024 {
+			WriteAPIError(w, "bad_request", "evidence must be JSON under 64 KiB", nil)
+			return
+		}
+		evidence = string(raw)
+	}
+	entry, err := s.ledger.PublishKnowledge(&ledger.KnowledgeEntry{
+		TenantID: tenant, SessionID: sess.ID, Kind: kind,
+		Title: strings.TrimSpace(req.Title), Statement: statement, Evidence: evidence,
+	})
+	if err != nil {
+		WriteAPIError(w, "bad_request", err.Error(), nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "entry": entry})
+}
+
+// handleKnowledgeItem retracts one entry (DELETE). Share stays a subpath.
+func (s *Server) handleKnowledgeItem(w http.ResponseWriter, r *http.Request, tenant, id string) {
+	if r.Method != http.MethodDelete {
+		WriteAPIError(w, "method_not_allowed", "DELETE required", nil)
+		return
+	}
+	entry, err := s.ledger.RetractKnowledge(tenant, id)
+	if err != nil {
+		if errors.Is(err, ledger.ErrKnowledgeNotFound) {
+			WriteAPIError(w, "not_found", "knowledge entry not found", nil)
+			return
+		}
+		WriteAPIError(w, "forbidden", err.Error(), nil)
+		return
+	}
+	_ = s.ledger.AppendEvent(entry.SessionID, "lab_knowledge_retracted", map[string]any{
+		"entry_id": entry.ID, "kind": entry.Kind, "tenant_id": entry.TenantID,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entry": entry})
 }
