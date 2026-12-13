@@ -1726,7 +1726,6 @@ def _run_vqe_hardware_cdr(
             bs: cnts for (bs, _), cnts in zip(cal_pairs, readout_cal_counts_list)
         }
 
-    m3_calibration: dict[str, Any] | None = None
     m3_meta: dict[str, Any] | None = None
     if use_m3_ro and readout_cal_counts_list is not None:
         from kubona.mitigation.readout_m3 import calibrate_m3
@@ -1734,7 +1733,6 @@ def _run_vqe_hardware_cdr(
         cand = calibrate_m3(m3_pairs, int(qc.num_qubits))
         if not cand.get("ok"):
             return {"success": False, "error": f"M3 readout calibration failed: {cand.get('error', 'unknown')}"}
-        m3_calibration = cand
         target_group_counts = [_m3_mitigated_group_counts(c, cand) for c in target_group_counts]
         train_group_counts = [
             [_m3_mitigated_group_counts(c, cand) for c in row]
