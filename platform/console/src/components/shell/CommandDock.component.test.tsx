@@ -56,6 +56,10 @@ function installFetch(options: { settings?: () => LlmSettings } = {}) {
       // "unevaluated" and the picker rows under test are the real DOM rows.
       case '/api/evals/llm':
         return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+      case '/api/sessions/s1/tool-approvals':
+        return json({ pending: [{ id: 'ap1', tool: 'run_experiment', reason: 'spend approval', args_hash: 'h' }], recent: [] });
+      case '/api/agents/custom':
+        return json({ agents: [{ id: 'agent-1', name: 'Theory Scout', role: 'theorist', description: 'd', system_prompt: 'p', modalities: ['text'], is_system_agent: false }] });
       case '/api/sessions/context':
         return json(CONTEXT);
       case '/api/memory/recall':
@@ -336,5 +340,14 @@ describe('CommandDock in a real browser', () => {
     publishInvalidation(new Set(['llm']));
 
     await expect.poll(hubText).toContain('gpt-4.1');
+  });
+
+  it('renders tool approvals and a persona selector on the dock', async () => {
+    installFetch();
+    const screen = await render(<CommandDock sessionId="s1" onSubmit={() => {}} />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('One-time tool approval required');
+    expect(screen.container.textContent ?? '').toContain('run_experiment');
+    const persona = screen.getByLabelText('Copilot persona');
+    await expect.poll(() => Array.from((persona.element() as HTMLSelectElement).options).map((o) => o.value)).toContain('agent-1');
   });
 });
