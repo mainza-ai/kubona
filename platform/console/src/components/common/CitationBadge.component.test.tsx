@@ -44,6 +44,23 @@ describe('CitationBadge in a real browser', () => {
     expect(element.getAttribute('title')).toContain('[o9] — unknown observation id');
   });
 
+  it('opens an accessible detail popover with every claim and its observation', async () => {
+    const screen = await render(<CitationBadge report={partial} />);
+    const badge = screen.getByTestId('citation-badge');
+    expect(badge.element().getAttribute('aria-expanded')).toBe('false');
+    await badge.click();
+    expect(badge.element().getAttribute('aria-expanded')).toBe('true');
+    const dialog = screen.getByRole('dialog', { name: 'Citation details' });
+    await expect.element(dialog).toBeVisible();
+    const text = dialog.element().textContent ?? '';
+    expect(text).toContain('0.7414');
+    expect(text).toContain('unknown observation id');
+    // The verified claim cites o1, so its observation is named.
+    expect(text).toContain('observation o1 (get_job)');
+    await screen.getByRole('button', { name: 'Close' }).click();
+    expect(badge.element().getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('renders nothing without a report', async () => {
     const screen = await render(<CitationBadge report={null} />);
     await expect.element(screen.getByTestId('citation-badge')).not.toBeInTheDocument();
