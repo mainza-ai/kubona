@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { authWhoami, fetchAccess, hasOperatorBearer } from '@/domain/auth-state';
 import { synthesizeContradictionExperiments } from '@/lib/rigor';
+import { setLabClaimStatus } from '@/lib/api';
 import {
   fetchLabClaims,
   fetchLabDisputes,
@@ -402,6 +403,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                   <th className="px-3 py-2 border-b border-border font-semibold">Conditions</th>
                   <th className="px-3 py-2 border-b border-border font-semibold">Corroboration / Lineage</th>
                   <th className="px-3 py-2 border-b border-border font-semibold">Status</th>
+                  <th className="px-3 py-2 border-b border-border font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -437,6 +439,41 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
                       <Badge tone={claimTone(c.status)}>{c.status}</Badge>
                       {c.superseded_by && <div className="text-muted mt-0.5">→ {c.superseded_by.slice(0, 8)}</div>}
+                    </td>
+                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
+                      <div className="flex gap-1">
+                        {['proposed', 'executed', 'reproduced', 'contested'].includes(c.status) && (
+                          <Button
+                            size="compact"
+                            variant="secondary"
+                            onClick={() => {
+                              setStatusMsg(null);
+                              void setLabClaimStatus(c.claim_id, 'accepted', { reason: 'promoted in Lab Claims Studio', actor: 'operator' }).then((res) => {
+                                if (!res.ok) setStatusMsg(`Promote refused: ${res.error}`);
+                                else void load();
+                              });
+                            }}
+                          >
+                            Promote
+                          </Button>
+                        )}
+                        {c.status !== 'retracted' && c.status !== 'superseded' && (
+                          <Button
+                            size="compact"
+                            variant="ghost"
+                            danger
+                            onClick={() => {
+                              setStatusMsg(null);
+                              void setLabClaimStatus(c.claim_id, 'retracted', { reason: 'retracted in Lab Claims Studio', actor: 'operator' }).then((res) => {
+                                if (!res.ok) setStatusMsg(`Retract refused: ${res.error}`);
+                                else void load();
+                              });
+                            }}
+                          >
+                            Retract
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
