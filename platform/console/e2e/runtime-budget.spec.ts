@@ -66,6 +66,7 @@ test('dense workbench stays inside the static transfer and DOM ceiling', async (
       requests: performance.getEntriesByType('resource').length,
     };
   });
+  console.log('TOP_RES', JSON.stringify((measured as unknown as {topResources:unknown}).topResources));
   test.info().annotations.push({ type: 'runtime-budget', description: JSON.stringify(measured) });
   test.info().annotations.push({ type: 'runtime-perf', description: JSON.stringify(perf) });
   console.log(`runtime budget: ${JSON.stringify(measured)}`);

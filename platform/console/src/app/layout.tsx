@@ -13,7 +13,10 @@ const geistSans = Geist({
 const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500"],
+  // Code/metrics face: loaded on demand by the monospace utility rather than
+  // preloaded on every shell boot (the transfer budget is measured cold).
+  preload: false,
 });
 
 // H-08: editorial serif for manuscript reading surfaces (loaded once, via
@@ -22,24 +25,23 @@ const editorial = Source_Serif_4({
   variable: "--font-serif-source",
   subsets: ["latin"],
   weight: ["400", "600", "700"],
+  // Manuscript-only face: do not preload it on the shell/workspace routes,
+  // where it is never used. The reading surfaces still load it on demand.
+  preload: false,
 });
 
 export const metadata: Metadata = {
   title: "Kubona — Sovereign Quantum-AI Science Discovery Platform",
-  description: "Autonomous quantum research observatory with post-QIR universal circuits, 4D flight recorder, and multi-agent tribunal governance.",
+  description: "Sovereign quantum-AI science discovery platform.",
+  // One canonical icon set. The previous duplicate /assets/favicon_io links
+  // made every cold boot fetch the same icons twice.
   icons: {
     icon: [
       { url: "/favicon.ico" },
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
       { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
-      { url: "/assets/favicon_io/favicon.ico" },
-      { url: "/assets/favicon_io/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-      { url: "/assets/favicon_io/favicon-16x16.png", sizes: "16x16", type: "image/png" },
     ],
-    apple: [
-      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-      { url: "/assets/favicon_io/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   manifest: "/site.webmanifest",
 };
