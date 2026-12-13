@@ -37,7 +37,7 @@ describe('Composer in a real browser', () => {
     await userEvent.keyboard('{Enter}');
 
     await expect.poll(() => onSubmit.mock.calls.length).toBe(1);
-    expect(onSubmit).toHaveBeenCalledWith('run the campaign');
+    expect(onSubmit).toHaveBeenCalledWith('run the campaign', undefined);
     await expect.poll(() => (area.element() as HTMLTextAreaElement).value).toBe('');
   });
 
