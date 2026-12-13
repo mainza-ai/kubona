@@ -45,33 +45,33 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   // A-11: real judge cases, never a canned "reliable" fixture.
   const [judgeCasesText, setJudgeCasesText] = useState('');
 
-  const [endpoint, setEndpoint] = useState('logical_error_rate');
-  const [nullHyp, setNullHyp] = useState('H0: candidate shows no statistically significant improvement over baseline');
-  const [stopRule, setStopRule] = useState('e_value >= 20');
-  const [alphaBudget, setAlphaBudget] = useState('0.05');
-  const [sampleRule, setSampleRule] = useState('shots >= 2000');
-  const [noiseModel, setNoiseModel] = useState('si1000');
-  const [decoder, setDecoder] = useState('bplsd');
-  const [preregShots, setPreregShots] = useState('2000');
+  const [endpoint, setEndpoint] = useState('');
+  const [nullHyp, setNullHyp] = useState('');
+  const [stopRule, setStopRule] = useState('');
+  const [alphaBudget, setAlphaBudget] = useState('');
+  const [sampleRule, setSampleRule] = useState('');
+  const [noiseModel, setNoiseModel] = useState('');
+  const [decoder, setDecoder] = useState('');
+  const [preregShots, setPreregShots] = useState('');
 
   // Editable rival hypotheses (hydrated from live session hypotheses when present)
-  const [rivalAId, setRivalAId] = useState('H_candidate');
-  const [rivalAStmt, setRivalAStmt] = useState('Candidate protocol improves primary endpoint over baseline');
-  const [rivalBId, setRivalBId] = useState('H_baseline');
-  const [rivalBStmt, setRivalBStmt] = useState('Baseline matches or outperforms candidate under matched noise');
+  const [rivalAId, setRivalAId] = useState('');
+  const [rivalAStmt, setRivalAStmt] = useState('');
+  const [rivalBId, setRivalBId] = useState('');
+  const [rivalBStmt, setRivalBStmt] = useState('');
   const [priorA, setPriorA] = useState('0.5');
-  const [candExpId, setCandExpId] = useState('exp_matched_discriminating');
-  const [candExpDesc] = useState('Matched discriminating experiment at target shots');
+  const [candExpId, setCandExpId] = useState('');
+  const [candExpDesc] = useState('');
   const [candExpCost, setCandExpCost] = useState('0');
-  const [candSensitivity, setCandSensitivity] = useState('0.90');
+  const [candSensitivity, setCandSensitivity] = useState('');
 
   // Advanced P2/P3 audit controls
-  const [eTestId, setETestId] = useState('test_ler_01');
-  const [eValueStr, setEValueStr] = useState('22.5');
-  const [eAlphaSpend, setEAlphaSpend] = useState('0.01');
-  const [ebhValues, setEbhValues] = useState('25, 18, 4.2, 1.1');
+  const [eTestId, setETestId] = useState('');
+  const [eValueStr, setEValueStr] = useState('');
+  const [eAlphaSpend, setEAlphaSpend] = useState('');
+  const [ebhValues, setEbhValues] = useState('');
   const [selectedPreregId, setSelectedPreregId] = useState('');
-  const [reviewCritique, setReviewCritique] = useState('Verify decoder seed stability across noise p=0.003');
+  const [reviewCritique, setReviewCritique] = useState('');
   const [auditOutput, setAuditOutput] = useState<{ label: string; payload: unknown } | null>(null);
 
   const load = useCallback(async () => {
@@ -96,6 +96,23 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
     } else if (activeHyps.length === 1) {
       setRivalAId(activeHyps[0].id);
       setRivalAStmt(activeHyps[0].statement);
+      setRivalBId('H_baseline');
+      setRivalBStmt('Baseline matches or outperforms the candidate under matched conditions');
+    } else {
+      // No recorded hypotheses: derive the rivals from the measured frontier
+      // rather than defaulting to a fixture.
+      const first = fr?.frontier?.[0];
+      if (first) {
+        setRivalAId(`H_${first.code_family || 'candidate'}`);
+        setRivalAStmt(`Candidate ${first.code_family || 'code'} improves the primary endpoint over baseline`);
+        setRivalBId('H_baseline');
+        setRivalBStmt('Baseline matches or outperforms the candidate under matched noise');
+        setEndpoint('logical_error_rate');
+        setNoiseModel(first.noise_model || '');
+        setDecoder(first.decoder || '');
+        setCandExpId(`exp_matched_${first.noise_model || 'noise'}`);
+        setCandSensitivity('0.90');
+      }
     }
   }, [sessionId]);
 
