@@ -154,6 +154,7 @@ def solve_quantum_krylov(
     charge: int = 0,
     spin: int = 0,
     execution_mode: str = "classical_expm",
+    seed: int = 7,
 ) -> Dict[str, Any]:
     """
     Computes a Krylov-subspace ground-state estimate for the targeted
@@ -177,25 +178,22 @@ def solve_quantum_krylov(
     t0 = time.perf_counter()
 
     mode = (execution_mode or "classical_expm").strip().lower()
-    if mode not in ("classical_expm", "expm", "classical"):
-        # Circuit-based QKSD (Hadamard test on Aer) is item I-09, not this rail.
+    circuit_mode = mode in ("circuit", "circuit_qksd", "qksd", "hadamard")
+    if not circuit_mode and mode not in ("classical_expm", "expm", "classical"):
         return {
             "success": False,
             "kind": "krylov",
-            "solver": "circuit_qksd_unavailable",
-            "method": "circuit_qksd_unavailable",
+            "solver": "unknown_execution_mode",
+            "method": "unknown_execution_mode",
             "measured": False,
-            "simulation_mode": "circuit",
+            "simulation_mode": mode,
             "ground_state_energy": None,
             "classical_fci_energy": None,
             "subspace_eigenvalues": [],
             "subspace_dimension": 0,
             "meyer_wallach": None,
             "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
-            "error_message": (
-                f"execution_mode {execution_mode!r} is not implemented: circuit-based "
-                "Krylov (QKSD) is item I-09; the classical expm emulation is the supported mode"
-            ),
+            "error_message": f"execution_mode {execution_mode!r} is not classical_expm|circuit",
         }
 
     use_numerical_active_space = bool(
@@ -309,6 +307,79 @@ def solve_quantum_krylov(
             }
     dim_full = h_full.shape[0]
     m = min(max(2, int(subspace_dim)), dim_full)
+
+    if circuit_mode:
+        # I-09: shot-measured Hadamard tests on Aer. The reference is the
+        # lowest-diagonal computational state (Hartree-Fock-like); overlaps
+        # and Hamiltonian elements are measured, never taken from expm.
+        import math as _math
+        try:
+            n_qubits = int(round(_math.log2(dim_full)))
+            if (1 << n_qubits) != dim_full or n_qubits > 6:
+                raise ValueError(f"circuit QKSD needs a 2^n Hilbert space with n<=6 (got dim {dim_full})")
+            from qiskit.quantum_info import Operator as _Operator, SparsePauliOp as _SparsePauliOp
+            from qksd_circuit import run_circuit_qksd
+
+            qubit_op = _SparsePauliOp.from_operator(_Operator(h_full))
+            ref_index = int(np.argmin(np.real(np.diag(h_full))))
+            out = run_circuit_qksd(
+                qubit_op, n_qubits, ref_index, m,
+                float(time_step), shots=int(shots), seed=int(seed),
+            )
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            # Variational guard: a generalized eigenvalue below the exact
+            # classical anchor means the measured overlap matrix is invalid
+            # (typically a reference with no ground-state support or too few
+            # shots). Refuse instead of reporting a below-ground number.
+            if out["ground_state_energy"] < float(e_fci) - max(0.05, 5 * out["uncertainty"]):
+                return {
+                    "success": False, "kind": "krylov", "solver": "circuit_qksd_refused",
+                    "method": "circuit_qksd_refused", "measured": False,
+                    "simulation_mode": "circuit_trotter_hadamard_aer",
+                    "ground_state_energy": None, "classical_fci_energy": float(e_fci),
+                    "subspace_eigenvalues": [], "subspace_dimension": 0,
+                    "meyer_wallach": None,
+                    "execution_time_ms": elapsed,
+                    "error_message": (
+                        "measured QKSD energy fell below the exact classical anchor "
+                        f"({out['ground_state_energy']:.6f} < {float(e_fci):.6f}); "
+                        "the reference/subspace is untrustworthy — increase shots or change the reference"
+                    ),
+                }
+            return {
+                "success": True, "kind": "krylov", "result_version": "experiment-result-v1",
+                "solver": "circuit_qksd_hadamard_aer_v1",
+                "method": "circuit_qksd_hadamard_aer_v1",
+                "simulation_mode": "circuit_trotter_hadamard_aer",
+                "measured": True,
+                "classical_exact_matrix_exp": False,
+                "ground_state_energy": out["ground_state_energy"],
+                "ground_state_energy_measured": True,
+                "uncertainty": out["uncertainty"],
+                "classical_fci_energy": float(e_fci),
+                "classical_method": classical_method,
+                "subspace_eigenvalues": out["subspace_eigenvalues"],
+                "subspace_eigenvalues_measured": [True] * len(out["subspace_eigenvalues"]),
+                "subspace_dimension": out["subspace_dimension"],
+                "reference_index": ref_index,
+                "shots": out["shots"],
+                "meyer_wallach": None,
+                "meyer_wallach_reason": "circuit QKSD does not reconstruct the statevector",
+                "execution_time_ms": elapsed,
+                "error_message": "",
+            }
+        except Exception as exc:
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            return {
+                "success": False, "kind": "krylov", "solver": "circuit_qksd_refused",
+                "method": "circuit_qksd_refused", "measured": False,
+                "simulation_mode": "circuit_trotter_hadamard_aer",
+                "ground_state_energy": None, "classical_fci_energy": float(e_fci),
+                "subspace_eigenvalues": [], "subspace_dimension": 0,
+                "meyer_wallach": None,
+                "execution_time_ms": elapsed,
+                "error_message": f"circuit QKSD refused: {exc}",
+            }
 
     # Reference state: Hartree-Fock / lowest-diagonal configuration
     psi_0 = np.zeros(dim_full, dtype=complex)
