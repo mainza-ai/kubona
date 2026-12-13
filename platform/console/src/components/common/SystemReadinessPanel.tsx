@@ -10,6 +10,7 @@ import {
   type SessionContext,
 } from '@/lib/api';
 import { Badge } from '@/components/ui/Badge';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 
 export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null }) {
@@ -20,6 +21,7 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
   const [twoQ, setTwoQ] = useState('8');
   const [fidelity, setFidelity] = useState<Record<string, unknown> | null>(null);
   const [drillBusy, setDrillBusy] = useState(false);
+  const [confirmDrill, setConfirmDrill] = useState(false);
   const [drillReport, setDrillReport] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,7 +139,7 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
           </div>
           <div className="flex items-center gap-1.5">
             <Badge tone={stageTone}>stage: {stage}</Badge>
-            <Button size="compact" variant="secondary" pending={drillBusy} disabled={!sessionId} onClick={() => void handleRestartDrill()}>
+            <Button size="compact" variant="secondary" pending={drillBusy} disabled={!sessionId} onClick={() => setConfirmDrill(true)}>
               Run 10-Checkpoint Restart Drill
             </Button>
           </div>
