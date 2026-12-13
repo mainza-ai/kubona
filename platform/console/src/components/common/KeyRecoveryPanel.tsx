@@ -85,6 +85,7 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
   };
 
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+  const [confirmRotate, setConfirmRotate] = useState(false);
 
   const restore = async (file: File | null) => {
     if (!file) return;
@@ -123,7 +124,7 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
         )}
         <input aria-label="Recovery passphrase" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="new passphrase (12+ chars)" className="flex-1 min-w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text placeholder:text-faint" />
         <input aria-label="Confirm recovery passphrase" type="password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} placeholder="confirm passphrase" className="w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text placeholder:text-faint" />
-        <button type="button" onClick={() => void rotate()} disabled={busy || !tenant} className="px-2 py-1 rounded-control-compact bg-warning-wash border border-warning-edge text-warning-ink text-[12px] disabled:opacity-40">Rotate + download kit</button>
+        <button type="button" onClick={() => setConfirmRotate(true)} disabled={busy || !tenant} className="px-2 py-1 rounded-control-compact bg-warning-wash border border-warning-edge text-warning-ink text-[12px] disabled:opacity-40">Rotate + download kit</button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <input aria-label="Recovery restore passphrase" type="password" value={restorePass} onChange={(e) => setRestorePass(e.target.value)} placeholder="passphrase for restore" className="flex-1 min-w-40 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text placeholder:text-faint" />
@@ -140,6 +141,21 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
         danger
         onConfirm={() => void restore(pendingRestoreFile)}
         onCancel={() => setPendingRestoreFile(null)}
+      />
+      <ConfirmDialog
+        open={confirmRotate}
+        title="Rotate the lab admin key?"
+        body={`Rotation registers a new admin key for ${tenant || 'this lab'} and logs this browser out. The old key stops authorizing immediately; keep the downloaded recovery kit offline.`}
+        requireText="rotate"
+        confirmLabel="Rotate key"
+        danger
+        busy={busy}
+        error={notice}
+        onCancel={() => setConfirmRotate(false)}
+        onConfirm={async () => {
+          setConfirmRotate(false);
+          await rotate();
+        }}
       />
       {notice && <p role="status" className="text-[12px] text-label-secondary break-all">{notice}</p>}
       {writeSettlementLabel(settlement.write) && (
