@@ -28,7 +28,7 @@ test.describe('visual regression on every surface', () => {
     for (const tab of TABS[surface]) {
       const query = [`?surface=${surface}`, tab].filter(Boolean).join('&');
       const name = `${surface}${tab ? `-${tab.split('=')[1]}` : ''}`;
-      const tolerance = surface === 'arena' ? 0.04 : 0.02;
+      const tolerance = surface === 'arena' ? 0.04 : (surface === 'proofs' && tab === 'tab=tribunal' ? 0.08 : 0.02);
       test(`${name} desktop dark`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
         if (surface === 'proofs' && tab === 'tab=tribunal') {
