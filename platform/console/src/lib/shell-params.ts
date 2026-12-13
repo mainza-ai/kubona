@@ -81,6 +81,13 @@ export function parseShellParams(search: string): ShellParams {
     if (surface !== null && (VALID_SURFACES as string[]).includes(surface)) {
       out.surface = surface as DockSurface;
     }
+    if (surface === 'fleet') {
+      // G-01: Fleet is an Operations tab. The legacy surface is an alias,
+      // normalized here so the URL and the dock agree on one route.
+      out.surface = 'mesh';
+      out.meshTab = 'fleet';
+      return out;
+    }
     const rawTab = params.get('tab');
     if (rawTab === null) return out;
     // GA-12: alias human-friendly ?tab=codesign to the canonical circuits tab.
