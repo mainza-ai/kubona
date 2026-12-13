@@ -7,6 +7,7 @@ import { AUTH_REQUIRED_EVENT } from '@/lib/api';
 import { useCostProjection } from '@/domain/useCostProjection';
 import { useAttention } from '@/lib/attention-context';
 import type { Loop } from '@/types';
+import { formatDecimal, formatUSD } from '@/lib/format-science';
 
 function statusOf(loop: Loop): string {
   return String(loop.status || '').toLowerCase();
@@ -91,8 +92,8 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
         <div className="flex items-center justify-between gap-3">
           <span className="text-muted">LLM spend</span>
           <span>
-            ${spend.spent_usd.toFixed(2)}
-            {spend.track_only ? ' · no cap' : ` / $${spend.cap_usd.toFixed(0)} cap`}
+            {formatUSD(spend.spent_usd)}
+            {spend.track_only ? ' · no cap' : ` / $${formatDecimal(spend.cap_usd, 0)} cap`}
             {spend.local_bypass ? ' · local $0' : ''}
             {spend.unmetered_count > 0 ? ` · ${spend.unmetered_count} blind` : ''}
           </span>
@@ -123,7 +124,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
   return (
     <div
       role="status"
-      aria-label={`Check-in: ${loops.length} loops, ${running} running${attention > 0 ? `, ${attention} need attention` : ''}${spend ? `, LLM spend $${spend.spent_usd.toFixed(2)}` : ''}`}
+      aria-label={`Check-in: ${loops.length} loops, ${running} running${attention > 0 ? `, ${attention} need attention` : ''}${spend ? `, LLM spend ${formatUSD(spend.spent_usd)}` : ''}`}
       className={`flex min-w-0 items-center ${compact ? 'gap-2 py-0' : 'gap-3 border-b border-border bg-chrome px-3 py-1'} text-[12px] font-code text-label-secondary`}
     >
       <span className="whitespace-nowrap shrink-0">
@@ -139,8 +140,8 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
       )}
       {spend && (
         <span className="hidden xl:inline shrink-0 text-muted">
-          · LLM ${spend.spent_usd.toFixed(2)}
-          {spend.track_only ? ' · no cap' : ` / $${spend.cap_usd.toFixed(0)} cap`}
+          · LLM ${formatUSD(spend.spent_usd)}
+          {spend.track_only ? ' · no cap' : ` / $${formatDecimal(spend.cap_usd, 0)} cap`}
           {spend.local_bypass ? ' · local $0' : ''}
           {spend.unmetered_count > 0 ? ` · ${spend.unmetered_count} blind` : ''}
         </span>

@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { Job } from '@/types';
+import { formatDecimal, formatUSD } from '@/lib/format-science';
 
 const FRONTIER_QEM_OPTIONS = [
   { value: 'NONE', label: 'None (raw baseline)' },
@@ -355,7 +356,7 @@ export function HardwareLaunchPanel({
                   : (powerGate.sufficient ? 'PASS' : 'UNDERPOWERED')),
               )}
               {typeof (powerGate.predicted_se_mha ?? powerGate.estimated_se_mha) === 'number'
-                ? ` · est SE ${Number(powerGate.predicted_se_mha ?? powerGate.estimated_se_mha).toFixed(2)} mHa`
+                ? ` · est SE ${formatDecimal(Number(powerGate.predicted_se_mha ?? powerGate.estimated_se_mha), 2)} mHa`
                 : ''}
               {typeof powerGate.recommendation === 'string' && powerGate.recommendation
                 ? ` — ${powerGate.recommendation}`
@@ -370,7 +371,7 @@ export function HardwareLaunchPanel({
       <ConfirmDialog
         open={confirmLaunch}
         title="Sign and launch on hardware?"
-        body={`This signs a spend mandate up to $${Number(maxBudget).toFixed(2)} and reserves it before any QPU batch on ${backend.trim() || 'the selected backend'}. Vendor price is not exposed before dispatch; the reservation is a ceiling, not a bill.`}
+        body={`This signs a spend mandate up to ${formatUSD(Number(maxBudget))} and reserves it before any QPU batch on ${backend.trim() || 'the selected backend'}. Vendor price is not exposed before dispatch; the reservation is a ceiling, not a bill.`}
         requireText="launch"
         confirmLabel="Sign and launch"
         danger

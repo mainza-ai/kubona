@@ -10,6 +10,7 @@ import { publishInvalidation } from '@/lib/invalidation';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 import { Field, Select } from '@/components/ui/Forms';
+import { formatUSD } from '@/lib/format-science';
 
 // Audited session refund. The tenant admin envelope binds tenant, session,
 // amount, and reason; the server independently verifies the session's tenant.
@@ -90,8 +91,8 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
       }
       const out = await refundSessionSpend(sessionId, v, reason.trim(), action as unknown as Parameters<typeof refundSessionSpend>[3]);
       if (!out.ok) { settlement[out.unknown ? 'unknown' : 'refused'](requestId!, out.error || 'not confirmed'); setNotice(`refund refused: ${out.error}`); return; }
-      settlement.applied(requestId, `$${v.toFixed(2)} refunded to ${sessionId.slice(0, 8)}`);
-      setNotice(`Refunded $${v.toFixed(2)} to ${sessionId.slice(0, 8)}.`);
+      settlement.applied(requestId, `${formatUSD(v)} refunded to ${sessionId.slice(0, 8)}`);
+      setNotice(`Refunded ${formatUSD(v)} to ${sessionId.slice(0, 8)}.`);
       setAmount('');
       setReason('');
       publishInvalidation(new Set(['cost', 'campaign']));
@@ -124,7 +125,7 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
         )}
         {selectedSession && (
           <p className="text-[12px] font-mono text-label-secondary mt-1">
-            Current spend: ${(selectedSession.current_spend_usd ?? 0).toFixed(2)} / ${(selectedSession.spend_limit_usd ?? 0).toFixed(2)}
+            Current spend: ${formatUSD(selectedSession.current_spend_usd ?? 0)} / ${formatUSD(selectedSession.spend_limit_usd ?? 0)}
           </p>
         )}
       </div>
@@ -145,7 +146,7 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
       <ConfirmDialog
         open={confirmOpen}
         title="Confirm audited spend refund"
-        body={`Credit $${Number(amount || 0).toFixed(2)} back to session ${sessionId.slice(0, 12)} (${reason.trim()})? This records an irreversible ledger adjustment.`}
+        body={`Credit ${formatUSD(Number(amount || 0))} back to session ${sessionId.slice(0, 12)} (${reason.trim()})? This records an irreversible ledger adjustment.`}
         confirmLabel="Confirm refund"
         danger
         onConfirm={() => void refund()}
@@ -156,7 +157,7 @@ export function SessionRefundPanel({ labs, sessions }: { labs: Lab[]; sessions: 
           <div className="font-semibold text-text">Recent refunds</div>
           <ul className="mt-1 space-y-0.5 font-mono text-label-secondary">
             {history.slice(0, 5).map((h) => (
-              <li key={h.id}>${h.amount.toFixed(2)} · {h.reason || 'no reason'} · {h.at}</li>
+              <li key={h.id}>{formatUSD(h.amount)} · {h.reason || 'no reason'} · {h.at}</li>
             ))}
           </ul>
         </div>

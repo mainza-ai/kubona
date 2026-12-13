@@ -30,6 +30,7 @@ import { MeasuredOutputs } from '../MeasuredOutputs';
 import { ClaimHistory } from '@/components/common/ClaimHistory';
 import { Chart } from '@/components/data/LazyChart';
 import type { ChartSpec } from '@/components/data/chart';
+import { formatDecimal } from '@/lib/format-science';
 
 interface ResultsStudioProps {
   campaign?: CampaignState | null;
@@ -526,8 +527,8 @@ export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
   // therefore honestly reports absence until a prover run exists.
   const claimVerified = campaign?.epistemics?.status === 'COLLAPSED_VERIFIED';
   const proofVerified = Boolean(lean4AstHash && lean4AstHash.trim() !== '' && lean4AstHash !== 'UNVERIFIED');
-  const fmtEnergy = (v: number | undefined) => (v == null ? 'UNVERIFIED' : v.toFixed(5));
-  const fmtDelta = (v: number | undefined) => (v == null ? 'UNVERIFIED' : v.toFixed(2));
+  const fmtEnergy = (v: number | undefined) => (v == null ? 'UNVERIFIED' : formatDecimal(v, 5));
+  const fmtDelta = (v: number | undefined) => (v == null ? 'UNVERIFIED' : formatDecimal(v, 2));
   const provenanceShort = provenanceHash ? provenanceHash.slice(0, 24) : 'not recorded';
   const sessionDomain = (() => {
     const kinds = new Set<string>();

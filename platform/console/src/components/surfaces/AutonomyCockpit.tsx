@@ -22,6 +22,7 @@ import { buildApprovalPacketFromCampaign } from '@/lib/approvalPacket';
 import { authorizeSpend } from '@/lib/authorizeSpend';
 import { subscribeInvalidation } from '@/domain/invalidation';
 import { fmtFixed } from '@/lib/guards';
+import { formatUSD } from '@/lib/format-science';
 
 interface AutonomyCockpitProps {
   campaign?: CampaignState | null;
@@ -501,7 +502,7 @@ export function AutonomyCockpit({
                         }
                         setCapSaving(true);
                         void updateSession(session.id, { spend_limit_usd: next }).then((res) => {
-                          setCapMessage(res.ok ? `Cap saved: $${next.toFixed(2)}` : `Refused: ${res.error}`);
+                          setCapMessage(res.ok ? `Cap saved: ${formatUSD(next)}` : `Refused: ${res.error}`);
                           setCapSaving(false);
                         });
                       }}

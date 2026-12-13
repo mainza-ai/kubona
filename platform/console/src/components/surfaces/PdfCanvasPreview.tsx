@@ -244,7 +244,7 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
     const width = Math.max(280, Math.min(860, (host.clientWidth || 720) - 24));
     const height = Math.max(200, host.clientHeight || 600);
     const fit = height / (width * pageAspectRef.current);
-    setZoom(Math.max(0.5, Math.min(1.5, Number(fit.toFixed(2)))));
+    setZoom(Math.max(0.5, Math.min(1.5, Math.round(fit * 100) / 100)));
   };
 
   const runFind = (direction = 1) => {

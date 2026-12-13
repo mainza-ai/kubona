@@ -50,6 +50,12 @@ export function formatPercent(ratio: unknown, decimals = 1): string {
   return `${(ratio * 100).toFixed(decimals)}%`;
 }
 
+/** Format a finite number with fixed decimal places (em-dash when unavailable). */
+export function formatDecimal(v: unknown, decimals = 2): string {
+  if (!isFiniteNumber(v)) return '—';
+  return v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
 /** Format USD spend with 2 decimals (4 decimals for sub-cent nonzero amounts). */
 export function formatUSD(usd: unknown): string {
   if (!isFiniteNumber(usd)) return '—';

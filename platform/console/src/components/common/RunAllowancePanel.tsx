@@ -15,6 +15,7 @@ import { Field } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { isMeteredBackend } from '@/lib/approvalPacket';
 import { canonicalAllowanceScope, defaultAllowanceDraft, isoSeconds } from '@/lib/runAllowance';
+import { formatUSD } from '@/lib/format-science';
 
 const LAST_USED_KEY = 'kubona.run-allowance.last.v1';
 
@@ -131,7 +132,7 @@ export function RunAllowancePanel({
         return;
       }
       writeLastUsed(draft);
-      setReceipt(`Allowance active · $${out.allowance.max_total_usd.toFixed(2)} · ${out.allowance.max_jobs} jobs · until ${new Date(out.allowance.expires_at).toLocaleTimeString()}`);
+      setReceipt(`Allowance active · ${formatUSD(out.allowance.max_total_usd)} · ${out.allowance.max_jobs} jobs · until ${new Date(out.allowance.expires_at).toLocaleTimeString()}`);
       refresh();
       setSelected(out.allowance.id);
       onSelect(out.allowance);
@@ -211,7 +212,7 @@ export function RunAllowancePanel({
                   aria-label={`Use allowance ${row.id.slice(0, 8)}`}
                 />
                 <span>
-                  ${row.remaining_usd.toFixed(2)} left · {row.max_jobs - row.jobs_used} jobs · {row.backend}
+                  ${formatUSD(row.remaining_usd)} left · {row.max_jobs - row.jobs_used} jobs · {row.backend}
                 </span>
               </label>
               <button type="button" aria-label={`Revoke allowance ${row.id.slice(0, 8)}`} onClick={() => setConfirm({ kind: 'revoke', id: row.id })} disabled={busy}>
@@ -227,7 +228,7 @@ export function RunAllowancePanel({
         body={
           confirm?.kind === 'revoke'
             ? 'Revoking is safety-reducing: no new job may start under this allowance. In-flight jobs finish.'
-            : `You are about to sign an allowance of $${draft.maxTotalUsd.toFixed(2)} across ${draft.maxJobs} job(s) at up to $${draft.maxPerJobUsd.toFixed(2)} each. The server still enforces admission and the spend ceiling.`
+            : `You are about to sign an allowance of ${formatUSD(draft.maxTotalUsd)} across ${draft.maxJobs} job(s) at up to ${formatUSD(draft.maxPerJobUsd)} each. The server still enforces admission and the spend ceiling.`
         }
         confirmLabel={confirm?.kind === 'revoke' ? 'Revoke allowance' : 'Sign allowance'}
         danger={confirm?.kind === 'revoke'}
