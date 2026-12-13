@@ -745,9 +745,15 @@ export type DeleteSessionResult =
   | { ok: true; receiptFailed?: string }
   | { ok: false; error: string; blockers: string[]; code: string | null; status: number | null };
 
-export async function deleteSession(sessionId: string): Promise<DeleteSessionResult> {
+export async function deleteSession(
+  sessionId: string,
+  opts: { acknowledgePublicationLoss?: boolean } = {},
+): Promise<DeleteSessionResult> {
   try {
-    const data = await requestOperation('deleteSession', { params: { id: sessionId } });
+    const data = await requestOperation('deleteSession', {
+      params: { id: sessionId },
+      ...(opts.acknowledgePublicationLoss ? { query: { acknowledge_publication_loss: '1' } } : {}),
+    });
     if (data.deleted !== true) {
       return { ok: false, error: 'backend did not confirm the deletion', blockers: [], code: null, status: null };
     }
