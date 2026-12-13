@@ -153,6 +153,14 @@ export async function mockApi(
     if (path === '/api/health' || path === '/api/ready') return json({ ok: true, status: 'ready', ready: true });
     if (path === '/api/cost/summary') return json({ cap_usd: 100, spent_usd: 0, remaining_usd: 100, unmetered_count: 0, by_provider: {}, active_provider: 'local', local_bypass: true, heuristic: false, currency: 'USD', track_only: false });
     if (path === '/api/llm/settings') return json({ active_provider: 'local', active_model: '', providers: {}, role_assignments: {}, air_gapped: false, disable_dsml_fallback: false, temperature: 0, max_tokens: 0 });
+    if (path === '/api/skills') return json({
+      skills: [{
+        name: 'kubona-research', description: 'Research evidence kernel', role: 'research',
+        tools: ['research_capabilities'], source: 'seed', enabled: true,
+      }],
+      faults: [],
+      limits: { max_skills: 8, max_skill_bytes: 65536, max_description: 240 },
+    });
     if (path === '/api/llm/models') return json({ models: [] });
     if (path === '/api/llm/discover') return json({ servers: [], ports_scanned: [8000, 11434, 1234], checked_at: '2026-11-11T00:00:00Z' });
     if (path.startsWith('/api/llm/providers/') && path.endsWith('/verify')) {

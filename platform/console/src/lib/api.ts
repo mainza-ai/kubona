@@ -2353,7 +2353,23 @@ export async function fetchSkills(): Promise<SkillsCatalog | null> {
   try {
     const res = await apiFetch(`${API_BASE}/api/skills`, { cache: 'no-store', headers: authHeaders() });
     if (!res.ok) return null;
-    return contract('skills', (await res.json()) as Record<string, unknown>) as unknown as SkillsCatalog;
+    const catalog = contract('skills', (await res.json()) as Record<string, unknown>) as unknown as SkillsCatalog;
+    // Fail closed on a drifted catalogue: the settings panel renders arrays and
+    // numeric limits, so a malformed payload must reach its "unavailable" state
+    // instead of throwing into the surface error boundary.
+    if (
+      !catalog ||
+      !Array.isArray(catalog.skills) ||
+      !Array.isArray(catalog.faults) ||
+      !catalog.limits ||
+      typeof catalog.limits.max_skills !== 'number' ||
+      typeof catalog.limits.max_skill_bytes !== 'number' ||
+      typeof catalog.limits.max_description !== 'number'
+    ) {
+      console.warn('[skills] catalogue drifted; treating as unavailable');
+      return null;
+    }
+    return catalog;
   } catch (err) {
     console.error('Failed to fetch skills:', err);
     return null;

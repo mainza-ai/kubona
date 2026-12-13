@@ -89,7 +89,8 @@ test.describe('uncovered console surfaces', () => {
     await boot(page);
     await page.goto('/?surface=mesh&tab=settings');
     await page.getByRole('button', { name: 'Runtime skills' }).click();
-    await expectSurface(page, /skill/i);
+    await expectSurface(page, /1 skill · limit 8/);
+    await expect(page.getByRole('list', { name: 'Installed skills' })).toBeVisible();
   });
 
   test('Spatial molecule workbench renders its canvas host', async ({ page }) => {
