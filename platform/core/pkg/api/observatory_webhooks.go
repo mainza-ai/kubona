@@ -196,18 +196,16 @@ func (s *Server) handleObservatoryWebhook(w http.ResponseWriter, r *http.Request
 	// Attribute via the dispatch registry, falling back to persisted ledger
 	// annotations so webhook attribution survives daemon restarts. Unattributed
 	// deliveries are accepted (2xx stops the retry clock) without mutating state.
-	var sessionID string
-	if sessID, ok := lensOpSessions.Load(evt.Data.OperationID); ok {
-		sessionID, _ = sessID.(string)
-	}
-	if sessionID == "" && s.ledger != nil {
-		if foundSess, ok := s.ledger.FindSessionByLensOperationID(evt.Data.OperationID); ok {
-			sessionID = foundSess
-			lensOpSessions.Store(evt.Data.OperationID, sessionID)
-		}
-	}
+	sessionID := s.lensOwnerSession(evt.Data.OperationID)
 	if sessionID == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "attributed": false})
+		return
+	}
+	if evt.Type == "task.failed" {
+		// The signed delivery is authoritative: settle the failure even when
+		// the operation fetch still reports no error (A-03). Idempotent on
+		// the operation id, so Atlas retries refund exactly once.
+		writeJSON(w, http.StatusOK, s.settleLensFailure(sessionID, evt.Data.OperationID, nil))
 		return
 	}
 	record, err := s.resolveLensOperation(sessionID, evt.Data.OperationID)
@@ -217,6 +215,126 @@ func (s *Server) handleObservatoryWebhook(w http.ResponseWriter, r *http.Request
 	}
 	record["attributed"] = true
 	writeJSON(w, http.StatusOK, record)
+}
+
+// lensOwnerSession resolves the Kubona session that owns an Atlas operation:
+// the process registry first, then persisted dispatch annotations. Empty means
+// unattributable (never treated as "everyone's").
+func (s *Server) lensOwnerSession(opID string) string {
+	if v, ok := lensOpSessions.Load(opID); ok {
+		if sid, _ := v.(string); sid != "" {
+			return sid
+		}
+	}
+	if s.ledger != nil {
+		if sid, ok := s.ledger.FindSessionByLensOperationID(opID); ok {
+			lensOpSessions.Store(opID, sid)
+			return sid
+		}
+	}
+	return ""
+}
+
+// lensTerminalMu serializes failure settlement: the check-then-refund must
+// happen exactly once even when Atlas retries a delivery concurrently.
+var lensTerminalMu sync.Mutex
+
+// settleLensFailure records a terminal lens failure and releases the reserved
+// spend exactly once per operation. The ledger row is the idempotency key,
+// and the returned record is reconstructible from it (byte-identical on
+// retry).
+func (s *Server) settleLensFailure(sessionID, opID string, cause any) map[string]any {
+	lensTerminalMu.Lock()
+	defer lensTerminalMu.Unlock()
+	if existing := s.findLensFailure(sessionID, opID); existing != nil {
+		return existing
+	}
+	cost := 0.0
+	if disp := findLensAnnotation(s.ledger, sessionID, opID, false); disp != nil {
+		if c, ok := disp["cost_usd"].(float64); ok {
+			cost = c
+		}
+	}
+	refunded := false
+	refundErr := ""
+	if cost > 0 && s.sessionMgr != nil {
+		if err := s.sessionMgr.ReleaseSpend(sessionID, cost); err != nil {
+			refundErr = err.Error()
+		} else {
+			refunded = true
+		}
+	}
+	errText := ""
+	if cause != nil {
+		errText = fmt.Sprint(cause)
+	}
+	record := map[string]any{
+		"ok": true, "done": true, "failed": true,
+		"session_id": sessionID, "operation_id": opID,
+		"refunded": refunded, "refunded_usd": cost,
+	}
+	if errText != "" {
+		record["error"] = errText
+	}
+	if refundErr != "" {
+		record["refund_error"] = refundErr
+	}
+	payload := map[string]any{
+		"session_id": sessionID, "operation_id": opID,
+		"text":     fmt.Sprintf("World Labs Atlas lens failed: operation %s ($%.2f released)", opID, cost),
+		"cost_usd": cost, "refunded": refunded,
+	}
+	if errText != "" {
+		payload["error"] = errText
+	}
+	if refundErr != "" {
+		payload["refund_error"] = refundErr
+	}
+	if err := s.ledger.AppendEvent(sessionID, "observatory_lens_failed", payload); err != nil {
+		record["ledger_error"] = err.Error()
+	}
+	return record
+}
+
+// findLensFailure reconstructs the recorded terminal failure for an
+// operation. Filtered in SQL by event type, so a busy session cannot push the
+// row out of a fixed recency window and double-refund.
+func (s *Server) findLensFailure(sessionID, opID string) map[string]any {
+	if s.ledger == nil {
+		return nil
+	}
+	rows, err := s.ledger.DB().Query(
+		`SELECT payload FROM ledger_events WHERE session_id = ? AND event_type = 'observatory_lens_failed' ORDER BY id DESC LIMIT 50`,
+		sessionID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if rows.Scan(&raw) != nil {
+			continue
+		}
+		var p map[string]any
+		if json.Unmarshal([]byte(raw), &p) != nil {
+			continue
+		}
+		if id, _ := p["operation_id"].(string); id == opID {
+			rec := map[string]any{
+				"ok": true, "done": true, "failed": true,
+				"session_id": sessionID, "operation_id": opID,
+				"refunded": p["refunded"], "refunded_usd": p["cost_usd"],
+			}
+			if e, ok := p["error"]; ok {
+				rec["error"] = e
+			}
+			if e, ok := p["refund_error"]; ok {
+				rec["refund_error"] = e
+			}
+			return rec
+		}
+	}
+	return nil
 }
 
 // resolveLensOperation is the shared resolve path (handler + webhook).
@@ -257,7 +375,7 @@ func (s *Server) resolveLensOperation(sessionID, opID string) (map[string]any, e
 		return map[string]any{"ok": true, "done": false}, nil
 	}
 	if op.Error != nil {
-		return map[string]any{"ok": true, "done": true, "error": op.Error}, nil
+		return s.settleLensFailure(sessionID, opID, op.Error), nil
 	}
 	promptUsed := ""
 	var imageURLs []string

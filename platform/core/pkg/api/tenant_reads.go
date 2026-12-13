@@ -246,3 +246,14 @@ func (s *Server) checkLabResourceOwnerSilent(r *http.Request, ownerSessionID str
 	allow, _, _ := s.checkSessionTenant(r, sess)
 	return allow
 }
+
+// operatorOrLocal reports whether the caller is the operator bearer (no lab
+// tenant) or the zero-login single-lab local flow. Used where a resource's
+// owner cannot be resolved and the safe fallback is operator-only.
+func (s *Server) operatorOrLocal(r *http.Request) bool {
+	if hasNoCredentials(r) {
+		return s.singleTenantStore()
+	}
+	tenant, _, code := s.checkAuth(r)
+	return code == http.StatusOK && (tenant == "" || s.singleTenantStore())
+}
