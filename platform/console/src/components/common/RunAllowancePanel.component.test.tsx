@@ -80,6 +80,9 @@ describe('RunAllowancePanel in a real browser (C11)', () => {
     expect(new URLSearchParams(listed.query).get('session_id')).toBe('sess-1');
 
     await screen.getByTestId('run-allowance-mint').click();
+    const mintConfirm = screen.getByRole('button', { name: 'Sign allowance' });
+    await expect.poll(() => (mintConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await mintConfirm.click();
     await expect.element(screen.getByTestId('run-allowance-receipt')).toMatchTextContent(/Allowance active/);
 
     const minted = calls.find((c) => c.method === 'POST' && c.path === '/api/run-allowances')!.body!;
@@ -138,6 +141,9 @@ describe('RunAllowancePanel in a real browser (C11)', () => {
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: allowance.id }));
 
     await screen.getByRole('button', { name: 'Revoke allowance ra-12345' }).click();
+    const revokeConfirm = screen.getByRole('button', { name: 'Revoke allowance' });
+    await expect.poll(() => (revokeConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await revokeConfirm.click();
     await expect
       .poll(() => calls.filter((c) => c.method === 'POST' && c.path.endsWith('/revoke')).length)
       .toBeGreaterThan(0);

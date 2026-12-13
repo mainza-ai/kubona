@@ -11,6 +11,7 @@ import {
 import { signWithCustody } from '@/lib/custody';
 import { useSharedResource } from '@/domain/shared-resource';
 import { Field } from '@/components/ui/Forms';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { isMeteredBackend } from '@/lib/approvalPacket';
 import { canonicalAllowanceScope, defaultAllowanceDraft, isoSeconds } from '@/lib/runAllowance';
 
@@ -66,6 +67,7 @@ export function RunAllowancePanel({
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState(() => defaultAllowanceDraft(perJobEstimateUsd, readLastUsed()));
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<{ kind: 'mint' } | { kind: 'revoke'; id: string } | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,14 +142,19 @@ export function RunAllowancePanel({
   const revoke = async (id: string) => {
     setBusy(true);
     setError(null);
-    const out = await revokeRunAllowance(id, sessionId, 'revoked from the launch card');
-    if (!out.ok) setError(out.error ?? 'revoke refused');
-    if (selected === id) {
-      setSelected(null);
-      onSelect(null);
+    try {
+      const out = await revokeRunAllowance(id, sessionId, 'revoked from the launch card');
+      if (!out.ok) setError(out.error ?? 'revoke refused');
+      if (selected === id) {
+        setSelected(null);
+        onSelect(null);
+      }
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
-    refresh();
-    setBusy(false);
   };
 
   if (!eligible) {
@@ -182,7 +189,7 @@ export function RunAllowancePanel({
         className="k-confirm-btn-secondary"
         data-testid="run-allowance-mint"
         disabled={busy || !(draft.maxTotalUsd > 0) || !(draft.maxPerJobUsd > 0) || draft.maxPerJobUsd > draft.maxTotalUsd}
-        onClick={() => void mint()}
+        onClick={() => setConfirm({ kind: 'mint' })}
       >
         {busy ? 'Signing allowance…' : 'Allow for this run'}
       </button>
@@ -204,13 +211,36 @@ export function RunAllowancePanel({
                   ${row.remaining_usd.toFixed(2)} left · {row.max_jobs - row.jobs_used} jobs · {row.backend}
                 </span>
               </label>
-              <button type="button" aria-label={`Revoke allowance ${row.id.slice(0, 8)}`} onClick={() => void revoke(row.id)} disabled={busy}>
+              <button type="button" aria-label={`Revoke allowance ${row.id.slice(0, 8)}`} onClick={() => setConfirm({ kind: 'revoke', id: row.id })} disabled={busy}>
                 <Trash2 size={12} />
               </button>
             </li>
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm?.kind === 'revoke' ? 'Revoke this run allowance?' : 'Authorize this run allowance?'}
+        body={
+          confirm?.kind === 'revoke'
+            ? 'Revoking is safety-reducing: no new job may start under this allowance. In-flight jobs finish.'
+            : `You are about to sign an allowance of $${draft.maxTotalUsd.toFixed(2)} across ${draft.maxJobs} job(s) at up to $${draft.maxPerJobUsd.toFixed(2)} each. The server still enforces admission and the spend ceiling.`
+        }
+        confirmLabel={confirm?.kind === 'revoke' ? 'Revoke allowance' : 'Sign allowance'}
+        danger={confirm?.kind === 'revoke'}
+        busy={busy}
+        error={error}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          if (!confirm) return;
+          if (confirm.kind === 'mint') {
+            await mint();
+          } else {
+            await revoke(confirm.id);
+          }
+          setConfirm(null);
+        }}
+      />
     </section>
   );
 }
