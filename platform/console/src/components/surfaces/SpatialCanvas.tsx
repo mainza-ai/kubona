@@ -1172,6 +1172,36 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
           </div>
         </div>
       )}
+      {disclosureDepth === 1 && Array.isArray(campaign?.pes_points) && campaign.pes_points.length > 0 && (() => {
+        const points = [...campaign.pes_points].filter((p) => Number.isFinite(p.bond_distance) && Number.isFinite(p.energy)).sort((a, b) => a.bond_distance - b.bond_distance);
+        if (points.length === 0) return null;
+        const rs = points.map((p) => p.bond_distance);
+        const es = points.map((p) => p.energy + (p.fci_exact_energy - p.energy));
+        const rMin = Math.min(...rs), rMax = Math.max(...rs);
+        const eMin = Math.min(...es), eMax = Math.max(...es);
+        const sx = (r: number) => 10 + ((r - rMin) / Math.max(1e-9, rMax - rMin)) * 180;
+        const sy = (e: number) => 55 - ((e - eMin) / Math.max(1e-9, eMax - eMin)) * 45;
+        return (
+          <div className="relative z-10 mt-3 rounded-card border border-border bg-surface p-2" aria-label="Measured PES overlay">
+            <div className="text-[11px] font-semibold text-text">Measured PES points ({points.length})</div>
+            <svg viewBox="0 0 200 60" width="100%" height="80" role="img" aria-label="Measured PES points with uncertainty">
+              <polyline fill="none" stroke="currentColor" strokeOpacity={0.5} points={points.map((p) => `${sx(p.bond_distance)},${sy(p.energy)}`).join(' ')} />
+              {points.map((p) => {
+                const half = Math.max(0, p.uncertainty_mha) / 1000;
+                const y = sy(p.energy);
+                const y1 = sy(p.energy + half);
+                const y2 = sy(p.energy - half);
+                return (
+                  <g key={`${p.bond_distance}-${p.energy}`}>
+                    <line x1={sx(p.bond_distance)} y1={y1} x2={sx(p.bond_distance)} y2={y2} stroke="currentColor" strokeOpacity={0.5} />
+                    <circle cx={sx(p.bond_distance)} cy={y} r={2.5} fill="currentColor" opacity={p.chemical_accuracy ? 1 : 0.6} />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        );
+      })()}
     </div>
   );
 }
