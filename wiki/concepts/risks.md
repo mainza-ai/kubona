@@ -2,7 +2,7 @@
 type: concept
 name: Key Risks & Mitigations
 date: 2026-08-16
-updated: 2026-11-29
+updated: 2026-12-13
 tags: [risks, kubona, governance]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026, source-lean-4-36-release-2026-11-29]
 status: adopted
@@ -16,6 +16,8 @@ project evolves.
 | Risk | Mitigation | Status |
 |---|---|---|
 | Building a full hardware-abstraction layer from scratch is substantial scope; closed competitors ([[qbraid]], [[strangeworks]]) have a breadth head start | Phase provider onboarding deliberately (2–3 in Phase 0, expand through Phase 2); differentiate on the agentic governance layer nobody has shipped | Active |
+| **Durable lab-queue starvation**: the UI can enqueue task types with no registered executor; live audit found three `qec_schedule_rank` rows queued while the worker only handled `review_followup` | Wave K K-06/K-07: register or refuse every enqueuable type, dead-letter unsupported rows, expose per-type health and oldest-queued age; regression test that a task cannot sit queued forever | **Open (2026-12-13)** |
+| **Degraded copilot turn after tool-only output**: the model can stop after a tool call with no final answer; streaming now attaches a server-fallback proposal, but there is no one-click retry | Wave K K-08: forced final-answer turn plus a visible retry action; keep the `designed_by: server-fallback` attribution | **Partially mitigated (2026-12-13)** |
 | MCP credential compromise → runaway cloud QPU spend | [[cost-governance]] service non-optional in **Phase 1**, not deferred | Active |
 | [[barren-plateau|Barren plateaus / WBPs]] silently degrade agent-driven VQA quality | Agent-behavior evals must include automated WBP-detection-response testing ([[evaluation-and-benchmarks]]) | Phase 4 |
 | Meta-loop (Phase 4+) degrades search quality system-wide with **zero QPU spend** — invisible to the dollar gate | Capability-level human sign-off (a gate *separate from* [[cost-governance]]'s dollar threshold), versioned/reversible meta-changes, shadow-mode staged rollout; auto-apply only after Phase-5 proving ([[meta-search-and-self-evolution]] §13.4) | Phase 4+ |

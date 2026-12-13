@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-02
+updated: 2026-12-13
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -66,7 +66,26 @@ ledger receipt, a cited anchor), never to an assertion.
 > production default stays `4.34.1`), and `kubonad replay --artifacts-dir`.
 > See `docs/autonomous-missions-and-alien-sampler.md` and `docs/repo-counts.md`.
 
-## The fifteen sources ingested
+> ⚑ Update (2026-12-13): the **170-item production-completion program** is
+> closed or explicitly deferred. Wave J closed all **13 partial items** with
+> code and acceptance tests (M3 CDR/ISA, durable lab worker, claim summary
+> schema **32**, gate pickers, multi-output truth tables, settled-job evidence,
+> measured EIG, shared DAG/QEC specs/Lab Knowledge writes, multi-atom geometry
+> and QEC LER terrain, tribunal rounds, circuit preview/server defaults, catalog
+> confirmation, fleet N/A cards). A first authenticated live browser audit on
+> the real compose stack passed **71/71 functional E2E**, **22/22** surface/tab
+> URLs with zero page/console/4xx/5xx errors, and **3/3** perf tests; it found
+> and fixed the streaming-copilot fallback, proposal target display, and
+> unscoped deep-link reads. The plan is **165 `[x]`, 5 `[ ]`** — Wave K K-06…K-10
+> cover queue-executor coverage, per-type worker health, copilot retry, hosted
+> live sweep, and CI-only visual baselines. Current generated counts:
+> **193** routes, **221** OpenAPI paths / **264** operations, **55** Go packages
+> / **1,445** Go tests, **252** Python test files, **227** console test files /
+> **1,267** cases, **36** Rust tests, **8** MCP servers / **64** tools, **208**
+> wiki pages; ledger schema **32**. Full record:
+> [[production-completion-and-live-audit-2026-12-13]].
+
+## The eighteen sources ingested
 
 | Source | What it provides |
 |---|---|
@@ -545,7 +564,7 @@ with estimate→reserve→settle measured end to end (see [[ibm-quantum-platform
 > servers (**38** tools; stdio + Streamable HTTP gateway), and **168** wiki
 > pages. Console contracts stand at **191 modeled / 16 client-only / 0
 > unmodeled** (`166` OpenAPI paths, `165` schemas, `190` operations). Ledger
-> schema is **16**. The agentic benchmark
+> schema was **16** at that snapshot (now **32**; see the 2026-12-13 update above). The agentic benchmark
 > runs **13 tasks at 11/13 pass@1** (HVA-6 solves the 8-site TFIM to 0.0027 Ha;
 > QAOA p2/p3 reach 0.899/0.948; H2 chemical accuracy passes at 0.640 mHa; the
 > 8/6-site HEA TFIM tasks remain failures). The Lean comparator ran a live

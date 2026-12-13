@@ -78,7 +78,7 @@ def test_mcp_initialize_resources_prompts_and_profiles():
         assert "classical anchor" in res.get("instructions", "").lower()
         assert res["serverInfo"]["name"] == "kubona-science"
 
-        # Profile scoping: read-only excludes mutating tools; all exposes 54 tools
+        # Profile scoping: read-only excludes mutating tools; all exposes 64 tools
         r_ro = _rpc_post(client, "/mcp?profile=read-only", "tools/list", {})
         assert r_ro.status_code == 200
         ro_names = {t["name"] for t in r_ro.json()["result"]["tools"]}

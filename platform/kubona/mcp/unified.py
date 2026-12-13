@@ -8,7 +8,7 @@ injection, MRTR paid-execution approvals, and audit logging are enforced
 identically across `/mcp`, `/rpc`, and `stdio`.
 
 Profiles prevent context flooding (wiki/concepts/mcp-and-context-flooding.md):
-  - all:        every mounted tool across all 7 servers
+  - all:        every mounted tool across all 8 servers
   - read-only:  strictly non-mutating inspection, estimation, and recall tools
   - science:    compiler + execution + science + cost estimation + provenance read
   - governance: cost + control + session autonomy + provenance

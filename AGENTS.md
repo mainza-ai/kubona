@@ -721,3 +721,46 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > 584 browser, `next build`, budgets and ratchets; Python fast lane 1279
 > passed / 36 skipped; bridge 174 passed (one host RDKit pin-drift failure);
 > live mission step completed with measured evidence; `$0.00` QPU spend.
+
+> ⚑ State update (2026-12-13, production completion + live browser audit;
+> `4135df82`): the 170-item production-completion program stands at **165
+> `[x]`, 5 `[ ]`, 0 `[~]`**. Wave J closed all **13 items previously recorded
+> as partial** with code and acceptance tests: B-02 M3 CDR for 5–10 qubits +
+> ISA `already_transpiled`; C-10 background `lab_tasks` worker with heartbeat
+> and `/api/ops/lab-worker`; F-05 claim summary (ledger schema **32**), G6
+> badge, `qecRuns` + manual Gate 4–6 ids; F-06 multi-output truth tables and
+> resolved ledger pickers; F-09 all settled jobs and domain-adaptive
+> conditions; F-10 measured EIG candidates/residuals, run selector, structured
+> verdicts; F-13 shared proof-DAG layout, QEC plan specs, Lab Knowledge
+> create/retract; F-15/F-16 shared molecule geometry (built-in/XYZ/RDKit
+> SMILES) and measured QEC LER-over-(p,d) terrain; F-18 tribunal rounds,
+> expansion, rebuttal; F-22 circuit preview and server jurisdiction/export
+> defaults; F-23 catalog-only confirmation; F-24 filtered continuum cards and
+> N/A badges. The five opens are Wave K: **K-06** every enqueuable lab task
+> type registered or refused (live evidence: three `qec_schedule_rank` rows
+> queued with no executor), **K-07** per-type worker health/oldest-queued age,
+> **K-08** copilot retry-final-answer, **K-09** hosted live sweep, **K-10**
+> CI-only visual-baseline documentation.
+>
+> **Live audit:** the first fully authenticated browser sweep on the real
+> compose stack passed **71/71 functional E2E** (0 failed, 0 flaky; 2 opt-in
+> perf skipped), **22/22 surface/tab URLs** with zero page/console/4xx/5xx
+> errors and 22 screenshots, and **3/3** perf (60.6 fps, p95 16.7–16.8 ms at
+> 101/329 objects). It found and fixed the streaming-copilot fallback
+> proposal, the proposal card's missing molecule, unscoped claims/blackboard
+> deep links, and several test-harness defects. Hosted at the final SHA:
+> `develop` CI 23/23 (`49171724547`) + Console E2E 133 passed
+> (`49171724564`); `main` CI 23/23 (`49172932974`) + Console E2E 133 passed
+> (`49172932937`).
+>
+> **Current generated counts** (`docs/repo-counts.md` is authority): **193**
+> HTTP route patterns, **221** OpenAPI paths / **264** operations, **55** Go
+> packages / **1,445** Go test functions, **252** Python test files (+10
+> bridge), **227** console test files / **1,267** cases, **36** Rust tests,
+> **8** MCP servers / **64** tools, **208** wiki pages; ledger schema **32**.
+> Records: `docs/comprehensive-implementation-audit-2026-12-13.md`,
+> `docs/live-e2e-audit-2026-12-13.md`,
+> [[production-completion-and-live-audit-2026-12-13]]; local evidence bundle
+> `dev-docs/live-e2e-audit-2026-12-13/`. This block supersedes the count and
+> schema prose in earlier dated state updates; historical blocks remain as
+> records.

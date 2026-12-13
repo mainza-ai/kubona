@@ -2,7 +2,7 @@
 type: concept
 name: Wiki Current-State Audit 2026-11-18
 date: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-13
 tags: [audit, wiki, maintenance, status, verification]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus, source-cloudflare-economy]
 status: living
@@ -16,6 +16,13 @@ parallel batches, then every checkable claim was verified against code,
 contracts, generated counts, git history, and live evidence; the pages that
 assert current state were corrected. Structural lint plus targeted sweeps ran
 over the whole tree.
+
+> ⚑ **Superseded counts (2026-12-13):** this audit's table is the
+> 2026-11-18 snapshot. Current generated counts are **193** routes, **221**
+> OpenAPI paths / **264** operations, **55** Go packages / **1,445** tests,
+> **227** console test files / **1,267** cases, **8** MCP servers / **64**
+> tools, **208** wiki pages, ledger schema **32**. See
+> [[production-completion-and-live-audit-2026-12-13]].
 
 ## Method
 

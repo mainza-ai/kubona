@@ -143,7 +143,7 @@ func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 		"- A2A Agent Card: /.well-known/agent.json",
 		"- A2A Endpoint: POST /api/a2a/v1 (challenge: GET /api/a2a/v1/challenge)",
 		"- Runtime capabilities (flags, thresholds, harness catalog): GET /api/capabilities",
-		"- MCP Streamable HTTP: " + mcpURL + " (7 servers / 54 tools; ?profile=read-only|science|governance|ops|world|all; Bearer auth required)",
+		"- MCP Streamable HTTP: " + mcpURL + " (8 servers / 64 tools; ?profile=read-only|science|governance|ops|world|all; Bearer auth required)",
 		"- MCP Resources: kubona://skills, kubona://skills/{name}, kubona://contracts/error-catalog, kubona://contracts/mcp-catalog, kubona://contracts/experiment-kinds, kubona://contracts/rate-cards",
 		"- Skills Catalog (in-app copilot, body-free): GET /api/skills; bodies load through the tool-gated load_skill rail",
 		"- Research evidence kernel: GET /api/research/capabilities, POST /api/research/run {kind,payload} (pure computation, no spend; Bearer required)",

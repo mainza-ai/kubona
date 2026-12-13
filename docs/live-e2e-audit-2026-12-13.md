@@ -1,6 +1,6 @@
 # Live end-to-end browser audit — 2026-12-13
 
-**Commit:** `1876abd1` · **Stack:** production compose (console, kubonad, bridge,
+**Audit baseline:** `1876abd1` · **fixes:** `4135df82` · **Stack:** production compose (console, kubonad, bridge,
 MCP, backup, sandboxd) · **Browser:** real Chrome via Playwright.
 
 A full live audit was run against the real compose stack, not mocks. The
@@ -44,3 +44,7 @@ runtime budgets.
 Follow-ups and acceptance criteria are recorded as Wave K in
 `dev-docs/production-completion-plan-2026-12-12/IMPLEMENTATION-PLAN-2026-12-12.md`
 (K-01…K-10). The plan now reads **165 `[x]`, 5 `[ ]`, 0 `[~]`**.
+
+Hosted final gate at `4135df82`: `develop` CI 23/23 (`49171724547`),
+Console E2E 133 passed including the live sweep (`49171724564`); `main` CI
+23/23 (`49172932974`), Console E2E 133 passed (`49172932937`).

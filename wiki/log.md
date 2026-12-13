@@ -8117,3 +8117,45 @@ Recorded landed Wave C behaviour (durable mission runner, committed budget,
 typed tool approvals, integrity lattice, task lease, persisted beliefs,
 signed report summary, retry-from-checkpoint, objective warning) and the open
 items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
+
+## [2026-12-13] verification | 170-item production completion + live browser audit
+
+- Closed all **13 items previously recorded as partial** with Wave J code and
+  acceptance tests: B-02 (M3 CDR for 5–10 qubits + ISA `already_transpiled`),
+  C-10 (background `lab_tasks` worker + health), F-05 (claim summary, schema
+  **32**, G6/Gate 4–6 pickers), F-06 (multi-output truth table, ledger pickers),
+  F-09 (all settled jobs, domain conditions), F-10 (measured EIG/residual,
+  structured verdicts), F-13 (shared DAG, QEC specs, Lab Knowledge writes),
+  F-15/F-16 (shared geometry, H₂O 104.5°, QEC LER terrain), F-18 (rounds,
+  expansion, rebuttal), F-22 (circuit preview, server defaults), F-23 (catalog
+  confirmation), F-24 (filtered cards, N/A badges). Wave K adds five open
+  follow-ups. Plan: **165 `[x]`, 5 `[ ]`, 0 `[~]`** of 170.
+- First fully authenticated live browser audit on the real compose stack
+  (`4135df82`, verified pre-audit backup): **71/71 functional E2E**, **22/22**
+  surface/tab URLs with zero page/console/4xx/5xx errors and 22 screenshots,
+  **3/3** perf (60.6 fps, p95 16.7–16.8 ms). Hosted: CI 23/23 and Console E2E
+  **133 passed** on `develop` and `main`.
+- The audit found and fixed: streaming copilot lacked the non-streaming
+  fallback proposal; the proposal card hid the molecule; deep-linked
+  claims/blackboard issued unscoped 400s; perf mocks omitted three contract
+  shapes; live tests used an ambiguous locator and an unscoped job read.
+- Open: K-06 queue executor coverage (three `qec_schedule_rank` rows queued
+  with no executor), K-07 per-type health, K-08 copilot retry-final-answer,
+  K-09 hosted live sweep, K-10 CI-only visual-baseline docs.
+- Record: [[production-completion-and-live-audit-2026-12-13]]; public reports
+  `docs/comprehensive-implementation-audit-2026-12-13.md` and
+  `docs/live-e2e-audit-2026-12-13.md`; local evidence bundle
+  `dev-docs/live-e2e-audit-2026-12-13/`.
+
+## [2026-12-13] cleanup | documentation close-out
+
+- Corrected README, AGENTS, docs index, deployment/QEC/mission docs, MCP skill
+  counts (8 servers / 64 tools), and the wiki's current-state prose to ledger
+  schema **32** and generated counts (193 routes, 221 OpenAPI paths / 264
+  operations, 55 Go packages / 1,445 tests, 227 console test files / 1,267
+  cases, 36 Rust tests, 208 wiki pages).
+- Added [[production-completion-and-live-audit-2026-12-13]], updated
+  [[overview]], [[roadmap]], [[remaining-work]], [[implementation-gaps]],
+  [[platform-architecture-diagram]], [[audit-topology-map]], [[risks]], and
+  [[kubona]]; historical dated snapshots keep their claims and now point at the
+  current correction where a reader would otherwise be misled.

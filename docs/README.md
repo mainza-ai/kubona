@@ -6,9 +6,11 @@ released, and verified — not the history of how it got there.
 
 ## Policy
 
-- **Evergreen only.** A page here must describe behaviour that exists on the
-  current `main`/`develop` tree. Dated audits, plans, research notes, and
-  point-in-time status reports are not kept here.
+- **Evergreen only, with named verification records.** A page here must
+  describe behaviour that exists on the current `main`/`develop` tree. Dated
+  audits, plans, and research notes are not kept here — except the two
+  2026-12-13 verification records that pin a release gate (production
+  completion and the live browser audit), which are explicitly labelled.
 - **History lives in git and the wiki.** Dated records removed in the
   2026-11-24 cleanup (production audits, accuracy/performance/memory
   investigations, publication-pipeline and agentic-mode records, PAINS/Live-QPU
@@ -39,11 +41,13 @@ released, and verified — not the history of how it got there.
 | [`provenance-spool.md`](provenance-spool.md) | Receipt spool for irreversible side effects, replay semantics, operator backup notes |
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
-| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Schema 23 Mission Control Plane (ESTRA, Fold/Unfold, Blame-Before-Repair, oversight), default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
+| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **32**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 | [`workbench-mission-control-audit-2026-12-03.md`](workbench-mission-control-audit-2026-12-03.md) | Workbench card-vs-run counts, Mission Control experiment ImportError, deterministic PDF.js preview, latent ML/Lacuna imports, oMLX `oQ8` default; G-01…G-14 implementation plan |
 | [`kubona-ultimate-enhancement-plan-2026-12-04.md`](kubona-ultimate-enhancement-plan-2026-12-04.md) | Fresh full-core audit at `c3a95a84` + Althea synthesis: verified trust-signal defects, stage map, P0–P7 plan, statistical/novelty/closed-loop plan, visual UI/UX redesign, external benchmarks |
 | [`kubona-ultimate-plan-checklist-2026-12-04.md`](kubona-ultimate-plan-checklist-2026-12-04.md) | Checkbox execution board for P0–P7 with acceptance tests and operator decisions |
-| [`kubona-function-inventory-2026-12-03.md`](kubona-function-inventory-2026-12-03.md) | Machine-generated inventory: 2,944 Go functions (incl. unexported), 1,605 Python functions, 186 routes, 30 job types, 64 MCP tools, 29 surfaces; full JSON beside it |
+| [`kubona-function-inventory-2026-12-03.md`](kubona-function-inventory-2026-12-03.md) | Machine-generated inventory at 2026-12-03: 2,944 Go functions (incl. unexported), 1,605 Python functions, 186 routes, 30 job types, 64 MCP tools, 29 surfaces; full JSON beside it (counts move with `docs/repo-counts.md`) |
+| [`comprehensive-implementation-audit-2026-12-13.md`](comprehensive-implementation-audit-2026-12-13.md) | 2026-12-13 production-completion audit: the 13 partial items, code-level gaps, Wave J remediation evidence, schema 32 |
+| [`live-e2e-audit-2026-12-13.md`](live-e2e-audit-2026-12-13.md) | Authenticated live browser audit on the real compose stack: 71/71 functional E2E, 22/22 surfaces, 3/3 perf, gaps fixed and Wave K follow-ups |
 
 ## Engineering hygiene
 

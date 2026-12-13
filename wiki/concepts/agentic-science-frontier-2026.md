@@ -107,7 +107,7 @@ prove autonomy on a benchmark.
   prior-negative gate on plan creation, and owner-granted sharing (schema 11).
 - **Open:** none of the AG slices; residual items are operator chores and
   re-verification on the pushed commit.
-- Schema was 11 at AG-9; the current ledger schema is **15**.
+- Schema was 11 at AG-9 and 15 at this audit; the current ledger schema is **32** (2026-12-13).
 
 ## Agentic mode and oversight (2026-11-18)
 

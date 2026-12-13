@@ -8,13 +8,14 @@ hardening: a single state root, fail-closed OAuth2 auth, package entrypoints
 a reproducible CI pipeline. See `../wiki/roadmap.md` for the phase plan and
 `../wiki/overview.md` for the architecture.
 
-> **Status (2026-11-17):** generated counts live in `../docs/repo-counts.md`
-> (154 Go routes, 41 Go packages, 1032 Go test functions, 185 Python test
-> files, 155 console test files / 821 cases, 32 Rust tests, 6 MCP servers /
-> 38 tools). The console/agent rails now include runtime skills, recorded
-> decision evals, role-named design-token scales, real-Chromium component
-> tests, and per-route bundle budgets. Hosted CI is authoritative for the
-> pushed commit; re-run the gates before citing green.
+> **Status (2026-12-13):** generated counts live in `../docs/repo-counts.md`
+> (193 Go route patterns, 55 Go packages, 1,445 Go test functions, 252 Python
+> test files + 10 bridge, 227 console test files / 1,267 cases, 36 Rust tests,
+> 8 MCP servers / 64 tools, ledger schema 32). The 170-item
+> production-completion program is 165 `[x]` / 5 `[ ]` (Wave K), and the
+> authenticated live browser audit passed 71/71 functional E2E and 22/22
+> surfaces with zero live errors. Hosted CI is authoritative for the pushed
+> commit; re-run the gates before citing green.
 
 ## Quick start
 

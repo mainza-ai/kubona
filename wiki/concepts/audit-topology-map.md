@@ -2,13 +2,21 @@
 type: concept
 name: Audit Topology & Live Verification Map
 date: 2026-10-21
-updated: 2026-11-29
+updated: 2026-12-13
 tags: [architecture, diagram, deployment, verification, audit]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-llm-circuit-codesign-2026]
 status: living
 ---
 
 # Audit Topology & Live Verification Map
+
+> ⚑ **Correction (2026-12-13, `4135df82`):** the current edge is **193**
+> route patterns / **221** OpenAPI paths / **264** operations on ledger schema
+> **32**, with **8** MCP servers / **64** tools and a new background lab worker
+> (`/api/ops/lab-worker`). The authenticated live audit passed 71/71 functional
+> E2E and 22/22 surface/tab probes with zero page/console/4xx/5xx errors.
+> Topology details below remain the 2026-10-29 verified snapshot. See
+> [[production-completion-and-live-audit-2026-12-13]].
 
 > **What this page is.** The deployment topology as *verified live* on
 > 2026-10-29 — which process listens where, which rail executes which
@@ -39,7 +47,7 @@ status: living
 > **Update (2026-11-18):** `kubonad` serves **156** route patterns; console
 > contracts are **191** modeled / **16** client-only / **0** unmodeled across
 > **166** OpenAPI paths / **165** schemas; raw-palette debt is **0** and the
-> ledger schema is **15**. The edge adds the oversight rail (`/approvals`,
+> ledger schema was **15** at that snapshot (now **32**). The edge adds the oversight rail (`/approvals`,
 > `/tool-approvals`, `/receipts`, `/agentic/digest`,
 > `/autonomy/history|rollback`, `/tenants/agentic-default`) and the derived
 > notification inbox. The Lean comparator is **not a compose service**: it runs

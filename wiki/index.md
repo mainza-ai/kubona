@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-11-30
+updated: 2026-12-13
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (197 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (208 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -42,7 +42,8 @@ arrives, place it here first and it will find its page.
 | [[overview]] | Synthesis: what Kubona is, what is decided, and what the prototype has actually answered. |
 | [[roadmap]] | Phases 0–6 read as **acceptance criteria**, not progress: gates, dependencies, team loading. |
 | [[implementation-gaps]] | Prototype gap register: what the scaffold does vs. what production requires. Code facts only. |
-| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Snapshot synced 2026-11-28 (`179` HTTP routes, schema 22 QEC/lab stores, UDS bridge physics/chemistry/discovery, `qir-core` bundled, Console `:3000`, oversight/notification and Lean-comparator nodes). Refresh after any service/port/store change. |
+| [[production-completion-and-live-audit-2026-12-13]] | 2026-12-13 close-out: Wave J closed all 13 partial items, Wave K records five open live-audit follow-ups, schema 32, and the authenticated 22-surface browser sweep (71/71 functional E2E, zero live errors). |
+| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Snapshot synced 2026-11-29; a 2026-12-13 correction block records the current `193` routes / `221` OpenAPI paths and schema **32**. Refresh after any service/port/store change. |
 | [[audit-topology-map]] | Deployment topology verified 2026-11-18 (`kubona-prod` Compose stack, UDS bridge rails, F-006 closed, F-001 resolved via bridge Python). Refresh after any compose/port/auth change. |
 | [[cloudroom-adoption-plan]] | Ordered implementation plan for Cloudroom-mined patterns (S1–S8, all landed 2026-10-17). |
 | [[rea-adoption-plan]] | Updated Kubona × REA improvement report + production plan (R0–R6, all landed 2026-10-17). |
@@ -73,12 +74,12 @@ Describes **how decided** something is — never how finished.
 | `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (197 pages = 49 entities · 125 concepts · 18 sources · 5 meta), 2026-11-29:**
-`settled` 6 · `adopted` 71 · `open-question` 0 pages · `candidate` 16 · `tracked` 66 ·
-`reference` 12 · `source` 18 · `living` 8 (lint-counted). All production-readiness decisions
+**Census (208 pages = 49 entities · 136 concepts · 18 sources · 5 meta), 2026-12-13:**
+`settled` 6 · `adopted` 74 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
+`reference` 12 · `source` 18 · `living` 10 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
-census shows 0. Six `settled` against 71
+census shows 0. Six `settled` against 74
 `adopted` keeps the honest reading: the load-bearing constraints are **chosen**, everything
 else remains **understood**. `settled` stays small by rule — each entry needed test
 enforcement plus dependents ([[overview]] §Settled constraints); new candidates must meet
@@ -86,7 +87,7 @@ the same bar.
 
 **Machine-checkable:** `python3 scripts/wiki-lint.py --strict` enforces this vocabulary, the
 canonical `sources` keys, link and index integrity, and the no-`dev-docs`-anchors rule.
-Run it after any batch edit; exit 0 as of 2026-09-27.
+Run it after any batch edit; clean (`208 pages`) on 2026-12-13.
 
 ## Taxonomy note (Q-03, closed 2026-10-10): no `claim` page type
 

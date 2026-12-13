@@ -2,7 +2,7 @@
 type: concept
 name: Remaining work queue
 date: 2026-10-17
-updated: 2026-11-28
+updated: 2026-12-13
 tags: [plan, queue, production]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026]
 status: tracked
@@ -16,6 +16,28 @@ status: tracked
 > questions live in [[questions]] — this page tracks execution leftovers
 > only. Screened-out items name their reason; nothing rots silently.
 >
+> ⚑ **State update (2026-12-13, production completion + live audit):** the
+> 170-item program stands at **165 `[x]`, 5 `[ ]`, 0 `[~]`**; all 13 formerly
+> partial items are closed by Wave J code and acceptance tests (schema **32**).
+> The authenticated live browser audit passed 71/71 functional E2E, 22/22
+> surface/tab URLs with zero page/console/4xx/5xx errors, and 3/3 perf tests.
+> Open items are Wave K:
+>
+> - **K-06** — register or refuse every enqueuable lab task type. Live evidence:
+>   three `qec_schedule_rank` rows queued with no executor while the worker
+>   registers only `review_followup`; unsupported rows must fail/dead-letter
+>   with a reason, never sit queued forever.
+> - **K-07** — per-task-type worker health and oldest-queued age; the operator
+>   surface must flag a type with no registered executor.
+> - **K-08** — copilot “retry final answer” after a tool-only turn; the
+>   streaming fallback now attaches a proposal, but the degraded transcript
+>   has no one-click recovery.
+> - **K-09** — run the authenticated live sweep in the hosted Console E2E lane.
+> - **K-10** — mark visual pixel baselines as CI-Linux authority and suppress
+>   false local macOS comparisons.
+>
+> Full record: [[production-completion-and-live-audit-2026-12-13]].
+
 > ⚑ **State update (2026-11-28, QEC/lab rail + Frontier QEM):** M1–M4 and
 > Q1–Q5 are landed (ledger schema **22**): authoritative `qec_runs` with
 > deterministic `experiment_key`, staged `have_we_tried`, notebook, CAS search

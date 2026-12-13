@@ -318,7 +318,7 @@ Air-gap mode disables QPU cloud as well as cloud LLM.
 
 ## 6b. Agent MCP layer (unified stdio + standard Streamable HTTP) & External Skills
 
-The **7 MCP servers (54 tools)** (`compiler`, `control`, `cost`, `execution`,
+The **8 MCP servers (64 tools)** (`compiler`, `control`, `cost`, `execution`,
 `provenance`, `science`, `world`) can be accessed either via the **unified
 profiled stdio server** or over **standard MCP Streamable HTTP (`POST /mcp`)**
 served by the `mcp` compose service on `127.0.0.1:8123`:

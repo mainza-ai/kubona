@@ -1,7 +1,7 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-11-29
+updated: 2026-12-13
 tags: [kubona, plan, lean4]
 sources: [source-gap-analysis-plan, source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 status: living
@@ -277,6 +277,18 @@ layer** (maintainer synthesis).
 > adapter, export replay, Lean Beam, env rollback, and drift check are
 > implemented. Report: [[lean-4-36-migration-audit-2026-11-29]]; runbook:
 > `docs/lean-4.36-migration-runbook-2026-11-29.md`.
+
+## Current state (2026-12-13)
+
+The 170-item production-completion program is at **165 `[x]`, 5 `[ ]`,
+0 `[~]`**. All 13 items previously recorded as partial were closed by Wave J
+with acceptance tests; the five open items are Wave K live-audit follow-ups
+(durable queue executor coverage, per-type worker health, copilot
+retry-final-answer, hosted live sweep, and CI-only visual baselines). Ledger
+schema is **32**. The authenticated live browser audit passed 71/71 functional
+E2E, 22/22 surface/tab URLs with zero console/API errors, and 3/3 perf tests.
+Counts are generated in `docs/repo-counts.md`; see
+[[production-completion-and-live-audit-2026-12-13]] and [[remaining-work]].
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 

@@ -116,4 +116,4 @@ baselines).
 events=14932 claims=413`, identical backup/restore sha256); CI 23/23 on
 `49150474657` and Console E2E green on `49150474740` at `096ca87b`; Go full
 suite green; console 435 node / 863 browser; runtime budget 3/3; Ruff
-hold-the-line green. The master plan now reads **160 `[x]`, 0 `[~]`, 0 `[ ]`**.
+hold-the-line green. After the follow-up live audit, the master plan reads **165 `[x]`, 5 `[ ]`, 0 `[~]`** (170 items); the five opens are Wave K (K-06…K-10) recorded in the implementation plan and [[production-completion-and-live-audit-2026-12-13]] in the wiki.

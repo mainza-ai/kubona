@@ -2,7 +2,7 @@
 type: catalog
 name: Open Questions & Design Forks
 date: 2026-09-27
-updated: 2026-11-29
+updated: 2026-12-13
 tags: [index, questions, blueprint]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-lean-4-36-release-2026-11-29]
 status: living
@@ -266,6 +266,13 @@ Evidence: [[lean-4-36-migration-audit-2026-11-29]].
 | **Q-32** | 2026-10-12 | Lint taught the rule: `status: open-question` requires a row in A–E (index presence insufficient); enforced in `scripts/wiki-lint.py --strict`, negative-tested; rule recorded on [[index]], which no longer enumerates closed rows (Closed table is the single source). | [[index]] |
 | **Q-36** | 2026-10-23 | `dev_inspect` for beta (operator ruling; account-level retention control + training opt-out pending operator check); production gets its own review with purge wiring (P1). | [[observatory-lens-audit-2026-10-23]] §6 |
 | **Q-37** | 2026-10-23 | Yes: cover-cropped exact-1280×720 canvas snapshot rides inline base64 to a project asset, then an assetId frame ref; missing/unreadable capture still fail-closes. Landed + mock-tested, zero live spend. | [[observatory-lens-audit-2026-10-23]] §5 |
+
+> **Execution follow-ups (not design questions):** the five Wave K items from
+> the 2026-12-13 live audit — queue executor coverage (K-06), per-type worker
+> health (K-07), copilot retry-final-answer (K-08), hosted live sweep (K-09),
+> and CI-only visual baselines (K-10) — live in [[remaining-work]], not in this
+> page. They are implementation leftovers with acceptance tests, not forks in
+> the blueprint.
 
 ## Reading order for a new session
 

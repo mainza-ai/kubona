@@ -1,7 +1,7 @@
 ---
 type: concept
 date: 2026-08-16
-updated: 2026-11-29
+updated: 2026-12-13
 tags: [kubona, production, gaps, lean4, migration]
 sources: [source-gap-analysis-plan, source-lean-4-36-release-2026-11-29]
 status: tracked
@@ -14,6 +14,23 @@ status: tracked
 > "what does the scaffold already do", never "what should Kubona be". Design questions
 > live in [[questions]]. This page exists so a skeleton/engine implementation is never
 > mistaken for a deployable one, and so each gap is closed with evidence, not intent.
+
+> ⚑ **State correction (2026-12-13):** the production-completion program closed
+> the 13 partial gaps this page used to reflect. Wave J landed M3 CDR/ISA
+> (B-02), the durable lab worker (C-10), claim summary schema **32** and gate
+> pickers (F-05), multi-output truth tables and ledger pickers (F-06),
+> settled-job evidence/domain conditions (F-09), measured EIG and structured
+> verdicts (F-10), shared DAG/QEC specs/Lab Knowledge writes (F-13), shared
+> molecule geometry and QEC LER terrain (F-15/F-16), tribunal rounds (F-18),
+> circuit preview/server defaults (F-22), catalog confirmation (F-23), and
+> filtered fleet cards (F-24). Current counts are **193** HTTP routes, **221**
+> OpenAPI paths / **264** operations, **55** Go packages / **1,445** tests,
+> **227** console test files / **1,267** cases, **8** MCP servers / **64**
+> tools, **208** wiki pages, schema **32**. The live audit left five Wave K
+> follow-ups (queue executor coverage, per-type worker health, copilot retry,
+> hosted live sweep, CI-only visual baselines) recorded in [[remaining-work]].
+> Full record: [[production-completion-and-live-audit-2026-12-13]]. Historical
+> sections below remain dated snapshots.
 
 ## Status legend
 - 🟢 **Closed (M0)** — structural, cheap-now fixes landed.

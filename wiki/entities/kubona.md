@@ -2,7 +2,7 @@
 type: entity
 name: Kubona
 date: 2026-08-16
-updated: 2026-11-28
+updated: 2026-12-13
 tags: [kubona, platform]
 sources: [source-gap-analysis-plan]
 status: adopted
@@ -24,6 +24,19 @@ labs, user/agent-created workflows & agents, and autonomous experiments with sys
 reproducible results (see [[science-discovery]]) — unifying [[qiskit]], [[pennylane]], [[microsoft-azure-quantum|Q#]],
 [[google-cirq]], and the major quantum cloud providers behind a single, agent-native
 [[mcp-and-context-flooding|MCP]] interface (source-gap-analysis-plan).
+
+> ⚑ **Current state (2026-12-13, `4135df82`):** the 170-item production
+> program is **165 `[x]`, 5 `[ ]`**; all 13 previously partial items are closed
+> by Wave J, and the five opens are Wave K (queue executor coverage, per-type
+> worker health, copilot retry-final-answer, hosted live sweep, CI-only visual
+> baselines). Ledger schema **32**; generated counts: **193** HTTP routes,
+> **221** OpenAPI paths / **264** operations, **55** Go packages / **1,445**
+> tests, **252** Python test files (+10 bridge), **227** console test files /
+> **1,267** cases, **36** Rust tests, **8** MCP servers / **64** tools,
+> **208** wiki pages. The authenticated live browser audit passed 71/71
+> functional E2E, 22/22 surface URLs with zero live errors, and 3/3 perf.
+> See [[production-completion-and-live-audit-2026-12-13]]. The agent-count
+> bullets below are dated snapshots.
 
 ## Settled v1 Scope & Negative Scope Boundary (Ruling 2026-10-26, Q-01)
 
