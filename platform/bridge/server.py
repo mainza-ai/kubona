@@ -1957,14 +1957,23 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         holdout=float(payload.get("holdout", 0.25)),
                     )
                 elif worker_kind == "mlip":
-                    from kubona.research.gnn_mlip import screen_graphs
-                    result = screen_graphs(
+                    from kubona.research.gnn_mlip import anchor_screen_graphs, screen_graphs
+                    mlip_kwargs = dict(
                         train_graphs=list(payload.get("train_graphs") or []),
                         train_energies=[float(v) for v in (payload.get("train_energies") or [])],
                         candidates=list(payload.get("candidates") or []),
                         top_k=int(payload.get("top_k", 5)),
                         hidden=int(payload.get("hidden", 16)),
                     )
+                    if bool(payload.get("anchor")):
+                        # WIK-02 / PRA-21: anchor the top-K against real reference
+                        # energies (table, callable, or the PySCF HF rail).
+                        mlip_kwargs["basis"] = str(payload.get("basis") or "sto-3g")
+                        if isinstance(payload.get("reference_energies"), list):
+                            mlip_kwargs["reference_energies"] = payload["reference_energies"]
+                        result = anchor_screen_graphs(**mlip_kwargs)
+                    else:
+                        result = screen_graphs(**mlip_kwargs)
                 elif worker_kind == "benchmark_eval":
                     from kubona.research.benchmark_eval import generate_tasks
                     tasks = generate_tasks(
