@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import math
 import os
 import time
@@ -5183,6 +5184,8 @@ def run_pes(
     max_iterations: int = 60,
     full_space: bool = False,
     full_space_pool: str = "ceo",
+    progress_cb: Any = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Run a real VQE potential-energy scan over a caller-stated grid.
 
@@ -5210,12 +5213,18 @@ def run_pes(
         return {"success": False, "error": "H2 has no active-space reduction; full_space is for LiH/BeH2/H2O"}
     t0 = time.perf_counter()
     points = []
+    if progress_cb is not None:
+        progress_cb({"stage": "started", "progress": 0.0, "molecule": mol,
+                     "r_min": rmin, "r_max": rmax, "steps": n})
     for i in range(n):
+        if cancel_event is not None and cancel_event.is_set():
+            raise ExperimentCancelled("PES cancelled between points")
         r = rmin + (rmax - rmin) * i / (n - 1)
         res = run_vqe(molecule=mol, bond_distance=r, layers=layers,
                       shots=shots, seed=seed + i, max_iterations=max_iterations,
                       full_space=bool(full_space),
-                      full_space_pool=full_space_pool)
+                      full_space_pool=full_space_pool,
+                      cancel_event=cancel_event)
         if not res.get("success"):
             return {"success": False, "error": f"PES point {r:.4f} failed: {res.get('error')}",
                     "failed_point": r, "completed_points": points}
@@ -5239,6 +5248,16 @@ def run_pes(
             "pauli_coefficients": res.get("pauli_coefficients", {}),
             "constant_energy": res.get("constant_energy", 0.0),
         })
+        if progress_cb is not None:
+            progress_cb({
+                "stage": "point",
+                "progress": float(i + 1) / float(n),
+                "index": i,
+                "bond_distance": r,
+                "energy": points[-1]["energy"],
+                "uncertainty": points[-1]["uncertainty"],
+                "result_json": json.dumps(points[-1], default=str),
+            })
     return {
         "success": True,
         "kind": "pes",

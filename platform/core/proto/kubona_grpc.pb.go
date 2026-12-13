@@ -34,6 +34,7 @@ const (
 	QuantumBridgeService_QuantumCancel_FullMethodName             = "/kubona.QuantumBridgeService/QuantumCancel"
 	QuantumBridgeService_RunCanary_FullMethodName                 = "/kubona.QuantumBridgeService/RunCanary"
 	QuantumBridgeService_RunExperiment_FullMethodName             = "/kubona.QuantumBridgeService/RunExperiment"
+	QuantumBridgeService_StreamExperiment_FullMethodName          = "/kubona.QuantumBridgeService/StreamExperiment"
 	QuantumBridgeService_ComposeManuscript_FullMethodName         = "/kubona.QuantumBridgeService/ComposeManuscript"
 	QuantumBridgeService_WorkflowPlan_FullMethodName              = "/kubona.QuantumBridgeService/WorkflowPlan"
 	QuantumBridgeService_WorkflowRun_FullMethodName               = "/kubona.QuantumBridgeService/WorkflowRun"
@@ -59,6 +60,9 @@ type QuantumBridgeServiceClient interface {
 	QuantumCancel(ctx context.Context, in *QuantumCancelRequest, opts ...grpc.CallOption) (*QuantumCancelResponse, error)
 	RunCanary(ctx context.Context, in *CanaryRunRequest, opts ...grpc.CallOption) (*CanaryRunResponse, error)
 	RunExperiment(ctx context.Context, in *ExperimentRequest, opts ...grpc.CallOption) (*ExperimentResponse, error)
+	// D-04: progress-streaming variant used by the Go job runner for PES and
+	// other multi-point experiments; cancellable mid-stream.
+	StreamExperiment(ctx context.Context, in *ExperimentRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExperimentEvent], error)
 	ComposeManuscript(ctx context.Context, in *ManuscriptRequest, opts ...grpc.CallOption) (*ManuscriptResponse, error)
 	WorkflowPlan(ctx context.Context, in *WorkflowPlanRequest, opts ...grpc.CallOption) (*WorkflowPlanResponse, error)
 	WorkflowRun(ctx context.Context, in *WorkflowRunRequest, opts ...grpc.CallOption) (*WorkflowRunResponse, error)
@@ -223,6 +227,25 @@ func (c *quantumBridgeServiceClient) RunExperiment(ctx context.Context, in *Expe
 	return out, nil
 }
 
+func (c *quantumBridgeServiceClient) StreamExperiment(ctx context.Context, in *ExperimentRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExperimentEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &QuantumBridgeService_ServiceDesc.Streams[0], QuantumBridgeService_StreamExperiment_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ExperimentRequest, ExperimentEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type QuantumBridgeService_StreamExperimentClient = grpc.ServerStreamingClient[ExperimentEvent]
+
 func (c *quantumBridgeServiceClient) ComposeManuscript(ctx context.Context, in *ManuscriptRequest, opts ...grpc.CallOption) (*ManuscriptResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ManuscriptResponse)
@@ -282,6 +305,9 @@ type QuantumBridgeServiceServer interface {
 	QuantumCancel(context.Context, *QuantumCancelRequest) (*QuantumCancelResponse, error)
 	RunCanary(context.Context, *CanaryRunRequest) (*CanaryRunResponse, error)
 	RunExperiment(context.Context, *ExperimentRequest) (*ExperimentResponse, error)
+	// D-04: progress-streaming variant used by the Go job runner for PES and
+	// other multi-point experiments; cancellable mid-stream.
+	StreamExperiment(*ExperimentRequest, grpc.ServerStreamingServer[ExperimentEvent]) error
 	ComposeManuscript(context.Context, *ManuscriptRequest) (*ManuscriptResponse, error)
 	WorkflowPlan(context.Context, *WorkflowPlanRequest) (*WorkflowPlanResponse, error)
 	WorkflowRun(context.Context, *WorkflowRunRequest) (*WorkflowRunResponse, error)
@@ -340,6 +366,9 @@ func (UnimplementedQuantumBridgeServiceServer) RunCanary(context.Context, *Canar
 }
 func (UnimplementedQuantumBridgeServiceServer) RunExperiment(context.Context, *ExperimentRequest) (*ExperimentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RunExperiment not implemented")
+}
+func (UnimplementedQuantumBridgeServiceServer) StreamExperiment(*ExperimentRequest, grpc.ServerStreamingServer[ExperimentEvent]) error {
+	return status.Error(codes.Unimplemented, "method StreamExperiment not implemented")
 }
 func (UnimplementedQuantumBridgeServiceServer) ComposeManuscript(context.Context, *ManuscriptRequest) (*ManuscriptResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ComposeManuscript not implemented")
@@ -644,6 +673,17 @@ func _QuantumBridgeService_RunExperiment_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _QuantumBridgeService_StreamExperiment_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ExperimentRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(QuantumBridgeServiceServer).StreamExperiment(m, &grpc.GenericServerStream[ExperimentRequest, ExperimentEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type QuantumBridgeService_StreamExperimentServer = grpc.ServerStreamingServer[ExperimentEvent]
+
 func _QuantumBridgeService_ComposeManuscript_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ManuscriptRequest)
 	if err := dec(in); err != nil {
@@ -800,6 +840,12 @@ var QuantumBridgeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _QuantumBridgeService_RunWorkflowStep_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamExperiment",
+			Handler:       _QuantumBridgeService_StreamExperiment_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "kubona.proto",
 }

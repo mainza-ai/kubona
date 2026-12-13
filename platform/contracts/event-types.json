@@ -1,6 +1,12 @@
 {
   "$comment": "R1a \u2014 single-source closed event taxonomy for both ledger rails. Go (platform/core/pkg/ledger/events.go) and Python (platform/kubona/provenance/ledger.py) both validate appends against this file; the per-rail conformance tests assert set-identity with it, so drift is red. Adding a type = adding a row here (with emitters + payload contract) first, then emitting. version: 1.",
   "types": {
+    "experiment_progress": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "D-04 streamed experiment progress frame: sequence, stage (started|point|completed|failed|cancelled), progress, optional point/error; one event per frame, final frame carries the result envelope."
+    },
     "a2a_harness_eval": {
       "emitters": [
         "go"

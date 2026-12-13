@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -1107,7 +1108,71 @@ func (r *Runner) executeJob(j *Job) {
 			}
 			resultData, execErr = r.executePesSweep(&sp)
 
-		case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search":
+		case "vqe_pes":
+			// D-04: multi-point PES streams progress frames. Each frame is
+			// appended to the session ledger (the console SSE feed), and the
+			// final completed frame carries the full result envelope.
+			if r.bridgeClient == nil {
+				execErr = fmt.Errorf("%w: refusing %s without a compute plane", ErrBridgeUnavailable, j.JobType)
+				break
+			}
+			r.markDispatched(j)
+			stream, err := r.bridgeClient.StreamExperiment(r.ctx, &pb.ExperimentRequest{
+				SpecJson:  string(experimentSpecForBridge(j)),
+				SessionId: j.SessionID,
+			})
+			if err != nil {
+				execErr = fmt.Errorf("StreamExperiment RPC failed: %w", err)
+				break
+			}
+			var finalJSON string
+			for {
+				ev, recvErr := stream.Recv()
+				if recvErr == io.EOF {
+					break
+				}
+				if recvErr != nil {
+					execErr = fmt.Errorf("StreamExperiment RPC failed: %w", recvErr)
+					break
+				}
+				frame := map[string]any{
+					"sequence": ev.Sequence,
+					"stage":    ev.Stage,
+					"progress": ev.Progress,
+				}
+				if ev.ResultJson != "" {
+					var decoded map[string]any
+					if jsonErr := json.Unmarshal([]byte(ev.ResultJson), &decoded); jsonErr == nil {
+						frame["point"] = decoded
+					}
+				}
+				if ev.ErrorMessage != "" {
+					frame["error"] = ev.ErrorMessage
+				}
+				r.ledger.AppendEvent(j.SessionID, "experiment_progress", frame)
+				switch ev.Stage {
+				case "completed":
+					finalJSON = ev.ResultJson
+				case "failed", "cancelled":
+					execErr = fmt.Errorf("experiment %s: %s", ev.Stage, ev.ErrorMessage)
+				}
+			}
+			if execErr != nil {
+				break
+			}
+			if finalJSON == "" {
+				execErr = fmt.Errorf("experiment progress stream ended without a completed result")
+				break
+			}
+			resultData = []byte(finalJSON)
+			var probe struct {
+				Success bool `json:"success"`
+			}
+			if err := json.Unmarshal(resultData, &probe); err != nil || !probe.Success {
+				execErr = fmt.Errorf("experiment stream returned no success result: %s", string(resultData))
+			}
+
+		case "vqe_run", "geometry_optimization", "vqe_repeats", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search":
 			// The bridge owns the PySCF/Qiskit experiment runner; the Go
 			// worker owns the ledger job, budget, and settlement. The params
 			// object is the versioned experiment spec.

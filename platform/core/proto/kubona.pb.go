@@ -1617,6 +1617,85 @@ func (x *ExperimentResponse) GetResultJson() string {
 	return ""
 }
 
+// D-04: one progress frame from a streaming experiment. “stage“ is a
+// closed vocabulary: started | point | completed | failed | cancelled.
+type ExperimentEvent struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Sequence int32                  `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Stage    string                 `protobuf:"bytes,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	Progress float64                `protobuf:"fixed64,3,opt,name=progress,proto3" json:"progress,omitempty"`
+	// Full result envelope on ``completed``; the per-point envelope on ``point``.
+	ResultJson    string `protobuf:"bytes,4,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	ErrorMessage  string `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExperimentEvent) Reset() {
+	*x = ExperimentEvent{}
+	mi := &file_kubona_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExperimentEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExperimentEvent) ProtoMessage() {}
+
+func (x *ExperimentEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_kubona_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExperimentEvent.ProtoReflect.Descriptor instead.
+func (*ExperimentEvent) Descriptor() ([]byte, []int) {
+	return file_kubona_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ExperimentEvent) GetSequence() int32 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *ExperimentEvent) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *ExperimentEvent) GetProgress() float64 {
+	if x != nil {
+		return x.Progress
+	}
+	return 0
+}
+
+func (x *ExperimentEvent) GetResultJson() string {
+	if x != nil {
+		return x.ResultJson
+	}
+	return ""
+}
+
+func (x *ExperimentEvent) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
 type MitigationRequest struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	Qasm                  string                 `protobuf:"bytes,1,opt,name=qasm,proto3" json:"qasm,omitempty"`
@@ -1631,7 +1710,7 @@ type MitigationRequest struct {
 
 func (x *MitigationRequest) Reset() {
 	*x = MitigationRequest{}
-	mi := &file_kubona_proto_msgTypes[16]
+	mi := &file_kubona_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1643,7 +1722,7 @@ func (x *MitigationRequest) String() string {
 func (*MitigationRequest) ProtoMessage() {}
 
 func (x *MitigationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[16]
+	mi := &file_kubona_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1656,7 +1735,7 @@ func (x *MitigationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MitigationRequest.ProtoReflect.Descriptor instead.
 func (*MitigationRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{16}
+	return file_kubona_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *MitigationRequest) GetQasm() string {
@@ -1720,7 +1799,7 @@ type MitigationResponse struct {
 
 func (x *MitigationResponse) Reset() {
 	*x = MitigationResponse{}
-	mi := &file_kubona_proto_msgTypes[17]
+	mi := &file_kubona_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1732,7 +1811,7 @@ func (x *MitigationResponse) String() string {
 func (*MitigationResponse) ProtoMessage() {}
 
 func (x *MitigationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[17]
+	mi := &file_kubona_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1745,7 +1824,7 @@ func (x *MitigationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MitigationResponse.ProtoReflect.Descriptor instead.
 func (*MitigationResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{17}
+	return file_kubona_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *MitigationResponse) GetSuccess() bool {
@@ -1820,7 +1899,7 @@ type ChemistryADMETRequest struct {
 
 func (x *ChemistryADMETRequest) Reset() {
 	*x = ChemistryADMETRequest{}
-	mi := &file_kubona_proto_msgTypes[18]
+	mi := &file_kubona_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1832,7 +1911,7 @@ func (x *ChemistryADMETRequest) String() string {
 func (*ChemistryADMETRequest) ProtoMessage() {}
 
 func (x *ChemistryADMETRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[18]
+	mi := &file_kubona_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1845,7 +1924,7 @@ func (x *ChemistryADMETRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChemistryADMETRequest.ProtoReflect.Descriptor instead.
 func (*ChemistryADMETRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{18}
+	return file_kubona_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ChemistryADMETRequest) GetSmiles() string {
@@ -1866,7 +1945,7 @@ type ChemistryADMETResponse struct {
 
 func (x *ChemistryADMETResponse) Reset() {
 	*x = ChemistryADMETResponse{}
-	mi := &file_kubona_proto_msgTypes[19]
+	mi := &file_kubona_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1878,7 +1957,7 @@ func (x *ChemistryADMETResponse) String() string {
 func (*ChemistryADMETResponse) ProtoMessage() {}
 
 func (x *ChemistryADMETResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[19]
+	mi := &file_kubona_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1891,7 +1970,7 @@ func (x *ChemistryADMETResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChemistryADMETResponse.ProtoReflect.Descriptor instead.
 func (*ChemistryADMETResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{19}
+	return file_kubona_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ChemistryADMETResponse) GetSuccess() bool {
@@ -1925,7 +2004,7 @@ type DiscoveryCandidate struct {
 
 func (x *DiscoveryCandidate) Reset() {
 	*x = DiscoveryCandidate{}
-	mi := &file_kubona_proto_msgTypes[20]
+	mi := &file_kubona_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1937,7 +2016,7 @@ func (x *DiscoveryCandidate) String() string {
 func (*DiscoveryCandidate) ProtoMessage() {}
 
 func (x *DiscoveryCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[20]
+	mi := &file_kubona_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1950,7 +2029,7 @@ func (x *DiscoveryCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryCandidate.ProtoReflect.Descriptor instead.
 func (*DiscoveryCandidate) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{20}
+	return file_kubona_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DiscoveryCandidate) GetName() string {
@@ -1977,7 +2056,7 @@ type DiscoveryPipelineRequest struct {
 
 func (x *DiscoveryPipelineRequest) Reset() {
 	*x = DiscoveryPipelineRequest{}
-	mi := &file_kubona_proto_msgTypes[21]
+	mi := &file_kubona_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1989,7 +2068,7 @@ func (x *DiscoveryPipelineRequest) String() string {
 func (*DiscoveryPipelineRequest) ProtoMessage() {}
 
 func (x *DiscoveryPipelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[21]
+	mi := &file_kubona_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2002,7 +2081,7 @@ func (x *DiscoveryPipelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryPipelineRequest.ProtoReflect.Descriptor instead.
 func (*DiscoveryPipelineRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{21}
+	return file_kubona_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DiscoveryPipelineRequest) GetTarget() string {
@@ -2030,7 +2109,7 @@ type DiscoveryPipelineResponse struct {
 
 func (x *DiscoveryPipelineResponse) Reset() {
 	*x = DiscoveryPipelineResponse{}
-	mi := &file_kubona_proto_msgTypes[22]
+	mi := &file_kubona_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2042,7 +2121,7 @@ func (x *DiscoveryPipelineResponse) String() string {
 func (*DiscoveryPipelineResponse) ProtoMessage() {}
 
 func (x *DiscoveryPipelineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[22]
+	mi := &file_kubona_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2055,7 +2134,7 @@ func (x *DiscoveryPipelineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryPipelineResponse.ProtoReflect.Descriptor instead.
 func (*DiscoveryPipelineResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{22}
+	return file_kubona_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DiscoveryPipelineResponse) GetSuccess() bool {
@@ -2094,7 +2173,7 @@ type CodesignRequest struct {
 
 func (x *CodesignRequest) Reset() {
 	*x = CodesignRequest{}
-	mi := &file_kubona_proto_msgTypes[23]
+	mi := &file_kubona_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2106,7 +2185,7 @@ func (x *CodesignRequest) String() string {
 func (*CodesignRequest) ProtoMessage() {}
 
 func (x *CodesignRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[23]
+	mi := &file_kubona_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2119,7 +2198,7 @@ func (x *CodesignRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodesignRequest.ProtoReflect.Descriptor instead.
 func (*CodesignRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{23}
+	return file_kubona_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CodesignRequest) GetOperation() string {
@@ -2147,7 +2226,7 @@ type CodesignResponse struct {
 
 func (x *CodesignResponse) Reset() {
 	*x = CodesignResponse{}
-	mi := &file_kubona_proto_msgTypes[24]
+	mi := &file_kubona_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2159,7 +2238,7 @@ func (x *CodesignResponse) String() string {
 func (*CodesignResponse) ProtoMessage() {}
 
 func (x *CodesignResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[24]
+	mi := &file_kubona_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2172,7 +2251,7 @@ func (x *CodesignResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodesignResponse.ProtoReflect.Descriptor instead.
 func (*CodesignResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{24}
+	return file_kubona_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CodesignResponse) GetSuccess() bool {
@@ -2210,7 +2289,7 @@ type ManuscriptRequest struct {
 
 func (x *ManuscriptRequest) Reset() {
 	*x = ManuscriptRequest{}
-	mi := &file_kubona_proto_msgTypes[25]
+	mi := &file_kubona_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2222,7 +2301,7 @@ func (x *ManuscriptRequest) String() string {
 func (*ManuscriptRequest) ProtoMessage() {}
 
 func (x *ManuscriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[25]
+	mi := &file_kubona_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2235,7 +2314,7 @@ func (x *ManuscriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManuscriptRequest.ProtoReflect.Descriptor instead.
 func (*ManuscriptRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{25}
+	return file_kubona_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ManuscriptRequest) GetSessionId() string {
@@ -2263,7 +2342,7 @@ type ManuscriptArtifact struct {
 
 func (x *ManuscriptArtifact) Reset() {
 	*x = ManuscriptArtifact{}
-	mi := &file_kubona_proto_msgTypes[26]
+	mi := &file_kubona_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2275,7 +2354,7 @@ func (x *ManuscriptArtifact) String() string {
 func (*ManuscriptArtifact) ProtoMessage() {}
 
 func (x *ManuscriptArtifact) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[26]
+	mi := &file_kubona_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2288,7 +2367,7 @@ func (x *ManuscriptArtifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManuscriptArtifact.ProtoReflect.Descriptor instead.
 func (*ManuscriptArtifact) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{26}
+	return file_kubona_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ManuscriptArtifact) GetName() string {
@@ -2326,7 +2405,7 @@ type ManuscriptResponse struct {
 
 func (x *ManuscriptResponse) Reset() {
 	*x = ManuscriptResponse{}
-	mi := &file_kubona_proto_msgTypes[27]
+	mi := &file_kubona_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2338,7 +2417,7 @@ func (x *ManuscriptResponse) String() string {
 func (*ManuscriptResponse) ProtoMessage() {}
 
 func (x *ManuscriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[27]
+	mi := &file_kubona_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2351,7 +2430,7 @@ func (x *ManuscriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManuscriptResponse.ProtoReflect.Descriptor instead.
 func (*ManuscriptResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{27}
+	return file_kubona_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ManuscriptResponse) GetOk() bool {
@@ -2431,7 +2510,7 @@ type QuantumSubmitRequest struct {
 
 func (x *QuantumSubmitRequest) Reset() {
 	*x = QuantumSubmitRequest{}
-	mi := &file_kubona_proto_msgTypes[28]
+	mi := &file_kubona_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2443,7 +2522,7 @@ func (x *QuantumSubmitRequest) String() string {
 func (*QuantumSubmitRequest) ProtoMessage() {}
 
 func (x *QuantumSubmitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[28]
+	mi := &file_kubona_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2456,7 +2535,7 @@ func (x *QuantumSubmitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuantumSubmitRequest.ProtoReflect.Descriptor instead.
 func (*QuantumSubmitRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{28}
+	return file_kubona_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *QuantumSubmitRequest) GetQasm() string {
@@ -2575,7 +2654,7 @@ type QuantumSubmitResponse struct {
 
 func (x *QuantumSubmitResponse) Reset() {
 	*x = QuantumSubmitResponse{}
-	mi := &file_kubona_proto_msgTypes[29]
+	mi := &file_kubona_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2587,7 +2666,7 @@ func (x *QuantumSubmitResponse) String() string {
 func (*QuantumSubmitResponse) ProtoMessage() {}
 
 func (x *QuantumSubmitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[29]
+	mi := &file_kubona_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2600,7 +2679,7 @@ func (x *QuantumSubmitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuantumSubmitResponse.ProtoReflect.Descriptor instead.
 func (*QuantumSubmitResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{29}
+	return file_kubona_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *QuantumSubmitResponse) GetOk() bool {
@@ -2670,7 +2749,7 @@ type QuantumJobStatusRequest struct {
 
 func (x *QuantumJobStatusRequest) Reset() {
 	*x = QuantumJobStatusRequest{}
-	mi := &file_kubona_proto_msgTypes[30]
+	mi := &file_kubona_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2682,7 +2761,7 @@ func (x *QuantumJobStatusRequest) String() string {
 func (*QuantumJobStatusRequest) ProtoMessage() {}
 
 func (x *QuantumJobStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[30]
+	mi := &file_kubona_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2695,7 +2774,7 @@ func (x *QuantumJobStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuantumJobStatusRequest.ProtoReflect.Descriptor instead.
 func (*QuantumJobStatusRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{30}
+	return file_kubona_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *QuantumJobStatusRequest) GetJobId() string {
@@ -2734,7 +2813,7 @@ type QuantumJobStatusResponse struct {
 
 func (x *QuantumJobStatusResponse) Reset() {
 	*x = QuantumJobStatusResponse{}
-	mi := &file_kubona_proto_msgTypes[31]
+	mi := &file_kubona_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2746,7 +2825,7 @@ func (x *QuantumJobStatusResponse) String() string {
 func (*QuantumJobStatusResponse) ProtoMessage() {}
 
 func (x *QuantumJobStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[31]
+	mi := &file_kubona_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2759,7 +2838,7 @@ func (x *QuantumJobStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuantumJobStatusResponse.ProtoReflect.Descriptor instead.
 func (*QuantumJobStatusResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{31}
+	return file_kubona_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *QuantumJobStatusResponse) GetOk() bool {
@@ -2823,7 +2902,7 @@ type QuantumCancelRequest struct {
 
 func (x *QuantumCancelRequest) Reset() {
 	*x = QuantumCancelRequest{}
-	mi := &file_kubona_proto_msgTypes[32]
+	mi := &file_kubona_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2835,7 +2914,7 @@ func (x *QuantumCancelRequest) String() string {
 func (*QuantumCancelRequest) ProtoMessage() {}
 
 func (x *QuantumCancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[32]
+	mi := &file_kubona_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2848,7 +2927,7 @@ func (x *QuantumCancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuantumCancelRequest.ProtoReflect.Descriptor instead.
 func (*QuantumCancelRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{32}
+	return file_kubona_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *QuantumCancelRequest) GetJobId() string {
@@ -2895,7 +2974,7 @@ type QuantumCancelResponse struct {
 
 func (x *QuantumCancelResponse) Reset() {
 	*x = QuantumCancelResponse{}
-	mi := &file_kubona_proto_msgTypes[33]
+	mi := &file_kubona_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2907,7 +2986,7 @@ func (x *QuantumCancelResponse) String() string {
 func (*QuantumCancelResponse) ProtoMessage() {}
 
 func (x *QuantumCancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[33]
+	mi := &file_kubona_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2920,7 +2999,7 @@ func (x *QuantumCancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuantumCancelResponse.ProtoReflect.Descriptor instead.
 func (*QuantumCancelResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{33}
+	return file_kubona_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *QuantumCancelResponse) GetOk() bool {
@@ -2972,7 +3051,7 @@ type CanaryRunRequest struct {
 
 func (x *CanaryRunRequest) Reset() {
 	*x = CanaryRunRequest{}
-	mi := &file_kubona_proto_msgTypes[34]
+	mi := &file_kubona_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2984,7 +3063,7 @@ func (x *CanaryRunRequest) String() string {
 func (*CanaryRunRequest) ProtoMessage() {}
 
 func (x *CanaryRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[34]
+	mi := &file_kubona_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2997,7 +3076,7 @@ func (x *CanaryRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CanaryRunRequest.ProtoReflect.Descriptor instead.
 func (*CanaryRunRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{34}
+	return file_kubona_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CanaryRunRequest) GetProviders() []string {
@@ -3025,7 +3104,7 @@ type CanaryRunResponse struct {
 
 func (x *CanaryRunResponse) Reset() {
 	*x = CanaryRunResponse{}
-	mi := &file_kubona_proto_msgTypes[35]
+	mi := &file_kubona_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3037,7 +3116,7 @@ func (x *CanaryRunResponse) String() string {
 func (*CanaryRunResponse) ProtoMessage() {}
 
 func (x *CanaryRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[35]
+	mi := &file_kubona_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3050,7 +3129,7 @@ func (x *CanaryRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CanaryRunResponse.ProtoReflect.Descriptor instead.
 func (*CanaryRunResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{35}
+	return file_kubona_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CanaryRunResponse) GetOk() bool {
@@ -3095,7 +3174,7 @@ type EvidenceEnvelope struct {
 
 func (x *EvidenceEnvelope) Reset() {
 	*x = EvidenceEnvelope{}
-	mi := &file_kubona_proto_msgTypes[36]
+	mi := &file_kubona_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3107,7 +3186,7 @@ func (x *EvidenceEnvelope) String() string {
 func (*EvidenceEnvelope) ProtoMessage() {}
 
 func (x *EvidenceEnvelope) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[36]
+	mi := &file_kubona_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3120,7 +3199,7 @@ func (x *EvidenceEnvelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvidenceEnvelope.ProtoReflect.Descriptor instead.
 func (*EvidenceEnvelope) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{36}
+	return file_kubona_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *EvidenceEnvelope) GetEvidenceId() string {
@@ -3177,7 +3256,7 @@ type WorkflowPlanRequest struct {
 
 func (x *WorkflowPlanRequest) Reset() {
 	*x = WorkflowPlanRequest{}
-	mi := &file_kubona_proto_msgTypes[37]
+	mi := &file_kubona_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3189,7 +3268,7 @@ func (x *WorkflowPlanRequest) String() string {
 func (*WorkflowPlanRequest) ProtoMessage() {}
 
 func (x *WorkflowPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[37]
+	mi := &file_kubona_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3202,7 +3281,7 @@ func (x *WorkflowPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowPlanRequest.ProtoReflect.Descriptor instead.
 func (*WorkflowPlanRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{37}
+	return file_kubona_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *WorkflowPlanRequest) GetWorkflowJson() string {
@@ -3240,7 +3319,7 @@ type WorkflowPlanResponse struct {
 
 func (x *WorkflowPlanResponse) Reset() {
 	*x = WorkflowPlanResponse{}
-	mi := &file_kubona_proto_msgTypes[38]
+	mi := &file_kubona_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3252,7 +3331,7 @@ func (x *WorkflowPlanResponse) String() string {
 func (*WorkflowPlanResponse) ProtoMessage() {}
 
 func (x *WorkflowPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[38]
+	mi := &file_kubona_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3265,7 +3344,7 @@ func (x *WorkflowPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowPlanResponse.ProtoReflect.Descriptor instead.
 func (*WorkflowPlanResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{38}
+	return file_kubona_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *WorkflowPlanResponse) GetOk() bool {
@@ -3327,7 +3406,7 @@ type WorkflowRunRequest struct {
 
 func (x *WorkflowRunRequest) Reset() {
 	*x = WorkflowRunRequest{}
-	mi := &file_kubona_proto_msgTypes[39]
+	mi := &file_kubona_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3339,7 +3418,7 @@ func (x *WorkflowRunRequest) String() string {
 func (*WorkflowRunRequest) ProtoMessage() {}
 
 func (x *WorkflowRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[39]
+	mi := &file_kubona_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3352,7 +3431,7 @@ func (x *WorkflowRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunRequest.ProtoReflect.Descriptor instead.
 func (*WorkflowRunRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{39}
+	return file_kubona_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *WorkflowRunRequest) GetWorkflowJson() string {
@@ -3434,7 +3513,7 @@ type WorkflowRunResponse struct {
 
 func (x *WorkflowRunResponse) Reset() {
 	*x = WorkflowRunResponse{}
-	mi := &file_kubona_proto_msgTypes[40]
+	mi := &file_kubona_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3446,7 +3525,7 @@ func (x *WorkflowRunResponse) String() string {
 func (*WorkflowRunResponse) ProtoMessage() {}
 
 func (x *WorkflowRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[40]
+	mi := &file_kubona_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3459,7 +3538,7 @@ func (x *WorkflowRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunResponse.ProtoReflect.Descriptor instead.
 func (*WorkflowRunResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{40}
+	return file_kubona_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *WorkflowRunResponse) GetOk() bool {
@@ -3537,7 +3616,7 @@ type WorkflowStepRequest struct {
 
 func (x *WorkflowStepRequest) Reset() {
 	*x = WorkflowStepRequest{}
-	mi := &file_kubona_proto_msgTypes[41]
+	mi := &file_kubona_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3549,7 +3628,7 @@ func (x *WorkflowStepRequest) String() string {
 func (*WorkflowStepRequest) ProtoMessage() {}
 
 func (x *WorkflowStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[41]
+	mi := &file_kubona_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3562,7 +3641,7 @@ func (x *WorkflowStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowStepRequest.ProtoReflect.Descriptor instead.
 func (*WorkflowStepRequest) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{41}
+	return file_kubona_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *WorkflowStepRequest) GetStepJson() string {
@@ -3642,7 +3721,7 @@ type WorkflowStepResponse struct {
 
 func (x *WorkflowStepResponse) Reset() {
 	*x = WorkflowStepResponse{}
-	mi := &file_kubona_proto_msgTypes[42]
+	mi := &file_kubona_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3654,7 +3733,7 @@ func (x *WorkflowStepResponse) String() string {
 func (*WorkflowStepResponse) ProtoMessage() {}
 
 func (x *WorkflowStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kubona_proto_msgTypes[42]
+	mi := &file_kubona_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3667,7 +3746,7 @@ func (x *WorkflowStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowStepResponse.ProtoReflect.Descriptor instead.
 func (*WorkflowStepResponse) Descriptor() ([]byte, []int) {
-	return file_kubona_proto_rawDescGZIP(), []int{42}
+	return file_kubona_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *WorkflowStepResponse) GetOk() bool {
@@ -3859,7 +3938,14 @@ const file_kubona_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x1f\n" +
 	"\vresult_json\x18\x03 \x01(\tR\n" +
-	"resultJson\"\xd3\x01\n" +
+	"resultJson\"\xa5\x01\n" +
+	"\x0fExperimentEvent\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\x05R\bsequence\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\tR\x05stage\x12\x1a\n" +
+	"\bprogress\x18\x03 \x01(\x01R\bprogress\x12\x1f\n" +
+	"\vresult_json\x18\x04 \x01(\tR\n" +
+	"resultJson\x12#\n" +
+	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\"\xd3\x01\n" +
 	"\x11MitigationRequest\x12\x12\n" +
 	"\x04qasm\x18\x01 \x01(\tR\x04qasm\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12#\n" +
@@ -4062,7 +4148,7 @@ const file_kubona_proto_rawDesc = "" +
 	"\x18DEGRADATION_QPU_HARDWARE\x10\x01\x12\x1d\n" +
 	"\x19DEGRADATION_AER_NOISE_SIM\x10\x02\x12\x1f\n" +
 	"\x1bDEGRADATION_STATEVECTOR_SIM\x10\x03\x12\"\n" +
-	"\x1eDEGRADATION_CLASSICAL_FALLBACK\x10\x042\x8c\f\n" +
+	"\x1eDEGRADATION_CLASSICAL_FALLBACK\x10\x042\xd6\f\n" +
 	"\x14QuantumBridgeService\x12S\n" +
 	"\x0eExecuteCircuit\x12\x1f.kubona.CircuitExecutionRequest\x1a .kubona.CircuitExecutionResponse\x12C\n" +
 	"\n" +
@@ -4079,7 +4165,8 @@ const file_kubona_proto_rawDesc = "" +
 	"\x10QuantumJobStatus\x12\x1f.kubona.QuantumJobStatusRequest\x1a .kubona.QuantumJobStatusResponse\x12L\n" +
 	"\rQuantumCancel\x12\x1c.kubona.QuantumCancelRequest\x1a\x1d.kubona.QuantumCancelResponse\x12@\n" +
 	"\tRunCanary\x12\x18.kubona.CanaryRunRequest\x1a\x19.kubona.CanaryRunResponse\x12F\n" +
-	"\rRunExperiment\x12\x19.kubona.ExperimentRequest\x1a\x1a.kubona.ExperimentResponse\x12J\n" +
+	"\rRunExperiment\x12\x19.kubona.ExperimentRequest\x1a\x1a.kubona.ExperimentResponse\x12H\n" +
+	"\x10StreamExperiment\x12\x19.kubona.ExperimentRequest\x1a\x17.kubona.ExperimentEvent0\x01\x12J\n" +
 	"\x11ComposeManuscript\x12\x19.kubona.ManuscriptRequest\x1a\x1a.kubona.ManuscriptResponse\x12I\n" +
 	"\fWorkflowPlan\x12\x1b.kubona.WorkflowPlanRequest\x1a\x1c.kubona.WorkflowPlanResponse\x12F\n" +
 	"\vWorkflowRun\x12\x1a.kubona.WorkflowRunRequest\x1a\x1b.kubona.WorkflowRunResponse\x12L\n" +
@@ -4098,7 +4185,7 @@ func file_kubona_proto_rawDescGZIP() []byte {
 }
 
 var file_kubona_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kubona_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_kubona_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
 var file_kubona_proto_goTypes = []any{
 	(JobStatus)(0),                      // 0: kubona.JobStatus
 	(DegradationLevel)(0),               // 1: kubona.DegradationLevel
@@ -4118,84 +4205,87 @@ var file_kubona_proto_goTypes = []any{
 	(*QuantumKrylovResponse)(nil),       // 15: kubona.QuantumKrylovResponse
 	(*ExperimentRequest)(nil),           // 16: kubona.ExperimentRequest
 	(*ExperimentResponse)(nil),          // 17: kubona.ExperimentResponse
-	(*MitigationRequest)(nil),           // 18: kubona.MitigationRequest
-	(*MitigationResponse)(nil),          // 19: kubona.MitigationResponse
-	(*ChemistryADMETRequest)(nil),       // 20: kubona.ChemistryADMETRequest
-	(*ChemistryADMETResponse)(nil),      // 21: kubona.ChemistryADMETResponse
-	(*DiscoveryCandidate)(nil),          // 22: kubona.DiscoveryCandidate
-	(*DiscoveryPipelineRequest)(nil),    // 23: kubona.DiscoveryPipelineRequest
-	(*DiscoveryPipelineResponse)(nil),   // 24: kubona.DiscoveryPipelineResponse
-	(*CodesignRequest)(nil),             // 25: kubona.CodesignRequest
-	(*CodesignResponse)(nil),            // 26: kubona.CodesignResponse
-	(*ManuscriptRequest)(nil),           // 27: kubona.ManuscriptRequest
-	(*ManuscriptArtifact)(nil),          // 28: kubona.ManuscriptArtifact
-	(*ManuscriptResponse)(nil),          // 29: kubona.ManuscriptResponse
-	(*QuantumSubmitRequest)(nil),        // 30: kubona.QuantumSubmitRequest
-	(*QuantumSubmitResponse)(nil),       // 31: kubona.QuantumSubmitResponse
-	(*QuantumJobStatusRequest)(nil),     // 32: kubona.QuantumJobStatusRequest
-	(*QuantumJobStatusResponse)(nil),    // 33: kubona.QuantumJobStatusResponse
-	(*QuantumCancelRequest)(nil),        // 34: kubona.QuantumCancelRequest
-	(*QuantumCancelResponse)(nil),       // 35: kubona.QuantumCancelResponse
-	(*CanaryRunRequest)(nil),            // 36: kubona.CanaryRunRequest
-	(*CanaryRunResponse)(nil),           // 37: kubona.CanaryRunResponse
-	(*EvidenceEnvelope)(nil),            // 38: kubona.EvidenceEnvelope
-	(*WorkflowPlanRequest)(nil),         // 39: kubona.WorkflowPlanRequest
-	(*WorkflowPlanResponse)(nil),        // 40: kubona.WorkflowPlanResponse
-	(*WorkflowRunRequest)(nil),          // 41: kubona.WorkflowRunRequest
-	(*WorkflowRunResponse)(nil),         // 42: kubona.WorkflowRunResponse
-	(*WorkflowStepRequest)(nil),         // 43: kubona.WorkflowStepRequest
-	(*WorkflowStepResponse)(nil),        // 44: kubona.WorkflowStepResponse
-	nil,                                 // 45: kubona.CircuitExecutionResponse.CountsEntry
-	nil,                                 // 46: kubona.LiteratureGroundingResponse.OutagesEntry
+	(*ExperimentEvent)(nil),             // 18: kubona.ExperimentEvent
+	(*MitigationRequest)(nil),           // 19: kubona.MitigationRequest
+	(*MitigationResponse)(nil),          // 20: kubona.MitigationResponse
+	(*ChemistryADMETRequest)(nil),       // 21: kubona.ChemistryADMETRequest
+	(*ChemistryADMETResponse)(nil),      // 22: kubona.ChemistryADMETResponse
+	(*DiscoveryCandidate)(nil),          // 23: kubona.DiscoveryCandidate
+	(*DiscoveryPipelineRequest)(nil),    // 24: kubona.DiscoveryPipelineRequest
+	(*DiscoveryPipelineResponse)(nil),   // 25: kubona.DiscoveryPipelineResponse
+	(*CodesignRequest)(nil),             // 26: kubona.CodesignRequest
+	(*CodesignResponse)(nil),            // 27: kubona.CodesignResponse
+	(*ManuscriptRequest)(nil),           // 28: kubona.ManuscriptRequest
+	(*ManuscriptArtifact)(nil),          // 29: kubona.ManuscriptArtifact
+	(*ManuscriptResponse)(nil),          // 30: kubona.ManuscriptResponse
+	(*QuantumSubmitRequest)(nil),        // 31: kubona.QuantumSubmitRequest
+	(*QuantumSubmitResponse)(nil),       // 32: kubona.QuantumSubmitResponse
+	(*QuantumJobStatusRequest)(nil),     // 33: kubona.QuantumJobStatusRequest
+	(*QuantumJobStatusResponse)(nil),    // 34: kubona.QuantumJobStatusResponse
+	(*QuantumCancelRequest)(nil),        // 35: kubona.QuantumCancelRequest
+	(*QuantumCancelResponse)(nil),       // 36: kubona.QuantumCancelResponse
+	(*CanaryRunRequest)(nil),            // 37: kubona.CanaryRunRequest
+	(*CanaryRunResponse)(nil),           // 38: kubona.CanaryRunResponse
+	(*EvidenceEnvelope)(nil),            // 39: kubona.EvidenceEnvelope
+	(*WorkflowPlanRequest)(nil),         // 40: kubona.WorkflowPlanRequest
+	(*WorkflowPlanResponse)(nil),        // 41: kubona.WorkflowPlanResponse
+	(*WorkflowRunRequest)(nil),          // 42: kubona.WorkflowRunRequest
+	(*WorkflowRunResponse)(nil),         // 43: kubona.WorkflowRunResponse
+	(*WorkflowStepRequest)(nil),         // 44: kubona.WorkflowStepRequest
+	(*WorkflowStepResponse)(nil),        // 45: kubona.WorkflowStepResponse
+	nil,                                 // 46: kubona.CircuitExecutionResponse.CountsEntry
+	nil,                                 // 47: kubona.LiteratureGroundingResponse.OutagesEntry
 }
 var file_kubona_proto_depIdxs = []int32{
 	1,  // 0: kubona.CircuitExecutionResponse.degradation_level:type_name -> kubona.DegradationLevel
-	45, // 1: kubona.CircuitExecutionResponse.counts:type_name -> kubona.CircuitExecutionResponse.CountsEntry
+	46, // 1: kubona.CircuitExecutionResponse.counts:type_name -> kubona.CircuitExecutionResponse.CountsEntry
 	5,  // 2: kubona.CircuitCutResponse.fragments:type_name -> kubona.SubcircuitFragment
 	12, // 3: kubona.LiteratureGroundingResponse.records:type_name -> kubona.LiteratureRecord
-	46, // 4: kubona.LiteratureGroundingResponse.outages:type_name -> kubona.LiteratureGroundingResponse.OutagesEntry
-	22, // 5: kubona.DiscoveryPipelineRequest.candidates:type_name -> kubona.DiscoveryCandidate
-	28, // 6: kubona.ManuscriptResponse.artifacts:type_name -> kubona.ManuscriptArtifact
+	47, // 4: kubona.LiteratureGroundingResponse.outages:type_name -> kubona.LiteratureGroundingResponse.OutagesEntry
+	23, // 5: kubona.DiscoveryPipelineRequest.candidates:type_name -> kubona.DiscoveryCandidate
+	29, // 6: kubona.ManuscriptResponse.artifacts:type_name -> kubona.ManuscriptArtifact
 	2,  // 7: kubona.QuantumBridgeService.ExecuteCircuit:input_type -> kubona.CircuitExecutionRequest
 	4,  // 8: kubona.QuantumBridgeService.CutCircuit:input_type -> kubona.CircuitCutRequest
 	7,  // 9: kubona.QuantumBridgeService.ComputeClassicalAnchor:input_type -> kubona.ClassicalAnchorRequest
 	9,  // 10: kubona.QuantumBridgeService.EvaluateWavefunction:input_type -> kubona.ClaimEvaluationRequest
 	11, // 11: kubona.QuantumBridgeService.GroundLiterature:input_type -> kubona.LiteratureGroundingRequest
 	14, // 12: kubona.QuantumBridgeService.ExecuteQuantumKrylov:input_type -> kubona.QuantumKrylovRequest
-	18, // 13: kubona.QuantumBridgeService.MitigateCircuit:input_type -> kubona.MitigationRequest
-	20, // 14: kubona.QuantumBridgeService.EvaluateMolecularADMET:input_type -> kubona.ChemistryADMETRequest
-	23, // 15: kubona.QuantumBridgeService.EvaluateDiscoveryPipeline:input_type -> kubona.DiscoveryPipelineRequest
-	25, // 16: kubona.QuantumBridgeService.EvaluateCodesign:input_type -> kubona.CodesignRequest
-	30, // 17: kubona.QuantumBridgeService.QuantumSubmit:input_type -> kubona.QuantumSubmitRequest
-	32, // 18: kubona.QuantumBridgeService.QuantumJobStatus:input_type -> kubona.QuantumJobStatusRequest
-	34, // 19: kubona.QuantumBridgeService.QuantumCancel:input_type -> kubona.QuantumCancelRequest
-	36, // 20: kubona.QuantumBridgeService.RunCanary:input_type -> kubona.CanaryRunRequest
+	19, // 13: kubona.QuantumBridgeService.MitigateCircuit:input_type -> kubona.MitigationRequest
+	21, // 14: kubona.QuantumBridgeService.EvaluateMolecularADMET:input_type -> kubona.ChemistryADMETRequest
+	24, // 15: kubona.QuantumBridgeService.EvaluateDiscoveryPipeline:input_type -> kubona.DiscoveryPipelineRequest
+	26, // 16: kubona.QuantumBridgeService.EvaluateCodesign:input_type -> kubona.CodesignRequest
+	31, // 17: kubona.QuantumBridgeService.QuantumSubmit:input_type -> kubona.QuantumSubmitRequest
+	33, // 18: kubona.QuantumBridgeService.QuantumJobStatus:input_type -> kubona.QuantumJobStatusRequest
+	35, // 19: kubona.QuantumBridgeService.QuantumCancel:input_type -> kubona.QuantumCancelRequest
+	37, // 20: kubona.QuantumBridgeService.RunCanary:input_type -> kubona.CanaryRunRequest
 	16, // 21: kubona.QuantumBridgeService.RunExperiment:input_type -> kubona.ExperimentRequest
-	27, // 22: kubona.QuantumBridgeService.ComposeManuscript:input_type -> kubona.ManuscriptRequest
-	39, // 23: kubona.QuantumBridgeService.WorkflowPlan:input_type -> kubona.WorkflowPlanRequest
-	41, // 24: kubona.QuantumBridgeService.WorkflowRun:input_type -> kubona.WorkflowRunRequest
-	43, // 25: kubona.QuantumBridgeService.RunWorkflowStep:input_type -> kubona.WorkflowStepRequest
-	3,  // 26: kubona.QuantumBridgeService.ExecuteCircuit:output_type -> kubona.CircuitExecutionResponse
-	6,  // 27: kubona.QuantumBridgeService.CutCircuit:output_type -> kubona.CircuitCutResponse
-	8,  // 28: kubona.QuantumBridgeService.ComputeClassicalAnchor:output_type -> kubona.ClassicalAnchorResponse
-	10, // 29: kubona.QuantumBridgeService.EvaluateWavefunction:output_type -> kubona.ClaimEvaluationResponse
-	13, // 30: kubona.QuantumBridgeService.GroundLiterature:output_type -> kubona.LiteratureGroundingResponse
-	15, // 31: kubona.QuantumBridgeService.ExecuteQuantumKrylov:output_type -> kubona.QuantumKrylovResponse
-	19, // 32: kubona.QuantumBridgeService.MitigateCircuit:output_type -> kubona.MitigationResponse
-	21, // 33: kubona.QuantumBridgeService.EvaluateMolecularADMET:output_type -> kubona.ChemistryADMETResponse
-	24, // 34: kubona.QuantumBridgeService.EvaluateDiscoveryPipeline:output_type -> kubona.DiscoveryPipelineResponse
-	26, // 35: kubona.QuantumBridgeService.EvaluateCodesign:output_type -> kubona.CodesignResponse
-	31, // 36: kubona.QuantumBridgeService.QuantumSubmit:output_type -> kubona.QuantumSubmitResponse
-	33, // 37: kubona.QuantumBridgeService.QuantumJobStatus:output_type -> kubona.QuantumJobStatusResponse
-	35, // 38: kubona.QuantumBridgeService.QuantumCancel:output_type -> kubona.QuantumCancelResponse
-	37, // 39: kubona.QuantumBridgeService.RunCanary:output_type -> kubona.CanaryRunResponse
-	17, // 40: kubona.QuantumBridgeService.RunExperiment:output_type -> kubona.ExperimentResponse
-	29, // 41: kubona.QuantumBridgeService.ComposeManuscript:output_type -> kubona.ManuscriptResponse
-	40, // 42: kubona.QuantumBridgeService.WorkflowPlan:output_type -> kubona.WorkflowPlanResponse
-	42, // 43: kubona.QuantumBridgeService.WorkflowRun:output_type -> kubona.WorkflowRunResponse
-	44, // 44: kubona.QuantumBridgeService.RunWorkflowStep:output_type -> kubona.WorkflowStepResponse
-	26, // [26:45] is the sub-list for method output_type
-	7,  // [7:26] is the sub-list for method input_type
+	16, // 22: kubona.QuantumBridgeService.StreamExperiment:input_type -> kubona.ExperimentRequest
+	28, // 23: kubona.QuantumBridgeService.ComposeManuscript:input_type -> kubona.ManuscriptRequest
+	40, // 24: kubona.QuantumBridgeService.WorkflowPlan:input_type -> kubona.WorkflowPlanRequest
+	42, // 25: kubona.QuantumBridgeService.WorkflowRun:input_type -> kubona.WorkflowRunRequest
+	44, // 26: kubona.QuantumBridgeService.RunWorkflowStep:input_type -> kubona.WorkflowStepRequest
+	3,  // 27: kubona.QuantumBridgeService.ExecuteCircuit:output_type -> kubona.CircuitExecutionResponse
+	6,  // 28: kubona.QuantumBridgeService.CutCircuit:output_type -> kubona.CircuitCutResponse
+	8,  // 29: kubona.QuantumBridgeService.ComputeClassicalAnchor:output_type -> kubona.ClassicalAnchorResponse
+	10, // 30: kubona.QuantumBridgeService.EvaluateWavefunction:output_type -> kubona.ClaimEvaluationResponse
+	13, // 31: kubona.QuantumBridgeService.GroundLiterature:output_type -> kubona.LiteratureGroundingResponse
+	15, // 32: kubona.QuantumBridgeService.ExecuteQuantumKrylov:output_type -> kubona.QuantumKrylovResponse
+	20, // 33: kubona.QuantumBridgeService.MitigateCircuit:output_type -> kubona.MitigationResponse
+	22, // 34: kubona.QuantumBridgeService.EvaluateMolecularADMET:output_type -> kubona.ChemistryADMETResponse
+	25, // 35: kubona.QuantumBridgeService.EvaluateDiscoveryPipeline:output_type -> kubona.DiscoveryPipelineResponse
+	27, // 36: kubona.QuantumBridgeService.EvaluateCodesign:output_type -> kubona.CodesignResponse
+	32, // 37: kubona.QuantumBridgeService.QuantumSubmit:output_type -> kubona.QuantumSubmitResponse
+	34, // 38: kubona.QuantumBridgeService.QuantumJobStatus:output_type -> kubona.QuantumJobStatusResponse
+	36, // 39: kubona.QuantumBridgeService.QuantumCancel:output_type -> kubona.QuantumCancelResponse
+	38, // 40: kubona.QuantumBridgeService.RunCanary:output_type -> kubona.CanaryRunResponse
+	17, // 41: kubona.QuantumBridgeService.RunExperiment:output_type -> kubona.ExperimentResponse
+	18, // 42: kubona.QuantumBridgeService.StreamExperiment:output_type -> kubona.ExperimentEvent
+	30, // 43: kubona.QuantumBridgeService.ComposeManuscript:output_type -> kubona.ManuscriptResponse
+	41, // 44: kubona.QuantumBridgeService.WorkflowPlan:output_type -> kubona.WorkflowPlanResponse
+	43, // 45: kubona.QuantumBridgeService.WorkflowRun:output_type -> kubona.WorkflowRunResponse
+	45, // 46: kubona.QuantumBridgeService.RunWorkflowStep:output_type -> kubona.WorkflowStepResponse
+	27, // [27:47] is the sub-list for method output_type
+	7,  // [7:27] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -4212,7 +4302,7 @@ func file_kubona_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kubona_proto_rawDesc), len(file_kubona_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   45,
+			NumMessages:   46,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
