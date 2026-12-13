@@ -305,7 +305,10 @@ class ScientificManuscript:
         out.append(r"\usepackage{amsmath,amssymb}")
         out.append(r"\usepackage{graphicx}")
         out.append(r"\usepackage{booktabs}")
-        out.append(r"\usepackage{tabularx}")
+        if venue != "revtex4-2":
+            # REVTeX 4.2 conflicts with array/tabularx in current TeX Live
+            # ('Extra \or'); revtex tables use core p{} columns instead.
+            out.append(r"\usepackage{tabularx}")
         if venue != "revtex4-2":
             # REVTeX pre-defines longtable's starred form; a second load errors.
             out.append(r"\usepackage{longtable}")
@@ -316,7 +319,8 @@ class ScientificManuscript:
             # REVTeX loads natbib itself; a second load is an option clash.
             out.append(r"\usepackage[numbers,sort&compress]{natbib}")
         out.append(r"\usepackage{xcolor}")
-        out.append(r"\usepackage{colortbl}")
+        if venue != "revtex4-2":
+            out.append(r"\usepackage{colortbl}")
         out.append(r"\usepackage{caption}")
         out.append(r"\usepackage{fancyhdr}")
         out.append(r"\usepackage{microtype}")
