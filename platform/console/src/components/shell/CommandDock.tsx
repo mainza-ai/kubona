@@ -466,6 +466,7 @@ export const CommandDock = React.memo(function CommandDock({
             </button>
           </div>
           <MemoryPanel
+            key={sessionId ?? 'none'}
             sessionId={sessionId}
             defaultOpen
             onRetained={() => setRememberedCount((c) => c + 1)}

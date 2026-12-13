@@ -2064,6 +2064,7 @@ export default function Home() {
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
                   <ExperimentPanel
+                    key={currentSessionId || 'none'}
                     sessionId={currentSessionId || null}
                     tenantId={sessions.find((s) => s.id === currentSessionId)?.tenant_id}
                   />
@@ -2219,9 +2220,9 @@ export default function Home() {
                   {settingsSection === 'models' && <LLMSettings />}
                   {settingsSection === 'quantum' && <QuantumSettings />}
                   {settingsSection === 'dispatch' && <QuantumDispatch sessionId={currentSessionId || null} tenantId={sessions.find((s) => s.id === currentSessionId)?.tenant_id} />}
-                  {settingsSection === 'vault' && <VaultLeasePanel sessionId={currentSessionId || undefined} />}
+                  {settingsSection === 'vault' && <VaultLeasePanel key={currentSessionId || 'none'} sessionId={currentSessionId || undefined} />}
                   {settingsSection === 'skills' && <SkillsSettings />}
-                  {settingsSection === 'readiness' && <SystemReadinessPanel sessionId={currentSessionId || null} />}
+                  {settingsSection === 'readiness' && <SystemReadinessPanel key={currentSessionId || 'none'} sessionId={currentSessionId || null} />}
                   {settingsSection === 'appearance' && <AppearanceSettings />}
                 </div>
               )}

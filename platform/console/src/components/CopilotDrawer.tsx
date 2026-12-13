@@ -1189,7 +1189,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
             ))}
           </div>
 
-          <MemoryPanel sessionId={sessionId} />
+          <MemoryPanel key={sessionId ?? 'none'} sessionId={sessionId} />
           <ProposalHistory sessionId={sessionId} />
 
           {approvalNotice && (
