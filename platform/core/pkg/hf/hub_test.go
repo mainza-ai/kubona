@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -230,4 +232,57 @@ func TestHubClientRejectsTraversal(t *testing.T) {
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+func TestHubClientResumesRetainedPartWithRange(t *testing.T) {
+	storage := t.TempDir()
+	body := []byte("0123456789abcdef")
+	partPath := filepath.Join(storage, "Qwen", "test-tiny", "model.gguf") + ".part"
+	if err := os.MkdirAll(filepath.Dir(partPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(partPath, body[:6], 0o644); err != nil {
+		t.Fatalf("seed part: %v", err)
+	}
+	var sawRange string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRange = r.Header.Get("Range")
+		if sawRange != "bytes=6-" {
+			t.Errorf("Range = %q, want bytes=6-", sawRange)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes 6-%d/%d", len(body)-1, len(body)))
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(body)-6))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(body[6:])
+	}))
+	defer srv.Close()
+	oldBase := HFResolveBase
+	HFResolveBase = srv.URL
+	defer func() { HFResolveBase = oldBase }()
+
+	client := NewHubClient(storage)
+	task, err := client.StartDownload("Qwen/test-tiny", "model.gguf")
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		cur, gerr := client.GetDownload(task.TaskID)
+		if gerr == nil && cur != nil && (cur.Status == "completed" || cur.Status == "failed" || cur.Status == "cancelled") {
+			if cur.Status != "completed" {
+				t.Fatalf("download settled %s: %s", cur.Status, cur.Error)
+			}
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	got, err := os.ReadFile(filepath.Join(storage, "Qwen", "test-tiny", "model.gguf"))
+	if err != nil || string(got) != string(body) {
+		t.Fatalf("resumed file = %q (err %v), want full body", got, err)
+	}
+	if sawRange == "" {
+		t.Fatal("no Range header reached the hub")
+	}
 }
