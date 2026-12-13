@@ -31,7 +31,7 @@ function job(id: string, jobType: string, status: string, result?: JobRecord): J
 
 // Poll answers are consumed in order; the last one repeats, so a submission
 // that settles on the first read never blocks the loop.
-function installFetch(routes: { submit: JobRecord; polls: JobRecord[] }) {
+function installFetch(routes: { submit: JobRecord; polls: JobRecord[]; jobs?: JobRecord[] }) {
   const calls: Call[] = [];
   let pollIndex = 0;
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -44,6 +44,9 @@ function installFetch(routes: { submit: JobRecord; polls: JobRecord[] }) {
     });
     if (method === 'POST' && parsed.pathname === '/api/experiments') {
       return ok({ job: routes.submit });
+    }
+    if (method === 'GET' && parsed.pathname === '/api/jobs') {
+      return ok({ jobs: routes.jobs ?? [] });
     }
     if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
       const next = routes.polls[Math.min(pollIndex, routes.polls.length - 1)];
@@ -257,22 +260,51 @@ describe('ExperimentPanel QEC discovery in a real browser', () => {
     expect(text).toContain('indecomposable');
   });
 
-  it('submits qec_memory_sim with Heron-r2 calibration preset and renders LER CI', async () => {
+  it('refuses the Heron preset without a recorded calibration snapshot', async () => {
     const calls = installFetch({
       submit: job('job-qec-sim', 'qec_memory_sim', 'JOB_STATUS_QUEUED'),
       polls: [job('job-qec-sim', 'qec_memory_sim', 'JOB_STATUS_COMPLETED', {
         ler: 0.0125, ci_low: 0.0091, ci_high: 0.0168, d_circ: 3, decoder_latency_us: 42.3, decoder: 'pymatching',
       })],
+      jobs: [],
     });
     const screen = await render(<ExperimentPanel sessionId="s" />);
     await screen.getByLabelText('Experiment kind').selectOptions('qec_memory_sim');
+    await expect.element(screen.getByText(/Heron calibration is unavailable/)).toBeVisible();
     await screen.getByRole('button', { name: /Run experiment/ }).click();
 
     await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
     const spec = submittedSpec(calls);
     expect(spec.kind).toBe('qec_memory_sim');
+    // No fabricated profile: the honest fallback is a real noise model.
+    expect(spec.noise_model).toBe('si1000');
+    expect(spec.calibration).toBeUndefined();
+    expect(spec.calibration_snapshot_id).toBeUndefined();
+  });
+
+  it('submits the recorded Heron calibration snapshot id when the ledger has one', async () => {
+    const calls = installFetch({
+      submit: job('job-qec-sim', 'qec_memory_sim', 'JOB_STATUS_QUEUED'),
+      polls: [job('job-qec-sim', 'qec_memory_sim', 'JOB_STATUS_COMPLETED', {
+        ler: 0.0125, ci_low: 0.0091, ci_high: 0.0168, d_circ: 3, decoder_latency_us: 42.3, decoder: 'pymatching',
+      })],
+      jobs: [job('job-cal', 'qec_memory_sim', 'JOB_STATUS_COMPLETED', {
+        noise: { calibration_snapshot_id: 'cal_real_abc123', name: 'heron_cal' },
+      })],
+    });
+    const screen = await render(<ExperimentPanel sessionId="s" />);
+    await screen.getByLabelText('Experiment kind').selectOptions('qec_memory_sim');
+    const noiseSelect = () => screen.getByLabelText('Noise model').element() as HTMLSelectElement;
+    await expect.poll(() => Array.from(noiseSelect().options).map((o) => o.value).join(',')).toContain('heron_calibration');
+    await screen.getByLabelText('Noise model').selectOptions('heron_calibration');
+    await screen.getByRole('button', { name: /Run experiment/ }).click();
+
+    await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBe(1);
+    const spec = submittedSpec(calls);
     expect(spec.noise_model).toBe('heron_calibration');
-    expect((spec.calibration as Record<string, unknown> | undefined)?.calibration_snapshot_id).toBe('cal_8f65e57d6f49');
+    expect(spec.calibration_snapshot_id).toBe('cal_real_abc123');
+    // The bridge loads the full snapshot from the ledger by id.
+    expect(spec.calibration).toBeUndefined();
 
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 15000 }).toContain('LER 0.0125');
     const text = screen.container.textContent ?? '';
