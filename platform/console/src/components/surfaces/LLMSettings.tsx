@@ -271,6 +271,7 @@ export function LLMSettings() {
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [testPrompt, setTestPrompt] = useState('Confirm you are active and describe how you optimize a VQE ansatz.');
   const [benchProvider, setBenchProvider] = useState('');
+  const [benchRole, setBenchRole] = useState('copilot');
   const [benchModel, setBenchModel] = useState('');
 
   const [saveStatus, setSaveStatus] = useState<string>('');
@@ -771,7 +772,7 @@ export function LLMSettings() {
     setTesting(true);
     setTestResult(null);
     try {
-      const data = await testLLM(testPrompt, 'copilot', {
+      const data = await testLLM(testPrompt, benchRole || 'copilot', {
         provider: benchProvider || undefined,
         model: benchModel.trim() || undefined,
       });
@@ -1854,7 +1855,21 @@ export function LLMSettings() {
         </div>
 
         <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-[180px_220px_1fr_auto] gap-2 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-[170px_170px_200px_1fr_auto] gap-2 items-center">
+            <div>
+              <label htmlFor="llm-benchmark-role" className="sr-only">Benchmark role</label>
+              <select
+                id="llm-benchmark-role"
+                aria-label="Benchmark role"
+                value={benchRole}
+                onChange={(e) => setBenchRole(e.target.value)}
+                className="w-full bg-field border border-border rounded-row px-3 py-2 text-label text-text font-mono focus:outline-none focus:border-info-edge"
+              >
+                {DEFAULT_ROLE_META.map((r) => (
+                  <option key={r.role} value={r.role}>{r.label}</option>
+                ))}
+              </select>
+            </div>
             <div>
               <label htmlFor="llm-benchmark-provider" className="sr-only">Benchmark provider override</label>
               <select
@@ -1928,6 +1943,19 @@ export function LLMSettings() {
                   {typeof testResult.attempt_count === 'number' && (
                     <span>Attempts: <strong className="text-text">{testResult.attempt_count}</strong></span>
                   )}
+                  {(() => {
+                    const caps = (testResult as unknown as { capabilities?: Record<string, unknown> }).capabilities;
+                    if (!caps || typeof caps !== 'object') return null;
+                    const active = Object.entries(caps).filter(([, value]) => value === true).map(([key]) => key);
+                    if (active.length === 0) return null;
+                    return (
+                      <span className="flex flex-wrap gap-1" aria-label="Model capability pills">
+                        {active.map((cap) => (
+                          <span key={cap} className="rounded-chip border border-success-edge bg-success-wash px-1.5 py-0.5 text-[11px] text-success-ink">{cap}</span>
+                        ))}
+                      </span>
+                    );
+                  })()}
                   {typeof testResult.cost_usd === 'number' && (
                     <span>Est: <strong className="text-text">{`$${testResult.cost_usd.toFixed(5)}`}</strong></span>
                   )}
