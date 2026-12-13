@@ -422,7 +422,7 @@ func NewServer(
 		activeAutoloops:       make(map[string]*autoresearch.LoopEngine),
 		skillStore:            skillStore,
 		evalStore:             evals.Store{Dir: evals.DefaultDir()},
-		hfClient:              hf.NewHubClient(""),
+		hfClient:              hf.NewHubClientWithDB("", l.DB()),
 		customAgents:          agents.NewCustomAgentRegistryWithDB(l.DB()),
 		vaultLeases:           newVaultLeases(l.DB()),
 		pqcKeypair:            pqcKey,
@@ -8464,7 +8464,7 @@ func (s *Server) handleHFSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.hfClient == nil {
-		s.hfClient = hf.NewHubClient("")
+		s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 	}
 
 	models, err := s.hfClient.SearchModels(r.Context(), q, library, limit)
@@ -8487,7 +8487,7 @@ func (s *Server) handleHFModelDetails(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.hfClient == nil {
-		s.hfClient = hf.NewHubClient("")
+		s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 	}
 
 	model, err := s.hfClient.GetModelDetails(r.Context(), repoID)
@@ -8503,6 +8503,9 @@ func (s *Server) handleHFModelDetails(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHFDownload(w http.ResponseWriter, r *http.Request) {
+	if s.refuseIfDiskBlocked(w) {
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -8538,7 +8541,7 @@ func (s *Server) handleHFDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.hfClient == nil {
-		s.hfClient = hf.NewHubClient("")
+		s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 	}
 
 	task, err := s.hfClient.StartDownload(req.RepoID, req.Filename)
@@ -8561,7 +8564,7 @@ func (s *Server) handleHFDownload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleHFDownloads(w http.ResponseWriter, r *http.Request) {
 	if s.hfClient == nil {
-		s.hfClient = hf.NewHubClient("")
+		s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 	}
 
 	downloads := s.hfClient.ListDownloads()
@@ -8573,10 +8576,62 @@ func (s *Server) handleHFDownloads(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleHFDownloadAction(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/hf/downloads/")
+	if strings.HasSuffix(path, "/activate") {
+		if r.Method != http.MethodPost {
+			WriteAPIError(w, "method_not_allowed", "activate is POST-only", nil)
+			return
+		}
+		taskID := strings.TrimSuffix(path, "/activate")
+		if s.hfClient == nil {
+			s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
+		}
+		task, err := s.hfClient.GetDownload(taskID)
+		if err != nil {
+			WriteAPIError(w, "not_found", err.Error(), nil)
+			return
+		}
+		if task.Status != "completed" || strings.TrimSpace(task.LocalPath) == "" {
+			WriteAPIError(w, "bad_request", "only a completed download can be activated", nil)
+			return
+		}
+		runtimeURL := strings.TrimRight(strings.TrimSpace(os.Getenv("KUBONA_LOCAL_RUNTIME_URL")), "/")
+		if runtimeURL == "" {
+			WriteAPIError(w, "runtime_not_configured", "set KUBONA_LOCAL_RUNTIME_URL to an Ollama/llama.cpp runtime before activating a model", nil)
+			return
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"model":     task.TaskID,
+			"modelfile": "FROM " + task.LocalPath,
+			"path":      task.LocalPath,
+		})
+		req, rerr := http.NewRequestWithContext(r.Context(), http.MethodPost, runtimeURL+"/api/create", bytes.NewReader(payload))
+		if rerr != nil {
+			WriteAPIError(w, "bad_request", rerr.Error(), nil)
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, derr := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+		if derr != nil {
+			WriteAPIError(w, "runtime_not_configured", "local runtime unreachable: "+derr.Error(), nil)
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			WriteAPIError(w, "runtime_not_configured", fmt.Sprintf("local runtime activation returned HTTP %d", resp.StatusCode), nil)
+			return
+		}
+		_ = s.ledger.AppendEvent("global", "hf_model_activated", map[string]any{"task_id": taskID, "runtime": runtimeURL})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": taskID, "activated": true, "runtime": runtimeURL})
+		return
+	}
 	if strings.HasSuffix(path, "/cancel") {
+		if r.Method != http.MethodPost {
+			WriteAPIError(w, "method_not_allowed", "cancel is POST-only", nil)
+			return
+		}
 		taskID := strings.TrimSuffix(path, "/cancel")
 		if s.hfClient == nil {
-			s.hfClient = hf.NewHubClient("")
+			s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 		}
 		err := s.hfClient.CancelDownload(taskID)
 		if err != nil {
@@ -8596,13 +8651,25 @@ func (s *Server) handleHFDownloadAction(w http.ResponseWriter, r *http.Request) 
 	if strings.HasSuffix(path, "/delete") && r.Method == http.MethodPost {
 		taskID := strings.TrimSuffix(path, "/delete")
 		if s.hfClient == nil {
-			s.hfClient = hf.NewHubClient("")
+			s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 		}
 		if err := s.hfClient.DeleteDownload(taskID); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": taskID, "status": "deleted"})
+		return
+	}
+	if path != "" && !strings.Contains(path, "/") && r.Method == http.MethodGet {
+		if s.hfClient == nil {
+			s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
+		}
+		task, err := s.hfClient.GetDownload(path)
+		if err != nil {
+			WriteAPIError(w, "not_found", err.Error(), nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task": task})
 		return
 	}
 	http.Error(w, "unknown download action", http.StatusNotFound)
