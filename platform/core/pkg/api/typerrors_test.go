@@ -101,8 +101,8 @@ func TestErrorCatalogShape(t *testing.T) {
 			lines++
 		}
 	}
-	if lines != 72 { // header + 71 codes (trailing newline is uncounted)
-		t.Fatalf("catalog must carry header + 71 codes, got %d lines", lines)
+	if lines != 73 { // header + 72 codes (trailing newline is uncounted)
+		t.Fatalf("catalog must carry header + 72 codes, got %d lines", lines)
 	}
 	_ = http.StatusOK
 }
