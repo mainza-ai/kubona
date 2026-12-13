@@ -63,6 +63,7 @@ class AdaptConfig:
     target_mha: float = CHEMICAL_ACCURACY_MHA
     shots: int = 4096
     seed: int = 7
+    cancel_event: Any = None
 
 
 @dataclass
@@ -413,6 +414,8 @@ def run_adapt_vqe(
 
         def objective(x: np.ndarray) -> float:
             nonlocal evaluations, best_opt_x, best_opt_e
+            if cfg.cancel_event is not None and cfg.cancel_event.is_set():
+                raise _AdaptCancelled()
             if time.monotonic() - started > cfg.time_limit_s:
                 raise _AdaptTimeout()
             evaluations += 1
