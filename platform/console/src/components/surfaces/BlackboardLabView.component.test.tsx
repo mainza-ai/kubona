@@ -31,7 +31,7 @@ describe('BlackboardLabView in a real browser (H-03)', () => {
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     });
-    const screen = await render(<BlackboardLabView sessionId="s1" campaignId="c1" />);
+    const screen = await render(<BlackboardLabView sessionId="s1" />);
     await screen.getByLabelText('Cycle proposal domain').selectOptions('chemistry');
     await screen.getByRole('button', { name: /Run Blinded Coordinator Cycle/i }).click();
     await expect.poll(() => posts.length).toBe(1);
