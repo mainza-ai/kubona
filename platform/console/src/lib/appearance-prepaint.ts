@@ -9,7 +9,9 @@ export const APPEARANCE_PREPAINT_SCRIPT = `(() => {
     if (!raw) return;
     const p = JSON.parse(raw);
     const r = document.documentElement;
-    if (p && p.theme === 'light') {
+    const sysDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const wantLight = !!(p && (p.theme === 'light' || (p.theme === 'auto' && !sysDark)));
+    if (wantLight) {
       r.dataset.theme = 'light';
       r.classList.remove('dark');
     } else {

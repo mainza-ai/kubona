@@ -8,7 +8,7 @@ import {
 
 export { APPEARANCE_PREPAINT_SCRIPT, APPEARANCE_STORAGE_KEY };
 
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'light' | 'auto';
 export type AccentTint =
   | 'graphite'
   | 'sky'
@@ -47,7 +47,7 @@ export const TINT_OPTIONS: ReadonlyArray<{ id: AccentTint; label: string; swatch
   { id: 'orchid', label: 'Orchid', swatchVar: 'var(--color-tint-orchid)' },
 ];
 
-const VALID_THEMES = new Set<ThemeMode>(['dark', 'light']);
+const VALID_THEMES = new Set<ThemeMode>(['dark', 'light', 'auto']);
 const VALID_TINTS = new Set<AccentTint>(TINT_OPTIONS.map((t) => t.id));
 const VALID_DENSITY = new Set<DensityMode>(['comfortable', 'compact']);
 
@@ -63,6 +63,23 @@ export function normalizeAppearance(raw: unknown): AppearancePreferences {
   };
 }
 
+/** Resolve a theme mode against the OS preference ("auto" follows it). */
+export function resolveTheme(theme: ThemeMode, systemPrefersDark: boolean): 'dark' | 'light' {
+  if (theme === 'auto') return systemPrefersDark ? 'dark' : 'light';
+  return theme === 'light' ? 'light' : 'dark';
+}
+
+/** The OS dark-mode preference; false when matchMedia is unavailable. */
+export function systemPrefersDark(
+  win: Window | null | undefined = typeof window !== 'undefined' ? window : undefined,
+): boolean {
+  try {
+    return win?.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
 export function loadAppearance(): AppearancePreferences {
   if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_APPEARANCE;
   try {
@@ -76,7 +93,8 @@ export function loadAppearance(): AppearancePreferences {
 
 export function applyAppearanceToDocument(prefs: AppearancePreferences, doc: Document = document): void {
   const root = doc.documentElement;
-  if (prefs.theme === 'light') {
+  const resolved = resolveTheme(prefs.theme, systemPrefersDark(doc.defaultView ?? undefined));
+  if (resolved === 'light') {
     root.dataset.theme = 'light';
     root.classList.remove('dark');
   } else {

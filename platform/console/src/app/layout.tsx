@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { APPEARANCE_PREPAINT_SCRIPT } from "@/lib/appearance-prepaint";
+import { AppearanceSystemWatcher } from "@/components/AppearanceSystemWatcher";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const geistSans = Geist({
@@ -54,6 +55,7 @@ export default function RootLayout({
         {/* Wave-2 a11y: page.tsx owns the single skip link + <main>
             landmarks; this wrapper stays a plain landmark container. */}
         <h1 className="sr-only">Kubona Sovereign Console</h1>
+        <AppearanceSystemWatcher />
         <div id="main-content" tabIndex={-1}><ErrorBoundary>{children}</ErrorBoundary></div>
       </body>
     </html>
