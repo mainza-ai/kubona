@@ -507,7 +507,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                       </div>
                       {supersedeFor === c.claim_id && (
                         <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <input aria-label="Superseding claim id" value={supersedeBy} onChange={(e) => setSupersedeBy(e.target.value)} placeholder="new claim id" className="rounded-control border border-border bg-field px-1.5 py-0.5 text-[11px] font-code" />
+                          <Field label="Superseding claim id" hideLabel value={supersedeBy} onChange={(e) => setSupersedeBy(e.target.value)} placeholder="new claim id" className="w-40" />
                           <Button size="compact" variant="secondary" onClick={() => {
                             if (!supersedeBy.trim()) { setStatusMsg('Superseding claim id is required.'); return; }
                             void setLabClaimStatus(c.claim_id, 'superseded', { reason: 'superseded in Lab Claims Studio', supersededBy: supersedeBy.trim(), actor: 'operator' }).then((res) => {

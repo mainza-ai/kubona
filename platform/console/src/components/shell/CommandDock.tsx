@@ -11,6 +11,7 @@ import { fetchLLMModels, fetchLLMSettings, hasOperatorBearer, saveLLMSettings } 
 import { useDismissiblePopover } from '@/lib/useDismissiblePopover';
 import { useAuthPhase } from '@/domain/auth-state';
 import { ContextReadout } from '../common/ContextReadout';
+import { Select } from '@/components/ui/Forms';
 import { MemoryPanel } from '../MemoryPanel';
 import { OverflowCard } from '../common/OverflowCard';
 import {
@@ -551,18 +552,16 @@ export const CommandDock = React.memo(function CommandDock({
         </div>
       )}
       {agentOptions.length > 0 && (
-        <label className="mb-2 flex items-center gap-1.5 text-[12px] text-muted">
+        <div className="mb-2 flex items-center gap-1.5 text-[12px] text-muted">
           <span>Persona</span>
-          <select
-            aria-label="Copilot persona"
+          <Select
+            label="Copilot persona"
+            hideLabel
             value={agentId}
             onChange={(e) => setAgentId(e.target.value)}
-            className="rounded-control border border-border bg-surface px-1.5 py-0.5 text-[12px] text-text"
-          >
-            <option value="">default copilot</option>
-            {agentOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        </label>
+            options={[{ value: '', label: 'default copilot' }, ...agentOptions.map((a) => ({ value: a.id, label: a.name }))]}
+          />
+        </div>
       )}
       <form
         onSubmit={(event) => {

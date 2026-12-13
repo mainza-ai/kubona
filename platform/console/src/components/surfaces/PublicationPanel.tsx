@@ -1196,19 +1196,23 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 <div className="flex flex-wrap items-end gap-2 rounded-row border border-border bg-card p-2">
                   <label className="text-caption text-muted">
                     <span className="block">Insert citation</span>
-                    <select aria-label="Citation to insert" value={citeKey} onChange={(e) => setCiteKey(e.target.value)} className="mt-0.5 rounded-control border border-border bg-surface px-1.5 py-0.5 text-caption">
-                      <option value="">choose a citation</option>
-                      {selected.manuscript.citations.map((c) => <option key={c.key} value={c.key}>{c.key}</option>)}
-                    </select>
+                    <Select
+                      label="Citation to insert"
+                      hideLabel
+                      value={citeKey}
+                      onChange={(e) => setCiteKey(e.target.value)}
+                      options={[{ value: '', label: 'choose a citation' }, ...selected.manuscript.citations.map((c) => ({ value: c.key, label: c.key }))]}
+                    />
                   </label>
                   <label className="text-caption text-muted">
                     <span className="block">Target</span>
-                    <select aria-label="Citation target section" value={citeTarget} onChange={(e) => setCiteTarget(e.target.value)} className="mt-0.5 rounded-control border border-border bg-surface px-1.5 py-0.5 text-caption">
-                      <option value="abstract">abstract</option>
-                      {(selected.manuscript.sections.length > 0 ? selected.manuscript.sections.map((sec) => sec.slug) : ['introduction', 'methods', 'results', 'discussion']).map((slug) => (
-                        <option key={slug} value={slug}>{slug}</option>
-                      ))}
-                    </select>
+                    <Select
+                      label="Citation target section"
+                      hideLabel
+                      value={citeTarget}
+                      onChange={(e) => setCiteTarget(e.target.value)}
+                      options={[{ value: 'abstract', label: 'abstract' }, ...(selected.manuscript.sections.length > 0 ? selected.manuscript.sections.map((sec) => sec.slug) : ['introduction', 'methods', 'results', 'discussion']).map((slug) => ({ value: slug, label: slug }))]}
+                    />
                   </label>
                   <Button
                     size="compact"

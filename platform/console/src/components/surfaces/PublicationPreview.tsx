@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { TextArea } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
 import {
   downloadManuscriptArtifact,
@@ -420,13 +421,13 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
                 </summary>
                 {editingSection === s.slug ? (
                   <div className="mt-2 space-y-1.5">
-                    <textarea
-                      aria-label={`Edit ${s.title}`}
+                    <TextArea
+                      label={`Edit ${s.title}`}
                       value={sectionDraft}
                       onChange={(e) => setSectionDraft(e.target.value)}
                       rows={12}
                       spellCheck={false}
-                      className="w-full rounded-control border border-border bg-surface p-2 font-mono text-caption text-text"
+                      className="font-mono"
                     />
                     <div className="flex gap-1.5">
                       <Button

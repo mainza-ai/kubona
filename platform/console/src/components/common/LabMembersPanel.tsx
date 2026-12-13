@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Field } from '@/components/ui/Forms';
+import { Field, Select } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { addLabMember, fetchLabMembers, revokeLabMember, type LabMember, type LabMemberRole } from '@/domain/labs';
 import type { Lab } from '@/types';
@@ -85,16 +85,14 @@ export function LabMembersPanel({ labs }: { labs: Lab[] }) {
       <div className="flex flex-wrap items-end gap-1.5">
         <Field label="Member lab" hideLabel value={tenantId} onChange={(e) => setTenantId(e.target.value)} className="w-36" />
         <Field label="Member public key" hideLabel value={pubkey} onChange={(e) => setPubkey(e.target.value)} placeholder="64-hex Ed25519 public key" className="flex-1 min-w-48 font-mono" />
-        <select
-          aria-label="Member role"
+        <Select
+          label="Member role"
+          hideLabel
           value={role}
           onChange={(e) => setRole(e.target.value as LabMemberRole)}
-          className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
-        >
-          {(['owner', 'admin', 'reviewer', 'researcher', 'viewer'] as LabMemberRole[]).map((r) => (
-            <option key={r} value={r}>{r}</option>
-          ))}
-        </select>
+          options={(['owner', 'admin', 'reviewer', 'researcher', 'viewer'] as LabMemberRole[]).map((r) => ({ value: r, label: r }))}
+          className="w-28"
+        />
         <Button size="compact" variant="primary" onClick={() => void add()} disabled={busy}>Add member</Button>
       </div>
       {members.length === 0 ? (

@@ -262,8 +262,8 @@ describe('BlackboardLabView grounding and cycles', () => {
   it('runs the chemistry proposal path', async () => {
     const calls = installFetch();
     const screen = await render(<BlackboardLabView sessionId="s1" />);
-    await expect.poll(() => screen.container.querySelector('[aria-label="Cycle proposal domain"]')).toBeTruthy();
-    await userEvent.selectOptions(screen.container.querySelector('[aria-label="Cycle proposal domain"]') as HTMLSelectElement, 'chemistry');
+    await expect.poll(() => screen.getByLabelText('Cycle proposal domain').element()).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText('Cycle proposal domain').element() as HTMLSelectElement, 'chemistry');
     await userEvent.click(buttonByText(screen.container, 'Run Blinded Coordinator Cycle')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Chemistry proposal ran through');
     const cycle = calls.find((c) => c.path === '/api/lab/cycle');

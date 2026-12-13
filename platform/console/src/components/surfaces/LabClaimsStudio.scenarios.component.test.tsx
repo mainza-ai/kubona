@@ -195,7 +195,7 @@ describe('LabClaimsStudio populated table', () => {
     await userEvent.click(buttonByText(screen.container, 'Close')!);
     await expect.poll(() => screen.container.textContent ?? '').not.toContain('Claim claim_executed_1');
     await userEvent.click(buttonsByText(screen.container, 'Supersede')[0]!);
-    const input = screen.container.querySelector('input[aria-label="Superseding claim id"]') as HTMLInputElement;
+    const input = screen.getByLabelText('Superseding claim id').element() as HTMLInputElement;
     expect(input).toBeTruthy();
     await userEvent.click(buttonByText(screen.container, 'Confirm')!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Superseding claim id is required');

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Field, SearchField, Select, TextArea } from '@/components/ui/Forms';
+import { Checkbox, Field, SearchField, Select, TextArea } from '@/components/ui/Forms';
 import { QuantileDotplot } from '@/components/data/QuantileDotplot';
 import { RobustnessMatrix, type RobustnessCell } from '@/components/data/RobustnessMatrix';
 import {
@@ -228,9 +228,9 @@ function ParityMatrixEditor({ label, raw, n, onChange }: { label: string; raw: s
               <tr key={r}>
                 {Array.from({ length: cols }, (_, c) => (
                   <td key={c} className="p-0.5">
-                    <input
-                      type="checkbox"
-                      aria-label={`${label} row ${r + 1} column ${c + 1}`}
+                    <Checkbox
+                      label={`${label} row ${r + 1} column ${c + 1}`}
+
                       checked={(row[c] ?? 0) === 1}
                       onChange={(e) => {
                         const next = normalized.map((x) => x.slice());

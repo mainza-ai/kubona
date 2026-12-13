@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Forms';
 import { downloadManuscriptArtifact, fetchManuscriptArtifactBlob } from '@/domain/publication';
 
 interface PdfCanvasPreviewProps {
@@ -320,13 +321,14 @@ export function PdfCanvasPreview({ sessionId, manuscriptId, buildHash }: PdfCanv
       </div>
       {state === 'ready' && pageCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" aria-label="PDF find">
-          <input
-            aria-label="Find in PDF"
+          <Field
+            label="Find in PDF"
+            hideLabel
             value={findQuery}
             onChange={(e) => { setFindQuery(e.target.value); setFindHits([]); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(e.shiftKey ? -1 : 1); } }}
             placeholder="Find text…"
-            className="w-40 rounded-control border border-border bg-surface px-2 py-0.5 text-caption"
+            className="w-40"
           />
           <Button size="compact" variant="ghost" onClick={() => runFind(1)}>Find</Button>
           <span className="text-caption font-code text-muted" aria-live="polite">

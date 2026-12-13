@@ -195,8 +195,8 @@ describe('PublicationPanel draft editing', () => {
     await expect.poll(() => fieldByLabel(screen.container, 'Draft title')).toBeTruthy();
     await userEvent.fill(fieldByLabel(screen.container, 'Draft title')!, 'Revised H2 results');
     await userEvent.fill(fieldByLabel(screen.container, 'Draft abstract')!, 'Revised abstract with citation');
-    await userEvent.selectOptions(screen.container.querySelector('[aria-label="Citation to insert"]') as HTMLSelectElement, 'k1');
-    await userEvent.selectOptions(screen.container.querySelector('[aria-label="Citation target section"]') as HTMLSelectElement, 'results');
+    await userEvent.selectOptions(screen.getByLabelText('Citation to insert').element() as HTMLSelectElement, 'k1');
+    await userEvent.selectOptions(screen.getByLabelText('Citation target section').element() as HTMLSelectElement, 'results');
     await userEvent.click(buttonByText(screen.container, 'Insert')!);
     const overrides = Array.from(screen.container.querySelectorAll('summary')).find((s) => (s.textContent ?? '').includes('Narrative section overrides'))!;
     await userEvent.click(overrides);

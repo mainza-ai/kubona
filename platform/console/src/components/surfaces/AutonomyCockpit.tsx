@@ -8,6 +8,7 @@ import { launchJobId, newWriteRequestId, reconcileOperationFull, UNCONFIRMED_LAU
 import { emergencyAbort, launchProposal, mintProposal, fetchLLMSettings, fetchBackendStatus, type BackendStatus, fetchApprovals, fetchToolApprovals, updateSession } from '@/lib/api';
 import { AirGapSwitchRow, useAirGapControl } from '@/components/common/AirGapControl';
 import { Badge } from '@/components/ui/Badge';
+import { Field } from '@/components/ui/Forms';
 import { ApprovalPacketCard } from '@/components/common/ApprovalPacketCard';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { MetasearchPanel } from '@/components/common/MetasearchPanel';
@@ -488,16 +489,7 @@ export function AutonomyCockpit({
                 </div>
                 {session?.id && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <label htmlFor="cockpit-spend-cap" className="text-[12px] font-mono text-muted">Session cap (USD)</label>
-                    <input
-                      id="cockpit-spend-cap"
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={capDraft}
-                      onChange={(e) => setCapDraft(e.target.value)}
-                      className="w-28 rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] font-mono text-text"
-                    />
+                    <Field label="Session cap (USD)" type="number" min={0} step="0.01" value={capDraft} onChange={(e) => setCapDraft(e.target.value)} className="w-28" />
                     <button
                       type="button"
                       disabled={capSaving}

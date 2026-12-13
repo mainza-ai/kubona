@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Forms';
 import {
   Cpu,
   RefreshCw,
@@ -1112,15 +1113,15 @@ export function LLMSettings() {
 
                 <div className="space-y-2.5 text-label">
                   <div className="flex justify-between items-center gap-2 text-muted font-mono text-[12px]">
-                    <label htmlFor={`llm-base-url-${pt}`} className="shrink-0">Base URL:</label>
+                    <span className="shrink-0">Base URL:</span>
                     <div className="flex flex-1 min-w-0 items-center gap-1.5">
-                      <input
-                        id={`llm-base-url-${pt}`}
-                        aria-label={`${pc.name} base URL`}
+                      <Field
+                        label={`${pc.name} base URL`}
+                        hideLabel
                         value={pc.base_url || ''}
                         onChange={(e) => setProvider(pt, { base_url: e.target.value })}
                         placeholder={defaultURL || 'https://...'}
-                        className="flex-1 min-w-0 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono focus:border-info-edge focus:outline-none"
+                        className="flex-1 min-w-0"
                       />
                       {urlChangedFromDefault && (
                         <button

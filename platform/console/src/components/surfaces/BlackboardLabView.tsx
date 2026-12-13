@@ -331,15 +331,13 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <select
-            aria-label="Cycle proposal domain"
+          <Select
+            label="Cycle proposal domain"
+            hideLabel
             value={cycleDomain}
             onChange={(e) => setCycleDomain(e.target.value as 'qec' | 'chemistry')}
-            className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
-          >
-            <option value="qec">QEC proposals</option>
-            <option value="chemistry">Chemistry (VQE) proposal</option>
-          </select>
+            options={[{ value: 'qec', label: 'QEC proposals' }, { value: 'chemistry', label: 'Chemistry (VQE) proposal' }]}
+          />
           <Button size="compact" variant="primary" pending={busy} disabled={!sessionId} onClick={() => void handleRunCycle()}>
             Run Blinded Coordinator Cycle
           </Button>

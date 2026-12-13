@@ -18,7 +18,7 @@ import {
   type BibliographyEntry,
 } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
-import { Field, Select } from '@/components/ui/Forms';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
 
 type LitSource = 'all' | 'arxiv' | 'openalex' | 'lacuna';
 type LitSort = 'relevance' | 'citations' | 'year';
@@ -524,15 +524,13 @@ export function LiteraturePanel({
         <div className="rounded-row border border-border bg-card p-2.5 space-y-2" data-testid="bibliography-tools">
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
             <label htmlFor="lit-target-draft" className="text-muted">Target draft</label>
-            <select
-              id="lit-target-draft"
+            <Select
+              label="Target draft"
+              hideLabel
               value={targetDraftId}
               onChange={(e) => setTargetDraftId(e.target.value)}
-              className="rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] text-text"
-            >
-              <option value="">First editable draft</option>
-              {drafts.map((d) => <option key={d.id} value={d.id}>{d.title || d.id.slice(0, 8)}</option>)}
-            </select>
+              options={[{ value: '', label: 'First editable draft' }, ...drafts.map((d) => ({ value: d.id, label: d.title || d.id.slice(0, 8) }))]}
+            />
             <Button size="compact" variant="ghost" onClick={() => setImportOpen((v) => !v)}>
               Import .bib
             </Button>
@@ -565,13 +563,12 @@ export function LiteraturePanel({
           </div>
           {importOpen && (
             <div className="space-y-1.5">
-              <textarea
-                aria-label="BibTeX to import"
+              <TextArea
+                label="BibTeX to import"
                 value={importBib}
                 onChange={(e) => setImportBib(e.target.value)}
                 rows={4}
                 placeholder="@article{key, title={...}, doi={...}}"
-                className="w-full rounded-control-compact border border-border bg-field px-2 py-1 font-mono text-[12px] text-text"
               />
               <div className="flex gap-1.5">
                 <Button

@@ -14,6 +14,7 @@ import type { Job } from '@/types';
 import { CryptographicMandateCardWidget } from '@/components/widgets/CryptographicMandateCardWidget';
 import { useQuantumSettingsProjection } from '@/domain/useQuantumSettingsProjection';
 import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Forms';
 
 const BELL_QASM = `OPENQASM 2.0;
 include "qelib1.inc";
@@ -412,24 +413,15 @@ export function QuantumDispatch({
             })}
           </select>
         </label>
-        <label className="block text-label font-mono text-label-secondary space-y-1.5">
-          <span className="uppercase tracking-wider text-[12px]">{isQuboModality ? 'Samples / Reads' : 'Shots'}</span>
-          <input
-            type="number"
-            min={1}
-            value={shots}
-            onChange={(e) => setShots(Math.max(1, Number(e.target.value) || 1))}
-            className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
-          />
-        </label>
-        <label className="block text-label font-mono text-label-secondary space-y-1.5">
-          <span className="uppercase tracking-wider text-[12px]">Caller jurisdictions</span>
-          <input aria-label="Caller jurisdictions" value={jurisdictions} onChange={(e) => setJurisdictions(e.target.value)} className="w-full bg-field border border-border rounded-row px-3 py-2 text-text" />
-        </label>
-        <label className="block text-label font-mono text-label-secondary space-y-1.5">
-          <span className="uppercase tracking-wider text-[12px]">Export class</span>
-          <input aria-label="Export class" value={exportClass} onChange={(e) => setExportClass(e.target.value)} className="w-full bg-field border border-border rounded-row px-3 py-2 text-text" />
-        </label>
+        <Field
+          label={isQuboModality ? 'Samples / Reads' : 'Shots'}
+          type="number"
+          min={1}
+          value={shots}
+          onChange={(e) => setShots(Math.max(1, Number(e.target.value) || 1))}
+        />
+        <Field label="Caller jurisdictions" value={jurisdictions} onChange={(e) => setJurisdictions(e.target.value)} />
+        <Field label="Export class" value={exportClass} onChange={(e) => setExportClass(e.target.value)} />
       </div>
 
       <div className="flex flex-wrap gap-1.5" aria-label="Circuit presets">

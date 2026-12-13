@@ -27,6 +27,7 @@ import {
 import { fmtFixed } from '@/lib/guards';
 import { useFocusTrap } from '@/lib/useFocusTrap';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
+import { Field, Select } from '@/components/ui/Forms';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { AirGapToggleButton, useAirGapControl } from '@/components/common/AirGapControl';
 import { BudgetSummaryStrip } from '@/components/common/BudgetSummaryStrip';
@@ -530,21 +531,14 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
           <div className="rounded-card border border-border bg-surface p-3 space-y-2 sm:col-span-2" aria-label="Test a custom agent">
             <div className="text-label font-semibold text-text">Test an agent with its own prompt and tool scope</div>
             <div className="flex flex-wrap items-end gap-2">
-              <select
-                aria-label="Agent to test"
+              <Select
+                label="Agent to test"
+                hideLabel
                 value={testAgentId}
                 onChange={(e) => setTestAgentId(e.target.value)}
-                className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
-              >
-                <option value="">select an agent</option>
-                {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-              <input
-                aria-label="Agent test task"
-                value={testTask}
-                onChange={(e) => setTestTask(e.target.value)}
-                className="flex-1 min-w-48 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
+                options={[{ value: '', label: 'select an agent' }, ...agents.map((a) => ({ value: a.id, label: a.name }))]}
               />
+              <Field label="Agent test task" hideLabel value={testTask} onChange={(e) => setTestTask(e.target.value)} className="flex-1 min-w-48" />
               <Button
                 type="button"
                 onClick={() => void runAgentTest()}
@@ -768,25 +762,11 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-label-secondary font-semibold block mb-1">Modalities (comma-separated)</label>
-                  <input
-                    type="text"
-                    value={newAgentModalities}
-                    aria-label="Agent modalities"
-                    placeholder="text, molecule_3d"
-                    onChange={(e) => setNewAgentModalities(e.target.value)}
-                    className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
-                  />
+                  <Field label="Agent modalities" value={newAgentModalities} placeholder="text, molecule_3d" onChange={(e) => setNewAgentModalities(e.target.value)} />
                 </div>
                 <div>
                   <label className="text-label-secondary font-semibold block mb-1">Capabilities (comma-separated)</label>
-                  <input
-                    type="text"
-                    value={newAgentCapabilities}
-                    aria-label="Agent capabilities"
-                    placeholder="custom_reasoning"
-                    onChange={(e) => setNewAgentCapabilities(e.target.value)}
-                    className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
-                  />
+                  <Field label="Agent capabilities" value={newAgentCapabilities} placeholder="custom_reasoning" onChange={(e) => setNewAgentCapabilities(e.target.value)} />
                 </div>
               </div>
             </div>
