@@ -1636,8 +1636,10 @@ type MitigationResponse struct {
 	// W1.8: PEC sampling overhead (gamma); 0 when N/A (ZNE/CDR carry no
 	// kappa concept — 0 means unset, never a measurement).
 	SamplingOverheadKappa float64 `protobuf:"fixed64,7,opt,name=sampling_overhead_kappa,json=samplingOverheadKappa,proto3" json:"sampling_overhead_kappa,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// B-12: wall-clock time of the mitigation computation (0 = not timed).
+	ExecutionTimeMs float64 `protobuf:"fixed64,8,opt,name=execution_time_ms,json=executionTimeMs,proto3" json:"execution_time_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MitigationResponse) Reset() {
@@ -1715,6 +1717,13 @@ func (x *MitigationResponse) GetErrorMessage() string {
 func (x *MitigationResponse) GetSamplingOverheadKappa() float64 {
 	if x != nil {
 		return x.SamplingOverheadKappa
+	}
+	return 0
+}
+
+func (x *MitigationResponse) GetExecutionTimeMs() float64 {
+	if x != nil {
+		return x.ExecutionTimeMs
 	}
 	return 0
 }
@@ -3771,7 +3780,7 @@ const file_kubona_proto_rawDesc = "" +
 	"\x05shots\x18\x04 \x01(\x05R\x05shots\x126\n" +
 	"\x17pauli_coefficients_json\x18\x05 \x01(\tR\x15pauliCoefficientsJson\x12\x1f\n" +
 	"\vdevice_name\x18\x06 \x01(\tR\n" +
-	"deviceName\"\xa3\x02\n" +
+	"deviceName\"\xcf\x02\n" +
 	"\x12MitigationResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12+\n" +
 	"\x11unmitigated_value\x18\x02 \x01(\x01R\x10unmitigatedValue\x12'\n" +
@@ -3781,7 +3790,8 @@ const file_kubona_proto_rawDesc = "" +
 	"\vmethod_used\x18\x05 \x01(\tR\n" +
 	"methodUsed\x12#\n" +
 	"\rerror_message\x18\x06 \x01(\tR\ferrorMessage\x126\n" +
-	"\x17sampling_overhead_kappa\x18\a \x01(\x01R\x15samplingOverheadKappa\"/\n" +
+	"\x17sampling_overhead_kappa\x18\a \x01(\x01R\x15samplingOverheadKappa\x12*\n" +
+	"\x11execution_time_ms\x18\b \x01(\x01R\x0fexecutionTimeMs\"/\n" +
 	"\x15ChemistryADMETRequest\x12\x16\n" +
 	"\x06smiles\x18\x01 \x01(\tR\x06smiles\"x\n" +
 	"\x16ChemistryADMETResponse\x12\x18\n" +

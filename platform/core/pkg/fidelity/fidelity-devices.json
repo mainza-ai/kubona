@@ -16,7 +16,24 @@
     {
       "name": "ibm-heron",
       "aliases": [
-        "ibm_heron"
+        "ibm_heron",
+        "ibm_fez",
+        "ibm_kingston",
+        "ibm_marrakesh",
+        "ibm_torino",
+        "ibm_brisbane",
+        "ibm_kyoto",
+        "ibm_osaka",
+        "ibm_sherbrooke",
+        "ibm_kyiv",
+        "ibm_nazca",
+        "ibm_cusco",
+        "ibm_strasbourg",
+        "ibm_brussels",
+        "ibm_aachen",
+        "ibm_pittsburgh",
+        "ibm_miami",
+        "ibm_boston"
       ],
       "qubits": 156,
       "t1_us": 151.11077982531086,

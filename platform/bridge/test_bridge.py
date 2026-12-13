@@ -635,10 +635,13 @@ def test_circuit_error_mitigation_suite():
     res_bogus = mitigate_circuit(BELL_QASM, method="NOPE", shots=100)
     assert res_bogus["success"] is False
 
-    # Single-scale calibration refuses (would be a one-point tautology).
+    # B-12: scale factors are the ZNE axis only. CDR with one scale runs...
     res_single = mitigate_circuit(BELL_QASM, method="CDR", scale_factors=[1.0], shots=100)
-    assert res_single["success"] is False
-    assert "at least 2" in res_single["error_message"]
+    assert res_single["success"] is True
+    # ...while ZNE still refuses a one-point fit.
+    res_zne_single = mitigate_circuit(BELL_QASM, method="ZNE", scale_factors=[1.0], shots=100)
+    assert res_zne_single["success"] is False
+    assert "at least 2" in res_zne_single["error_message"]
 
     # Unknown devices refuse in the fidelity probe (never ibm_heron default).
     res_dev = mitigate_circuit(BELL_QASM, method="ZNE", shots=100, device_name="not-a-device")
@@ -1054,3 +1057,24 @@ def test_ground_literature_doi_keeps_url_and_strips_jats(monkeypatch):
     assert len(resp.records) == 1
     assert resp.records[0].url == "https://doi.org/10.1000/xyz"
     assert resp.records[0].abstract_text == "Hello world"
+
+
+def test_mitigation_device_profile_and_timing():
+    """B-12: a real backend resolves to its calibrated profile (thermal +
+    depolarizing + readout noise) and the computation carries a timing."""
+    from types import SimpleNamespace
+
+    from mitigation import mitigate_circuit
+    from server import QuantumBridgeServicer
+
+    res = mitigate_circuit(BELL_QASM, method="CDR", device_name="ibm_fez", shots=200)
+    assert res["success"] is True, res
+    assert res["execution_time_ms"] > 0.0
+
+    svc = QuantumBridgeServicer()
+    resp = svc.MitigateCircuit(SimpleNamespace(
+        qasm=BELL_QASM, method="CDR", scale_factors=[], shots=200,
+        device_name="ibm_fez", pauli_coefficients_json="",
+    ), None)
+    assert resp.success is True, resp.error_message
+    assert resp.execution_time_ms > 0.0
