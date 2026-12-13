@@ -20,7 +20,7 @@ const map = createCoverageMap({});
 map.merge(JSON.parse(fs.readFileSync(nodeFile, 'utf8')));
 map.merge(JSON.parse(fs.readFileSync(browserFile, 'utf8')));
 const summary = map.getCoverageSummary().data;
-const floors = { statements: 53, branches: 54, functions: 51, lines: 56 };
+const floors = { statements: 74, branches: 70, functions: 70, lines: 77 };
 const outDir = path.join(root, 'coverage');
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, 'coverage-final.json'), JSON.stringify(map.toJSON()));

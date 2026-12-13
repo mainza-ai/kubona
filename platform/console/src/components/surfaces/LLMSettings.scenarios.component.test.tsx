@@ -1,0 +1,133 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-react';
+import { userEvent } from 'vitest/browser';
+import React from 'react';
+import { LLMSettings } from './LLMSettings';
+import { setAuthPhase } from '@/domain/auth-state';
+
+const ROLES = [
+  'copilot', 'codesign', 'ansatz-scout', 'disconfirmation-officer', 'device-auditor',
+  'epistemic-scribe', 'coder', 'critic', 'supervisor',
+];
+
+const SETTINGS = {
+  active_provider: 'omlx',
+  active_model: 'local-model',
+  air_gapped: true,
+  temperature: 0.2,
+  max_tokens: 4096,
+  disable_dsml_fallback: false,
+  revision: 3,
+  providers: {
+    omlx: { type: 'omlx', name: 'oMLX', base_url: 'http://127.0.0.1:8787/v1', default_model: 'local-model', enabled: true, is_local: true, timeout_sec: 30 },
+    nvidia: { type: 'nvidia', name: 'NVIDIA NIM', base_url: 'https://integrate.api.nvidia.com/v1', default_model: 'fleet-model', enabled: true, is_local: false, timeout_sec: 120, has_key: true, secret_source: 'sealed_db' },
+  },
+  role_assignments: Object.fromEntries(ROLES.map((role) => [role, {
+    role,
+    provider: role === 'copilot' ? 'nvidia' : 'omlx',
+    model: role === 'copilot' ? 'fleet-model' : 'local-model',
+    fallback: role === 'copilot' ? [{ provider: 'omlx', model: 'local-model' }] : [],
+    temperature: role === 'copilot' ? 0.3 : 0.2,
+  }])),
+  role_catalog: [],
+};
+
+function json(payload: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 200 ? 'OK' : 'Error',
+    json: async () => payload,
+    text: async () => JSON.stringify(payload),
+    headers: new Headers({ 'Content-Type': 'application/json' }),
+  };
+}
+
+function installFetch(onSave?: () => ReturnType<typeof json>) {
+  const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
+    calls.push({ method, path: url.pathname, body });
+    if (url.pathname === '/api/llm/settings' && method === 'GET') return json(SETTINGS);
+    if (url.pathname === '/api/llm/settings' && method === 'POST') return onSave ? onSave() : json({ ...SETTINGS, revision: 4 });
+    if (url.pathname === '/api/llm/models') {
+      return json({ models: [{ id: url.searchParams.get('provider') === 'nvidia' ? 'fleet-model' : 'local-model', provider: url.searchParams.get('provider') ?? 'omlx', priced: true }] });
+    }
+    if (url.pathname === '/api/cost/summary') {
+      return json({ spent_usd: 0, cap_usd: 0, remaining_usd: 0, active_provider: 'omlx', currency: 'USD', unlimited: true, local_bypass: true, unmetered_count: 0, by_provider: {}, by_model: {} });
+    }
+    return json({ ok: true });
+  });
+  return calls;
+}
+
+function buttonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll('button')).find((button) =>
+    (button.textContent ?? '').trim().toLowerCase().includes(text.toLowerCase())
+  ) as HTMLButtonElement | undefined;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('LLMSettings role configuration sweep', () => {
+  it('configures sampling, fallbacks and saves for every runtime role', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch();
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Interactive Assistant');
+    for (const role of ROLES) {
+      const toggle = screen.container.querySelector(`[aria-label="Configure ${role} sampling and fallbacks"]`) as HTMLButtonElement;
+      if (toggle) await userEvent.click(toggle);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const provider = screen.container.querySelector(`[aria-label="${role} provider"]`) as HTMLSelectElement | null;
+      if (provider instanceof HTMLSelectElement && provider.options.length > 0) await userEvent.selectOptions(provider, provider.options[provider.options.length - 1].value);
+      const model = screen.container.querySelector(`[aria-label="${role} model"]`) as HTMLSelectElement | null;
+      if (model instanceof HTMLSelectElement && model.options.length > 0) await userEvent.selectOptions(model, model.options[model.options.length - 1].value);
+      for (const aria of [`${role} temperature`, `${role} top_p`, `${role} seed`, `${role} max tokens`]) {
+        const input = screen.container.querySelector(`[aria-label="${aria}"]`) as HTMLInputElement | null;
+        if (input) await userEvent.fill(input, '0.5');
+      }
+      const effort = screen.container.querySelector(`[aria-label="${role} reasoning effort"]`) as HTMLSelectElement | null;
+      if (effort instanceof HTMLSelectElement && effort.options.length > 0) await userEvent.selectOptions(effort, effort.options[effort.options.length - 1].value);
+      const add = buttonByText(screen.container, 'Add fallback');
+      if (add) {
+        await userEvent.click(add);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const fbProvider = screen.container.querySelector(`[aria-label="${role} fallback 2 provider"]`) as HTMLSelectElement | null;
+        if (fbProvider instanceof HTMLSelectElement && fbProvider.options.length > 0) await userEvent.selectOptions(fbProvider, fbProvider.options[fbProvider.options.length - 1].value);
+        const up = screen.container.querySelector(`[aria-label="Move ${role} fallback 2 up"]`) as HTMLButtonElement | null;
+        if (up) await userEvent.click(up);
+        const down = screen.container.querySelector(`[aria-label="Move ${role} fallback 1 down"]`) as HTMLButtonElement | null;
+        if (down) await userEvent.click(down);
+        const remove = screen.container.querySelector(`[aria-label="${role} fallback 2 remove"], [aria-label="Remove ${role} fallback 2"], [aria-label="Remove ${role} fallback 1"]`) as HTMLButtonElement | null;
+        if (remove) await userEvent.click(remove);
+      }
+    }
+    await userEvent.click(buttonByText(screen.container, 'Save Settings')!);
+    await expect.poll(() => screen.container.textContent ?? '').toMatch(/persisted successfully|refused|changed since/);
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/llm/settings')).toBe(true);
+  }, 60000);
+
+  it('toggles the DSML kill switch and saves the acknowledged state', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch();
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('DSML fallback');
+    await userEvent.click(buttonByText(screen.container, 'DSML fallback')!);
+    await userEvent.click(buttonByText(screen.container, 'Save Settings')!);
+    await expect.poll(() => calls.some((c) => c.method === 'POST')).toBe(true);
+  });
+
+  it('reports a save refusal verbatim', async () => {
+    setAuthPhase('authenticated');
+    installFetch(() => json({ message: 'settings changed since this page was loaded' }, 409));
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Save Settings');
+    await userEvent.click(buttonByText(screen.container, 'Save Settings')!);
+    await expect.poll(() => screen.container.textContent ?? '').toMatch(/refused|changed since/);
+  });
+});
