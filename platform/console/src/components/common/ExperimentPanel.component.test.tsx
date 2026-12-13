@@ -312,4 +312,19 @@ describe('ExperimentPanel QEC discovery in a real browser', () => {
     expect(text).toContain('d_circ 3');
     expect(text).toContain('42.3 µs/shot');
   });
+
+  it('resets session-scoped form state when the session key changes', async () => {
+    installFetch({
+      submit: job('job-reset', 'vqe_run', 'QUEUED'),
+      polls: [job('job-reset', 'vqe_run', 'COMPLETED', { energy: -1.1 })],
+    });
+    const Harness = ({ sid }: { sid: string }) => (
+      <ExperimentPanel key={sid} sessionId={sid} tenantId="lab" />
+    );
+    const screen = await render(<Harness sid="sess-a" />);
+    await screen.getByLabelText('Experiment molecule').selectOptions('LiH');
+    expect((screen.getByLabelText('Experiment molecule').element() as HTMLSelectElement).value).toBe('LiH');
+    await screen.rerender(<Harness sid="sess-b" />);
+    await expect.poll(() => (screen.getByLabelText('Experiment molecule').element() as HTMLSelectElement).value).toBe('H2');
+  });
 });

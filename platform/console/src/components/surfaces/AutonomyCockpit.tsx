@@ -575,10 +575,10 @@ export function AutonomyCockpit({
         {(cockpitTab === 'all' || cockpitTab === 'obligations') && <MetasearchPanel />}
         {(cockpitTab === 'all' || cockpitTab === 'oversight') && <AgenticDigestPanel sessionId={session?.id ?? ''} />}
         {(cockpitTab === 'all' || cockpitTab === 'oversight') && <ApprovalInbox sessionId={session?.id ?? ''} focusPlanId={focus?.tab === 'oversight' ? focus.id : null} />}
-        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <OversightGovernancePanel sessionId={session?.id ?? ''} />}
-        {(cockpitTab === 'all' || cockpitTab === 'automation') && <AutoresearchPanel sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'oversight') && <OversightGovernancePanel key={session?.id ?? 'none'} sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'automation') && <AutoresearchPanel key={session?.id ?? 'none'} sessionId={session?.id ?? ''} />}
         {(cockpitTab === 'all' || cockpitTab === 'automation') && <WorkflowPanel sessionId={session?.id ?? ''} />}
-        {(cockpitTab === 'all' || cockpitTab === 'obligations') && <ObligationsPanel sessionId={session?.id ?? ''} />}
+        {(cockpitTab === 'all' || cockpitTab === 'obligations') && <ObligationsPanel key={session?.id ?? 'none'} sessionId={session?.id ?? ''} />}
       </div>
 
       {/* Bottom Footer: Emergency Pause & Progressive Disclosure */}

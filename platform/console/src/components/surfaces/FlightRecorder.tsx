@@ -449,7 +449,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       {onSessionImported && (
         <div className="mt-4 space-y-3">
           <SessionPortability sessionId={campaign?.session_id ?? null} onSessionImported={onSessionImported} />
-          <LedgerVerifyPanel sessionId={campaign?.session_id ?? null} />
+          <LedgerVerifyPanel key={campaign?.session_id ?? 'none'} sessionId={campaign?.session_id ?? null} />
         </div>
       )}
 
