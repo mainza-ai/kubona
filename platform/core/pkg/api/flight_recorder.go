@@ -3,8 +3,11 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
 // handleCampaignRoute maps /api/campaigns/{id}/flight-recorder to the flight recorder handler
@@ -47,14 +50,43 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 	spentUSD := sess.CurrentSpendUSD
 	spendLimitUSD := sess.SpendLimitUSD
 
-	// Inspect session events oldest-to-newest (up to 5000) so step counts and
-	// terminal verdicts remain accurate on long-running sessions.
+	// E-10: exact SQL aggregates + filters. The page is served by an indexed
+	// query; the verdict scan still reads the recent window.
+	query := r.URL.Query()
+	eventType := strings.TrimSpace(query.Get("event_type"))
+	limit := 100
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		if parsed, perr := strconv.Atoi(raw); perr == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	offset := 0
+	if raw := strings.TrimSpace(query.Get("offset")); raw != "" {
+		if parsed, perr := strconv.Atoi(raw); perr == nil && parsed > 0 {
+			offset = parsed
+		}
+	}
+	pageEvents, totalEvents, err := s.ledger.QueryEvents(sessionID, eventType, limit, offset)
+	if err != nil {
+		WriteAPIError(w, "internal", "failed to read flight recorder events", nil)
+		return
+	}
+	stepCount, err := s.ledger.CountStepEvents(sessionID, []string{"tool_called", "tribunal_turn", "job_completed", "job_settled"})
+	if err != nil {
+		WriteAPIError(w, "internal", "failed to count flight recorder steps", nil)
+		return
+	}
+
+	// Inspect session events oldest-to-newest (up to 5000) so terminal verdicts
+	// remain accurate on long-running sessions.
 	events, err := s.ledger.GetRecentEvents(sessionID, 5000)
 	if err != nil {
 		WriteAPIError(w, "internal", "failed to read flight recorder events", nil)
 		return
 	}
-	stepCount := 0
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		if e.EventType == "tool_loop_capped" || e.EventType == "tool_loop_breaker" {
@@ -76,9 +108,6 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 				terminalTime = t
 			}
 		}
-		if e.EventType == "tool_called" || e.EventType == "tribunal_turn" || e.EventType == "job_completed" {
-			stepCount++
-		}
 	}
 
 	rawState, _ := s.ledger.GetCampaignState(sessionID)
@@ -94,9 +123,9 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 	if duration < 0 {
 		duration = 0
 	}
-	recentEvents := events
-	if len(recentEvents) > 100 {
-		recentEvents = recentEvents[:100]
+	recentEvents := pageEvents
+	if recentEvents == nil {
+		recentEvents = []ledger.EventRecord{}
 	}
 
 	resp := map[string]any{
@@ -108,6 +137,11 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 		"spend_limit_usd":  spendLimitUSD,
 		"duration_seconds": duration,
 		"step_count":       stepCount,
+		"total_events":     totalEvents,
+		"limit":            limit,
+		"offset":           offset,
+		"event_type":       eventType,
+		"has_more":         offset+len(pageEvents) < totalEvents,
 		"stop_reason":      stopReason,
 		"last_claims":      claims,
 		"recent_events":    recentEvents,

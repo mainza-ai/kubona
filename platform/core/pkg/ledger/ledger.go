@@ -1540,6 +1540,68 @@ func (l *Ledger) VerifyEventSignature(event *EventRecord) (bool, error) {
 	}
 }
 
+// QueryEvents is the indexed, paginated read for the flight recorder: it
+// filters by event_type in SQL and returns the exact total under the same
+// filter, so a caller never pages a 5000-event cap or counts client-side.
+func (l *Ledger) QueryEvents(sessionID, eventType string, limit, offset int) ([]EventRecord, int, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	l.lock.RLock()
+	defer l.lock.RUnlock()
+	where := `session_id = ?`
+	args := []any{sessionID}
+	if et := strings.TrimSpace(eventType); et != "" {
+		where += ` AND event_type = ?`
+		args = append(args, et)
+	}
+	var total int
+	if err := l.db.QueryRow(`SELECT COUNT(*) FROM ledger_events WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	query := `SELECT id, timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain
+		FROM ledger_events WHERE ` + where + ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	rows, err := l.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var events []EventRecord
+	for rows.Next() {
+		var e EventRecord
+		var payloadStr string
+		if err := rows.Scan(&e.ID, &e.Timestamp, &e.SessionID, &e.TenantID, &e.ConfLabel, &e.EventType, &payloadStr, &e.PrevHash, &e.EntryHash, &e.SignerPubkey, &e.Signature, &e.HashVersion, &e.SignatureDomain); err != nil {
+			return nil, 0, err
+		}
+		e.Payload = json.RawMessage(payloadStr)
+		events = append(events, e)
+	}
+	return events, total, rows.Err()
+}
+
+// CountStepEvents counts the exact number of step-bearing events in one
+// session without loading the rows.
+func (l *Ledger) CountStepEvents(sessionID string, eventTypes []string) (int, error) {
+	if len(eventTypes) == 0 {
+		return 0, nil
+	}
+	ph := make([]string, len(eventTypes))
+	args := []any{sessionID}
+	for i, et := range eventTypes {
+		ph[i] = "?"
+		args = append(args, et)
+	}
+	var total int
+	err := l.db.QueryRow(`SELECT COUNT(*) FROM ledger_events WHERE session_id = ? AND event_type IN (`+strings.Join(ph, ",")+`)`, args...).Scan(&total)
+	return total, err
+}
+
 func (l *Ledger) GetRecentEvents(sessionID string, limit int) ([]EventRecord, error) {
 	l.lock.RLock()
 	defer l.lock.RUnlock()

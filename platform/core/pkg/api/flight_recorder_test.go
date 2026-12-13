@@ -74,3 +74,46 @@ func TestCampaignFlightRecorderEndpoint(t *testing.T) {
 		t.Errorf("ghost flight recorder must 404, got %d", ghostW.Code)
 	}
 }
+
+func TestFlightRecorderSQLAggregatesAndFilters(t *testing.T) {
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	h := srv.Handler()
+	sid := w2mkSession(t, h, "Flight Recorder Aggregates")
+
+	for i := 0; i < 1000; i++ {
+		if err := srv.Ledger().AppendEvent(sid, "job_settled", map[string]any{"n": i}); err != nil {
+			t.Fatalf("seed event %d: %v", i, err)
+		}
+	}
+	if err := srv.Ledger().AppendEvent(sid, "chat_message_appended", map[string]any{"text": "noise"}); err != nil {
+		t.Fatalf("seed noise: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/campaigns/"+sid+"/flight-recorder?event_type=job_settled&limit=10", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("filtered flight recorder = %d %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		StepCount   int   `json:"step_count"`
+		TotalEvents int   `json:"total_events"`
+		Limit       int   `json:"limit"`
+		HasMore     bool  `json:"has_more"`
+		Events      []any `json:"recent_events"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.StepCount != 1000 {
+		t.Fatalf("step_count = %d, want 1000", resp.StepCount)
+	}
+	if resp.TotalEvents != 1000 {
+		t.Fatalf("total_events = %d, want 1000 (filtered)", resp.TotalEvents)
+	}
+	if len(resp.Events) != 10 || resp.Limit != 10 || !resp.HasMore {
+		t.Fatalf("page = len %d limit %d has_more %v", len(resp.Events), resp.Limit, resp.HasMore)
+	}
+}
