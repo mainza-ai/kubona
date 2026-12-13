@@ -187,7 +187,7 @@ test.describe('Kubona console against the real local stack', () => {
     // A write that requires session authority must now succeed (the prior
     // fresh-DB path showed "Estimate refused: HTTP 401").
     await page.getByTestId('dock-mesh').click();
-    await page.getByRole('button', { name: 'Sovereign Settings' }).click();
+    await page.getByTestId('dock-settings').click();
     await page.getByRole('button', { name: 'Quantum dispatch' }).click();
     await expect(page.getByText('Human dispatch')).toBeVisible();
     await page.getByRole('button', { name: /Estimate \(dry run\)/ }).click();
@@ -543,7 +543,7 @@ test.describe('Kubona console against the real local stack', () => {
     );
     await page.goto('/');
     await page.getByTestId('dock-mesh').click();
-    await page.getByRole('button', { name: 'Sovereign Settings' }).click();
+    await page.getByTestId('dock-settings').click();
     await expect(page.getByText(/Settings load failed|Settings refused|backend returned nothing/i)).toBeVisible();
     expect(errors).toEqual([]);
   });
