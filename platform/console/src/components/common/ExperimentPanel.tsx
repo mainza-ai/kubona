@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
 import { publishInvalidation } from '@/domain/invalidation';
+import { asRecord } from '@/lib/guards';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -55,16 +56,6 @@ const NON_VARIATIONAL_KINDS: ReadonlySet<Kind> = new Set<Kind>([
   'qec_campaign_a',
   'qec_magic_state_search',
 ]);
-
-const QEC_HERON_R2_CAL = {
-  backend: 'ibm_kingston',
-  calibration_snapshot_id: 'cal_8f65e57d6f49',
-  two_qubit_error: 0.0018203,
-  single_qubit_error: 0.00024423,
-  readout_error: 0.011475,
-  t1_us: 267.172889,
-  t2_us: 142.351605,
-};
 
 function parseTermPairs(raw: string): number[][] {
   return raw
@@ -144,7 +135,7 @@ export function ExperimentPanel({
   const [qecProveDistance, setQecProveDistance] = useState<'proved' | 'upper_bound'>('proved');
   const [qecIndependentCheck, setQecIndependentCheck] = useState(true);
   const [qecExportDrat, setQecExportDrat] = useState(false);
-  const [qecNoiseModel, setQecNoiseModel] = useState<'si1000' | 'uniform_depolarizing' | 'heron_calibration' | 'biased'>('heron_calibration');
+  const [qecNoiseModel, setQecNoiseModel] = useState<'si1000' | 'uniform_depolarizing' | 'heron_calibration' | 'biased'>('si1000');
   const [qecPhysicalError, setQecPhysicalError] = useState('0.003');
   const [qecBiasEta, setQecBiasEta] = useState('100');
   const [qecRounds, setQecRounds] = useState('3');
@@ -161,6 +152,9 @@ export function ExperimentPanel({
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [existingJobs, setExistingJobs] = useState<Job[]>([]);
+  // A-10: the only real Heron calibration source is a recorded snapshot in a
+  // completed job. Never a hard-coded profile.
+  const [heronCalibrationId, setHeronCalibrationId] = useState<string | null>(null);
   const [selectedParentId, setSelectedParentId] = useState<string>('');
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -180,6 +174,13 @@ export function ExperimentPanel({
           PROMOTABLE_HARDWARE_JOB_TYPES.includes(j.job_type),
       );
       setExistingJobs(promotable);
+      const calJob = list.find((j) => {
+        if (jobStatusLabel(j.status) !== 'COMPLETED') return false;
+        const noise = asRecord(asRecord(j.result_json)?.noise);
+        return typeof noise?.calibration_snapshot_id === 'string' && noise.calibration_snapshot_id !== '';
+      });
+      const calNoise = calJob ? asRecord(asRecord(calJob.result_json)?.noise) : null;
+      setHeronCalibrationId(calNoise ? String(calNoise.calibration_snapshot_id) : null);
     });
     return () => {
       cancelled = true;
@@ -189,6 +190,10 @@ export function ExperimentPanel({
 
   const submit = async () => {
     if (!sessionId) { setError('select a campaign first'); return; }
+    if (kind === 'qec_memory_sim' && qecNoiseModel === 'heron_calibration' && !heronCalibrationId) {
+      setError('No recorded Heron calibration snapshot in this campaign: refusing to simulate with a fabricated profile.');
+      return;
+    }
     setBusy(true); setError(null); setJob(null);
     const spec: Record<string, unknown> = { kind };
     if (kind === 'reaction') {
@@ -286,8 +291,8 @@ export function ExperimentPanel({
     } else if (kind === 'qec_memory_sim') {
       spec.noise_model = qecNoiseModel;
       spec.physical_error_rate = Number(qecPhysicalError);
-      if (qecNoiseModel === 'heron_calibration') {
-        spec.calibration = QEC_HERON_R2_CAL;
+      if (qecNoiseModel === 'heron_calibration' && heronCalibrationId) {
+        spec.calibration_snapshot_id = heronCalibrationId;
       } else if (qecNoiseModel === 'biased') {
         spec.eta = Number(qecBiasEta);
       }
@@ -504,12 +509,19 @@ export function ExperimentPanel({
                   value={qecNoiseModel}
                   onChange={(e) => setQecNoiseModel(e.target.value as typeof qecNoiseModel)}
                   options={[
-                    { value: 'heron_calibration', label: 'IBM Heron r2 (recorded reference profile · non-live)' },
+                    ...(heronCalibrationId
+                      ? [{ value: 'heron_calibration', label: `IBM Heron r2 (ledger snapshot ${heronCalibrationId.slice(0, 14)}…)` }]
+                      : []),
                     { value: 'si1000', label: 'SI1000 superconducting' },
                     { value: 'biased', label: 'Biased Z-dominant (eta)' },
                     { value: 'uniform_depolarizing', label: 'Uniform depolarizing' },
                   ]}
                 />
+                {!heronCalibrationId && (
+                  <p className="col-span-2 text-caption text-muted">
+                    Heron calibration is unavailable: no completed job in this campaign carries a recorded calibration snapshot.
+                  </p>
+                )}
                 {qecNoiseModel !== 'heron_calibration' && (
                   <Field label="Physical error p" value={qecPhysicalError} onChange={(e) => setQecPhysicalError(e.target.value)} />
                 )}
