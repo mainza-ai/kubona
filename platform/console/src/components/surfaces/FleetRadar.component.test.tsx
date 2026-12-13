@@ -211,3 +211,19 @@ describe('FleetRadar loading + stale chrome (Wave-3) in a real browser', () => {
     expect(document.querySelectorAll('[data-testid="fleet-radar-stale"]')).toHaveLength(0);
   });
 });
+
+describe('FleetRadar sovereign filter + IBM picker (F-24)', () => {
+  it('offers served IBM backends in the calibration picker and keeps the table filtered', async () => {
+    stubDaemon({ fleet: () => ({ backends: [localSimulator, ibmHeron, { ...ibmHeron, name: 'ibm_fez', jurisdiction: 'US' }] }) });
+    const screen = await render(<FleetRadar />);
+    await expect.poll(bodyText).toContain('ibm_heron');
+    const options = Array.from(screen.container.querySelectorAll('#fleet-ibm-backends option')).map((o) => (o as HTMLOptionElement).value);
+    expect(options).toContain('ibm_heron');
+    expect(options).toContain('ibm_fez');
+
+    // Sovereign mode hides non-sovereign rows from the matrix.
+    await screen.getByRole('button', { name: 'Global Fleet Available' }).click();
+    await expect.poll(bodyText).not.toContain('ibm_heron');
+    expect(bodyText()).toContain('local_simulator');
+  });
+});
