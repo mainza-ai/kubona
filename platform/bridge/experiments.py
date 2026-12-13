@@ -4533,8 +4533,13 @@ def run_qaoa(
     restarts: int = 0,
     nodes: int | None = None,
     edges: list[Any] | None = None,
+    linear: list[float] | None = None,
 ) -> dict[str, Any]:
-    """Run QAOA MaxCut on a caller-supplied (optionally weighted) graph or default 8-node 3-regular graph."""
+    """Run QAOA MaxCut on a caller-supplied (optionally weighted) graph or default 8-node 3-regular graph.
+
+    Edge weights may be negative (a signed MaxCut objective is still exactly
+    brute-forced). ``linear`` adds Ising field terms h_i Z_i to the objective.
+    """
     t0 = time.perf_counter()
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit/aer unavailable: refusing QAOA"}
@@ -4558,8 +4563,8 @@ def run_qaoa(
             w = float(e[2]) if len(e) >= 3 else 1.0
             if u == v or u < 0 or v < 0:
                 return {"success": False, "error": f"invalid edge ({u}, {v}): self-loops and negative indices refused"}
-            if not math.isfinite(w) or w <= 0.0:
-                return {"success": False, "error": f"invalid edge weight {w!r}: must be finite and positive"}
+            if not math.isfinite(w) or w == 0.0:
+                return {"success": False, "error": f"invalid edge weight {w!r}: must be finite and non-zero (negative allowed)"}
             a, b = (u, v) if u < v else (v, u)
             weighted_edges.append((a, b, w))
         max_node = max(max(a, b) for a, b, _ in weighted_edges)
@@ -4575,13 +4580,31 @@ def run_qaoa(
         n = g.number_of_nodes()
         is_weighted = False
 
-    # Exact MaxCut, computed here (not hardcoded).
-    best = -1.0
+    field = [0.0] * n
+    if linear is not None:
+        if len(linear) != n:
+            return {"success": False, "error": f"linear has {len(linear)} terms for {n} nodes: one per node required"}
+        for i, h in enumerate(linear):
+            hf = float(h)
+            if not math.isfinite(hf):
+                return {"success": False, "error": f"linear term {i} is not finite"}
+            field[i] = hf
+    has_field = any(abs(h) > 0.0 for h in field)
+
+    def objective_value(mask: int) -> float:
+        # Cut term + Ising field: z_i = +1 for bit 0, -1 for bit 1.
+        val = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+        if has_field:
+            val += sum(field[i] * (1 if ((mask >> i) & 1) == 0 else -1) for i in range(n))
+        return float(val)
+
+    # Exact optimum, computed here (not hardcoded).
+    best = -math.inf
     mask_best = 0
     for mask in range(1 << n):
-        cut = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
-        if cut > best:
-            best, mask_best = cut, mask
+        val = objective_value(mask)
+        if val > best:
+            best, mask_best = val, mask
 
     def qaoa(params: np.ndarray) -> QuantumCircuit:
         qc = QuantumCircuit(n)
@@ -4592,6 +4615,10 @@ def run_qaoa(
                 qc.cx(a, b)
                 qc.rz(2.0 * gamma * w, b)
                 qc.cx(a, b)
+            if has_field:
+                for i, h in enumerate(field):
+                    if h != 0.0:
+                        qc.rz(2.0 * gamma * h, i)
             qc.rx(2.0 * beta, range(n))
         return qc
 
@@ -4637,16 +4664,22 @@ def run_qaoa(
         qaoa_qasm = ""
     counts_clean = {str(k): int(v) for k, v in counts.items()}
     total_shots = sum(counts_clean.values())
-    if is_weighted and total_shots > 0:
+    if (is_weighted or has_field) and total_shots > 0:
+        def _sampled_obj(mask: int) -> float:
+            val = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+            if has_field:
+                val += sum(field[i] * (1 if ((mask >> i) & 1) == 0 else -1) for i in range(n))
+            return float(val)
+
         acc_w = 0.0
         for bs, cnt in counts_clean.items():
             mask = int(bs.replace(" ", ""), 2)
-            acc_w += cnt * sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+            acc_w += cnt * _sampled_obj(mask)
         shot_cut = acc_w / float(total_shots)
         sq_diff = 0.0
         for bs, cnt in counts_clean.items():
             mask = int(bs.replace(" ", ""), 2)
-            c_val = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+            c_val = _sampled_obj(mask)
             sq_diff += cnt * ((c_val - shot_cut) ** 2)
         cut_se = math.sqrt(max(sq_diff / max(1, total_shots - 1), 0.0) / float(total_shots))
         half = 1.959963984540054 * (cut_se / float(best)) if best > 0 else 0.0
@@ -4672,7 +4705,7 @@ def run_qaoa(
         "energy": float(shot_cut), "energy_exact": float(value),
         "energy_measured": float(shot_cut),
         "cut_value": float(shot_cut), "cut_value_exact": float(value),
-        "optimal_cut": float(best) if is_weighted else int(round(best)), "optimal_assignment": int(mask_best),
+        "optimal_cut": float(best) if (is_weighted or has_field) else int(round(best)), "optimal_assignment": int(mask_best),
         "approximation_ratio": float(shot_cut / best) if best > 0 else None,
         "ratio_ci95": ratio_ci95,
         "ratio_ci_method": "normal_from_sampled_cuts" if ratio_ci95 is not None else None,
@@ -4695,26 +4728,31 @@ def run_qaoa(
 
 def run_qaoa_hardware_loop(
     nodes: int,
-    edges: list[list[int]],
-    optimal_cut: int,
+    edges: list[Any],
+    optimal_cut: float,
     layers: int = 2,
     shots: int = 4096,
     seed: int = 7,
     max_iterations: int = 8,
     backend: str | None = None,
+    linear: list[float] | None = None,
 ) -> dict[str, Any]:
     """Hardware-in-the-loop QAOA for a caller-stated graph.
 
     The circuit is built locally, but every objective evaluation is a QPU
-    batch; the optimizer never sees a statevector value.  The exact optimum is
-    supplied only for the approximation-ratio denominator.
+    batch; the optimizer never sees a statevector value. Edge weights may be
+    negative and Ising field terms (h_i Z_i) are supported. SPSA is used
+    because the objective is shot-noisy (two QPU evaluations per iteration).
+    The exact optimum is supplied only for the approximation-ratio
+    denominator.
     """
     t0 = time.perf_counter()
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit unavailable: refusing hardware QAOA loop"}
-    if int(nodes) < 2 or int(nodes) > 20 or not edges:
+    n = int(nodes)
+    if n < 2 or n > 20 or not edges:
         return {"success": False, "error": "QAOA loop requires 2..20 nodes and edges"}
-    if int(optimal_cut) <= 0:
+    if float(optimal_cut) <= 0:
         return {"success": False, "error": "QAOA loop requires a positive optimal_cut"}
     if int(layers) < 1 or int(layers) > 8:
         return {"success": False, "error": f"layers {layers!r} outside [1,8]"}
@@ -4722,18 +4760,44 @@ def run_qaoa_hardware_loop(
         return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,30]"}
     if int(shots) < 128 or int(shots) > 1_000_000:
         return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
+
+    weighted_edges: list[tuple[int, int, float]] = []
+    for e in edges:
+        if not isinstance(e, (list, tuple)) or len(e) < 2:
+            return {"success": False, "error": f"invalid edge {e!r}: expected [u, v] or [u, v, weight]"}
+        a, b = int(e[0]), int(e[1])
+        w = float(e[2]) if len(e) >= 3 else 1.0
+        if a == b or a < 0 or b < 0 or a >= n or b >= n:
+            return {"success": False, "error": f"invalid edge ({a}, {b}) for {n} nodes"}
+        if not math.isfinite(w) or w == 0.0:
+            return {"success": False, "error": f"invalid edge weight {w!r}: finite and non-zero required"}
+        weighted_edges.append((a, b, w))
+    field = [0.0] * n
+    if linear is not None:
+        if len(linear) != n:
+            return {"success": False, "error": f"linear has {len(linear)} terms for {n} nodes"}
+        for i, hv in enumerate(linear):
+            if not math.isfinite(float(hv)):
+                return {"success": False, "error": f"linear term {i} is not finite"}
+            field[i] = float(hv)
+    has_field = any(h != 0.0 for h in field)
+
     from qiskit import QuantumCircuit, qasm2
 
     def circuit(x: np.ndarray) -> QuantumCircuit:
-        qc = QuantumCircuit(int(nodes))
-        qc.h(range(int(nodes)))
+        qc = QuantumCircuit(n)
+        qc.h(range(n))
         for layer in range(int(layers)):
             gamma, beta = float(x[2 * layer]), float(x[2 * layer + 1])
-            for a, b in edges:
-                qc.cx(int(a), int(b))
-                qc.rz(2.0 * gamma, int(b))
-                qc.cx(int(a), int(b))
-            qc.rx(2.0 * beta, range(int(nodes)))
+            for a, b, w in weighted_edges:
+                qc.cx(a, b)
+                qc.rz(2.0 * gamma * w, b)
+                qc.cx(a, b)
+            if has_field:
+                for i, h in enumerate(field):
+                    if h != 0.0:
+                        qc.rz(2.0 * gamma * h, i)
+            qc.rx(2.0 * beta, range(n))
         qc.measure_all()
         return qc
 
@@ -4743,15 +4807,24 @@ def run_qaoa_hardware_loop(
     actual_values: list[float] = []
     last_layout: Any = None
     last_calibration: Any = None
+    last_backend: str = ""
+
+    def value(mask: int) -> float:
+        val = sum(w for a, b, w in weighted_edges if ((mask >> a) & 1) != ((mask >> b) & 1))
+        if has_field:
+            val += sum(field[i] * (1 if ((mask >> i) & 1) == 0 else -1) for i in range(n))
+        return float(val)
 
     def objective(x: np.ndarray) -> float:
-        nonlocal last_layout, last_calibration
+        nonlocal last_layout, last_calibration, last_backend
         try:
             batch = _hardware_batch([qasm2.dumps(circuit(x))], int(shots), int(seed), backend=backend)
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"hardware QAOA evaluation failed: {e}") from e
         last_layout = batch.get("layout")
         last_calibration = batch.get("calibration")
+        if batch.get("backend"):
+            last_backend = str(batch["backend"])
         counts_list = batch.get("counts")
         if not isinstance(counts_list, list) or len(counts_list) != 1:
             raise RuntimeError("hardware QAOA batch returned no counts")
@@ -4759,15 +4832,20 @@ def run_qaoa_hardware_loop(
         total = sum(int(v) for v in counts.values())
         if total <= 0:
             raise RuntimeError("hardware QAOA returned zero counts")
-        cut_sum = 0
-        for bitstring, n in counts.items():
+        acc = 0.0
+        acc_sq = 0.0
+        for bitstring, cnt in counts.items():
             bits = str(bitstring).replace(" ", "")[::-1]
             mask = 0
-            for i, b in enumerate(bits):
-                if b == "1":
+            for i, bit in enumerate(bits):
+                if bit == "1":
                     mask |= 1 << i
-            cut_sum += int(n) * sum(1 for a, b in edges if ((mask >> int(a)) & 1) != ((mask >> int(b)) & 1))
-        cut = float(cut_sum) / float(total)
+            v = value(mask)
+            acc += int(cnt) * v
+            acc_sq += int(cnt) * v * v
+        mean = acc / float(total)
+        var = max(acc_sq / float(total) - mean * mean, 0.0)
+        se = math.sqrt(var / float(total))
         job_id = str(batch.get("hardware_job_id") or batch.get("job_id") or "")
         if job_id:
             hardware_job_ids.append(job_id)
@@ -4775,47 +4853,70 @@ def run_qaoa_hardware_loop(
             usage_values.append(float(batch["usage_seconds"]))
         if batch.get("actual_usd") is not None:
             actual_values.append(float(batch["actual_usd"]))
-        trajectory.append({"iteration": len(trajectory) + 1, "measured_cut": cut,
-                           "theta": [float(v) for v in x]})
-        return -cut
+        trajectory.append({"iteration": len(trajectory) + 1, "measured_cut": mean,
+                           "standard_error": se, "theta": [float(v) for v in x]})
+        return -mean
 
-    x0 = np.zeros(2 * int(layers), dtype=float)
-    x0[0::2] = 0.5
-    x0[1::2] = 0.5
+    # SPSA (Spall): gradient-free and noise-tolerant; two QPU evaluations per
+    # iteration. Deterministic perturbation stream from the caller's seed.
+    rng = np.random.default_rng(int(seed))
+    x = np.zeros(2 * int(layers), dtype=float)
+    x[0::2] = 0.5
+    x[1::2] = 0.5
+    a, c, big_a, alpha, gamma = 0.4, 0.25, 5.0, 0.602, 0.101
+    evals = 0
     try:
-        from scipy.optimize import minimize
-        opt = minimize(objective, x0, method="COBYLA",
-                       options={"maxiter": int(max_iterations), "rhobeg": 0.2, "tol": 1e-6})
-        final_x = np.asarray(opt.x if opt.x is not None else x0, dtype=float)
-        final_cut = -float(objective(final_x))
+        for k in range(int(max_iterations)):
+            ak = a / ((k + 1 + big_a) ** alpha)
+            ck = c / ((k + 1) ** gamma)
+            delta = rng.choice([-1.0, 1.0], size=len(x))
+            f_plus = objective(x + ck * delta)
+            f_minus = objective(x - ck * delta)
+            evals += 2
+            ghat = (f_plus - f_minus) / (2.0 * ck) * (1.0 / delta)
+            x = x - ak * ghat
+        final_cut = -float(objective(x))
+        evals += 1
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": f"hardware QAOA loop refused: {e}"}
+
+    final_se = float(trajectory[-1].get("standard_error", 0.0)) if trajectory else 0.0
+    half = 1.959963984540054 * final_se
+    ratio = final_cut / float(optimal_cut) if float(optimal_cut) > 0 else None
+    ratio_ci = (
+        [max(0.0, ratio - half / float(optimal_cut)), min(1.0, ratio + half / float(optimal_cut))]
+        if ratio is not None
+        else None
+    )
+    resolved_backend = last_backend or (backend or "ibm-qiskit")
     return {
         "success": True,
         "kind": "qaoa_hardware_loop",
         "result_version": "experiment-result-v1",
         "molecule": "MaxCut",
-        "graph": {"nodes": int(nodes), "edges": edges},
+        "graph": {"nodes": n, "edges": [[a, b, w] for a, b, w in weighted_edges], "linear": field if has_field else None},
         "layers": int(layers),
         "shots": int(shots),
         "seed": int(seed),
-        "theta": [float(v) for v in final_x],
+        "theta": [float(v) for v in x],
         "energy": float(final_cut),
         "measured_cut": float(final_cut),
-        "optimal_cut": int(optimal_cut),
-        "approximation_ratio": float(final_cut / float(optimal_cut)),
+        "optimal_cut": float(optimal_cut),
+        "approximation_ratio": ratio,
+        "ratio_ci95": ratio_ci,
+        "uncertainty": final_se,
+        "ci95": [final_cut - half, final_cut + half],
         "hardware": True,
         "measured": True,
         "energy_measured": float(final_cut),
         "energy_measured_source": "QPU cut expectation (hardware-in-the-loop)",
-        "uncertainty": None,
         "claimable": False,
         "simulated_optimizer": False,
-        "optimizer_backend": "ibm-qiskit",
-        "measurement_backend": "ibm-qiskit",
-        "optimizer": {"name": "COBYLA", "success": bool(opt.success),
-                      "evaluations": int(opt.nfev), "message": str(opt.message),
-                      "max_iterations": int(max_iterations)},
+        "optimizer_backend": "classical-spsa",
+        "measurement_backend": resolved_backend,
+        "optimizer": {"name": "SPSA", "success": True,
+                      "evaluations": evals, "max_iterations": int(max_iterations),
+                      "status": "completed_budget"},
         "trajectory": trajectory,
         "iteration_batches": len(hardware_job_ids),
         "hardware_job_ids": hardware_job_ids,
@@ -4826,7 +4927,7 @@ def run_qaoa_hardware_loop(
         "usage_seconds": sum(usage_values) if usage_values else None,
         "actual_usd": sum(actual_values) if len(actual_values) == len(hardware_job_ids) and actual_values else None,
         "provider": "ibm-qiskit",
-        "backend": "ibm-qiskit",
+        "backend": resolved_backend,
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
