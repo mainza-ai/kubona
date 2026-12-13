@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
@@ -98,23 +99,15 @@ type sealedPrediction struct {
 
 // findSealedPrediction scans newest-first for the seal with this hash.
 func (s *Server) findSealedPrediction(sessionID, hash string) (*sealedPrediction, error) {
-	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_sealed"}, 5000)
-	if err != nil {
+	e, err := s.ledger.FindEventByPredictionHash(sessionID, "prediction_sealed", hash)
+	if err != nil || e == nil {
 		return nil, err
 	}
-	for _, e := range events {
-		if e.EventType != "prediction_sealed" {
-			continue
-		}
-		var p sealedPrediction
-		if err := json.Unmarshal(e.Payload, &p); err != nil {
-			continue
-		}
-		if p.PredictionHash == hash {
-			return &p, nil
-		}
+	var p sealedPrediction
+	if err := json.Unmarshal(e.Payload, &p); err != nil {
+		return nil, nil
 	}
-	return nil, nil
+	return &p, nil
 }
 
 func (s *Server) handlePredictionSeal(w http.ResponseWriter, r *http.Request) {
@@ -564,23 +557,15 @@ func (s *Server) handlePredictionAssert(w http.ResponseWriter, r *http.Request) 
 
 // findEvaluation returns the newest evaluation for a hash, or nil.
 func (s *Server) findEvaluation(sessionID, hash string) (map[string]any, error) {
-	events, err := s.ledger.GetEventsByTypes(sessionID, []string{"prediction_evaluated"}, 5000)
-	if err != nil {
+	e, err := s.ledger.FindEventByPredictionHash(sessionID, "prediction_evaluated", hash)
+	if err != nil || e == nil {
 		return nil, err
 	}
-	for _, e := range events {
-		if e.EventType != "prediction_evaluated" {
-			continue
-		}
-		var p map[string]any
-		if err := json.Unmarshal(e.Payload, &p); err != nil {
-			continue
-		}
-		if h, _ := p["prediction_hash"].(string); h == hash {
-			return p, nil
-		}
+	var p map[string]any
+	if err := json.Unmarshal(e.Payload, &p); err != nil {
+		return nil, nil
 	}
-	return nil, nil
+	return p, nil
 }
 
 // handlePredictionCalibration aggregates per-author calibration from sealed
@@ -671,11 +656,41 @@ func (s *Server) handlePredictionCalibration(w http.ResponseWriter, r *http.Requ
 		}
 		nEval++
 	}
-	out := map[string]any{}
-	for a, g := range byAuthor {
-		out[a] = g
+	authors := make([]string, 0, len(byAuthor))
+	for a := range byAuthor {
+		authors = append(authors, a)
 	}
-	resp := map[string]any{"ok": true, "authors": out, "evaluations": nEval}
+	sort.Strings(authors)
+	limit, offset := 50, 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, perr := strconv.Atoi(raw); perr == nil && v > 0 {
+			limit = v
+		}
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, perr := strconv.Atoi(raw); perr == nil && v > 0 {
+			offset = v
+		}
+	}
+	if offset > len(authors) {
+		offset = len(authors)
+	}
+	end := offset + limit
+	if end > len(authors) {
+		end = len(authors)
+	}
+	out := map[string]any{}
+	for _, a := range authors[offset:end] {
+		out[a] = byAuthor[a]
+	}
+	resp := map[string]any{
+		"ok": true, "authors": out, "evaluations": nEval,
+		"total_authors": len(authors), "limit": limit, "offset": offset,
+		"has_more": end < len(authors),
+	}
 	if nEval > 0 {
 		resp["mean_brier_score"] = sumBrier / float64(nEval)
 		resp["mean_abs_z"] = sumAbsZ / float64(nEval)

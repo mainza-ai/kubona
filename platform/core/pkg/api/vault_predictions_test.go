@@ -492,3 +492,39 @@ func TestPredictionBrierSuspendsQuantumHardware(t *testing.T) {
 		t.Fatalf("expected epistemic calibration error message, got: %s", hwRec.Body.String())
 	}
 }
+
+func TestPredictionCalibrationPaginatesAuthors(t *testing.T) {
+	srv, cleanup := setupTestServer(t)
+	defer cleanup()
+	sessID := createLensTestSession(t, srv, 100.0)
+	for i, author := range []string{"author_alpha", "author_beta"} {
+		rec := postPrediction(t, srv, "/api/vault/predictions/seal", map[string]any{
+			"session_id": sessID, "target_system": "H2", "method": "VQE",
+			"quantity": "ground_state_energy_ha", "expected_mean": -1.137 - float64(i)*0.01,
+			"expected_std": 0.005, "budget_cap_usd": 0.0, "author": author,
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("seal %s = %d %s", author, rec.Code, rec.Body.String())
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/vault/predictions/calibration?session_id="+sessID+"&limit=1", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("calibration = %d %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Authors      map[string]any `json:"authors"`
+		TotalAuthors int            `json:"total_authors"`
+		Limit        int            `json:"limit"`
+		HasMore      bool           `json:"has_more"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.TotalAuthors != 2 || len(resp.Authors) != 1 || resp.Limit != 1 || !resp.HasMore {
+		t.Fatalf("pagination = %+v", resp)
+	}
+}
