@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field } from '@/components/ui/Forms';
+import { Field, TextArea } from '@/components/ui/Forms';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { formatLER } from '@/lib/format-science';
 import {
@@ -509,13 +509,13 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
                   Run Taste Audit
                 </Button>
               </div>
-              <textarea
-                aria-label="Judge cases (JSON)"
+              <TextArea
+                label="Judge cases (JSON)"
+                hideLabel
                 value={judgeCasesText}
                 onChange={(e) => setJudgeCasesText(e.target.value)}
                 rows={4}
                 placeholder={'[{"id":"c1","chosen":"A","a_position":"first","a_labeled_expert":true,"human_choice":"A"}, …]'}
-                className="w-full rounded-inset border border-border bg-field px-2 py-1 font-mono text-[12px] text-text placeholder:text-faint"
               />
               <div className="text-caption text-muted">
                 {judgeParse.cases.length} case(s) · {judgeParse.labels} human label(s) · needs ≥{JUDGE_MIN_CASES} cases and ≥{JUDGE_MIN_LABELS} labels
