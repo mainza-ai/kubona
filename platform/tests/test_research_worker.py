@@ -103,6 +103,8 @@ def test_graph_neural_mlip_screens_and_stays_unanchored():
                         [{"coords": [[0, 0, 0], [1.2, 0, 0]], "charges": [1, 1]}])
     assert out["kind"] == "gnn_mlip_screening"
     assert out["anchored"] is False
+    # B-13: the surrogate is labelled for what it is.
+    assert out["surrogate"] == "random_feature_kernel"
     assert len(out["ranked"]) == 1
     assert out["ranked"][0]["uncertainty"] >= 0
 
@@ -114,3 +116,14 @@ def test_dynamic_benchmark_eval_scores_known_answers():
     assert out["n"] == 6
     assert 0 <= out["accuracy"] <= 1
     assert all("correct" in row for row in out["rows"])
+
+
+def test_graph_neural_mlip_anchors_open_shell_hf():
+    """B-13: an odd electron count uses ROHF, not an invalid closed-shell RHF."""
+    pytest.importorskip("pyscf")
+    from kubona.research.gnn_mlip import _pyscf_hf_energy
+
+    # OH radical: 9 electrons. The old RHF path raised
+    # "Electron number 9 and spin 0 are not consistent".
+    energy = _pyscf_hf_energy([[0, 0, 0], [0, 0, 0.97]], [8, 1])
+    assert energy < 0.0

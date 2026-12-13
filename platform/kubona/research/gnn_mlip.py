@@ -111,13 +111,18 @@ def screen_graphs(
              "uncertainty": round(float(unc[i]), 6)} for i in order
         ],
         "anchored": False,
-        "claim": "random-feature GCN surrogate only; anchor to reference energies before a claim",
+        "surrogate": "random_feature_kernel",
+        "claim": "random-feature GCN surrogate (random_feature_kernel) only; anchor to reference energies before a claim",
         "measured": True,
     }
 
 
 def _pyscf_hf_energy(coords: Any, charges: Any, basis: str = "sto-3g") -> float:
-    """Compute a real classical Hartree-Fock reference energy via PySCF (optional)."""
+    """Compute a real classical Hartree-Fock reference energy via PySCF (optional).
+
+    Open-shell systems use ROHF: the electron count fixes the minimum spin, and
+    RHF is simply invalid for an odd electron count (it refused OH before).
+    """
     from pyscf import gto, scf  # type: ignore[import-not-found]
     from pyscf.data.elements import ELEMENTS  # type: ignore[import-not-found]
 
@@ -128,8 +133,9 @@ def _pyscf_hf_energy(coords: Any, charges: Any, basis: str = "sto-3g") -> float:
             raise ValueError(f"unsupported atomic number Z={z!r} for PySCF anchoring")
         sym = ELEMENTS[zi]
         atom_spec.append((sym, (float(xyz[0]), float(xyz[1]), float(xyz[2]))))
-    mol = gto.M(atom=atom_spec, basis=basis, verbose=0)
-    mf = scf.RHF(mol)
+    n_electrons = sum(int(round(float(z))) for z in charges)
+    mol = gto.M(atom=atom_spec, basis=basis, spin=n_electrons % 2, verbose=0)
+    mf = scf.ROHF(mol) if mol.spin else scf.RHF(mol)
     return float(mf.kernel())
 
 
