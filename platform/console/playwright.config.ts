@@ -5,6 +5,9 @@ import { defineConfig } from '@playwright/test';
 // PLAYWRIGHT_CHANNEL=chrome. No webServer here: the deployment is the test.
 export default defineConfig({
   testDir: './e2e',
+  // One platform-neutral baseline set: the CI Linux Chromium regenerates it
+  // when the shell changes, and local runs compare against the same files.
+  snapshotPathTemplate: '{testDir}/visual-snapshots/{arg}{ext}',
   timeout: 60_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
