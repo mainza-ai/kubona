@@ -788,6 +788,24 @@ def cut_circuit_qasm(qasm: str, max_subcircuit_qubits: int = 2) -> Dict[str, Any
                 "error_message": "",
             }
 
+        # A-13 (S0): the QPD decomposition below is algebraically wrong
+        # (proj_z_plus -> id, proj_z_minus -> z, no mid-circuit measurement),
+        # so its fragments cannot reconstruct the uncut expectation. Refuse
+        # until the corrected implementation lands (D-08). The block below is
+        # QUARANTINED: unreachable, kept only as a reference for D-08.
+        return {
+            "success": False,
+            "fragments": [],
+            "total_cuts": 0,
+            "sampling_overhead_kappa": 1.0,
+            "qpd_channels": [],
+            "dropped_gates": [],
+            "error_message": (
+                "cutting_unavailable: circuit cutting is disabled until corrected "
+                "QPD recombination lands (D-08); reduce the circuit width or use a larger simulator"
+            ),
+        }
+
         # Determine partition groups: split qubits into chunks of size <= max_subcircuit_qubits
         partitions = []
         for i in range(0, n, max_subcircuit_qubits):

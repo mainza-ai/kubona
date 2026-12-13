@@ -725,33 +725,24 @@ def test_executor_fallback_returns_failure_not_synthetic():
     assert bad["counts"] == {}
 
 
-def test_cut_kappa_cap_refuses_blowup():
-    """W1.4: kappa=4^K above the cap refuses instead of a silent blowup."""
-    from executor import cut_circuit_qasm, MAX_SAMPLING_OVERHEAD_KAPPA_V1
-    # 8 qubits split 1-per-partition with a ladder of CX across every
-    # boundary -> K=7 cuts -> kappa=4^7=16384 > 4096 cap.
+def test_cut_unavailable_refuses_without_fragments():
+    """A-13: the QPD decomposition is algebraically wrong, so cutting refuses.
+
+    Replaces the old kappa-cap / cross-partition assertions: those pinned
+    refusals inside a path whose successful fragments did not reconstruct the
+    uncut expectation. The corrected implementation is D-08.
+    """
+    from executor import cut_circuit_qasm
     lines = ['OPENQASM 2.0;', 'include "qelib1.inc";', 'qreg q[8];']
     for i in range(7):
         lines.append(f"cx q[{i}], q[{i+1}];")
-    qasm = "\n".join(lines)
-    res = cut_circuit_qasm(qasm, max_subcircuit_qubits=1)
+    res = cut_circuit_qasm("\n".join(lines), max_subcircuit_qubits=1)
     assert res["success"] is False
-    assert "KAPPA_CAP_EXCEEDED" in res["error_message"]
-    assert res["sampling_overhead_kappa"] > MAX_SAMPLING_OVERHEAD_KAPPA_V1
-
-
-def test_cut_cross_partition_multiqubit_refuses_or_records():
-    """W1.4: >2q gates spanning partitions never silently drop controls."""
-    from executor import cut_circuit_qasm
-    # Toffoli (ccx) with controls in different partitions.
-    qasm = "\n".join([
-        'OPENQASM 2.0;', 'include "qelib1.inc";', 'qreg q[3];',
-        'ccx q[0], q[2], q[1];',
-    ])
-    res = cut_circuit_qasm(qasm, max_subcircuit_qubits=1)
-    assert res["success"] is False
-    assert "CROSS_PARTITION" in res["error_message"]
-    assert len(res["dropped_gates"]) == 1
+    assert "cutting_unavailable" in res["error_message"]
+    assert res["fragments"] == []
+    assert res["total_cuts"] == 0
+    # No QPD ensemble may escape while the channels are unverified.
+    assert res["qpd_channels"] == []
 
 
 def test_pec_gamma_scales_with_depth():
@@ -971,3 +962,16 @@ def test_global_inflight_release_clamps_and_env_cap_parses():
             os.environ.pop("KUBONA_BRIDGE_MAX_INFLIGHT_BYTES", None)
         else:
             os.environ["KUBONA_BRIDGE_MAX_INFLIGHT_BYTES"] = old
+
+
+def test_cut_circuit_rpc_refuses_unavailable():
+    """A-13: the CutCircuit RPC never returns unverified QPD fragments."""
+    from types import SimpleNamespace
+    from server import QuantumBridgeServicer
+
+    svc = QuantumBridgeServicer()
+    qasm = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[4];\ncx q[0], q[2];\n'
+    resp = svc.CutCircuit(SimpleNamespace(qasm=qasm, max_subcircuit_qubits=1), None)
+    assert resp.success is False
+    assert "cutting_unavailable" in resp.error_message
+    assert list(resp.fragments) == []
