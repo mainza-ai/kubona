@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/tracing"
-	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
 // M4 Blackboard & Leased Task Queue HTTP handlers:
@@ -205,10 +203,11 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		SessionID  string `json:"session_id"`
-		CampaignID string `json:"campaign_id"`
-		MaxRuns    int    `json:"max_runs"`
-		Proposals  []struct {
+		SessionID      string `json:"session_id"`
+		CampaignID     string `json:"campaign_id"`
+		MaxRuns        int    `json:"max_runs"`
+		IdempotencyKey string `json:"idempotency_key,omitempty"`
+		Proposals      []struct {
 			ProposalID        string  `json:"proposal_id"`
 			Proposer          string  `json:"proposer"`
 			CodeCanonicalHash string  `json:"code_canonical_hash"`
@@ -226,9 +225,11 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 			DProved           int     `json:"d_proved"`
 			// Optional binary parity-check matrices (rows of 0/1, length n).
 			// When present the server checks CSS orthogonality and rank→k.
-			Hx            [][]int `json:"hx,omitempty"`
-			Hz            [][]int `json:"hz,omitempty"`
-			BaselineRunID string  `json:"baseline_run_id,omitempty"`
+			Hx            [][]int        `json:"hx,omitempty"`
+			Hz            [][]int        `json:"hz,omitempty"`
+			BaselineRunID string         `json:"baseline_run_id,omitempty"`
+			Domain        string         `json:"domain,omitempty"`
+			Spec          map[string]any `json:"spec,omitempty"`
 		} `json:"proposals"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&req); err != nil {
@@ -279,11 +280,34 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 	}
 	proposalShots := map[string]int{}
 	proposalBaseline := map[string]string{}
+	proposalSpecHash := map[string]string{}
 	props := make([]agents.CandidateProposal, 0, len(req.Proposals))
 	for i, p := range req.Proposals {
 		pid := strings.TrimSpace(p.ProposalID)
 		if pid == "" {
 			pid = fmt.Sprintf("prop_%d", i+1)
+		}
+		domain := strings.ToLower(strings.TrimSpace(p.Domain))
+		if domain == "" {
+			domain = "qec"
+		}
+		if !labDomainAllowlist[domain] {
+			WriteAPIError(w, "bad_request", fmt.Sprintf("proposal %q: unsupported domain %q", pid, domain), map[string]any{
+				"allowed": []string{"qec", "chemistry", "qaoa", "spin", "lean"},
+			})
+			return
+		}
+		if domain != "qec" {
+			if _, err := labDomainJobType(domain, p.Spec); err != nil {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("proposal %q: %v", pid, err), nil)
+				return
+			}
+			h, err := labCanonicalSpec(domain, p.Spec)
+			if err != nil {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("proposal %q spec is not canonicalizable", pid), nil)
+				return
+			}
+			proposalSpecHash[pid] = h
 		}
 		if p.Shots > 0 {
 			proposalShots[pid] = p.Shots
@@ -297,11 +321,16 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		}
 		// A-06: the rung 0-3 gate is server-computed, never the client boolean.
 		// A caller claiming it passed is refused when the server cannot verify.
-		runN, runK, runD, haveRun := s.settledQecRunForCode(req.SessionID, p.CodeCanonicalHash)
-		rungVerdict := evaluateQecRungs(p.N, p.K, p.DProved, p.Hx, p.Hz, runN, runK, runD, haveRun)
-		if p.Rung0To3Passed && !rungVerdict.Passed {
-			WriteAPIError(w, "bad_request", fmt.Sprintf("proposal %q claims rung0_to_3_passed but server verification failed (source=%s)", pid, rungVerdict.Source), map[string]any{"rung_verdict": rungVerdict})
-			return
+		// Non-QEC domains carry no QEC rung proof; their spec was validated above.
+		rungPassed := true
+		if domain == "qec" {
+			runN, runK, runD, haveRun := s.settledQecRunForCode(req.SessionID, p.CodeCanonicalHash)
+			rungVerdict := evaluateQecRungs(p.N, p.K, p.DProved, p.Hx, p.Hz, runN, runK, runD, haveRun)
+			if p.Rung0To3Passed && !rungVerdict.Passed {
+				WriteAPIError(w, "bad_request", fmt.Sprintf("proposal %q claims rung0_to_3_passed but server verification failed (source=%s)", pid, rungVerdict.Source), map[string]any{"rung_verdict": rungVerdict})
+				return
+			}
+			rungPassed = rungVerdict.Passed
 		}
 		props = append(props, agents.CandidateProposal{
 			ProposalID:        pid,
@@ -314,10 +343,12 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 			PPhysical:         p.PPhysical,
 			Rounds:            p.Rounds,
 			Basis:             p.Basis,
-			Rung0To3Passed:    rungVerdict.Passed,
+			Rung0To3Passed:    rungPassed,
 			N:                 p.N,
 			K:                 p.K,
 			DProved:           p.DProved,
+			Domain:            domain,
+			Spec:              p.Spec,
 		})
 	}
 	seq := 0
@@ -329,7 +360,47 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 		Reviewer: func(role string, in agents.BlindReviewInput) agents.BlindReviewDecision {
 			// Real deterministic invariant checks per reviewer role (no production SimulateDisagree bypass).
 			p := in.Proposal
+			domain := strings.ToLower(strings.TrimSpace(p.Domain))
+			if domain == "" {
+				domain = "qec"
+			}
+			// A near-exact recorded QEC run is a duplicate; reviewers refuse it
+			// instead of spending compute on a repeat.
+			for _, ex := range in.ExistingRuns {
+				if ex.CodeCanonicalHash != p.CodeCanonicalHash {
+					continue
+				}
+				if ex.ScheduleID == p.ScheduleID && ex.NoiseModel == p.NoiseModel &&
+					ex.Decoder == p.Decoder && math.Abs(ex.PPhysical-p.PPhysical) < 1e-12 && ex.Rounds == p.Rounds {
+					return agents.BlindReviewDecision{
+						Approve:  false,
+						Reason:   fmt.Sprintf("duplicate of recorded run %s (same code, schedule, noise, decoder, p, rounds)", ex.RunID),
+						Evidence: []string{"duplicate_run:" + ex.RunID},
+					}
+				}
+			}
 			if role == "theory_reviewer" {
+				if domain != "qec" {
+					if _, err := labDomainJobType(domain, p.Spec); err != nil {
+						return agents.BlindReviewDecision{
+							Approve:  false,
+							Reason:   fmt.Sprintf("%s theory review rejected: %v", domain, err),
+							Evidence: []string{"domain_spec_check:" + p.ProposalID},
+						}
+					}
+					if s.labJobDuplicate(req.SessionID, domain, proposalSpecHash[p.ProposalID]) {
+						return agents.BlindReviewDecision{
+							Approve:  false,
+							Reason:   fmt.Sprintf("%s theory review rejected: an equivalent settled job already exists", domain),
+							Evidence: []string{"duplicate_job:" + p.ProposalID},
+						}
+					}
+					return agents.BlindReviewDecision{
+						Approve:  true,
+						Reason:   fmt.Sprintf("blinded %s theory review accepted a validated %s spec", domain, domain),
+						Evidence: []string{"domain_spec:" + p.ProposalID},
+					}
+				}
 				if strings.TrimSpace(p.CodeCanonicalHash) == "" || p.N <= 0 || p.K <= 0 || p.K >= p.N || p.DProved < 2 || p.DProved > p.N {
 					return agents.BlindReviewDecision{
 						Approve:  false,
@@ -343,145 +414,196 @@ func (s *Server) handleLabCycle(w http.ResponseWriter, r *http.Request) {
 					Evidence: []string{"code_hash:" + p.CodeCanonicalHash},
 				}
 			}
-			if p.PPhysical <= 0 || p.PPhysical >= 0.5 || p.Rounds < 1 {
+			// Simulation reviewer: allowlist + exact shot power.
+			if domain == "qec" {
+				if !labNoiseAllowlist[strings.TrimSpace(p.NoiseModel)] {
+					return agents.BlindReviewDecision{
+						Approve:  false,
+						Reason:   fmt.Sprintf("simulation review rejected: noise model %q is not allowlisted", p.NoiseModel),
+						Evidence: []string{"sim_allowlist:" + p.ProposalID},
+					}
+				}
+				if !labDecoderAllowlist[strings.TrimSpace(p.Decoder)] {
+					return agents.BlindReviewDecision{
+						Approve:  false,
+						Reason:   fmt.Sprintf("simulation review rejected: decoder %q is not allowlisted", p.Decoder),
+						Evidence: []string{"sim_allowlist:" + p.ProposalID},
+					}
+				}
+				if p.PPhysical <= 0 || p.PPhysical >= 0.5 || p.Rounds < 1 {
+					return agents.BlindReviewDecision{
+						Approve:  false,
+						Reason:   fmt.Sprintf("simulation review rejected: invalid physical error rate p=%g or rounds=%d", p.PPhysical, p.Rounds),
+						Evidence: []string{"sim_noise_check:" + p.ProposalID},
+					}
+				}
+				shots := int64(proposalShots[p.ProposalID])
+				if shots <= 0 {
+					shots = 2048
+				}
+				ok, required, lo, hi := labShotPower(p.PPhysical, shots)
+				if !ok {
+					return agents.BlindReviewDecision{
+						Approve:  false,
+						Reason:   fmt.Sprintf("simulation review rejected: %d shots cannot separate p=%g; Clopper–Pearson needs >= %d shots", shots, p.PPhysical, required),
+						Evidence: []string{"shot_power:" + p.ProposalID},
+					}
+				}
+				return agents.BlindReviewDecision{
+					Approve:  true,
+					Reason:   fmt.Sprintf("blinded simulation review verified noise=%s p=%g rounds=%d decoder=%s (CP CI [%.4f, %.4f])", p.NoiseModel, p.PPhysical, p.Rounds, p.Decoder, lo, hi),
+					Evidence: []string{"sim_config:" + p.ProposalID},
+				}
+			}
+			if _, err := labDomainJobType(domain, p.Spec); err != nil {
 				return agents.BlindReviewDecision{
 					Approve:  false,
-					Reason:   fmt.Sprintf("simulation review rejected: invalid physical error rate p=%g or rounds=%d", p.PPhysical, p.Rounds),
-					Evidence: []string{"sim_noise_check:" + p.ProposalID},
+					Reason:   fmt.Sprintf("simulation review rejected: %v", err),
+					Evidence: []string{"domain_spec_check:" + p.ProposalID},
 				}
 			}
 			return agents.BlindReviewDecision{
 				Approve:  true,
-				Reason:   fmt.Sprintf("blinded simulation review verified noise=%s p=%g rounds=%d decoder=%s", p.NoiseModel, p.PPhysical, p.Rounds, p.Decoder),
-				Evidence: []string{"sim_config:" + p.ProposalID},
+				Reason:   fmt.Sprintf("blinded %s simulation review accepted a validated %s spec", domain, domain),
+				Evidence: []string{"domain_spec:" + p.ProposalID},
 			}
 		},
 		Executor: func(p agents.CandidateProposal) (ledger.QecRunRecord, error) {
 			seq++
-			// F-01: NEVER fabricate LER/shots/CI. Execute a real Stim memory
-			// simulation via the Python gRPC bridge; if the bridge is offline,
-			// bind only to a genuinely settled valid qec_runs row for the same
-			// code hash, otherwise fail closed.
-			bc := s.bridgeClient()
-			if bc != nil {
-				fam := strings.TrimSpace(p.CodeFamily)
-				if fam == "" {
-					fam = "weight5_bb"
+			// C-11: QEC execution is a ledger job with an idempotency key; the
+			// runner auto-mirrors a settled QEC job into qec_runs with JobID.
+			fam := strings.TrimSpace(p.CodeFamily)
+			if fam == "" {
+				fam = "weight5_bb"
+			}
+			dec := strings.TrimSpace(p.Decoder)
+			if dec == "" {
+				dec = "bplsd"
+			}
+			nm := strings.TrimSpace(p.NoiseModel)
+			if nm == "" {
+				nm = "si1000"
+			}
+			pp := p.PPhysical
+			if pp <= 0 {
+				pp = 0.003
+			}
+			rds := p.Rounds
+			if rds <= 0 {
+				rds = 2
+			}
+			shots := int64(proposalShots[p.ProposalID])
+			if shots < 256 {
+				shots = 2048
+			}
+			if shots > 100000 {
+				shots = 100000
+			}
+			spec := map[string]any{
+				"kind":                "qec_memory_sim",
+				"family":              fam,
+				"rounds":              rds,
+				"shots":               float64(shots),
+				"p_physical":          pp,
+				"physical_error_rate": pp,
+				"decoder":             dec,
+				"noise_model":         nm,
+				"seed":                7 + seq,
+				"code_canonical_hash": p.CodeCanonicalHash,
+				"schedule_id":         p.ScheduleID,
+				"campaign_id":         req.CampaignID,
+				"lab_domain":          "qec",
+			}
+			if p.Basis != "" {
+				spec["basis"] = p.Basis
+			}
+			if specHash, herr := labCanonicalSpec("qec", spec); herr == nil {
+				spec["lab_spec_hash"] = specHash
+			}
+			jobType, verr := validateExperimentRequest(spec, "qec_memory_sim", 1.0)
+			if verr != nil {
+				return ledger.QecRunRecord{}, verr
+			}
+			idem := strings.TrimSpace(req.IdempotencyKey)
+			if idem != "" {
+				idem = fmt.Sprintf("%s:%s", idem, p.ProposalID)
+			} else {
+				idem = fmt.Sprintf("labcycle:%s:%d", p.ProposalID, time.Now().UTC().UnixNano())
+			}
+			job, res, jerr := s.submitAndAwaitLabJob(r.Context(), req.SessionID, jobType, spec, idem)
+			if jerr != nil {
+				return ledger.QecRunRecord{}, fmt.Errorf("QEC job did not settle: %w", jerr)
+			}
+			if existing, gerr := s.ledger.GetQecRun("qec_" + job.ID); gerr == nil && existing != nil {
+				return *existing, nil
+			}
+			return qecRunFromLabResult(req.SessionID, req.CampaignID, p, job.ID, spec, res, proposalBaseline[p.ProposalID], seq), nil
+		},
+		DomainExecutor: func(p agents.CandidateProposal) (agents.LabExecution, error) {
+			domain := strings.ToLower(strings.TrimSpace(p.Domain))
+			jobType, err := labDomainJobType(domain, p.Spec)
+			if err != nil {
+				return agents.LabExecution{}, err
+			}
+			params := map[string]any{}
+			for k, v := range p.Spec {
+				params[k] = v
+			}
+			if jobType == "mission_step" {
+				params = map[string]any{
+					"kind":         "mission_step",
+					"mission_id":   "labcycle_" + req.CampaignID,
+					"domain":       "math",
+					"objective":    firstNonEmpty(asString(p.Spec["statement"]), asString(p.Spec["goal"]), "Lean mission step"),
+					"step_index":   1,
+					"tenant_id":    s.sessionTenant(req.SessionID),
+					"payload":      p.Spec,
+					"max_cost_usd": 1.0,
+					"lab_domain":   domain,
 				}
-				dec := strings.TrimSpace(p.Decoder)
-				if dec == "" {
-					dec = "bplsd"
+			} else {
+				params["lab_domain"] = domain
+			}
+			specHash, herr := labCanonicalSpec(domain, p.Spec)
+			if herr != nil {
+				return agents.LabExecution{}, herr
+			}
+			params["lab_spec_hash"] = specHash
+			if jobType != "mission_step" {
+				if strings.TrimSpace(asString(params["kind"])) == "" {
+					params["kind"] = map[string]string{"chemistry": "vqe", "qaoa": "qaoa", "spin": "spin_chain"}[domain]
 				}
-				nm := strings.TrimSpace(p.NoiseModel)
-				if nm == "" {
-					nm = "si1000"
-				}
-				pp := p.PPhysical
-				if pp <= 0 {
-					pp = 0.003
-				}
-				rds := p.Rounds
-				if rds <= 0 {
-					rds = 2
-				}
-				reqShots := proposalShots[p.ProposalID]
-				if reqShots < 256 {
-					reqShots = 2048
-				}
-				if reqShots > 100000 {
-					reqShots = 100000
-				}
-				specBytes, _ := json.Marshal(map[string]any{
-					"kind":                "qec_memory_sim",
-					"family":              fam,
-					"rounds":              rds,
-					"shots":               reqShots,
-					"p_physical":          pp,
-					"physical_error_rate": pp,
-					"decoder":             dec,
-					"noise_model":         nm,
-					"seed":                7 + seq,
-				})
-				callCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-				resp, berr := bc.RunExperiment(callCtx, &pb.ExperimentRequest{
-					SpecJson:  string(specBytes),
-					SessionId: req.SessionID,
-				})
-				cancel()
-				if berr == nil && resp != nil && resp.Ok && resp.ResultJson != "" {
-					var res map[string]any
-					if json.Unmarshal([]byte(resp.ResultJson), &res) == nil {
-						// P0.10 / T9: NEVER coerce missing LER/CI to 0.0 or hard-code "supports".
-						ler, hasLER := res["ler"].(float64)
-						ciLo, hasLo := res["ci_low"].(float64)
-						ciHi, hasHi := res["ci_high"].(float64)
-						ciLvl, hasLvl := res["ci_level"].(float64)
-						if !hasLvl || math.IsNaN(ciLvl) || ciLvl <= 0 || ciLvl >= 1 {
-							ciLvl = 0.95
-						}
-						shotsF, _ := res["shots"].(float64)
-						shots := int64(shotsF)
-						if shots <= 0 {
-							shots = int64(reqShots)
-						}
-						validMeas := hasLER && hasLo && hasHi &&
-							!math.IsNaN(ler) && !math.IsInf(ler, 0) && ler >= 0 && ler <= 1 &&
-							!math.IsNaN(ciLo) && !math.IsNaN(ciHi) && ciLo <= ciHi
-						measStatus := "valid"
-						sciOutcome := "inconclusive"
-						if !validMeas {
-							measStatus = "invalid"
-							sciOutcome = "not-assessed"
-							ler, ciLo, ciHi = 0, 0, 0
-						} else if baseID := proposalBaseline[p.ProposalID]; baseID != "" && s.ledger != nil {
-							if base, bErr := s.ledger.GetQecRun(baseID); bErr == nil && base != nil && base.MeasurementStatus == "valid" && base.ProvenanceTier == "server_measured" {
-								if ciHi < base.CILow {
-									sciOutcome = "supports"
-								} else if ciLo > base.CIHigh {
-									sciOutcome = "contradicts"
-								}
-							}
-						}
-						errsF, hasErrs := res["logical_errors"].(float64)
-						errs := int64(errsF)
-						if !hasErrs && validMeas {
-							errs = int64(math.Round(ler * float64(shots)))
-						}
-						rt, _ := res["runtime_s"].(float64)
-						return ledger.QecRunRecord{
-							RunID:             fmt.Sprintf("qec_cycle_%d_%d", time.Now().UTC().UnixMilli(), seq),
-							SessionID:         req.SessionID,
-							CampaignID:        req.CampaignID,
-							CodeCanonicalHash: p.CodeCanonicalHash,
-							CodeFamily:        fam,
-							N:                 p.N,
-							K:                 p.K,
-							DProved:           p.DProved,
-							ScheduleID:        p.ScheduleID,
-							NoiseModel:        nm,
-							Decoder:           dec,
-							PPhysical:         pp,
-							Rounds:            rds,
-							Basis:             p.Basis,
-							Seeds:             []int{7 + seq},
-							Shots:             shots,
-							Errors:            errs,
-							LogicalErrorRate:  ler,
-							CILow:             ciLo,
-							CIHigh:            ciHi,
-							CILevel:           ciLvl,
-							RuntimeS:          rt,
-							ExecutionStatus:   "completed",
-							MeasurementStatus: measStatus,
-							ScientificOutcome: sciOutcome,
-							ProvenanceTier:    "server_measured",
-							BaselineRunID:     proposalBaseline[p.ProposalID],
-							Notes:             "live Stim execution via M4 Blackboard coordinator",
-						}, nil
-					}
+				if _, verr := validateExperimentRequest(params, asString(params["kind"]), 1.0); verr != nil {
+					return agents.LabExecution{}, verr
 				}
 			}
-			return ledger.QecRunRecord{}, fmt.Errorf("bridge unavailable for %s — refusing to fabricate or clone historical LER", p.CodeCanonicalHash)
+			idem := strings.TrimSpace(req.IdempotencyKey)
+			if idem != "" {
+				idem = fmt.Sprintf("%s:%s", idem, p.ProposalID)
+			} else {
+				idem = "labcycle:" + specHash
+			}
+			job, res, jerr := s.submitAndAwaitLabJob(r.Context(), req.SessionID, jobType, params, idem)
+			if jerr != nil {
+				return agents.LabExecution{}, fmt.Errorf("%s job did not settle: %w", domain, jerr)
+			}
+			measured := false
+			if ev, ok := res["evidence"].(map[string]any); ok {
+				if m, ok := ev["measured"].(bool); ok {
+					measured = m
+				}
+			}
+			summary := asString(res["summary"])
+			if summary == "" {
+				summary = fmt.Sprintf("%s job %s completed", domain, job.ID)
+			}
+			if err := s.recordLabDomainResult(req.SessionID, domain, job.ID, res); err != nil {
+				return agents.LabExecution{}, err
+			}
+			return agents.LabExecution{
+				JobID: job.ID, Domain: domain, Measured: measured,
+				Summary: summary, Evidence: res,
+			}, nil
 		},
 	}
 	rep, err := coord.RunCycle(props)
