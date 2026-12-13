@@ -158,6 +158,7 @@ services:
       # preflight itself writes nothing.
       - kubona-state:/home/kubona/.kubona
       - kubona-backups:/backups
+      - sandbox-sock:/run/kubona-sandbox
     tmpfs:
       - /tmp
     restart: "no"
@@ -200,6 +201,10 @@ services:
       # keeps legacy plaintext readable (dev migration) and logs a warning.
       KUBONA_SECRET_KEY: ${KUBONA_SECRET_KEY:-}
       KUBONA_CALIBRATION_CHECK_SECONDS: ${KUBONA_CALIBRATION_CHECK_SECONDS:-3600}
+      # E-04: the sandboxd sidecar (profile sandbox) shares this socket; the
+      # harness diagnostics report its real health, never a static claim.
+      KUBONA_SANDBOX_SOCKET: /run/kubona-sandbox/sandbox.sock
+      KUBONA_SANDBOX_RUNTIME: ${KUBONA_SANDBOX_RUNTIME:-runsc}
       # C-F/R4 smoke: lower this to force a live .json.gz counts artifact.
       KUBONA_COUNTS_GZIP_THRESHOLD_BYTES: ${KUBONA_COUNTS_GZIP_THRESHOLD_BYTES:-}
       # Optional live provider refresh cadence (seconds; 0/unset disables).
@@ -483,54 +488,63 @@ services:
           cpus: '${KUBONA_QEC_WORKER_CPUS:-2.0}'
           memory: ${KUBONA_QEC_WORKER_MEMORY:-4G}
 
-  # Opt-in air-gapped autoresearch sandbox runner (PC-7). Network-isolated,
-  # read-only rootfs, cap-dropped. Enable with:
-  #   docker compose --env-file .env -f platform/docker/compose.prod.yml --profile sandbox up -d
+  # E-04: real sandboxd broker under `--profile sandbox` (file/volume socket).
+  # kubonad never receives the Docker socket; sandboxd exposes /health and
+  # /v1/run with fixed image/command/mounts/network/seccomp limits.
+  # Without gVisor (runsc) /health is 503 and every run refuses unless the
+  # explicit runc development fallback is enabled.
   sandbox:
     profiles: ["sandbox"]
+    image: kubona/kubonad:prod
     build:
       context: ..
-      dockerfile: docker/Dockerfile.bridge
+      dockerfile: docker/Dockerfile.kubonad
       args:
+        VERSION: ${KUBONA_VERSION:-dev}
         COMMIT: ${KUBONA_COMMIT:-unknown}
-    image: kubona/bridge:prod
-    <<: *default-hardening
-    network_mode: "none"
-    command: ["sleep", "infinity"]
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
+    entrypoint: ["/usr/local/bin/kubonad", "sandboxd"]
+    command:
+      - "--socket"
+      - "/run/kubona-sandbox/sandbox.sock"
+      - "--image"
+      - "${KUBONA_SANDBOX_IMAGE:-kubona-quantum-runner:1.2.0}"
+      - "--runtime"
+      - "${KUBONA_SANDBOX_RUNTIME:-runsc}"
+      - "--scratch"
+      - "${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}"
+      - "--max-concurrent"
+      - "${KUBONA_SANDBOX_CONCURRENCY:-2}"
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     environment:
-      HOME: /tmp
-      XDG_CACHE_HOME: /tmp/.cache
       KUBONA_ENV: "production"
-      KUBONA_AIR_GAPPED: "1"
+      KUBONA_SANDBOX_ALLOW_RUNC: ${KUBONA_SANDBOX_ALLOW_RUNC:-0}
     tmpfs:
-      - /tmp
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: '${KUBONA_SANDBOX_CPUS:-1.0}'
-          memory: ${KUBONA_SANDBOX_MEMORY:-2G}
-
-  # E-13: production OpenBao profile (file storage, loopback listener).
-  # Enable with: docker compose ... --profile openbao up -d
-  # The listener is loopback-only like every other published port; TLS or a
-  # WireGuard/SSH tunnel is the remote-access boundary. See
-  # docs/openbao-production.md for init/unseal, AppRole and backup.
-  openbao:
-    profiles: ["openbao"]
-    image: openbao/openbao:2@sha256:6d2b93856e3fcf7b18ad855a0b51eaba474dc8b79cf554379ea32034797d2acf
-    <<: *default-hardening
-    environment:
-      BAO_LOCAL_CONFIG: |
-        {"storage":{"file":{"path":"/bao/data"}},"listener":{"tcp":{"address":"0.0.0.0:8200","tls_disable":true}},"disable_mlock":true,"ui":false,"api_addr":"http://127.0.0.1:8200"}
-    ports:
-      - "127.0.0.1:${KUBONA_OPENBAO_PORT:-8200}:8200"
+      - /tmp:rw,noexec,nosuid,size=256m
     volumes:
-      - bao-data:/bao/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-sock:/run/kubona-sandbox
+      - ${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}:${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/livez"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   kubona-state:
   kubona-backups:
   bridge-sock:
   bao-data:
+  sandbox-sock:
