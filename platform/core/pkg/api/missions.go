@@ -1167,6 +1167,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			MaxSteps     int            `json:"max_steps"`
 			Action       string         `json:"action"`
 			Payload      map[string]any `json:"payload"`
+			PlanID       string         `json:"plan_id,omitempty"`
 			AutoComplete bool           `json:"auto_complete"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&runReq)
@@ -1188,10 +1189,14 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if b, ok := runReq.Payload["budget_usd"].(float64); ok && b > 0 {
 			stepBudget = b
 		}
-		planStatus := "proposed"
-		if row.ApprovalsGranted > 0 {
-			planStatus = ledger.PlanApproved
+		// A-09: same plan binding as /step. A plan authorizes exactly one
+		// bound step, so a bound run is a single-step run.
+		binding, bcode, berr := s.resolveMissionPlanBinding(sessionID, runReq.PlanID, stepAction, runReq.Payload, stepBudget, policy)
+		if berr != nil {
+			WriteAPIError(w, missionPlanErrorCode(bcode), berr.Error(), map[string]any{"mission_id": mid})
+			return
 		}
+		planStatus := binding.Status
 		stepDec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
 			Method: stepAction, Spec: runReq.Payload, BudgetUSD: stepBudget,
 			Statement: row.Objective, MaxActBudgetUSD: policy.MaxActBudgetUSD,
@@ -1205,6 +1210,14 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				"mission_id": mid, "risk": stepDec.Risk, "execute_mode": policy.ModeFor(autonomy.StageExecute),
 			})
 			return
+		}
+		if ccode, cerr := s.consumeMissionPlanBinding(sessionID, binding); cerr != nil {
+			WriteAPIError(w, missionPlanErrorCode(ccode), cerr.Error(), map[string]any{"mission_id": mid})
+			return
+		}
+		if binding.Plan != nil {
+			// One approved plan authorizes exactly one bound step.
+			runReq.MaxSteps = 1
 		}
 		ranSteps := make([]ledger.MissionStepRow, 0, runReq.MaxSteps)
 		stoppedReason := "max_steps_reached"
@@ -1563,6 +1576,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		var body struct {
 			Action         string         `json:"action"`
 			Payload        map[string]any `json:"payload"`
+			PlanID         string         `json:"plan_id,omitempty"`
 			IdempotencyKey string         `json:"idempotency_key,omitempty"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body)
@@ -1579,10 +1593,14 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if b, ok := body.Payload["budget_usd"].(float64); ok && b > 0 {
 			stepBudget = b
 		}
-		planStatus := "proposed"
-		if row.ApprovalsGranted > 0 {
-			planStatus = ledger.PlanApproved
+		// A-09: bind the step to a named approved plan. The old inference
+		// (ApprovalsGranted > 0 => approved) let any approval unlock any step.
+		binding, bcode, berr := s.resolveMissionPlanBinding(sessionID, body.PlanID, stepAction, body.Payload, stepBudget, policy)
+		if berr != nil {
+			WriteAPIError(w, missionPlanErrorCode(bcode), berr.Error(), map[string]any{"mission_id": mid})
+			return
 		}
+		planStatus := binding.Status
 		stepDec := autonomy.DecideExecute(policy, planStatus, autonomy.RiskInput{
 			Method:          stepAction,
 			Spec:            body.Payload,
@@ -1600,6 +1618,10 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				"risk":         stepDec.Risk,
 				"execute_mode": policy.ModeFor(autonomy.StageExecute),
 			})
+			return
+		}
+		if ccode, cerr := s.consumeMissionPlanBinding(sessionID, binding); cerr != nil {
+			WriteAPIError(w, missionPlanErrorCode(ccode), cerr.Error(), map[string]any{"mission_id": mid})
 			return
 		}
 		idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
@@ -1652,6 +1674,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			Action:    stepAction,
 			Status:    "running",
 			Summary:   fmt.Sprintf("Server-orchestrated %s step #%d", stepAction, nextIdx),
+			PlanID:    boundPlanID(binding),
 			StartedAt: startedAt,
 		}
 		persistedRunning := false
@@ -1757,7 +1780,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				if jid, _ := bridgeResult["job_id"].(string); strings.TrimSpace(jid) != "" {
 					stepRow.JobID = strings.TrimSpace(jid)
 				}
-				if pid, _ := bridgeResult["plan_id"].(string); strings.TrimSpace(pid) != "" {
+				if pid, _ := bridgeResult["plan_id"].(string); strings.TrimSpace(pid) != "" && stepRow.PlanID == "" {
 					stepRow.PlanID = strings.TrimSpace(pid)
 				}
 				if bl, ok := bridgeResult["blame"]; ok {
