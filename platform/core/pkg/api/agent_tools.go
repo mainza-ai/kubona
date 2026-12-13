@@ -1077,6 +1077,13 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if _, ok := validateMissionTransition(row.Status, "step"); !ok {
 				return nil, fmt.Errorf("cannot step mission from status %q", row.Status)
 			}
+			if ov := s.missionOversight(a.SessionID, row, doc, policy); !ov.Allowed {
+				if ov.Action == "require_checkpoint" {
+					doc["oversight_last_checkpoint"] = float64(row.Checkpoint)
+					_ = s.saveMissionDoc(*row, doc)
+				}
+				return nil, fmt.Errorf("oversight %s: %s", ov.Action, ov.Reason)
+			}
 			if verr := validateMissionPayload(row.Domain, a.Payload); verr != nil {
 				return nil, fmt.Errorf("invalid payload: %w", verr)
 			}

@@ -105,6 +105,10 @@ func TestLoopEngineStagnationTrigger(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		_, err := engine.Step(ctx)
+		if err != nil && strings.Contains(err.Error(), "require_checkpoint") {
+			engine.AcknowledgeOversightCheckpoint()
+			_, err = engine.Step(ctx)
+		}
 		if err != nil {
 			t.Fatalf("step %d failed: %v", i+1, err)
 		}
@@ -155,6 +159,10 @@ func TestLoopEngineStagnationAutonomousReflection(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		_, err := engine.Step(ctx)
+		if err != nil && strings.Contains(err.Error(), "require_checkpoint") {
+			engine.AcknowledgeOversightCheckpoint()
+			_, err = engine.Step(ctx)
+		}
 		if err != nil {
 			t.Fatalf("step %d failed: %v", i+1, err)
 		}
