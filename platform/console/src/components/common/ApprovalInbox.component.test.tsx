@@ -66,6 +66,15 @@ describe('ApprovalInbox in a real browser', () => {
     await expect.poll(() => screen.container.textContent).toContain('Approved.');
   });
 
+  it('opens and highlights the plan a notification points at', async () => {
+    stubInbox({ plans: [plan] });
+    const screen = await render(<ApprovalInbox sessionId="s1" focusPlanId="p1" />);
+    await expect.poll(() => screen.container.textContent).toContain('Run the H2 expressivity probe');
+    await expect.poll(() => document.getElementById('approval-p1')?.className ?? '').toContain('ring-2');
+    // The review editor is auto-opened for the focused plan.
+    await expect.poll(() => screen.container.textContent).toContain('Close review');
+  });
+
   it('defers with a future timestamp', async () => {
     const posts: Post[] = [];
     stubInbox({ plans: [plan], posts });

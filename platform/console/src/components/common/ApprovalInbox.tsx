@@ -45,7 +45,7 @@ function draftFor(plan: ApprovalPlan): Draft {
   };
 }
 
-export function ApprovalInbox({ sessionId }: { sessionId: string }) {
+export function ApprovalInbox({ sessionId, focusPlanId }: { sessionId: string; focusPlanId?: string | null }) {
   const [pending, setPending] = useState<ApprovalPlan[]>([]);
   const [deferred, setDeferred] = useState<ApprovalPlan[]>([]);
   const [toolPending, setToolPending] = useState<ToolApproval[]>([]);
@@ -55,6 +55,19 @@ export function ApprovalInbox({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  // G-07: a notification deep link opens the exact plan (render-phase
+  // adjustment, React's documented prop-change pattern) and scrolls to it.
+  const [prevFocusId, setPrevFocusId] = useState<string | null | undefined>(undefined);
+  if (focusPlanId !== prevFocusId) {
+    setPrevFocusId(focusPlanId);
+    if (focusPlanId) setOpenEditors((prev) => (prev[focusPlanId] ? prev : { ...prev, [focusPlanId]: true }));
+  }
+  useEffect(() => {
+    if (focusPlanId) {
+      document.getElementById(`approval-${focusPlanId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [focusPlanId, pending.length, deferred.length]);
 
   const applyPlans = (out: Awaited<ReturnType<typeof fetchApprovals>>) => {
     if (!out) {
@@ -214,7 +227,13 @@ export function ApprovalInbox({ sessionId }: { sessionId: string }) {
     const draft = drafts[plan.id] ?? draftFor(plan);
     const open = !!openEditors[plan.id];
     return (
-      <div key={plan.id} className="rounded-row border border-border bg-card px-2.5 py-2 text-[12px] space-y-1">
+      <div
+        key={plan.id}
+        id={`approval-${plan.id}`}
+        className={`rounded-row border bg-card px-2.5 py-2 text-[12px] space-y-1 ${
+          plan.id === focusPlanId ? 'border-info-edge ring-2 ring-info-edge' : 'border-border'
+        }`}
+      >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="font-semibold text-text">{plan.statement}</div>
