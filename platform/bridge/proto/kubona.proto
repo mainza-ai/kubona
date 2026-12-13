@@ -71,6 +71,13 @@ message SubcircuitFragment {
   repeated int32 cut_qubits = 3;
 }
 
+// D-08: one recombination term of a cut circuit. ``coefficient`` is the signed
+// weight; the caller runs every fragment and sums coefficient * <observable>.
+message CutSubExperiment {
+  double coefficient = 1;
+  repeated SubcircuitFragment fragments = 2;
+}
+
 message CircuitCutResponse {
   bool success = 1;
   repeated SubcircuitFragment fragments = 2;
@@ -79,6 +86,8 @@ message CircuitCutResponse {
   // W1.8: quasi-probability sampling overhead (4^K, capped server-side).
   // 1.0 when N/A. The executor computed it; the wire dropped it.
   double sampling_overhead_kappa = 5;
+  // D-08: every exact recombination term with its coefficient.
+  repeated CutSubExperiment subexperiments = 6;
 }
 
 message ClassicalAnchorRequest {

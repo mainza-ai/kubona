@@ -472,13 +472,23 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 success=False,
                 error_message=f"circuit cutting failed: {e}",
             )
-        fragments = [
-            kubona_pb2.SubcircuitFragment(
-                fragment_id=f["fragment_id"],
-                qasm=f["qasm"],
-                cut_qubits=f["cut_qubits"],
+        def _frags(entries: list[dict]) -> list:
+            return [
+                kubona_pb2.SubcircuitFragment(
+                    fragment_id=f["fragment_id"],
+                    qasm=f["qasm"],
+                    cut_qubits=f["cut_qubits"],
+                )
+                for f in entries
+            ]
+
+        fragments = _frags(res.get("fragments", []))
+        subexperiments = [
+            kubona_pb2.CutSubExperiment(
+                coefficient=float(sub.get("coefficient") or 0.0),
+                fragments=_frags(sub.get("fragments") or []),
             )
-            for f in res.get("fragments", [])
+            for sub in res.get("subexperiments", [])
         ]
         return kubona_pb2.CircuitCutResponse(
             success=res["success"],
@@ -486,6 +496,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             total_cuts=res["total_cuts"],
             error_message=res["error_message"],
             sampling_overhead_kappa=float(res.get("sampling_overhead_kappa", 1.0)),
+            subexperiments=subexperiments,
         )
 
     def ComputeClassicalAnchor(self, request, context):
