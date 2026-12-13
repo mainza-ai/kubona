@@ -247,6 +247,7 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/supervisor/abort", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenants", Methods: "GET,POST", Class: RouteAuthSessionScoped, Rationale: "List: D-09 scoping (anon single-lab only; multi-lab anon 401s; lab callers see own row; bearer sees all). Create: open self-provisioning BY DESIGN (self-hosted labs; first SetAdminKey wins) behind a creation-spam limiter."},
 	{Pattern: "/api/tenants/", Methods: "GET", Class: RouteAuthSessionScoped, Rationale: "By-ID read binds caller like the list: anon single-lab only, lab callers own row only (cross-lab 403), bearer all."},
+	{Pattern: "/api/grants", Methods: "GET", Class: RouteAuthSessionScoped, Rationale: "Lists registered UCAN grant chains visible to the caller (operator all, lab session chains involving its lab, single-lab anonymous local)."},
 	{Pattern: "/api/grants/register", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/grants/revoke", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenant-grants", Methods: "GET", Class: RouteAuthSessionScoped, Rationale: "Lists cross-lab read grants visible to the caller's lab (or all for operator bearer)."},

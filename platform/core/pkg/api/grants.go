@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/grants"
@@ -152,6 +153,127 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 		"ok": true, "root_cid": req.RootCID, "leaf_cid": req.LeafCID,
 		"ledger_receipt": rec.EntryHash,
 	})
+}
+
+// handleUcanGrantsList lists registered cross-lab UCAN grant chains, folded
+// from the grant_issued / grant_revoked ledger events and scoped like tenant
+// grants: operator bearer sees all; a lab session sees chains where its lab is
+// the grantor or the target; single-lab anonymous sees everything.
+func (s *Server) handleUcanGrantsList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteAPIError(w, "method_not_allowed", "UCAN grants list is GET-only", nil)
+		return
+	}
+	scopeTenant := ""
+	if hasNoCredentials(r) {
+		if !s.singleTenantStore() {
+			WriteAPIError(w, "unauthorized", "multi-lab store: log in or present the operator token to list grants", nil)
+			return
+		}
+	} else {
+		t, _, code := s.checkAuth(r)
+		if code != http.StatusOK {
+			WriteAPIError(w, "unauthorized", "authentication required to list grants", nil)
+			return
+		}
+		scopeTenant = t
+	}
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	rows, err := s.ledger.DB().Query(
+		`SELECT event_type, payload, timestamp FROM ledger_events
+		 WHERE event_type IN ('grant_issued','grant_revoked') ORDER BY id ASC`)
+	if err != nil {
+		WriteAPIError(w, "internal", "failed to read grants", nil)
+		return
+	}
+	defer rows.Close()
+	type grantRow struct {
+		RootCID        string   `json:"root_cid"`
+		LeafCID        string   `json:"leaf_cid"`
+		GrantingTenant string   `json:"granting_tenant"`
+		TargetTenant   string   `json:"target_tenant"`
+		MaxBudgetUSD   float64  `json:"max_budget_usd"`
+		Scopes         []string `json:"scopes"`
+		Command        string   `json:"command"`
+		IssuedAt       string   `json:"issued_at"`
+		Revoked        bool     `json:"revoked"`
+		RevokedAt      string   `json:"revoked_at,omitempty"`
+		RevokedBy      string   `json:"revoked_by,omitempty"`
+		RevokeReason   string   `json:"revoke_reason,omitempty"`
+		ViaSession     bool     `json:"via_session,omitempty"`
+	}
+	byCID := map[string]*grantRow{}
+	order := []string{}
+	for rows.Next() {
+		var evType, payloadStr, ts string
+		if rows.Scan(&evType, &payloadStr, &ts) != nil {
+			continue
+		}
+		var p map[string]any
+		if json.Unmarshal([]byte(payloadStr), &p) != nil {
+			continue
+		}
+		str := func(k string) string { v, _ := p[k].(string); return v }
+		root, leaf := str("root_cid"), str("leaf_cid")
+		if evType == "grant_issued" {
+			if leaf == "" {
+				continue
+			}
+			scopes := []string{}
+			if raw, ok := p["scopes"].([]any); ok {
+				for _, v := range raw {
+					if sv, ok := v.(string); ok {
+						scopes = append(scopes, sv)
+					}
+				}
+			}
+			budget, _ := p["max_budget_usd"].(float64)
+			byCID[leaf] = &grantRow{
+				RootCID: root, LeafCID: leaf, GrantingTenant: str("granting_tenant"),
+				TargetTenant: str("target_tenant"), MaxBudgetUSD: budget, Scopes: scopes,
+				Command: str("command"), IssuedAt: ts,
+			}
+			order = append(order, leaf)
+			continue
+		}
+		// grant_revoked: fold by leaf when named, else every leaf under the root.
+		mark := func(row *grantRow) {
+			if row == nil || row.Revoked {
+				return
+			}
+			row.Revoked = true
+			row.RevokedAt = ts
+			row.RevokedBy = str("revoked_by")
+			row.RevokeReason = str("reason")
+			row.ViaSession, _ = p["via_session"].(bool)
+		}
+		if leaf != "" {
+			mark(byCID[leaf])
+		} else if root != "" {
+			for _, k := range order {
+				if byCID[k].RootCID == root {
+					mark(byCID[k])
+				}
+			}
+		}
+	}
+	out := make([]grantRow, 0, len(order))
+	for i := len(order) - 1; i >= 0; i-- {
+		row := byCID[order[i]]
+		if scopeTenant != "" && row.GrantingTenant != scopeTenant && row.TargetTenant != scopeTenant {
+			continue
+		}
+		out = append(out, *row)
+		if len(out) >= limit {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"grants": out, "count": len(out)})
 }
 
 // handleTenantGrantIssue records a cross-tenant read grant. Authorization is
