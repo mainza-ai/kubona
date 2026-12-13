@@ -1718,6 +1718,7 @@ loop:
 				"data":           out,
 			})
 			observations = append(observations, ToolObservation{ID: obsID, Tool: c.Name, Data: obs})
+			_ = s.ledger.SaveToolObservation(sessionID, obsID, c.Name, json.RawMessage(obs))
 			if onEvent != nil {
 				preview := string(obs)
 				if len(preview) > 280 {
@@ -1849,4 +1850,26 @@ func toolOutputIntegrity(tool string, readOnly bool) ifc.Integrity {
 		}
 	}
 	return ifc.ExternalUntrusted
+}
+
+// toolCallSummaries is the small per-message card list (full data is fetched
+// by observation id).
+func toolCallSummaries(observations []ToolObservation) []map[string]any {
+	out := make([]map[string]any, 0, len(observations))
+	for _, o := range observations {
+		var payload struct {
+			OK    bool   `json:"ok"`
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(o.Data, &payload)
+		status := "ok"
+		if !payload.OK {
+			status = "error"
+		}
+		out = append(out, map[string]any{
+			"id": o.ID, "observation_id": o.ID, "tool": o.Tool,
+			"status": status, "error": payload.Error,
+		})
+	}
+	return out
 }

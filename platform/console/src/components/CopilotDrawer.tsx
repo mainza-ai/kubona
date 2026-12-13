@@ -2,6 +2,7 @@
 
 import { CitationBadge } from '@/components/common/CitationBadge';
 import React, { useState, useEffect, useRef, useMemo, useImperativeHandle } from 'react';
+import { fetchToolObservation } from '@/lib/api';
 import {
   Sparkles,
   Atom,
@@ -125,6 +126,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
   const [approvalNotice, setApprovalNotice] = useState<string | null>(null);
   const [customAgents, setCustomAgents] = useState<CustomAgentManifest[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+  const [observationDetails, setObservationDetails] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let live = true;
@@ -854,6 +856,28 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                                 {tc.status === 'running' ? 'running…' : tc.status}
                               </span>
                             </summary>
+                            {tc.observation_id && (
+                              <button
+                                type="button"
+                                className="mt-1 text-caption text-info-ink underline"
+                                onClick={() => {
+                                  const sid = m.session_id;
+                                  void fetchToolObservation(sid, tc.observation_id!).then((res) => {
+                                    setObservationDetails((prev) => ({
+                                      ...prev,
+                                      [tc.observation_id!]: res.ok ? JSON.stringify(res.data, null, 2) : `unavailable: ${res.error}`,
+                                    }));
+                                  });
+                                }}
+                              >
+                                Load full observation
+                              </button>
+                            )}
+                            {tc.observation_id && observationDetails[tc.observation_id] && (
+                              <pre className="mt-1 max-h-48 overflow-auto rounded-control border border-border bg-card p-2 text-[11px] text-label-secondary whitespace-pre-wrap">
+                                {observationDetails[tc.observation_id]}
+                              </pre>
+                            )}
                             {tc.error && (
                               <p className="mt-1 text-danger break-words">{tc.error}</p>
                             )}
