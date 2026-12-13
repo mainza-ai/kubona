@@ -467,3 +467,63 @@ def test_twocolumn_and_single_tables_never_overflow_hbox(layout_profile: str):
 
 
 
+
+
+def test_safe_narrative_latex_keeps_multikey_cite_and_math_envs():
+    """B-07: multi-key citations and safe display-math environments survive."""
+    src_cite = r"see \cite{a,b} for details"
+    assert r"\cite{a,b}" in manuscript_ops._safe_narrative_latex(src_cite)
+    env = r"\begin{equation} E = mc^2 \end{equation}"
+    assert manuscript_ops._safe_narrative_latex(env) == env
+    align = r"\begin{align} a &= b \\ c &= d \end{align}"
+    assert manuscript_ops._safe_narrative_latex(align) == align
+    # Dangerous primitives inside an environment are still escaped.
+    assert r"\input{/etc/passwd}" not in manuscript_ops._safe_narrative_latex(
+        r"\begin{equation} \input{/etc/passwd} \end{equation}")
+
+
+@requires_tex
+def test_venue_template_reaches_the_built_tex():
+    """B-07: the venue template is a real class, not a cosmetic label.
+
+    build_project used to drop venue_template, so even a REVTeX request emitted
+    article. Asserted here: the real class and the REVTeX-required structure.
+    A minimal REVTeX document builds; the generated tabularx tables remain
+    incompatible with REVTeX (recorded follow-up).
+    """
+    resp = manuscript_ops.run(_req(venue_template="revtex4-2"))
+    assert resp["ok"], resp
+    main_tex = resp["main_tex"]
+    assert r"\documentclass[" in main_tex
+    assert "]{revtex4-2}" in main_tex
+    assert main_tex.index(r"\begin{document}") < main_tex.index(r"\title{")
+    assert main_tex.index(r"\begin{abstract}") < main_tex.index(r"\maketitle")
+    # A different venue selects a different class.
+    ieee = manuscript_ops.run(_req(venue_template="ieee"))
+    assert ieee["ok"], ieee
+    assert "]{IEEEtran}" in ieee["main_tex"]
+
+
+@requires_tex
+def test_minimal_revtex_document_builds():
+    """B-07: a REVTeX request really compiles (minimal document)."""
+    req = _req(campaign=_campaign(measured=False), venue_template="revtex4-2",
+               build=True, source_date_epoch=1700000000)
+    resp = manuscript_ops.run(req)
+    assert resp["ok"], resp
+    assert "main.pdf" in {a["name"] for a in resp["build"]["artifacts"]}
+
+
+def test_failed_build_returns_build_log_artifact(monkeypatch):
+    """B-07: a failed build returns build.log as a downloadable artifact."""
+    def boom(_req):
+        raise manuscript_ops.ManuscriptError("build_failed", "pdflatex failed", build_log="! Undefined control sequence.")
+
+    monkeypatch.setattr(manuscript_ops, "compose", boom)
+    out = manuscript_ops.run({})
+    assert out["ok"] is False
+    assert out["error_code"] == "build_failed"
+    assert out["build_log"].startswith("! Undefined")
+    art = out["artifacts"][0]
+    assert art["name"] == "build.log"
+    assert base64.b64decode(art["content_b64"]).decode() == out["build_log"]

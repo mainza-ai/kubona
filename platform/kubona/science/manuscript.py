@@ -200,6 +200,21 @@ class PeerReviewReport:
         return self.axiomatic_hygiene_score == 10.0 and self.mean_score() >= 9.0
 
 
+def _tex_class_available(cls: str) -> bool:
+    """True when kpsewhich resolves ``<cls>.cls`` (fail-closed when it cannot)."""
+    import shutil as _shutil
+    import subprocess as _subprocess
+
+    kp = _shutil.which("kpsewhich")
+    if not kp:
+        return False
+    try:
+        proc = _subprocess.run([kp, f"{cls}.cls"], capture_output=True, text=True, timeout=10)
+    except Exception:  # noqa: BLE001 - probe failure means unavailable
+        return False
+    return bool(proc.stdout.strip())
+
+
 @dataclass
 class ScientificManuscript:
     manuscript_id: str
@@ -271,9 +286,18 @@ class ScientificManuscript:
                 layout = v_layout
         cls_opts = f"10pt,{paper_size},twocolumn" if layout == "twocolumn" else f"10pt,{paper_size}"
 
+        # B-07: the venue template selects the real document class (not a
+        # cosmetic label). A class this TeX installation cannot find refuses
+        # with a truthful message instead of silently building as article.
+        venue_class = {"revtex4-2": "revtex4-2", "ieee": "IEEEtran", "quantum": "quantumarticle"}.get(venue, "article")
+        if venue_class != "article" and not _tex_class_available(venue_class):
+            raise ValueError(
+                f"venue template {venue!r} requires {venue_class}.cls, which this TeX installation "
+                "does not provide: install it or use venue_template=article"
+            )
         out = []
         out.append(f"% Venue template profile: {venue}")
-        out.append(rf"\documentclass[{cls_opts}]{{article}}")
+        out.append(rf"\documentclass[{cls_opts}]{{{venue_class}}}")
         out.append(r"\usepackage[T1]{fontenc}")
         out.append(r"\usepackage{lmodern}")
         out.append(r"\usepackage[utf8]{inputenc}")
@@ -282,11 +306,15 @@ class ScientificManuscript:
         out.append(r"\usepackage{graphicx}")
         out.append(r"\usepackage{booktabs}")
         out.append(r"\usepackage{tabularx}")
-        out.append(r"\usepackage{longtable}")
+        if venue != "revtex4-2":
+            # REVTeX pre-defines longtable's starred form; a second load errors.
+            out.append(r"\usepackage{longtable}")
         out.append(r"\usepackage{placeins}")
         out.append(r"\usepackage{seqsplit}")
         out.append(r"\usepackage{url}")
-        out.append(r"\usepackage[numbers,sort&compress]{natbib}")
+        if venue != "revtex4-2":
+            # REVTeX loads natbib itself; a second load is an option clash.
+            out.append(r"\usepackage[numbers,sort&compress]{natbib}")
         out.append(r"\usepackage{xcolor}")
         out.append(r"\usepackage{colortbl}")
         out.append(r"\usepackage{caption}")
@@ -389,9 +417,25 @@ class ScientificManuscript:
             out.append(f"\\date{{{_escape_latex(self.date_str)}}}")
         else:
             out.append(r"\date{\today}")
-        out.append(r"\begin{document}")
-        out.append(r"\maketitle")
-        out.append(r"\thispagestyle{fancy}")
+        if venue == "revtex4-2":
+            # REVTeX's \author requires the document body: its collaboration
+            # machinery is not initialized in the preamble. Move the whole
+            # front matter (title/author/date) after \begin{document}.
+            front_start = next((i for i, ln in enumerate(out) if ln.startswith(r"\title{")), None)
+            front = out[front_start:] if front_start is not None else []
+            if front_start is not None:
+                del out[front_start:]
+            out.append(r"\begin{document}")
+            out.extend(front)
+        else:
+            out.append(r"\begin{document}")
+        # REVTeX requires the abstract BEFORE \maketitle; article-style
+        # classes require it after. The title block is already in the body for
+        # REVTeX.
+        defer_maketitle = venue == "revtex4-2"
+        if not defer_maketitle:
+            out.append(r"\maketitle")
+            out.append(r"\thispagestyle{fancy}")
 
         # Abstract / Executive Summary
         if doc_type == "white_paper":
@@ -416,6 +460,9 @@ class ScientificManuscript:
             if kw:
                 out.append(rf"\noindent\textbf{{\small Keywords:}} {{\small {kw}}}\vspace{{0.6em}}")
 
+        if defer_maketitle:
+            out.append(r"\maketitle")
+
         main_sections = [s for s in self.sections if not s.is_appendix]
         appendix_sections = [s for s in self.sections if s.is_appendix]
 
@@ -425,7 +472,9 @@ class ScientificManuscript:
 
         out.append(r"\FloatBarrier")
         if self.bibtex_entries:
-            out.append(r"\bibliographystyle{unsrtnat}")
+            # B-07: the venue's bibliography style, not one global style.
+            bib_style = {"revtex4-2": "apsrev4-2", "ieee": "IEEEtran", "quantum": "quantum"}.get(venue, "unsrtnat")
+            out.append(rf"\bibliographystyle{{{bib_style}}}")
             out.append(r"\bibliography{references}")
 
         if appendix_sections:
