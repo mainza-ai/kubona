@@ -68,7 +68,48 @@ func canonicalMissionDomain(raw string) (string, bool) {
 func screenMissionDualUse(objective string, doc map[string]any) (string, string) {
 	parts := []string{objective}
 	safety.CollectStrings(doc, &parts, 0)
-	return safety.ScreenDualUse(strings.Join(parts, " "))
+	text := strings.Join(parts, " ")
+	level, reason := safety.ScreenDualUse(text)
+	// C-14: the decomposed DEHARM score catches combined executability +
+	// net-new-uplift language that may not contain an explicit prohibited
+	// keyword. Benign quantum/chemistry prose stays low.
+	dec := safety.ScoreDualUseDecomposed(text)
+	if dec.Level == "prohibited" && level != "prohibited" {
+		return "prohibited", strings.Join(dec.Reasons, "; ")
+	}
+	if dec.Level == "high" && level == "low" {
+		return "high", strings.Join(dec.Reasons, "; ")
+	}
+	return level, reason
+}
+
+// missionOversight applies the quiet-oversight guard to one step. A
+// checkpoint action is acknowledged by advancing the recorded checkpoint turn
+// so the resumed step can proceed; abort/ask_human stay blocking.
+func (s *Server) missionOversight(sessionID string, row *ledger.MissionRow, doc map[string]any, policy autonomy.Policy) autonomy.OversightVerdict {
+	last := 0
+	if v, ok := doc["oversight_last_checkpoint"].(float64); ok && int(v) >= 0 {
+		last = int(v)
+	}
+	spent := 0.0
+	if row != nil {
+		spent = float64(row.MeasuredSpendMicro) / 1e6
+	}
+	turn := 0
+	objective := ""
+	if row != nil {
+		turn = row.Checkpoint
+		objective = row.Objective
+	}
+	return autonomy.EvaluateQuietOversightGuard(autonomy.OversightCheckInput{
+		Mode:               policy.ModeFor(autonomy.StageExecute),
+		TurnIndex:          turn,
+		CheckpointInterval: 5,
+		LastCheckpointTurn: last,
+		SpentUSD:           spent,
+		MaxActBudgetUSD:    policy.MaxActBudgetUSD,
+		Objective:          objective,
+	})
 }
 
 // newMissionLeaseOwner generates a unique per-attempt lease owner token so two
@@ -1645,6 +1686,17 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			WriteAPIError(w, "forbidden", "autonomy policy is unreadable (fail-closed): "+polErr.Error(), map[string]any{"policy_corrupt": true})
 			return
 		}
+		if ov := s.missionOversight(sessionID, row, doc, policy); !ov.Allowed {
+			if ov.Action == "require_checkpoint" {
+				doc["oversight_last_checkpoint"] = float64(row.Checkpoint)
+				_ = s.saveMissionDoc(*row, doc)
+			}
+			WriteAPIError(w, "oversight_"+ov.Action, ov.Reason, map[string]any{
+				"mission_id": mid, "action": ov.Action,
+				"questioning_approval_prompt": ov.QuestioningApprovalPrompt,
+			})
+			return
+		}
 		// RT-07: serialize concurrent /step calls per mission; return 409 immediately on contention.
 		unlock, okLock := s.tryLockMission(mid)
 		if !okLock {
@@ -2133,6 +2185,17 @@ func (s *Server) executeSingleMissionStep(
 	stepAction string,
 	payload map[string]any,
 ) (ledger.MissionStepRow, error) {
+	policy, _, polErr := s.loadAutonomyPolicyStrict(sessionID)
+	if polErr != nil {
+		return ledger.MissionStepRow{}, fmt.Errorf("autonomy policy is unreadable (fail-closed): %w", polErr)
+	}
+	if ov := s.missionOversight(sessionID, row, doc, policy); !ov.Allowed {
+		if ov.Action == "require_checkpoint" {
+			doc["oversight_last_checkpoint"] = float64(row.Checkpoint)
+			_ = s.saveMissionDoc(*row, doc)
+		}
+		return ledger.MissionStepRow{}, fmt.Errorf("oversight %s: %s", ov.Action, ov.Reason)
+	}
 	nextIdx := row.Checkpoint + 1
 	stepID := fmt.Sprintf("stp_%s_%d", mid, nextIdx)
 	startedAt := time.Now().UTC().Format(time.RFC3339)

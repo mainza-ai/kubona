@@ -113,6 +113,12 @@ func (s *Server) submitAndAwaitLabJob(ctx context.Context, sessionID, jobType st
 	if s.jobRunner == nil {
 		return nil, nil, fmt.Errorf("job runner is not configured")
 	}
+	if s.jobRunner.BridgeConfigured() {
+		s.jobRunner.Start()
+	}
+	if !s.jobRunner.BridgeConfigured() {
+		return nil, nil, fmt.Errorf("bridge is not configured: refusing to queue a job that can never execute")
+	}
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return nil, nil, err

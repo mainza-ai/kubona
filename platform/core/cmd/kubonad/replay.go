@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/verify"
 )
 
 type runManifestFile struct {
@@ -81,11 +82,46 @@ func runReplay(args []string) int {
 	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
 	dbFlag := fs.String("db", "", "Path to SQLite ledger")
 	artifactsFlag := fs.String("artifacts-dir", "", "Path to content-addressed artifacts directory")
+	bundleFlag := fs.String("bundle", "", "Path to an offline artifact bundle directory (manifest.json + files)")
+	trustedFlag := fs.String("trusted-keys", "", "Comma-separated trusted Ed25519 signer public keys (hex)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if bundleDir := strings.TrimSpace(*bundleFlag); bundleDir != "" {
+		raw, err := os.ReadFile(filepath.Join(bundleDir, "manifest.json"))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "kubonad replay: read bundle manifest: %v\n", err)
+			return 1
+		}
+		var manifest verify.ReplayArtifactManifest
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			fmt.Fprintf(os.Stderr, "kubonad replay: decode bundle manifest: %v\n", err)
+			return 1
+		}
+		trusted := []string{}
+		for _, k := range strings.Split(*trustedFlag, ",") {
+			if t := strings.TrimSpace(k); t != "" {
+				trusted = append(trusted, t)
+			}
+		}
+		if len(trusted) == 0 {
+			for _, k := range strings.Split(os.Getenv("KUBONA_TRUSTED_PUBKEYS"), ",") {
+				if t := strings.TrimSpace(k); t != "" {
+					trusted = append(trusted, t)
+				}
+			}
+		}
+		report := verify.VerifyArtifactBundleOffline(bundleDir, manifest, trusted)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"ok": report.Passed, "bundle": bundleDir, "report": report})
+		if !report.Passed {
+			return 1
+		}
+		return 0
+	}
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: kubonad replay [--db <path>] [--artifacts-dir <dir>] <run_id>")
+		fmt.Fprintln(os.Stderr, "usage: kubonad replay [--db <path>] [--artifacts-dir <dir>] [--bundle <dir> --trusted-keys <hex,...>] <run_id>")
 		return 2
 	}
 	runID := strings.TrimSpace(fs.Arg(0))
