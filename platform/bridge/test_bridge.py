@@ -466,6 +466,9 @@ def test_molecular_admet_profiling():
 
     # Aspirin
     aspirin = evaluate_molecular_admet("CC(=O)Oc1ccccc1C(=O)O")
+    assert len(aspirin["atoms"]) > 10 and len(aspirin["bonds"]) > 10
+    assert all("element" in a and "x" in a and "y" in a for a in aspirin["atoms"])
+    assert "depiction" in aspirin["geometry_model"]
     assert aspirin["molecular_weight"] == pytest.approx(180.16, abs=0.5)
     assert aspirin["clogp"] == pytest.approx(1.31, abs=0.5)
     assert aspirin["lipinski"]["pass"] is True

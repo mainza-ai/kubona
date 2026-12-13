@@ -384,8 +384,28 @@ def evaluate_molecular_admet(smiles: str) -> Dict[str, Any]:
                 + ((1.0 - sp3_frac) * w["sp3_complement"]))
     sa_score = min(10.0, max(1.0, float(sa_score)))
 
+    # 2D geometry for the console workbench/observatory: RDKit 2D coordinates
+    # of the same molecule (explicitly a depiction, not an optimized 3D
+    # conformer). Consumers must label it as a depiction.
+    atoms: List[Dict[str, float]] = []
+    bonds: List[List[int]] = []
+    try:
+        from rdkit.Chem import AllChem
+        flat = Chem.AddHs(Chem.Mol(mol))
+        AllChem.Compute2DCoords(flat)
+        conf = flat.GetConformer()
+        for i, atom in enumerate(flat.GetAtoms()):
+            pos = conf.GetAtomPosition(i)
+            atoms.append({"element": atom.GetSymbol(), "x": round(float(pos.x), 4), "y": round(float(pos.y), 4), "z": 0.0})
+        bonds = [[int(b.GetBeginAtomIdx()), int(b.GetEndAtomIdx())] for b in flat.GetBonds()]
+    except Exception:
+        atoms, bonds = [], []
+
     return {
         "smiles": smiles,
+        "atoms": atoms,
+        "bonds": bonds,
+        "geometry_model": "rdkit_2d_depiction (not an optimized 3D conformer)",
         "molecular_weight": mw,
         "clogp": logp,
         "hbd": hbd,

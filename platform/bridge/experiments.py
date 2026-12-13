@@ -1471,6 +1471,39 @@ def _claimability(
     }
 
 
+def _cdr_readout_calibration_plan(n_qubits: int, live_readout_cal: bool | None) -> dict[str, Any]:
+    """Choose the same-batch readout calibration mechanism for CDR.
+
+    n<=4 uses the full 2^n assignment matrix (exact, cheap at that width).
+    5..10 uses scalable M3 balanced calibration (2 circuits) and mitigates the
+    observed bitstring distribution per QWC group before the estimator. Above
+    10 qubits live calibration would be dishonest about its own cost, so the
+    caller falls back to the vendor diagonal TREX factors and says so.
+    """
+    n = int(n_qubits)
+    if not live_readout_cal:
+        return {"mode": "none", "cal_pairs": [], "reason": "live readout calibration disabled"}
+    if n <= 4:
+        from kubona.mitigation.cdr import build_readout_cal_circuits
+        return {"mode": "assignment", "cal_pairs": build_readout_cal_circuits(n), "reason": "2^n assignment matrix"}
+    if n <= 10:
+        from kubona.mitigation.readout_m3 import build_m3_cal_circuits
+        return {"mode": "m3", "cal_pairs": build_m3_cal_circuits(n, mode="balanced"), "reason": "M3 balanced calibration"}
+    return {
+        "mode": "none",
+        "cal_pairs": [],
+        "reason": f"live readout calibration is capped at 10 qubits (n={n}); using vendor diagonal TREX factors",
+    }
+
+
+def _m3_mitigated_group_counts(counts: dict[str, int], m3_cal: dict[str, Any]) -> dict[str, float]:
+    """Return M3 mitigated quasi-probabilities scaled to the original shot count."""
+    from kubona.mitigation.readout_m3 import mitigate_counts_m3
+    mit = mitigate_counts_m3(counts, m3_cal)
+    total = float(mit["total_shots"])
+    return {str(bs): float(p) * total for bs, p in mit["quasi_probs"].items()}
+
+
 def _run_vqe_hardware_cdr(
     *,
     qc: Any,
@@ -1498,7 +1531,6 @@ def _run_vqe_hardware_cdr(
 
     from kubona.mitigation.cdr import (
         allocate_cdr_training_shots,
-        build_readout_cal_circuits,
         evaluate_cdr_batch,
         fit_per_group_cdr,
         generate_isa_rz_cdr_training_circuits,
@@ -1543,8 +1575,10 @@ def _run_vqe_hardware_cdr(
     except ValueError as exc:
         return {"success": False, "error": f"CDR training generation failed: {exc}"}
 
-    use_live_ro = bool(live_readout_cal and int(qc.num_qubits) <= 4)
-    cal_pairs = build_readout_cal_circuits(int(qc.num_qubits)) if use_live_ro else []
+    readout_plan = _cdr_readout_calibration_plan(int(qc.num_qubits), live_readout_cal)
+    cal_pairs = readout_plan["cal_pairs"]
+    use_live_ro = readout_plan["mode"] == "assignment"
+    use_m3_ro = readout_plan["mode"] == "m3"
 
     # Resolve per-PUB shots: [G target] + [M * G training] + [2^n readout cal]
     g_count = len(groups)
@@ -1606,9 +1640,11 @@ def _run_vqe_hardware_cdr(
 
     try:
         if len(set(pub_shots)) > 1:
-            batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend, shots_per_circuit=pub_shots)
+            batch = _hardware_batch(qasms, int(shots), int(seed), backend=backend,
+                                    shots_per_circuit=pub_shots, already_transpiled=True)
         else:
-            batch = _hardware_batch(qasms, int(pub_shots[0]), int(seed), backend=backend)
+            batch = _hardware_batch(qasms, int(pub_shots[0]), int(seed), backend=backend,
+                                    already_transpiled=True)
     except Exception as e:  # noqa: BLE001 — provider refusal is data
         return {"success": False, "error": f"hardware batch refused: {e}"}
 
@@ -1690,10 +1726,34 @@ def _run_vqe_hardware_cdr(
             bs: cnts for (bs, _), cnts in zip(cal_pairs, readout_cal_counts_list)
         }
 
+    m3_calibration: dict[str, Any] | None = None
+    m3_meta: dict[str, Any] | None = None
+    if use_m3_ro and readout_cal_counts_list is not None:
+        from kubona.mitigation.readout_m3 import calibrate_m3
+        m3_pairs = [(bs, cnts) for (bs, _), cnts in zip(cal_pairs, readout_cal_counts_list)]
+        cand = calibrate_m3(m3_pairs, int(qc.num_qubits))
+        if not cand.get("ok"):
+            return {"success": False, "error": f"M3 readout calibration failed: {cand.get('error', 'unknown')}"}
+        m3_calibration = cand
+        target_group_counts = [_m3_mitigated_group_counts(c, cand) for c in target_group_counts]
+        train_group_counts = [
+            [_m3_mitigated_group_counts(c, cand) for c in row]
+            for row in train_group_counts
+        ]
+        m3_meta = {
+            "method": "m3_matrix_free",
+            "applied": True,
+            "n_qubits": int(qc.num_qubits),
+            "per_qubit": cand.get("per_qubit"),
+            "max_qubit_cond": cand.get("max_qubit_cond"),
+            "mean_readout_error": cand.get("mean_readout_error"),
+            "calibration_circuits": len(cal_pairs),
+        }
+
     cal_data = batch.get("calibration") if isinstance(batch.get("calibration"), dict) else None
     used_q = _layout_physical_qubits(batch.get("layout"))
     diag_factors: dict[str, float] | None = None
-    if not use_live_ro and readout_mitigation and cal_data is not None:
+    if not use_live_ro and not use_m3_ro and readout_mitigation and cal_data is not None:
         diag_factors = {}
         for term in coeffs:
             if set(term) <= {"I"}:
@@ -1710,7 +1770,7 @@ def _run_vqe_hardware_cdr(
         train_pkg["exact_energies"],
         constant_energy=float(constant_energy),
         fci_exact_energy=float(fci_exact_energy),
-        readout_cal_counts=readout_cal_counts_list,
+        readout_cal_counts=(None if use_m3_ro else readout_cal_counts_list),
         diagonal_readout_factors=diag_factors,
         symmetries=(syms if syms else None),
         train_sector_aligned=bool(train_pkg["sector_aligned"]),
@@ -1725,7 +1785,7 @@ def _run_vqe_hardware_cdr(
     if str(cdr_mode or "global").strip().lower() == "per_group":
         from qiskit.quantum_info import SparsePauliOp, Statevector
         m_inv_pg = None
-        if readout_cal_counts_list is not None:
+        if readout_cal_counts_list is not None and not use_m3_ro:
             from kubona.mitigation.cdr import build_assignment_matrix as _bam
             _c = _bam(readout_cal_counts_list, int(qc.num_qubits))
             if _c.get("ok"):
@@ -1773,7 +1833,12 @@ def _run_vqe_hardware_cdr(
         "cdr_mode": str(cdr_mode or "global").strip().lower(),
         "transpile_parity": transpile_parity,
         "cdr_input_layer": ev["cdr_input_layer"],
-        "readout_calibration": ev["readout_calibration"],
+        "readout_calibration": (
+            m3_meta if m3_meta is not None else ev["readout_calibration"]
+        ),
+        "readout_mode": readout_plan["mode"],
+        "readout_plan_reason": readout_plan["reason"],
+        **({"m3_calibration": m3_meta} if m3_meta is not None else {}),
         "symmetry": ev["symmetry_verified"],
         "ablation_layers": ablation,
         "qwc_groups": [
@@ -1830,7 +1895,8 @@ def _run_vqe_hardware_cdr(
         "ablation_layers": ablation,
         "symmetry": ev["symmetry_verified"],
         "qwc_groups": mitigation_receipt["qwc_groups"],
-        "readout_mitigation": ev["readout_calibration"],
+        "readout_mitigation": (m3_meta if m3_meta is not None else ev["readout_calibration"]),
+        "readout_mode": readout_plan["mode"],
         "error_suppression": batch.get("error_suppression"),
         "uncertainty": float(uncertainty),
         "ci95_mha": _ci95_mha(uncertainty),

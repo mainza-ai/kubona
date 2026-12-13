@@ -188,7 +188,7 @@ def test_phase0_zne_receipt_separates_raw_and_trex_baselines(monkeypatch):
     pytest.importorskip("qiskit")
     import experiments
 
-    def fake_batch(qasms, shots, seed, backend=None):
+    def fake_batch(qasms, shots, seed, backend=None, **kwargs):
         return {
             "counts": [{"00": 950, "01": 50} for _ in qasms],
             "backend": "ibm_fez",
@@ -370,8 +370,8 @@ def test_phase3_run_vqe_hardware_cdr_single_batch_with_per_pub_shots(monkeypatch
 
     calls = []
 
-    def fake_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None):
-        calls.append((len(qasm_list), shots, shots_per_circuit, backend))
+    def fake_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None, already_transpiled=False):
+        calls.append((len(qasm_list), shots, shots_per_circuit, backend, already_transpiled))
         out_counts = []
         for idx, qasm in enumerate(qasm_list):
             s = shots_per_circuit[idx] if shots_per_circuit else shots
@@ -415,7 +415,13 @@ def test_phase3_run_vqe_hardware_cdr_single_batch_with_per_pub_shots(monkeypatch
     assert len(calls) == 1
     assert calls[0][0] == 43
     assert calls[0][2] is not None and calls[0][2][:3] == [65536, 40960, 40960]
+    # B-02: ISA-locked circuits must never be re-transpiled by the provider.
+    assert calls[0][4] is True
+    assert res["readout_mode"] == "assignment"
     assert res["measured"] is False and res["mitigated"] is True and res["claimable"] is False
+    # B-02: wall-clock timing is measured, not a constant zero.
+    assert isinstance(res["execution_time_ms"], float) and res["execution_time_ms"] > 0.0
+    assert res["claimability_basis"]
     assert res["mitigation"]["method"] == "CDR"
     assert res["mitigation"]["model_adequate"] is True
     assert res["mitigation"]["difference_significant"] is True
@@ -563,7 +569,7 @@ def test_phase6_c_optimal_cdr_training_shots_cut_fit_se_below_1_3_mha(monkeypatc
     for seed in (7, 19, 31, 43, 59):
         sim = AerSimulator(noise_model=noise, seed_simulator=seed)
 
-        def fake_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None):
+        def fake_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None, already_transpiled=False):
             out_counts = []
             for idx, qasm in enumerate(qasm_list):
                 s = shots_per_circuit[idx] if shots_per_circuit else shots
@@ -650,7 +656,7 @@ def test_phase6_native_slot_locking_preserves_heron_opt3_parity_and_refuses_coll
         assert ops.get("x", 0) == 0, (idx, ops)
 
     # Fail-closed guard: if backend transpilation reports a collapsed 2Q training circuit, refuse.
-    def fake_collapsed_cdr_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None):
+    def fake_collapsed_cdr_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None, already_transpiled=False):
         per_2q = [2] * len(qasm_list)
         per_2q[10] = 1  # Simulated opt_level=3 collapse on a training circuit!
         return {
@@ -678,3 +684,80 @@ def test_phase6_native_slot_locking_preserves_heron_opt3_parity_and_refuses_coll
 
 
 
+
+
+def test_cdr_readout_plan_is_scalable_and_fails_closed_above_ten_qubits():
+    from experiments import _cdr_readout_calibration_plan
+
+    assert _cdr_readout_calibration_plan(2, True)["mode"] == "assignment"
+    m3 = _cdr_readout_calibration_plan(5, True)
+    assert m3["mode"] == "m3"
+    assert [lbl for lbl, _ in m3["cal_pairs"]] == ["00000", "11111"]
+    wide = _cdr_readout_calibration_plan(11, True)
+    assert wide["mode"] == "none" and wide["cal_pairs"] == []
+    assert "capped at 10 qubits" in wide["reason"]
+
+
+def test_phase3_cdr_uses_m3_readout_for_five_qubits(monkeypatch):
+    """B-02: n=5 CDR calibrates M3 (2 circuits) and mitigates each QWC group."""
+    pytest.importorskip("qiskit")
+    pytest.importorskip("qiskit_aer")
+    from qiskit import qasm2, transpile
+    from qiskit_aer import AerSimulator
+    from qiskit_aer.noise import NoiseModel, ReadoutError
+    import experiments
+
+    noise = NoiseModel()
+    noise.add_all_qubit_readout_error(ReadoutError([[0.99, 0.01], [0.03, 0.97]]))
+    sim = AerSimulator(noise_model=noise, seed_simulator=11)
+    calls = []
+
+    def fake_batch(qasm_list, shots, seed, backend=None, shots_per_circuit=None, already_transpiled=False):
+        calls.append({"n": len(qasm_list), "already_transpiled": already_transpiled})
+        out = []
+        for idx, qasm in enumerate(qasm_list):
+            sh = int(shots_per_circuit[idx]) if shots_per_circuit else int(shots)
+            qc = transpile(qasm2.loads(qasm), basis_gates=["rz", "sx", "x", "cx"], optimization_level=0)
+            out.append({str(k): int(v) for k, v in sim.run(qc, shots=sh).result().get_counts().items()})
+        return {
+            "success": True,
+            "counts": out,
+            "backend": backend or "ibm_fez",
+            "hardware_job_id": "hw-m3-cdr",
+            "layout": {"physical_qubits": [10, 11, 12, 13, 14]},
+            "calibration": {"calibration_fresh": True},
+        }
+
+    monkeypatch.setattr(experiments, "_hardware_batch", fake_batch)
+    ansatz = """OPENQASM 2.0;
+include "qelib1.inc";
+qreg q[5];
+ry(0.21) q[0]; ry(-0.13) q[1]; ry(0.05) q[2]; ry(0.31) q[3]; ry(-0.07) q[4];
+cx q[0],q[1]; cx q[1],q[2]; cx q[2],q[3]; cx q[3],q[4];
+"""
+    coeffs = {"IIIII": -0.4, "ZZZZZ": 0.12, "XXXXX": 0.08}
+    res = experiments.run_vqe_hardware(
+        theta=None,
+        pauli_coefficients=coeffs,
+        ansatz_qasm=ansatz,
+        layers=1,
+        shots=2048,
+        seed=11,
+        bond_distance=0.74,
+        fci_exact_energy=-1.0,
+        backend="ibm_fez",
+        mitigation="CDR",
+        cdr_training_circuits=6,
+        live_readout_cal=True,
+        symmetry_verification=False,
+        enforce_power_gate=False,
+    )
+    assert res["success"] is True, res
+    assert res["readout_mode"] == "m3"
+    assert res["readout_mitigation"]["method"] == "m3_matrix_free"
+    assert res["mitigation"]["readout_mode"] == "m3"
+    # 2 target groups (ZZZZZ, XXXXX) + 6*2 training + 2 M3 calibration.
+    assert calls[0]["n"] == 2 + 12 + 2
+    assert calls[0]["already_transpiled"] is True
+    assert set(res["readout_cal_counts"]) == {"00000", "11111"}
+    assert res["mitigation"]["m3_calibration"]["n_qubits"] == 5
