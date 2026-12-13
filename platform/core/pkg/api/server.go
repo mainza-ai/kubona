@@ -753,6 +753,8 @@ func (s *Server) registerRoutes() {
 
 	// Autoresearch Loop & Section 13 Meta-Search Endpoints
 	s.route("/api/autoresearch/harnesses", s.handleAutoresearchHarnesses)
+	// C-13: static per-domain mission step schemas for the console builders.
+	s.route("/api/missions/schemas", s.handleMissionSchemas)
 	s.route("/api/autoresearch/start", s.handleAutoresearchStart)
 	s.route("/api/autoresearch/loops", s.handleAutoresearchLoops)
 	s.route("/api/autoresearch/loops/", s.handleAutoresearchLoopAction)
