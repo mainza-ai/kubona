@@ -773,6 +773,14 @@ export default function Home() {
       // G-01: one Fleet route (Operations → Fleet); the dock alias redirects.
       setSurface('mesh');
       setMeshTab('fleet');
+    } else if (s === 'recorder') {
+      // G-02: Operations → Flight Recorder.
+      setSurface('mesh');
+      setMeshTab('recorder');
+    } else if (s === 'manifold') {
+      // G-02: Evidence → Epistemic Manifold.
+      setSurface('proofs');
+      setProofsTab('manifold');
     } else {
       setSurface(s);
     }
@@ -793,13 +801,11 @@ export default function Home() {
     setIsExperimentLabOpen((prev) => (mode === 'toggle' ? !prev : mode === 'open'));
   }, []);
 
-  const activeMode: ShellMode = surface === 'proofs'
+  const activeMode: ShellMode = surface === 'proofs' || surface === 'manifold'
     ? 'evidence'
-    : surface === 'mesh'
-      ? (meshTab === 'settings' ? 'settings' : 'operations')
-      : surface === 'fleet'
-        ? 'operations'
-        : 'workbench';
+    : surface === 'mesh' || surface === 'recorder' || surface === 'fleet'
+      ? (surface === 'mesh' && meshTab === 'settings' ? 'settings' : 'operations')
+      : 'workbench';
 
   const handleSelectMode = useCallback((mode: ShellMode) => {
     const applyMode = () => {
@@ -1938,10 +1944,6 @@ export default function Home() {
             )}
             <div className="p-4 sm:p-6 pb-36 max-w-6xl mx-auto">
               <ErrorBoundary key={`${surface}:${proofsTab}:${meshTab}`} label={`${surface} surface`} isolate>
-              {surface === 'recorder' && (
-                <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
-              )}
-              {surface === 'manifold' && <EpistemicManifold campaign={campaign} sessionId={currentSessionId || null} />}
               {surface === 'proofs' && proofsTab === 'manuscripts' && <ResultsStudio campaign={campaign} sessionId={currentSessionId || null} />}
               {surface === 'proofs' && proofsTab === 'qec' && (
                 <QecDiscoveryStudio
