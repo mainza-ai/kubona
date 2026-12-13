@@ -30,6 +30,15 @@ describe('Preview Gallery URL state', () => {
     expect(isGalleryView(null)).toBe(false);
   });
 
+  it('redirects legacy recorder/manifold surfaces to their tabs (G-02)', () => {
+    const rec = parseShellParams('?surface=recorder');
+    expect(rec.surface).toBe('mesh');
+    expect(rec.meshTab).toBe('recorder');
+    const man = parseShellParams('?surface=manifold');
+    expect(man.surface).toBe('proofs');
+    expect(man.proofsTab).toBe('manifold');
+  });
+
   it('redirects the legacy fleet surface to Operations → Fleet (G-01)', () => {
     const parsed = parseShellParams('?surface=fleet');
     expect(parsed.surface).toBe('mesh');

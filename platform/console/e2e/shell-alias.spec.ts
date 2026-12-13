@@ -6,8 +6,8 @@ test('old surface and tab deep links resolve to a populated shell', async ({ pag
   const cases: Array<{ path: string; active: string; header: boolean }> = [
     { path: '/?surface=arena', active: 'dock-arena', header: false },
     { path: '/?surface=arena&tab=proof-dag', active: 'dock-arena', header: false },
-    { path: '/?surface=recorder', active: 'dock-arena', header: true },
-    { path: '/?surface=manifold', active: 'dock-arena', header: true },
+    { path: '/?surface=recorder', active: 'dock-mesh', header: true },
+    { path: '/?surface=manifold', active: 'dock-proofs', header: true },
     { path: '/?surface=fleet', active: 'dock-mesh', header: true },
     { path: '/?surface=proofs&tab=manuscripts', active: 'dock-proofs', header: true },
     { path: '/?surface=mesh&tab=settings', active: 'dock-settings', header: true },

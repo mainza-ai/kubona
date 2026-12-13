@@ -88,6 +88,18 @@ export function parseShellParams(search: string): ShellParams {
       out.meshTab = 'fleet';
       return out;
     }
+    if (surface === 'recorder') {
+      // G-02: the Flight Recorder is an Operations tab, not a standalone mode.
+      out.surface = 'mesh';
+      out.meshTab = 'recorder';
+      return out;
+    }
+    if (surface === 'manifold') {
+      // G-02: the Epistemic Manifold is an Evidence tab.
+      out.surface = 'proofs';
+      out.proofsTab = 'manifold';
+      return out;
+    }
     const rawTab = params.get('tab');
     if (rawTab === null) return out;
     // GA-12: alias human-friendly ?tab=codesign to the canonical circuits tab.
