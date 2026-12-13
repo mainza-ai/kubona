@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { authWhoami, fetchAccess, hasOperatorBearer } from '@/domain/auth-state';
 import { synthesizeContradictionExperiments } from '@/lib/rigor';
-import { setLabClaimStatus } from '@/lib/api';
+import { setLabClaimStatus, fetchJobs, saveSessionMission } from '@/lib/api';
 import {
   fetchLabClaims,
   fetchLabDisputes,
@@ -66,6 +66,10 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
   const [resolutionText, setResolutionText] = useState('');
   const [reconcileSummary, setReconcileSummary] = useState<{ retired: string[]; promoted: string[] } | null>(null);
   const [synthSpecs, setSynthSpecs] = useState<Record<string, Record<string, unknown>>>({});
+  const [jobs, setJobs] = useState<Array<{ id: string; job_type: string }>>([]);
+  const [inspectClaim, setInspectClaim] = useState<LabClaimRecord | null>(null);
+  const [supersedeFor, setSupersedeFor] = useState<string | null>(null);
+  const [supersedeBy, setSupersedeBy] = useState('');
 
   const handleSynthesizeDisputeExperiment = async (disputeId: string) => {
     if (!sessionId) {
@@ -129,6 +133,15 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
       if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [includeHistorical, includeProposed, sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) { setJobs([]); return; }
+    let alive = true;
+    void fetchJobs(sessionId).then((list) => {
+      if (alive) setJobs(list.filter((j) => j.status === 'COMPLETED' || j.status === 'JOB_STATUS_COMPLETED').map((j) => ({ id: j.id, job_type: j.job_type })));
+    });
+    return () => { alive = false; };
+  }, [sessionId]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(); }, 0);
@@ -283,6 +296,15 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
           Sign in to a Lab (Operations → Laboratories) to load claims and disputes in this multi-lab deployment.
         </div>
       )}
+      {inspectClaim && (
+        <div className="rounded-row border border-border bg-surface p-3 space-y-1 text-[12px]">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">Claim {inspectClaim.claim_id}</span>
+            <Button size="compact" variant="ghost" onClick={() => setInspectClaim(null)}>Close</Button>
+          </div>
+          <pre className="max-h-60 overflow-auto rounded-chip bg-fill p-2 font-code text-[11px]">{JSON.stringify(inspectClaim, null, 2)}</pre>
+        </div>
+      )}
       {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
       {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
       {reconcileSummary && (
@@ -345,6 +367,10 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
               ...qecRuns.map((r) => ({
                 value: r.run_id,
                 label: `${r.code_family || 'css'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.run_id.slice(0, 12)}`,
+              })),
+              ...jobs.map((j) => ({
+                value: j.id,
+                label: `${j.job_type} job · ${j.id.slice(0, 12)}`,
               })),
             ]}
           />
@@ -473,7 +499,24 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                             Retract
                           </Button>
                         )}
+                        <Button size="compact" variant="ghost" onClick={() => setInspectClaim(c)}>Inspect</Button>
+                        {c.status !== 'retracted' && c.status !== 'superseded' && (
+                          <Button size="compact" variant="ghost" onClick={() => { setSupersedeFor(c.claim_id); setSupersedeBy(''); }}>Supersede</Button>
+                        )}
                       </div>
+                      {supersedeFor === c.claim_id && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <input aria-label="Superseding claim id" value={supersedeBy} onChange={(e) => setSupersedeBy(e.target.value)} placeholder="new claim id" className="rounded-control border border-border bg-field px-1.5 py-0.5 text-[11px] font-code" />
+                          <Button size="compact" variant="secondary" onClick={() => {
+                            if (!supersedeBy.trim()) { setStatusMsg('Superseding claim id is required.'); return; }
+                            void setLabClaimStatus(c.claim_id, 'superseded', { reason: 'superseded in Lab Claims Studio', supersededBy: supersedeBy.trim(), actor: 'operator' }).then((res) => {
+                              if (!res.ok) setStatusMsg(`Supersede refused: ${res.error}`);
+                              else { setSupersedeFor(null); setSupersedeBy(''); void load(); }
+                            });
+                          }}>Confirm</Button>
+                          <Button size="compact" variant="ghost" onClick={() => setSupersedeFor(null)}>Cancel</Button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -512,9 +555,24 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                   </pre>
                 )}
                 {synthSpecs[d.dispute_id] && (
-                  <pre className="rounded-chip bg-info-wash/30 border border-info-edge p-2 text-[11px] font-code text-text overflow-x-auto">
-                    {JSON.stringify(synthSpecs[d.dispute_id], null, 2)}
-                  </pre>
+                  <div className="space-y-1">
+                    <pre className="rounded-chip bg-info-wash/30 border border-info-edge p-2 text-[11px] font-code text-text overflow-x-auto">
+                      {JSON.stringify(synthSpecs[d.dispute_id], null, 2)}
+                    </pre>
+                    <Button size="compact" variant="secondary" onClick={() => {
+                      const spec = synthSpecs[d.dispute_id] as Record<string, unknown>;
+                      const kind = String(spec.kind || '');
+                      const domain = kind.startsWith('qec') ? 'qec' : kind === 'vqe' || kind === 'pes' ? 'experiment' : 'experiment';
+                      void saveSessionMission(sessionId ?? '', {
+                        mission_id: `mis_dispute_${d.dispute_id.slice(0, 10)}`,
+                        session_id: sessionId,
+                        objective: `Run the synthesized discriminating experiment for dispute ${d.dispute_id}`,
+                        domain,
+                        spec,
+                        payload: spec,
+                      }).then((res) => setStatusMsg('mission_id' in res ? `Mission draft created: ${res.mission_id}` : `Mission draft refused: ${res.error}`));
+                    }}>Send to Mission</Button>
+                  </div>
                 )}
                 {d.status === 'open' ? (
                   resolvingId === d.dispute_id ? (
