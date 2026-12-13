@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
-
-	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
 // kubonad vacuum --db /abs/ledger.db [--snapshot] enables incremental
@@ -31,7 +29,7 @@ func runVacuum(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: ledger not readable:", err)
 		return 1
 	}
-	l, err := ledger.OpenLedger(*dbPath)
+	l, err := openLedgerForMaintenance(*dbPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error: open ledger (is the daemon stopped?):", err)
 		return 1
