@@ -41,8 +41,12 @@ func DefaultLeanLabRoster() LabRosterConfig {
 
 // CandidateProposal is one structured proposal submitted by a proposer role.
 type CandidateProposal struct {
-	ProposalID        string
-	Proposer          string
+	ProposalID string
+	Proposer   string
+	// Domain makes the cycle domain-general (qec|chemistry|qaoa|spin|lean).
+	// An empty domain is the historical QEC path.
+	Domain            string
+	Spec              map[string]any
 	CodeCanonicalHash string
 	CodeFamily        string
 	ScheduleID        string
@@ -78,6 +82,20 @@ type ReviewerFunc func(role string, input BlindReviewInput) BlindReviewDecision
 // ExecutorFunc runs the non-LLM deterministic QEC simulation/verification and returns a QecRunRecord.
 type ExecutorFunc func(prop CandidateProposal) (ledger.QecRunRecord, error)
 
+// LabExecution is the evidence returned by a non-QEC domain executor: the
+// ledger job id plus the measured fields the Scribe verdict cites.
+type LabExecution struct {
+	JobID    string
+	Domain   string
+	Measured bool
+	Summary  string
+	Evidence map[string]any
+}
+
+// DomainExecutorFunc runs a non-QEC proposal (chemistry/qaoa/spin/lean) on the
+// real job rail. It must never fabricate a measurement.
+type DomainExecutorFunc func(prop CandidateProposal) (LabExecution, error)
+
 // LabCycleReport summarizes one coordinated Blackboard cycle.
 type LabCycleReport struct {
 	ProposalsSeen     int    `json:"proposals_seen"`
@@ -93,12 +111,13 @@ type LabCycleReport struct {
 // LabCoordinator orchestrates proposals, deduplication, blinded reviews,
 // leased execution, and scribe digests over Kubona's authoritative ledger.
 type LabCoordinator struct {
-	Ledger     *ledger.Ledger
-	SessionID  string
-	CampaignID string
-	Roster     LabRosterConfig
-	Reviewer   ReviewerFunc
-	Executor   ExecutorFunc
+	Ledger         *ledger.Ledger
+	SessionID      string
+	CampaignID     string
+	Roster         LabRosterConfig
+	Reviewer       ReviewerFunc
+	Executor       ExecutorFunc
+	DomainExecutor DomainExecutorFunc
 }
 
 // RunCycle executes one full Blackboard cycle:
@@ -138,24 +157,31 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 		})
 
 		// 2. Mandatory have_we_tried check BEFORE reviewer or compute spend.
-		hwt, err := c.Ledger.HaveWeTried(ledger.HaveWeTriedQuery{
-			SessionID:         c.SessionID,
-			CampaignID:        c.CampaignID,
-			CodeCanonicalHash: prop.CodeCanonicalHash,
-			ScheduleID:        prop.ScheduleID,
-			NoiseModel:        prop.NoiseModel,
-			Decoder:           prop.Decoder,
-			PPhysical:         prop.PPhysical,
-			Rounds:            prop.Rounds,
-			Basis:             prop.Basis,
-		})
-		if err == nil && hwt != nil && len(hwt.ExactMatches) > 0 {
-			rep.DuplicatesSkipped++
-			continue
+		// QEC keys on the code/schedule/noise tuple; other domains dedupe in
+		// the reviewer against existing ledger jobs.
+		var hwt *ledger.HaveWeTriedResult
+		var err error
+		if prop.Domain == "" || prop.Domain == "qec" {
+			hwt, err = c.Ledger.HaveWeTried(ledger.HaveWeTriedQuery{
+				SessionID:         c.SessionID,
+				CampaignID:        c.CampaignID,
+				CodeCanonicalHash: prop.CodeCanonicalHash,
+				ScheduleID:        prop.ScheduleID,
+				NoiseModel:        prop.NoiseModel,
+				Decoder:           prop.Decoder,
+				PPhysical:         prop.PPhysical,
+				Rounds:            prop.Rounds,
+				Basis:             prop.Basis,
+			})
+			if err == nil && hwt != nil && len(hwt.ExactMatches) > 0 {
+				rep.DuplicatesSkipped++
+				continue
+			}
 		}
 
 		// 3. Deterministic Rung 0-3 gate BEFORE invoking reviewers (saves review spend).
-		if !prop.Rung0To3Passed {
+		// The rung proof is QEC-specific; other domains carry a server-validated spec.
+		if (prop.Domain == "" || prop.Domain == "qec") && !prop.Rung0To3Passed {
 			rep.RungRejected++
 			continue
 		}
@@ -236,6 +262,48 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 		if err != nil || leased == nil {
 			return rep, fmt.Errorf("failed to lease enqueued task %s: %v", task.TaskID, err)
 		}
+		if prop.Domain != "" && prop.Domain != "qec" {
+			if c.DomainExecutor == nil {
+				_ = c.Ledger.CompleteLabTask(leased.TaskID, c.Roster.ExecutorName, "failed", map[string]any{"error": "no domain executor"})
+				continue
+			}
+			ex, derr := c.DomainExecutor(prop)
+			if derr != nil {
+				_ = c.Ledger.CompleteLabTask(leased.TaskID, c.Roster.ExecutorName, "failed", map[string]any{"error": derr.Error()})
+				continue
+			}
+			_ = c.Ledger.CompleteLabTask(leased.TaskID, c.Roster.ExecutorName, "completed", map[string]any{
+				"job_id": ex.JobID, "domain": prop.Domain, "measured": ex.Measured,
+			})
+			rep.ExecutedRuns++
+			if ex.Measured {
+				rep.VerifiedResults++
+			}
+			artifactIDs := []string{}
+			if strings.TrimSpace(ex.JobID) != "" {
+				artifactIDs = append(artifactIDs, strings.TrimSpace(ex.JobID))
+			}
+			if runID, _ := ex.Evidence["run_id"].(string); strings.TrimSpace(runID) != "" {
+				artifactIDs = append(artifactIDs, strings.TrimSpace(runID))
+			}
+			if len(artifactIDs) == 0 {
+				artifactIDs = append(artifactIDs, "job:"+prop.ProposalID)
+			}
+			_, _ = c.Ledger.PostBlackboardMessage(ledger.BlackboardEnvelope{
+				SessionID:           c.SessionID,
+				CampaignID:          c.CampaignID,
+				Type:                "verdict",
+				Author:              c.Roster.ExecutorName,
+				AuthorRole:          "executor",
+				TargetID:            prop.ProposalID,
+				EvidenceArtifactIDs: artifactIDs,
+				Body: map[string]any{
+					"domain": prop.Domain, "job_id": ex.JobID,
+					"measured": ex.Measured, "summary": ex.Summary,
+				},
+			})
+			continue
+		}
 		if c.Executor == nil {
 			_ = c.Ledger.CompleteLabTask(leased.TaskID, c.Roster.ExecutorName, "failed", map[string]any{"error": "no executor"})
 			continue
@@ -245,7 +313,14 @@ func (c *LabCoordinator) RunCycle(proposals []CandidateProposal) (*LabCycleRepor
 			_ = c.Ledger.CompleteLabTask(leased.TaskID, c.Roster.ExecutorName, "failed", map[string]any{"error": execErr.Error()})
 			continue
 		}
-		saved, recErr := c.Ledger.RecordQecRun(runRec)
+		var saved *ledger.QecRunRecord
+		var recErr error
+		if existing, gerr := c.Ledger.GetQecRun(runRec.RunID); gerr == nil && existing != nil {
+			// The job runner auto-mirrors settled QEC jobs; never double-record.
+			saved = existing
+		} else {
+			saved, recErr = c.Ledger.RecordQecRun(runRec)
+		}
 		if recErr != nil {
 			_ = c.Ledger.CompleteLabTask(leased.TaskID, c.Roster.ExecutorName, "failed", map[string]any{"error": recErr.Error()})
 			continue
