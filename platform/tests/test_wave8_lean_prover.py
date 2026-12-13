@@ -105,3 +105,36 @@ def test_deep_semantic_auditor_and_bridge_rpcs() -> None:
     # Production default toolchain remains 4.34.1 per Q-136!
     prod_tc = (Path(__file__).resolve().parents[1] / "contracts" / "lean-toolchain").read_text(encoding="utf-8").strip()
     assert "4.34.1" in prod_tc
+
+
+def test_qualified_theorems_respects_section_end() -> None:
+    """B-08: a section `end` must not pop the enclosing namespace."""
+    from kubona.mission.lean_prover import _qualified_theorems
+
+    src = "namespace A\nsection\ntheorem t1 : True := trivial\nend\ntheorem t2 : True := trivial\n"
+    assert _qualified_theorems(src) == ["A.t1", "A.t2"]
+    nested = "namespace A\nnamespace B\ntheorem t : True := trivial\nend B\nend A\ntheorem z : True := trivial\n"
+    assert _qualified_theorems(nested) == ["A.B.t", "z"]
+
+
+def test_sorry2lemma_forwards_explicit_binders_only() -> None:
+    """B-08: the skeleton call passes the parent's explicit binders."""
+    split = sorry2lemma(
+        "theorem t (h : P) (x y : Nat) {a : Bool} [inst : Inhabited Nat] : Q := by sorry\n"
+    )
+    skeleton = split["skeleton"]
+    assert "t_subgoal_1 h x y" in skeleton
+    assert "t_subgoal_1 h x y a" not in skeleton
+    stub = split["lemmas"][0]["stub"]
+    assert "(h : P)" in stub and "{a : Bool}" in stub
+
+
+def test_deep_audit_reports_skipped_instead_of_false() -> None:
+    """B-08: an unconfigured critic/probe is 'skipped', not a False check."""
+    out = audit_formalization_deep(
+        "For all x in Real, x <= x",
+        "theorem refl_real (x : Real) : x <= x := by exact le_rfl",
+    )
+    assert out["semantic_critic_checked"] is False
+    assert out["semantic_critic_status"].startswith("skipped")
+    assert out["counterexample_probe_status"].startswith("skipped")
