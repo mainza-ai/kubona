@@ -1095,7 +1095,8 @@ class QiskitProvider(Provider):
                      seed: int = 7, service_factory=None,
                      shots_per_circuit: list[int] | None = None,
                      already_transpiled: bool = False,
-                     initial_layout: list[int] | None = None) -> dict[str, Any]:
+                     initial_layout: list[int] | None = None,
+                     wait_for_result: bool = True) -> dict[str, Any]:
         """Submit multiple measurement circuits as one Runtime job.
 
         This is the provider primitive behind one governed hardware experiment:
@@ -1295,8 +1296,40 @@ class QiskitProvider(Provider):
             uniform_shots = resolved_shots[0] if resolved_shots is not None else shots
             job = sampler.run(circuits, shots=uniform_shots)
         job_id = str(job.job_id())
-        from kubona.hardware_pin import persist_vendor_job
+        from kubona.hardware_pin import persist_vendor_batch, persist_vendor_job
         persist_vendor_job(job_id)
+        pub_layout = {
+            "n_circuits": len(circuits),
+            "shots": int(shots),
+            "expanded_reps": list(expanded_reps) if expanded_reps is not None else None,
+            "pub_base_shots": pub_base_shots,
+            "shots_per_circuit": resolved_shots,
+            "already_transpiled": bool(already_transpiled),
+            "layout": layout,
+        }
+        persist_vendor_batch(job_id, pub_layout)
+        if not wait_for_result:
+            # D-05: deferred mode returns the vendor handle immediately; the Go
+            # runner persists it and polls QuantumJobStatus until DONE, where
+            # poll_hardware_job merges every PUB back onto its logical circuit.
+            return {
+                "success": True,
+                "deferred": True,
+                "counts": [],
+                "shots": shots,
+                "seed": seed,
+                "backend": getattr(backend, "name", self.backend_name),
+                "job_id": job_id,
+                "hardware_job_id": job_id,
+                "hardware": True,
+                "channel": self._channel(),
+                "layout": layout,
+                "layout_quality": layout_quality,
+                "transpile": transpile_meta,
+                "error_suppression": error_suppression,
+                "plan": self._plan,
+                "pub_layout": pub_layout,
+            }
         try:
             result = job.result()
             counts_out = []
@@ -1395,15 +1428,43 @@ class QiskitProvider(Provider):
         if status_str in ("done", "completed"):
             try:
                 result = job.result()
-                pub = result[0].data.meas
-                counts = {
-                    "".join(str(b) for b in k): int(v)
-                    for k, v in pub.get_counts().items()
-                }
+                try:
+                    n_pubs = len(result)
+                except TypeError:
+                    n_pubs = 1
+                pub_counts: list[dict[str, int]] = []
+                for idx in range(n_pubs):
+                    pub = result[idx].data.meas
+                    pub_counts.append({
+                        "".join(str(b) for b in k): int(v)
+                        for k, v in pub.get_counts().items()
+                    })
+                counts: dict[str, int] = {}
+                for pub_counts_i in pub_counts:
+                    for key, value in pub_counts_i.items():
+                        counts[key] = counts.get(key, 0) + int(value)
             except Exception as e:  # noqa: BLE001
                 raise ProviderError(
                     f"ibm job {hardware_job_id!r} reported {status_str} but result read failed: {e}"
                 )
+            from kubona.hardware_pin import load_vendor_batch
+            pub_layout = load_vendor_batch(hardware_job_id)
+            counts_per_circuit: list[dict[str, int]] | None = None
+            reps = (pub_layout or {}).get("expanded_reps")
+            if pub_layout and isinstance(reps, list) and reps:
+                counts_per_circuit = []
+                cursor = 0
+                for rep in reps:
+                    merged: dict[str, int] = {}
+                    for _ in range(int(rep)):
+                        if cursor >= len(pub_counts):
+                            break
+                        for key, value in pub_counts[cursor].items():
+                            merged[key] = merged.get(key, 0) + int(value)
+                        cursor += 1
+                    counts_per_circuit.append(merged)
+            elif pub_layout and int(pub_layout.get("n_circuits") or 0) == len(pub_counts):
+                counts_per_circuit = list(pub_counts)
             poll_warnings: list[str] = []
             backend_name = self.backend_name
             try:
@@ -1419,6 +1480,9 @@ class QiskitProvider(Provider):
                 "hardware_job_id": hardware_job_id,
                 "result": {
                     "counts": counts,
+                    "pub_counts": pub_counts,
+                    "counts_per_circuit": counts_per_circuit,
+                    "pub_layout": pub_layout,
                     "backend": backend_name,
                     "job_id": hardware_job_id,
                     "hardware": True,
