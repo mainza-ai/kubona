@@ -95,6 +95,16 @@ export interface CanvasCamera {
   target: [number, number, number];
 }
 
+// F-16: measured PES points land on the same x mapping as the terrain
+// (x = (R - R_eq)/0.4) with their energy height and a ±uncertainty stem.
+export function pesMarkerCoordinates(points: Array<{ bond_distance: number; energy: number; uncertainty_mha?: number }> | undefined, equilibrium: number) {
+  return (points ?? []).map((p) => ({
+    x: (Number(p.bond_distance) - equilibrium) / 0.4,
+    energy: Number(p.energy),
+    halfHeight: Math.max(0, Number(p.uncertainty_mha ?? 0)) / 1000,
+  })).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.energy));
+}
+
 export interface SpatialCanvas3DProps {
   campaign?: CampaignState | null;
   initialCamera?: CanvasCamera | null;
@@ -1338,6 +1348,53 @@ export function SpatialCanvas3D({
       renderer.dispose();
     };
   }, []); // Run ONCE on mount! Never tear down on state re-renders!
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const previous = scene.getObjectByName('pes-measured-points');
+    if (previous) {
+      scene.remove(previous);
+      previous.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry?.dispose?.();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose?.();
+      });
+    }
+    const group = new THREE.Group();
+    group.name = 'pes-measured-points';
+    const eq = propsRef.current.equilibriumR;
+    for (const p of pesMarkerCoordinates(campaign?.pes_points, eq)) {
+      const y = propsRef.current.computeVisualHeight(p.energy) + 0.03;
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.035, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x004455, emissiveIntensity: 0.8 }),
+      );
+      sphere.position.set(p.x, y, 0);
+      group.add(sphere);
+      if (p.halfHeight > 0) {
+        const h = Math.abs(propsRef.current.computeVisualHeight(p.energy + p.halfHeight) - propsRef.current.computeVisualHeight(p.energy - p.halfHeight));
+        const stem = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p.x, y - h, 0), new THREE.Vector3(p.x, y + h, 0)]),
+          new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.6 }),
+        );
+        group.add(stem);
+      }
+    }
+    scene.add(group);
+    return () => {
+      scene.remove(group);
+      group.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry?.dispose?.();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose?.();
+      });
+    };
+  }, [campaign?.pes_points, campaign?.target_system]);
 
   // Wave-3 fail-closed: renderer creation threw or the GPU context was
   // lost. Render the panel INSTEAD of the canvas + live HUD — a blank
