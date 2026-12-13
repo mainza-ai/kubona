@@ -83,6 +83,9 @@ type ChatMessage struct {
 	// (streaming usage chunks / unary timing). Nil when unknown — never estimated.
 	DurationMs *int64           `json:"duration_ms,omitempty"`
 	UsageJSON  *json.RawMessage `json:"usage_json,omitempty"`
+	// C-08: persisted tool-call summaries so a reloaded transcript keeps its
+	// tool cards; full observation data is fetched by observation_id.
+	ToolCalls *json.RawMessage `json:"tool_calls,omitempty"`
 }
 
 type Manager struct {
@@ -405,7 +408,7 @@ func (m *Manager) AddMessage(sessionID, role, content string, proposal *json.Raw
 		propStr = sql.NullString{String: string(*proposal), Valid: true}
 	}
 
-	query := `INSERT INTO chat_messages (id, session_id, role, content, proposal_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+	query := `INSERT INTO chat_messages (id, session_id, role, content, proposal_json, created_at, tool_calls_json) VALUES (?, ?, ?, ?, ?, ?, NULL)`
 	_, err := m.ledger.DB().Exec(query, msg.ID, msg.SessionID, msg.Role, msg.Content, propStr, msg.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to insert chat message: %w", err)
@@ -416,6 +419,20 @@ func (m *Manager) AddMessage(sessionID, role, content string, proposal *json.Raw
 	return msg, nil
 }
 
+// AttachToolCalls stores the per-message tool summaries (small: id/tool/ok/
+// error, never the full observation payload).
+func (m *Manager) AttachToolCalls(messageID string, calls []map[string]any) error {
+	if messageID == "" {
+		return nil
+	}
+	raw, err := json.Marshal(calls)
+	if err != nil {
+		return err
+	}
+	_, err = m.ledger.DB().Exec(`UPDATE chat_messages SET tool_calls_json = ? WHERE id = ?`, string(raw), messageID)
+	return err
+}
+
 // maxTranscriptRows bounds a single session read. The LLM prompt is capped at
 // 40 messages / 48k chars anyway; loading an unbounded transcript to then
 // throw most of it away is pure heap pressure. Newest N are loaded and
@@ -423,7 +440,7 @@ func (m *Manager) AddMessage(sessionID, role, content string, proposal *json.Raw
 const maxTranscriptRows = 1000
 
 func (m *Manager) GetMessages(sessionID string) ([]ChatMessage, error) {
-	query := `SELECT id, session_id, role, content, proposal_json, created_at, duration_ms, usage_json, proposal_id, proposal_digest, citations_json FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`
+	query := `SELECT id, session_id, role, content, proposal_json, created_at, duration_ms, usage_json, proposal_id, proposal_digest, citations_json, tool_calls_json FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`
 	rows, err := m.ledger.DB().Query(query, sessionID, maxTranscriptRows)
 	if err != nil {
 		return nil, err
@@ -439,8 +456,9 @@ func (m *Manager) GetMessages(sessionID string) ([]ChatMessage, error) {
 		var durMs sql.NullInt64
 		var usageStr sql.NullString
 		var citationStr sql.NullString
+		var toolCallsStr sql.NullString
 		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &propStr, &msg.CreatedAt, &durMs, &usageStr,
-			&msg.ProposalID, &msg.ProposalDigest, &citationStr); err != nil {
+			&msg.ProposalID, &msg.ProposalDigest, &citationStr, &toolCallsStr); err != nil {
 			return nil, err
 		}
 		if citationStr.Valid {
@@ -458,6 +476,10 @@ func (m *Manager) GetMessages(sessionID string) ([]ChatMessage, error) {
 		if usageStr.Valid {
 			raw := json.RawMessage(usageStr.String)
 			msg.UsageJSON = &raw
+		}
+		if toolCallsStr.Valid {
+			raw := json.RawMessage(toolCallsStr.String)
+			msg.ToolCalls = &raw
 		}
 		msgs = append(msgs, msg)
 	}

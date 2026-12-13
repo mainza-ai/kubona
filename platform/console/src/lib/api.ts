@@ -773,6 +773,23 @@ export async function deleteSession(
   }
 }
 
+export async function fetchToolObservation(
+  sessionId: string,
+  observationId: string,
+): Promise<{ ok: true; tool: string; data: unknown } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/observations/${encodeURIComponent(observationId)}`,
+      { cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    return { ok: true, tool: String(payload.tool ?? ''), data: payload.data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function fetchMessages(sessionId: string): Promise<ChatMessage[]> {
   try {
     const data = await requestOperation('fetchMessages', { params: { id: sessionId } });

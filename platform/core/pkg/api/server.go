@@ -2816,6 +2816,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		s.handleJobAnnotationsRoute(w, r, sid, jobID, annotationID)
 		return
 	}
+	if sid, obsID, ok := observationSubpath(id); ok {
+		s.handleToolObservation(w, r, sid, obsID)
+		return
+	}
 	if strings.HasSuffix(id, "/frontier-dossier") {
 		s.handleFrontierDossier(w, r, strings.TrimSuffix(id, "/frontier-dossier"))
 		return
@@ -3444,6 +3448,9 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 			botReply = engineNotice(string(prov), model, err)
 		}
 		assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", botReply, proposalJSON)
+		if assistantMsg != nil && len(observations) > 0 {
+			_ = s.sessionMgr.AttachToolCalls(assistantMsg.ID, toolCallSummaries(observations))
+		}
 		proposalID, proposalDigest, proposalErr := "", "", ""
 		if assistantMsg != nil && proposalJSON != nil {
 			proposalID, proposalDigest, proposalErr = s.mintProposalForMessage(sessionID, assistantMsg.ID, len(observations) > 0)
@@ -3688,6 +3695,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	display = sanitizeCopilotReply(display)
 	display = ensureAssistantText(display, observations, proposalJSON != nil)
 	assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", display, proposalJSON)
+	if assistantMsg != nil && len(observations) > 0 {
+		_ = s.sessionMgr.AttachToolCalls(assistantMsg.ID, toolCallSummaries(observations))
+	}
 	proposalID, proposalDigest, proposalErr := "", "", ""
 	if assistantMsg != nil && proposalJSON != nil {
 		proposalID, proposalDigest, proposalErr = s.mintProposalForMessage(sessionID, assistantMsg.ID, len(observations) > 0)
@@ -3786,6 +3796,9 @@ func (s *Server) handleChatRegenerate(w http.ResponseWriter, r *http.Request) {
 		botReply = engineNotice(string(prov), model, genErr)
 	}
 	assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", botReply, proposalJSON)
+	if assistantMsg != nil && len(observations) > 0 {
+		_ = s.sessionMgr.AttachToolCalls(assistantMsg.ID, toolCallSummaries(observations))
+	}
 	regenProposalID, regenProposalDigest, regenProposalErr := "", "", ""
 	if assistantMsg != nil && proposalJSON != nil {
 		regenProposalID, regenProposalDigest, regenProposalErr = s.mintProposalForMessage(sessionID, assistantMsg.ID, len(observations) > 0)
