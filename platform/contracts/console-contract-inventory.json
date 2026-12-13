@@ -2132,8 +2132,26 @@
   ],
   "unmodeled_functions": [
     {
+      "function": "activateHFDownload",
+      "path": "/api/hf/downloads/:taskId/activate",
+      "method": "POST",
+      "contract": null
+    },
+    {
+      "function": "fetchToolObservation",
+      "path": "/api/sessions/:sessionId/observations/:observationId",
+      "method": "GET",
+      "contract": null
+    },
+    {
       "function": "importSessionBibliographyBibtex",
       "path": "/api/sessions/:sessionId/bibliography",
+      "method": "POST",
+      "contract": null
+    },
+    {
+      "function": "setLabClaimStatus",
+      "path": "/api/qec/claims/:claimId/status",
       "method": "POST",
       "contract": null
     }

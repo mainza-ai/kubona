@@ -11973,7 +11973,10 @@
     }
   },
   "x-kubona-unmodeled-functions": [
-    "importSessionBibliographyBibtex"
+    "activateHFDownload",
+    "fetchToolObservation",
+    "importSessionBibliographyBibtex",
+    "setLabClaimStatus"
   ],
   "x-kubona-client-only-functions": [
     "apiFetch",
