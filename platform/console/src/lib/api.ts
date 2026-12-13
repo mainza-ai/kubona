@@ -3034,6 +3034,21 @@ export async function cancelHFDownload(taskId: string): Promise<boolean> {
   }
 }
 
+export async function activateHFDownload(taskId: string): Promise<{ ok: true; runtime: string } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/hf/downloads/${encodeURIComponent(taskId)}/activate`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    return { ok: true, runtime: String(payload.runtime ?? 'local runtime') };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function deleteHFDownload(taskId: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await apiFetch(`${API_BASE}/api/hf/downloads/${encodeURIComponent(taskId)}/delete`, {
