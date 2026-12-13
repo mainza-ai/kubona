@@ -170,13 +170,7 @@ def search_arxiv(query: str, max_results: int = 5, offset: int = 0, sort: str = 
     # Cache successes only: caching an outage's empty result would
     # launder "no data" into a sticky cached answer. Genuine empties
     # re-fetch next time (correct over efficient).
-    if results:
-        with sqlite3.connect(CACHE_DB_PATH) as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                (query_hash, "arxiv", clean_query, json.dumps(results)),
-            )
-            conn.commit()
+    _store_cache(query_hash, "arxiv", clean_query, results)
 
     return results
 
@@ -256,13 +250,7 @@ def search_openalex(query: str, max_results: int = 5, offset: int = 0, sort: str
         _LAST_LITERATURE_OUTAGES.pop("openalex", None)
 
 
-    if results:
-        with sqlite3.connect(CACHE_DB_PATH) as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                (query_hash, "openalex", clean_query, json.dumps(results)),
-            )
-            conn.commit()
+    _store_cache(query_hash, "openalex", clean_query, results)
 
     return results
 
@@ -286,9 +274,87 @@ def to_records(raw_results):
             "title": r.get("title", ""),
             "authors": authors_str,
             "abstract": r.get("abstract", ""),
-            "url": r.get("id", ""),
+            # B-11: keep the canonical URL. The old code wrote the bare id
+            # (DOI or arXiv id) here, so a DOI record lost https://doi.org/...
+            "url": r.get("url") or r.get("id", ""),
             "year": int(r.get("year", 0) or 0),
             "cited_by_count": int(r.get("cited_by_count", 0) or 0),
             "cached": bool(r.get("cached", False)),
         })
     return records
+
+
+# B-11: cache rows are pruned on write so the file cannot grow forever.
+CACHE_TTL_DAYS = 30
+CACHE_MAX_ROWS = 5000
+
+
+def _store_cache(query_hash: str, source: str, query: str, results: List[Dict[str, Any]]) -> None:
+    """Persist one successful search and prune dead rows (never on outage)."""
+    if not results:
+        return
+    with sqlite3.connect(CACHE_DB_PATH) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO literature_cache (query_hash, source, query, payload_json, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+            (query_hash, source, query, json.dumps(results)),
+        )
+        conn.execute(
+            "DELETE FROM literature_cache WHERE datetime(created_at) < datetime('now', ?)",
+            (f"-{CACHE_TTL_DAYS} days",),
+        )
+        conn.execute(
+            "DELETE FROM literature_cache WHERE query_hash NOT IN ("
+            " SELECT query_hash FROM literature_cache ORDER BY created_at DESC LIMIT ?)",
+            (CACHE_MAX_ROWS,),
+        )
+        conn.commit()
+
+
+_JATS_TAG_RE = None
+
+
+def strip_jats(text: Any) -> str:
+    """Turn JATS/HTML-tagged Crossref abstracts into plain text."""
+    global _JATS_TAG_RE
+    if not text:
+        return ""
+    if _JATS_TAG_RE is None:
+        import re as _re
+
+        _JATS_TAG_RE = _re.compile(r"<[^>]+>")
+    plain = _JATS_TAG_RE.sub(" ", str(text))
+    for entity, char in (("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#x2010;", "-")):
+        plain = plain.replace(entity, char)
+    return " ".join(plain.split())[:4000]
+
+
+def merge_rank(
+    results: List[Dict[str, Any]],
+    *,
+    year_min: int = 0,
+    year_max: int = 0,
+    sort: str = "relevance",
+    offset: int = 0,
+    limit: int = 5,
+) -> List[Dict[str, Any]]:
+    """Deduplicate, filter by year, rank, then page the merged source list."""
+    seen = set()
+    out: List[Dict[str, Any]] = []
+    for r in results or []:
+        key = str(r.get("id") or "").strip().lower() or str(r.get("title") or "").strip().lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        year = int(r.get("year") or 0)
+        if year_min and (year == 0 or year < year_min):
+            continue
+        if year_max and (year == 0 or year > year_max):
+            continue
+        out.append(r)
+    s = (sort or "relevance").strip().lower()
+    if s == "year":
+        out.sort(key=lambda r: int(r.get("year") or 0), reverse=True)
+    elif s == "citations":
+        out.sort(key=lambda r: int(r.get("cited_by_count") or 0), reverse=True)
+    start = max(0, int(offset or 0))
+    return out[start:start + max(0, int(limit or 0))]

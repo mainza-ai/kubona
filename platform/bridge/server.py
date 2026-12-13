@@ -31,7 +31,7 @@ from chemistry import (  # noqa: E402
 from epistemics import evaluate_claim_credibility  # noqa: E402
 from executor import execute_qasm, cut_circuit_qasm  # noqa: E402
 from simulator import trim_memory  # noqa: E402
-from literature import search_arxiv, search_openalex, to_records  # noqa: E402
+from literature import get_last_literature_outages, merge_rank, search_arxiv, search_openalex, strip_jats, to_records  # noqa: E402
 from krylov import solve_quantum_krylov  # noqa: E402
 from mitigation import mitigate_circuit  # noqa: E402
 from advantage_step import run_advantage_step  # noqa: E402
@@ -795,6 +795,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         query = redact_outbound_text(raw_query)
         logger.info("GroundLiterature called (%s)", query_log_digest(query))
         limit = request.limit if request.limit > 0 else 5
+        offset = max(0, int(getattr(request, "offset", 0) or 0))
+        sort = str(getattr(request, "sort", "") or "relevance").strip().lower()
+        source = str(getattr(request, "source", "") or "").strip().lower()
+        year_min = int(getattr(request, "year_min", 0) or 0)
+        year_max = int(getattr(request, "year_max", 0) or 0)
         raw_results = []
         air_gapped = is_airgapped()
         # W3-07 / N-05: DOI-first Crossref resolution so canonical publisher DOIs
@@ -808,15 +813,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         # Strictly validate DOI shape before contacting Crossref / DataCite.
         import re as _re
         doi_valid = bool(_re.match(r"^10\.\d{4,9}/[-._;()/:A-Za-z0-9]+$", doi_norm))
+        fetch_n = limit + offset
         # arXiv DOIs are DataCite, not Crossref. Extract the arXiv identifier
         # and query the arXiv API directly so the preprint record is returned
         # with its canonical title (the verifier accepts the arXiv↔publisher
         # version-of-record equivalence).
-        if doi_valid and doi_norm.lower().startswith("10.48550/arxiv."):
+        if not air_gapped and doi_valid and doi_norm.lower().startswith("10.48550/arxiv.") and source in ("", "arxiv"):
             arxiv_id = doi_norm.lower().split("arxiv.", 1)[1].strip()
-            if arxiv_id and not air_gapped:
-                raw_results = search_arxiv(arxiv_id, max_results=limit)
-        if not raw_results and doi_valid and not air_gapped:
+            if arxiv_id:
+                raw_results.extend(search_arxiv(arxiv_id, max_results=fetch_n))
+        if not air_gapped and doi_valid and source in ("", "crossref"):
             try:
                 import json
                 import urllib.request
@@ -842,23 +848,32 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             if dp and isinstance(dp[0], list) and dp[0]:
                                 year_val = int(dp[0][0])
                                 break
-                        raw_results = [{
+                        raw_results.append({
                             "id": str(msg.get("DOI") or doi_norm),
                             "title": title_s,
                             "authors": authors_list,
-                            "abstract": "",
+                            # B-11: Crossref returns JATS-tagged abstracts; strip the markup
+                            # instead of discarding the abstract.
+                            "abstract": strip_jats(msg.get("abstract")),
                             "url": str(msg.get("URL") or f"https://doi.org/{doi_norm}"),
                             "year": year_val,
                             "cited_by_count": int(msg.get("is-referenced-by-count") or 0),
+                            "source": "Crossref",
                             "cached": False,
-                        }]
+                        })
             except Exception as exc:  # noqa: BLE001 — fall back to arXiv/OpenAlex
                 logger.info("Crossref DOI lookup fell back (%s, err_type=%s)", query_log_digest(doi_norm), type(exc).__name__)
-        if not raw_results:
-            raw_results = search_arxiv(query, max_results=limit)
-        if not raw_results:
-            raw_results = search_openalex(query, max_results=limit)
+        # B-11: merge every requested source (the old code only consulted
+        # OpenAlex when arXiv returned nothing) and rank/filter once.
+        if not air_gapped and source in ("", "arxiv"):
+            raw_results.extend(search_arxiv(query, max_results=fetch_n))
+        if not air_gapped and source in ("", "openalex"):
+            raw_results.extend(search_openalex(query, max_results=fetch_n))
 
+        merged = merge_rank(
+            raw_results, year_min=year_min, year_max=year_max,
+            sort=sort, offset=offset, limit=limit,
+        )
         records = [
             kubona_pb2.LiteratureRecord(
                 id=rec["id"],
@@ -869,13 +884,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 publication_year=rec["year"],
                 citation_count=rec["cited_by_count"],
             )
-            for rec in to_records(raw_results)
+            for rec in to_records(merged)
         ]
 
         # cached=True only when every record came from the local cache —
         # a live or fallback fetch is never labeled cached.
-        all_cached = bool(records) and all(bool(r.get("cached", False)) for r in raw_results)
-        return kubona_pb2.LiteratureGroundingResponse(records=records, cached=all_cached)
+        all_cached = bool(records) and all(bool(r.get("cached", False)) for r in merged)
+        # B-11: an outage is reported, never disguised as an empty result.
+        return kubona_pb2.LiteratureGroundingResponse(
+            records=records, cached=all_cached, outages=get_last_literature_outages(),
+        )
 
     def ExecuteQuantumKrylov(self, request, context):
         logger.info(f"ExecuteQuantumKrylov called for {request.molecule} at R={request.bond_distance}")
