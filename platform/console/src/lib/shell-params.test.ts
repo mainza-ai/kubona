@@ -29,4 +29,14 @@ describe('Preview Gallery URL state', () => {
     expect(isGalleryView('pills')).toBe(false);
     expect(isGalleryView(null)).toBe(false);
   });
+
+  it('redirects the legacy fleet surface to Operations → Fleet (G-01)', () => {
+    const parsed = parseShellParams('?surface=fleet');
+    expect(parsed.surface).toBe('mesh');
+    expect(parsed.meshTab).toBe('fleet');
+    // The canonical route is unchanged.
+    const canonical = parseShellParams('?surface=mesh&tab=fleet');
+    expect(canonical.surface).toBe('mesh');
+    expect(canonical.meshTab).toBe('fleet');
+  });
 });

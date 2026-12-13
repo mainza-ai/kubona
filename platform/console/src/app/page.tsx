@@ -769,7 +769,13 @@ export default function Home() {
   }, [currentSessionId]);
 
   const handleSelectDockSurface = useCallback((s: DockSurface) => {
-    setSurface(s);
+    if (s === 'fleet') {
+      // G-01: one Fleet route (Operations → Fleet); the dock alias redirects.
+      setSurface('mesh');
+      setMeshTab('fleet');
+    } else {
+      setSurface(s);
+    }
     if (s === 'arena') setMoleculeObjectViewOpen(false);
     else setIsExperimentLabOpen(false);
   }, []);
@@ -1783,6 +1789,9 @@ export default function Home() {
               </ErrorBoundary>
             )}
             {arenaView === 'hardware-qpu' && !moleculeObjectViewOpen && (
+              // G-01 decision: this is the COMPACT Fleet view inside the Arena;
+              // the full Fleet Radar lives at Operations → Fleet (one canonical
+              // route, the ?surface=fleet alias redirects there).
               <div className="h-full overflow-y-auto overscroll-contain p-4 sm:p-6">
                 <div className="max-w-6xl mx-auto">
                   <ErrorBoundary key="arena-fleet" label="Hardware Fleet" isolate>
