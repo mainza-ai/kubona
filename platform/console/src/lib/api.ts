@@ -7187,6 +7187,25 @@ export async function saveSessionBibliographyEntry(
   }
 }
 
+export async function importSessionBibliographyBibtex(
+  sessionId: string,
+  bibtex: string,
+): Promise<{ ok: true; imported: number; entries: BibliographyEntry[] } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/bibliography`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ bibtex }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const entries = Array.isArray(payload.entries) ? (payload.entries as BibliographyEntry[]) : [];
+    return { ok: true, imported: Number(payload.imported ?? 0), entries };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function deleteSessionBibliographyEntry(
   sessionId: string,
   entryId: string,
