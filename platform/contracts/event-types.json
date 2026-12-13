@@ -1,6 +1,18 @@
 {
   "$comment": "R1a \u2014 single-source closed event taxonomy for both ledger rails. Go (platform/core/pkg/ledger/events.go) and Python (platform/kubona/provenance/ledger.py) both validate appends against this file; the per-rail conformance tests assert set-identity with it, so drift is red. Adding a type = adding a row here (with emitters + payload contract) first, then emitting. version: 1.",
   "types": {
+    "job_annotation_created": {
+      "emitters": ["go"],
+      "payload": "A durable annotation was added to a session job (annotation_id, job_id, status)."
+    },
+    "job_annotation_updated": {
+      "emitters": ["go"],
+      "payload": "A job annotation body/status changed (annotation_id, job_id, status)."
+    },
+    "job_annotation_deleted": {
+      "emitters": ["go"],
+      "payload": "A job annotation was removed (annotation_id, job_id)."
+    },
     "experiment_progress": {
       "emitters": [
         "go"
