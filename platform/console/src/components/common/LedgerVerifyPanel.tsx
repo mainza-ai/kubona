@@ -49,6 +49,11 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
               })}
             </ul>
           )}
+          {Array.isArray(result.faults) && result.faults.length > 20 && (
+            <div className="text-[11px] text-muted">
+              showing 20 of {result.faults.length} faults — export the ledger for the full list
+            </div>
+          )}
         </div>
       )}
     </div>
