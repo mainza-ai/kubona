@@ -64,11 +64,11 @@ func (s *Server) handleSkillByID(w http.ResponseWriter, r *http.Request) {
 		// authority at the edge); the copilot still reads bodies via load_skill.
 		body, fault := s.skillsStore().LoadBody(name, "")
 		if fault != nil {
-			status := http.StatusNotFound
+			code := "not_found"
 			if fault.Code == skills.FaultNameInvalid {
-				status = http.StatusBadRequest
+				code = "bad_request"
 			}
-			http.Error(w, fmt.Sprintf("%s: %s", fault.Code, fault.Detail), status)
+			WriteAPIError(w, code, fmt.Sprintf("%s: %s", fault.Code, fault.Detail), nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
