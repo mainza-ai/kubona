@@ -61,6 +61,10 @@ func (s *Server) handleDiscoveryLoopRoute(w http.ResponseWriter, r *http.Request
 			WriteAPIError(w, "bad_request", err.Error(), nil)
 			return
 		}
+		if err := s.ledger.SaveBeliefState(sessionID, beliefs); err != nil {
+			WriteAPIError(w, "internal", "failed to persist belief state: "+err.Error(), nil)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":           true,
 			"selected":     ranked[0],
@@ -125,16 +129,27 @@ func (s *Server) handleDiscoveryLoopRoute(w http.ResponseWriter, r *http.Request
 		}
 		var req struct {
 			Critiques []discovery.ReviewCritique `json:"critiques"`
+			Enqueue   bool                       `json:"enqueue"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&req); err != nil {
 			WriteAPIError(w, "bad_request", "invalid review-tasks JSON: "+err.Error(), nil)
 			return
 		}
 		tasks := discovery.ReviewToTasks(req.Critiques)
+		enqueued := 0
+		if req.Enqueue {
+			for _, t := range tasks {
+				payload := map[string]any{"critique": t}
+				if _, err := s.ledger.EnqueueLabTask(ledger.LabTask{
+					SessionID: sessionID, CampaignID: sessionID,
+					TaskType: "review_followup", Priority: 5, Payload: payload,
+				}); err == nil {
+					enqueued++
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":    true,
-			"count": len(tasks),
-			"tasks": tasks,
+			"ok": true, "count": len(tasks), "tasks": tasks, "enqueued": enqueued,
 		})
 
 	case "/discovery-loop/taste-audit":
@@ -154,10 +169,66 @@ func (s *Server) handleDiscoveryLoopRoute(w http.ResponseWriter, r *http.Request
 			WriteAPIError(w, "bad_request", err.Error(), nil)
 			return
 		}
+		auditID, err := s.ledger.SaveTasteAudit(sessionID, rep)
+		if err != nil {
+			WriteAPIError(w, "internal", "failed to persist taste audit: "+err.Error(), nil)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":     true,
-			"report": rep,
+			"ok": true, "report": rep, "audit_id": auditID,
 		})
+
+	case "/discovery-loop/beliefs":
+		if r.Method != http.MethodGet {
+			WriteAPIError(w, "method_not_allowed", "GET required", nil)
+			return
+		}
+		raw, err := s.ledger.LoadBeliefState(sessionID)
+		if err != nil {
+			WriteAPIError(w, "internal", "failed to read belief state: "+err.Error(), nil)
+			return
+		}
+		if raw == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "belief_state": nil})
+			return
+		}
+		// C-12: fold any newly settled server_measured run into the posterior
+		// exactly once (run ids are recorded in EvidenceRuns).
+		var state discovery.BeliefState
+		if err := json.Unmarshal(raw, &state); err != nil {
+			WriteAPIError(w, "internal", "stored belief state is unreadable: "+err.Error(), nil)
+			return
+		}
+		runs, _ := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 500})
+		applied := map[string]bool{}
+		for _, h := range state.Hypotheses {
+			for _, rid := range h.EvidenceRuns {
+				applied[rid] = true
+			}
+		}
+		changed := false
+		for _, run := range runs {
+			if run.ProvenanceTier != "server_measured" || run.HypothesisID == "" || applied[run.RunID] {
+				continue
+			}
+			llr := 0.5
+			switch run.ScientificOutcome {
+			case "supports":
+				llr = 2.0
+			case "refutes":
+				llr = -2.0
+			}
+			if err := state.UpdateFromEvidence(run.HypothesisID, run.RunID, "server_measured", llr); err == nil {
+				applied[run.RunID] = true
+				changed = true
+			}
+		}
+		if changed {
+			if err := s.ledger.SaveBeliefState(sessionID, &state); err == nil {
+				raw, _ = json.Marshal(&state)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "belief_state": json.RawMessage(raw)})
 
 	case "/discovery-loop/frontier":
 		if r.Method != http.MethodGet {
