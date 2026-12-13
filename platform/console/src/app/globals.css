@@ -2065,7 +2065,7 @@ dialog::backdrop {
   transform-origin: 0% 0%;
 }
 .pdf-text-layer span::selection {
-  background: rgb(0 120 255 / 35%);
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 .pdf-text-layer .endOfContent {
   display: block;
