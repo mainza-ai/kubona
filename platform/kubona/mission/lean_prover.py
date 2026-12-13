@@ -67,6 +67,40 @@ _THEOREM_DECL_RE = re.compile(
     r"(?m)^\s*(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_'.]*)"
 )
 
+def _qualified_theorems(clean: str) -> list[str]:
+    """Fully-qualified theorem/lemma names, honoring namespace/section blocks.
+
+    Lean closes the innermost block with `end` (optionally named). A section
+    `end` must not pop the enclosing namespace: the old single stack did
+    exactly that and mis-qualified every theorem declared afterwards.
+    """
+    theorems: list[str] = []
+    blocks: list[tuple[str, str]] = []  # (kind, name) in open order
+    ns_open_re = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_'.]*)")
+    sec_open_re = re.compile(r"^\s*section(?:\s+([A-Za-z_][A-Za-z0-9_'.]*))?\s*$")
+    end_re = re.compile(r"^\s*end(?:\s+([A-Za-z_][A-Za-z0-9_'.]*))?\s*$")
+    for line in clean.splitlines():
+        if m_open := ns_open_re.match(line):
+            blocks.append(("namespace", m_open.group(1)))
+            continue
+        if m_sec := sec_open_re.match(line):
+            blocks.append(("section", m_sec.group(1) or ""))
+            continue
+        if m_end := end_re.match(line):
+            if blocks:
+                closing = m_end.group(1)
+                _kind, name = blocks[-1]
+                if not closing or closing == name:
+                    blocks.pop()
+            continue
+        for thm_name in _THEOREM_DECL_RE.findall(line):
+            ns = [n for k, n in blocks if k == "namespace" and n]
+            fq = ".".join([*ns, thm_name]) if ns else thm_name
+            if fq not in theorems:
+                theorems.append(fq)
+    return theorems
+
+
 _AXIOMS_LINE_RE = re.compile(
     r"^'([^']+)'\s+depends\s+on\s+axioms:\s*\[([^\]]*)\]\s*$"
 )
@@ -209,6 +243,32 @@ class GuidanceMemory:
         return any(f["goal"] == g and f["tactic"] == t for f in self.failures)
 
 
+def _explicit_binder_names(signature: str) -> list[str]:
+    """Names bound by explicit ``(...)`` binders, in order.
+
+    Implicit ``{...}`` and instance ``[...]`` binders are inferred at the call
+    site, so they must not be passed positionally. Nested parentheses in types
+    are skipped by depth, not by a naive regex.
+    """
+    names: list[str] = []
+    depth = 0
+    start = -1
+    for i, ch in enumerate(signature):
+        if ch == "(":
+            if depth == 0:
+                start = i + 1
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+            if depth == 0 and start >= 0:
+                head = signature[start:i].split(":", 1)[0]
+                for tok in head.split():
+                    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_']*", tok):
+                        names.append(tok)
+                start = -1
+    return names
+
+
 def sorry2lemma(source: str) -> dict[str, Any]:
     """AXLE-style ``sorry2lemma``: split ``sorry`` declarations into standalone sub-lemmas."""
     clean = _strip_lean_comments(source)
@@ -232,7 +292,11 @@ def sorry2lemma(source: str) -> dict[str, Any]:
                 "stub": f"lemma {sub_name} {sig} := by\n  sorry",
             })
             skeleton_parts.append(clean[last : m.start()])
-            skeleton_parts.append(f"{m.group('kind')} {name} {sig} :=\n  {sub_name}")
+            # B-08: forward the parent's explicit binders into the sub-lemma
+            # call; dropping them produced an unprovable skeleton.
+            call_args = " ".join(_explicit_binder_names(sig))
+            call = f"{sub_name} {call_args}".strip()
+            skeleton_parts.append(f"{m.group('kind')} {name} {sig} :=\n  {call}")
             last = m.end()
     skeleton_parts.append(clean[last:])
     return {
@@ -290,8 +354,12 @@ def audit_formalization_deep(
     reasons = list(base.reasons)
     conds = dict(base.conditions)
     semantic_checked = False
+    # B-08: an unconfigured critic is REPORTED as skipped, not as a False
+    # boolean that reads like a failed check.
+    semantic_status = "skipped: no semantic critic configured"
     if semantic_critic is not None and lean_source.strip():
         semantic_checked = True
+        semantic_status = "checked"
         ok_sem, sem_reason = semantic_critic(informal, lean_source)
         conds["independent_semantic_critic"] = bool(ok_sem)
         if not ok_sem:
@@ -302,7 +370,9 @@ def audit_formalization_deep(
         "reasons": reasons,
         "conditions": conds,
         "counterexample_checked": base.counterexample_checked,
+        "counterexample_probe_status": "checked" if plausible_probe is not None else "skipped: no counterexample probe configured",
         "semantic_critic_checked": semantic_checked,
+        "semantic_critic_status": semantic_status,
     }
 
 
@@ -364,27 +434,7 @@ class LeanProverService:
                 "seconds": round(time.monotonic() - t0, 3),
             }
 
-        # Track active `namespace` / `end` stack so theorems declared inside a
-        # namespace emit fully-qualified `#print axioms Namespace.thm` queries.
-        theorems: list[str] = []
-        ns_stack: list[str] = []
-        ns_open_re = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_'.]*)")
-        ns_end_re = re.compile(r"^\s*end(?:\s+([A-Za-z_][A-Za-z0-9_'.]*))?\s*$")
-        for line in clean.splitlines():
-            m_open = ns_open_re.match(line)
-            if m_open:
-                ns_stack.append(m_open.group(1))
-                continue
-            m_end = ns_end_re.match(line)
-            if m_end and ns_stack:
-                closing = m_end.group(1)
-                if not closing or closing == ns_stack[-1]:
-                    ns_stack.pop()
-                continue
-            for thm_name in _THEOREM_DECL_RE.findall(line):
-                fq = ".".join([*ns_stack, thm_name]) if ns_stack else thm_name
-                if fq not in theorems:
-                    theorems.append(fq)
+        theorems = _qualified_theorems(clean)
         if not theorems and not allow_sorry:
             return {
                 "ok": False,
@@ -401,7 +451,9 @@ class LeanProverService:
         # sorryAx cannot slip past exit code 0 (RT-12).
         audit_lines = ["", "-- KUBONA_SERVER_AXIOM_AUDIT"]
         for thm in theorems:
-            audit_lines.append(f"#print axioms {thm}")
+            # `_root_.` defeats namespace-relative resolution: a bare name is
+            # looked up relative to the enclosing namespace and fails.
+            audit_lines.append(f"#print axioms _root_.{thm}")
         combined_source = source.rstrip() + "\n" + "\n".join(audit_lines) + "\n"
 
         cid = f"kubona-lean-{hashlib.sha256(f'{time.time_ns()}:{len(source)}'.encode()).hexdigest()[:12]}"
