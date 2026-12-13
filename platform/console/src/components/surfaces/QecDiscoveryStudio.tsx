@@ -166,6 +166,93 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
   return 'neutral';
 }
 
+export function parseParityMatrix(raw: string): number[][] {
+  if (!raw.trim()) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!Array.isArray(v)) return [];
+    return v.filter((row) => Array.isArray(row)).map((row) => (row as unknown[]).map((x) => (Number(x) ? 1 : 0)));
+  } catch {
+    return [];
+  }
+}
+
+export function gf2Rank(matrix: number[][]): number {
+  if (matrix.length === 0) return 0;
+  const rows = matrix.map((r) => r.slice());
+  const cols = Math.max(...rows.map((r) => r.length));
+  let rank = 0;
+  for (let c = 0; c < cols && rank < rows.length; c += 1) {
+    let pivot = -1;
+    for (let r = rank; r < rows.length; r += 1) {
+      if ((rows[r][c] ?? 0) % 2 === 1) { pivot = r; break; }
+    }
+    if (pivot < 0) continue;
+    [rows[rank], rows[pivot]] = [rows[pivot], rows[rank]];
+    for (let r = 0; r < rows.length; r += 1) {
+      if (r !== rank && (rows[r][c] ?? 0) % 2 === 1) {
+        for (let k = 0; k < cols; k += 1) rows[r][k] = ((rows[r][k] ?? 0) + (rows[rank][k] ?? 0)) % 2;
+      }
+    }
+    rank += 1;
+  }
+  return rank;
+}
+
+export function cssOrthogonal(hx: number[][], hz: number[][]): boolean {
+  if (hx.length === 0 || hz.length === 0) return false;
+  const n = hx[0]?.length ?? 0;
+  if (hz.some((r) => r.length !== n) || hx.some((r) => r.length !== n)) return false;
+  for (const a of hx) {
+    for (const b of hz) {
+      let dot = 0;
+      for (let i = 0; i < n; i += 1) dot += (a[i] ?? 0) * (b[i] ?? 0);
+      if (dot % 2 !== 0) return false;
+    }
+  }
+  return true;
+}
+
+function ParityMatrixEditor({ label, raw, n, onChange }: { label: string; raw: string; n: number; onChange: (next: string) => void }) {
+  const rows = parseParityMatrix(raw);
+  const cols = Math.max(1, n);
+  const normalized = rows.length > 0 ? rows : [Array.from({ length: cols }, () => 0)];
+  const emit = (next: number[][]) => onChange(JSON.stringify(next.map((r) => r.slice(0, cols))));
+  return (
+    <div className="space-y-1" aria-label={`${label} editor`}>
+      <div className="text-caption font-semibold text-text">{label} ({normalized.length}×{cols})</div>
+      <div className="overflow-x-auto">
+        <table className="border-collapse text-[10px]">
+          <tbody>
+            {normalized.map((row, r) => (
+              <tr key={r}>
+                {Array.from({ length: cols }, (_, c) => (
+                  <td key={c} className="p-0.5">
+                    <input
+                      type="checkbox"
+                      aria-label={`${label} row ${r + 1} column ${c + 1}`}
+                      checked={(row[c] ?? 0) === 1}
+                      onChange={(e) => {
+                        const next = normalized.map((x) => x.slice());
+                        next[r][c] = e.target.checked ? 1 : 0;
+                        emit(next);
+                      }}
+                    />
+                  </td>
+                ))}
+                <td className="pl-1">
+                  <button type="button" aria-label={`Remove ${label} row ${r + 1}`} onClick={() => emit(normalized.filter((_, i) => i !== r))} className="text-danger-ink">×</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button type="button" className="text-caption text-accent-ink" onClick={() => emit([...normalized, Array.from({ length: cols }, () => 0)])}>Add row</button>
+    </div>
+  );
+}
+
 export function QecDiscoveryStudio({
   sessionId,
   jobs = [],
@@ -246,6 +333,7 @@ export function QecDiscoveryStudio({
   const [customDecoder, setCustomDecoder] = useState('pymatching');
   const [customNoiseModel, setCustomNoiseModel] = useState('si1000');
   const [customP, setCustomP] = useState('0.003');
+  const [customN, setCustomN] = useState('7');
   const [customHxJson, setCustomHxJson] = useState('');
   const [customHzJson, setCustomHzJson] = useState('');
   const [customOpen, setCustomOpen] = useState(false);
@@ -806,9 +894,24 @@ export function QecDiscoveryStudio({
               )}
             </div>
             {customFamily === 'custom_css' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <Field label="Hx matrix (JSON 2D array)" placeholder="[[1,0,1,0,1,0,1],[0,1,1,0,0,1,1],[0,0,0,1,1,1,1]]" value={customHxJson} onChange={(e) => setCustomHxJson(e.target.value)} />
-                <Field label="Hz matrix (JSON 2D array)" placeholder="[[1,0,1,0,1,0,1],[0,1,1,0,0,1,1],[0,0,0,1,1,1,1]]" value={customHzJson} onChange={(e) => setCustomHzJson(e.target.value)} />
+              <div className="space-y-2">
+                <Field label="Block length n" type="number" min={3} max={31} value={customN} onChange={(e) => setCustomN(e.target.value)} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <ParityMatrixEditor label="Hx" raw={customHxJson} n={Number(customN) || 7} onChange={setCustomHxJson} />
+                  <ParityMatrixEditor label="Hz" raw={customHzJson} n={Number(customN) || 7} onChange={setCustomHzJson} />
+                </div>
+                {(() => {
+                  const hx = parseParityMatrix(customHxJson);
+                  const hz = parseParityMatrix(customHzJson);
+                  const n = Number(customN) || 7;
+                  const k = n - gf2Rank(hx) - gf2Rank(hz);
+                  const orthogonal = cssOrthogonal(hx, hz);
+                  return (
+                    <p role="status" className={`text-caption font-code ${orthogonal ? 'text-success-ink' : 'text-danger-ink'}`}>
+                      {orthogonal ? 'Hx·Hzᵀ = 0 over GF(2)' : 'Hx·Hzᵀ ≠ 0 (not a CSS code)'} · [[{n},{k}]] estimate
+                    </p>
+                  );
+                })()}
               </div>
             )}
             <Button
@@ -823,13 +926,26 @@ export function QecDiscoveryStudio({
                   distance: Number(customDistance) || 3,
                 };
                 if (customFamily === 'custom_css') {
-                  try {
-                    spec.hx = JSON.parse(customHxJson);
-                    spec.hz = JSON.parse(customHzJson);
-                  } catch {
-                    setErrorMsg('Custom Hx and Hz must be valid JSON 2D binary arrays.');
+                  const hx = parseParityMatrix(customHxJson);
+                  const hz = parseParityMatrix(customHzJson);
+                  const n = Number(customN) || hx[0]?.length || 0;
+                  if (hx.length === 0 || hz.length === 0 || hx.some((r) => r.length !== n) || hz.some((r) => r.length !== n)) {
+                    setErrorMsg(`Hx and Hz must both be ${n}-column binary matrices.`);
                     return;
                   }
+                  if (!cssOrthogonal(hx, hz)) {
+                    setErrorMsg('Hx·Hzᵀ ≠ 0 over GF(2): this is not a CSS code, so the experiment was not dispatched.');
+                    return;
+                  }
+                  const k = n - gf2Rank(hx) - gf2Rank(hz);
+                  if (k <= 0) {
+                    setErrorMsg(`Hx/Hz give k=${k}: the matrix pair does not encode a logical qubit.`);
+                    return;
+                  }
+                  spec.hx = hx;
+                  spec.hz = hz;
+                  spec.n = n;
+                  spec.k = k;
                 }
                 if (customKind === 'qec_memory_sim') {
                   spec.rounds = Number(customRounds) || 3;
