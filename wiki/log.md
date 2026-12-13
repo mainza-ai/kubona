@@ -8103,3 +8103,10 @@ Recorded I-01 (no second provider; catalogue stays honestly not wired),
 I-08 (retire `ifc-core`; `pkg/ifc` is the single lattice) and I-12 (x402
 remains disabled) on [[frontier-scope-decisions-2026-12-13]]. No platform
 code changed; no QPU spend.
+
+## [2026-12-13] decision | Q-122..Q-125 — deferred register and scope
+
+Reconciled the deferred-program batch, kept `submodules/math` untracked/stale
+and Lean 4.34.1 default, declared ML/mission/frontier programs in scope, and
+re-checked Wave-I references. Recorded on [[frontier-decisions-2026-12-13-b]];
+no code changed; no QPU spend.
