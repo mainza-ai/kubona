@@ -69,6 +69,9 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [planHypId, setPlanHypId] = useState('');
   const [planStatement, setPlanStatement] = useState('');
   const [planMethod, setPlanMethod] = useState('vqe');
+  const [planMolecule, setPlanMolecule] = useState('');
+  const [planBond, setPlanBond] = useState('');
+  const [planShots, setPlanShots] = useState('');
   const [planObservable, setPlanObservable] = useState('energy');
   const [planMetric, setPlanMetric] = useState('fci_exact_energy');
   const [planTolerance, setPlanTolerance] = useState('0.01');
@@ -233,7 +236,18 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
       stop_rule: planStopRule.trim() || 'stop after 1 measured run',
       budget_usd: bud,
       ...(acknowledgePriorNegative ? { acknowledge_prior_negative: true } : {}),
-      ...(planHypId ? {} : { spec: defaultPlanSpecForMethod(planMethod) }),
+      ...(planHypId ? {} : {
+        spec: {
+          ...defaultPlanSpecForMethod(planMethod),
+          ...(['vqe', 'vqe_repeats', 'pes', 'excited_state'].includes(planMethod)
+            ? {
+                ...(planMolecule.trim() ? { molecule: planMolecule.trim() } : {}),
+                ...(Number(planBond) > 0 ? { bond_distance: Number(planBond) } : {}),
+                ...(Number(planShots) > 0 ? { shots: Math.round(Number(planShots)) } : {}),
+              }
+            : {}),
+        },
+      }),
     });
     if (!res.ok) {
       if (/prior_negative|prior negative/i.test(res.error)) {
@@ -476,6 +490,13 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
               <Field label="Tolerance" type="number" step="any" value={planTolerance} onChange={(e) => setPlanTolerance(e.target.value)} />
               <Field label="Stop rule" value={planStopRule} onChange={(e) => setPlanStopRule(e.target.value)} />
               <Field label="Budget (USD)" type="number" step="any" value={planBudget} onChange={(e) => setPlanBudget(e.target.value)} />
+              {['vqe', 'vqe_repeats', 'pes', 'excited_state'].includes(planMethod) && (
+                <>
+                  <Field label="Spec molecule" value={planMolecule} onChange={(e) => setPlanMolecule(e.target.value)} placeholder="H2 / LiH / H2O (optional)" />
+                  <Field label="Spec bond distance (Å)" type="number" step="any" value={planBond} onChange={(e) => setPlanBond(e.target.value)} placeholder="0.7414 (optional)" />
+                  <Field label="Spec shots" type="number" step="1" value={planShots} onChange={(e) => setPlanShots(e.target.value)} placeholder="4096 (optional)" />
+                </>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="compact" variant="primary" pending={busy === 'create-plan'} onClick={() => void handleCreatePlan(false)}>
