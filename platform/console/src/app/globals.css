@@ -2042,3 +2042,36 @@ dialog::backdrop {
 }
 .k-chart-evidence button:hover,
 .k-chart-tip-evidence button:hover { background: var(--color-fill-hover); }
+
+/* PDF.js text layer (F-03): transparent selectable runs positioned over the
+   rendered page canvas. Scale is supplied per page via --scale-factor. */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+}
+.pdf-text-layer span,
+.pdf-text-layer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.pdf-text-layer span::selection {
+  background: rgb(0 120 255 / 35%);
+}
+.pdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  cursor: default;
+  user-select: none;
+}
