@@ -1223,6 +1223,10 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		stoppedReason := "max_steps_reached"
 		for i := 0; i < runReq.MaxSteps; i++ {
 			payload := mergeMissionDefaultSpec(doc, runReq.Payload)
+			if verr := validateMissionPayload(row.Domain, payload); verr != nil {
+				WriteAPIError(w, "bad_request", verr.Error(), map[string]any{"mission_id": mid})
+				return
+			}
 			if row.Domain == "advantage" {
 				// A-05: intervals come from settled ledger jobs, never the caller.
 				resolved, code, aerr := s.resolveAdvantagePayload(sessionID, payload)
@@ -1583,6 +1587,11 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		// Screen step action & payload for dual-use bypasses too.
 		if lvl, rsn := screenMissionDualUse(body.Action, body.Payload); lvl == "prohibited" {
 			WriteAPIError(w, "forbidden", rsn, map[string]any{"risk_level": lvl})
+			return
+		}
+		// C-13: the domain schema is enforced before any dispatch or plan use.
+		if verr := validateMissionPayload(row.Domain, body.Payload); verr != nil {
+			WriteAPIError(w, "bad_request", verr.Error(), map[string]any{"mission_id": mid})
 			return
 		}
 		stepAction := strings.TrimSpace(body.Action)

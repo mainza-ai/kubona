@@ -1076,6 +1076,9 @@ func (s *Server) registerAgentTools() *tools.Registry {
 			if _, ok := validateMissionTransition(row.Status, "step"); !ok {
 				return nil, fmt.Errorf("cannot step mission from status %q", row.Status)
 			}
+			if verr := validateMissionPayload(row.Domain, a.Payload); verr != nil {
+				return nil, fmt.Errorf("invalid payload: %w", verr)
+			}
 			// A-15: same plan binding as HTTP /step (A-09) — never infer an
 			// approved plan from ApprovalsGranted.
 			stepAction := strings.TrimSpace(a.Action)
