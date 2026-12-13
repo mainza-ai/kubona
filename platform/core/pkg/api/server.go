@@ -2811,6 +2811,10 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		s.handleFormalVerification(w, r, strings.TrimSuffix(id, "/formal-verifications"))
 		return
 	}
+	if sid, jobID, annotationID, ok := jobAnnotationSubpath(id); ok {
+		s.handleJobAnnotationsRoute(w, r, sid, jobID, annotationID)
+		return
+	}
 	if strings.HasSuffix(id, "/messages") {
 		sessionID := strings.TrimSuffix(id, "/messages")
 		if r.Method != http.MethodGet && r.Method != http.MethodDelete {
