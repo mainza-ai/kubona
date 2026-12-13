@@ -390,6 +390,80 @@ func (l *Ledger) LeaseLabTaskForSession(sessionID string, taskTypes []string, ow
 	return &t, nil
 }
 
+// LeaseLabTaskByID claims exactly one enqueued task, never a different
+// highest-priority task. RunCycle enqueues its own task and must execute that
+// task, not whichever unrelated task happens to sort first.
+func (l *Ledger) LeaseLabTaskByID(taskID, sessionID, owner string, leaseDuration time.Duration) (*LabTask, error) {
+	if l == nil || l.db == nil {
+		return nil, fmt.Errorf("ledger not initialized")
+	}
+	taskID = strings.TrimSpace(taskID)
+	owner = strings.TrimSpace(owner)
+	if taskID == "" {
+		return nil, fmt.Errorf("task_id is required")
+	}
+	if owner == "" {
+		return nil, fmt.Errorf("lease owner is required")
+	}
+	if leaseDuration <= 0 {
+		leaseDuration = 5 * time.Minute
+	}
+	nowTime := time.Now().UTC()
+	now := formatSortableUTC(nowTime)
+	expires := formatSortableUTC(nowTime.Add(leaseDuration))
+
+	l.lock.Lock()
+	defer l.lock.Unlock()
+	t, err := l.getLabTaskLocked(taskID)
+	if err != nil {
+		return nil, err
+	}
+	if sid := strings.TrimSpace(sessionID); sid != "" && t.SessionID != sid {
+		return nil, fmt.Errorf("task %s belongs to session %q, not %q", taskID, t.SessionID, sid)
+	}
+	if t.Status != "queued" && !(t.Status == "leased" && t.LeaseExpiresAt != "" && t.LeaseExpiresAt <= now) {
+		return nil, ErrLeaseNotOwned
+	}
+	res, err := l.db.Exec(`UPDATE lab_tasks SET status = 'leased', lease_owner = ?, lease_expires_at = ?,
+		attempt_count = attempt_count + 1, version = version + 1, updated_at = ?
+		WHERE task_id = ? AND version = ?`, owner, expires, now, t.TaskID, t.Version)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrVersionConflict
+	}
+	t.Status = "leased"
+	t.LeaseOwner = owner
+	t.LeaseExpiresAt = expires
+	t.AttemptCount++
+	t.Version++
+	t.UpdatedAt = now
+	return t, nil
+}
+
+func (l *Ledger) getLabTaskLocked(taskID string) (*LabTask, error) {
+	var t LabTask
+	var payloadRaw, resultRaw string
+	err := l.db.QueryRow(`SELECT task_id, campaign_id, session_id, task_type, payload_json, result_json,
+		status, lease_owner, lease_expires_at, attempt_count, max_attempts, priority, version, created_at, updated_at
+		FROM lab_tasks WHERE task_id = ?`, strings.TrimSpace(taskID)).Scan(
+		&t.TaskID, &t.CampaignID, &t.SessionID, &t.TaskType, &payloadRaw, &resultRaw,
+		&t.Status, &t.LeaseOwner, &t.LeaseExpiresAt, &t.AttemptCount, &t.MaxAttempts, &t.Priority, &t.Version, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Payload = map[string]any{}
+	_ = json.Unmarshal([]byte(payloadRaw), &t.Payload)
+	t.Result = map[string]any{}
+	_ = json.Unmarshal([]byte(resultRaw), &t.Result)
+	return &t, nil
+}
+
 func (l *Ledger) HeartbeatLabTask(taskID, owner string, extend time.Duration) error {
 	if l == nil || l.db == nil {
 		return fmt.Errorf("ledger not initialized")
