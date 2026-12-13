@@ -3258,6 +3258,62 @@ export async function fetchLabs(): Promise<Lab[]> {
   }
 }
 
+export type LabMemberRole = 'owner' | 'admin' | 'reviewer' | 'researcher' | 'viewer';
+
+export interface LabMember {
+  member_id: string;
+  tenant_id: string;
+  pubkey_hex: string;
+  role: LabMemberRole;
+  status: 'active' | 'revoked';
+  invited_by?: string;
+  created_at: string;
+  revoked_at?: string;
+}
+
+export async function fetchLabMembers(tenantId: string): Promise<{ ok: boolean; members: LabMember[]; error?: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab-members?tenant_id=${encodeURIComponent(tenantId)}`, {
+      cache: 'no-store', headers: authHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as { members?: LabMember[]; message?: string };
+    if (!res.ok) return { ok: false, members: [], error: data.message || `HTTP ${res.status}` };
+    return { ok: true, members: data.members || [] };
+  } catch (err) {
+    return { ok: false, members: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function addLabMember(tenantId: string, pubkeyHex: string, role: LabMemberRole): Promise<{ ok: boolean; member?: LabMember; error?: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab-members`, {
+      method: 'POST', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ tenant_id: tenantId, pubkey_hex: pubkeyHex, role }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { member?: LabMember; message?: string };
+    if (!res.ok) return { ok: false, error: data.message || `HTTP ${res.status}` };
+    return { ok: true, member: data.member };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function revokeLabMember(tenantId: string, memberId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/lab-members`, {
+      method: 'DELETE', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ tenant_id: tenantId, member_id: memberId }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    if (!res.ok) return { ok: false, error: data.message || `HTTP ${res.status}` };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // Ring-0 reflex intercept: settles every unsettled job in the session as
 // failed and seals the abort in the ledger. Returns count + receipt.
 export async function emergencyAbort(
