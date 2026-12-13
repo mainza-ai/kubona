@@ -9,15 +9,15 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | OpenAPI paths | 220 | generated `platform/contracts/console-openapi.json` |
 | OpenAPI operations | 262 | method+path operations in the generated document |
 | Go packages | 53 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1388 | top-level `func Test...` in `*_test.go` |
-| Python test files (tests/) | 238 | `test_*.py` under `platform/tests` |
+| Go test functions | 1408 | top-level `func Test...` in `*_test.go` |
+| Python test files (tests/) | 246 | `test_*.py` under `platform/tests` |
 | Bridge test files | 9 | `test_*.py` under `platform/bridge` |
-| Console test files | 178 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 949 | `it(` / `test(` declarations in console test files |
+| Console test files | 180 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
+| Console test cases | 966 | `it(` / `test(` declarations in console test files |
 | Rust tests | 34 | `#[test]` attributes under `platform/crates` |
 | MCP servers | 8 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 64 | reviewed `platform/contracts/mcp-catalog.json` |
-| Wiki pages | 204 | markdown files under `wiki/` |
+| Wiki pages | 205 | markdown files under `wiki/` |
 
 The console case count is a source-level count. Vitest is the runtime authority;
 when it differs, regenerate this file and note the runtime count in the change.
