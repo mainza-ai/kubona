@@ -2961,6 +2961,10 @@ def run_vqe_hardware_loop(
     }
 
 
+class ExperimentCancelled(RuntimeError):
+    """Raised cooperatively when the caller cancels a running experiment (D-02)."""
+
+
 def run_vqe(
     molecule: str = "H2",
     bond_distance: float = 0.7414,
@@ -2979,6 +2983,7 @@ def run_vqe(
     nelecas: int | None = None,
     ansatz_family: str = "hardware_efficient",
     mapper_mode: str = "jordan_wigner",
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Run a real H2 VQE with a live anchor and shot-measured final energy."""
     t0 = time.perf_counter()
@@ -2989,6 +2994,7 @@ def run_vqe(
             atom=str(atom), basis=str(basis), charge=int(charge), spin=int(spin),
             ncas=ncas, nelecas=nelecas, layers=int(layers), shots=int(shots), seed=int(seed),
             max_iterations=int(max_iterations), mapper_mode=str(mapper_mode or "jordan_wigner"),
+            cancel_event=cancel_event,
         )
     mol = (molecule or "").upper()
     if mol in _NATURE_ACTIVE:
@@ -2996,7 +3002,8 @@ def run_vqe(
                               seed=seed, max_iterations=max_iterations,
                               full_space=bool(full_space), layers=int(layers),
                               full_space_pool=str(full_space_pool or "ceo"),
-                              mapper_mode=str(mapper_mode or "jordan_wigner"))
+                              mapper_mode=str(mapper_mode or "jordan_wigner"),
+                              cancel_event=cancel_event)
     if mol != "H2":
         return {
             "success": False,
@@ -3028,6 +3035,8 @@ def run_vqe(
 
     def objective(x: np.ndarray) -> float:
         nonlocal evals
+        if cancel_event is not None and cancel_event.is_set():
+            raise ExperimentCancelled("VQE cancelled during optimization")
         evals += 1
         e = _energy_exact(x, h4, layers, ansatz_family=fam)
         if e < best["energy"]:
@@ -3042,6 +3051,8 @@ def run_vqe(
         objective, x0, method="COBYLA",
         options={"maxiter": int(max_iterations), "rhobeg": 0.35, "tol": 1e-9},
     )
+    if cancel_event is not None and cancel_event.is_set():
+        raise ExperimentCancelled("VQE cancelled before measurement")
     theta = np.asarray(opt.x if opt.x is not None else best.get("theta", x0), dtype=float)
     exact_energy = _energy_exact(theta, h4, layers, ansatz_family=fam)
     measured = _shot_energy(theta, coeffs, layers, int(shots), int(seed), ansatz_family=fam)
@@ -3146,6 +3157,7 @@ def _run_full_space_vqe(spec: dict[str, Any], atom: str, bond_distance: float,
         seed=int(seed),
         time_limit_s=float(os.getenv("KUBONA_ADAPT_TIME_LIMIT_S", "900")),
         target_mha=1.6,
+        cancel_event=cancel_event,
     )
     try:
         res = run_adapt_vqe(problem, qop, constants, mapper, float(e_full), cfg)
@@ -3381,6 +3393,7 @@ def run_nature_vqe(
     layers: int = 2,
     full_space_pool: str = "ceo",
     mapper_mode: str = "jordan_wigner",
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Active-space molecular VQE via Qiskit Nature + PySCF.
 
@@ -3426,6 +3439,8 @@ def run_nature_vqe(
     trajectory: list[dict[str, Any]] = []
 
     def objective(x: np.ndarray) -> float:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ExperimentCancelled("molecular VQE cancelled during optimization")
         sv = Statevector.from_instruction(ansatz.assign_parameters(x))
         e = float(np.real(sv.expectation_value(qop)) + constants)
         if len(trajectory) < 500:
@@ -3436,6 +3451,8 @@ def run_nature_vqe(
     from scipy.optimize import minimize
     opt = minimize(objective, x0, method="COBYLA",
                    options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8})
+    if cancel_event is not None and cancel_event.is_set():
+        raise ExperimentCancelled("molecular VQE cancelled before measurement")
     theta = np.asarray(opt.x, dtype=float)
     exact = float(np.real(Statevector.from_instruction(ansatz.assign_parameters(theta))
                           .expectation_value(qop)) + constants)
@@ -3579,6 +3596,7 @@ def run_generic_vqe(
     mapper_mode: str = "jordan_wigner",
     smiles: str = "",
     xyz: str = "",
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Run a real active-space VQE for a caller-supplied PySCF geometry.
 
@@ -3692,6 +3710,8 @@ def run_generic_vqe(
     trajectory: list[dict[str, Any]] = []
 
     def objective(x: np.ndarray) -> float:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ExperimentCancelled("active-space VQE cancelled during optimization")
         sv = Statevector.from_instruction(ansatz.assign_parameters(x))
         e = float(np.real(sv.expectation_value(qop)) + constants)
         if len(trajectory) < 500:
@@ -3702,6 +3722,8 @@ def run_generic_vqe(
     from scipy.optimize import minimize
     opt = minimize(objective, x0, method="COBYLA",
                    options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8})
+    if cancel_event is not None and cancel_event.is_set():
+        raise ExperimentCancelled("active-space VQE cancelled before measurement")
     theta = np.asarray(opt.x, dtype=float)
     exact = float(np.real(Statevector.from_instruction(ansatz.assign_parameters(theta))
                           .expectation_value(qop)) + constants)

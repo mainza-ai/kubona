@@ -1254,6 +1254,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         if not _heavy_acquired:
             return kubona_pb2.ExperimentResponse(
                 ok=False, error_message=_saturated_message("RunExperiment"), result_json="")
+        # D-02: cooperative cancellation. The gRPC callback fires on client
+        # cancel; long optimizer loops poll the event and stop promptly.
+        cancel_event = threading.Event()
+        if context is not None and hasattr(context, "add_callback"):
+            context.add_callback(cancel_event.set)
         try:
             if context is not None and not context.is_active():
                 return kubona_pb2.ExperimentResponse(
@@ -1280,6 +1285,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     nelecas=spec.get("nelecas"),
                     ansatz_family=str(spec.get("ansatz_family") or "hardware_efficient"),
                     mapper_mode=str(spec.get("mapper_mode") or "jordan_wigner"),
+                    cancel_event=cancel_event,
                 )
             elif kind == "geometry_optimization":
                 from experiments import run_geometry_optimization
@@ -2650,6 +2656,13 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     error_message=f"unknown experiment kind {kind!r}: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, spin_chain_hardware, vqe_hardware, vqe_hardware_loop, qaoa_hardware, qaoa_hardware_loop, qec_code_eval, or qec_distance",
                     result_json="")
         except Exception as e:
+            from experiments import ExperimentCancelled
+            if isinstance(e, ExperimentCancelled) or cancel_event.is_set():
+                logger.info("RunExperiment cancelled cooperatively")
+                if context is not None and hasattr(context, "abort"):
+                    context.abort(grpc.StatusCode.CANCELLED, "experiment cancelled by caller")
+                return kubona_pb2.ExperimentResponse(
+                    ok=False, error_message="experiment cancelled by caller", result_json="")
             logger.exception("RunExperiment failed")
             return kubona_pb2.ExperimentResponse(
                 ok=False, error_message=f"experiment failed: {e}", result_json="")
