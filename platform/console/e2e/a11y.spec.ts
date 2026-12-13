@@ -26,7 +26,7 @@ test('WCAG 2 A/AA automated audit on core surfaces', async ({ page }) => {
   await expect(page.getByText('Lab session')).toBeVisible();
   await audit(page, 'labs');
 
-  await page.getByRole('button', { name: 'Sovereign Settings' }).click();
+  await page.getByTestId('dock-settings').click();
   await expect(page.getByText('Sovereign Intelligence Configuration')).toBeVisible();
   await audit(page, 'settings');
 
