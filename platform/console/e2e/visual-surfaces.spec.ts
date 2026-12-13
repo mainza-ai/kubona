@@ -1,0 +1,55 @@
+import { test, expect } from '@playwright/test';
+import { mockApi } from './workbench-fixtures';
+
+// H-01: deterministic screenshot coverage on every primary surface at desktop
+// and mobile widths, dark and light. Baselines are generated from the CI Linux
+// Chromium (`npx playwright test visual-surfaces --update-snapshots`) and
+// committed from that artifact; macOS renders are never the baseline.
+
+const SURFACES = [
+  'arena',
+  'fleet',
+  'recorder',
+  'manifold',
+  'mesh',
+  'proofs',
+] as const;
+const TABS: Record<string, string[]> = {
+  arena: [''],
+  fleet: [''],
+  recorder: [''],
+  manifold: [''],
+  mesh: ['', 'tab=mesh', 'tab=guardrails', 'tab=models', 'tab=ledger', 'tab=settings', 'tab=labs'],
+  proofs: ['', 'tab=manuscripts', 'tab=qec', 'tab=claims', 'tab=board', 'tab=tribunal', 'tab=gallery', 'tab=circuits', 'tab=research', 'tab=missions', 'tab=manifold'],
+};
+
+test.describe('visual regression on every surface', () => {
+  for (const surface of SURFACES) {
+    for (const tab of TABS[surface]) {
+      const query = [`?surface=${surface}`, tab].filter(Boolean).join('&');
+      const name = `${surface}${tab ? `-${tab.split('=')[1]}` : ''}`;
+      test(`${name} desktop dark`, async ({ page }) => {
+        await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`/${query}`);
+        await expect(page.locator('#kubona-main')).toBeVisible();
+        await expect(page).toHaveScreenshot(`${name}-1440-dark.png`, { maxDiffPixelRatio: 0.02, animations: 'disabled' });
+      });
+      test(`${name} desktop light`, async ({ page }) => {
+        await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.addInitScript(() => window.localStorage.setItem('kubona.appearance.mode', 'light'));
+        await page.goto(`/${query}`);
+        await expect(page.locator('#kubona-main')).toBeVisible();
+        await expect(page).toHaveScreenshot(`${name}-1440-light.png`, { maxDiffPixelRatio: 0.02, animations: 'disabled' });
+      });
+      test(`${name} mobile dark`, async ({ page }) => {
+        await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`/${query}`);
+        await expect(page.locator('#kubona-main')).toBeVisible();
+        await expect(page).toHaveScreenshot(`${name}-390-dark.png`, { maxDiffPixelRatio: 0.02, animations: 'disabled' });
+      });
+    }
+  }
+});
