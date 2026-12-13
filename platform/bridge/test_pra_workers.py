@@ -89,3 +89,27 @@ def test_pra_worker_presets_return_ok(worker_kind: str, payload: dict, expected_
     assert ok, f"{worker_kind} failed: err={err!r} result={result!r}"
     assert result.get("success") is True
     assert expected_key in result, f"{worker_kind} missing {expected_key!r}: {result!r}"
+
+
+def test_mlip_worker_anchors_when_asked() -> None:
+    """B-13: anchor:true routes to anchor_screen_graphs (real reference MAE)."""
+    payload = {
+        "train_graphs": [
+            {"id": "h2_060", "coords": [[0, 0, 0], [0, 0, 0.6]], "charges": [1, 1]},
+            {"id": "h2_074", "coords": [[0, 0, 0], [0, 0, 0.74]], "charges": [1, 1]},
+            {"id": "h2_100", "coords": [[0, 0, 0], [0, 0, 1.0]], "charges": [1, 1]},
+            {"id": "h2_140", "coords": [[0, 0, 0], [0, 0, 1.4]], "charges": [1, 1]},
+        ],
+        "train_energies": [-1.116, -1.137, -1.101, -1.015],
+        "candidates": [
+            {"id": "h2_080", "coords": [[0, 0, 0], [0, 0, 0.8]], "charges": [1, 1]},
+            {"id": "h2_120", "coords": [[0, 0, 0], [0, 0, 1.2]], "charges": [1, 1]},
+        ],
+        "anchor": True,
+        "reference_energies": [-1.1365, -1.062],
+        "top_k": 2,
+    }
+    ok, result, err = _run_pra("mlip", payload)
+    assert ok, err
+    assert result["anchored"] is True, result
+    assert result["mae_mha"] is not None, result
