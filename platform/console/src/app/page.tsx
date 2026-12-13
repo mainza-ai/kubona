@@ -227,6 +227,9 @@ export default function Home() {
   const [needsYouOpen, setNeedsYouOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [cockpitFocus, setCockpitFocus] = useState<{ tab: 'oversight' | 'automation'; id: string } | null>(null);
+  // E-14: the Campaigns menu pages and searches on the server.
+  const [campaignPage, setCampaignPage] = useState<{ rows: Session[]; total: number; hasMore: boolean } | null>(null);
+  const [campaignPageBusy, setCampaignPageBusy] = useState(false);
   const notificationInbox = useNotificationsProjection(currentSessionId || null);
   const [campaignFilter, setCampaignFilter] = useState('');
   const [sessionListError, setSessionListError] = useState<string | null>(null);
@@ -795,6 +798,39 @@ export default function Home() {
     if (tab) setInspectorTab(tab);
     setInspectorOpen(true);
   }, []);
+
+  // E-14: while the Campaigns menu is open, its rows come from the server
+  // (title/id search + paging), not from the already-loaded session list.
+  useEffect(() => {
+    if (!showCampaignMenu) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setCampaignPageBusy(true);
+      void fetchSessionsResult({ q: campaignFilter, limit: 50, offset: 0 }).then((res) => {
+        if (cancelled) return;
+        if (res.ok) setCampaignPage({ rows: res.sessions, total: res.total, hasMore: res.hasMore });
+        setCampaignPageBusy(false);
+      });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showCampaignMenu, campaignFilter]);
+
+  const loadMoreCampaigns = useCallback(async () => {
+    if (!campaignPage || campaignPageBusy || !campaignPage.hasMore) return;
+    setCampaignPageBusy(true);
+    const res = await fetchSessionsResult({ q: campaignFilter, limit: 50, offset: campaignPage.rows.length });
+    if (res.ok) {
+      setCampaignPage((prev) =>
+        prev
+          ? { rows: [...prev.rows, ...res.sessions], total: res.total, hasMore: res.hasMore }
+          : { rows: res.sessions, total: res.total, hasMore: res.hasMore },
+      );
+    }
+    setCampaignPageBusy(false);
+  }, [campaignPage, campaignPageBusy, campaignFilter]);
 
   const toggleExperimentLab = useCallback((mode: 'open' | 'close' | 'toggle' = 'open') => {
     setInspectorOpen(false);
@@ -1585,13 +1621,14 @@ export default function Home() {
           dependency — LabsView stays the source of truth for lab state. */}
       {showCampaignMenu ? (() => {
         const q = campaignFilter.trim().toLowerCase();
-        const matches = (s: Session) =>
-          q === '' ||
-          (s.title || '').toLowerCase().includes(q) ||
-          s.id.toLowerCase().includes(q) ||
-          (s.tenant_id || 'default').toLowerCase().includes(q);
+        const menuRows = campaignPage?.rows ?? sessions;
+        const menuTotal = campaignPage?.total ?? sessions.length;
+        // The server searched title/id; a query that names a lab narrows by
+        // tenant locally (the server has no lab-name filter).
+        const labHit = q !== '' && menuRows.some((s) => (s.tenant_id || 'default').toLowerCase().includes(q));
+        const matches = (s: Session) => !labHit || (s.tenant_id || 'default').toLowerCase().includes(q);
         const groups = new Map<string, Session[]>();
-        for (const s of sessions) {
+        for (const s of menuRows) {
           if (!matches(s)) continue;
           const tenant = s.tenant_id || 'default';
           if (!groups.has(tenant)) groups.set(tenant, []);
@@ -1608,7 +1645,7 @@ export default function Home() {
         >
           <div className="flex items-center justify-between gap-2 px-1">
             <span className="text-[12px] font-code uppercase tracking-wider text-muted">
-              Campaigns ({sessions.length})
+              Campaigns ({menuTotal})
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -1632,8 +1669,8 @@ export default function Home() {
             type="text"
             value={campaignFilter}
             onChange={(e) => setCampaignFilter(e.target.value)}
-            placeholder="Filter by title or lab…"
-            aria-label="Filter campaigns by title or lab"
+            placeholder="Search campaigns by title, id or lab…"
+            aria-label="Search campaigns by title, id or lab"
             className="w-full px-2.5 py-1.5 rounded-row bg-field border border-border text-label text-text placeholder-[var(--color-faint)] focus:outline-none focus:border-info"
           />
           <div className="max-h-64 overflow-y-auto space-y-3">
@@ -1661,6 +1698,16 @@ export default function Home() {
               ) : (
                 <div className="text-[12px] text-faint px-1 py-2">{sessions.length === 0 ? 'No campaigns yet.' : 'No campaigns match.'}</div>
               )
+            )}
+            {campaignPage?.hasMore && (
+              <button
+                type="button"
+                onClick={() => void loadMoreCampaigns()}
+                disabled={campaignPageBusy}
+                className="w-full rounded-row border border-border bg-fill px-2 py-1 text-[12px] text-label-secondary hover:bg-fill-hover disabled:opacity-40"
+              >
+                {campaignPageBusy ? 'Loading…' : `Load more (${campaignPage.rows.length} of ${campaignPage.total})`}
+              </button>
             )}
             {ordered.map(([tenant, list]) => (
               <div key={tenant} className="space-y-1.5">
