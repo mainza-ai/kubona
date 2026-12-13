@@ -16,7 +16,7 @@ from kubona.ml import (
     build_experiment_dataset,
     train_advisory_predictor,
 )
-from kubona.research.gnn_mlip import anchor_screen_graphs
+from kubona.research.gnn_mlip import anchor_screen_graphs, screen_graphs
 
 
 def _sample_ml_records(tenant: str = "lab-ml") -> list[dict]:
@@ -105,6 +105,11 @@ def test_gnn_mlip_anchored_screening_and_gqe_sequence_proposer() -> None:
         {"id": "h2_075", "coords": [[0, 0, 0], [0, 0, 0.75]], "charges": [1, 1]},
         {"id": "h2_120", "coords": [[0, 0, 0], [0, 0, 1.2]], "charges": [1, 1]},
     ]
+    base = screen_graphs(train_g, train_e, cands, top_k=2)
+    # I-10: no MACE/Orb adapter is installed, so the honest surrogate label
+    # and unanchored flag must remain (never a fake MLIP claim).
+    assert base["surrogate"] == "random_feature_kernel"
+    assert base["anchored"] is False
     anchored = anchor_screen_graphs(train_g, train_e, cands, reference_energies=[-1.1365, -1.062], top_k=2)
     assert anchored["anchored"] is True
     assert anchored["mae_mha"] is not None
