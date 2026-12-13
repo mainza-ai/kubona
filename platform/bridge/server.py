@@ -928,6 +928,17 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     subspace_dim=request.subspace_dimension if request.subspace_dimension > 0 else 4,
                     time_step=request.time_step if request.time_step > 0 else 0.2,
                     shots=request.shots if request.shots > 0 else 1024,
+                    # B-04: the RPC used to leave active_space off (every non-H2
+                    # molecule fell into the refusing analytical corridor) and
+                    # never passed the target/reference selection.
+                    active_space=True,
+                    atom=(getattr(request, "atom", "") or None),
+                    basis=(getattr(request, "basis", "") or "sto-3g"),
+                    ncas=(int(request.ncas) if getattr(request, "ncas", 0) > 0 else None),
+                    nelecas=(int(request.nelecas) if getattr(request, "nelecas", 0) > 0 else None),
+                    charge=int(getattr(request, "charge", 0) or 0),
+                    spin=int(getattr(request, "spin", 0) or 0),
+                    execution_mode=str(getattr(request, "execution_mode", "") or "classical_expm"),
                 )
         except Exception as e:
             logger.exception("ExecuteQuantumKrylov failed for %s", request.molecule)
@@ -951,6 +962,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             meyer_wallach_entanglement=res.get("meyer_wallach") or 0.0,
             execution_time_ms=res["execution_time_ms"],
             error_message=res["error_message"],
+            # B-04: the classical expm emulation is never a measurement.
+            measured=bool(res.get("measured", False)),
+            evidence_mode=str(res.get("simulation_mode") or "classical_expm"),
         )
 
     def MitigateCircuit(self, request, context):

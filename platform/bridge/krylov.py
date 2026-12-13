@@ -80,6 +80,8 @@ def build_active_space_hamiltonian_matrix(
     atom: Optional[str] = None,
     ncas: Optional[int] = None,
     nelecas: Optional[int] = None,
+    charge: int = 0,
+    spin: int = 0,
 ) -> Tuple[np.ndarray, float, float, str]:
     """Build exact active-space CI Hamiltonian matrix via PySCF CASCI.
 
@@ -114,12 +116,13 @@ def build_active_space_hamiltonian_matrix(
     else:
         raise ValueError(f"unsupported molecule {molecule!r} without explicit atom geometry")
 
-    mol = gto.M(atom=geom, basis=basis, charge=0, spin=0, verbose=0)
-    mf = scf.RHF(mol).run()
+    mol = gto.M(atom=geom, basis=basis, charge=int(charge), spin=int(spin), verbose=0)
+    # An open-shell target needs ROHF: RHF is invalid for an odd electron count.
+    mf = (scf.RHF(mol) if mol.spin == 0 else scf.ROHF(mol)).run()
     n_orb_tot = int(mf.mo_coeff.shape[1])
     nc = int(ncas if ncas is not None else min(default_ncas, n_orb_tot))
     ne = int(nelecas if nelecas is not None else min(default_nelecas, int(mol.nelectron)))
-    na = ne // 2
+    na = (ne + int(mol.spin)) // 2
     nb = ne - na
     dim = math.comb(nc, na) * math.comb(nc, nb)
     if dim < 2 or dim > 64:
@@ -148,6 +151,9 @@ def solve_quantum_krylov(
     basis: str = "sto-3g",
     ncas: Optional[int] = None,
     nelecas: Optional[int] = None,
+    charge: int = 0,
+    spin: int = 0,
+    execution_mode: str = "classical_expm",
 ) -> Dict[str, Any]:
     """
     Computes a Krylov-subspace ground-state estimate for the targeted
@@ -169,6 +175,28 @@ def solve_quantum_krylov(
     value ever rides success=True unlabeled.
     """
     t0 = time.perf_counter()
+
+    mode = (execution_mode or "classical_expm").strip().lower()
+    if mode not in ("classical_expm", "expm", "classical"):
+        # Circuit-based QKSD (Hadamard test on Aer) is item I-09, not this rail.
+        return {
+            "success": False,
+            "kind": "krylov",
+            "solver": "circuit_qksd_unavailable",
+            "method": "circuit_qksd_unavailable",
+            "measured": False,
+            "simulation_mode": "circuit",
+            "ground_state_energy": None,
+            "classical_fci_energy": None,
+            "subspace_eigenvalues": [],
+            "subspace_dimension": 0,
+            "meyer_wallach": None,
+            "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
+            "error_message": (
+                f"execution_mode {execution_mode!r} is not implemented: circuit-based "
+                "Krylov (QKSD) is item I-09; the classical expm emulation is the supported mode"
+            ),
+        }
 
     use_numerical_active_space = bool(
         HAS_PYSCF and (molecule.upper() == "H2" or active_space or atom is not None or ncas is not None)
@@ -260,6 +288,8 @@ def solve_quantum_krylov(
                 atom=atom,
                 ncas=ncas,
                 nelecas=nelecas,
+                charge=charge,
+                spin=spin,
             )
         except Exception as exc:
             elapsed = (time.perf_counter() - t0) * 1000.0
