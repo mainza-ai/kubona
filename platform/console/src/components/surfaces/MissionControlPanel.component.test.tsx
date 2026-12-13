@@ -93,9 +93,10 @@ describe('MissionControlPanel', () => {
     const objectiveInput = objective ?? (Array.from(screen.container.querySelectorAll('input')).find((i) => i.placeholder?.includes('Benchmark')) as HTMLInputElement);
     expect(objectiveInput).toBeTruthy();
     await userEvent.type(objectiveInput, 'Verify H2 (accuracy');
-    await vi.waitFor(() => expect(screen.container.textContent).toContain('Unbalanced parentheses'));
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('unbalanced parentheses'));
     const save = button(screen.container, 'Save Mission Draft');
-    expect(save?.disabled).toBe(true);
+    // C-18: an unbalanced objective warns but saves the raw value for audit.
+    expect(save?.disabled).toBe(false);
 
     const runningArticle = Array.from(screen.container.querySelectorAll('article')).find((a) => a.textContent?.includes('mis_running'));
     expect(runningArticle).toBeTruthy();
