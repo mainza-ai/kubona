@@ -351,8 +351,8 @@ pub fn parse(source: &str) -> Result<Circuit, String> {
             }
         }
         let want_qubits = match name.as_str() {
-            "h" | "x" | "y" | "z" | "s" | "sdg" | "t" | "tdg" | "rx" | "ry" | "rz" | "u1" | "u2" | "u3" | "id" | "reset" => Some(1),
-            "cx" | "cz" | "swap" | "cnot" => Some(2),
+            "h" | "x" | "y" | "z" | "s" | "sdg" | "t" | "tdg" | "sx" | "sxdg" | "rx" | "ry" | "rz" | "u1" | "u2" | "u3" | "id" | "reset" => Some(1),
+            "cx" | "cz" | "swap" | "cnot" | "rzz" => Some(2),
             "ccx" | "toffoli" => Some(3),
             _ => None,
         };
@@ -362,10 +362,10 @@ pub fn parse(source: &str) -> Result<Circuit, String> {
             return Err(format!("gate '{name}' expects {expected} qubits, got {}", qubits.len()));
         }
         let want_params = match name.as_str() {
-            "u1" | "rx" | "ry" | "rz" => Some(1),
+            "u1" | "rx" | "ry" | "rz" | "rzz" => Some(1),
             "u2" => Some(2),
             "u3" => Some(3),
-            "h" | "x" | "y" | "z" | "s" | "sdg" | "t" | "tdg" | "cx" | "cz" | "swap" | "cnot" | "id" | "reset" => Some(0),
+            "h" | "x" | "y" | "z" | "s" | "sdg" | "t" | "tdg" | "sx" | "sxdg" | "cx" | "cz" | "swap" | "cnot" | "id" | "reset" => Some(0),
             _ => None,
         };
         if let Some(expected) = want_params
@@ -441,6 +441,22 @@ pub fn transpile_to_native(c: &Circuit) -> Result<Circuit, String> {
             }
             "sdg" => {
                 gates.push(Gate { name: "rz".into(), qubits: vec![q], params: vec![-PI / 2.0], cbit: None });
+            }
+            // Heron native gates: SX / SXDG are Rx(±π/2); RZZ = CX·RZ·CX.
+            "sx" => {
+                gates.push(Gate { name: "rx".into(), qubits: vec![q], params: vec![PI / 2.0], cbit: None });
+            }
+            "sxdg" => {
+                gates.push(Gate { name: "rx".into(), qubits: vec![q], params: vec![-PI / 2.0], cbit: None });
+            }
+            "rzz" => {
+                if g.qubits.len() != 2 || g.params.len() != 1 {
+                    return Err("transpile: rzz needs two qubits and one param: refusing".into());
+                }
+                let (a, b) = (g.qubits[0], g.qubits[1]);
+                gates.push(Gate { name: "cx".into(), qubits: vec![a, b], params: vec![], cbit: None });
+                gates.push(Gate { name: "rz".into(), qubits: vec![b], params: vec![g.params[0]], cbit: None });
+                gates.push(Gate { name: "cx".into(), qubits: vec![a, b], params: vec![], cbit: None });
             }
             "tdg" => {
                 gates.push(Gate { name: "rz".into(), qubits: vec![q], params: vec![-PI / 4.0], cbit: None });
@@ -528,6 +544,29 @@ mod tests {
         assert_eq!(n.gates[0].name, "rz");
         assert_eq!(n.gates[1].name, "ry");
         assert_eq!(n.gates[2].name, "rz");
+    }
+
+    #[test]
+    fn heron_sx_sxdg_lower_to_rx() {
+        let c = parse("qreg q[1];\nsx q[0];\nsxdg q[0];").unwrap();
+        let n = transpile_to_native(&c).unwrap();
+        assert_eq!(n.gates.len(), 2);
+        assert_eq!(n.gates[0].name, "rx");
+        assert!((n.gates[0].params[0] - std::f64::consts::PI / 2.0).abs() < 1e-12);
+        assert_eq!(n.gates[1].name, "rx");
+        assert!((n.gates[1].params[0] + std::f64::consts::PI / 2.0).abs() < 1e-12);
+        let ir = emit_llvm_ir(&n).unwrap();
+        assert!(ir.contains("@__quantum__qis__rx__body"));
+    }
+
+    #[test]
+    fn rzz_lowers_to_cx_rz_cx() {
+        let c = parse("qreg q[2];\nrzz(0.4) q[0], q[1];").unwrap();
+        let n = transpile_to_native(&c).unwrap();
+        assert_eq!(n.gates.len(), 3);
+        assert_eq!(n.gates[0].name, "cx");
+        assert_eq!(n.gates[1].name, "rz");
+        assert_eq!(n.gates[2].name, "cx");
     }
 
     #[test]
