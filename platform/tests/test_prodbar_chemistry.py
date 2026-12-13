@@ -273,3 +273,65 @@ def test_variational_none_when_not_energy():
     assert heis["variational_principle_satisfied"] is True
     with pytest.raises(ValueError):
         E.compare_vqe_result("Heisenberg_Ferromagnet_3D", float("nan"))
+
+
+def test_qaoa_exact_optimum_with_negative_weights_and_field():
+    """B-03: signed weights and Ising field terms are exactly brute-forced."""
+    import sys
+    from pathlib import Path
+
+    _bridge = Path(__file__).resolve().parents[1] / "bridge"
+    if str(_bridge) not in sys.path:
+        sys.path.insert(0, str(_bridge))
+    from experiments import run_qaoa
+
+    edges = [[0, 1, 2.0], [1, 2, -1.5], [2, 3, 1.0], [3, 0, -2.0]]
+    linear = [0.5, -1.0, 0.25, 0.0]
+    res = run_qaoa(nodes=4, edges=edges, linear=linear, layers=1, shots=256, seed=7, max_iterations=2)
+    assert res["success"] is True, res
+
+    def brute(mask: int) -> float:
+        val = sum(w for a, b, w in [(0, 1, 2.0), (1, 2, -1.5), (2, 3, 1.0), (3, 0, -2.0)]
+                  if ((mask >> a) & 1) != ((mask >> b) & 1))
+        val += sum(linear[i] * (1 if ((mask >> i) & 1) == 0 else -1) for i in range(4))
+        return float(val)
+
+    best = max(brute(m) for m in range(16))
+    assert abs(float(res["optimal_cut"]) - best) < 1e-9, (res["optimal_cut"], best)
+
+    # Zero weights and mismatched field lengths refuse.
+    assert run_qaoa(nodes=2, edges=[[0, 1, 0.0]], layers=1, shots=128)["success"] is False
+    assert run_qaoa(nodes=2, edges=[[0, 1, 1.0]], linear=[0.1], layers=1, shots=128)["success"] is False
+
+
+def test_qaoa_hardware_loop_weighted_uncertainty_and_backend(monkeypatch):
+    """B-03: the hardware loop accepts weighted edges, reports an uncertainty
+    and CI, resolves the backend, and never crashes on 3-tuples."""
+    import sys
+    from pathlib import Path
+
+    _bridge = Path(__file__).resolve().parents[1] / "bridge"
+    if str(_bridge) not in sys.path:
+        sys.path.insert(0, str(_bridge))
+    import experiments
+
+    def fake_batch(qasms, shots, seed, backend=None, **kwargs):
+        return {
+            "counts": [{"0011": shots // 2, "1100": shots // 2}],
+            "backend": "fake_heron",
+            "hardware_job_id": "job-hw-1",
+            "usage_seconds": 1.0,
+            "actual_usd": 0.0,
+        }
+
+    monkeypatch.setattr(experiments, "_hardware_batch", fake_batch)
+    res = experiments.run_qaoa_hardware_loop(
+        nodes=4, edges=[[0, 1, 2.0], [1, 2, -1.5]], optimal_cut=3.5,
+        layers=1, shots=512, max_iterations=2,
+    )
+    assert res["success"] is True, res
+    assert res["uncertainty"] is not None and res["uncertainty"] >= 0.0
+    assert res["ratio_ci95"] is not None
+    assert res["backend"] == "fake_heron"
+    assert res["optimizer"]["name"] == "SPSA"
+    assert res["graph"]["edges"][0] == [0, 1, 2.0]

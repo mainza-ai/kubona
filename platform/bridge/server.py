@@ -1292,6 +1292,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     restarts=int(spec.get("restarts", 0)),
                     nodes=spec.get("nodes"),
                     edges=spec.get("edges"),
+                    linear=spec.get("linear"),
                 )
             elif kind == "excited_state":
                 from experiments import run_excited_state
@@ -1466,12 +1467,13 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     result = run_qaoa_hardware_loop(
                         nodes=int(graph.get("nodes", 0)),
                         edges=graph.get("edges") or [],
-                        optimal_cut=int(spec.get("optimal_cut", 0)),
+                        optimal_cut=float(spec.get("optimal_cut", 0)),
                         layers=int(spec.get("layers", 2)),
                         shots=int(spec.get("shots", 4096)),
                         seed=int(spec.get("seed", 7)),
                         max_iterations=int(spec.get("max_iterations", 8)),
                         backend=spec.get("requested_backend"),
+                        linear=spec.get("linear"),
                     )
                 else:
                     qaoa_kwargs = {}
