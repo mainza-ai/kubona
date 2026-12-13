@@ -943,6 +943,7 @@ func (s *Server) registerRoutes() {
 	// their own cryptographic envelopes. Tenant self-provisioning
 	// (POST /api/tenants) stays open by design — first SetAdminKey wins —
 	// but rate-limited against creation spam. Pure reads stay open.
+	s.route("/api/grants", s.handleUcanGrantsList)
 	s.route("/api/grants/register", s.requireBearer(s.handleGrantRegister))
 	s.route("/api/grants/revoke", s.requireBearer(s.handleGrantRevoke))
 	s.route("/api/tenant-grants", s.handleTenantGrantsList)
