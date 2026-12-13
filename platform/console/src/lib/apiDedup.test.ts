@@ -112,3 +112,24 @@ describe('reportError', () => {
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('test-context'), err);
   });
 });
+
+describe('fetchSessionsResult paging (E-14)', () => {
+  it('sends limit/offset/q and reports total + has_more', async () => {
+    const fetch = stubFetch(async () =>
+      okJson({
+        sessions: [{ id: 's1', title: 'Campaign', status: 'active', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }],
+        total: 120,
+        has_more: true,
+      }),
+    );
+    const res = await fetchSessionsResult({ q: ' h2 ', limit: 50, offset: 100 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.total).toBe(120);
+    expect(res.hasMore).toBe(true);
+    const url = String((fetch.mock.calls[0] as unknown[])[0]);
+    expect(url).toContain('limit=50');
+    expect(url).toContain('offset=100');
+    expect(url).toContain('q=h2');
+  });
+});
