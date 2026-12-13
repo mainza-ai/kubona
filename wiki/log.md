@@ -8096,3 +8096,10 @@ Executed the approved P0–P7 implementation plan across 8 waves on `develop` wi
 - **Wave 5 (`ddc99ac8`, P4 Real Targets & Benchmarks):** Parameterized `AnsatzSearchHarness` with `AnsatzTargetSpec` (`H2`, `HeH+`, `TFIM-4`, custom Pauli Hamiltonians); added `kubona/qec/decoder_dsl.py` (BP+ `DecoderGenome`, `MapElitesDecoderArchive`, `certify_ldpc_decoding`); added `kubona/benchmarks/suite.py` (pre-2023 QEC rediscovery, ExplorationBench EIG, ASB injection resistance, PAPERBENCHX deterministic repro, `$0.00` QPU).
 - **Wave 6 (`4c412338`, P5 Scientific Instrument UI):** Added `QuantileDotplot`, `RobustnessMatrix`, and `DiscoveryObservatory` with real-Chromium component tests, wired into `QecDiscoveryStudio.tsx` and `MissionControlPanel.tsx`, plus multi-viewport (`1440×900` / `390×844`) WCAG 2.1 AA Playwright guard (`e2e/visual-and-a11y.spec.ts`).
 - **Wave 7 (P6/P7 Publication, Safety & Replay):** Added `pkg/verify/paperena.go` (non-compensatory Validity vs Value review, 5 venue profiles, PremiseCheck rebuttal drafts), `pkg/verify/zero_llm_replay.go` (offline zero-LLM SHA-256 + pinned Ed25519 + ledger run + preregistration verifier), `pkg/safety/dualuse_decomposed.go` (`SciHazard`/`DEHARM-SCORE` with benign oversafety control), and `pkg/autonomy/oversight_guard.go` (quiet-oversight persistence guards). Updated [[kubona-ultimate-enhancement-plan-2026-12-04]] and `docs/kubona-ultimate-plan-checklist-2026-12-04.md`.
+
+## [2026-12-13] decision | Q-119..Q-121 — frontier refusals recorded
+
+Recorded I-01 (no second provider; catalogue stays honestly not wired),
+I-08 (retire `ifc-core`; `pkg/ifc` is the single lattice) and I-12 (x402
+remains disabled) on [[frontier-scope-decisions-2026-12-13]]. No platform
+code changed; no QPU spend.
