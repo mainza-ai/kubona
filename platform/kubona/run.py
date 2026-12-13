@@ -504,6 +504,54 @@ def serve_platform(
                     proc.kill()
 
 
+def _eval_cli(args: list[str]) -> int:
+    """H-10: run a licence-checked code corpus through the pinned sandbox.
+
+    One ledger record per task carries the image plus solution/tests hashes.
+    Missing daemon/image, a network attempt, a non-admissible corpus or a test
+    failure all exit non-zero; there is no host-side fallback.
+    """
+    import argparse
+    import json
+
+    from kubona.eval.codeexec import PyexecSandboxConfig, run_codeexec_suite
+    from kubona.eval.humaneval import load_code_tasks, wrap_for_harness
+
+    parser = argparse.ArgumentParser(prog="kubona eval")
+    parser.add_argument("--corpus", default="", help="code-task corpus JSON (licence-gated)")
+    parser.add_argument("--task", default="", help="run one named task")
+    parser.add_argument("--limit", type=int, default=0, help="max tasks (0 = all)")
+    parser.add_argument("--image", default=PyexecSandboxConfig().image)
+    args = parser.parse_args(args)
+
+    corpus = Path(args.corpus) if args.corpus else (
+        Path(__file__).resolve().parent / "eval" / "corpora" / "humaneval.json"
+    )
+    try:
+        tasks = load_code_tasks(corpus)
+    except (OSError, ValueError) as exc:
+        print(f"eval: corpus refused: {exc}")
+        return 1
+    names = [args.task] if args.task else sorted(tasks)
+    if args.task and args.task not in tasks:
+        print(f"eval: unknown task {args.task!r}")
+        return 1
+    if args.limit > 0:
+        names = names[: args.limit]
+    rendered = []
+    for name in names:
+        pair = wrap_for_harness(tasks[name])
+        pair["name"] = name
+        rendered.append(pair)
+    cfg = PyexecSandboxConfig(image=args.image)
+    summary = run_codeexec_suite(rendered, cfg)
+    print(json.dumps(summary, indent=2, sort_keys=True))
+    if summary.get("skip"):
+        print("eval: FAILED CLOSED — the pinned sandbox was unavailable; nothing passed")
+        return 1
+    return 0 if summary.get("ok") else 1
+
+
 def _cli(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
@@ -561,6 +609,8 @@ def _cli(argv: list[str] | None = None) -> int:
         if failures:
             print("doctor: warnings —", ", ".join(failures))
         return 0
+    if cmd == "eval":
+        return _eval_cli(argv[2:])
     if cmd == "mandate-check":
         return _mandate_check(argv[2:])
     if cmd == "research":
