@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { appendLedgerEvent, closeObligation, runTribunal } from '@/lib/api';
+import { appendLedgerEvent, closeObligation, fetchEventsResult, runTribunal } from '@/lib/api';
 import { useObligationsProjection } from '@/domain/useObligationsProjection';
 import { acceptWrite, newWriteRequestId, settleWrite, writeSettlementLabel, IDLE_WRITE, type WriteSettlement } from '@/domain/write-settlement';
 
@@ -28,6 +28,22 @@ export function ObligationsPanel({ sessionId }: ObligationsPanelProps = {}) {
       setAcknowledgedIds({});
       setWrite(IDLE_WRITE);
     });
+    const sid = sessionId?.trim();
+    if (sid) {
+      // G-10: hydrate acknowledgements from the ledger so a reload does not
+      // re-offer an anomaly the operator already acknowledged.
+      void fetchEventsResult(sid).then((res) => {
+        if (!live || !res.ok) return;
+        const acked: Record<string, boolean> = {};
+        for (const ev of res.data ?? []) {
+          if (ev.event_type !== 'operator_anomaly_acknowledged') continue;
+          const payload = (ev.payload ?? {}) as Record<string, unknown>;
+          const id = typeof payload.obligation_id === 'string' ? payload.obligation_id : '';
+          if (id) acked[id] = true;
+        }
+        if (Object.keys(acked).length > 0) setAcknowledgedIds(acked);
+      });
+    }
     return () => { live = false; };
   }, [sessionId]);
 
