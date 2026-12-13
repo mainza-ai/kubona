@@ -16,8 +16,9 @@
 # or a WireGuard/Tailscale network. For LAN TLS, override the command with
 # --tls-cert/--tls-key and a non-loopback bind, or terminate at a proxy.
 #
-# Deliberately absent: vault (dev-only compose; promotion needs real
-# storage + init/unseal + TLS — see docker-compose.vault.yml header),
+# Vault: docker-compose.vault.yml remains DEV ONLY. The production profile is
+# the `openbao` service below (`--profile openbao`) with file storage,
+# init/unseal, AppRole and a loopback listener; see docs/openbao-production.md.
 # pgvector (dormant by design, Q-34; start docker-compose.hindsight.yml
 # explicitly if a memory experiment needs it).
 #
@@ -78,6 +79,15 @@ services:
       # back to kubonad over the compose network using these env vars.
       KUBONA_CORE_URL: "http://kubonad:8080"
       KUBONA_API_TOKEN: ${KUBONA_API_TOKEN:-}
+      # E-13: OpenBao KV-v2 broker for single-use credential leases. Point
+      # these at the `openbao` profile and set ROLE_ID/SECRET_ID (preferred)
+      # or a short-lived TOKEN; unset keeps the durable registry's honest
+      # "secret broker unavailable" refusal.
+      KUBONA_OPENBAO_ADDR: ${KUBONA_OPENBAO_ADDR:-}
+      KUBONA_OPENBAO_TOKEN: ${KUBONA_OPENBAO_TOKEN:-}
+      KUBONA_OPENBAO_ROLE_ID: ${KUBONA_OPENBAO_ROLE_ID:-}
+      KUBONA_OPENBAO_SECRET_ID: ${KUBONA_OPENBAO_SECRET_ID:-}
+      KUBONA_OPENBAO_SECRET_PREFIX: ${KUBONA_OPENBAO_SECRET_PREFIX:-secret/data/kubona/leases}
       # IBM credentials are consumed by the bridge's qiskit provider, not
       # by kubonad. Keep them explicit so the private compute plane can
       # dispatch without baking secrets into the image.
@@ -501,7 +511,26 @@ services:
           cpus: '${KUBONA_SANDBOX_CPUS:-1.0}'
           memory: ${KUBONA_SANDBOX_MEMORY:-2G}
 
+  # E-13: production OpenBao profile (file storage, loopback listener).
+  # Enable with: docker compose ... --profile openbao up -d
+  # The listener is loopback-only like every other published port; TLS or a
+  # WireGuard/SSH tunnel is the remote-access boundary. See
+  # docs/openbao-production.md for init/unseal, AppRole and backup.
+  openbao:
+    profiles: ["openbao"]
+    image: openbao/openbao:2@sha256:6d2b93856e3fcf7b18ad855a0b51eaba474dc8b79cf554379ea32034797d2acf
+    <<: *default-hardening
+    environment:
+      BAO_LOCAL_CONFIG: |
+        {"storage":{"file":{"path":"/bao/data"}},"listener":{"tcp":{"address":"0.0.0.0:8200","tls_disable":true}},"disable_mlock":true,"ui":false,"api_addr":"http://127.0.0.1:8200"}
+    ports:
+      - "127.0.0.1:${KUBONA_OPENBAO_PORT:-8200}:8200"
+    volumes:
+      - bao-data:/bao/data
+    restart: unless-stopped
+
 volumes:
   kubona-state:
   kubona-backups:
   bridge-sock:
+  bao-data:
