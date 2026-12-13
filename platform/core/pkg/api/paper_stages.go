@@ -266,7 +266,7 @@ func (s *Server) paperStageAction(
 			return paperStageOutcome{Blocked: "paper stage 'execute' requires a completed experiment job or an experiment payload"}, nil
 		}
 		dispatch["requested_backend"] = "local_simulator"
-		out, handled := s.runMissionExperimentJob(ctx, sessionID, "experiment", stepIndex, dispatch)
+		out, handled := s.runMissionExperimentJob(ctx, sessionID, missionID, strings.TrimSpace(asString(doc["objective"])), s.sessionTenant(sessionID), "experiment", stepIndex, dispatch)
 		if !handled {
 			return paperStageOutcome{Blocked: "paper stage 'execute' has no experiment job adapter"}, nil
 		}
