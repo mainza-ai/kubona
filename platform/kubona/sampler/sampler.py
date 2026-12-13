@@ -164,6 +164,7 @@ def sample_alien_hypotheses(
     max_qubits: int = 16,
     available_backends: tuple[str, ...] = ("qiskit_aer", "local_simulator", "stim"),
     min_execution_availability: float = 0.35,
+    focus_atom_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run Kubona's end-to-end Experiment Atom extraction + Alien Sampler pipeline.
 
@@ -194,6 +195,21 @@ def sample_alien_hypotheses(
         }
 
     atoms, docs = extract_experiment_atoms(safe_records, tenant_id=tenant_id)
+    if focus_atom_ids:
+        wanted = {str(x) for x in focus_atom_ids if str(x).strip()}
+        atoms = [a for a in atoms if a.atom_id in wanted]
+        if not atoms:
+            return {
+                "tenant_id": tenant_id,
+                "atom_count": 0,
+                "document_count": len(docs),
+                "atoms": [],
+                "proposals": [],
+                "vendi_diversity": 0.0,
+                "mode_collapse_warning": False,
+                "dual_use_status": "clear",
+                "note": "focus_atom_ids matched no extracted atom; nothing sampled",
+            }
     doc_sigs = [
         tuple(sorted(f"{a.atom_type}:{a.label}" for a in d.atoms))
         for d in docs
