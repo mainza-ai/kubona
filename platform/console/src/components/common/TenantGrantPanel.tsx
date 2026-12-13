@@ -7,6 +7,7 @@ import type { Lab } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { Button } from '@/components/ui/Button';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Field, Select } from '@/components/ui/Forms';
 
 // Cross-lab read grants. The browser key must be the SOURCE lab's current
@@ -22,6 +23,7 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
   const [reason, setReason] = useState('operator revoke');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState<{ source: string; id: string } | null>(null);
   const [grants, setGrants] = useState<TenantGrantRow[]>([]);
   const settlement = useWriteSettlement();
 
@@ -119,7 +121,11 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-1.5 items-center">
         <Field label="Grant ID" hideLabel value={grantId} onChange={(e) => setGrantId(e.target.value)} placeholder="grant id" />
         <Field label="Grant revoke reason" hideLabel value={reason} onChange={(e) => setReason(e.target.value)} placeholder="revoke reason" />
-        <Button size="compact" danger onClick={() => void revoke()} disabled={busy}>Revoke grant</Button>
+        <Button size="compact" danger onClick={() => {
+          const gid = grantId.trim();
+          if (!gid) { setNotice('grant id is required.'); return; }
+          setConfirmRevoke({ source: source.trim(), id: gid });
+        }} disabled={busy}>Revoke grant</Button>
       </div>
       {grants.length > 0 && (
         <ul className="space-y-1 pt-1" aria-label="Recorded cross-lab grants">
@@ -133,7 +139,7 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
                   size="compact"
                   danger
                   disabled={busy}
-                  onClick={() => void revoke(g.source_tenant, g.grant_id)}
+                  onClick={() => setConfirmRevoke({ source: g.source_tenant, id: g.grant_id })}
                 >
                   Revoke
                 </Button>
@@ -142,6 +148,21 @@ export function TenantGrantPanel({ labs }: { labs: Lab[] }) {
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={confirmRevoke !== null}
+        title="Revoke this cross-lab grant?"
+        body={`Revocation is safety-reducing: ${confirmRevoke?.source ?? 'the source lab'} immediately stops authorizing ${confirmRevoke?.id ?? 'this grant'} for the target lab.`}
+        confirmLabel="Confirm revoke"
+        danger
+        busy={busy}
+        error={notice}
+        onCancel={() => setConfirmRevoke(null)}
+        onConfirm={async () => {
+          const target = confirmRevoke;
+          setConfirmRevoke(null);
+          if (target) await revoke(target.source, target.id);
+        }}
+      />
       {notice && <p role="status" className="text-[12px] text-text break-all">{notice}</p>}
       {writeSettlementLabel(settlement.write) && (
         <p role="status" className="text-[12px] font-mono text-muted">{writeSettlementLabel(settlement.write)}</p>
