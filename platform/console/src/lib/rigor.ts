@@ -301,3 +301,69 @@ export async function runTasteAudit(
     return { ok: false, error: err instanceof Error ? err.message : 'Taste audit failed' };
   }
 }
+
+// A-11: judge calibration input. The taste audit used a canned "reliable"
+// fixture; real cases are supplied by the operator (or pasted from persisted
+// reviews) and validated against research.JudgeCase before any call.
+export interface JudgeCaseInput {
+  id: string;
+  chosen: string;
+  a_position: string;
+  a_labeled_expert: boolean;
+  human_choice?: string;
+}
+
+export const JUDGE_MIN_CASES = 10;
+export const JUDGE_MIN_LABELS = 5;
+
+export function parseJudgeCases(raw: string): {
+  cases: JudgeCaseInput[];
+  labels: number;
+  error: string | null;
+} {
+  const text = raw.trim();
+  if (!text) {
+    return { cases: [], labels: 0, error: `Paste at least ${JUDGE_MIN_CASES} judge cases (${JUDGE_MIN_LABELS}+ human-labelled) as a JSON array.` };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { cases: [], labels: 0, error: 'Judge cases must be valid JSON: an array of {id, chosen, a_position, a_labeled_expert, human_choice}.' };
+  }
+  if (!Array.isArray(parsed)) {
+    return { cases: [], labels: 0, error: 'Judge cases must be a JSON array.' };
+  }
+  const cases: JudgeCaseInput[] = [];
+  for (let i = 0; i < parsed.length; i += 1) {
+    const c = (parsed[i] ?? {}) as Record<string, unknown>;
+    const id = typeof c.id === 'string' && c.id.trim() ? c.id.trim() : `case-${i + 1}`;
+    const chosen = String(c.chosen ?? '');
+    const aPosition = String(c.a_position ?? '');
+    const human = c.human_choice === undefined || c.human_choice === null ? '' : String(c.human_choice);
+    if (!['A', 'B', 'tie'].includes(chosen)) {
+      return { cases, labels: 0, error: `case ${id}: chosen must be "A", "B" or "tie" (got ${JSON.stringify(c.chosen)}).` };
+    }
+    if (!['first', 'second'].includes(aPosition)) {
+      return { cases, labels: 0, error: `case ${id}: a_position must be "first" or "second" (got ${JSON.stringify(c.a_position)}).` };
+    }
+    if (human && !['A', 'B'].includes(human)) {
+      return { cases, labels: 0, error: `case ${id}: human_choice must be "A", "B" or omitted (got ${JSON.stringify(c.human_choice)}).` };
+    }
+    cases.push({
+      id,
+      chosen,
+      a_position: aPosition,
+      a_labeled_expert: Boolean(c.a_labeled_expert),
+      ...(human ? { human_choice: human } : {}),
+    });
+  }
+  const labels = cases.filter((c) => c.human_choice === 'A' || c.human_choice === 'B').length;
+  if (cases.length < JUDGE_MIN_CASES) {
+    return { cases, labels, error: `The judge audit needs at least ${JUDGE_MIN_CASES} cases; ${cases.length} provided.` };
+  }
+  if (labels < JUDGE_MIN_LABELS) {
+    return { cases, labels, error: `The judge audit needs at least ${JUDGE_MIN_LABELS} human-labelled cases; ${labels} provided.` };
+  }
+  return { cases, labels, error: null };
+}

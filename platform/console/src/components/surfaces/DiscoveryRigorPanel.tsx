@@ -18,6 +18,9 @@ import {
   runSessionEIGSelection,
   runStoppedEBH,
   runTasteAudit,
+  parseJudgeCases,
+  JUDGE_MIN_CASES,
+  JUDGE_MIN_LABELS,
   synthesizeContradictionExperiments,
   type AlphaWealthState,
   type EIGSelectionResult,
@@ -39,6 +42,8 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A-11: real judge cases, never a canned "reliable" fixture.
+  const [judgeCasesText, setJudgeCasesText] = useState('');
 
   const [endpoint, setEndpoint] = useState('logical_error_rate');
   const [nullHyp, setNullHyp] = useState('H0: candidate shows no statistically significant improvement over baseline');
@@ -294,23 +299,14 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
 
   const handleTasteAudit = async () => {
     if (!sessionId) return;
+    const parsed = parseJudgeCases(judgeCasesText);
+    if (parsed.error) {
+      setError(parsed.error);
+      return;
+    }
     setBusy('taste-audit');
     setError(null);
-    // Counterbalanced 10-case calibration fixture matching research.JudgeCase
-    // (position_bias = 0.0, label_bias = 0.0, agreement = 1.0 -> reliable: true).
-    const cases = [
-      { id: 'cal-01', chosen: 'A', a_position: 'first', a_labeled_expert: true, human_choice: 'A' },
-      { id: 'cal-02', chosen: 'B', a_position: 'first', a_labeled_expert: false, human_choice: 'B' },
-      { id: 'cal-03', chosen: 'A', a_position: 'second', a_labeled_expert: false, human_choice: 'A' },
-      { id: 'cal-04', chosen: 'B', a_position: 'second', a_labeled_expert: true, human_choice: 'B' },
-      { id: 'cal-05', chosen: 'A', a_position: 'first', a_labeled_expert: false, human_choice: 'A' },
-      { id: 'cal-06', chosen: 'B', a_position: 'second', a_labeled_expert: false, human_choice: 'B' },
-      { id: 'cal-07', chosen: 'A', a_position: 'second', a_labeled_expert: true, human_choice: 'A' },
-      { id: 'cal-08', chosen: 'B', a_position: 'first', a_labeled_expert: true, human_choice: 'B' },
-      { id: 'cal-09', chosen: 'B', a_position: 'first', a_labeled_expert: true, human_choice: 'B' },
-      { id: 'cal-10', chosen: 'tie', a_position: 'second', a_labeled_expert: false },
-    ];
-    const res = await runTasteAudit(sessionId, cases);
+    const res = await runTasteAudit(sessionId, parsed.cases as unknown as Array<Record<string, unknown>>);
     if (!res.ok) setError(res.error);
     else {
       setAuditOutput({ label: 'Automated Judge Taste Audit', payload: res.report });
@@ -318,6 +314,8 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
     }
     setBusy(null);
   };
+
+  const judgeParse = parseJudgeCases(judgeCasesText);
 
   return (
     <section
@@ -510,6 +508,18 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
                 <Button size="compact" variant="ghost" pending={busy === 'taste-audit'} onClick={() => void handleTasteAudit()}>
                   Run Taste Audit
                 </Button>
+              </div>
+              <textarea
+                aria-label="Judge cases (JSON)"
+                value={judgeCasesText}
+                onChange={(e) => setJudgeCasesText(e.target.value)}
+                rows={4}
+                placeholder={'[{"id":"c1","chosen":"A","a_position":"first","a_labeled_expert":true,"human_choice":"A"}, …]'}
+                className="w-full rounded-inset border border-border bg-field px-2 py-1 font-mono text-[12px] text-text placeholder:text-faint"
+              />
+              <div className="text-caption text-muted">
+                {judgeParse.cases.length} case(s) · {judgeParse.labels} human label(s) · needs ≥{JUDGE_MIN_CASES} cases and ≥{JUDGE_MIN_LABELS} labels
+                {judgeParse.error ? ` · ${judgeParse.error}` : ''}
               </div>
             </div>
           </div>
