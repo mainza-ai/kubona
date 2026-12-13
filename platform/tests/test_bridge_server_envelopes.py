@@ -99,14 +99,16 @@ def test_krylov_solver_attribution_both_paths():
     assert lih.ground_state_energy == pytest.approx(lih.classical_fci_energy, abs=1e-3)
 
 
-def test_krylov_circuit_mode_refused():
-    """B-04: circuit-based QKSD is item I-09; the RPC refuses it explicitly."""
+def test_krylov_circuit_mode_measures_on_aer():
+    """I-09: circuit-based QKSD runs Trotterized Hadamard tests on Aer."""
     res = server.QuantumBridgeServicer().ExecuteQuantumKrylov(
         _req(molecule="H2", bond_distance=0.7414, subspace_dimension=4,
-             time_step=0.2, shots=1024, execution_mode="circuit"), None)
-    assert res.success is False
-    assert "I-09" in res.error_message
-    assert res.measured is False
+             time_step=0.1, shots=8192, execution_mode="circuit"), None)
+    assert res.success is True, res.error_message
+    assert res.measured is True
+    assert "circuit_qksd_hadamard" in res.solver
+    assert res.ground_state_energy < 0
+    assert abs(res.ground_state_energy - res.classical_fci_energy) < 0.05
 
 
 def test_krylov_hardware_backend_refused():
