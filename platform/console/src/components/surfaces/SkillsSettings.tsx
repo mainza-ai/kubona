@@ -1,13 +1,23 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, FileText, ShieldCheck } from 'lucide-react';
-import { fetchSkills, installSkill, removeSkill, toggleSkill, type SkillsCatalog } from '@/domain/skills';
+import { fetchSkillBody, fetchSkills, installSkill, removeSkill, toggleSkill, type SkillsCatalog } from '@/domain/skills';
 import { hasOperatorBearer } from '@/domain/auth-state';
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
-export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<SkillsCatalog | null> }) {
+type BodyResult = { ok: true; body: { name: string; body: string; sections: string[] } } | { ok: false; error: string };
+
+export function SkillsSettings({
+  load = fetchSkills,
+  loadBody = fetchSkillBody,
+  save = installSkill,
+}: {
+  load?: () => Promise<SkillsCatalog | null>;
+  loadBody?: (name: string) => Promise<BodyResult>;
+  save?: (name: string, content: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+}) {
   const [catalog, setCatalog] = useState<SkillsCatalog | null>(null);
   const [state, setState] = useState<LoadState>('loading');
   const [busy, setBusy] = useState<string | null>(null);
@@ -15,6 +25,8 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
   const [installName, setInstallName] = useState('');
   const [installContent, setInstallContent] = useState('');
   const [installing, setInstalling] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const loadSeq = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,11 +109,11 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
           />
           <button
             type="button"
-            disabled={installing || !installName.trim() || !installContent.trim()}
+            disabled={installing || editLoading || !installName.trim() || !installContent.trim()}
             onClick={async () => {
               setInstalling(true);
               setStatus(null);
-              const out = await installSkill(installName.trim(), installContent);
+              const out = await save(installName.trim(), installContent);
               if (out.ok) {
                 setStatus(`Installed ${installName.trim()}.`);
                 setInstallName('');
@@ -184,16 +196,29 @@ export function SkillsSettings({ load = fetchSkills }: { load?: () => Promise<Sk
                       <>
                         <button
                           type="button"
-                          onClick={() => {
+                          disabled={editLoading}
+                          onClick={async () => {
+                            // A-07: load the real body first. The editor is
+                            // never seeded with a template that a Save would
+                            // write over the stored SKILL.md.
+                            const seq = ++loadSeq.current;
                             setInstallName(skill.name);
-                            setInstallContent(
-                              `---\nname: ${skill.name}\ndescription: ${skill.description}\nrole: copilot\ntools: ${skill.tools.join(', ')}\n---\n# ${skill.name}\n`,
-                            );
-                            setStatus(`Loaded ${skill.name} template into the editor above.`);
+                            setInstallContent('');
+                            setEditLoading(true);
+                            setStatus(`Loading ${skill.name}…`);
+                            const out = await loadBody(skill.name);
+                            if (seq !== loadSeq.current) return;
+                            if (out.ok) {
+                              setInstallContent(out.body.body);
+                              setStatus(`Loaded ${skill.name} (${out.body.sections.length} section${out.body.sections.length === 1 ? '' : 's'}).`);
+                            } else {
+                              setStatus(`${skill.name}: ${out.error} — editor left empty, nothing can be overwritten.`);
+                            }
+                            setEditLoading(false);
                           }}
-                          className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
+                          className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text disabled:opacity-40"
                         >
-                          Edit
+                          {editLoading ? 'Loading…' : 'Edit'}
                         </button>
                         <button
                           type="button"

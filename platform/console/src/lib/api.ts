@@ -2271,6 +2271,30 @@ export async function removeSkill(name: string): Promise<{ ok: true } | { ok: fa
   }
 }
 
+export interface SkillBody {
+  name: string;
+  body: string;
+  sections: string[];
+}
+
+// A-07: the catalogue is body-free on purpose; Edit/View load the real body
+// through this operator-authorized route so saving cannot destroy it.
+export async function fetchSkillBody(
+  name: string,
+): Promise<{ ok: true; body: SkillBody } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/skills/${encodeURIComponent(name)}`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return { ok: false, error: `skill body refused (${res.status})` };
+    const data = contract('skills.body', (await res.json()) as Record<string, unknown>) as unknown as SkillBody;
+    return { ok: true, body: data };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280) };
+  }
+}
+
 export async function fetchSkills(): Promise<SkillsCatalog | null> {
   try {
     const res = await apiFetch(`${API_BASE}/api/skills`, { cache: 'no-store', headers: authHeaders() });

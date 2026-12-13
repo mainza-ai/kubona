@@ -82,7 +82,7 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/ready", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "readiness probe, no state, no data."},
 	{Pattern: "/api/capabilities", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "static capability advertisement, no state."},
 	{Pattern: "/api/skills", Methods: "GET,POST", Class: RouteAuthBearerWrites, Rationale: "GET is the body-free skill catalogue; POST installs one validated user SKILL.md. Bodies are only reachable through the tool-gated load_skill rail."},
-	{Pattern: "/api/skills/", Methods: "PUT,DELETE", Class: RouteAuthBearer, Rationale: "Operator enable/disable or remove one installed skill; changes the advertised prompt/tool surface. Seed skills cannot be removed."},
+	{Pattern: "/api/skills/", Methods: "GET,PUT,DELETE", Class: RouteAuthBearer, Rationale: "Operator enable/disable or remove one installed skill, or read its body for Edit/View; changes the advertised prompt/tool surface. Seed skills cannot be removed."},
 	{Pattern: "/api/evals/llm", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Recorded eval scores/status only; no prompts, outputs, or spend."},
 	{Pattern: "/api/research/capabilities", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Static research-evidence catalogue; no state, prompts, or spend."},
 	{Pattern: "/api/research/run", Methods: "POST", Class: RouteAuthBearer, Rationale: "Evidence-kernel computation plus tenant-scoped research stores (negatives/causal/federated/twin) and operator-gated sandboxed reproduction; no ledger writes or QPU spend."},
