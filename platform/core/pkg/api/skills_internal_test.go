@@ -72,6 +72,43 @@ func TestLoadSkillDispatchReturnsBodyAndRefusesUnknown(t *testing.T) {
 	}
 }
 
+func TestSkillBodyEndpointServesRealBody(t *testing.T) {
+	s := skillTestServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/skills/pes-scan", nil)
+	rec := httptest.NewRecorder()
+	s.handleSkillByID(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET body status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Name     string   `json:"name"`
+		Body     string   `json:"body"`
+		Sections []string `json:"sections"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	body, fault := s.skillsStore().LoadBody("pes-scan", "")
+	if fault != nil || out.Body != body {
+		t.Fatalf("served body differs from the stored body (fault=%v)", fault)
+	}
+	if out.Name != "pes-scan" || len(out.Sections) == 0 {
+		t.Fatalf("payload = %+v", out)
+	}
+	// Unknown skill: 404, never an empty body.
+	rec = httptest.NewRecorder()
+	s.handleSkillByID(rec, httptest.NewRequest(http.MethodGet, "/api/skills/not-a-skill", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown skill status = %d, want 404", rec.Code)
+	}
+	// Path traversal is refused before any filesystem read.
+	rec = httptest.NewRecorder()
+	s.handleSkillByID(rec, httptest.NewRequest(http.MethodGet, "/api/skills/../secrets", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("traversal status = %d, want 400", rec.Code)
+	}
+}
+
 func TestSkillsEndpointReturnsCatalogueWithoutBodies(t *testing.T) {
 	s := skillTestServer(t)
 	rec := httptest.NewRecorder()

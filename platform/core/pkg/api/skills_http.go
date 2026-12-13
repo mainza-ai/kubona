@@ -59,6 +59,23 @@ func (s *Server) handleSkillByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
+	case http.MethodGet:
+		// A-07: Edit/View need the real body. It is served only here (operator
+		// authority at the edge); the copilot still reads bodies via load_skill.
+		body, fault := s.skillsStore().LoadBody(name, "")
+		if fault != nil {
+			status := http.StatusNotFound
+			if fault.Code == skills.FaultNameInvalid {
+				status = http.StatusBadRequest
+			}
+			http.Error(w, fmt.Sprintf("%s: %s", fault.Code, fault.Detail), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"name":     name,
+			"body":     body,
+			"sections": skills.SectionNames(body),
+		})
 	case http.MethodPut:
 		var req struct {
 			Enabled *bool `json:"enabled"`
@@ -100,7 +117,7 @@ func (s *Server) handleSkillByID(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name, "removed": true})
 	default:
-		w.Header().Set("Allow", "PUT, DELETE")
+		w.Header().Set("Allow", "GET, PUT, DELETE")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }

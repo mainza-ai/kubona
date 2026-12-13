@@ -206,6 +206,7 @@
     "sessions.update",
     "settings.update",
     "skills",
+    "skills.body",
     "skills.install",
     "skills.remove",
     "skills.toggle",
@@ -440,6 +441,7 @@
     "sessions.update",
     "settings.update",
     "skills",
+    "skills.body",
     "skills.install",
     "skills.remove",
     "skills.toggle",
@@ -1260,6 +1262,12 @@
       "path": "/api/sessions",
       "method": "GET",
       "contract": "sessions.list"
+    },
+    {
+      "function": "fetchSkillBody",
+      "path": "/api/skills/:name",
+      "method": "GET",
+      "contract": "skills.body"
     },
     {
       "function": "fetchSkills",

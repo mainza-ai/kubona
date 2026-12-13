@@ -171,6 +171,12 @@ export type SkillsRemove = {
   "removed": boolean;
 };
 
+export type SkillsBody = {
+  "name": string;
+  "body": string;
+  "sections": string[];
+};
+
 export type ClaimProvenance = {
   "ok": boolean;
   "claim": unknown;
@@ -1777,6 +1783,7 @@ export type ApiOperationResponse = {
   fetchSessionROCrate: SessionRocrate;
   fetchSessionReceipts: ReceiptsList;
   fetchSessionsResult: SessionsList;
+  fetchSkillBody: SkillsBody;
   fetchSkills: Skills;
   fetchSystemAgents: AgentsSystem;
   fetchTasksResult: TasksList;
@@ -2043,6 +2050,7 @@ export const API_OPERATIONS = {
   fetchSessionROCrate: { method: "get", path: "/api/sessions/{sessionId}/rocrate", response: "session.rocrate" },
   fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },
   fetchSessionsResult: { method: "get", path: "/api/sessions", response: "sessions.list" },
+  fetchSkillBody: { method: "get", path: "/api/skills/{name}", response: "skills.body" },
   fetchSkills: { method: "get", path: "/api/skills", response: "skills" },
   fetchSystemAgents: { method: "get", path: "/api/agents", response: "agents.system" },
   fetchTasksResult: { method: "get", path: "/api/tasks", response: "tasks.list" },

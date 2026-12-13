@@ -3895,6 +3895,92 @@
         }
       }
     },
+    "/api/skills/{name}": {
+      "get": {
+        "operationId": "fetchSkillBody",
+        "tags": [
+          "skills"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: skills.body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/skills.body"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeSkill",
+        "tags": [
+          "skills"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: skills.remove",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/skills.remove"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "toggleSkill",
+        "tags": [
+          "skills"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: skills.toggle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/skills.toggle"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/skills": {
       "get": {
         "operationId": "fetchSkills",
@@ -4774,64 +4860,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/metasearch.change"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/skills/{name}": {
-      "delete": {
-        "operationId": "removeSkill",
-        "tags": [
-          "skills"
-        ],
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response contract: skills.remove",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/skills.remove"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "toggleSkill",
-        "tags": [
-          "skills"
-        ],
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response contract: skills.toggle",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/skills.toggle"
                 }
               }
             }
@@ -7246,6 +7274,28 @@
           },
           "removed": {
             "type": "boolean"
+          }
+        }
+      },
+      "skills.body": {
+        "type": "object",
+        "required": [
+          "name",
+          "body",
+          "sections"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
