@@ -57,6 +57,8 @@ var errorRegistry = map[string]errorSpec{
 	"resource_constraint": {"resource", 503, false, "shrink inputs or page evidence via evidence_continue"},
 	"not_ready":           {"state", 503, true, "wait for readiness (disk recovery, bridge connect) then retry"},
 	"bridge_unavailable":  {"upstream", 502, true, "retry when the Python bridge is reachable; sim-only paths stay available"},
+	"bridge_busy":         {"upstream", 429, true, "the bridge is at its compute concurrency limit: retry after the hinted delay"},
+	"cancelled":           {"state", 409, false, "the run was cancelled: resubmit only if the result is still wanted"},
 	"runner_unavailable":  {"upstream", 503, true, "start the sandboxed quantum runner or configure sandboxd; autoresearch is refused before any LLM spend"},
 
 	"llm_unavailable":              {"upstream", 503, true, "retry when a provider is configured; fallback paths stay open"},
