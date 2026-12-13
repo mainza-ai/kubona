@@ -6,6 +6,7 @@ and live scientific literature grounding.
 from __future__ import annotations
 
 import functools
+import contextlib
 import hashlib
 import hmac
 import logging
@@ -46,6 +47,75 @@ logger = logging.getLogger("kubona-bridge")
 _HEAVY_COMPUTE_SEM = threading.Semaphore(
     max(1, int(os.getenv("KUBONA_BRIDGE_HEAVY_CONCURRENCY", "6")))
 )
+
+# D-01: one shared canary executor. The old per-call ThreadPoolExecutor
+# abandoned its worker thread on timeout (the thread kept running the canary
+# after the RPC returned) and leaked a pool per call.
+_CANARY_EXECUTOR = futures.ThreadPoolExecutor(
+    max_workers=max(1, int(os.getenv("KUBONA_BRIDGE_CANARY_WORKERS", "2"))),
+    thread_name_prefix="bridge-canary",
+)
+
+
+class ComputeSaturated(RuntimeError):
+    """Raised when the bounded compute admission cannot grant a slot.
+
+    gRPC callers receive RESOURCE_EXHAUSTED (mapped by the Go edge to a typed
+    429 + Retry-After); direct in-process callers get this exception so the
+    refusal is never mistaken for a queued run.
+    """
+
+
+def _retry_after_seconds() -> int:
+    raw = os.getenv("KUBONA_BRIDGE_RETRY_AFTER_S", "2").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 2
+
+
+def _saturated_message(label: str) -> str:
+    return (
+        f"bridge compute is saturated ({label}); retry after "
+        f"{_retry_after_seconds()}s — status/cancel/control RPCs stay responsive"
+    )
+
+
+def _acquire_compute(context, label: str) -> bool:
+    """Non-blocking admission (D-01). Never parks a gRPC worker thread."""
+    if _HEAVY_COMPUTE_SEM.acquire(blocking=False):
+        return True
+    message = _saturated_message(label)
+    abort = getattr(context, "abort", None)
+    if callable(abort):
+        abort(grpc.StatusCode.RESOURCE_EXHAUSTED, message)
+    return False
+
+
+@contextlib.contextmanager
+def _admission(context, label: str):
+    if not _acquire_compute(context, label):
+        raise ComputeSaturated(_saturated_message(label))
+    try:
+        yield
+    finally:
+        _HEAVY_COMPUTE_SEM.release()
+
+
+def _admit_compute(fn):
+    """Decorator: bounded, non-blocking admission around a compute handler.
+
+    Excess calls abort immediately with RESOURCE_EXHAUSTED instead of
+    occupying a gRPC thread, so QuantumJobStatus keeps its latency budget
+    under a burst of slow experiments.
+    """
+
+    @functools.wraps(fn)
+    def wrapped(self, request, context):
+        with _admission(context, fn.__name__):
+            return fn(self, request, context)
+
+    return wrapped
 
 
 def _trim_after_compute(fn):
@@ -327,6 +397,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
     # GroundLiterature to return empty records would read an outage as
     # "no literature found". Each wrapped handler keeps its own envelope.
     @_trim_after_compute
+    @_admit_compute
     def ExecuteCircuit(self, request, context):
         logger.info(f"ExecuteCircuit called for Job {request.job_id}")
         try:
@@ -382,6 +453,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         )
 
     @_trim_after_compute
+    @_admit_compute
     def CutCircuit(self, request, context):
         logger.info(f"CutCircuit called with max_qubits={request.max_subcircuit_qubits}")
         try:
@@ -463,7 +535,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             import json as _json
 
             cands = [{"name": c.name, "smiles": c.smiles} for c in request.candidates]
-            with _HEAVY_COMPUTE_SEM:
+            with _admission(context, "EvaluateDiscoveryPipeline"):
                 res = evaluate_candidate_pipeline(request.target, cands)
             return kubona_pb2.DiscoveryPipelineResponse(
                 success=True,
@@ -758,16 +830,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         try:
             providers = [p for p in request.providers if p] or None
             max_seconds = request.max_seconds if request.max_seconds > 0 else 60
-            pool = _fut.ThreadPoolExecutor(max_workers=1)
-            fut = pool.submit(_canary.run_all, None, providers)
+            fut = _CANARY_EXECUTOR.submit(_canary.run_all, None, providers)
             try:
                 results = fut.result(timeout=max_seconds)
             except _fut.TimeoutError:
-                pool.shutdown(wait=False, cancel_futures=True)
+                fut.cancel()
                 return kubona_pb2.CanaryRunResponse(
                     ok=False, error_message=f"canary exceeded {max_seconds}s: "
                     "treat as unmeasured, fall back to declared catalog", results_json="")
-            pool.shutdown(wait=False)
             return kubona_pb2.CanaryRunResponse(
                 ok=True, error_message="", results_json=_json.dumps(results, default=str))
         except Exception as e:
@@ -939,7 +1009,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 error_message="RPC cancelled by caller before krylov execution",
             )
         try:
-            with _HEAVY_COMPUTE_SEM:
+            with _admission(context, "ExecuteQuantumKrylov"):
                 if context is not None and not context.is_active():
                     return kubona_pb2.QuantumKrylovResponse(
                         success=False,
@@ -991,6 +1061,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         )
 
     @_trim_after_compute
+    @_admit_compute
     def MitigateCircuit(self, request, context):
         import json as _json
         logger.info(f"MitigateCircuit called with method={request.method}")
@@ -1062,7 +1133,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         import manuscript_ops
 
         try:
-            with _HEAVY_COMPUTE_SEM:
+            with _admission(context, "ComposeManuscript"):
                 result = manuscript_ops.run(req)
             artifacts = []
             build = result.get("build")
@@ -1179,7 +1250,10 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             )
         from kubona.hardware_pin import bind_vendor_pin, reset_vendor_pin
         pin_token = bind_vendor_pin(str(spec.get("kubona_job_id") or ""), request.session_id or "")
-        _heavy_acquired = _HEAVY_COMPUTE_SEM.acquire()
+        _heavy_acquired = _acquire_compute(context, "RunExperiment")
+        if not _heavy_acquired:
+            return kubona_pb2.ExperimentResponse(
+                ok=False, error_message=_saturated_message("RunExperiment"), result_json="")
         try:
             if context is not None and not context.is_active():
                 return kubona_pb2.ExperimentResponse(
@@ -2651,6 +2725,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         )
 
     @_trim_after_compute
+    @_admit_compute
     def RunWorkflowStep(self, request, context):
         """Execute exactly one non-job workflow step for the Go orchestrator.
 
@@ -2782,6 +2857,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             )
 
     @_trim_after_compute
+    @_admit_compute
     def WorkflowRun(self, request, context):
         import json as _json
 
