@@ -1619,10 +1619,14 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		}
 	}
 	hostName, _ := os.Hostname()
+	campaignID := strings.TrimSpace(strField(params, "campaign_id"))
+	if campaignID == "" {
+		campaignID = j.SessionID
+	}
 	rec := ledger.QecRunRecord{
 		RunID:                "qec_" + j.ID,
 		SessionID:            j.SessionID,
-		CampaignID:           j.SessionID,
+		CampaignID:           campaignID,
 		ParentRunID:          parentRunID,
 		CodeCanonicalHash:    codeHash,
 		CodeFamily:           family,

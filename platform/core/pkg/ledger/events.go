@@ -139,6 +139,7 @@ var KnownEventTypes = map[string]bool{
 	"manuscript_reopened":               true,
 	"manuscript_deposit_staged":         true,
 	"paper_stage_completed":             true,
+	"lab_domain_run_completed":          true,
 	"manuscript_drafted":                true,
 	"manuscript_reviewed":               true,
 	"manuscript_verified":               true,
