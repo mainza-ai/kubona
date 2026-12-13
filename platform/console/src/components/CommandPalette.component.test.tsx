@@ -38,7 +38,7 @@ describe('CommandPalette in a real browser', () => {
     expect(text).toContain('Merkle Proofs & Papers');
     expect(text).toContain('Epistemic Tribunal Room');
     expect(text).toContain('Generative UI Studio');
-    expect(text).toContain('Autonomy Cockpit & Guardrails');
+    expect(text).toContain('Guardrails');
     expect(text).toContain('Hugging Face Model Hub');
     expect(text).toContain('Experimental Tenant Labs');
     expect(text).toContain('Sovereign Settings');

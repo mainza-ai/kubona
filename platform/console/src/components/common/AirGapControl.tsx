@@ -186,7 +186,7 @@ export function AirGapSwitchRow({ value, onToggle }: AirGapSwitchRowProps) {
         <div>
           <div className="text-label font-semibold text-text">Sovereign Air-Gap Mode</div>
           <div className="text-[12px] text-muted">
-            {value === null ? 'State unknown — settings unreachable' : 'Strictly keep computations on local Mac hardware'}
+            {value === null ? 'State unknown — settings unreachable' : 'Strictly keep computations on this local host'}
           </div>
         </div>
       </div>
