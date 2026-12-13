@@ -22,6 +22,9 @@ describe('VaultLeasePanel in a real browser', () => {
     await screen.getByRole('button', { name: 'Issue lease' }).click();
     await expect.poll(() => document.body.textContent).toContain('lease-123');
     await screen.getByRole('button', { name: 'Revoke lease' }).click();
+    const confirmRevoke = screen.getByRole('button', { name: 'Confirm revoke' });
+    await expect.poll(() => (confirmRevoke.element() as HTMLButtonElement).disabled).toBe(false);
+    await confirmRevoke.click();
     await expect.poll(() => document.body.textContent).toContain('Lease revoked');
     expect(document.body.textContent).not.toContain('lease-123');
   });
