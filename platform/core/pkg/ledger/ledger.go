@@ -112,7 +112,7 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 30
+const CurrentSchemaVersion = 31
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -864,6 +864,7 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE proposals ADD COLUMN basis_tainted INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chat_messages ADD COLUMN proposal_digest TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE chat_messages ADD COLUMN tool_calls_json TEXT`,
+		`ALTER TABLE chat_messages ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE loops ADD COLUMN harness_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE loops ADD COLUMN last_activity DATETIME`,
 		`ALTER TABLE loops ADD COLUMN drain INTEGER NOT NULL DEFAULT 0`,

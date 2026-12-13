@@ -3396,6 +3396,7 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 			SessionID string `json:"session_id"`
 			Role      string `json:"role"`
 			Content   string `json:"content"`
+			AgentID   string `json:"agent_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -3441,13 +3442,17 @@ func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request) {
 		// Autonomous Epistemic Routing via the configured engine
 		genStart := time.Now()
 		turnEventsBefore := s.latestEventID(sessionID)
-		botReply, proposalJSON, observations, err := s.generateCopilotResponse(r.Context(), sessionID, req.Content)
+		agent := s.resolveCustomAgent(req.AgentID)
+		botReply, proposalJSON, observations, err := s.generateCopilotResponseForAgent(r.Context(), sessionID, req.Content, agent)
 		genMs := time.Since(genStart).Milliseconds()
 		if err != nil && botReply == "" {
 			prov, model, _ := s.llmSettings.GetModelForRole("copilot")
 			botReply = engineNotice(string(prov), model, err)
 		}
 		assistantMsg, _ := s.sessionMgr.AddMessage(sessionID, "assistant", botReply, proposalJSON)
+		if assistantMsg != nil && agent != nil {
+			_ = s.sessionMgr.AttachAgent(assistantMsg.ID, agent.ID)
+		}
 		if assistantMsg != nil && len(observations) > 0 {
 			_ = s.sessionMgr.AttachToolCalls(assistantMsg.ID, toolCallSummaries(observations))
 		}
@@ -3567,6 +3572,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		SessionID string `json:"session_id"`
 		Role      string `json:"role"`
 		Content   string `json:"content"`
+		AgentID   string `json:"agent_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		emit("error", map[string]any{"error": "invalid request body"})
@@ -3621,6 +3627,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	// Same tool loop as the unary path: observe live state first, stream tool
 	// start/result cards to the client, then stream the final answer.
 	streamEventsBefore := s.latestEventID(sessionID)
+	streamAgent := s.resolveCustomAgent(req.AgentID)
+	if streamAgent != nil {
+		streamCtx = withAgentTools(streamCtx, streamAgent.MCPTools)
+	}
 	history, observations := s.resolveWithToolsWithEvents(streamCtx, sessionID, history, func(ev string, payload map[string]any) {
 		emit(ev, payload)
 	})
@@ -4120,11 +4130,19 @@ func (s *Server) proposalDismissalContext(sessionID string) string {
 	return b.String()
 }
 
-func (s *Server) generateCopilotResponse(ctx context.Context, sessionID, content string) (string, *json.RawMessage, []ToolObservation, error) { // 1. Fetch recent messages for session context
+func (s *Server) generateCopilotResponse(ctx context.Context, sessionID, content string) (string, *json.RawMessage, []ToolObservation, error) {
+	return s.generateCopilotResponseForAgent(ctx, sessionID, content, nil)
+}
+
+func (s *Server) generateCopilotResponseForAgent(ctx context.Context, sessionID, content string, agent *agents.CustomAgentManifest) (string, *json.RawMessage, []ToolObservation, error) { // 1. Fetch recent messages for session context
 	recentMsgs, _ := s.sessionMgr.GetMessages(sessionID)
 	var history []llm.ChatMessage
 
 	sysPrompt := s.copilotSystemPrompt() + s.proposalDismissalContext(sessionID) + s.settledJobsContextSummary(sessionID)
+	if agent != nil {
+		sysPrompt = "You are acting as the custom agent " + agent.Name + " (role: " + agent.Role + ").\n" + agent.SystemPrompt + "\n\n" + sysPrompt
+		ctx = withAgentTools(ctx, agent.MCPTools)
+	}
 	history = append(history, llm.ChatMessage{Role: "system", Content: sysPrompt})
 	for _, m := range recentMsgs {
 		if m.Role == "user" || m.Role == "assistant" {
@@ -8872,4 +8890,20 @@ func (s *Server) handleMeshRoute(w http.ResponseWriter, r *http.Request) {
 		"ok":       true,
 		"decision": decision,
 	})
+}
+
+// resolveCustomAgent returns a registered manifest (nil when unset/unknown).
+func (s *Server) resolveCustomAgent(agentID string) *agents.CustomAgentManifest {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return nil
+	}
+	if s.customAgents == nil {
+		s.customAgents = agents.NewCustomAgentRegistry()
+	}
+	m, ok := s.customAgents.Get(agentID)
+	if !ok {
+		return nil
+	}
+	return &m
 }
