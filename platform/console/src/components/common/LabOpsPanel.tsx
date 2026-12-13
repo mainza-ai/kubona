@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  hasOperatorBearer,
   setTenantCeiling,
   setTenantStatus,
   refundTenantSpend,
@@ -274,8 +273,7 @@ export function LabOpsPanel({ lab, onChanged }: { lab: Lab; onChanged: () => voi
         <Button
           size="compact"
           variant="secondary"
-          disabled={busy !== null || !hasOperatorBearer()}
-          title={!hasOperatorBearer() ? 'Operator bearer token required to read or update global tenant agentic defaults.' : undefined}
+          disabled={busy !== null}
           onClick={() => void (async () => {
             setBusy('agentic-default-read');
             setNotice(null);
