@@ -21,6 +21,7 @@ import {
   createCustomAgent,
   deleteCustomAgent,
   routeMultimodalPayload,
+  sendChatMessage,
 } from '@/lib/api';
 import { fmtFixed } from '@/lib/guards';
 import { useFocusTrap } from '@/lib/useFocusTrap';
@@ -67,8 +68,14 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
   const [newAgentBudget, setNewAgentBudget] = useState('5.0');
   const [newAgentEmoji, setNewAgentEmoji] = useState('🧪');
   const [newAgentTools, setNewAgentTools] = useState('pyscf, lean4');
+  const [newAgentModalities, setNewAgentModalities] = useState('text, molecule_3d');
+  const [newAgentCapabilities, setNewAgentCapabilities] = useState('custom_reasoning');
   const [newAgentScopes, setNewAgentScopes] = useState('session');
   const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
+  const [testAgentId, setTestAgentId] = useState('');
+  const [testTask, setTestTask] = useState('Summarize the current campaign evidence for this agent role.');
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentResult, setAgentResult] = useState<string | null>(null);
 
   // Multimodal Router Test
   const [testPrompt, setTestPrompt] = useState('Evaluate Kohn-Sham failure for FeMo-cofactor');
@@ -206,8 +213,8 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
       system_prompt: newAgentPrompt,
       avatar_emoji: newAgentEmoji,
       badge_color: 'cyan',
-      capabilities: ['custom_reasoning'],
-      modalities: ['text', 'molecule_3d'],
+      capabilities: newAgentCapabilities.split(',').map((s) => s.trim()).filter(Boolean),
+      modalities: newAgentModalities.split(',').map((s) => s.trim()).filter(Boolean) as CustomAgentManifest['modalities'],
       preferred_model: newAgentModel,
       mcp_tools: parsedTools.length > 0 ? parsedTools : ['pyscf'],
       spend_budget_usd: parsedBudget,
@@ -228,6 +235,27 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
       const message = err instanceof Error ? err.message : String(err);
       agentWrite[message.includes('refused (HTTP') ? 'refused' : 'unknown'](requestId, message);
       setMeshError(`Failed to create agent — nothing registered (${message}).`);
+    }
+  };
+
+  const runAgentTest = async () => {
+    const sid = campaign?.session_id;
+    if (!sid) { setMeshError('Bind a campaign session before testing an agent.'); return; }
+    if (!testAgentId) { setMeshError('Choose an agent to test.'); return; }
+    setAgentBusy(true);
+    setAgentResult(null);
+    setMeshError(null);
+    try {
+      const res = await sendChatMessage(sid, testTask.trim() || 'Summarize the current campaign evidence.', `agent-test-${Date.now()}`, testAgentId);
+      if (!res?.assistant?.content) {
+        setMeshError('Agent test returned no assistant output.');
+        return;
+      }
+      setAgentResult(res.assistant.content);
+    } catch (err) {
+      setMeshError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAgentBusy(false);
     }
   };
 
@@ -498,6 +526,38 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rounded-card border border-border bg-surface p-3 space-y-2 sm:col-span-2" aria-label="Test a custom agent">
+            <div className="text-label font-semibold text-text">Test an agent with its own prompt and tool scope</div>
+            <div className="flex flex-wrap items-end gap-2">
+              <select
+                aria-label="Agent to test"
+                value={testAgentId}
+                onChange={(e) => setTestAgentId(e.target.value)}
+                className="bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
+              >
+                <option value="">select an agent</option>
+                {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+              <input
+                aria-label="Agent test task"
+                value={testTask}
+                onChange={(e) => setTestTask(e.target.value)}
+                className="flex-1 min-w-48 bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text"
+              />
+              <button
+                type="button"
+                onClick={() => void runAgentTest()}
+                disabled={agentBusy || !campaign?.session_id}
+                className="px-2 py-1 rounded-control-compact bg-accent text-on-accent text-[12px] disabled:opacity-40"
+              >
+                {agentBusy ? 'Running…' : 'Run test task'}
+              </button>
+            </div>
+            <p className="text-[11px] text-muted">The server applies this agent&apos;s system prompt and intersects its tool allowlist with the session policy; the response is produced under that scope.</p>
+            {agentResult && (
+              <pre className="max-h-40 overflow-auto rounded-chip bg-fill p-2 text-[11px] text-label-secondary whitespace-pre-wrap">{agentResult}</pre>
+            )}
+          </div>
           {agents.map((agent) => (
             <div
               key={agent.id}
@@ -545,6 +605,8 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                         setNewAgentBudget(String(agent.spend_budget_usd ?? 5.0));
                         setNewAgentEmoji(agent.avatar_emoji || '🧪');
                         setNewAgentTools((agent.mcp_tools || []).join(', '));
+                        setNewAgentModalities((agent.modalities || ['text']).join(', '));
+                        setNewAgentCapabilities((agent.capabilities || ['custom_reasoning']).join(', '));
                         setNewAgentScopes((agent.memory_scopes || ['session']).join(', '));
                         setMeshError(null);
                         setIsCreatingAgent(true);
@@ -697,6 +759,31 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                     aria-label="Memory scopes"
                     placeholder="session, lab"
                     onChange={(e) => setNewAgentScopes(e.target.value)}
+                    className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-label-secondary font-semibold block mb-1">Modalities (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={newAgentModalities}
+                    aria-label="Agent modalities"
+                    placeholder="text, molecule_3d"
+                    onChange={(e) => setNewAgentModalities(e.target.value)}
+                    className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label className="text-label-secondary font-semibold block mb-1">Capabilities (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={newAgentCapabilities}
+                    aria-label="Agent capabilities"
+                    placeholder="custom_reasoning"
+                    onChange={(e) => setNewAgentCapabilities(e.target.value)}
                     className="w-full p-2 rounded-row bg-field border border-border text-text font-mono text-[12px]"
                   />
                 </div>
