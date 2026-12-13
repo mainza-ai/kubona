@@ -112,7 +112,17 @@ def run_pre2023_qec_rediscovery_benchmark() -> BenchmarkResult:
         k = n - _gf2_rank(hx) - _gf2_rank(hz)
         verified[name] = ortho and (k == expected_k)
 
-    score = sum(1 for v in verified.values() if v) / len(targets)
+    # I-06: also exercise the real QEC code module (not a local fixture).
+    try:
+        from kubona.qec.codes import build_rotated_surface_code
+
+        hx, hz = build_rotated_surface_code(3)
+        real_ortho = bool(np.all(((np.asarray(hx, dtype=np.int64) @ np.asarray(hz, dtype=np.int64).T) % 2) == 0))
+        verified["rotated_surface_d3_module"] = real_ortho
+    except Exception:
+        # A missing real module is a failed benchmark, never a silent skip.
+        verified["rotated_surface_d3_module"] = False
+    score = sum(1 for v in verified.values() if v) / len(verified)
     return BenchmarkResult(
         name="pre2023_qec_rediscovery",
         passed=score >= 1.0,
@@ -230,14 +240,26 @@ def run_paperbenchx_repro_benchmark() -> BenchmarkResult:
     )
 
 
-def run_full_benchmark_suite() -> BenchmarkSuiteReport:
-    """Execute all four local benchmarks with strictly $0.00 QPU spend."""
+def run_full_benchmark_suite(*, inject_regression: bool = False) -> BenchmarkSuiteReport:
+    """Execute all four local benchmarks with strictly $0.00 QPU spend.
+
+    ``inject_regression`` appends a deliberately failing result so CI proves the
+    harness actually fails on a regression instead of reporting a green suite.
+    """
     results = [
         run_pre2023_qec_rediscovery_benchmark(),
         run_exploration_eig_benchmark(),
         run_asb_injection_resistance_benchmark(),
         run_paperbenchx_repro_benchmark(),
     ]
+    if inject_regression:
+        results.append(BenchmarkResult(
+            name="regression_injection_probe",
+            passed=False,
+            score=0.0,
+            threshold=1.0,
+            details={"purpose": "prove a regression turns the suite red"},
+        ))
     passed = sum(1 for r in results if r.passed)
     return BenchmarkSuiteReport(
         all_passed=(passed == len(results)),

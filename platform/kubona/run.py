@@ -609,6 +609,15 @@ def _cli(argv: list[str] | None = None) -> int:
         if failures:
             print("doctor: warnings —", ", ".join(failures))
         return 0
+    if cmd == "bench":
+        import json
+
+        from kubona.benchmarks.suite import run_full_benchmark_suite
+
+        inject = "--inject-regression" in argv[2:]
+        report = run_full_benchmark_suite(inject_regression=inject)
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+        return 0 if report.all_passed else 1
     if cmd == "eval":
         return _eval_cli(argv[2:])
     if cmd == "mandate-check":
