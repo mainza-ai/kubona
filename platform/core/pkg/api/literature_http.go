@@ -145,7 +145,8 @@ func (s *Server) handleAlienSamplerPropose(w http.ResponseWriter, r *http.Reques
 		Beta      float64          `json:"beta"`
 		BudgetUSD float64          `json:"budget_usd"`
 		MaxQubits int              `json:"max_qubits"`
-		Records   []map[string]any `json:"records"`
+		Records      []map[string]any `json:"records"`
+		FocusAtomIDs []string         `json:"focus_atom_ids"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&req); err != nil {
 		WriteAPIError(w, "bad_request", "invalid sampler request body", nil)

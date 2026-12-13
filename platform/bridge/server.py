@@ -2389,6 +2389,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         beta=float(payload.get("beta", 1.5)),
                         budget_usd=float(payload.get("budget_usd", 0.0)),
                         max_qubits=int(payload.get("max_qubits", 16)),
+                        focus_atom_ids=list(payload.get("focus_atom_ids") or []),
                     )
                 elif worker_kind == "lean_verify_proof":
                     from kubona.mission.lean_prover import LeanProverService, export_comparator_bundle
