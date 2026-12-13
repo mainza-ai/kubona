@@ -12,6 +12,30 @@ from typing import Any
 from kubona.qec.circuits import build_surface_code_memory_circuit, uniform_depolarizing_noise
 from kubona.qec.sim import simulate_memory_circuit
 
+import numpy as np
+
+
+def _shot_failures(preds: np.ndarray, observed: np.ndarray) -> int:
+    """Shots where ANY logical observable is mispredicted (multi-logical safe).
+
+    The old scalar code compared only logical 0, so a k>1 code silently
+    under-counted failures.
+    """
+    return int(np.sum(np.any(preds != observed, axis=1)))
+
+
+def _weighted_coset_vote(pred_stack: np.ndarray, weights: list[float]) -> np.ndarray:
+    """Per-logical weighted majority vote over members.
+
+    pred_stack is (members, shots, logicals); the result is (shots, logicals).
+    Voting per logical bit keeps a single decoder's wrong logical from
+    discarding the other logicals' correct votes.
+    """
+    arr = np.stack(pred_stack, axis=0).astype(float)
+    w = np.asarray(weights, dtype=float).reshape(-1, 1, 1)
+    score = np.sum(w * arr, axis=0) / float(np.sum(weights))
+    return (score >= 0.5).astype(np.uint8)
+
 
 def run_decoder_lab(
     distances: list[int] | None = None,
@@ -102,7 +126,6 @@ def run_coset_ensemble_benchmark(
     """
     import math
     import time
-    import numpy as np
 
     if distance < 3 or distance % 2 == 0:
         raise ValueError("distance must be an odd integer >= 3")
@@ -119,7 +142,18 @@ def run_coset_ensemble_benchmark(
     dem = circuit.detector_error_model(decompose_errors=True)
     sampler = circuit.compile_detector_sampler(seed=seed)
     dets, obs = sampler.sample(shots=shots, separate_observables=True)
-    obs_vec = np.asarray(obs[:, 0], dtype=np.uint8)
+    obs_mat = np.asarray(obs, dtype=np.uint8)
+    if obs_mat.ndim == 1:
+        obs_mat = obs_mat.reshape(-1, 1)
+
+    # A-12: ensemble weights come from an independent calibration batch, never
+    # from the evaluated batch (weights fitted on the test labels leak them).
+    calibration_seed = int(seed) + 1
+    cal_sampler = circuit.compile_detector_sampler(seed=calibration_seed)
+    cal_dets, cal_obs = cal_sampler.sample(shots=shots, separate_observables=True)
+    cal_obs = np.asarray(cal_obs, dtype=np.uint8)
+    if cal_obs.ndim == 1:
+        cal_obs = cal_obs.reshape(-1, 1)
 
     def _wilson(k: int, n: int) -> tuple[float, float, float]:
         p = k / max(n, 1)
@@ -129,22 +163,24 @@ def run_coset_ensemble_benchmark(
         half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * n)) / n)) / denom
         return p, max(0.0, center - half), min(1.0, center + half)
 
-    def _run_decoder_per_shot(dec_name: str) -> tuple[str, np.ndarray, np.ndarray]:
+    def _run_decoder_per_shot(dec_name: str, det_batch: np.ndarray, obs_batch: np.ndarray) -> tuple[str, np.ndarray, np.ndarray]:
         norm = dec_name.strip().lower()
-        lat_us = np.empty(shots, dtype=float)
-        preds = np.empty(shots, dtype=np.uint8)
+        n_shots = det_batch.shape[0]
+        k_obs = obs_batch.shape[1]
+        lat_us = np.empty(n_shots, dtype=float)
+        preds = np.empty((n_shots, k_obs), dtype=np.uint8)
         if norm in ("pymatching", "mwpm"):
             import pymatching
             matcher = pymatching.Matching.from_detector_error_model(dem)
-            for i in range(shots):
+            for i in range(n_shots):
                 t0 = time.perf_counter()
-                pred = matcher.decode(dets[i])
+                pred = np.asarray(matcher.decode(det_batch[i])).reshape(-1) & 1
                 lat_us[i] = (time.perf_counter() - t0) * 1e6
-                preds[i] = int(np.asarray(pred).reshape(-1)[0]) & 1
+                preds[i, : min(len(pred), k_obs)] = pred[:k_obs]
             return "pymatching", preds, lat_us
         if norm in ("bposd", "bp_osd", "bplsd", "bp_lsd"):
-            from kubona.qec.decoders import build_dem_matrices
-            h_mat, obs_mat, priors = build_dem_matrices(dem)
+            from kubona.qec.decoders import dem_to_sparse_matrices
+            h_mat, obs_dec, priors = dem_to_sparse_matrices(dem)
             if norm in ("bplsd", "bp_lsd"):
                 from ldpc.bplsd_decoder import BpLsdDecoder
                 solver = BpLsdDecoder(
@@ -159,12 +195,12 @@ def run_coset_ensemble_benchmark(
                     bp_method="minimum_sum", osd_method="osd_cs", osd_order=0,
                 )
                 label = "bposd"
-            for i in range(shots):
+            for i in range(n_shots):
                 t0 = time.perf_counter()
-                corr = solver.decode(dets[i].astype(np.uint8))
+                corr = solver.decode(det_batch[i].astype(np.uint8))
+                logical = np.asarray(obs_dec @ np.asarray(corr, dtype=np.uint8)).reshape(-1) & 1
                 lat_us[i] = (time.perf_counter() - t0) * 1e6
-                logical = int((obs_mat @ np.asarray(corr, dtype=np.uint8)).reshape(-1)[0]) & 1
-                preds[i] = logical
+                preds[i, : min(len(logical), k_obs)] = logical[:k_obs]
             return label, preds, lat_us
         raise ValueError(f"unsupported coset ensemble decoder: {dec_name}")
 
@@ -174,8 +210,8 @@ def run_coset_ensemble_benchmark(
     member_weights: list[float] = []
     for dec in candidate_decoders:
         try:
-            label, preds, lats = _run_decoder_per_shot(dec)
-            failures = int(np.sum(preds != obs_vec))
+            label, preds, lats = _run_decoder_per_shot(dec, dets, obs_mat)
+            failures = _shot_failures(preds, obs_mat)
             ler, ci_lo, ci_hi = _wilson(failures, shots)
             p50 = float(np.percentile(lats, 50))
             p99 = float(np.percentile(lats, 99))
@@ -189,9 +225,12 @@ def run_coset_ensemble_benchmark(
                 "p99_latency_us": round(p99, 3),
                 "available": True,
             })
+            # Weight from the independent calibration batch only.
+            _, cal_preds, _ = _run_decoder_per_shot(dec, cal_dets, cal_obs)
+            cal_ler = _shot_failures(cal_preds, cal_obs) / max(shots, 1)
             member_preds.append(preds)
             member_lats.append(lats)
-            member_weights.append(1.0 / max(ler, 1.0 / (shots + 1)))
+            member_weights.append(1.0 / max(cal_ler, 1.0 / (shots + 1)))
         except Exception as exc:  # noqa: BLE001 - optional decoder backend
             rows.append({
                 "decoder": dec,
@@ -200,16 +239,18 @@ def run_coset_ensemble_benchmark(
             })
 
     valid = [r for r in rows if r.get("available")]
-    if not valid:
-        raise RuntimeError("No QEC decoders succeeded for coset ensemble benchmark")
+    if len(valid) < 2:
+        raise RuntimeError(
+            f"coset ensemble needs at least 2 available decoders; got {len(valid)} "
+            f"({', '.join(str(r.get('decoder')) for r in valid) or 'none'})"
+        )
 
     # Genuine per-shot weighted coset majority vote across the shared Stim batch,
     # with empirical parallel-member wall latency (max member latency per shot).
-    pred_stack = np.vstack(member_preds).astype(float)  # (M, shots)
-    w_arr = np.asarray(member_weights, dtype=float).reshape(-1, 1)
-    vote_score = np.sum(w_arr * pred_stack, axis=0) / float(np.sum(w_arr))
-    ens_preds = (vote_score >= 0.5).astype(np.uint8)
-    ens_failures = int(np.sum(ens_preds != obs_vec))
+    # Shapes are (members, shots, logicals): the vote is per logical bit and a
+    # shot fails if ANY logical is wrong.
+    ens_preds = _weighted_coset_vote(np.stack(member_preds, axis=0), member_weights)
+    ens_failures = _shot_failures(ens_preds, obs_mat)
     ens_ler, ens_ci_low, ens_ci_high = _wilson(ens_failures, shots)
     lat_stack = np.vstack(member_lats)
     ens_shot_lats = np.max(lat_stack, axis=0)
@@ -225,6 +266,9 @@ def run_coset_ensemble_benchmark(
         "p50_latency_us": round(ens_p50, 3),
         "p99_latency_us": round(ens_p99, 3),
         "shared_batch_seed": seed,
+        "test_seed": seed,
+        "calibration_seed": calibration_seed,
+        "logicals": int(obs_mat.shape[1]),
         "available": True,
     }
     all_valid = [*valid, ensemble_row]
