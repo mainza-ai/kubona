@@ -95,6 +95,7 @@ export function useCopilotChat({
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [remoteFollowUps, setRemoteFollowUps] = useState<FollowUpSpec[]>([]);
   const attachmentsRef = useRef<ChatAttachment[]>([]);
   const [clearing, setClearing] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -655,7 +656,16 @@ export function useCopilotChat({
       }
       console.warn('Stream failed before the prompt was stored, falling back to unary chat:', streamErr);
       try {
-        const res = await sendChatMessage(activeSessionId, textToSend, requestId);
+        const res = await sendChatMessage(activeSessionId, textToSend, requestId, agentId);
+        if (res?.followUps && res.followUps.length > 0) {
+          setRemoteFollowUps(res.followUps.slice(0, 4).map((f) => ({
+            label: f.label,
+            key: f.prompt,
+            tone: f.kind === 'claim' ? 'success' : f.kind === 'risk' ? 'warning' : 'accent',
+          })));
+        } else {
+          setRemoteFollowUps([]);
+        }
         if (!mountedRef.current) return;
         if (res) {
           setMessages((prev) => {
@@ -869,7 +879,7 @@ export function useCopilotChat({
   };
 
   const lastAssistantForFollowUps = [...messages].reverse().find((m) => m.role !== 'user');
-  const followUps: FollowUpSpec[] = lastAssistantForFollowUps?.proposal_json
+  const followUps: FollowUpSpec[] = remoteFollowUps.length > 0 ? remoteFollowUps : lastAssistantForFollowUps?.proposal_json
     ? [
         { label: 'Launch it', tone: 'accent', key: 'launch-last' },
         { label: 'Inspect circuit', tone: 'accent', key: 'show-circuit' },
@@ -889,6 +899,10 @@ export function useCopilotChat({
         ];
 
   const runFollowUp = (key: string) => {
+    if (remoteFollowUps.some((f) => f.key === key)) {
+      void send(key);
+      return;
+    }
     if (key === 'launch-last') {
       void launchLast();
     } else if (key === 'show-circuit') {

@@ -1109,9 +1109,9 @@ export default function Home() {
     copilotChatRef.current = copilotChat;
   }, [copilotChat]);
 
-  const handleAsk = useCallback((text: string) => {
+  const handleAsk = useCallback((text: string, agentId?: string) => {
     openInspector('copilot');
-    return copilotChatRef.current.send(text);
+    return copilotChatRef.current.send(text, undefined, agentId);
   }, [openInspector]);
 
   const handleTribunalAsk = useCallback((topic: string) => {
