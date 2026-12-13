@@ -1926,6 +1926,27 @@ func (s *Server) buildServerMissionReport(
 			}
 		}
 	}
+	// C-15: a structure the console can render without dumping raw JSON.
+	outcomes := map[string]int{}
+	perStep := make([]map[string]any, 0, len(steps))
+	for _, st := range steps {
+		outcomes[st.Status]++
+		entry := map[string]any{
+			"index":           st.StepIndex,
+			"action":          st.Action,
+			"status":          st.Status,
+			"summary":         st.Summary,
+			"measured":        stepHasMeasuredEvidence(st),
+			"ledger_anchored": missionStepLedgerAnchored(st),
+		}
+		if st.JobID != "" {
+			entry["job_id"] = st.JobID
+		}
+		if st.Reason != "" {
+			entry["reason"] = st.Reason
+		}
+		perStep = append(perStep, entry)
+	}
 	jobIDs := make([]string, 0, measuredSteps)
 	stepDigests := make([]string, 0, measuredSteps)
 	for _, st := range steps {
@@ -1941,6 +1962,21 @@ func (s *Server) buildServerMissionReport(
 		}
 	}
 	rep := map[string]any{
+		"summary": map[string]any{
+			"per_step": perStep,
+			"outcomes": outcomes,
+			"metrics": map[string]any{
+				"step_count":         len(steps),
+				"measured_steps":     measuredSteps,
+				"measured_spend_usd": float64(row.MeasuredSpendMicro) / 1e6,
+			},
+			"verification": map[string]any{
+				"measured_steps":        measuredSteps,
+				"ledger_anchored_steps": ledgerAnchoredSteps,
+				"in_process_steps":      inProcessSteps,
+				"evidence_basis":        missionEvidenceBasis(ledgerAnchoredSteps, inProcessSteps),
+			},
+		},
 		"mission_id":         mid,
 		"session_id":         sessionID,
 		"objective":          row.Objective,
