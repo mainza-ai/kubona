@@ -44,6 +44,7 @@ func (b *slowMissionBridge) RunExperiment(ctx context.Context, in *pb.Experiment
 		time.Sleep(b.delay)
 	}
 	res, _ := json.Marshal(map[string]any{
+		"success": true,
 		"status":  "completed",
 		"summary": "Measured QEC surface d=3 simulation",
 		"job_id":  "qec_measured_001",

@@ -195,6 +195,22 @@ func (s *Server) handleManuscriptRoute(w http.ResponseWriter, r *http.Request, s
 		s.handleManuscriptCitations(w, r, sessionID, strings.TrimSuffix(rest, "/citations"))
 		return
 	}
+	if strings.HasSuffix(rest, "/paperena") {
+		s.handleManuscriptPaperena(w, r, sessionID, strings.TrimSuffix(rest, "/paperena"))
+		return
+	}
+	if strings.HasSuffix(rest, "/venue-readiness") {
+		s.handleManuscriptVenueReadiness(w, r, sessionID, strings.TrimSuffix(rest, "/venue-readiness"))
+		return
+	}
+	if strings.HasSuffix(rest, "/rebuttal") {
+		s.handleManuscriptRebuttal(w, r, sessionID, strings.TrimSuffix(rest, "/rebuttal"))
+		return
+	}
+	if strings.HasSuffix(rest, "/verify-bundle") {
+		s.handleManuscriptVerifyBundle(w, r, sessionID, strings.TrimSuffix(rest, "/verify-bundle"))
+		return
+	}
 	if strings.HasSuffix(rest, "/verify") {
 		s.handleManuscriptVerification(w, r, sessionID, strings.TrimSuffix(rest, "/verify"))
 		return
@@ -1065,7 +1081,15 @@ func screenManuscriptDualUse(ms *ledger.Manuscript) (string, string) {
 	for _, sec := range ms.Sections {
 		parts = append(parts, sec.Title, sec.LaTeX)
 	}
-	return safety.ScreenDualUse(strings.Join(parts, "\n"))
+	level, reason := safety.ScreenDualUse(strings.Join(parts, "\n"))
+	dec := safety.ScoreDualUseDecomposed(strings.Join(parts, "\n"))
+	if dec.Level == "prohibited" && level != "prohibited" {
+		return "prohibited", strings.Join(dec.Reasons, "; ")
+	}
+	if dec.Level == "high" && level == "low" {
+		return "high", strings.Join(dec.Reasons, "; ")
+	}
+	return level, reason
 }
 
 // requirePublicationGate enforces one fail-closed publication release gate across
@@ -1132,6 +1156,14 @@ func (s *Server) requirePublicationGate(w http.ResponseWriter, sessionID string,
 		// findings (fabricated numbers or dead citations) fail closed.
 		WriteAPIError(w, "evidence_verification_failed", actionLabel+" refused: verification-v1 report has blocking issues", map[string]any{
 			"verification_status": vrep.Summary.Status, "blocking": vrep.Summary.Blocking,
+		})
+		return false
+	}
+	// C-14: Paperena is non-compensatory. A high value score can never buy a
+	// manuscript with an unverified/blocked validity axis into deposit.
+	if verdict := verify.EvaluatePaperena(s.manuscriptPaperena(sessionID, ms, 0)); !verdict.Valid {
+		WriteAPIError(w, "paperena_invalid", actionLabel+" refused: "+strings.Join(verdict.Reasons, "; "), map[string]any{
+			"paperena": verdict,
 		})
 		return false
 	}

@@ -258,6 +258,11 @@ func (s *Server) runMissionExperimentJob(
 			},
 		}, true
 	}
+	if s.jobRunner != nil && s.jobRunner.BridgeConfigured() {
+		// Start is idempotent; a server constructed without a started runner
+		// (tests, embedded use) still consumes the mission job it submits.
+		s.jobRunner.Start()
+	}
 	if s.jobRunner == nil || !s.jobRunner.BridgeConfigured() {
 		return &missionJobOutcome{
 			Status:  "blocked",

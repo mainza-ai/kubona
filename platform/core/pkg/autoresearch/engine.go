@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mainza-ai/kubona/core/pkg/autonomy"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	"github.com/mainza-ai/kubona/core/pkg/memory"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
@@ -170,6 +171,9 @@ type LoopEngine struct {
 	// admissionRequestID is the caller's idempotency key, copied onto the
 	// loop row at birth. It is not part of the client-visible loop state.
 	admissionRequestID string
+	// oversightLastCheckpoint is the last self-documentation checkpoint turn
+	// acknowledged by the quiet-oversight guard (C-14).
+	oversightLastCheckpoint int
 	// tenantID scopes Hindsight reflection/recall for this loop's session.
 	tenantID string
 }
@@ -536,6 +540,33 @@ func (e *LoopEngine) Step(ctx context.Context) (*IterationRecord, error) {
 	}
 	budgetCheck := e.checkBudget
 	e.mu.Unlock()
+
+	// C-14: quiet-oversight persistence guard. A long unattended act loop must
+	// pause for a self-documentation checkpoint instead of drifting.
+	e.mu.RLock()
+	oversightIter := e.state.CurrentIteration + 1
+	oversightLast := e.oversightLastCheckpoint
+	e.mu.RUnlock()
+	if ov := autonomy.EvaluateQuietOversightGuard(autonomy.OversightCheckInput{
+		Mode:               autonomy.ModeAct,
+		TurnIndex:          oversightIter,
+		CheckpointInterval: 5,
+		LastCheckpointTurn: oversightLast,
+		MaxActBudgetUSD:    e.spendReservedTotal,
+		SpentUSD:           e.spendConsumed,
+	}); !ov.Allowed {
+		e.mu.Lock()
+		if ov.Action == "require_checkpoint" {
+			e.oversightLastCheckpoint = oversightIter
+			e.state.Status = StatusPaused
+			e.state.Need = &LoopNeed{Kind: "oversight_checkpoint", Reason: ov.Reason}
+		} else {
+			e.state.Need = &LoopNeed{Kind: "oversight_" + ov.Action, Reason: ov.Reason}
+		}
+		e.touchLocked()
+		e.mu.Unlock()
+		return nil, fmt.Errorf("quiet oversight %s: %s", ov.Action, ov.Reason)
+	}
 
 	// S3: mid-run spend bound. A timeout alone never bounds a hot loop
 	// (worst case ~25 iters x 3 min); breach pauses (resumable), never
@@ -988,6 +1019,20 @@ func generateUnifiedDiff(oldStr, newStr string) string {
 		}
 	}
 	return sb.String()
+}
+
+// AcknowledgeOversightCheckpoint records the quiet-oversight self-documentation
+// checkpoint and resumes the loop (C-14). Operators call it after reviewing
+// the loop's ledger state; tests call it to model that acknowledgement.
+func (e *LoopEngine) AcknowledgeOversightCheckpoint() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.oversightLastCheckpoint = e.state.CurrentIteration
+	if e.state.Status == StatusPaused {
+		e.state.Status = StatusRunning
+	}
+	e.state.Need = nil
+	e.touchLocked()
 }
 
 func (e *LoopEngine) Pause() {
