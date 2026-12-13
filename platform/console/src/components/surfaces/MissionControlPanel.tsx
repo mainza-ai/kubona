@@ -660,6 +660,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                     missionId={m.mission_id}
                     domain={m.domain}
                     completedSteps={steps.filter((st) => st.status === 'completed').length}
+                    completedStepKinds={steps.filter((st) => st.status === 'completed').map((st) => st.kind ?? '').filter((kind) => kind.trim() !== '')}
                     measuredSpendUsd={Number(m.measured_spend_usd ?? m.spent_usd ?? 0)}
                     evidenceBasis={m.report?.evidence_basis ?? m.evidence_basis}
                     evidenceRunIds={steps
