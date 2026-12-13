@@ -64,6 +64,11 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
   const chemLimit = campaign?.classical_anchor?.chemical_accuracy_limit ?? 1.6;
   const targetSystem = campaign?.target_system || 'H₂';
   const ansatzFamily = campaign?.quantum_factors?.ansatz_family || 'TwoLocal';
+  // F-27: a QEC/ML/math campaign has no molecular trajectory or FCI anchor;
+  // never render chemistry labels for it.
+  const isChemistryCampaign = Boolean(
+    campaign?.quantum_factors || campaign?.classical_anchor || trajectory !== undefined,
+  );
 
   // Dynamic narrative milestones derived from campaign trajectory and Karpathy loops
   const milestones: StoryMilestone[] = useMemo(() => {
@@ -280,6 +285,14 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
     }
   };
 
+  const eventTypes = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ev of history) counts.set(ev.event_type, (counts.get(ev.event_type) ?? 0) + 1);
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8);
+  }, [history]);
+
   const filteredHistory = useMemo(() => {
     const q = historyFilter.trim().toLowerCase();
     const list = [...history].reverse();
@@ -291,6 +304,16 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
         JSON.stringify(ev.payload ?? '').toLowerCase().includes(q),
     );
   }, [history, historyFilter]);
+
+  const exportHistory = () => {
+    const blob = new Blob([JSON.stringify(filteredHistory, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `flight-recorder-${campaign?.session_id ?? 'session'}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8">
@@ -364,6 +387,22 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
             <button type="button" onClick={() => { void loadOlderEvents(); }} disabled={!sessionId || historyBusy} className="rounded-control-compact border border-border bg-tile px-3 py-1 text-[12px] text-text disabled:opacity-40">
               {historyBusy ? 'Loading older…' : 'Load older events'}
             </button>
+            <button type="button" onClick={exportHistory} className="rounded-control-compact border border-border bg-tile px-3 py-1 text-[12px] text-text">
+              Export JSON
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {eventTypes.map(([type, count]) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setHistoryFilter(historyFilter === type ? '' : type)}
+                aria-pressed={historyFilter === type}
+                className={`rounded-chip border px-2 py-0.5 font-mono text-[11px] ${historyFilter === type ? 'border-info-edge bg-info-wash text-info-ink' : 'border-border bg-tile text-label-secondary hover:text-text'}`}
+              >
+                {type} <span className="text-muted">{count}</span>
+              </button>
+            ))}
           </div>
           <ol className="mt-3 max-h-80 space-y-1 overflow-y-auto font-mono text-[12px] text-label-secondary">
             {filteredHistory.map((event) => {
@@ -388,6 +427,12 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
               );
             })}
           </ol>
+          {filteredHistory.length === 0 && (
+            <p className="mt-2 text-caption text-muted" role="status">
+              {history.length === 0 ? 'No ledger events recorded yet.' : 'No loaded events match this filter — load older events or clear the filter.'}
+            </p>
+          )}
+          <p className="mt-1 text-caption text-muted">End of loaded history ({history.length} events).</p>
         </details>
       )}
 
@@ -435,7 +480,9 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
             </p>
           </div>
 
-          {/* Key physical metric readout */}
+          {/* Key metric readout: chemistry only. QEC/ML/math campaigns must
+              not read as molecular VQE. */}
+          {isChemistryCampaign ? (
           <div className="flex items-center justify-between pt-3 border-t border-border text-label font-mono">
             <span className="text-muted font-medium">Chemical Discrepancy:</span>
             {activeMilestone.deltaMHa < 0 ? (
@@ -446,6 +493,11 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
               </span>
             )}
           </div>
+          ) : (
+            <p className="pt-3 border-t border-border text-label font-mono text-muted">
+              No chemistry metrics for this {campaign?.quantum_factors ? 'chemistry' : 'campaign'} — the recorder shows recorded steps only.
+            </p>
+          )}
 
           {/* Progressive Disclosure Code Diff */}
           {showCodeDiff && activeMilestone.codeDiff && (
