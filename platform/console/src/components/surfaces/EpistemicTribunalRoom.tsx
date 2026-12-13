@@ -59,6 +59,13 @@ function extractPraMeta(tribunal: unknown): { debateConsensus?: string; debateSt
   return { debateConsensus: debateCons, debateStopReason: stopReason, processTraces: rawTraces };
 }
 
+function defaultTopic(target: string): string {
+  const t = target.toLowerCase();
+  if (/qec|surface|code|stabilizer|logical/.test(t)) return `${target} logical-error-rate scaling under matched noise`;
+  if (/spin|ising|heisenberg|tfim|chain/.test(t)) return `${target} ground-state energy and finite-size scaling`;
+  return `${target} ground state electronic structure`;
+}
+
 export function EpistemicTribunalRoom({
   hypothesisId = '',
   targetSystem = '',
@@ -80,6 +87,7 @@ export function EpistemicTribunalRoom({
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
   const [synthNotice, setSynthNotice] = useState<string | null>(null);
   const [turns, setTurns] = useState<TribunalTurn[] | null>(null);
+  const [personaOnly, setPersonaOnly] = useState(true);
   const [praMeta, setPraMeta] = useState<{
     debateConsensus?: string;
     debateStopReason?: string;
@@ -89,13 +97,13 @@ export function EpistemicTribunalRoom({
   // The outer button keeps the exact quorum gating below; it only stages
   // this dialog, which requires typing the target/session short-id.
   const [commitOpen, setCommitOpen] = useState(false);
-  const [topic, setTopic] = useState(`${effectiveTarget} ground state electronic structure`);
+  const [topic, setTopic] = useState(defaultTopic(effectiveTarget));
 
   // Sync topic when targetSystem changes
   const [prevTarget, setPrevTarget] = useState(effectiveTarget);
   if (prevTarget !== effectiveTarget) {
     setPrevTarget(effectiveTarget);
-    setTopic(`${effectiveTarget} ground state electronic structure`);
+    setTopic(defaultTopic(effectiveTarget));
   }
 
   // Auto-load existing deliberation turns & real session hypotheses
@@ -154,7 +162,7 @@ export function EpistemicTribunalRoom({
         }
       })
       .catch(() => {});
-    return () => {
+  return () => {
       live = false;
     };
   }, [sessionId]);
@@ -415,6 +423,13 @@ export function EpistemicTribunalRoom({
     }
   };
 
+  const latestByPersona = (turns ?? []).reduce<TribunalTurn[]>((acc, turn) => {
+    const idx = acc.findIndex((t) => (t.role || t.name) === (turn.role || turn.name));
+    if (idx >= 0) acc[idx] = turn; else acc.push(turn);
+    return acc;
+  }, []);
+  const displayTurns = personaOnly ? latestByPersona : (turns ?? []);
+
   return (
     <div className="space-y-6">
       {/* Header & Chamber Overview */}
@@ -610,7 +625,11 @@ export function EpistemicTribunalRoom({
         {turns ? (
           <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-label-secondary">
             <div className="text-muted mb-1">Deliberation record ({turns.length} turns):</div>
-            {turns.map((t, i) => (
+            <div className="mb-2 flex items-center justify-end gap-1.5 text-[11px]">
+              <button type="button" aria-pressed={personaOnly} onClick={() => setPersonaOnly(true)} className={`rounded-chip border px-2 py-0.5 ${personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Latest per persona</button>
+              <button type="button" aria-pressed={!personaOnly} onClick={() => setPersonaOnly(false)} className={`rounded-chip border px-2 py-0.5 ${!personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Full transcript</button>
+            </div>
+            {displayTurns.map((t, i) => (
               <div key={i} className="py-1 border-t border-border first:border-0 space-y-0.5">
                 <span className="text-info-ink">[{t.role}]</span>
                 <MathText
