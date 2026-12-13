@@ -9,19 +9,25 @@ export function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+/** Format a finite number with fixed decimal places (em-dash when unavailable). */
+export function formatDecimal(v: unknown, decimals = 2): string {
+  if (!isFiniteNumber(v)) return '—';
+  return v.toFixed(decimals);
+}
+
 /** Format an energy in Hartree (Ha) with fixed 5 decimals (or em-dash when unavailable). */
 export function formatEnergyHa(v: unknown, decimals = 5): string {
   if (!isFiniteNumber(v)) return '—';
-  return `${v.toFixed(decimals)} Ha`;
+  return `${formatDecimal(v, decimals)} Ha`;
 }
 
 /** Format an energy discrepancy in millihartree (mHa) with optional ± uncertainty. */
 export function formatDeltaMHa(delta: unknown, ci95?: unknown, decimals = 2): string {
   if (!isFiniteNumber(delta)) return '—';
   const sign = delta > 0 ? '+' : '';
-  const base = `${sign}${delta.toFixed(decimals)}`;
+  const base = `${sign}${formatDecimal(delta, decimals)}`;
   if (isFiniteNumber(ci95)) {
-    return `${base} ± ${Math.abs(ci95).toFixed(decimals)} mHa`;
+    return `${base} ± ${formatDecimal(Math.abs(ci95), decimals)} mHa`;
   }
   return `${base} mHa`;
 }
@@ -31,7 +37,7 @@ export function formatLER(v: unknown): string {
   if (!isFiniteNumber(v) || v < 0) return '—';
   if (v === 0) return '0.0000';
   if (v < 1e-3) return v.toExponential(2);
-  return v.toFixed(4);
+  return formatDecimal(v, 4);
 }
 
 /** Format a confidence interval `[low, high]` with optional confidence level label. */
@@ -47,18 +53,12 @@ export function formatCI(low: unknown, high: unknown, level?: unknown): string {
 /** Format a probability or ratio in [0, 1] as a percentage. */
 export function formatPercent(ratio: unknown, decimals = 1): string {
   if (!isFiniteNumber(ratio)) return '—';
-  return `${(ratio * 100).toFixed(decimals)}%`;
-}
-
-/** Format a finite number with fixed decimal places (em-dash when unavailable). */
-export function formatDecimal(v: unknown, decimals = 2): string {
-  if (!isFiniteNumber(v)) return '—';
-  return v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return `${formatDecimal(ratio * 100, decimals)}%`;
 }
 
 /** Format USD spend with 2 decimals (4 decimals for sub-cent nonzero amounts). */
 export function formatUSD(usd: unknown): string {
   if (!isFiniteNumber(usd)) return '—';
-  if (usd > 0 && usd < 0.01) return `$${usd.toFixed(4)}`;
-  return `$${usd.toFixed(2)}`;
+  if (usd > 0 && usd < 0.01) return `$${formatDecimal(usd, 4)}`;
+  return `$${formatDecimal(usd, 2)}`;
 }

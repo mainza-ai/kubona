@@ -368,7 +368,9 @@ test.describe('real experiment scenarios', () => {
     await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
     await expect(list.getByText(/Ed25519 verified/)).toBeVisible();
     await expect(list.getByText(/measured spend \$0\.00/)).toBeVisible();
-    await expect(list.getByText(/committed not committed/)).toBeVisible();
+    // C-04: the mission posted budget_committed_usd=1, so the card must show
+    // the committed ceiling rather than the uncommitted placeholder.
+    await expect(list.getByText(/committed \$1\.00/)).toBeVisible();
   });
 
   test('live copilot uses the structured run_experiment tool for a VQE request', async ({ page }) => {

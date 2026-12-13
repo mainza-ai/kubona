@@ -1,5 +1,5 @@
 {
-  "total": 351,
+  "total": 345,
   "files": {
     "platform/console/src/app/page.tsx": 2,
     "platform/console/src/components/CopilotDrawer.tsx": 2,
@@ -56,7 +56,7 @@
     "platform/console/src/components/workbench/workbench-model.ts": 17,
     "platform/console/src/lib/approvalPacket.ts": 1,
     "platform/console/src/lib/attention.ts": 3,
-    "platform/console/src/lib/format-science.ts": 8,
+    "platform/console/src/lib/format-science.ts": 2,
     "platform/console/src/lib/guards.ts": 2,
     "platform/console/src/lib/mandates.ts": 1,
     "platform/console/src/lib/measured-summary.ts": 49,
