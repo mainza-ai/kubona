@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { CampaignExperiment, CampaignResultRef, CampaignState, PesPoint, SystematicNotebook, Job } from '@/types';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
-import { API_BASE, apiFetch, authHeaders, fetchExperimentExport, fetchNotebooks, fetchSessionROCrate, sendChatMessage } from '@/lib/api';
+import { API_BASE, apiFetch, authHeaders, fetchExperimentExport, fetchNotebooks, fetchSessionBibliography, fetchSessionROCrate, sendChatMessage } from '@/lib/api';
 import { jobStatusLabel } from '@/lib/job-status';
 import { classifyJobTargetScope } from '@/lib/target-scope';
 import { numericClaimGuard } from '@/lib/resultNarrative';
@@ -336,6 +336,58 @@ function ExperimentsTable({ experiments }: { experiments: CampaignExperiment[] }
       </div>
     </div>
   );
+}
+
+export function buildLatexTable(points: Array<{ bond_distance?: number; energy?: number; uncertainty?: number; delta_mha?: number }>): string {
+  const rows = points
+    .filter((p) => typeof p.energy === 'number' && Number.isFinite(p.energy))
+    .map((p) => [p.bond_distance, p.energy, p.uncertainty, p.delta_mha]
+      .map((v) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(6) : '--'))
+      .join(' & ') + ' \\\\');
+  return [
+    '% Kubona measured results (no verified value is invented)',
+    '\\begin{table}[htbp]',
+    '\\centering',
+    '\\begin{tabular}{rrrr}',
+    '\\hline',
+    'R (Å) & Energy (Ha) & Uncertainty (Ha) & |Δ| (mHa) \\\\',
+    '\\hline',
+    ...rows,
+    '\\hline',
+    '\\end{tabular}',
+    '\\caption{Measured results recorded by Kubona.}',
+    '\\end{table}',
+  ].join('\n');
+}
+
+export function buildLeanAttestation(astHash: string | null, claimVerified: boolean): string {
+  const hash = astHash && astHash !== 'UNVERIFIED' ? astHash : '';
+  return [
+    '-- Kubona comparator attestation. This file records provenance; it does not',
+    '-- assert a proof unless a comparator receipt supplied an AST hash.',
+    'namespace Kubona',
+    '',
+    `def astHash : String := ${JSON.stringify(hash)}`,
+    `def claimVerified : Bool := ${claimVerified ? 'true' : 'false'}`,
+    '',
+    'end Kubona',
+  ].join('\n');
+}
+
+export function buildBibtex(entries: Array<{ id?: string; title?: string; authors?: string; year?: string; doi?: string; url?: string }>): string {
+  return entries
+    .filter((e) => typeof e.title === 'string' && e.title.trim() !== '')
+    .map((e) => {
+      const key = (e.id || e.doi || 'entry').replace(/[^A-Za-z0-9:_-]/g, '_');
+      const lines = [`@article{${key},`, `  title = {${e.title}}`];
+      if (e.authors) lines.push(`  author = {${e.authors}}`);
+      if (e.year) lines.push(`  year = {${e.year}}`);
+      if (e.doi) lines.push(`  doi = {${e.doi}}`);
+      if (e.url) lines.push(`  url = {${e.url}}`);
+      lines.push('}');
+      return lines.join('\n');
+    })
+    .join('\n\n');
 }
 
 export function ResultsStudio({ campaign, sessionId }: ResultsStudioProps) {
@@ -1274,10 +1326,44 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
         </div>
       </div>
 
-      {/* Bottom Footer Note */}
-      <div className="border-t border-border pt-3 flex items-center justify-between text-label text-muted">
+      {/* Bottom Footer Note + implemented export formats (F-14). */}
+      <div className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-2 text-label text-muted">
         <span>Archiving requires ACCEPT review + human sign-off (staged deposit, never auto-published)</span>
-        <span className="font-mono text-label-secondary font-medium">Format: LaTeX / Lean 4 / BibTeX / Merkle JSON</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => {
+              const points = (campaign?.pes_points ?? campaign?.trajectory ?? []) as Array<{ bond_distance?: number; energy?: number; uncertainty?: number; delta_mha?: number }>;
+              downloadText(`kubona-results-${target.toLowerCase().replace(/[^a-z0-9]/g, '-')}.tex`, buildLatexTable(points), 'application/x-tex');
+            }}
+          >
+            LaTeX
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => downloadText(`kubona-attestation-${target.toLowerCase().replace(/[^a-z0-9]/g, '-')}.lean`, buildLeanAttestation(lean4AstHash, claimVerified), 'text/plain')}
+          >
+            Lean 4
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => {
+              if (!sessionId) return;
+              void fetchSessionBibliography(sessionId).then((res) => {
+                if (!res.ok) {
+                  setExportError(`Bibliography export refused: ${res.error}`);
+                  return;
+                }
+                downloadText(`kubona-references-${sessionId.slice(0, 8)}.bib`, buildBibtex(res.entries), 'application/x-bibtex');
+              });
+            }}
+          >
+            BibTeX
+          </Button>
+        </div>
       </div>
     </div>
   );
