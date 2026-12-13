@@ -457,11 +457,18 @@ def test_phase5_spl_noise_learner_v3_pea_and_pec_overhead_guard():
         def find_unique_layers(self, pubs):
             return [pubs[0][0]]
         def run(self, pubs):
-            pub_res = SimpleNamespace(
-                data=SimpleNamespace(evs=fci + 0.0004, stds=0.0005),
-                metadata={"resilience": {"zne": {"evs_noise_factors": [fci + 0.015], "stds_noise_factors": [0.001]}}},
+            # D-06: the unmitigated baseline is its own vendor PUB; expose a
+            # worse raw value there so the paired difference is testable.
+            raw = not (
+                self.options.resilience.zne_mitigation
+                or self.options.resilience.pec_mitigation
             )
-            return _FakeJob("est-job-2", [pub_res], 8.5)
+            evs = (fci + 0.015) if raw else (fci + 0.0004)
+            pub_res = SimpleNamespace(
+                data=SimpleNamespace(evs=evs, stds=0.0005),
+                metadata={"resilience": {"zne": {"evs_noise_factors": [evs], "stds_noise_factors": [0.001]}}},
+            )
+            return _FakeJob("est-baseline" if raw else "est-job-2", [pub_res], 8.5)
 
     fake_svc = SimpleNamespace(backend=lambda name: SimpleNamespace(name=name))
     est = _FakeEstimator()
@@ -474,8 +481,10 @@ def test_phase5_spl_noise_learner_v3_pea_and_pec_overhead_guard():
     assert pea["ok"] is True
     assert pea["method"] == "PEA"
     assert est.options.resilience.zne.amplifier == "pea"
-    assert pea["usage_seconds"] == pytest.approx(13.0)
-    assert pea["hardware_job_ids"] == ["nl-job-1", "est-job-2"]
+    # noise learning + explicit baseline + mitigated estimator
+    assert pea["usage_seconds"] == pytest.approx(21.5)
+    assert pea["hardware_job_ids"] == ["nl-job-1", "est-baseline", "est-job-2"]
+    assert pea["raw_unmitigated_energy"] == pytest.approx(fci + 0.015)
     assert pea["difference_significant"] is True
     assert pea["delta_mha"] < 1.0
 
