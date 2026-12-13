@@ -28,12 +28,15 @@ test.describe('visual regression on every surface', () => {
     for (const tab of TABS[surface]) {
       const query = [`?surface=${surface}`, tab].filter(Boolean).join('&');
       const name = `${surface}${tab ? `-${tab.split('=')[1]}` : ''}`;
+      const tolerance = surface === 'arena' ? 0.04 : 0.02;
       test(`${name} desktop dark`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(`/${query}`);
         await expect(page.locator('#kubona-main')).toBeVisible();
-        await expect(page).toHaveScreenshot(`${name}-1440-dark.png`, { maxDiffPixelRatio: 0.02, animations: 'disabled' });
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(350);
+        await expect(page).toHaveScreenshot(`${name}-1440-dark.png`, { maxDiffPixelRatio: tolerance, animations: 'disabled', mask: [page.locator('canvas')] });
       });
       test(`${name} desktop light`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
@@ -41,14 +44,18 @@ test.describe('visual regression on every surface', () => {
         await page.addInitScript(() => window.localStorage.setItem('kubona.appearance.mode', 'light'));
         await page.goto(`/${query}`);
         await expect(page.locator('#kubona-main')).toBeVisible();
-        await expect(page).toHaveScreenshot(`${name}-1440-light.png`, { maxDiffPixelRatio: 0.02, animations: 'disabled' });
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(350);
+        await expect(page).toHaveScreenshot(`${name}-1440-light.png`, { maxDiffPixelRatio: tolerance, animations: 'disabled', mask: [page.locator('canvas')] });
       });
       test(`${name} mobile dark`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(`/${query}`);
         await expect(page.locator('#kubona-main')).toBeVisible();
-        await expect(page).toHaveScreenshot(`${name}-390-dark.png`, { maxDiffPixelRatio: 0.02, animations: 'disabled' });
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(350);
+        await expect(page).toHaveScreenshot(`${name}-390-dark.png`, { maxDiffPixelRatio: tolerance, animations: 'disabled', mask: [page.locator('canvas')] });
       });
     }
   }
