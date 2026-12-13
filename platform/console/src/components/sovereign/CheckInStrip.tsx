@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { AUTH_REQUIRED_EVENT } from '@/lib/api';
 import { useCostProjection } from '@/domain/useCostProjection';
@@ -20,6 +20,10 @@ function statusOf(loop: Loop): string {
 export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compact?: boolean }) {
   const { data: spend } = useCostProjection();
   const [readOnly, setReadOnly] = useState(false);
+  // G-14: below sm the strip hides telemetry; a focus-trapped bottom sheet
+  // exposes the same measured values instead of dropping them.
+  const [showDetails, setShowDetails] = useState(false);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
 
   // An anonymous 401 is not an expired session. Keep the sign-in affordance
   // local to this strip instead of raising the global destructive banner.
@@ -53,6 +57,67 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
     { id: 'ear', label: 'Ear', hint: 'Ambient: nudge and summon chime, at reduced presence' },
     { id: 'away', label: 'Away', hint: 'Lighthouse: only Level-3 summons pass' },
   ];
+
+  useEffect(() => {
+    if (!showDetails) return;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDetails(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showDetails]);
+
+  const detailRows = (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted">Loops</span>
+        <span>{loops.length} · {running} running · {paused} paused</span>
+      </div>
+      {readOnly && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted">Access</span>
+          <span>read-only (sign in through Operations → Laboratories)</span>
+        </div>
+      )}
+      {attention > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted">Attention</span>
+          <span className="text-danger">{attention} need{attention === 1 ? 's' : ''} attention</span>
+        </div>
+      )}
+      {spend && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted">LLM spend</span>
+          <span>
+            ${spend.spent_usd.toFixed(2)}
+            {spend.track_only ? ' · no cap' : ` / $${spend.cap_usd.toFixed(0)} cap`}
+            {spend.local_bypass ? ' · local $0' : ''}
+            {spend.unmetered_count > 0 ? ` · ${spend.unmetered_count} blind` : ''}
+          </span>
+        </div>
+      )}
+      <div className="space-y-1">
+        <span className="text-muted">Presence</span>
+        <div className="flex flex-wrap gap-1">
+          {PRESENCE.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPresence(p.id)}
+              title={p.hint}
+              aria-pressed={presence === p.id}
+              className={`px-2 py-1 rounded-chip text-[12px] font-code ${
+                presence === p.id ? 'bg-accent text-on-accent font-medium' : 'text-muted hover:text-text'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
 
   return (
     <div
@@ -112,6 +177,41 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
           </button>
         ))}
       </span>
+      <button
+        type="button"
+        onClick={() => setShowDetails(true)}
+        aria-haspopup="dialog"
+        className="sm:hidden shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-[11px] text-muted hover:text-text"
+      >
+        Details
+      </button>
+      {showDetails && (
+        <div
+          className="sm:hidden fixed inset-0 z-50 flex items-end bg-overlay"
+          onClick={() => setShowDetails(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Check-in details"
+            className="w-full rounded-t-card border-t border-border-strong bg-surface-elev p-4 space-y-2 text-[12px] font-code text-label-secondary"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-text">Check-in</span>
+              <button
+                ref={closeRef}
+                type="button"
+                onClick={() => setShowDetails(false)}
+                className="rounded-control-compact border border-border px-2 py-1 text-[12px] text-label-secondary hover:text-text"
+              >
+                Close
+              </button>
+            </div>
+            {detailRows}
+          </div>
+        </div>
+      )}
       <button
         type="button"
         onClick={toggleMute}

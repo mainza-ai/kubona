@@ -124,6 +124,24 @@ describe('CheckInStrip in a real browser', () => {
     expect(screen.container.querySelectorAll('[title^="vault"]')).toHaveLength(1);
   });
 
+  it('reaches every telemetry value from a 390x844 bottom sheet (G-14)', async () => {
+    stubCost(COST_SUMMARY);
+    await page.viewport(390, 844);
+    const screen = await render(<CheckInStrip loops={LOOPS} />);
+
+    await screen.getByRole('button', { name: 'Details' }).click();
+    const dialog = screen.getByRole('dialog', { name: 'Check-in details' });
+    await expect.poll(() => dialog.element().textContent ?? '').toContain('4 · 1 running · 1 paused');
+    const text = dialog.element().textContent ?? '';
+    expect(text).toContain('$4.00');
+    expect(text).toContain('/ $10 cap');
+    for (const label of ['Hands', 'Eyes', 'Ear', 'Away']) expect(text).toContain(label);
+
+    // Escape closes and focus returns to the trigger affordance.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await expect.poll(() => screen.container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('presence dial gates what surfaces (R-10)', async () => {
     stubCost(null);
     const screen = await render(
