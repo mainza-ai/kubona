@@ -160,7 +160,7 @@ export function MeasuredOutputsList({
         <div className="text-label font-semibold text-text">{title}</div>
         <ProvenanceBadge kind="measured" detail="Latest completed job per type." />
         {excludedCount > 0 && (
-          <span className="ml-auto rounded-[var(--radius-inset)] border border-border bg-fill px-2 py-0.5 text-[11px] font-code text-muted">
+          <span className="ml-auto rounded-[var(--radius-inset)] border border-border bg-fill px-2 py-0.5 text-caption font-code text-muted">
             {`${excludedCount} off-target job${excludedCount === 1 ? '' : 's'} excluded`}
           </span>
         )}
@@ -187,7 +187,7 @@ export function MeasuredOutputsList({
               <span className="text-[12px] font-code text-info-ink shrink-0">{r.type}</span>
               <span data-metric className="text-[12px] font-code text-label-secondary text-right">
                 {r.text}
-                {r.jobId ? <span className="block text-[11px] text-muted">job {r.jobId.slice(0, 8)}</span> : null}
+                {r.jobId ? <span className="block text-caption text-muted">job {r.jobId.slice(0, 8)}</span> : null}
               </span>
             </li>
           ))}

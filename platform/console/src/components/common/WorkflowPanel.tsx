@@ -378,12 +378,12 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
           <div>workflow {String(result.workflow_id ?? '—')} · completed {String(result.steps_completed ?? '—')} · spent ${String(result.spent_usd ?? '—')}</div>
           <details>
             <summary className="cursor-pointer text-success-ink">Full result</summary>
-            <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[11px] text-text">{JSON.stringify(result, null, 2)}</pre>
+            <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all text-caption text-text">{JSON.stringify(result, null, 2)}</pre>
           </details>
         </div>
       )}
       {history.length > 0 && (
-        <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-[11px] font-code text-muted">
+        <details className="rounded-row border border-border bg-card px-2.5 py-1.5 text-caption font-code text-muted">
           <summary className="cursor-pointer text-text">Persisted workflow ledger runs ({history.length})</summary>
           <ul className="mt-1 space-y-0.5">
             {history.map((h) => (

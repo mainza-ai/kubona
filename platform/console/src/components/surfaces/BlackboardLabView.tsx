@@ -358,7 +358,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
       {cycleReport && (
         <div className="rounded-row border border-info-edge bg-info-wash p-3 space-y-1 text-caption font-code" data-testid="lab-cycle-report">
           <div className="font-semibold text-info-ink">Latest Coordinator Cycle Digest</div>
-          <pre className="text-[11px] text-text overflow-x-auto">{JSON.stringify(cycleReport, null, 2)}</pre>
+          <pre className="text-caption text-text overflow-x-auto">{JSON.stringify(cycleReport, null, 2)}</pre>
         </div>
       )}
 
@@ -463,7 +463,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                   </div>
                 )}
                 {m.body && Object.keys(m.body).length > 0 && (
-                  <pre className="rounded-chip bg-field border border-border p-2 text-[11px] font-code text-muted overflow-x-auto">
+                  <pre className="rounded-chip bg-field border border-border p-2 text-caption font-code text-muted overflow-x-auto">
                     {JSON.stringify(m.body, null, 2)}
                   </pre>
                 )}
@@ -544,7 +544,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                       <div>{t.task_type}</div>
                       <div className="text-muted">{t.task_id.slice(0, 12)}</div>
                       <details className="mt-1">
-                        <summary className="cursor-pointer text-[11px] text-accent-ink">payload / result</summary>
+                        <summary className="cursor-pointer text-caption text-accent-ink">payload / result</summary>
                         <pre className="mt-1 max-h-40 overflow-auto rounded-chip bg-fill p-1 text-caption text-label-secondary">
 {JSON.stringify({ payload: t.payload, result: t.result, lease_owner: t.lease_owner, status: t.status }, null, 2)}
                         </pre>
@@ -564,7 +564,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">{t.priority}</td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
                       <details className="inline-block">
-                        <summary className="cursor-pointer text-[11px] font-mono text-muted hover:text-text">
+                        <summary className="cursor-pointer text-caption font-mono text-muted hover:text-text">
                           Worker controls
                         </summary>
                         <div className="mt-1 flex items-center gap-1">

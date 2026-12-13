@@ -137,16 +137,16 @@ export function ClaimHistory({ sessionId }: { sessionId: string | null }) {
         <button
           type="button"
           onClick={() => setNonce((n) => n + 1)}
-          className="inline-flex items-center gap-1 rounded-control-compact border border-border px-2 py-1 text-[11px] text-muted hover:text-text"
+          className="inline-flex items-center gap-1 rounded-control-compact border border-border px-2 py-1 text-caption text-muted hover:text-text"
           aria-label="Refresh claim history"
         >
           <RefreshCw className="w-3 h-3" /> Refresh
         </button>
       </div>
-      <p className="text-[11px] text-muted">
+      <p className="text-caption text-muted">
         Reviews are advisory: they are recorded and listed, but do not change the claim&apos;s recorded verdict.
       </p>
-      <label className="block text-[11px] text-muted">
+      <label className="block text-caption text-muted">
         Review reason (required for a decision)
         <input
           aria-label="Claim review reason"
@@ -168,7 +168,7 @@ export function ClaimHistory({ sessionId }: { sessionId: string | null }) {
             const review = reviewed[claim.id];
             return (
               <li key={claim.id} className="rounded-row border border-border bg-card p-3 space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-caption">
                   <span className="font-code text-accent">{claim.id}</span>
                   <span className="rounded-capsule border border-border px-2 py-0.5 text-muted">{claim.turn_kind}</span>
                   <span className="rounded-capsule border border-border px-2 py-0.5 text-text">{claim.verdict}</span>
@@ -185,7 +185,7 @@ export function ClaimHistory({ sessionId }: { sessionId: string | null }) {
                 </div>
                 <p className="text-[12px] leading-relaxed text-text">{claim.statement}</p>
                 {openProvenance === claim.id && (
-                  <div className="rounded-row border border-border bg-surface px-2 py-1.5 text-[11px] text-muted" data-testid={`claim-provenance-${claim.id}`}>
+                  <div className="rounded-row border border-border bg-surface px-2 py-1.5 text-caption text-muted" data-testid={`claim-provenance-${claim.id}`}>
                     {!Object.prototype.hasOwnProperty.call(provenance, claim.id) ? (
                       <span>Loading provenance…</span>
                     ) : provenance[claim.id] === null ? (
@@ -217,7 +217,7 @@ export function ClaimHistory({ sessionId }: { sessionId: string | null }) {
                     )}
                   </div>
                 )}
-                <div className="flex items-center gap-3 text-[11px] text-muted">
+                <div className="flex items-center gap-3 text-caption text-muted">
                   <span>α {claim.alpha < 0 ? 'not evaluated' : claim.alpha.toFixed(2)}</span>
                   <span>β {claim.beta < 0 ? 'not evaluated' : claim.beta.toFixed(2)}</span>
                   <span>γ {claim.gamma < 0 ? 'not evaluated' : claim.gamma.toFixed(2)}</span>
@@ -257,7 +257,7 @@ export function ClaimHistory({ sessionId }: { sessionId: string | null }) {
           type="button"
           disabled={loadingMore}
           onClick={() => void loadOlder()}
-          className="w-full rounded-control-compact border border-border px-2 py-1 text-[11px] text-muted hover:text-text disabled:opacity-40"
+          className="w-full rounded-control-compact border border-border px-2 py-1 text-caption text-muted hover:text-text disabled:opacity-40"
         >
           {loadingMore ? 'Loading older claims…' : 'Load older claims'}
         </button>

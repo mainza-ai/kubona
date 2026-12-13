@@ -743,7 +743,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                         </div>
                         {st.summary && <p className="text-caption text-muted">{st.summary}</p>}
                         {st.evidence && (
-                          <pre className="max-h-40 overflow-auto rounded border border-border bg-page p-1.5 font-mono text-[11px] text-text whitespace-pre-wrap">
+                          <pre className="max-h-40 overflow-auto rounded border border-border bg-page p-1.5 font-mono text-caption text-text whitespace-pre-wrap">
                             {JSON.stringify(st.evidence, null, 2)}
                           </pre>
                         )}

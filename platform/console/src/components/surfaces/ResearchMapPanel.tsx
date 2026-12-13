@@ -209,7 +209,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
                     type="button"
                     aria-pressed={pinned}
                     onClick={() => togglePin(a.atom_id)}
-                    className={`rounded-capsule border px-2 py-0.5 text-[11px] ${pinned ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'border-border bg-fill text-label-secondary'}`}
+                    className={`rounded-capsule border px-2 py-0.5 text-caption ${pinned ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'border-border bg-fill text-label-secondary'}`}
                   >
                     {a.atom_type}:{a.label}{a.is_negative ? ' (neg)' : ''}{pinned ? ' · pinned' : ''}
                   </Button>
@@ -261,7 +261,7 @@ export function ResearchMapPanel({ sessionId }: { sessionId?: string }) {
                 <p className="text-caption text-muted">Falsifier: {p.falsifier}</p>
                 <div className="flex flex-wrap gap-1">
                   {p.atoms.map((a) => (
-                    <span key={a.atom_id} className="px-1.5 py-0.5 rounded-chip border border-border bg-card font-code text-[11px] text-label-secondary">
+                    <span key={a.atom_id} className="px-1.5 py-0.5 rounded-chip border border-border bg-card font-code text-caption text-label-secondary">
                       {a.atom_type}:{a.label}
                     </span>
                   ))}

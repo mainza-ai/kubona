@@ -548,9 +548,9 @@ export function CognitiveMesh({ campaign }: CognitiveMeshProps) {
                 {agentBusy ? 'Running…' : 'Run test task'}
               </Button>
             </div>
-            <p className="text-[11px] text-muted">The server applies this agent&apos;s system prompt and intersects its tool allowlist with the session policy; the response is produced under that scope.</p>
+            <p className="text-caption text-muted">The server applies this agent&apos;s system prompt and intersects its tool allowlist with the session policy; the response is produced under that scope.</p>
             {agentResult && (
-              <pre className="max-h-40 overflow-auto rounded-chip bg-fill p-2 text-[11px] text-label-secondary whitespace-pre-wrap">{agentResult}</pre>
+              <pre className="max-h-40 overflow-auto rounded-chip bg-fill p-2 text-caption text-label-secondary whitespace-pre-wrap">{agentResult}</pre>
             )}
           </div>
           {agents.map((agent) => (

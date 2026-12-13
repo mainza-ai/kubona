@@ -165,7 +165,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                 : 'bg-fill hover:bg-fill-hover border-border text-label-secondary'
             }`}
           >
-            {airGap && <span className="text-[11px] text-warning-ink">air-gap posture forces local-only</span>}
+            {airGap && <span className="text-caption text-warning-ink">air-gap posture forces local-only</span>}
             {sovereignOnly ? (
               <>
                 <Lock className="w-3.5 h-3.5 text-success-ink" />

@@ -840,7 +840,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
                   {vqeBusy ? 'Running VQE…' : `Run Local VQE at R = ${bondDistance.toFixed(3)} Å ($0.00)`}
                 </button>
                 {vqeNotice && (
-                  <span role="status" className="text-[11px] font-mono text-muted">{vqeNotice}</span>
+                  <span role="status" className="text-caption font-mono text-muted">{vqeNotice}</span>
                 )}
               </div>
             )}
@@ -1183,7 +1183,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
         const sy = (e: number) => 55 - ((e - eMin) / Math.max(1e-9, eMax - eMin)) * 45;
         return (
           <div className="relative z-10 mt-3 rounded-card border border-border bg-surface p-2" aria-label="Measured PES overlay">
-            <div className="text-[11px] font-semibold text-text">Measured PES points ({points.length})</div>
+            <div className="text-caption font-semibold text-text">Measured PES points ({points.length})</div>
             <svg viewBox="0 0 200 60" width="100%" height="80" role="img" aria-label="Measured PES points with uncertainty">
               <polyline fill="none" stroke="currentColor" strokeOpacity={0.5} points={points.map((p) => `${sx(p.bond_distance)},${sy(p.energy)}`).join(' ')} />
               {points.map((p) => {

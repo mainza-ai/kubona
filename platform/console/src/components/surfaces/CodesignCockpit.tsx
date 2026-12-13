@@ -898,7 +898,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
               {qecJoint.length > 0 && (
                 <div className="mt-2 rounded-row border border-border bg-surface p-2" aria-label="QEC joint evidence">
                   <div className="text-caption font-semibold text-text">QEC joint evidence ({qecJoint.length})</div>
-                  <ul className="mt-1 space-y-0.5 text-[11px] font-code text-label-secondary">
+                  <ul className="mt-1 space-y-0.5 text-caption font-code text-label-secondary">
                     {qecJoint.slice(0, 4).map((r) => (
                       <li key={r.run_id}>{r.code_family} [[{r.n},{r.k},{r.d_proved}]] · LER {Number(r.logical_error_rate).toExponential(2)} · {r.decoder}</li>
                     ))}

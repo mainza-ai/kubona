@@ -243,7 +243,7 @@ export function ApprovalInbox({ sessionId, focusPlanId }: { sessionId: string; f
             </div>
           </div>
           <span
-            className={`shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-[11px] font-semibold ${riskTone(plan.risk)}`}
+            className={`shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-caption font-semibold ${riskTone(plan.risk)}`}
             title={plan.risk_categories?.length ? `risk categories: ${plan.risk_categories.join(', ')}` : undefined}
           >
             {plan.risk || 'unclassified'}
@@ -251,12 +251,12 @@ export function ApprovalInbox({ sessionId, focusPlanId }: { sessionId: string; f
           </span>
         </div>
         {isDeferred && (
-          <p className="text-[11px] text-warning">
+          <p className="text-caption text-warning">
             Deferred until {plan.deferred_until}{plan.defer_reason ? ` · ${plan.defer_reason}` : ''}
           </p>
         )}
         {plan.review_feedback && (
-          <p className="text-[11px] text-label-secondary">Feedback: {plan.review_feedback}</p>
+          <p className="text-caption text-label-secondary">Feedback: {plan.review_feedback}</p>
         )}
         {open && (
           <div className="space-y-1 rounded-row border border-border bg-surface p-2" aria-label="Review adjustments">
@@ -335,7 +335,7 @@ export function ApprovalInbox({ sessionId, focusPlanId }: { sessionId: string; f
           <p className="text-[12px] text-faint">Proposed plans wait for a human; decisions are durable and accepted once.</p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-code text-[11px] text-muted">{pending.length} pending · {deferred.length} deferred</span>
+          <span className="font-code text-caption text-muted">{pending.length} pending · {deferred.length} deferred</span>
           <Button variant="ghost" size="compact" disabled={busy !== null} onClick={() => void load()}>
             Refresh
           </Button>
@@ -355,7 +355,7 @@ export function ApprovalInbox({ sessionId, focusPlanId }: { sessionId: string; f
             <span className="text-label font-semibold text-text">Tool calls</span>
             <p className="text-[12px] text-faint">A tool marked <span className="font-code">ask</span> waits for one approval of these exact arguments.</p>
           </div>
-          <span className="font-code text-[11px] text-muted">
+          <span className="font-code text-caption text-muted">
             {toolPending.length} pending · {toolCounts.denied} denied · {toolCounts.used} spent{toolCounts.expired > 0 ? ` · ${toolCounts.expired} expired` : ''}
           </span>
         </div>
@@ -365,9 +365,9 @@ export function ApprovalInbox({ sessionId, focusPlanId }: { sessionId: string; f
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-semibold text-text">{item.tool}</div>
-                <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all font-code text-[11px] text-faint">{item.args}</pre>
+                <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all font-code text-caption text-faint">{item.args}</pre>
               </div>
-              <span className="shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-[11px] text-muted">
+              <span className="shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-caption text-muted">
                 {item.requested_at.slice(0, 19).replace('T', ' ')}Z
               </span>
             </div>

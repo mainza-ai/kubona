@@ -51,7 +51,7 @@ export function CitationBadge({ report }: { report?: CitationReport | null }) {
         aria-controls={detailId}
         title={details || 'Every numeric claim cites a matching observation.'}
         onClick={() => setOpen((v) => !v)}
-        className={`mt-1 inline-flex max-w-full items-center gap-1.5 rounded-control-compact border px-2 py-1 font-code text-[11px] ${
+        className={`mt-1 inline-flex max-w-full items-center gap-1.5 rounded-control-compact border px-2 py-1 font-code text-caption ${
           unverified.length > 0
             ? 'border-warning-edge bg-warning-wash text-warning-ink'
             : 'border-success-edge bg-success-wash text-success-ink'

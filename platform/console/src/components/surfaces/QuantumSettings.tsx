@@ -130,7 +130,7 @@ function QuantumSettingsForm({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-muted cursor-pointer">
+          <label className="inline-flex items-center gap-1.5 text-caption font-mono text-muted cursor-pointer">
             <input
               type="checkbox"
               checked={canaryIncludeHW}
@@ -199,9 +199,9 @@ function QuantumSettingsForm({
                 <li key={provider} className="rounded-control border border-border bg-card px-2 py-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-text font-semibold">{provider}</span>
-                    <span className="rounded-chip border border-border px-1.5 py-0.5 text-[11px]">{status}</span>
+                    <span className="rounded-chip border border-border px-1.5 py-0.5 text-caption">{status}</span>
                   </div>
-                  <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] text-muted">
+                  <div className="mt-0.5 flex flex-wrap gap-2 text-caption text-muted">
                     {qubits != null && <span>{qubits} qubits</span>}
                     {latency && <span>{latency}</span>}
                     {reason && <span className="text-warning-ink">{reason}</span>}

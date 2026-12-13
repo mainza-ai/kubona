@@ -218,7 +218,7 @@ export function QuantileDotplot({
               x={scaleX(threshold)}
               y={69}
               textAnchor="middle"
-              className="fill-warning-ink font-mono text-[11px]"
+              className="fill-warning-ink font-mono text-caption"
             >
               {thresholdLabel}
             </text>

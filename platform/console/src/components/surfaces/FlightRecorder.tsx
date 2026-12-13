@@ -398,7 +398,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
                 type="button"
                 onClick={() => setHistoryFilter(historyFilter === type ? '' : type)}
                 aria-pressed={historyFilter === type}
-                className={`rounded-chip border px-2 py-0.5 font-mono text-[11px] ${historyFilter === type ? 'border-info-edge bg-info-wash text-info-ink' : 'border-border bg-tile text-label-secondary hover:text-text'}`}
+                className={`rounded-chip border px-2 py-0.5 font-mono text-caption ${historyFilter === type ? 'border-info-edge bg-info-wash text-info-ink' : 'border-border bg-tile text-label-secondary hover:text-text'}`}
               >
                 {type} <span className="text-muted">{count}</span>
               </button>
@@ -419,7 +419,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
                     <span className="shrink-0 text-muted">{String(event.timestamp).slice(11, 19)}</span>
                   </button>
                   {expanded && (
-                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-control border border-border bg-field p-2 text-[11px] text-label-secondary">
+                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-control border border-border bg-field p-2 text-caption text-label-secondary">
                       {JSON.stringify(event.payload ?? {}, null, 2)}
                     </pre>
                   )}

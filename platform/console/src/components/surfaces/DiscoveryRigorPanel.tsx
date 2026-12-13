@@ -543,7 +543,7 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
           {auditOutput && (
             <div className="rounded-control border border-info-edge bg-card p-2.5 space-y-1 text-caption font-mono" data-testid="rigor-audit-output">
               <div className="font-semibold text-info-ink">{auditOutput.label}</div>
-              <pre className="text-[11px] text-text overflow-x-auto max-h-48">{JSON.stringify(auditOutput.payload, null, 2)}</pre>
+              <pre className="text-caption text-text overflow-x-auto max-h-48">{JSON.stringify(auditOutput.payload, null, 2)}</pre>
             </div>
           )}
         </details>

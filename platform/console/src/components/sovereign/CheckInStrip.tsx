@@ -168,7 +168,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
             onClick={() => setPresence(p.id)}
             title={p.hint}
             aria-pressed={presence === p.id}
-            className={`px-1.5 py-0.5 rounded-chip text-[11px] font-code transition-colors ${
+            className={`px-1.5 py-0.5 rounded-chip text-caption font-code transition-colors ${
               presence === p.id
                 ? 'bg-accent text-on-accent font-medium'
                 : 'text-muted hover:text-text'
@@ -182,7 +182,7 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
         type="button"
         onClick={() => setShowDetails(true)}
         aria-haspopup="dialog"
-        className="sm:hidden shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-[11px] text-muted hover:text-text"
+        className="sm:hidden shrink-0 rounded-chip border border-border px-1.5 py-0.5 text-caption text-muted hover:text-text"
       >
         Details
       </Button>

@@ -56,7 +56,7 @@ export function ApiProblemChip({ problem, onDismiss }: { problem: ApiProblem; on
       data-testid={drift ? 'contract-drift-chip' : 'api-problem-chip'}
       role="status"
       title={`${problem.message}${needText ? ` · ${needText}` : ''}${problem.at ? ` · ${new Date(problem.at).toLocaleTimeString()}` : ''}`}
-      className={`inline-flex max-w-64 shrink-0 items-center gap-1 truncate rounded-chip border px-1.5 py-0.5 font-code text-[11px] ${
+      className={`inline-flex max-w-64 shrink-0 items-center gap-1 truncate rounded-chip border px-1.5 py-0.5 font-code text-caption ${
         drift
           ? 'border-warning-edge bg-warning-wash text-warning-ink'
           : 'border-danger-edge bg-danger-wash text-danger-ink'

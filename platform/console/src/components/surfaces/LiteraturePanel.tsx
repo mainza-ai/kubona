@@ -327,7 +327,7 @@ export function LiteraturePanel({
           ))}
         </div>
         {source !== 'lacuna' && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 text-caption">
             <Field
               label="Year from"
               hideLabel
@@ -617,7 +617,7 @@ export function LiteraturePanel({
                 url: entry.url || '',
               };
               return (
-                <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-[11px]">
+                <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-caption">
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-text truncate">{entry.title}</div>
                     <div className="font-mono text-muted truncate">

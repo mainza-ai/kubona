@@ -66,7 +66,7 @@ export function NeedsYouTray({
             Needs you
             <span className="font-code text-muted">({items.length})</span>
           </span>
-          <p className="mt-0.5 text-[11px] text-muted">
+          <p className="mt-0.5 text-caption text-muted">
             {queueStatus === 'loading'
               ? 'Reading the decision queue…'
               : queueStatus === 'unavailable'
@@ -110,13 +110,13 @@ export function NeedsYouTray({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="min-w-0 truncate font-code text-[11px] uppercase tracking-wide text-muted"
+                      className="min-w-0 truncate font-code text-caption uppercase tracking-wide text-muted"
                       title={`${subject} · ${item.subjectId || item.id}`}
                     >
                       {subject} · {shortId}
                     </span>
                     <span
-                      className={`shrink-0 rounded-capsule border px-1.5 py-0.5 font-code text-[11px] ${
+                      className={`shrink-0 rounded-capsule border px-1.5 py-0.5 font-code text-caption ${
                         item.state === 'decidable'
                           ? 'border-info-edge bg-info-wash text-info-ink'
                           : 'border-border bg-fill text-muted'
@@ -132,7 +132,7 @@ export function NeedsYouTray({
                     ) : null}
                   </p>
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`font-code text-[11px] ${needsEscalation(item, nowMs) ? 'text-warning-ink' : 'text-faint'}`}>
+                    <span className={`font-code text-caption ${needsEscalation(item, nowMs) ? 'text-warning-ink' : 'text-faint'}`}>
                       {waitingLabel(item, nowMs)}
                       {needsEscalation(item, nowMs) ? ' · escalated' : ''}
                     </span>
@@ -140,7 +140,7 @@ export function NeedsYouTray({
                       type="button"
                       onClick={() => onFocus(item)}
                       aria-label={`Review ${subject} ${shortId}`}
-                      className="shrink-0 rounded-control-compact border border-border bg-fill px-2 py-1 text-[11px] text-text hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                      className="shrink-0 rounded-control-compact border border-border bg-fill px-2 py-1 text-caption text-text hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     >
                       Review
                     </button>
@@ -157,7 +157,7 @@ export function NeedsYouTray({
           type="button"
           onClick={onOpenQueue}
           aria-label="Open Guardrails queue"
-          className="w-full rounded-control-compact border border-border bg-surface px-2 py-1.5 text-[11px] text-label-secondary hover:bg-fill-hover hover:text-text focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          className="w-full rounded-control-compact border border-border bg-surface px-2 py-1.5 text-caption text-label-secondary hover:bg-fill-hover hover:text-text focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         >
           Open Guardrails queue
         </button>

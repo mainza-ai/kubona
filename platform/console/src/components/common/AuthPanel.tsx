@@ -286,7 +286,7 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
             </p>
           )}
           {browserKey ? (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted">
+            <div className="flex flex-wrap items-center gap-2 text-caption font-mono text-muted">
               <span>Browser Ed25519 public key:</span>
               <code data-testid="browser-pubkey-hex" className="select-all rounded-chip bg-field border border-border px-1.5 py-0.5 text-text break-all">
                 {browserKey}

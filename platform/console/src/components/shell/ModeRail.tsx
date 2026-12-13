@@ -127,7 +127,7 @@ export function ModeRail({
             {needsYouCount > 0 && (
               <span
                 data-testid="needs-you-badge"
-                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-capsule bg-danger text-on-lit text-[11px] font-code font-bold leading-4 text-center"
+                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-capsule bg-danger text-on-lit text-caption font-code font-bold leading-4 text-center"
               >
                 {needsYouCount > 9 ? '9+' : needsYouCount}
               </span>
@@ -151,7 +151,7 @@ export function ModeRail({
           >
             <Bell className="w-[18px] h-[18px]" />
             {notificationsCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-capsule bg-info text-on-lit text-[11px] font-code font-bold leading-4 text-center">
+              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-capsule bg-info text-on-lit text-caption font-code font-bold leading-4 text-center">
                 {notificationsCount > 9 ? '9+' : notificationsCount}
               </span>
             )}

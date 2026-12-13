@@ -947,7 +947,7 @@ export function LLMSettings() {
               Detected Local Servers
             </h3>
             {discoveredPorts.length > 0 && (
-              <span className="text-[11px] font-mono text-muted">
+              <span className="text-caption font-mono text-muted">
                 (ports {discoveredPorts.join(', ')})
               </span>
             )}
@@ -988,19 +988,19 @@ export function LLMSettings() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="h-2 w-2 rounded-capsule bg-success" />
                       <span className="font-mono text-label font-semibold text-text">{srv.name || srv.provider}</span>
-                      <span className="font-mono text-[11px] text-muted">:{srv.port} · {srv.wire}</span>
+                      <span className="font-mono text-caption text-muted">:{srv.port} · {srv.wire}</span>
                       {srv.context_window ? (
-                        <span className="font-mono text-[11px] text-info-ink">
+                        <span className="font-mono text-caption text-info-ink">
                           {Math.round(srv.context_window / 1000)}K ctx
                         </span>
                       ) : null}
                     </div>
-                    <div className="font-mono text-[11px] text-label-secondary truncate">{srv.base_url}</div>
+                    <div className="font-mono text-caption text-label-secondary truncate">{srv.base_url}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleAttachDiscovered(srv)}
-                    className="shrink-0 rounded-control-compact border border-accent-edge bg-accent-soft px-2.5 py-1 font-mono text-[11px] text-accent-ink hover:bg-accent hover:text-on-accent"
+                    className="shrink-0 rounded-control-compact border border-accent-edge bg-accent-soft px-2.5 py-1 font-mono text-caption text-accent-ink hover:bg-accent hover:text-on-accent"
                   >
                     Attach
                   </button>
@@ -1010,7 +1010,7 @@ export function LLMSettings() {
                     {srv.models.slice(0, 4).map((modelId) => (
                       <span
                         key={modelId}
-                        className="rounded-chip border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-label-secondary"
+                        className="rounded-chip border border-border bg-surface px-1.5 py-0.5 font-mono text-caption text-label-secondary"
                       >
                         {modelId}
                       </span>
@@ -1020,7 +1020,7 @@ export function LLMSettings() {
                 {srv.context_warning && (
                   <div
                     role="status"
-                    className="flex items-start gap-1.5 rounded-control-compact border border-warning-edge bg-warning-wash px-2 py-1.5 text-[11px] text-warning-ink"
+                    className="flex items-start gap-1.5 rounded-control-compact border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink"
                   >
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                     <span>{srv.context_warning}</span>
@@ -1081,7 +1081,7 @@ export function LLMSettings() {
                       <span className="text-[12px] font-mono text-accent-ink bg-soft-indigo-wash px-1.5 py-0.5 rounded-capsule border border-soft-indigo-edge">CLOUD</span>
                     )}
                     {standing && (
-                      <span className={`text-[11px] font-mono px-1.5 py-0.5 rounded-capsule border ${standing.toneClass}`}>
+                      <span className={`text-caption font-mono px-1.5 py-0.5 rounded-capsule border ${standing.toneClass}`}>
                         {standing.label}
                       </span>
                     )}
@@ -1093,7 +1093,7 @@ export function LLMSettings() {
                       title={!hasOperatorBearer() ? 'Requires operator bearer token in multi-lab mode (global control-plane probe).' : undefined}
                       aria-label={`${verifyingFor === pt ? 'Checking…' : pc.is_local ? 'Test Server' : 'Test Key'} — verify ${pc.name}`}
                       onClick={() => void handleVerifyProvider(pt)}
-                      className="text-[11px] font-mono px-2 py-0.5 rounded-capsule border border-info-edge bg-info-wash text-info-ink hover:opacity-90 disabled:opacity-50"
+                      className="text-caption font-mono px-2 py-0.5 rounded-capsule border border-info-edge bg-info-wash text-info-ink hover:opacity-90 disabled:opacity-50"
                     >
                       {verifyingFor === pt ? 'Checking…' : pc.is_local ? 'Test Server' : 'Test Key'}
                     </button>
@@ -1127,7 +1127,7 @@ export function LLMSettings() {
                         <button
                           type="button"
                           onClick={() => setProvider(pt, { base_url: defaultURL })}
-                          className="shrink-0 text-[11px] font-mono text-muted hover:text-text underline"
+                          className="shrink-0 text-caption font-mono text-muted hover:text-text underline"
                         >
                           Reset
                         </button>
@@ -1206,13 +1206,13 @@ export function LLMSettings() {
                               type="button"
                               disabled={clearingKeyFor === pt}
                               onClick={() => void handleClearKey(pt)}
-                              className="text-[11px] font-mono text-danger-ink hover:underline disabled:opacity-50"
+                              className="text-caption font-mono text-danger-ink hover:underline disabled:opacity-50"
                             >
                               {clearingKeyFor === pt ? 'Removing…' : 'Remove key'}
                             </button>
                           )}
                         </div>
-                        <span className="block text-[11px] text-muted">
+                        <span className="block text-caption text-muted">
                           {src === 'plaintext_db'
                             ? 'Warning: stored unsealed in SQLite — set KUBONA_SECRET_KEY on daemon to encrypt at rest.'
                             : src === 'env'
@@ -1410,28 +1410,28 @@ export function LLMSettings() {
               <button
                 type="button"
                 onClick={fillUnassignedRoles}
-                className="rounded-control-compact border border-border bg-tile px-2 py-1 text-[11px] font-mono text-label-secondary hover:bg-fill-hover"
+                className="rounded-control-compact border border-border bg-tile px-2 py-1 text-caption font-mono text-label-secondary hover:bg-fill-hover"
               >
                 Fill unassigned roles
               </button>
               <button
                 type="button"
                 onClick={() => applyRoutingProfile('sovereign')}
-                className="rounded-control-compact border border-success-edge bg-success-wash px-2 py-1 text-[11px] font-mono text-success-ink hover:opacity-90"
+                className="rounded-control-compact border border-success-edge bg-success-wash px-2 py-1 text-caption font-mono text-success-ink hover:opacity-90"
               >
                 Sovereign Local
               </button>
               <button
                 type="button"
                 onClick={() => applyRoutingProfile('hybrid')}
-                className="rounded-control-compact border border-info-edge bg-info-wash px-2 py-1 text-[11px] font-mono text-info-ink hover:opacity-90"
+                className="rounded-control-compact border border-info-edge bg-info-wash px-2 py-1 text-caption font-mono text-info-ink hover:opacity-90"
               >
                 Cost-Aware Hybrid
               </button>
               <button
                 type="button"
                 onClick={() => applyRoutingProfile('frontier')}
-                className="rounded-control-compact border border-accent-edge bg-accent-soft px-2 py-1 text-[11px] font-mono text-accent-ink hover:opacity-90"
+                className="rounded-control-compact border border-accent-edge bg-accent-soft px-2 py-1 text-caption font-mono text-accent-ink hover:opacity-90"
               >
                 High-Rigor Frontier
               </button>
@@ -1494,7 +1494,7 @@ export function LLMSettings() {
                     setSettings({ ...settings, role_assignments: synced });
                     setProfileStatus(`Synced all ${catalog.length} roles to ${settings.active_provider} (${settings.active_model || 'default'}). Click Save to apply.`);
                   }}
-                  className="shrink-0 font-mono text-[11px]"
+                  className="shrink-0 font-mono text-caption"
                 >
                   Sync all roles to {settings.active_provider}
                 </Button>
@@ -1540,7 +1540,7 @@ export function LLMSettings() {
                 <div className="space-y-4 text-label">
                   {grouped.map((group) => (
                     <div key={group.key} className="space-y-2">
-                      <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
+                      <div className="text-caption font-mono uppercase tracking-wider text-muted">
                         {group.title}
                       </div>
                       {group.roles.map((role) => {
@@ -1562,12 +1562,12 @@ export function LLMSettings() {
                               <div className="flex flex-wrap items-center gap-2 min-w-0">
                                 <span className="font-mono text-info-ink font-semibold">{role}</span>
                                 {meta && (
-                                  <span className="text-[11px] text-muted truncate" title={meta.description}>
+                                  <span className="text-caption text-muted truncate" title={meta.description}>
                                     {meta.label}
                                   </span>
                                 )}
                                 {unpricedNonLocal && (
-                                  <span className="inline-flex items-center gap-1 rounded-capsule border border-warning-edge bg-warning-wash px-1.5 py-0.5 font-mono text-[11px] text-warning-ink">
+                                  <span className="inline-flex items-center gap-1 rounded-capsule border border-warning-edge bg-warning-wash px-1.5 py-0.5 font-mono text-caption text-warning-ink">
                                     <AlertTriangle className="h-3 w-3" />
                                     <span>Unpriced · loops blocked</span>
                                   </span>
@@ -1578,7 +1578,7 @@ export function LLMSettings() {
                                 aria-expanded={isOpen}
                                 aria-label={`Configure ${role} sampling and fallbacks`}
                                 onClick={() => setExpandedRoles((prev) => ({ ...prev, [role]: !prev[role] }))}
-                                className="rounded-control-compact border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-label-secondary hover:bg-fill-hover"
+                                className="rounded-control-compact border border-border bg-surface px-2 py-0.5 font-mono text-caption text-label-secondary hover:bg-fill-hover"
                               >
                                 {isOpen ? 'Hide options' : `Options${fallbackCount > 0 ? ` (${fallbackCount} fallback)` : ''}`}
                               </button>
@@ -1623,7 +1623,7 @@ export function LLMSettings() {
                               <div className="pt-2 border-t border-border space-y-2.5">
                                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                                   <div>
-                                    <label htmlFor={`llm-role-temp-${role}`} className="block font-mono text-[11px] text-muted mb-1">
+                                    <label htmlFor={`llm-role-temp-${role}`} className="block font-mono text-caption text-muted mb-1">
                                       Temp (0–2)
                                     </label>
                                     <input
@@ -1644,11 +1644,11 @@ export function LLMSettings() {
                                         const v = Number(raw);
                                         if (Number.isFinite(v)) setRole(role, { temperature: v });
                                       }}
-                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-[11px] text-text font-mono"
+                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-caption text-text font-mono"
                                     />
                                   </div>
                                   <div>
-                                    <label htmlFor={`llm-role-topp-${role}`} className="block font-mono text-[11px] text-muted mb-1">
+                                    <label htmlFor={`llm-role-topp-${role}`} className="block font-mono text-caption text-muted mb-1">
                                       Top P
                                     </label>
                                     <input
@@ -1669,11 +1669,11 @@ export function LLMSettings() {
                                         const v = Number(raw);
                                         if (Number.isFinite(v)) setRole(role, { top_p: v });
                                       }}
-                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-[11px] text-text font-mono"
+                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-caption text-text font-mono"
                                     />
                                   </div>
                                   <div>
-                                    <label htmlFor={`llm-role-seed-${role}`} className="block font-mono text-[11px] text-muted mb-1">
+                                    <label htmlFor={`llm-role-seed-${role}`} className="block font-mono text-caption text-muted mb-1">
                                       Seed
                                     </label>
                                     <input
@@ -1692,11 +1692,11 @@ export function LLMSettings() {
                                         const v = Number.parseInt(raw, 10);
                                         if (Number.isFinite(v)) setRole(role, { seed: v });
                                       }}
-                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-[11px] text-text font-mono"
+                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-caption text-text font-mono"
                                     />
                                   </div>
                                   <div>
-                                    <label htmlFor={`llm-role-maxtok-${role}`} className="block font-mono text-[11px] text-muted mb-1">
+                                    <label htmlFor={`llm-role-maxtok-${role}`} className="block font-mono text-caption text-muted mb-1">
                                       Max tokens
                                     </label>
                                     <input
@@ -1716,11 +1716,11 @@ export function LLMSettings() {
                                         const v = Number.parseInt(raw, 10);
                                         if (Number.isFinite(v) && v >= 0) setRole(role, { max_tokens: v });
                                       }}
-                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-[11px] text-text font-mono"
+                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-caption text-text font-mono"
                                     />
                                   </div>
                                   <div>
-                                    <label htmlFor={`llm-role-effort-${role}`} className="block font-mono text-[11px] text-muted mb-1">
+                                    <label htmlFor={`llm-role-effort-${role}`} className="block font-mono text-caption text-muted mb-1">
                                       Reasoning
                                     </label>
                                     <select
@@ -1728,7 +1728,7 @@ export function LLMSettings() {
                                       aria-label={`${role} reasoning effort`}
                                       value={assign.reasoning_effort || ''}
                                       onChange={(e) => setRole(role, { reasoning_effort: e.target.value || undefined })}
-                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-[11px] text-text font-mono"
+                                      className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-caption text-text font-mono"
                                     >
                                       <option value="">default</option>
                                       <option value="none">none</option>
@@ -1741,13 +1741,13 @@ export function LLMSettings() {
 
                                 <div className="space-y-1.5">
                                   <div className="flex items-center justify-between">
-                                    <span className="font-mono text-[11px] text-muted">
+                                    <span className="font-mono text-caption text-muted">
                                       Ordered Failover Chain
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => addFallbackHop(role)}
-                                      className="inline-flex items-center gap-1 rounded-control-compact border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-accent-ink hover:bg-fill-hover"
+                                      className="inline-flex items-center gap-1 rounded-control-compact border border-border bg-surface px-2 py-0.5 font-mono text-caption text-accent-ink hover:bg-fill-hover"
                                     >
                                       <Plus className="h-3 w-3" />
                                       <span>Add fallback</span>
@@ -1769,7 +1769,7 @@ export function LLMSettings() {
                                             copy[idx] = { ...copy[idx], provider: e.target.value };
                                             setRole(role, { fallback: copy });
                                           }}
-                                          className="w-full bg-field border border-border rounded-control-compact p-1 text-[11px] text-text font-mono"
+                                          className="w-full bg-field border border-border rounded-control-compact p-1 text-caption text-text font-mono"
                                         >
                                           {Object.entries(settings.providers).map(([pt, pc]) => (
                                             <option key={pt} value={pt}>
@@ -1793,7 +1793,7 @@ export function LLMSettings() {
                                             copy[idx] = { ...copy[idx], model: e.target.value.trim() };
                                             setRole(role, { fallback: copy });
                                           }}
-                                          className="w-full bg-field border border-border rounded-control-compact p-1 text-[11px] text-text font-mono"
+                                          className="w-full bg-field border border-border rounded-control-compact p-1 text-caption text-text font-mono"
                                         />
                                       </div>
                                       <div className="flex items-center gap-1">
@@ -1952,7 +1952,7 @@ export function LLMSettings() {
                     return (
                       <span className="flex flex-wrap gap-1" aria-label="Model capability pills">
                         {active.map((cap) => (
-                          <span key={cap} className="rounded-chip border border-success-edge bg-success-wash px-1.5 py-0.5 text-[11px] text-success-ink">{cap}</span>
+                          <span key={cap} className="rounded-chip border border-success-edge bg-success-wash px-1.5 py-0.5 text-caption text-success-ink">{cap}</span>
                         ))}
                       </span>
                     );

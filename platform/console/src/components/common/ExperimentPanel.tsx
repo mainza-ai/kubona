@@ -718,7 +718,7 @@ export function ExperimentPanel({
             <label className="space-y-1">Sweeps
               <input aria-label="DMRG sweeps" value={sweeps} onChange={(e) => setSweeps(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
             </label>
-            <p className="col-span-2 text-[11px] text-muted">Open boundary; exact thermodynamic values only for TFIM and isotropic Heisenberg. No finite-size extrapolation is promoted to a limit.</p>
+            <p className="col-span-2 text-caption text-muted">Open boundary; exact thermodynamic values only for TFIM and isotropic Heisenberg. No finite-size extrapolation is promoted to a limit.</p>
           </>
         ) : kind === 'conjecture' ? (
           <>
@@ -730,7 +730,7 @@ export function ExperimentPanel({
             </label>
           </>
         ) : kind === 'qaoa' ? (
-          <p className="col-span-2 text-[11px] text-muted">4-node MaxCut benchmark graph (exact classical optimum = 10).</p>
+          <p className="col-span-2 text-caption text-muted">4-node MaxCut benchmark graph (exact classical optimum = 10).</p>
         ) : (
           <>
             <label className="space-y-1">Molecule
@@ -831,7 +831,7 @@ export function ExperimentPanel({
           )}
         </div>
         {NON_VARIATIONAL_KINDS.has(kind) && (
-          <span className="text-[11px] font-code text-muted">Zero QPU spend · local verifier</span>
+          <span className="text-caption font-code text-muted">Zero QPU spend · local verifier</span>
         )}
       </div>
       {(() => {

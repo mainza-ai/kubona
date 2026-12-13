@@ -768,7 +768,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
 
               {!isUser && votes[m.id] === 'down' && (
                 <div className="mt-1 w-full max-w-[92%] rounded-row border border-border bg-surface px-2 py-1.5">
-                  <label className="block text-[11px] text-muted">
+                  <label className="block text-caption text-muted">
                     Why was this not helpful? (optional)
                     <input
                       aria-label="Feedback reason"
@@ -786,11 +786,11 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                     />
                   </label>
                   <div className="mt-1 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-faint">Recorded for review; not yet used for ranking.</span>
+                    <span className="text-caption text-faint">Recorded for review; not yet used for ranking.</span>
                     <button
                       type="button"
                       onClick={() => void chat.setFeedbackReason(m.id, reasonDrafts[m.id] ?? feedbackReasons[m.id] ?? '')}
-                      className="rounded-control-compact border border-border px-2 py-0.5 text-[11px] text-label-secondary hover:text-text"
+                      className="rounded-control-compact border border-border px-2 py-0.5 text-caption text-label-secondary hover:text-text"
                     >
                       Save reason
                     </button>
@@ -874,7 +874,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                               </button>
                             )}
                             {tc.observation_id && observationDetails[tc.observation_id] && (
-                              <pre className="mt-1 max-h-48 overflow-auto rounded-control border border-border bg-card p-2 text-[11px] text-label-secondary whitespace-pre-wrap">
+                              <pre className="mt-1 max-h-48 overflow-auto rounded-control border border-border bg-card p-2 text-caption text-label-secondary whitespace-pre-wrap">
                                 {observationDetails[tc.observation_id]}
                               </pre>
                             )}
@@ -882,7 +882,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                               <p className="mt-1 text-danger break-words">{tc.error}</p>
                             )}
                             {tc.preview && (
-                              <pre className="mt-1 max-h-32 overflow-auto rounded bg-surface p-1.5 text-[11px] text-label-secondary whitespace-pre-wrap break-all">
+                              <pre className="mt-1 max-h-32 overflow-auto rounded bg-surface p-1.5 text-caption text-label-secondary whitespace-pre-wrap break-all">
                                 {tc.preview}
                               </pre>
                             )}
@@ -1207,7 +1207,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                 <div key={item.id} className="rounded-control border border-border bg-surface p-2 space-y-1.5">
                   <div className="font-code text-text font-semibold">{item.tool}</div>
                   {item.args && (
-                    <pre className="text-[11px] font-code text-muted overflow-x-auto max-h-20">{item.args}</pre>
+                    <pre className="text-caption font-code text-muted overflow-x-auto max-h-20">{item.args}</pre>
                   )}
                   <div className="flex items-center gap-1.5">
                     <button
@@ -1310,7 +1310,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
                     aria-label="Custom agent persona"
                     value={selectedAgentId}
                     onChange={(e) => setSelectedAgentId(e.target.value)}
-                    className="ml-1 max-w-[140px] rounded-control-compact bg-field border border-border px-1.5 py-0.5 text-[11px] font-code text-text"
+                    className="ml-1 max-w-[140px] rounded-control-compact bg-field border border-border px-1.5 py-0.5 text-caption font-code text-text"
                   >
                     <option value="">Default copilot</option>
                     {customAgents.map((a) => (

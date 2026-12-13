@@ -290,7 +290,7 @@ export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: Epist
             }`}
           >
             {/* P5.0 / PC-9: keep Greek α² lowercase (CSS uppercase turns α into A). */}
-            <div className="text-[11px] font-bold tracking-wider text-label-secondary">
+            <div className="text-caption font-bold tracking-wider text-label-secondary">
               <span className="uppercase">Corroborated</span> · <span className="font-mono">α² prob</span>
             </div>
             <div className="text-display-small font-extrabold tracking-tight font-mono tabular-nums mt-0.5 text-text">

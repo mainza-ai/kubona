@@ -419,7 +419,7 @@ export const CommandDock = React.memo(function CommandDock({
           className="mb-2.5 rounded-card border border-border-strong bg-float p-3 shadow-[var(--shadow-float)] space-y-2.5"
         >
           <div className="flex items-center justify-between">
-            <span className="font-code text-[11px] uppercase tracking-wider text-muted">
+            <span className="font-code text-caption uppercase tracking-wider text-muted">
               Scientific Follow-ups &amp; Tribunal
             </span>
             <Button
@@ -484,7 +484,7 @@ export const CommandDock = React.memo(function CommandDock({
           className="mb-2.5 rounded-card border border-border-strong bg-float overflow-hidden shadow-[var(--shadow-float)]"
         >
           <div className="flex items-center justify-between px-4 py-1.5 border-b border-border bg-chrome">
-            <span className="font-code text-[11px] uppercase tracking-wider text-muted">
+            <span className="font-code text-caption uppercase tracking-wider text-muted">
               Session Memory
             </span>
             <Button
@@ -783,8 +783,8 @@ export const CommandDock = React.memo(function CommandDock({
           )}
         </div>
 
-        {attachError && <p role="alert" className="mt-1 text-[11px] text-warning">{attachError}</p>}
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+        {attachError && <p role="alert" className="mt-1 text-caption text-warning">{attachError}</p>}
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-caption text-muted">
           <span>Enter sends · Shift+Enter newline · ⌘K command · context stays attached</span>
           {sessionId && <ContextReadout sessionId={sessionId} refreshKey={messageCount} />}
         </div>

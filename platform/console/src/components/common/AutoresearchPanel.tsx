@@ -128,7 +128,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
             title={agentic === null ? 'Agentic mode unavailable' : agentic.locked ? 'Locked by an operator halt' : agentic.enabled ? 'Turn agentic workflow off' : 'Turn agentic workflow on'}
             onChange={() => void toggleAgentic()}
           />
-          <span className="text-[11px] font-semibold text-label-secondary">
+          <span className="text-caption font-semibold text-label-secondary">
             {agentic === null ? '—' : agentic.locked ? 'Locked' : agentic.enabled ? 'On' : 'Off'}
           </span>
           <button type="button" onClick={() => void load()} className="px-2 py-1 rounded-control-compact bg-fill border border-border text-[12px] text-label-secondary">Refresh</button>
@@ -228,7 +228,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
                 ?? []);
               if (hist.length === 0) return null;
               return (
-                <details className="pt-1 text-[11px] font-code text-muted">
+                <details className="pt-1 text-caption font-code text-muted">
                   <summary className="cursor-pointer text-info-ink">Iteration history ({hist.length})</summary>
                   <ul className="mt-1 space-y-0.5 max-h-36 overflow-y-auto pl-2 border-l border-border">
                     {hist.slice(-12).reverse().map((rec, idx) => (
@@ -243,7 +243,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
             })()
           )}
           {loop.need && (
-            <p className="rounded-control-compact border border-warning-edge bg-warning-wash px-2 py-1 text-[11px] text-warning-ink" data-need={loop.need.kind}>
+            <p className="rounded-control-compact border border-warning-edge bg-warning-wash px-2 py-1 text-caption text-warning-ink" data-need={loop.need.kind}>
               {needSentence(loop.need)}
               {remedyFor(loop.need.kind) ? ` · ${remedyFor(loop.need.kind)!.label}` : ''}
             </p>

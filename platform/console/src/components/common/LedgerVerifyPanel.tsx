@@ -39,7 +39,7 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
             {result.error ? `verification refused: ${result.error}` : result.ok ? 'chain clean (0 faults)' : `${result.fault_count ?? result.faults?.length ?? 0} fault(s) — inspect details below`}
           </div>
           {Array.isArray(result.faults) && result.faults.length > 0 && (
-            <ul className="list-disc pl-4 space-y-0.5 text-[11px] max-h-40 overflow-y-auto">
+            <ul className="list-disc pl-4 space-y-0.5 text-caption max-h-40 overflow-y-auto">
               {result.faults.slice(0, 20).map((f, idx) => {
                 const rec = f && typeof f === 'object' ? (f as Record<string, unknown>) : null;
                 const label = rec
@@ -50,7 +50,7 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
             </ul>
           )}
           {Array.isArray(result.faults) && result.faults.length > 20 && (
-            <div className="text-[11px] text-muted">
+            <div className="text-caption text-muted">
               showing 20 of {result.faults.length} faults — export the ledger for the full list
             </div>
           )}

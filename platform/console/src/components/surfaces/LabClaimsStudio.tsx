@@ -303,7 +303,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
             <span className="font-semibold">Claim {inspectClaim.claim_id}</span>
             <Button size="compact" variant="ghost" onClick={() => setInspectClaim(null)}>Close</Button>
           </div>
-          <pre className="max-h-60 overflow-auto rounded-chip bg-fill p-2 font-code text-[11px]">{JSON.stringify(inspectClaim, null, 2)}</pre>
+          <pre className="max-h-60 overflow-auto rounded-chip bg-fill p-2 font-code text-caption">{JSON.stringify(inspectClaim, null, 2)}</pre>
         </div>
       )}
       {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
@@ -551,13 +551,13 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                 </div>
                 <p className="text-caption text-muted">{d.reason}</p>
                 {d.discriminating_spec && (
-                  <pre className="rounded-chip bg-field border border-border p-2 text-[11px] font-code text-muted overflow-x-auto">
+                  <pre className="rounded-chip bg-field border border-border p-2 text-caption font-code text-muted overflow-x-auto">
                     {JSON.stringify(d.discriminating_spec, null, 2)}
                   </pre>
                 )}
                 {synthSpecs[d.dispute_id] && (
                   <div className="space-y-1">
-                    <pre className="rounded-chip bg-info-wash/30 border border-info-edge p-2 text-[11px] font-code text-text overflow-x-auto">
+                    <pre className="rounded-chip bg-info-wash/30 border border-info-edge p-2 text-caption font-code text-text overflow-x-auto">
                       {JSON.stringify(synthSpecs[d.dispute_id], null, 2)}
                     </pre>
                     <Button size="compact" variant="secondary" onClick={() => {

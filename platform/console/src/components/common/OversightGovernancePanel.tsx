@@ -248,7 +248,7 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
                 <div className="min-w-0">
                   <div className="truncate font-code text-label-secondary">{r.summary || `${r.event_type} · #${r.id}`}</div>
                   {!r.undoable && (r.reason || r.undo_hint) && (
-                    <div className="text-[11px] text-muted">{r.reason || r.undo_hint}</div>
+                    <div className="text-caption text-muted">{r.reason || r.undo_hint}</div>
                   )}
                 </div>
                 {r.undoable && (
@@ -268,7 +268,7 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
           <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
             {Object.entries(telemetry).map(([k, v]) => (
               <div key={k} className="rounded-control border border-border bg-card px-2.5 py-1.5">
-                <div className="text-[11px] text-muted truncate">{k.replace(/_/g, ' ')}</div>
+                <div className="text-caption text-muted truncate">{k.replace(/_/g, ' ')}</div>
                 <div className="font-code text-label text-text truncate">
                   {typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}
                 </div>

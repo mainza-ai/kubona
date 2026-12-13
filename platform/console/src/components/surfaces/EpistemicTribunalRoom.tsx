@@ -626,7 +626,7 @@ export function EpistemicTribunalRoom({
         {turns ? (
           <div className="bg-tile border border-border rounded-control-compact p-3 font-mono text-label text-label-secondary">
             <div className="text-muted mb-1">Deliberation record ({turns.length} turns):</div>
-            <div className="mb-2 flex items-center justify-end gap-1.5 text-[11px]">
+            <div className="mb-2 flex items-center justify-end gap-1.5 text-caption">
               <Button type="button" aria-pressed={personaOnly} onClick={() => setPersonaOnly(true)} className={`rounded-chip border px-2 py-0.5 ${personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Latest per persona</Button>
               <Button type="button" aria-pressed={!personaOnly} onClick={() => setPersonaOnly(false)} className={`rounded-chip border px-2 py-0.5 ${!personaOnly ? 'bg-accent text-on-accent border-accent-edge' : 'border-border text-label-secondary'}`}>Full transcript</Button>
             </div>

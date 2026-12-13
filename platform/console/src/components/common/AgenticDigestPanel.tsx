@@ -49,7 +49,7 @@ export function AgenticDigestPanel({ sessionId, hours = 24 }: { sessionId: strin
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-code text-[11px] text-muted">
+          <span className="font-code text-caption text-muted">
             {counts ? `${counts.total} run · ${counts.accepted} accepted · ${counts.notify} notify` : '—'}
           </span>
           <Button variant="ghost" size="compact" onClick={() => void load()}>Refresh</Button>

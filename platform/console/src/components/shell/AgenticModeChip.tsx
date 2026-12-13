@@ -86,13 +86,13 @@ export function AgenticModeChip({ sessionId }: { sessionId?: string | null }) {
         onClick={() => void toggle()}
         variant="ghost"
         size="compact"
-        className={`mb-0.5 h-8 shrink-0 gap-1.5 rounded-row border px-2 text-[11px] font-semibold ${tone}`}
+        className={`mb-0.5 h-8 shrink-0 gap-1.5 rounded-row border px-2 text-caption font-semibold ${tone}`}
       >
         <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
         <span>{label}</span>
       </Button>
       {notice && (
-        <span role="status" className="max-w-40 truncate text-[11px] text-warning" title={notice}>
+        <span role="status" className="max-w-40 truncate text-caption text-warning" title={notice}>
           {notice}
         </span>
       )}

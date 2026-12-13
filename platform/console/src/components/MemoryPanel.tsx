@@ -295,7 +295,7 @@ export function MemoryPanel({
                         : 'Retract this retained memory entry (tombstoned in ledger)'
                     }
                     onClick={() => void runUndoReceipt(r)}
-                    className="shrink-0 rounded-control-compact border border-border-strong bg-control px-2 py-1 text-[11px] text-label-secondary hover:bg-control-hover disabled:opacity-45"
+                    className="shrink-0 rounded-control-compact border border-border-strong bg-control px-2 py-1 text-caption text-label-secondary hover:bg-control-hover disabled:opacity-45"
                   >
                     {r.retracted ? 'Undone' : retractingId === r.id ? 'Undoing…' : 'Undo'}
                   </button>

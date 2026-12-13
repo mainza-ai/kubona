@@ -319,7 +319,7 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
               const max = Math.max(...arr.map((v) => Math.abs(v)), 1e-12);
               return (
                 <div key={key}>
-                  <div className="text-[11px] font-code text-muted">{key}</div>
+                  <div className="text-caption font-code text-muted">{key}</div>
                   <div className="flex items-end gap-0.5 h-8">
                     {arr.map((v, i) => (
                       <span key={i} className="w-1.5 bg-accent" style={{ height: `${Math.max(2, (Math.abs(v) / max) * 32)}px` }} title={String(v)} />

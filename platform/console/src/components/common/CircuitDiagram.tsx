@@ -105,7 +105,7 @@ export function CircuitDiagram({ qasm, ariaLabel = 'Circuit diagram' }: { qasm: 
     <svg role="img" aria-label={ariaLabel} viewBox={`0 0 ${width} ${height}`} className="w-full max-w-3xl" data-testid="circuit-diagram">
       {Array.from({ length: circuit.qubits }, (_, q) => (
         <g key={`wire-${q}`}>
-          <text x={8} y={yOf(q) + 4} className="fill-current text-[11px] font-mono">q[{q}]</text>
+          <text x={8} y={yOf(q) + 4} className="fill-current text-caption font-mono">q[{q}]</text>
           <line x1={left} y1={yOf(q)} x2={width - 12} y2={yOf(q)} stroke="currentColor" strokeOpacity="0.35" strokeWidth="1" />
         </g>
       ))}
@@ -115,7 +115,7 @@ export function CircuitDiagram({ qasm, ariaLabel = 'Circuit diagram' }: { qasm: 
           return (
             <g key={`g-${i}`} data-gate={gate.name}>
               <rect x={x - 17} y={yOf(gate.qubits[0]) - 13} width={34} height={26} rx={4} className="fill-surface" stroke="currentColor" />
-              <text x={x} y={yOf(gate.qubits[0]) + 4} textAnchor="middle" className="fill-current text-[11px] font-mono">{gate.name}</text>
+              <text x={x} y={yOf(gate.qubits[0]) + 4} textAnchor="middle" className="fill-current text-caption font-mono">{gate.name}</text>
             </g>
           );
         }

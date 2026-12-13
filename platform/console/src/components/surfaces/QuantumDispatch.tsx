@@ -425,9 +425,9 @@ export function QuantumDispatch({
       </div>
 
       <div className="flex flex-wrap gap-1.5" aria-label="Circuit presets">
-        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm(BELL_QASM)}>Bell pair</Button>
-        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[3];\nh q[0];\ncx q[0],q[1];\ncx q[1],q[2];\n')}>GHZ-3</Button>
-        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-[11px]" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\nrz(0.74) q[0];\ncx q[0],q[1];\n')}>H2-style ansatz</Button>
+        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-caption" onClick={() => setQasm(BELL_QASM)}>Bell pair</Button>
+        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-caption" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[3];\nh q[0];\ncx q[0],q[1];\ncx q[1],q[2];\n')}>GHZ-3</Button>
+        <Button type="button" className="rounded-control border border-border bg-tile px-2 py-1 text-caption" onClick={() => setQasm('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\nrz(0.74) q[0];\ncx q[0],q[1];\n')}>H2-style ansatz</Button>
       </div>
 
       <div className="space-y-1.5">
@@ -560,7 +560,7 @@ export function QuantumDispatch({
 
           {parsedCounts.length > 0 && (
             <div className="space-y-1.5 border-t border-border pt-2" data-testid="quantum-bitstring-counts">
-              <div className="text-[11px] uppercase tracking-wider text-muted">
+              <div className="text-caption uppercase tracking-wider text-muted">
                 Measurement counts ({parsedCounts.reduce((a, b) => a + b.count, 0)} shots · {parsedCounts.length} outcomes)
               </div>
               <div className="space-y-1 max-h-48 overflow-y-auto">
@@ -580,7 +580,7 @@ export function QuantumDispatch({
           )}
 
           {jobResult && parsedCounts.length === 0 && (
-            <pre className="max-h-40 overflow-auto rounded-control border border-border bg-field p-2 text-[11px] text-label-secondary">
+            <pre className="max-h-40 overflow-auto rounded-control border border-border bg-field p-2 text-caption text-label-secondary">
               {JSON.stringify(jobResult, null, 2)}
             </pre>
           )}

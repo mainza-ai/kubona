@@ -385,17 +385,17 @@ export function ModelPicker({
               {item.id}
             </span>
             {badgeHint && (
-              <span className="rounded-capsule border border-border bg-surface px-1.5 py-0.5 font-code text-[11px] text-label-secondary">
+              <span className="rounded-capsule border border-border bg-surface px-1.5 py-0.5 font-code text-caption text-label-secondary">
                 {badgeHint}
               </span>
             )}
             {selected && (
-              <span className="rounded-capsule bg-accent px-1.5 py-0.5 font-code text-[11px] font-medium text-on-accent">
+              <span className="rounded-capsule bg-accent px-1.5 py-0.5 font-code text-caption font-medium text-on-accent">
                 Active
               </span>
             )}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1 font-code text-[11px] text-label-secondary">
+          <div className="mt-1 flex flex-wrap items-center gap-1 font-code text-caption text-label-secondary">
             {ctxBadge && (
               <span className="rounded-chip border border-border bg-surface px-1 py-0.5 text-label-secondary">
                 {ctxBadge}
@@ -464,7 +464,7 @@ export function ModelPicker({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Cpu className="h-3.5 w-3.5 text-accent-ink" />
-          <span className="font-code text-[11px] uppercase tracking-wider text-muted">
+          <span className="font-code text-caption uppercase tracking-wider text-muted">
             Copilot Model {activeProvider ? `· ${activeProvider}` : ''}
           </span>
           {visibleEvalStatus && (
@@ -477,7 +477,7 @@ export function ModelPicker({
                     ? 'The recorded evaluation predates the current fixtures'
                     : 'No recorded decision evaluation for this model'
               }
-              className={`rounded-chip border px-1.5 py-0.5 font-code text-[11px] ${
+              className={`rounded-chip border px-1.5 py-0.5 font-code text-caption ${
                 visibleEvalStatus.status === 'evaluated'
                   ? 'border-success-edge bg-success-wash text-success-ink'
                   : visibleEvalStatus.status === 'stale'
@@ -502,7 +502,7 @@ export function ModelPicker({
             type="button"
             onClick={onToggleSyncMatchingRoles}
             aria-pressed={syncMatchingRoles}
-            className={`rounded-control-compact border px-2 py-0.5 text-[11px] font-code transition-colors ${
+            className={`rounded-control-compact border px-2 py-0.5 text-caption font-code transition-colors ${
               syncMatchingRoles
                 ? 'border-accent-edge bg-accent-soft text-accent-ink'
                 : 'border-border bg-tile text-muted hover:text-text'
@@ -514,7 +514,7 @@ export function ModelPicker({
             type="button"
             aria-expanded={showSampling}
             onClick={() => setShowSampling((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-control-compact border px-2 py-0.5 text-[11px] font-code transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-control-compact border px-2 py-0.5 text-caption font-code transition-colors ${
               showSampling
                 ? 'border-info-edge bg-info-wash text-info-ink'
                 : 'border-border bg-tile text-muted hover:text-text'
@@ -599,7 +599,7 @@ export function ModelPicker({
                   <span className={`h-2 w-2 shrink-0 rounded-capsule ${standingDotClass(cfg)}`} />
                   <span className="truncate font-code">{pt}</span>
                 </span>
-                <span className={`font-code text-[11px] ${isTabSelected ? 'text-label-secondary' : 'text-muted'}`}>
+                <span className={`font-code text-caption ${isTabSelected ? 'text-label-secondary' : 'text-muted'}`}>
                   {cfg.is_local ? 'local' : 'cloud'}
                 </span>
               </button>
@@ -637,7 +637,7 @@ export function ModelPicker({
 
           {showSampling && (
             <div className="rounded-row border border-border bg-surface p-2.5 space-y-2">
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <div className="grid grid-cols-3 gap-2 text-caption">
                 <div>
                   <label htmlFor="picker-copilot-reasoning" className="block font-code text-muted mb-1">
                     Reasoning
@@ -695,7 +695,7 @@ export function ModelPicker({
                     type="button"
                     disabled={saving}
                     onClick={() => void onApplySampling(parsedSampling())}
-                    className="rounded-control-compact border border-accent-edge bg-accent-soft px-2.5 py-1 font-code text-[11px] text-accent-ink hover:bg-accent hover:text-on-accent disabled:opacity-40"
+                    className="rounded-control-compact border border-accent-edge bg-accent-soft px-2.5 py-1 font-code text-caption text-accent-ink hover:bg-accent hover:text-on-accent disabled:opacity-40"
                   >
                     Save Copilot sampling
                   </button>
@@ -725,7 +725,7 @@ export function ModelPicker({
               <>
                 {pinnedForSelected.length > 0 && (
                   <div className="space-y-1">
-                    <div className="font-code text-[11px] uppercase tracking-wider text-muted">
+                    <div className="font-code text-caption uppercase tracking-wider text-muted">
                       Pinned &amp; Recent
                     </div>
                     {pinnedForSelected.map((item) =>
@@ -737,7 +737,7 @@ export function ModelPicker({
                 {filteredModels.length > 0 ? (
                   <div className="space-y-1">
                     {pinnedForSelected.length > 0 && (
-                      <div className="pt-1 font-code text-[11px] uppercase tracking-wider text-muted">
+                      <div className="pt-1 font-code text-caption uppercase tracking-wider text-muted">
                         Catalog ({filteredModels.length})
                       </div>
                     )}

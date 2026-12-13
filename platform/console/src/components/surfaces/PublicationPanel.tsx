@@ -1600,7 +1600,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     {diffReport.citations_removed && diffReport.citations_removed.length > 0 ? ` · -${diffReport.citations_removed.length} cite(s)` : ''}
                   </div>
                   {diffReport.title_diff && (
-                    <div className="rounded-control border border-border bg-page p-2 font-mono text-[11px] space-y-0.5">
+                    <div className="rounded-control border border-border bg-page p-2 font-mono text-caption space-y-0.5">
                       <div className="text-danger-ink">- {diffReport.title_diff.base}</div>
                       <div className="text-success-ink">+ {diffReport.title_diff.current}</div>
                     </div>
@@ -1608,7 +1608,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   {diffReport.abstract_diff && (
                     <details className="rounded-control border border-border bg-page px-2.5 py-1.5">
                       <summary className="cursor-pointer font-medium text-text">Abstract line diff</summary>
-                      <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 font-mono text-[11px] whitespace-pre-wrap">
+                      <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 font-mono text-caption whitespace-pre-wrap">
                         {diffReport.abstract_diff}
                       </pre>
                     </details>
@@ -1625,7 +1625,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                         </div>
                       </summary>
                       {diffSideBySide && (sec.base_excerpt || sec.cur_excerpt) ? (
-                        <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                        <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-caption">
                           <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap text-danger-ink">
                             {sec.base_excerpt || '—'}
                           </pre>
@@ -1634,7 +1634,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                           </pre>
                         </div>
                       ) : sec.unified_diff ? (
-                        <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-56 font-mono text-[11px] whitespace-pre-wrap">
+                        <pre className="mt-1.5 p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-56 font-mono text-caption whitespace-pre-wrap">
                           {sec.unified_diff.split('\n').map((line, idx) => (
                             <span
                               key={idx}
@@ -1650,7 +1650,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                           ))}
                         </pre>
                       ) : (sec.base_excerpt || sec.cur_excerpt) ? (
-                        <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                        <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-caption">
                           <pre className="p-2 rounded-control bg-surface border border-border overflow-x-auto max-h-40 whitespace-pre-wrap">
                             {sec.base_excerpt || '—'}
                           </pre>

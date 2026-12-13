@@ -156,7 +156,7 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
               style={{ width: `${Math.min(100, Math.max(2, fillPct))}%` }}
             />
           </div>
-          <div className="flex justify-between text-[11px] font-code text-muted">
+          <div className="flex justify-between text-caption font-code text-muted">
             <span>0%</span>
             <span>60% mask ({ctx?.thresholds?.stage1_mask?.toLocaleString() ?? '76,800'})</span>
             <span>75% fold ({ctx?.thresholds?.stage2_fold?.toLocaleString() ?? '96,000'})</span>
@@ -174,7 +174,7 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
               {typeof drillReport.restarts === 'number' && <span>restarts: <strong>{drillReport.restarts}</strong></span>}
               {typeof drillReport.duration_ms === 'number' && <span>duration: <strong>{drillReport.duration_ms} ms</strong></span>}
             </div>
-            <details className="text-[11px] text-muted">
+            <details className="text-caption text-muted">
               <summary className="cursor-pointer">Raw drill payload</summary>
               <pre className="overflow-x-auto mt-1 max-h-40">{JSON.stringify(drillReport, null, 2)}</pre>
             </details>

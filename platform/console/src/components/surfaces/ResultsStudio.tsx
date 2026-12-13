@@ -127,7 +127,7 @@ function PesTable({ points }: { points: PesPoint[] }) {
       <div className="rounded-row border border-border overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 bg-fill">
           <span className="text-[12px] font-semibold text-text">PES points</span>
-          <span className="text-[11px] text-muted">measured energy vs full FCI anchor</span>
+          <span className="text-caption text-muted">measured energy vs full FCI anchor</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
@@ -175,7 +175,7 @@ function ResultReceiptTable({ receipts }: { receipts: CampaignResultRef[] }) {
     <div className="rounded-row border border-border overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2 bg-fill">
         <span className="text-[12px] font-semibold text-text">Result receipts</span>
-        <span className="text-[11px] text-muted">job → result SHA-256 → ledger receipt</span>
+        <span className="text-caption text-muted">job → result SHA-256 → ledger receipt</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-[12px]">
@@ -280,7 +280,7 @@ function ExperimentsTable({ experiments }: { experiments: CampaignExperiment[] }
       <div className="rounded-row border border-border overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 bg-fill">
           <span className="text-[12px] font-semibold text-text">Measured experiments</span>
-          <span className="text-[11px] text-muted">spin, excited, reaction, QAOA, DMRG, dynamics, and conjecture records folded from jobs</span>
+          <span className="text-caption text-muted">spin, excited, reaction, QAOA, DMRG, dynamics, and conjecture records folded from jobs</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
