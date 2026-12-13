@@ -163,6 +163,15 @@ message QuantumKrylovRequest {
   double time_step = 4;
   int32 shots = 5;
   string requested_backend = 6;
+  // B-04: non-H2 targets and an explicit active space.
+  string atom = 7;
+  string basis = 8;
+  int32 ncas = 9;
+  int32 nelecas = 10;
+  int32 charge = 11;
+  int32 spin = 12;
+  // classical_expm (default, supported) | circuit (QKSD, item I-09).
+  string execution_mode = 13;
 }
 
 message QuantumKrylovResponse {
@@ -179,6 +188,10 @@ message QuantumKrylovResponse {
   // off the FCI anchor (other molecules). Consumers must not treat the
   // analytical path as a measurement (MW folds only for numerical).
   string solver = 9;
+  // B-04: false for the classical expm emulation (no quantum sampling was
+  // performed); true only for a future circuit-based measurement (I-09).
+  bool measured = 10;
+  string evidence_mode = 11;
 }
 
 message ExperimentRequest {
