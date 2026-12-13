@@ -75,6 +75,7 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
   const [planStopRule, setPlanStopRule] = useState('stop after 1 measured run');
   const [planBudget, setPlanBudget] = useState('1');
   const [priorNegativeGate, setPriorNegativeGate] = useState<string | null>(null);
+  const [graphZoom, setGraphZoom] = useState(1);
   const [graphKindFilter, setGraphKindFilter] = useState<string>('all');
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
@@ -560,28 +561,56 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                     ))}
                   </div>
                 </div>
-                {visibleNodes.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {visibleNodes.slice(0, 36).map((n, idx) => {
-                      const nid = String(n.id ?? idx);
-                      const isSel = selectedGraphNodeId === nid;
-                      return (
-                        <button
-                          key={nid}
-                          type="button"
-                          onClick={() => setSelectedGraphNodeId(isSel ? null : nid)}
-                          className={`rounded-chip border px-2 py-0.5 text-caption font-code transition-colors ${
-                            isSel
-                              ? 'border-accent-edge bg-accent-soft text-accent-ink'
-                              : 'border-border bg-card text-text hover:bg-fill'
-                          }`}
-                        >
-                          {n.kind}: {String(n.label || n.id || '').slice(0, 32)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                {visibleNodes.length > 0 && (() => {
+                  // F-13: every node/edge renders (no 36 cap) in a pan/zoom SVG.
+                  const layerOf = new Map<string, number>();
+                  const kindsSorted = Array.from(new Set(visibleNodes.map((n) => String(n.kind ?? 'node'))));
+                  visibleNodes.forEach((n, idx) => layerOf.set(String(n.id ?? idx), kindsSorted.indexOf(String(n.kind ?? 'node')) + (idx % 3) * 0.001));
+                  const byLayer = new Map<number, typeof visibleNodes>();
+                  for (const n of visibleNodes) {
+                    const layer = Math.floor(layerOf.get(String(n.id ?? '')) ?? 0);
+                    if (!byLayer.has(layer)) byLayer.set(layer, []);
+                    byLayer.get(layer)!.push(n);
+                  }
+                  const pos = new Map<string, { x: number; y: number }>();
+                  for (const [layer, nodes] of byLayer) {
+                    nodes.forEach((n, i) => pos.set(String(n.id ?? ''), { x: 60 + layer * 220, y: 40 + i * 70 }));
+                  }
+                  const width = Math.max(360, (Math.max(...Array.from(byLayer.keys()), 0) + 1) * 220 + 120);
+                  const height = Math.max(160, Math.max(...Array.from(byLayer.values()).map((v) => v.length), 1) * 70 + 40);
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1">
+                        <Button size="compact" variant="ghost" onClick={() => setGraphZoom((z) => Math.max(0.5, z - 0.25))}>−</Button>
+                        <span className="text-caption font-code text-muted">{Math.round(graphZoom * 100)}%</span>
+                        <Button size="compact" variant="ghost" onClick={() => setGraphZoom((z) => Math.min(2, z + 0.25))}>+</Button>
+                      </div>
+                      <div className="max-h-96 overflow-auto rounded-row border border-border bg-surface p-1" data-testid="research-graph-canvas">
+                        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: width * graphZoom, height: height * graphZoom }} role="img" aria-label="Research graph">
+                          {allEdges.map((e, i) => {
+                            const from = pos.get(String(e.from ?? e.source));
+                            const to = pos.get(String(e.to ?? e.target));
+                            if (!from || !to) return null;
+                            return <line key={`e-${i}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.2" data-edge={e.relation ?? e.kind ?? 'links'} />;
+                          })}
+                          {visibleNodes.map((n, idx) => {
+                            const nid = String(n.id ?? idx);
+                            const p = pos.get(nid);
+                            if (!p) return null;
+                            const isSel = selectedGraphNodeId === nid;
+                            return (
+                              <g key={nid} onClick={() => setSelectedGraphNodeId(isSel ? null : nid)} className="cursor-pointer" data-node={nid}>
+                                <rect x={p.x - 70} y={p.y - 18} width={140} height={36} rx={6} className={isSel ? 'fill-info-wash' : 'fill-card'} stroke="currentColor" strokeOpacity={isSel ? 0.9 : 0.4} />
+                                <text x={p.x} y={p.y - 2} textAnchor="middle" className="fill-current text-[10px] font-mono">{String(n.kind ?? 'node').slice(0, 20)}</text>
+                                <text x={p.x} y={p.y + 11} textAnchor="middle" className="fill-current text-[9px] font-mono">{String(n.label || n.id || '').slice(0, 24)}</text>
+                              </g>
+                            );
+                          })}
+                        </svg>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {selectedNode && (
                   <div className="rounded-row border border-info-edge bg-card p-3 space-y-1.5 text-caption">
                     <div className="flex items-center justify-between gap-2">
