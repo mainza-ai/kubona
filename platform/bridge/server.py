@@ -5,6 +5,7 @@ and live scientific literature grounding.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import logging
@@ -45,6 +46,26 @@ logger = logging.getLogger("kubona-bridge")
 _HEAVY_COMPUTE_SEM = threading.Semaphore(
     max(1, int(os.getenv("KUBONA_BRIDGE_HEAVY_CONCURRENCY", "6")))
 )
+
+
+def _trim_after_compute(fn):
+    """D-03: always trim the simulation arena after a compute RPC.
+
+    Applies on success and on error (the RPC returns a structured failure
+    envelope rather than raising). A trim failure never masks the RPC outcome.
+    """
+
+    @functools.wraps(fn)
+    def wrapped(self, request, context):
+        try:
+            return fn(self, request, context)
+        finally:
+            try:
+                trim_memory()
+            except Exception:  # noqa: BLE001 - trimming must never mask the result
+                pass
+
+    return wrapped
 
 
 # Workflow gateway scopes (least privilege for bridge-executed workflows).
@@ -305,6 +326,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
     # fail-closed by Go callers) is their honest failure mode; wrapping
     # GroundLiterature to return empty records would read an outage as
     # "no literature found". Each wrapped handler keeps its own envelope.
+    @_trim_after_compute
     def ExecuteCircuit(self, request, context):
         logger.info(f"ExecuteCircuit called for Job {request.job_id}")
         try:
@@ -359,6 +381,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             hardware_job_id=res.get("hardware_job_id") or "",
         )
 
+    @_trim_after_compute
     def CutCircuit(self, request, context):
         logger.info(f"CutCircuit called with max_qubits={request.max_subcircuit_qubits}")
         try:
@@ -967,6 +990,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             evidence_mode=str(res.get("simulation_mode") or "classical_expm"),
         )
 
+    @_trim_after_compute
     def MitigateCircuit(self, request, context):
         import json as _json
         logger.info(f"MitigateCircuit called with method={request.method}")
@@ -1074,6 +1098,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 error_message=f"manuscript composition failed: {e}",
             )
 
+    @_trim_after_compute
     def RunExperiment(self, request, context):
         """Execute a bounded real experiment (VQE/PES) in this compute plane.
 
@@ -2625,6 +2650,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             result_json=_json.dumps(result),
         )
 
+    @_trim_after_compute
     def RunWorkflowStep(self, request, context):
         """Execute exactly one non-job workflow step for the Go orchestrator.
 
@@ -2755,6 +2781,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 compensations_planned_json="",
             )
 
+    @_trim_after_compute
     def WorkflowRun(self, request, context):
         import json as _json
 
