@@ -148,3 +148,43 @@ func TestQuantumBackendsListsAllProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestHarnessBackendAppliesToExperimentRail(t *testing.T) {
+	srv, cleanup := setupTestServer(t)
+	defer cleanup()
+	if code, body := quantumPut(t, srv, map[string]any{
+		"default_backend":  "local-simulator",
+		"harness_backends": map[string]any{"vqe": "qiskit-aer-simulator"},
+	}, "test-token"); code != http.StatusOK {
+		t.Fatalf("settings PUT = %d %+v", code, body)
+	}
+	sid := createLensTestSession(t, srv, 100.0)
+	raw, _ := json.Marshal(map[string]any{
+		"session_id": sid,
+		"kind":       "vqe",
+		"spec":       map[string]any{"kind": "vqe", "molecule": "H2"},
+		"budget_usd": 0.01,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/experiments", bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer test-token")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("experiment = %d %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Job struct {
+			ParamsJSON json.RawMessage `json:"params_json"`
+		} `json:"job"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	var params map[string]any
+	if err := json.Unmarshal(resp.Job.ParamsJSON, &params); err != nil {
+		t.Fatalf("params: %v", err)
+	}
+	if params["requested_backend"] != "qiskit-aer-simulator" {
+		t.Fatalf("harness override not applied: %+v", params)
+	}
+}
