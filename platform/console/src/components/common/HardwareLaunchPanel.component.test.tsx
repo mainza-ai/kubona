@@ -99,6 +99,10 @@ describe('HardwareLaunchPanel in a real browser', () => {
     });
 
     await screen.getByRole('button', { name: 'Sign & launch' }).click();
+    await screen.getByRole('textbox', { name: /to confirm/ }).fill('launch');
+    const launchConfirm = screen.getByRole('button', { name: 'Sign and launch' });
+    await expect.poll(() => (launchConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await launchConfirm.click();
     await expect.poll(() => document.body.textContent).toContain('vendor-1');
 
     const verifyCall = calls.find((c) => c.path === '/api/mandates/verify')!;
@@ -151,6 +155,10 @@ describe('HardwareLaunchPanel in a real browser', () => {
     });
 
     await screen.getByRole('button', { name: 'Sign & launch' }).click();
+    await screen.getByRole('textbox', { name: /to confirm/ }).fill('launch');
+    const launchConfirm = screen.getByRole('button', { name: 'Sign and launch' });
+    await expect.poll(() => (launchConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await launchConfirm.click();
     await expect.poll(() => document.body.textContent).toContain('vendor-vqe');
 
     const launchCall = calls.find((c) => c.path === '/api/experiments/vqe/hardware')!;
@@ -204,6 +212,10 @@ describe('HardwareLaunchPanel in a real browser', () => {
     });
 
     await screen.getByRole('button', { name: 'Sign & launch' }).click();
+    await screen.getByRole('textbox', { name: /to confirm/ }).fill('launch');
+    const launchConfirm = screen.getByRole('button', { name: 'Sign and launch' });
+    await expect.poll(() => (launchConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await launchConfirm.click();
     await expect.poll(() => document.body.textContent).toContain('vendor-pes');
 
     const verifyCall = calls.find((c) => c.path === '/api/mandates/verify')!;

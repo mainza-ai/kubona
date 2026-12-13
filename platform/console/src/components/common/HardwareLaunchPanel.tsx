@@ -22,6 +22,7 @@ import { publishInvalidation } from '@/domain/invalidation';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { Job } from '@/types';
 
 const FRONTIER_QEM_OPTIONS = [
@@ -67,6 +68,7 @@ export function HardwareLaunchPanel({
   const [preparedFingerprint, setPreparedFingerprint] = useState<string | null>(null);
   const [launched, setLaunched] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmLaunch, setConfirmLaunch] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const mountedRef = React.useRef(true);
   const cancelPollRef = React.useRef(false);
@@ -287,7 +289,7 @@ export function HardwareLaunchPanel({
         <Button size="compact" variant="secondary" onClick={() => void prepare()} disabled={busy || !canPrepare}>
           <Radio className="w-3.5 h-3.5" /> Prepare binding
         </Button>
-        <Button size="compact" variant="primary" onClick={() => void signAndLaunch()} disabled={busy || !canSign}>
+        <Button size="compact" variant="primary" onClick={() => setConfirmLaunch(true)} disabled={busy || !canSign}>
           <KeyRound className="w-3.5 h-3.5" /> Sign &amp; launch
         </Button>
         {busy && launched && (
@@ -352,6 +354,21 @@ export function HardwareLaunchPanel({
           {jobStatusLabel(launched.status) === 'OUTCOME_UNKNOWN' && <div className="text-warning-ink">outcome unknown — the vendor was not confirmed, and the reservation is held</div>}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmLaunch}
+        title="Sign and launch on hardware?"
+        body={`This signs a spend mandate up to $${Number(maxBudget).toFixed(2)} and reserves it before any QPU batch on ${backend.trim() || 'the selected backend'}. Vendor price is not exposed before dispatch; the reservation is a ceiling, not a bill.`}
+        requireText="launch"
+        confirmLabel="Sign and launch"
+        danger
+        busy={busy}
+        error={note}
+        onCancel={() => setConfirmLaunch(false)}
+        onConfirm={async () => {
+          setConfirmLaunch(false);
+          await signAndLaunch();
+        }}
+      />
     </div>
   );
 }
