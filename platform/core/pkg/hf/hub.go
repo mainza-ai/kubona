@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"database/sql"
+
 	"github.com/google/uuid"
 	"github.com/mainza-ai/kubona/core/pkg/version"
 )
@@ -86,6 +88,7 @@ type HubClient struct {
 	resolveBase string
 	mu          sync.RWMutex
 	tasks       map[string]*HFDownloadTask
+	db          *sql.DB
 }
 
 // DefaultModelsDir resolves the model storage directory: ~/.kubona/models,
@@ -114,6 +117,69 @@ func NewHubClient(storageDir string) *HubClient {
 	}
 	c.scanLocalModels()
 	return c
+}
+
+// NewHubClientWithDB persists download tasks in SQLite so a restart keeps the
+// task id, status, local path and SHA-256. An interrupted transfer is reported
+// as such (its .part file is retained) instead of disappearing or claiming
+// success.
+func NewHubClientWithDB(storageDir string, db *sql.DB) *HubClient {
+	c := NewHubClient(storageDir)
+	c.db = db
+	if db != nil {
+		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS hf_downloads (
+			task_id TEXT PRIMARY KEY,
+			repo_id TEXT NOT NULL,
+			filename TEXT NOT NULL,
+			status TEXT NOT NULL,
+			data_json TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`)
+		c.loadPersistedTasks()
+	}
+	return c
+}
+
+func (c *HubClient) loadPersistedTasks() {
+	if c.db == nil {
+		return
+	}
+	rows, err := c.db.Query(`SELECT data_json FROM hf_downloads ORDER BY updated_at ASC`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for rows.Next() {
+		var raw string
+		if rows.Scan(&raw) != nil {
+			continue
+		}
+		var t HFDownloadTask
+		if json.Unmarshal([]byte(raw), &t) != nil || t.TaskID == "" {
+			continue
+		}
+		if t.Status == "downloading" || t.Status == "pending" {
+			t.Status = "interrupted"
+			t.Error = "daemon restarted before completion; .part retained for a retry"
+		}
+		c.tasks[t.TaskID] = &t
+	}
+}
+
+func (c *HubClient) persistTask(task *HFDownloadTask) {
+	if c.db == nil || task == nil {
+		return
+	}
+	raw, err := json.Marshal(task)
+	if err != nil {
+		return
+	}
+	_, _ = c.db.Exec(`INSERT INTO hf_downloads (task_id, repo_id, filename, status, data_json, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(task_id) DO UPDATE SET status = excluded.status, data_json = excluded.data_json, updated_at = excluded.updated_at`,
+		task.TaskID, task.RepoID, task.Filename, task.Status, string(raw), time.Now().UTC().Format(time.RFC3339))
 }
 
 // scanLocalModels indexes completed weight files already on disk under storageDir
@@ -331,12 +397,31 @@ func (c *HubClient) SearchModels(ctx context.Context, query, library string, lim
 		}
 
 		var quants []HFModelQuantization
+		isMLXRepo := strings.Contains(strings.ToLower(item.ID), "mlx")
+		for _, tag := range item.Tags {
+			if strings.EqualFold(tag, "mlx") {
+				isMLXRepo = true
+			}
+		}
 		for _, s := range item.Siblings {
-			if strings.HasSuffix(strings.ToLower(s.RFilename), ".gguf") {
+			lower := strings.ToLower(s.RFilename)
+			if strings.Contains(s.RFilename, "/") || strings.Contains(s.RFilename, "\\") {
+				continue
+			}
+			qType := ""
+			switch {
+			case strings.HasSuffix(lower, ".gguf"):
+				qType = inferQuantType(s.RFilename)
+			case isMLXRepo && strings.HasSuffix(lower, ".safetensors"):
+				qType = "MLX-SAFETENSORS"
+			case isMLXRepo && (lower == "config.json" || lower == "tokenizer.json" || lower == "tokenizer_config.json"):
+				qType = "MLX-CONFIG"
+			}
+			if qType != "" {
 				quants = append(quants, HFModelQuantization{
 					Filename:    s.RFilename,
 					SizeBytes:   s.Size,
-					QuantType:   inferQuantType(s.RFilename),
+					QuantType:   qType,
 					DownloadURL: fmt.Sprintf("https://huggingface.co/%s/resolve/main/%s", item.ID, s.RFilename),
 				})
 			}
@@ -533,6 +618,8 @@ func (c *HubClient) StartDownload(repoID, filename string) (*HFDownloadTask, err
 	}
 
 	c.tasks[taskID] = task
+	snapshot := *task
+	c.persistTask(&snapshot)
 
 	// Snapshot before the worker can mutate: callers must never share
 	// memory with the stored task (race detector proved they do).
@@ -598,6 +685,8 @@ func (c *HubClient) setTerminal(task *HFDownloadTask, status, errMsg string) {
 		task.ProgressPercent = 100.0
 		task.CompletedAt = time.Now().Unix()
 	}
+	snapshot := *task
+	c.persistTask(&snapshot)
 }
 
 func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseURL string) {
@@ -762,6 +851,9 @@ func (c *HubClient) DeleteDownload(taskID string) error {
 		}
 	}
 	delete(c.tasks, taskID)
+	if c.db != nil {
+		_, _ = c.db.Exec(`DELETE FROM hf_downloads WHERE task_id = ?`, taskID)
+	}
 	return nil
 }
 
