@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { fetchVaultLeases, hasOperatorBearer, issueVaultLease, revokeVaultLease, type VaultLease } from '@/lib/api';
 import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 import { Button } from '@/components/ui/Button';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Field } from '@/components/ui/Forms';
 
 // Short-lived provider-secret lease UI. No secret value is ever returned by
@@ -15,6 +16,7 @@ export function VaultLeasePanel({ sessionId }: { sessionId?: string }) {
   const [leases, setLeases] = useState<VaultLease[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const authPhase = useAuthPhase();
   const multiLabRequired = useMultiLabAuthRequired();
   const authBlocked = multiLabRequired && authPhase !== 'authenticated' && !hasOperatorBearer();
@@ -84,7 +86,7 @@ export function VaultLeasePanel({ sessionId }: { sessionId?: string }) {
           <div>id {lease.lease_id}</div>
           <div>scope {lease.scope} · ttl {lease.ttl_seconds}s · expires {lease.expires_at}</div>
           <div className="text-muted break-all">sig {lease.lease_signature.slice(0, 24)}…</div>
-          <Button size="compact" danger onClick={() => void revoke(lease.lease_id)} disabled={busy} className="mt-1">Revoke lease</Button>
+          <Button size="compact" danger onClick={() => setConfirmRevoke(lease.lease_id)} disabled={busy} className="mt-1">Revoke lease</Button>
         </div>
       )}
       {leases.length > 0 && (
@@ -97,7 +99,7 @@ export function VaultLeasePanel({ sessionId }: { sessionId?: string }) {
                   {item.scope} · {item.lease_id.slice(0, 10)} · {isValid ? 'active' : 'expired/revoked'}
                 </span>
                 {isValid && (
-                  <Button size="compact" danger onClick={() => void revoke(item.lease_id)} disabled={busy}>
+                  <Button size="compact" danger onClick={() => setConfirmRevoke(item.lease_id)} disabled={busy}>
                     Revoke
                   </Button>
                 )}
@@ -106,6 +108,21 @@ export function VaultLeasePanel({ sessionId }: { sessionId?: string }) {
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={confirmRevoke !== null}
+        title="Revoke this vault lease?"
+        body="Revocation is safety-reducing: the lease receipt stops authorizing secret access. Any consumer holding it must obtain a new lease."
+        confirmLabel="Confirm revoke"
+        danger
+        busy={busy}
+        error={notice}
+        onCancel={() => setConfirmRevoke(null)}
+        onConfirm={async () => {
+          const id = confirmRevoke;
+          setConfirmRevoke(null);
+          if (id) await revoke(id);
+        }}
+      />
       {notice && <p role="status" className="text-[12px] text-text">{notice}</p>}
     </div>
   );
