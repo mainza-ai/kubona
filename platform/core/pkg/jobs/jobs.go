@@ -49,6 +49,9 @@ var knownJobTypes = map[string]bool{
 	"hardware_experiment": true, "hardware_pes": true, "qaoa_hardware": true, "spin_chain_hardware": true,
 	"qec_code_eval": true, "qec_distance": true, "qec_memory_sim": true,
 	"qec_campaign_b": true, "qec_campaign_a": true, "qec_magic_state_search": true,
+	// C-03: math/ml/advantage mission steps are ledger jobs delegated to the
+	// bridge mission_step worker (same result contract as the old direct path).
+	"mission_step": true,
 }
 
 // VendorReachableJobTypes is the single list of job types whose dispatch
@@ -1172,7 +1175,7 @@ func (r *Runner) executeJob(j *Job) {
 				execErr = fmt.Errorf("experiment stream returned no success result: %s", string(resultData))
 			}
 
-		case "vqe_run", "geometry_optimization", "vqe_repeats", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search":
+		case "vqe_run", "geometry_optimization", "vqe_repeats", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search", "mission_step":
 			// The bridge owns the PySCF/Qiskit experiment runner; the Go
 			// worker owns the ledger job, budget, and settlement. The params
 			// object is the versioned experiment spec.
