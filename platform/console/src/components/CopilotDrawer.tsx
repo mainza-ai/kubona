@@ -337,7 +337,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
           >
             <div className="text-[12px] font-code text-warning">NO PROPOSAL — MODEL UNREACHABLE OR UNCONFIGURED</div>
             <p className="text-[12px] text-label-secondary">
-              Nothing was dispatched. Classical paths still work: open Autonomy Cockpit → Simulate Offline (needs a campaign with QASM), or ask about H₂ / LiH / BeH₂ / VQE for server-side scaffolding.
+              Nothing was dispatched. Classical paths still work: open Guardrails → Simulate Offline (needs a campaign with QASM), or ask about H₂ / LiH / BeH₂ / VQE for server-side scaffolding.
             </p>
           </div>
         );
