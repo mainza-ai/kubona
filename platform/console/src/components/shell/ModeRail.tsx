@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Image from 'next/image';
 import { BadgeCheck, Inbox, LayoutDashboard, Lock, Network, Settings, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -54,14 +53,8 @@ export function ModeRail({
     <aside aria-label="Primary modes" className="relative z-30 w-14 lg:w-16 h-full flex flex-col items-center justify-between py-5 border-r border-border bg-chrome shrink-0">
       <div className="flex flex-col items-center gap-6">
         <div title="Kubona — sovereign research console" className="flex items-center justify-center">
-          <Image
-            src="/assets/milimo_kubona_logo.png"
-            alt="Kubona"
-            width={40}
-            height={34}
-            priority
-            className="h-9 w-auto object-contain"
-          />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/assets/milimo_kubona_logo.png" alt="Kubona" width={40} height={34} className="h-9 w-auto object-contain" />
         </div>
 
         <div className="w-6 h-[1px] bg-border-strong" />

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import Image from 'next/image';
 import { X, ShieldCheck, Cpu,  Lock,  Sparkles } from 'lucide-react';
 import { useFocusTrap } from '@/lib/useFocusTrap';
 
@@ -71,14 +70,8 @@ export function AboutLabModal({ isOpen, onClose }: AboutLabModalProps) {
           {/* Brand Identity Hero: Crest + Name */}
           <div className="flex items-start space-x-5">
             <div className="relative w-24 h-24 rounded-card overflow-hidden ring-1 ring-border-strong shadow-xl bg-field shrink-0">
-              <Image
-                src="/assets/milimo_kubona_logo.png"
-                alt="Kubona logo"
-                fill
-                sizes="96px"
-                className="object-contain p-1"
-                priority
-              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/assets/milimo_kubona_logo.png" alt="Kubona logo" className="absolute inset-0 h-full w-full object-contain p-1" />
             </div>
 
             <div className="flex-1 space-y-1">
