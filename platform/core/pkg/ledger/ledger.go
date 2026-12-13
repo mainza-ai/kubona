@@ -112,7 +112,7 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 27
+const CurrentSchemaVersion = 28
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -609,6 +609,19 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		proposal_json TEXT NOT NULL DEFAULT '{}',
 		updated_at DATETIME NOT NULL
 	);
+
+	-- E-12: job/result annotations (status lifecycle open|addressed|verified|dismissed).
+	CREATE TABLE IF NOT EXISTS job_annotations (
+		annotation_id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL,
+		job_id TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'open',
+		body TEXT NOT NULL,
+		author TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_job_annotations_job ON job_annotations(session_id, job_id, created_at DESC);
 
 	CREATE INDEX IF NOT EXISTS idx_chat_session ON chat_messages(session_id);
 	CREATE INDEX IF NOT EXISTS idx_jobs_session ON jobs(session_id);
