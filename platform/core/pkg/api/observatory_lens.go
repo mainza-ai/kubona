@@ -488,6 +488,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 	}
 	// Attribution registry for webhook deliveries (best-effort).
 	lensOpSessions.Store(opResult.OperationID, req.SessionID)
+	_ = s.ledger.UpsertLensOperation(opResult.OperationID, req.SessionID, taskType, "dispatched", nil)
 
 	// 8. Commit immutable provenance annotation to the Merkle ledger. A
 	// ledger failure after dispatch is durably spooled; the response then
