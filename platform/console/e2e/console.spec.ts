@@ -208,6 +208,7 @@ test.describe('Kubona console against the real local stack', () => {
     // registry: plan only, no execution.
     await page.getByTestId('dock-mesh').click();
     await page.getByRole('button', { name: 'Guardrails' }).click();
+    await page.getByRole('button', { name: 'Autoresearch & Workflows' }).click();
     await expect(page.getByText('Workflow planner / runner')).toBeVisible();
     await page.getByRole('button', { name: 'Plan (dry run)' }).click();
     await expect(page.getByText(/dry_run true · steps 1/)).toBeVisible();
@@ -217,6 +218,7 @@ test.describe('Kubona console against the real local stack', () => {
     await ensureOperatorLoggedIn(page);
     await page.getByTestId('dock-mesh').click();
     await page.getByRole('button', { name: 'Guardrails' }).click();
+    await page.getByRole('button', { name: 'Autoresearch & Workflows' }).click();
     await expect(page.getByText('Workflow planner / runner')).toBeVisible();
     const workflow = {
       name: 'e2e-agent-workflow',

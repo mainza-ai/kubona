@@ -31,6 +31,20 @@ test.describe('visual regression on every surface', () => {
       const tolerance = surface === 'arena' ? 0.04 : 0.02;
       test(`${name} desktop dark`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
+        if (surface === 'proofs' && tab === 'tab=tribunal') {
+          await page.route('**/api/sessions/*/messages', (route) => route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ messages: [{ id: 'm1', session_id: 'perf-session', role: 'assistant', content: '', created_at: '2026-12-01T00:00:00Z', tribunal: {
+              target: 'H2', molecule: 'H2', consensus_passed: true, synthesis: 'Consensus reached on the measured anchor.',
+              turns: [
+                { turn_index: 1, role: 'ansatz_scout', name: 'Ansatz Scout', content: 'Use a 1-CZ Givens ansatz.', verdict: 'corroborated' },
+                { turn_index: 2, role: 'disconfirmation_officer', name: 'Disconfirmation', content: 'Check the shot-noise floor.', verdict: 'corroborated' },
+                { turn_index: 3, role: 'device_auditor', name: 'Device Auditor', content: 'Calibration is fresh.', verdict: 'corroborated' },
+                { turn_index: 4, role: 'epistemic_scribe', name: 'Scribe', content: 'Record the consensus.', verdict: 'corroborated' },
+              ],
+            } }] }),
+          }));
+        }
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(`/${query}`);
         await expect(page.locator('#kubona-main')).toBeVisible();
@@ -40,6 +54,20 @@ test.describe('visual regression on every surface', () => {
       });
       test(`${name} desktop light`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
+        if (surface === 'proofs' && tab === 'tab=tribunal') {
+          await page.route('**/api/sessions/*/messages', (route) => route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ messages: [{ id: 'm1', session_id: 'perf-session', role: 'assistant', content: '', created_at: '2026-12-01T00:00:00Z', tribunal: {
+              target: 'H2', molecule: 'H2', consensus_passed: true, synthesis: 'Consensus reached on the measured anchor.',
+              turns: [
+                { turn_index: 1, role: 'ansatz_scout', name: 'Ansatz Scout', content: 'Use a 1-CZ Givens ansatz.', verdict: 'corroborated' },
+                { turn_index: 2, role: 'disconfirmation_officer', name: 'Disconfirmation', content: 'Check the shot-noise floor.', verdict: 'corroborated' },
+                { turn_index: 3, role: 'device_auditor', name: 'Device Auditor', content: 'Calibration is fresh.', verdict: 'corroborated' },
+                { turn_index: 4, role: 'epistemic_scribe', name: 'Scribe', content: 'Record the consensus.', verdict: 'corroborated' },
+              ],
+            } }] }),
+          }));
+        }
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.addInitScript(() => window.localStorage.setItem('kubona.appearance.mode', 'light'));
         await page.goto(`/${query}`);
@@ -50,6 +78,20 @@ test.describe('visual regression on every surface', () => {
       });
       test(`${name} mobile dark`, async ({ page }) => {
         await mockApi(page, { loops: 1, jobs: 1, obligations: 1 });
+        if (surface === 'proofs' && tab === 'tab=tribunal') {
+          await page.route('**/api/sessions/*/messages', (route) => route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ messages: [{ id: 'm1', session_id: 'perf-session', role: 'assistant', content: '', created_at: '2026-12-01T00:00:00Z', tribunal: {
+              target: 'H2', molecule: 'H2', consensus_passed: true, synthesis: 'Consensus reached on the measured anchor.',
+              turns: [
+                { turn_index: 1, role: 'ansatz_scout', name: 'Ansatz Scout', content: 'Use a 1-CZ Givens ansatz.', verdict: 'corroborated' },
+                { turn_index: 2, role: 'disconfirmation_officer', name: 'Disconfirmation', content: 'Check the shot-noise floor.', verdict: 'corroborated' },
+                { turn_index: 3, role: 'device_auditor', name: 'Device Auditor', content: 'Calibration is fresh.', verdict: 'corroborated' },
+                { turn_index: 4, role: 'epistemic_scribe', name: 'Scribe', content: 'Record the consensus.', verdict: 'corroborated' },
+              ],
+            } }] }),
+          }));
+        }
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(`/${query}`);
         await expect(page.locator('#kubona-main')).toBeVisible();

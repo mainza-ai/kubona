@@ -368,7 +368,7 @@ test.describe('real experiment scenarios', () => {
     await expect(list.getByText(missionId)).toBeVisible({ timeout: 30_000 });
     await expect(list.getByText(/Ed25519 verified/)).toBeVisible();
     await expect(list.getByText(/measured spend \$0\.00/)).toBeVisible();
-    await expect(list.getByText(/committed not committed/)).toBeVisible();
+    await expect(list.getByText(/committed \$0\.00/)).toBeVisible();
   });
 
   test('live copilot uses the structured run_experiment tool for a VQE request', async ({ page }) => {
