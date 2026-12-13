@@ -171,7 +171,6 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           p_physical: r.p_physical > 0 ? r.p_physical : 0.003,
           rounds: r.rounds > 0 ? r.rounds : 2,
           basis: r.basis || 'z',
-          rung0_to_3_passed: true,
           n: r.n,
           k: r.k,
           d_proved: r.d_proved ?? 0,
