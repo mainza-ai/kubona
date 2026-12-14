@@ -1,13 +1,21 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import {
   computeCanonicalPayload,
   canonicalJobBinding,
   createSignedSpendMandate,
+  createSignedSpendMandateWithCustody,
+  peekSessionPubkeyHex,
   verifySpendMandateLocally,
   signLoginChallenge,
+  signLoginChallengeWithCustody,
+  signDiscoveryClaimWithCustody,
+  signManuscriptWithCustody,
   verifyMissionReportLocally,
   type SpendMandate,
 } from './mandates';
+import * as custody from './custody';
 import * as ed from '@noble/ed25519';
 
 // Cross-language fixture: produced once with @noble/ed25519 over the exact
@@ -170,5 +178,118 @@ describe('verifyMissionReportLocally (P0.3 cryptographic mission report verifica
     const otherPubHex = ed.etc.bytesToHex(ed.getPublicKey(ed.etc.hexToBytes('33'.repeat(32))));
     const res = verifyMissionReportLocally(rep, otherPubHex);
     expect(res.status).toBe('invalid');
+  });
+
+  it('returns unsigned for null or unsigned reports and invalid for malformed signatures', () => {
+    expect(verifyMissionReportLocally(null)).toEqual({ status: 'unsigned' });
+    expect(verifyMissionReportLocally({ signed: false })).toEqual({ status: 'unsigned' });
+    expect(verifyMissionReportLocally({ signed: true, signer_pubkey_hex: 'ab', signature_hex: 'cd' })).toEqual({
+      status: 'invalid',
+      reason: 'missing or malformed Ed25519 signature/pubkey',
+    });
+  });
+
+  it('verifies nested objects/arrays, report_sha256, and historical Go HTML-escaped <, >, & payloads', () => {
+    const payload = {
+      domain: 'qec',
+      goal: 'check LER < 1e-3 & fidelity > 0.99',
+      meta: { b: 2, a: 1, omitted: undefined },
+      steps: [{ z: 1, a: 0 }],
+    };
+    // Canonical JSON with nested sorted keys
+    const rawJson = JSON.stringify({
+      domain: 'qec',
+      goal: 'check LER < 1e-3 & fidelity > 0.99',
+      meta: { a: 1, b: 2 },
+      steps: [{ a: 0, z: 1 }],
+    });
+    const escapedJson = rawJson
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026');
+    const escapedBytes = new TextEncoder().encode(escapedJson);
+    const escapedHash = bytesToHex(sha256(escapedBytes));
+    const escapedSig = ed.etc.bytesToHex(ed.sign(escapedBytes, secretKey));
+
+    const verifiedEscaped = verifyMissionReportLocally({
+      ...payload,
+      signed: true,
+      signer_pubkey_hex: pubHex,
+      signature_hex: escapedSig,
+      report_sha256: escapedHash,
+    });
+    expect(verifiedEscaped).toEqual({
+      status: 'verified',
+      pubkeyHex: pubHex,
+      sha256: escapedHash,
+      keyPinned: false,
+    });
+
+    // SHA-256 mismatch path
+    const badHash = verifyMissionReportLocally({
+      ...payload,
+      signed: true,
+      signer_pubkey_hex: pubHex,
+      signature_hex: escapedSig,
+      report_sha256: 'ff'.repeat(32),
+    });
+    expect(badHash).toEqual({ status: 'invalid', reason: 'report SHA-256 mismatch' });
+
+    // Malformed hex throws inside try/catch
+    const badHex = verifyMissionReportLocally({
+      mission_id: 'm1',
+      signed: true,
+      signer_pubkey_hex: 'z'.repeat(64),
+      signature_hex: 'z'.repeat(128),
+    });
+    expect(badHex).toEqual({ status: 'invalid', reason: 'signature verification threw' });
+  });
+});
+
+describe('mandate validation, session pubkey, and custody signers', () => {
+  it('validates required fields and handles malformed hex in verifySpendMandateLocally', () => {
+    expect(() => createSignedSpendMandate({ tenantId: '', jobHash: 'j', maxBudgetUsd: 5 })).toThrow(/tenant_id/);
+    expect(() => createSignedSpendMandate({ tenantId: 't', jobHash: ' ', maxBudgetUsd: 5 })).toThrow(/job_hash/);
+    expect(() => createSignedSpendMandate({ tenantId: 't', jobHash: 'j', maxBudgetUsd: 0 })).toThrow(/maxBudgetUsd/);
+    expect(() => createSignedSpendMandate({ tenantId: 't', jobHash: 'j', maxBudgetUsd: Number.NaN })).toThrow(/maxBudgetUsd/);
+
+    expect(peekSessionPubkeyHex()).toMatch(/^[0-9a-f]{64}$/);
+    expect(verifySpendMandateLocally({
+      tenant_id: 't',
+      job_hash: 'j',
+      max_budget_usd: 1,
+      expiry_timestamp: '2030-01-01T00:00:00Z',
+      public_key_hex: 'not-hex',
+      signature_hex: 'not-hex',
+    })).toBe(false);
+  });
+
+  it('signs login challenges, spend mandates, discovery claims, and manuscripts via custody', async () => {
+    const spy = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
+      publicKeyHex: 'aa'.repeat(32),
+      signature: new Uint8Array(64).fill(7),
+    });
+    try {
+      const login = await signLoginChallengeWithCustody('nonce-1');
+      expect(login.pubkey_hex).toBe('aa'.repeat(32));
+      expect(login.signature_hex).toBe('07'.repeat(64));
+
+      await expect(createSignedSpendMandateWithCustody({ tenantId: '', jobHash: 'j', maxBudgetUsd: 1 })).rejects.toThrow(/tenant_id/);
+      await expect(createSignedSpendMandateWithCustody({ tenantId: 't', jobHash: '', maxBudgetUsd: 1 })).rejects.toThrow(/job_hash/);
+      await expect(createSignedSpendMandateWithCustody({ tenantId: 't', jobHash: 'j', maxBudgetUsd: -1 })).rejects.toThrow(/maxBudgetUsd/);
+
+      const mandate = await createSignedSpendMandateWithCustody({ tenantId: 't1', jobHash: 'h1', maxBudgetUsd: 4.5, ttlSeconds: 60 });
+      expect(mandate.public_key_hex).toBe('aa'.repeat(32));
+      expect(mandate.signature_hex).toBe('07'.repeat(64));
+
+      const claim = await signDiscoveryClaimWithCustody('c1', 'sha1', 'gates1');
+      expect(claim.operator_pubkey_hex).toBe('aa'.repeat(32));
+
+      const ms = await signManuscriptWithCustody(' s1 ', ' m1 ', ' hash1 ', ' 2030-01-01T00:00:00.123Z ');
+      expect(ms.expiry).toBe('2030-01-01T00:00:00Z');
+      expect(ms.signer_pubkey_hex).toBe('aa'.repeat(32));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -62,4 +62,57 @@ describe('Inspector jobs states', () => {
     );
     expect(screen.container.textContent ?? '').toBeTruthy();
   });
+
+  it('loads and posts durable scientific annotations for a selected job object', async () => {
+    let postFail = false;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes('/annotations') && (init.method ?? 'GET') === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            annotations: [{ annotation_id: 'a1', author: 'operator', status: 'active', body: 'Initial check' }],
+          }),
+        };
+      }
+      if (url.includes('/annotations') && init.method === 'POST') {
+        if (postFail) {
+          return { ok: false, status: 400, json: async () => ({ message: 'annotation refused' }) };
+        }
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            annotation: { annotation_id: 'a2', author: 'operator', status: 'active', body: 'Confirmed FCI match' },
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+
+    const selected = {
+      id: 'job-1',
+      kind: 'job',
+      title: 'H2 VQE',
+      subtitle: 'COMPLETED',
+      ref: { domain: 'job', id: 'job-1' },
+      facts: [{ label: 'Status', value: 'COMPLETED' }],
+    } as never;
+    const screen = await render(
+      <Inspector open tab="details" onTab={() => {}} onClose={() => {}} campaign={campaign} selectedObject={selected} jobs={[job]} copilot={<div />} />,
+    );
+    await expect.element(screen.getByText('Initial check')).toBeVisible();
+
+    const input = screen.getByLabelText('Add job annotation');
+    await userEvent.fill(input, 'Confirmed FCI match');
+    await userEvent.click(screen.getByRole('button', { name: 'Annotate' }));
+    await expect.element(screen.getByText('Confirmed FCI match')).toBeVisible();
+
+    postFail = true;
+    await userEvent.fill(input, 'Will fail');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('alert')).toBeVisible();
+    vi.unstubAllGlobals();
+  });
 });

@@ -126,7 +126,7 @@ func TestMissionRunInActModeAfterApprovedStep(t *testing.T) {
 	// Switch execute stage to act mode and run a multi-step loop without plan_id:
 	// must NOT trip over the previously consumed approved_plan_id or return 500.
 	if w := doJSON(t, srv, http.MethodPut, "/api/sessions/"+sid+"/autonomy", "op-token", map[string]any{
-		"stages": map[string]string{"hypothesize": "act", "plan": "act", "execute": "act", "collapse": "act"},
+		"stages":             map[string]string{"hypothesize": "act", "plan": "act", "execute": "act", "collapse": "act"},
 		"max_act_budget_usd": 1.0,
 	}); w.Code != http.StatusOK {
 		t.Fatalf("autonomy act = %d %s", w.Code, w.Body.String())

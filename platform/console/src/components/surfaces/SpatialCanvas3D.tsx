@@ -18,6 +18,8 @@ import { CampaignState } from '@/types';
 import { admetGeometry, builtinGeometry, builtinKey, type MoleculeGeometry } from '@/lib/molecule-geometry';
 import { QecLerTerrain } from './QecLerTerrain';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Forms';
 import { fmtFixed } from '@/lib/guards';
 import {
   appendLedgerEvent,
@@ -1528,13 +1530,13 @@ export function SpatialCanvas3D({
     return (
       <div className="relative flex-1 my-4 space-y-2" data-testid="qec-observatory-mode">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <button
-            type="button"
+          <Button
+            size="compact"
+            variant="secondary"
             onClick={() => setObservatoryOverride('molecule')}
-            className="rounded-chip border border-border bg-surface px-2.5 py-1 text-caption font-medium text-label-secondary hover:text-text"
           >
             Switch to 3D Molecular Geometry
-          </button>
+          </Button>
         </div>
         <QecLerTerrain sessionId={campaign?.session_id} target={targetSystem} />
       </div>
@@ -1767,18 +1769,17 @@ export function SpatialCanvas3D({
             </button>
           </div>
           {vaultJobs.length > 0 && (
-            <select
-              aria-label="Settled measurement job for Vault evaluation"
+            <Select
+              label="Settled measurement job for Vault evaluation"
+              hideLabel
               value={selectedVaultJobId}
               onChange={(e) => setSelectedVaultJobId(e.target.value)}
-              className="mt-2 w-full rounded-control-compact bg-field border border-border px-2 py-1 text-[12px] font-code text-text"
-            >
-              {vaultJobs.map((j) => (
-                <option key={j.id} value={j.id} className="bg-surface text-text">
-                  {j.molecule} · {fmtFixed(j.energy, 5)} Ha ({j.id.slice(0, 8)})
-                </option>
-              ))}
-            </select>
+              options={vaultJobs.map((j) => ({
+                value: j.id,
+                label: `${j.molecule} · ${fmtFixed(j.energy, 5)} Ha (${j.id.slice(0, 8)})`,
+              }))}
+              className="mt-2 font-code"
+            />
           )}
           <button
             onClick={handleEvaluateLatest}

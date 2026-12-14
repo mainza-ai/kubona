@@ -787,9 +787,14 @@ export function ExperimentPanel({
                 <label className="space-y-1">PES r max (Å)
                   <input aria-label="PES r max" value={rMax} onChange={(e) => setRMax(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
                 </label>
-                <label className="space-y-1">PES steps
-                  <input aria-label="PES steps" type="number" min={2} max={20} value={pesSteps} onChange={(e) => setPesSteps(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
-                </label>
+                <Field
+                  label="PES steps"
+                  type="number"
+                  min={2}
+                  max={20}
+                  value={pesSteps}
+                  onChange={(e) => setPesSteps(e.target.value)}
+                />
               </>
             )}
             {(kind === 'vqe' || kind === 'pes') && molecule !== 'custom' && (

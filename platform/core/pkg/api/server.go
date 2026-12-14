@@ -1274,8 +1274,8 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"provenance/verify_ledger",
 			"cost/estimate_job",
 		},
-		"disk":              disk,
-		"harnesses":         harnesses,
+		"disk":      disk,
+		"harnesses": harnesses,
 		"budget": map[string]any{
 			"turn_context_runes":    budget.TurnContextRunes,
 			"max_observation_chars": budget.MaxObservationChars,

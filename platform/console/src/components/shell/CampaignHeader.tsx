@@ -130,15 +130,16 @@ export const CampaignHeader = React.memo(function CampaignHeader({
       </span>
       <button type="button" className="k-campaign-account" data-popover-trigger="campaigns" onClick={onOpenCampaigns}>Campaigns</button>
       {onOpenInspector && !inspectorOpen && (
-        <button
-          type="button"
+        <Button
+          size="compact"
+          variant="secondary"
           onClick={onOpenInspector}
           title="Open Inspector (⌘J)"
-          className="inline-flex items-center gap-1.5 rounded-capsule border border-accent-edge bg-surface px-2.5 py-1 text-caption font-semibold text-label-secondary hover:bg-fill-hover hover:text-text shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-capsule border-accent-edge bg-surface px-2.5 py-1 text-caption font-semibold text-label-secondary hover:bg-fill-hover hover:text-text shrink-0"
         >
           <Sparkles className="w-3.5 h-3.5 text-accent-ink" aria-hidden="true" />
           <span>Inspector</span>
-        </button>
+        </Button>
       )}
       {editing && session && (
         <div

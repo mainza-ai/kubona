@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  detectOversizedCircuit,
+  extractConformalIntervals,
+  extractQemAblations,
   measuredRowsFromJobs,
   orderFormalReceipts,
   orderQecRuns,
@@ -155,5 +158,69 @@ describe('campaign claim summary', () => {
     ]);
     expect(picked?.qubits).toBe(4);
     expect(picked?.depth).toBe(4);
+  });
+
+  it('parses OpenQASM 3.0 declarations, detects oversized circuits, and extracts conformal & QEM ablation receipts', () => {
+    const qasm3 = 'OPENQASM 3.0;\nqubit[2] q;\nh q[0];\ncx q[0], q[1];\n';
+    const picked = pickCircuitSource([
+      job({ id: 'q3', job_type: 'circuit_run', result_json: { qasm: qasm3, resolved_backend: 'aer_mps' } }),
+    ]);
+    expect(picked?.qubits).toBe(2);
+    expect(picked?.depth).toBe(2);
+    expect(picked?.backend).toBe('aer_mps');
+
+    const oversized = detectOversizedCircuit([
+      job({ id: 'small', job_type: 'vqe_run', completed_at: '2026-12-01T00:00:00Z', result_json: { ansatz_qasm: 'h q[0];' } }),
+      job({ id: 'huge', job_type: 'vqe_run', completed_at: '2026-12-02T00:00:00Z', result_json: { ansatz_qasm: 'x'.repeat(60050) } }),
+      job({ id: 'running', job_type: 'vqe_run', status: 'RUNNING', result_json: { ansatz_qasm: 'x'.repeat(70000) } }),
+    ]);
+    expect(oversized).toEqual({ jobId: 'huge', byteLength: 60050 });
+    expect(detectOversizedCircuit([job({ id: 'ok', job_type: 'vqe_run', result_json: { qasm: 'h q[0];' } })])).toBeNull();
+
+    const intervals = extractConformalIntervals([
+      job({ id: 'j-qec', job_type: 'qec_sim', result_json: { ler: 0.01, ci_low: 0.005, ci_high: 0.02, code_name: 'surface_d3' } }),
+      job({ id: 'j-vqe', job_type: 'vqe_run', result_json: { delta_mha: 1.2, ci95_mha: 0.4, molecule: 'H2' } }),
+      job({ id: 'j-pending', job_type: 'vqe_run', status: 'RUNNING', result_json: { delta_mha: 1.0, ci95_mha: 0.1 } }),
+    ]);
+    expect(intervals).toHaveLength(2);
+    expect(intervals[0]).toMatchObject({ jobId: 'j-qec', unit: 'LER', label: 'surface_d3' });
+    expect(intervals[1]).toMatchObject({ jobId: 'j-vqe', unit: 'mHa', label: 'H2' });
+
+    const ablations = extractQemAblations([
+      job({
+        id: 'qem-1',
+        job_type: 'hardware_run',
+        result_json: {
+          mitigation_method: 'CDR',
+          backend: 'ibm_fez',
+          raw_delta_mha: 14.2,
+          delta_mha: 0.8,
+          power_gate: { verdict: 'PASS' },
+        },
+      }),
+      job({
+        id: 'qem-2',
+        job_type: 'hardware_run',
+        result_json: {
+          mitigation: { strategy: 'VD_M3', raw_delta_mha: 38.6, mitigated_delta_mha: 3.3 },
+          power_gate: { power_ok: false },
+        },
+      }),
+      job({
+        id: 'qem-3',
+        job_type: 'hardware_run',
+        result_json: {
+          mitigation: { method: 'EV_M3' },
+          unmitigated_delta_mha: 9.0,
+          mitigated_delta_mha: 1.1,
+          power_gate: { sufficient: true },
+        },
+      }),
+      job({ id: 'no-qem', job_type: 'vqe_run', result_json: { energy: -1.1 } }),
+    ]);
+    expect(ablations).toHaveLength(3);
+    expect(ablations[0]).toMatchObject({ method: 'CDR', backend: 'ibm_fez', powerGateVerdict: 'PASS' });
+    expect(ablations[1]).toMatchObject({ method: 'VD_M3', backend: 'simulator', powerGateVerdict: 'UNDERPOWERED' });
+    expect(ablations[2]).toMatchObject({ method: 'EV_M3', powerGateVerdict: 'PASS' });
   });
 });

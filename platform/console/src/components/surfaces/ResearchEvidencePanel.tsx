@@ -264,20 +264,16 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
             ['pipeline', 'Pipeline, Hypotheses & Plans'],
             ['literature', 'Literature & BibTeX'],
           ] as const).map(([id, label]) => (
-            <button
+            <Button
               key={id}
-              type="button"
+              size="compact"
+              variant={sectionTab === id ? 'primary' : 'secondary'}
               role="tab"
               aria-selected={sectionTab === id}
               onClick={() => setSectionTab(id)}
-              className={`px-3 py-1.5 rounded-control-compact text-label font-medium border transition ${
-                sectionTab === id
-                  ? 'bg-accent text-on-accent border-accent'
-                  : 'bg-fill text-label-secondary border-border hover:text-text'
-              }`}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       </header>

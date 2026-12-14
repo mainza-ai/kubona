@@ -1,11 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   canonicalAdminParams,
   adminParamsHash,
   adminPayload,
   signAdminAction,
+  signAdminActionWithCustody,
+  signAdminActionWithSigner,
   goFloat,
 } from './adminAction';
+import * as custody from './custody';
 import { getOrCreateSessionKeyPair } from './mandates';
 
 // Golden vectors from the Go toolchain (2026-10-17):
@@ -68,5 +71,34 @@ describe('adminAction canonicalization (U1-b)', () => {
   it('refuses empty tenant/action (no unbound envelopes)', () => {
     const kp = getOrCreateSessionKeyPair();
     expect(() => signAdminAction({ tenantId: '', action: 'set_ceiling', params: {}, keyPair: kp })).toThrow();
+    expect(() => signAdminAction({ tenantId: 'lab-a', action: '' as never, params: {}, keyPair: kp })).toThrow();
+  });
+
+  it('signs admin actions via WebCrypto custody and explicit CustodySigner', async () => {
+    const spy = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
+      publicKeyHex: 'bb'.repeat(32),
+      signature: new Uint8Array(64).fill(9),
+    });
+    try {
+      await expect(signAdminActionWithCustody({ tenantId: '', action: 'set_ceiling', params: {} })).rejects.toThrow(/tenant_id/);
+      await expect(signAdminActionWithCustody({ tenantId: 'lab-a', action: '' as never, params: {} })).rejects.toThrow(/action/);
+      const env = await signAdminActionWithCustody({ tenantId: 'lab-a', action: 'set_ceiling', params: { ceiling_usd: 150 } });
+      expect(env.pubkey_hex).toBe('bb'.repeat(32));
+      expect(env.signature_hex).toBe('09'.repeat(64));
+
+      const signer: custody.CustodySigner = {
+        publicKeyHex: 'cc'.repeat(32),
+        backend: 'webcrypto',
+        durable: true,
+        sign: async () => new Uint8Array(64).fill(5),
+      };
+      await expect(signAdminActionWithSigner({ tenantId: ' ', action: 'set_status', params: {} }, signer)).rejects.toThrow(/tenant_id/);
+      await expect(signAdminActionWithSigner({ tenantId: 'lab-a', action: '' as never, params: {} }, signer)).rejects.toThrow(/action/);
+      const rot = await signAdminActionWithSigner({ tenantId: 'lab-a', action: 'set_status', params: { status: 'active' } }, signer);
+      expect(rot.pubkey_hex).toBe('cc'.repeat(32));
+      expect(rot.signature_hex).toBe('05'.repeat(64));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

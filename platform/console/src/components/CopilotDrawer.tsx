@@ -1,6 +1,7 @@
 'use client';
 
 import { CitationBadge } from '@/components/common/CitationBadge';
+import { Button } from '@/components/ui/Button';
 import React, { useState, useEffect, useRef, useMemo, useImperativeHandle } from 'react';
 import { fetchToolObservation } from '@/domain/oversight';
 import {
@@ -421,14 +422,15 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
               Dismiss
             </button>
             {p.designed_by === 'server-fallback' && canRegenerate && (
-              <button
-                type="button"
+              <Button
+                size="compact"
+                variant="secondary"
                 onClick={() => void chat.regenerate()}
                 disabled={regenerating || loading || runningTribunal}
-                className="rounded-row border border-info-edge bg-info-wash px-3 py-1.5 text-[12px] font-medium text-info-ink hover:opacity-90 disabled:opacity-40"
+                className="border-info-edge bg-info-wash text-label font-medium text-info-ink hover:opacity-90"
               >
                 {regenerating ? 'Retrying…' : 'Retry final answer'}
-              </button>
+              </Button>
             )}
           </div>
         )}

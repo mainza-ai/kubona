@@ -924,33 +924,36 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                             <span key={cp.checkpoint_id} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-chip border border-border bg-surface">
                               <span>{cp.branch_label}@{cp.step_index} ({cp.checkpoint_id.slice(0, 14)})</span>
                               {(m.status === 'failed' || m.status === 'aborted') && (
-                                <button
-                                  type="button"
+                                <Button
+                                  size="compact"
+                                  variant="secondary"
                                   disabled={busy}
                                   onClick={() => void handleServerAction(m, 'retry', { from_checkpoint: cp.checkpoint_id })}
-                                  className="rounded px-1.5 py-0.5 text-[11px] bg-info-wash text-info-ink border border-info-edge hover:opacity-90 disabled:opacity-40"
+                                  className="px-1.5 py-0.5 text-caption bg-info-wash text-info-ink border-info-edge hover:opacity-90"
                                 >
                                   Retry from cp
-                                </button>
+                                </Button>
                               )}
-                              <button
-                                type="button"
+                              <Button
+                                size="compact"
+                                variant="secondary"
                                 disabled={busy || !isTerminal}
                                 title={isTerminal ? `Fork a fresh mission branch from ${cp.checkpoint_id}` : `Active mission (${m.status}): complete or abort before forking from a checkpoint`}
                                 onClick={() => void handleServerAction(m, 'clone', { from_checkpoint: cp.checkpoint_id })}
-                                className="rounded px-1.5 py-0.5 text-[11px] bg-fill text-label-secondary border border-border hover:text-text disabled:opacity-40"
+                                className="px-1.5 py-0.5 text-caption"
                               >
                                 Fork from cp
-                              </button>
+                              </Button>
                               {(m.status === 'paused' || m.status === 'blocked') && (
-                                <button
-                                  type="button"
+                                <Button
+                                  size="compact"
+                                  variant="secondary"
                                   disabled={busy}
                                   onClick={() => void handleServerAction(m, 'resume', { checkpoint_id: cp.checkpoint_id })}
-                                  className="rounded px-1.5 py-0.5 text-[11px] bg-success-wash text-success-ink border border-success-edge hover:opacity-90 disabled:opacity-40"
+                                  className="px-1.5 py-0.5 text-caption bg-success-wash text-success-ink border-success-edge hover:opacity-90"
                                 >
                                   Resume
-                                </button>
+                                </Button>
                               )}
                             </span>
                           );

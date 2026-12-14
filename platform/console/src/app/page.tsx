@@ -1968,30 +1968,22 @@ export default function Home() {
               <div className="h-full overflow-y-auto overscroll-contain p-4 sm:p-6">
                 <div className="max-w-6xl mx-auto space-y-4">
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Hardware QPU view">
-                    <button
-                      type="button"
+                    <Button
+                      size="compact"
+                      variant={arenaHardwareMode === 'fleet' ? 'primary' : 'secondary'}
                       aria-pressed={arenaHardwareMode === 'fleet'}
                       onClick={() => setArenaHardwareMode('fleet')}
-                      className={`px-3 py-1.5 rounded-control-compact text-label font-medium border transition ${
-                        arenaHardwareMode === 'fleet'
-                          ? 'bg-accent text-on-accent border-accent'
-                          : 'bg-fill text-label-secondary border-border hover:text-text'
-                      }`}
                     >
                       Fleet Radar
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="compact"
+                      variant={arenaHardwareMode === 'dispatch' ? 'primary' : 'secondary'}
                       aria-pressed={arenaHardwareMode === 'dispatch'}
                       onClick={() => setArenaHardwareMode('dispatch')}
-                      className={`px-3 py-1.5 rounded-control-compact text-label font-medium border transition ${
-                        arenaHardwareMode === 'dispatch'
-                          ? 'bg-accent text-on-accent border-accent'
-                          : 'bg-fill text-label-secondary border-border hover:text-text'
-                      }`}
                     >
                       Human Dispatch &amp; Dry-Run
-                    </button>
+                    </Button>
                   </div>
                   {arenaHardwareMode === 'fleet' ? (
                     <ErrorBoundary key="arena-fleet" label="Hardware Fleet" isolate>

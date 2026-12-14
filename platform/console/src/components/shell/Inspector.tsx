@@ -5,6 +5,7 @@ import type { CampaignState, Task, Job } from '@/types';
 import type { WorkbenchObject } from '@/components/workbench/workbench-model';
 import { cancelQuantumJob, createJobAnnotation, fetchJobAnnotations, jobStatusLabel, type JobAnnotationRecord } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Forms';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 
@@ -85,28 +86,29 @@ function JobAnnotationsPanel({ sessionId, jobId }: { sessionId: string; jobId: s
 
   return (
     <div className="border-t border-border pt-3 space-y-2" data-testid="job-annotations-panel">
-      <div className="text-[12px] font-semibold text-text">Scientific Annotations ({items.length})</div>
-      <div className="flex gap-1.5">
-        <input
+      <div className="text-label font-semibold text-text">Scientific Annotations ({items.length})</div>
+      <div className="flex gap-1.5 items-center">
+        <Field
+          label="Add job annotation"
+          hideLabel
           type="text"
-          aria-label="Add job annotation"
           placeholder="Record a durable note on this run…"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAdd(); } }}
-          className="flex-1 min-w-0 rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] text-text"
+          className="flex-1 min-w-0"
         />
         <Button type="button" size="compact" variant="secondary" disabled={saving || !draft.trim()} onClick={() => void handleAdd()}>
           {saving ? 'Saving…' : 'Annotate'}
         </Button>
       </div>
-      {err && <p role="alert" className="text-[12px] text-danger-ink">{err}</p>}
+      {err && <p role="alert" className="text-label text-danger-ink">{err}</p>}
       {items.length > 0 && (
-        <ul className="space-y-1.5 text-[12px]">
+        <ul className="space-y-1.5 text-label">
           {items.map((a) => (
             <li key={a.annotation_id} className="rounded-control border border-border bg-card px-2 py-1.5 space-y-0.5">
               <div className="text-text">{a.body}</div>
-              <div className="font-mono text-[11px] text-muted">{a.author} · {a.status}</div>
+              <div className="font-mono text-caption text-muted">{a.author} · {a.status}</div>
             </li>
           ))}
         </ul>

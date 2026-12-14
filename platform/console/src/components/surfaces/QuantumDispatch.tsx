@@ -16,7 +16,7 @@ import type { Job } from '@/types';
 import { CryptographicMandateCardWidget } from '@/components/widgets/CryptographicMandateCardWidget';
 import { useQuantumSettingsProjection } from '@/domain/useQuantumSettingsProjection';
 import { Button } from '@/components/ui/Button';
-import { Field } from '@/components/ui/Forms';
+import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
 
 const BELL_QASM = `OPENQASM 2.0;
@@ -445,32 +445,26 @@ export function QuantumDispatch({
             })}
           </select>
         </label>
-        <label className="block text-label font-mono text-label-secondary space-y-1.5">
-          <span className="uppercase tracking-wider text-[12px]">Mitigation Advisor</span>
-          <select
-            aria-label="Mitigation Advisor"
-            value={mitigationAdvisor}
-            onChange={(e) => setMitigationAdvisor(e.target.value as typeof mitigationAdvisor)}
-            className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
-          >
-            <option value="AUTO">AUTO (Autonomous QEM Advisor)</option>
-            <option value="NONE">None (raw shots)</option>
-            <option value="CDR">CDR (ISA Virtual-RZ)</option>
-            <option value="VNCDR">vnCDR (Variable-Noise CDR)</option>
-            <option value="VD_M3">VD + M3 (Virtual Distillation + M3)</option>
-            <option value="EV_M3">EV + M3 (Echo Verification + M3)</option>
-            <option value="ZNE">ZNE (Stratified All-Gate Folding)</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-label font-mono text-label-secondary md:col-span-2">
-          <input
-            type="checkbox"
-            checked={enforcePowerGate}
-            onChange={(e) => setEnforcePowerGate(e.target.checked)}
-            className="rounded border-border"
-          />
-          <span>Enforce pre-dispatch Statistical Power Gate (blocks underpowered shot budgets before spend)</span>
-        </label>
+        <Select
+          label="Mitigation Advisor"
+          value={mitigationAdvisor}
+          onChange={(e) => setMitigationAdvisor(e.target.value as typeof mitigationAdvisor)}
+          options={[
+            { value: 'AUTO', label: 'AUTO (Autonomous QEM Advisor)' },
+            { value: 'NONE', label: 'None (raw shots)' },
+            { value: 'CDR', label: 'CDR (ISA Virtual-RZ)' },
+            { value: 'VNCDR', label: 'vnCDR (Variable-Noise CDR)' },
+            { value: 'VD_M3', label: 'VD + M3 (Virtual Distillation + M3)' },
+            { value: 'EV_M3', label: 'EV + M3 (Echo Verification + M3)' },
+            { value: 'ZNE', label: 'ZNE (Stratified All-Gate Folding)' },
+          ]}
+        />
+        <Checkbox
+          label="Enforce pre-dispatch Statistical Power Gate (blocks underpowered shot budgets before spend)"
+          checked={enforcePowerGate}
+          onChange={(e) => setEnforcePowerGate(e.target.checked)}
+          className="text-label font-mono text-label-secondary md:col-span-2"
+        />
         <label className="block text-label font-mono text-label-secondary space-y-1.5">
           <span className="uppercase tracking-wider text-[12px]">Backend</span>
           <select
