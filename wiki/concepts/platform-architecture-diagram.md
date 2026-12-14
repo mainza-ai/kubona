@@ -162,7 +162,7 @@ flowchart TB
     end
 
     subgraph EDGE["kubonad edge :8080"]
-        API["pkg/api<br/>179 routes (docs/repo-counts.md, 2026-11-29)<br/>bearer + session edge auth, ledger schema 22<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
+        API["pkg/api<br/>193 routes (docs/repo-counts.md, 2026-12-13)<br/>bearer + session edge auth, ledger schema 32<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
         RPC["POST /api/a2a/v1<br/>JSON-RPC: card, status, 402-gated submit<br/>self-signed delegation refused"]
         EV["events/stream SSE<br/>canvas layout persist"]
     end
@@ -188,7 +188,7 @@ flowchart TB
     end
 
     subgraph MCP["MCP stdio servers (Python, 7 servers)"]
-        MSERV["compiler/execution/cost/provenance<br/>control/science/world — 54 tools, caller identity injected"]
+        MSERV["compiler/execution/cost/provenance<br/>control/science/world/literature — 64 tools, caller identity injected"]
         MGW["gateway + catalog<br/>single mount table, digest-pinned<br/>principal-bound tenant, cross-tenant grants"]
     end
 
@@ -210,7 +210,7 @@ flowchart TB
     end
 
     subgraph TRUST["Trust — Go core"]
-        LEDGER["Ledger (schema 22)<br/>SQLite single-writer flock, sealed events<br/>qec_runs · lab_claims/disputes · lab_tasks/Blackboard<br/>per-tenant shards, union reads, replay manifest"]
+        LEDGER["Ledger (schema 32)<br/>SQLite single-writer flock, sealed events<br/>qec_runs · lab_claims/disputes · lab_tasks/Blackboard<br/>per-tenant shards, union reads, replay manifest"]
         TENANT["Tenants = labs<br/>suspend freeze, verifyAdmin choke<br/>reviewer key COMMISSIONED"]
         GRANTS["Grants + mandates<br/>tenant-grants HTTP lifecycle<br/>Go registry = single source of truth"]
         OBL["Obligations queue<br/>open list + close, owner/key auth<br/>bearer never sufficient"]

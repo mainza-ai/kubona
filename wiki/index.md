@@ -185,7 +185,7 @@ Revisit only with a concrete claim that fits nowhere.
 |---|---|
 | [[protocol-strategy]] | Decoupling the Capability Core from peripheral edge adapters (MCP, A2A); code mode vs tool calls |
 | [[spend-mandates-and-delegation]] | AP2-style signed mandates for QPU spend authorization and A2A inter-agent delegation |
-| [[mcp-and-context-flooding]] | Model Context Protocol; Tools/Resources/Prompts; 6 mounted servers / 38 tools; SSE `Last-Event-ID` & code-execution mode |
+| [[mcp-and-context-flooding]] | Model Context Protocol; Tools/Resources/Prompts; 8 mounted servers / 64 tools; SSE `Last-Event-ID` & code-execution mode |
 | [[qir-mlir-compilation]] | Hardware-agnostic intermediate representation: Rust `qir-core` (OpenQASM 2.0/3.0 subset → QIR LLVM/JSON, bundled in `kubonad`) & refused multi-dialect MLIR |
 | [[vqa-vqe]] | Variational algorithms: H2/LiH/BeH2/H2O/custom geometry, PES, excited/reaction, SPSA HILO VQE & QAOA on `ibm_fez` |
 | [[barren-plateau]] | Vanishing-gradient phenomenon; WBP detection; GQE alternative |

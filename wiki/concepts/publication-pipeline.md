@@ -2,7 +2,7 @@
 type: concept
 name: Publication pipeline (server-owned manuscripts)
 date: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-13
 tags: [publication, manuscript, peer-review, latex, signoff, deposit, evidence]
 sources: [source-gap-analysis-plan, source-architecture-paper]
 status: adopted
@@ -108,7 +108,7 @@ The register and plan that remain:
   names the remedy. `/metrics` reports stored artifact bytes.
 - Console: authenticated blob download (bearer + cookie) and a review-dimension
   panel showing measured vs unmeasured values.
-- Schema 4.
+- Schema 4 at that pass (current ledger schema **32**).
 
 ## Fifth pass: literature, comparator attestation, export
 

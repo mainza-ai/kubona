@@ -47,6 +47,7 @@ released, and verified — not the history of how it got there.
 | [`kubona-ultimate-plan-checklist-2026-12-04.md`](kubona-ultimate-plan-checklist-2026-12-04.md) | Checkbox execution board for P0–P7 with acceptance tests and operator decisions |
 | [`kubona-function-inventory-2026-12-03.md`](kubona-function-inventory-2026-12-03.md) | Machine-generated inventory at 2026-12-03: 2,944 Go functions (incl. unexported), 1,605 Python functions, 186 routes, 30 job types, 64 MCP tools, 29 surfaces; full JSON beside it (counts move with `docs/repo-counts.md`) |
 | [`comprehensive-implementation-audit-2026-12-13.md`](comprehensive-implementation-audit-2026-12-13.md) | 2026-12-13 production-completion audit: the 13 partial items, code-level gaps, Wave J remediation evidence, schema 32 |
+| [`documentation-audit-2026-12-14.md`](documentation-audit-2026-12-14.md) | Full 243-file documentation/wiki audit: stale count/schema corrections, historical records kept dated, lint/contract evidence |
 | [`live-e2e-audit-2026-12-13.md`](live-e2e-audit-2026-12-13.md) | Authenticated live browser audit on the real compose stack: 71/71 functional E2E, 22/22 surfaces, 3/3 perf, gaps fixed and Wave K follow-ups |
 
 ## Engineering hygiene

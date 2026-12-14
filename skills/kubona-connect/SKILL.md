@@ -15,7 +15,7 @@ to connect to Kubona.
 | **MCP Streamable HTTP** (recommended) | `http://127.0.0.1:8123/mcp?profile=science` | Standard MCP JSON-RPC 2.0 (`stateless_http`, `json_response`) | `Authorization: Bearer <token>` | Shared Docker stack, multi-agent setups, Claude Code / Cursor / Antigravity |
 | **MCP Unified stdio** | `platform/.venv/bin/python -m kubona.run serve-mcp --profile science` | Standard MCP over stdio | `KUBONA_MCP_TOKEN` or `KUBONA_API_TOKEN` (or `--no-auth` local dev) | Local single-agent IDE sessions |
 | **Legacy HTTP RPC** | `POST http://127.0.0.1:8123/rpc` | `{server, tool, args}` or `{envelope}` (X25519+ML-KEM) | `Authorization: Bearer <token>` | Custom scripts or post-quantum hybrid envelope callers |
-| **Go HTTP + SSE API** | `http://127.0.0.1:8080/api/...` | REST JSON + SSE `/api/events/stream` (`Last-Event-ID`) | Reads public (rate-limited); writes require `Bearer $KUBONA_API_TOKEN` | Full OpenAPI 3.1 surface (208 paths / 245 operations on 2026-12-01; `/api/openapi.json` is authoritative), console parity, streaming |
+| **Go HTTP + SSE API** | `http://127.0.0.1:8080/api/...` | REST JSON + SSE `/api/events/stream` (`Last-Event-ID`) | Reads public (rate-limited); writes require `Bearer $KUBONA_API_TOKEN` | Full OpenAPI 3.1 surface (221 paths / 264 operations; `/api/openapi.json` is authoritative), console parity, streaming |
 | **A2A Delegation** | `POST http://127.0.0.1:8080/api/a2a/v1` | Agent-to-Agent + x402 payment proof | `X-Kubona-A2A-Token` / Bearer + `GET /api/a2a/v1/challenge` | Inter-agent delegated paid tasks |
 
 ## Context-Flooding Profiles

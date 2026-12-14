@@ -108,9 +108,9 @@ flowchart TB
 
     subgraph DOCKER["compose.prod.yml (kubona-prod_*)"]
         CONSOLE["console :3000<br/>static bundle, no secrets baked<br/>Blackboard Lab · QEC Discovery Studio<br/>Lab Claims Studio · Research Pipeline · Publication"]
-        KUBONAD["kubonad :8080<br/>179 routes (docs/repo-counts.md, 2026-11-29)<br/>bearer|session edge auth, schema 22, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
+        KUBONAD["kubonad :8080<br/>193 routes (docs/repo-counts.md, 2026-12-13)<br/>bearer|session edge auth, schema 32, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
         BRIDGE["bridge UDS unix:///run/kubona/bridge.sock<br/>shared bridge-sock volume, NO TCP in prod<br/>QEM suite (CDR/VD/EV/M3/PEC/SQD/QSE), Stim QEC"]
-        VOL["kubona-state volume<br/>kubona.db (SQLite, single writer, schema 22)<br/>bridge-sock volume (UDS only)"]
+        VOL["kubona-state volume<br/>kubona.db (SQLite, single writer, schema 32)<br/>bridge-sock volume (UDS only)"]
         LAB["M1–M4 QEC/lab stores (in kubonad SQLite)<br/>qec_runs · lab_claims/disputes · lab_tasks<br/>Blackboard · notebook · checkpoints"]
     end
 

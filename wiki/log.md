@@ -8159,3 +8159,23 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
   [[platform-architecture-diagram]], [[audit-topology-map]], [[risks]], and
   [[kubona]]; historical dated snapshots keep their claims and now point at the
   current correction where a reader would otherwise be misled.
+
+## [2026-12-14] cleanup | full documentation/page audit
+
+- Audited all **243** markdown documents/pages (README, AGENTS, platform
+  READMEs, 24 `docs/` files, 208 wiki pages, 6 skills) against
+  `docs/repo-counts.md` and the current ledger schema **32**. Full inventory:
+  `dev-docs/documentation-audit-2026-12-14/INVENTORY.md`; summary:
+  `docs/documentation-audit-2026-12-14.md`.
+- Corrected remaining current-state claims: index MCP layer 6/38 → **8/64**;
+  full-system test plan 179 → **193 routes**; architecture/topology diagram
+  labels → 193/schema 32/64; mission-mode and Wave-C schema years marked as
+  snapshots (current 32); leanrea/REA 6/38 marked historical (current 8/64);
+  publication-pipeline schema 4 marked historical (current 32); skill Connect
+  OpenAPI 208/245 → **221/264**.
+- Historical records were preserved rather than rewritten: `wiki/log.md`
+  (append-only), `wiki/sources/*` (dated records), and dated audits/plans keep
+  their point-in-time numbers with current pointers where a reader could
+  otherwise cite them.
+- Verification: wiki-lint **208 pages clean**, skill-lint OK, repo-counts OK,
+  contract inventory/OpenAPI current.
