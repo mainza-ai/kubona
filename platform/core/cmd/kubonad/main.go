@@ -369,7 +369,14 @@ func main() {
 	if bridgeToken == "" && !strings.HasPrefix(bridgeTarget, "unix://") && !isLoopbackTarget(bridgeTarget) {
 		log.Fatalf("Refusing non-loopback bridge %q without KUBONA_BRIDGE_TOKEN: set the same token on kubonad and the bridge", bridgeTarget)
 	}
-	dialOpts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+	const maxBridgeMsgBytes = 64 << 20 // 64 MiB — covers 32 MiB manuscript artifact bundles + base64/JSON overhead
+	dialOpts := []grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(maxBridgeMsgBytes),
+			grpc.MaxCallSendMsgSize(maxBridgeMsgBytes),
+		),
+	}
 	interceptors := []grpc.UnaryClientInterceptor{traceBridgeInterceptor}
 	if bridgeToken != "" {
 		dialOpts = append(dialOpts, grpc.WithPerRPCCredentials(bridgeTokenCreds(bridgeToken)))

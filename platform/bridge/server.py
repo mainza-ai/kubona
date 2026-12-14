@@ -3161,7 +3161,7 @@ def serve(port: int = 50051, socket_path: str | None = None,
         )
 
     interceptors = [_AuthInterceptor(token)] if token else []
-    max_msg_bytes = 36 * 1024 * 1024  # covers 32 MiB manuscript artifact cap + overhead
+    max_msg_bytes = 64 * 1024 * 1024  # covers 32 MiB manuscript artifact cap + overhead
     max_workers = max(8, int(os.getenv("KUBONA_BRIDGE_MAX_WORKERS", "16")))
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=max_workers),
