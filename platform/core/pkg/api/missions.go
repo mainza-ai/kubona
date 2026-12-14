@@ -1299,7 +1299,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			stepBudget = b
 		}
 		planID := strings.TrimSpace(runReq.PlanID)
-		if planID == "" {
+		if planID == "" && policy.ModeFor(autonomy.StageExecute) == autonomy.ModeApprove {
 			if ap, ok := doc["approved_plan_id"].(string); ok && strings.TrimSpace(ap) != "" {
 				planID = strings.TrimSpace(ap)
 			}
@@ -1321,6 +1321,9 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			if code == "" {
 				code = "risk_approval_required"
 			}
+			if code == "plan_not_executable" {
+				code = "request_conflict"
+			}
 			WriteAPIError(w, code, stepDec.Reason, map[string]any{
 				"mission_id": mid, "risk": stepDec.Risk, "execute_mode": policy.ModeFor(autonomy.StageExecute),
 			})
@@ -1331,6 +1334,8 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 		if binding.Plan != nil {
+			delete(doc, "approved_plan_id")
+			_ = s.saveMissionDoc(*row, doc)
 			// One approved plan authorizes exactly one bound step.
 			runReq.MaxSteps = 1
 		}
@@ -1373,6 +1378,17 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 					break
 				}
 			}
+		}
+		if binding.Plan != nil && s.ledger != nil {
+			finalPlanStatus := ledger.PlanFailed
+			lastJobID := ""
+			if len(ranSteps) > 0 {
+				lastJobID = ranSteps[len(ranSteps)-1].JobID
+				if ranSteps[len(ranSteps)-1].Status == "completed" {
+					finalPlanStatus = ledger.PlanCompleted
+				}
+			}
+			_ = s.ledger.SetPlanResult(sessionID, binding.Plan.ID, finalPlanStatus, lastJobID, fmt.Sprintf(`{"mission_id":%q,"stopped_reason":%q}`, mid, stoppedReason))
 		}
 		var rep map[string]any
 		if runReq.AutoComplete && row.Status == "running" {
@@ -1798,7 +1814,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			stepBudget = b
 		}
 		planID := strings.TrimSpace(body.PlanID)
-		if planID == "" {
+		if planID == "" && policy.ModeFor(autonomy.StageExecute) == autonomy.ModeApprove {
 			if ap, ok := doc["approved_plan_id"].(string); ok && strings.TrimSpace(ap) != "" {
 				planID = strings.TrimSpace(ap)
 			}
@@ -1823,6 +1839,9 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			if code == "" {
 				code = "risk_approval_required"
 			}
+			if code == "plan_not_executable" {
+				code = "request_conflict"
+			}
 			WriteAPIError(w, code, stepDec.Reason, map[string]any{
 				"mission_id":   mid,
 				"risk":         stepDec.Risk,
@@ -1833,6 +1852,10 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if ccode, cerr := s.consumeMissionPlanBinding(sessionID, binding); cerr != nil {
 			WriteAPIError(w, missionPlanErrorCode(ccode), cerr.Error(), map[string]any{"mission_id": mid})
 			return
+		}
+		if binding.Plan != nil {
+			delete(doc, "approved_plan_id")
+			_ = s.saveMissionDoc(*row, doc)
 		}
 		idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 		if idemKey == "" {
@@ -2067,6 +2090,13 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			delete(doc, "last_blame")
 		}
 
+		if binding.Plan != nil && s.ledger != nil {
+			finalPlanStatus := ledger.PlanFailed
+			if stepRow.Status == "completed" {
+				finalPlanStatus = ledger.PlanCompleted
+			}
+			_ = s.ledger.SetPlanResult(sessionID, binding.Plan.ID, finalPlanStatus, stepRow.JobID, fmt.Sprintf(`{"mission_id":%q,"step_id":%q,"status":%q}`, mid, stepRow.StepID, stepRow.Status))
+		}
 		row.Checkpoint = nextIdx
 		if usd, ok := s.missionStepActualUSD(stepRow.JobID); ok && usd > 0 {
 			row.MeasuredSpendMicro += int64(math.Round(usd * 1e6))
@@ -2074,7 +2104,12 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		}
 		if stepRow.Status == "blocked" {
 			row.Status = "blocked"
+			row.LeaseOwner = ""
+			row.LeaseUntil = ""
 			doc["blocker"] = stepRow.Reason
+			if s.ledger != nil {
+				_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
+			}
 		}
 		if stepRow.Status == "completed" {
 			if missionStepLedgerAnchored(stepRow) {
@@ -2399,7 +2434,12 @@ func (s *Server) executeSingleMissionStep(
 	}
 	if stepRow.Status == "blocked" {
 		row.Status = "blocked"
+		row.LeaseOwner = ""
+		row.LeaseUntil = ""
 		doc["blocker"] = stepRow.Reason
+		if s.ledger != nil {
+			_ = s.ledger.ReleaseMissionLease(sessionID, mid, "")
+		}
 	}
 	if stepRow.Status == "completed" {
 		if missionStepLedgerAnchored(stepRow) {

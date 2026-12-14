@@ -112,8 +112,9 @@ export function ExperimentPanel({
     if (raw.includes('H2O')) return '0.9572';
     return '0.7414';
   });
-  const [rMin, setRMin] = useState('0.6');
-  const [rMax, setRMax] = useState('0.9');
+  const [rMin, setRMin] = useState('0.5');
+  const [rMax, setRMax] = useState('2.5');
+  const [pesSteps, setPesSteps] = useState('6');
   const [shots, setShots] = useState('16384');
   const [layers, setLayers] = useState('2');
   const [iterations, setIterations] = useState('80');
@@ -378,7 +379,8 @@ export function ExperimentPanel({
       spec.full_space = fullSpace;
       if (fullSpace) spec.full_space_pool = fullSpacePool;
       if (kind === 'pes') {
-        spec.r_min = Number(rMin); spec.r_max = Number(rMax); spec.steps = 5;
+        const parsedSteps = Math.max(2, Math.min(20, Math.round(Number(pesSteps) || 6)));
+        spec.r_min = Number(rMin); spec.r_max = Number(rMax); spec.steps = parsedSteps;
       }
     }
     const out = await runExperiment(sessionId, spec, `ui-experiment-${Date.now()}`);
@@ -778,6 +780,9 @@ export function ExperimentPanel({
                 </label>
                 <label className="space-y-1">PES r max (Å)
                   <input aria-label="PES r max" value={rMax} onChange={(e) => setRMax(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+                </label>
+                <label className="space-y-1">PES steps
+                  <input aria-label="PES steps" type="number" min={2} max={20} value={pesSteps} onChange={(e) => setPesSteps(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
                 </label>
               </>
             )}

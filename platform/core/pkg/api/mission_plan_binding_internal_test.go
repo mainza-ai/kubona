@@ -116,7 +116,7 @@ func TestCopilotStepMissionBindsPlan(t *testing.T) {
 		ID: "call-2", Name: "step_mission",
 		Arguments: fmt.Sprintf(`{"session_id":%q,"mission_id":%q,"action":"vqe","plan_id":%q,"payload":{"molecule":"H2"}}`, sid, mid2, planID),
 	})
-	if err == nil || !strings.Contains(err.Error(), "running") {
+	if err == nil || !strings.Contains(err.Error(), "cannot be executed") {
 		t.Fatalf("copilot reuse of a consumed plan = %v", err)
 	}
 }

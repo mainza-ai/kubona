@@ -5,7 +5,7 @@ import React from 'react';
 type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   ref?: React.Ref<HTMLButtonElement>;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
-  size?: 'compact' | 'regular';
+  size?: 'compact' | 'regular' | 'icon';
   /** Busy state: disables the control and announces it via aria-busy. */
   pending?: boolean;
   /** Shorthand for variant="danger". */

@@ -221,6 +221,9 @@ func (l *Ledger) resolveRawRef(r string) (string, bool) {
 	if err := l.db.QueryRow(`SELECT 1 FROM jobs WHERE id = ? LIMIT 1`, r).Scan(&exists); err == nil {
 		return "job", true
 	}
+	if err := l.db.QueryRow(`SELECT 1 FROM qec_runs WHERE run_id = ? LIMIT 1`, r).Scan(&exists); err == nil {
+		return "qec_run", true
+	}
 	if err := l.db.QueryRow(`SELECT 1 FROM events WHERE entry_hash = ? OR CAST(id AS TEXT) = ? LIMIT 1`, r, r).Scan(&exists); err == nil {
 		return "event", true
 	}
@@ -257,8 +260,11 @@ func (l *Ledger) resolveRawProofRef(r string) (string, bool) {
 	if err := l.db.QueryRow(`SELECT 1 FROM discovery_claims WHERE claim_id = ? AND gates_0_to_6_passed = 1 LIMIT 1`, r).Scan(&exists); err == nil {
 		return "verified_discovery_claim", true
 	}
-	if err := l.db.QueryRow(`SELECT 1 FROM jobs WHERE id = ? AND UPPER(status) = 'COMPLETED' LIMIT 1`, r).Scan(&exists); err == nil {
+	if err := l.db.QueryRow(`SELECT 1 FROM jobs WHERE id = ? AND UPPER(status) IN ('COMPLETED', 'JOB_STATUS_COMPLETED') LIMIT 1`, r).Scan(&exists); err == nil {
 		return "completed_job", true
+	}
+	if err := l.db.QueryRow(`SELECT 1 FROM qec_runs WHERE run_id = ? AND provenance_tier = 'server_measured' LIMIT 1`, r).Scan(&exists); err == nil {
+		return "server_measured_qec_run", true
 	}
 	return "", false
 }

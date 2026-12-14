@@ -9556,7 +9556,6 @@
                 "severity",
                 "source",
                 "message",
-                "action",
                 "created_at"
               ],
               "properties": {

@@ -40,6 +40,9 @@ func (s *Server) resolveMissionPlanBinding(sessionID, planID, stepAction string,
 		status = p.Status
 	}
 	if policy.ModeFor(autonomy.StageExecute) != autonomy.ModeApprove {
+		if plan != nil && plan.Status != ledger.PlanApproved && plan.Status != ledger.PlanProposed {
+			return nil, http.StatusConflict, fmt.Errorf("plan %s is in status %q and cannot be executed", plan.ID, plan.Status)
+		}
 		return &missionPlanBinding{Plan: plan, Status: status}, http.StatusOK, nil
 	}
 	if plan == nil {

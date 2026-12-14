@@ -7,9 +7,9 @@ export type TribunalVote = 'corroborated' | 'contested' | 'falsified' | 'abstain
 
 export function classifyTribunalVerdict(verdict: string | null | undefined): Exclude<TribunalVote, 'pending'> | 'contested' {
   const v = (verdict || '').toLowerCase();
-  if (/corroborat|pass|confirm|verif/.test(v)) return 'corroborated';
-  if (/falsif|fail|reject/.test(v)) return 'falsified';
+  if (/falsif|fail|reject|turn_failed/.test(v)) return 'falsified';
   if (/abstain/.test(v)) return 'abstain';
+  if (/corroborat|pass|confirm|verif|propos|anchor|audit|collaps|consensus|approv|clear/.test(v)) return 'corroborated';
   return 'contested';
 }
 

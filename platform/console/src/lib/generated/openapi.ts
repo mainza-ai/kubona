@@ -831,7 +831,7 @@ export type NotificationsList = {
   "severity": string;
   "source": string;
   "message": string;
-  "action": string;
+  "action"?: string;
   "created_at": string;
   "read_at"?: string;
   "resolved_at"?: string;

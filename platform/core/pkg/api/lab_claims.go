@@ -91,19 +91,39 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			runRec, rerr := s.ledger.GetQecRun(rid)
-			if rerr != nil || runRec == nil {
-				WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q does not exist in qec_runs", rid), map[string]any{"run_id": rid})
-				return
+			if rerr == nil && runRec != nil {
+				if claim.SessionID != "" && runRec.SessionID != "" && runRec.SessionID != claim.SessionID {
+					WriteAPIError(w, "forbidden", fmt.Sprintf("evidence_run_id %q belongs to another session", rid), map[string]any{"run_id": rid})
+					return
+				}
+				if runRec.ProvenanceTier != "server_measured" {
+					WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q is %q (only server_measured runs can back claims)", rid, runRec.ProvenanceTier), map[string]any{"run_id": rid, "provenance_tier": runRec.ProvenanceTier})
+					return
+				}
+				verifiedRuns = append(verifiedRuns, rid)
+				continue
 			}
-			if claim.SessionID != "" && runRec.SessionID != "" && runRec.SessionID != claim.SessionID {
-				WriteAPIError(w, "forbidden", fmt.Sprintf("evidence_run_id %q belongs to another session", rid), map[string]any{"run_id": rid})
-				return
+			// Also allow citing completed server-settled ledger jobs (VQE, PES, QAOA, TFIM, QEC)
+			// owned by the same session.
+			if s.ledger != nil && s.ledger.DB() != nil {
+				var jobSessionID, jobStatus string
+				jerr := s.ledger.DB().QueryRow(`SELECT session_id, status FROM jobs WHERE id = ? LIMIT 1`, rid).Scan(&jobSessionID, &jobStatus)
+				if jerr == nil {
+					if claim.SessionID != "" && jobSessionID != "" && jobSessionID != claim.SessionID {
+						WriteAPIError(w, "forbidden", fmt.Sprintf("evidence_run_id %q belongs to another session", rid), map[string]any{"run_id": rid})
+						return
+					}
+					upperSt := strings.ToUpper(strings.TrimSpace(jobStatus))
+					if upperSt != "COMPLETED" && upperSt != "JOB_STATUS_COMPLETED" {
+						WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q is in status %q (only completed jobs can back claims)", rid, jobStatus), map[string]any{"run_id": rid, "status": jobStatus})
+						return
+					}
+					verifiedRuns = append(verifiedRuns, rid)
+					continue
+				}
 			}
-			if runRec.ProvenanceTier != "server_measured" {
-				WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q is %q (only server_measured runs can back claims)", rid, runRec.ProvenanceTier), map[string]any{"run_id": rid, "provenance_tier": runRec.ProvenanceTier})
-				return
-			}
-			verifiedRuns = append(verifiedRuns, rid)
+			WriteAPIError(w, "bad_request", fmt.Sprintf("evidence_run_id %q does not exist in qec_runs or completed session jobs", rid), map[string]any{"run_id": rid})
+			return
 		}
 		claim.VerifiedRunIDs = verifiedRuns
 		res, err := s.ledger.ClassifyAndRecordClaim(claim)

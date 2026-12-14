@@ -244,7 +244,7 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/agents/custom", Methods: "GET,POST", Class: RouteAuthBearerWrites, Rationale: "Listing stays public; registry create is an operator mutation gated at registration."},
 	{Pattern: "/api/agents/custom/", Methods: "DELETE", Class: RouteAuthBearer},
 	{Pattern: "/api/mesh/route", Methods: "POST", Class: RouteAuthOpenWrite, Rationale: "Stateless routing decision only (model choice + explanation): no jobs, no spend, no ledger writes, no secrets, no external fetch. Refuses (rather than invents) when unconfigured."},
-	{Pattern: "/api/ledger/append", Methods: "POST", Class: RouteAuthBearer},
+	{Pattern: "/api/ledger/append", Methods: "POST", Class: RouteAuthSessionScoped, Rationale: "Requires authenticated caller (operator bearer or lab session) and binds session_id ownership inside handleLedgerAppend."},
 	{Pattern: "/api/ledger/export", Methods: "POST", Class: RouteAuthSessionScoped, Rationale: "Ledger export binds caller to session tenant (unknown sessions refuse without disclosing existence)."},
 	{Pattern: "/api/supervisor/abort", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenants", Methods: "GET,POST", Class: RouteAuthSessionScoped, Rationale: "List: D-09 scoping (anon single-lab only; multi-lab anon 401s; lab callers see own row; bearer sees all). Create: open self-provisioning BY DESIGN (self-hosted labs; first SetAdminKey wins) behind a creation-spam limiter."},

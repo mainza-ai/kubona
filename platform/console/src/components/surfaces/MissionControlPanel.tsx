@@ -260,6 +260,8 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
     const spec = (m as unknown as { spec?: Record<string, unknown> }).spec;
     if (m.domain === 'qec') {
       return {
+        kind: String(spec?.kind ?? 'qec_memory_sim'),
+        family: String(spec?.family ?? 'rotated_surface'),
         distance: String(spec?.distance ?? '3'),
         rounds: String(spec?.rounds ?? '2'),
         shots: String(spec?.shots ?? '500'),
@@ -353,12 +355,27 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
       };
     }
     if (m.domain === 'qec') {
-      return {
+      const fam = draft.family || 'rotated_surface';
+      const out: Record<string, unknown> = {
+        kind: draft.kind || 'qec_memory_sim',
+        family: fam === 'bb_72' ? 'bb' : fam,
         distance: Number(draft.distance),
         rounds: Number(draft.rounds),
         shots: Number(draft.shots),
         physical_error_rate: Number(draft.physical_error_rate),
       };
+      if (fam === 'bb_72') {
+        out.ell = 6;
+        out.m = 6;
+        out.a_terms = [[3, 0], [0, 1], [0, 2]];
+        out.b_terms = [[0, 3], [1, 0], [2, 0]];
+        out.code_name = 'bravyi2024_bb_72_12_6';
+        out.decoder = 'bplsd';
+      } else if (fam === 'weight5_bb') {
+        out.code_name = 'weight5_bb';
+        out.decoder = 'bplsd';
+      }
+      return out;
     }
     if (m.domain === 'math') {
       const out: Record<string, unknown> = { statement: draft.statement || 'Prove the mission objective' };
@@ -792,12 +809,32 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                         </div>
                       )}
                       {m.domain === 'qec' && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
+                          <Select
+                            label="QEC operation"
+                            value={draft.kind ?? 'qec_memory_sim'}
+                            onChange={(e) => setDraftField(m, 'kind', e.target.value)}
+                            options={[
+                              { value: 'qec_memory_sim', label: 'Memory Sim (Stim)' },
+                              { value: 'qec_code_eval', label: 'Code Distance Proof' },
+                            ]}
+                          />
+                          <Select
+                            label="Code family"
+                            value={draft.family ?? 'rotated_surface'}
+                            onChange={(e) => setDraftField(m, 'family', e.target.value)}
+                            options={[
+                              { value: 'rotated_surface', label: 'Rotated Surface' },
+                              { value: 'bb_72', label: 'Bravyi BB [[72,12,6]]' },
+                              { value: 'weight5_bb', label: 'Weight-5 BB [[18,4,3]]' },
+                              { value: 'color_666', label: 'Color 6.6.6 / Steane' },
+                            ]}
+                          />
                           <Field label="Distance" type="number" min={3} max={15} step={2} value={draft.distance ?? ''} onChange={(e) => setDraftField(m, 'distance', e.target.value)} />
                           <Field label="Rounds" type="number" min={1} max={10} value={draft.rounds ?? ''} onChange={(e) => setDraftField(m, 'rounds', e.target.value)} />
                           <Field label="Shots" type="number" min={128} max={4096} value={draft.shots ?? ''} onChange={(e) => setDraftField(m, 'shots', e.target.value)} />
                           <Field label="Physical error" type="number" step="0.001" value={draft.physical_error_rate ?? ''} onChange={(e) => setDraftField(m, 'physical_error_rate', e.target.value)} />
-                          <p className="text-caption text-muted sm:col-span-3">Runs as a real qec_memory_sim job on the ledger (rotated surface, Stim, local).</p>
+                          <p className="text-caption text-muted sm:col-span-3">Runs as a real local QEC job on the ledger (Stim / HiGHS MILP, $0.00).</p>
                         </div>
                       )}
                       {m.domain === 'math' && (

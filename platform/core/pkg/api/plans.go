@@ -349,7 +349,17 @@ func (s *Server) handlePlanExecute(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 	spec["kind"] = plan.Method
-	spec["max_cost_usd"] = plan.BudgetUSD
+	maxCost := plan.BudgetUSD
+	if maxCost <= 0 {
+		reqBackend, _ := spec["requested_backend"].(string)
+		lowerBackend := strings.ToLower(strings.TrimSpace(reqBackend))
+		if lowerBackend == "" || strings.Contains(lowerBackend, "simulator") {
+			// Local simulator plans settle at $0.00 actual spend; supply a nominal
+			// $0.01 reservation envelope so W0.2 non-circuit admission succeeds cleanly.
+			maxCost = 0.01
+		}
+	}
+	spec["max_cost_usd"] = maxCost
 	jobType, ok := experimentJobType(plan.Method)
 	if !ok {
 		WriteAPIError(w, "bad_request", "unknown plan method: "+plan.Method, nil)

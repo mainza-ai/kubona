@@ -538,7 +538,7 @@ export const RESPONSE_SCHEMAS = {
           read_at: str,
           resolved_at: str,
         },
-        ['key', 'kind', 'severity', 'source', 'message', 'action', 'created_at'],
+        ['key', 'kind', 'severity', 'source', 'message', 'created_at'],
       ),
     ),
     unread: num,

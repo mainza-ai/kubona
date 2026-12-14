@@ -339,7 +339,21 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
       stop_rule: planStopRule.trim() || 'stop after 1 measured run',
       budget_usd: bud,
       ...(acknowledgePriorNegative ? { acknowledge_prior_negative: true } : {}),
-      ...(planHypId ? {} : {
+      ...(planHypId
+        ? (() => {
+            const patch: Record<string, unknown> = {
+              ...(['vqe', 'vqe_repeats', 'pes', 'excited_state'].includes(planMethod)
+                ? {
+                    ...(planMolecule.trim() ? { molecule: planMolecule.trim() } : {}),
+                    ...(Number(planBond) > 0 ? { bond_distance: Number(planBond) } : {}),
+                    ...(Number(planShots) > 0 ? { shots: Math.round(Number(planShots)) } : {}),
+                  }
+                : {}),
+              ...specExtra,
+            };
+            return Object.keys(patch).length > 0 ? { spec_patch: patch } : {};
+          })()
+        : {
         spec: {
           ...defaultPlanSpecForMethod(planMethod),
           ...(['vqe', 'vqe_repeats', 'pes', 'excited_state'].includes(planMethod)
@@ -387,7 +401,9 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
     const res = await executePlan(sessionId, id);
     if (!res.ok) setError(res.error);
     else {
-      setNotice(`Plan execution finished (${res.data.status}).`);
+      const payload = res.data as { status?: string; plan?: { status?: string } };
+      const finalStatus = payload.plan?.status ?? payload.status ?? 'completed';
+      setNotice(`Plan execution finished (${finalStatus}).`);
       await loadAll();
     }
     setBusy(null);

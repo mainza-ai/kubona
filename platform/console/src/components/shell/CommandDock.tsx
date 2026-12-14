@@ -633,12 +633,14 @@ export const CommandDock = React.memo(function CommandDock({
           />
           <Button
             type="button"
+            size="icon"
+            variant="ghost"
             aria-label="Attach a text file"
             title="Attach structure or text file (PDB · CIF · XYZ · 4,000 chars)"
             onClick={() => fileRef.current?.click()}
             className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-row text-muted hover:bg-fill-hover hover:text-text"
           >
-            <Paperclip className="h-4 w-4" />
+            <Paperclip className="h-4 w-4 shrink-0" />
           </Button>
 
           <textarea
@@ -698,7 +700,7 @@ export const CommandDock = React.memo(function CommandDock({
 
           <AgenticModeChip sessionId={sessionId} />
 
-          <div className="mb-0.5 inline-flex items-center">
+          <div className="mb-0.5 inline-flex items-center gap-0.5">
             <Button
               type="button"
               data-testid="open-model-hub"
@@ -720,6 +722,7 @@ export const CommandDock = React.memo(function CommandDock({
             <Button
               ref={quickModelRef}
               type="button"
+              size="icon"
               aria-label="Quick switch model"
               aria-expanded={morph === 'model'}
               title="Switch active model inline"
@@ -731,11 +734,11 @@ export const CommandDock = React.memo(function CommandDock({
                 setModelStatus(null);
                 setMorph('model');
               }}
-              className={`flex h-8 w-6 items-center justify-center rounded-control-compact text-muted hover:bg-fill-hover hover:text-text ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-row text-muted hover:bg-fill-hover hover:text-text ${
                 morph === 'model' ? 'bg-accent-soft text-accent-ink' : ''
               }`}
             >
-              <ChevronUp className="h-3.5 w-3.5" />
+              <ChevronUp className={`h-4 w-4 shrink-0 transition-transform ${morph === 'model' ? 'rotate-180' : ''}`} />
             </Button>
           </div>
 
@@ -753,11 +756,14 @@ export const CommandDock = React.memo(function CommandDock({
           ) : (
             <Button
               type="submit"
+              size="icon"
+              variant="primary"
               disabled={!text.trim() || isBusy}
               aria-label="Send to copilot"
+              title={text.trim() ? 'Send to Copilot (Enter)' : 'Type a prompt to send to Copilot'}
               className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-row bg-accent text-on-accent disabled:opacity-35 hover:bg-lit transition-colors"
             >
-              <ArrowUp className="h-4 w-4" />
+              <ArrowUp className="h-4 w-4 shrink-0" />
             </Button>
           )}
           </div>

@@ -231,12 +231,14 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
     if (!runOutput) return;
     const numeric = Object.entries(runOutput).find(([, v]) => typeof v === 'number');
     const out = await recordLabClaim({
+      session_id: sessionId || undefined,
+      campaign_id: sessionId || 'default-research-campaign',
       subject: selectedKind,
       predicate: 'research_evidence_output',
       conditions: { operation: selectedKind, output: runOutput },
       value: numeric ? Number(numeric[1]) : undefined,
       has_value: Boolean(numeric),
-      polarity: 'supports',
+      polarity: 'positive',
       evidence_run_ids: [],
       author: 'research-evidence-panel',
     });

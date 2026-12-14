@@ -45,19 +45,25 @@ export function WorkflowPanel({ sessionId }: { sessionId: string }) {
     let live = true;
     void fetchCapabilities().then((caps) => {
       if (!live || !caps) return;
-      const rawTools = (caps as unknown as { tools?: unknown; mcp_tools?: unknown }).tools
-        ?? (caps as unknown as { mcp_tools?: unknown }).mcp_tools;
+      const capObj = caps as unknown as { workflow_tools?: unknown; tools?: unknown; mcp_tools?: unknown };
+      const rawTools = capObj.workflow_tools ?? capObj.tools ?? capObj.mcp_tools;
       const discovered: string[] = [];
       if (Array.isArray(rawTools)) {
         for (const t of rawTools) {
           if (typeof t === 'string' && t.trim()) discovered.push(t.trim());
           else if (t && typeof t === 'object' && 'name' in t && typeof (t as { name?: unknown }).name === 'string') {
-            discovered.push((t as { name: string }).name);
+            const name = (t as { name: string }).name.trim();
+            if (name) discovered.push(name);
           }
         }
       }
       if (discovered.length > 0) {
-        setAvailableTools(Array.from(new Set([...TOOL_PRESETS, ...discovered])));
+        // When namespaced workflow/MCP tools ("science/...") are advertised alongside
+        // flat Copilot-only tools ("get_anchor"), show only namespaced tools that
+        // /api/workflows/plan actually accepts.
+        const namespaced = discovered.filter((t) => t.includes('/'));
+        const chosen = namespaced.length > 0 ? namespaced : discovered;
+        setAvailableTools(Array.from(new Set([...TOOL_PRESETS, ...chosen])));
       }
     }).catch(() => {});
     return () => { live = false; };

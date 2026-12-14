@@ -940,7 +940,7 @@ func (s *Server) registerRoutes() {
 	// and the abort rail is an availability kill-switch — both are writes,
 	// so both get edge auth + their own limiter. Reads stay public behind
 	// limiters; these two never serve anonymous callers.
-	s.route("/api/ledger/append", s.requireOperatorBearer(s.handleLedgerAppend))
+	s.route("/api/ledger/append", s.requireBearer(s.handleLedgerAppend))
 	s.route("/api/ledger/export", s.handleLedgerExport)
 	s.route("/api/supervisor/abort", s.requireBearer(s.handleSupervisorAbort))
 	s.route("/api/tenants", s.handleTenants)
@@ -1264,6 +1264,16 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"catalog_digest":    digest,
 		"signer_pubkey_hex": signerPubHex,
 		"tools":             json.RawMessage(body),
+		"workflow_tools": []string{
+			"execution/list_provider_registry",
+			"science/get_classical_anchor",
+			"science/run_experiment",
+			"science/run_vqe_simulation",
+			"qec/evaluate_code",
+			"literature/search",
+			"provenance/verify_ledger",
+			"cost/estimate_job",
+		},
 		"disk":              disk,
 		"harnesses":         harnesses,
 		"budget": map[string]any{

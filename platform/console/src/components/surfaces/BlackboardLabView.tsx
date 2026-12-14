@@ -508,7 +508,29 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
             <Field label="Author" value={envAuthor} onChange={(e) => setEnvAuthor(e.target.value)} />
             <Field label="Role" value={envRole} onChange={(e) => setEnvRole(e.target.value)} />
           </div>
-          <Field label="Target Message ID (optional)" placeholder="msg_…" value={envTargetId} onChange={(e) => setEnvTargetId(e.target.value)} />
+          <div className="space-y-1">
+            <Field
+              label={envType === 'objection' ? 'Target Message ID (required)' : 'Target Message ID (optional)'}
+              placeholder="bb_…"
+              value={envTargetId}
+              onChange={(e) => setEnvTargetId(e.target.value)}
+            />
+            {messages.length > 0 && (
+              <Select
+                label="Pick target message"
+                hideLabel
+                value={envTargetId}
+                onChange={(e) => setEnvTargetId(e.target.value)}
+                options={[
+                  { value: '', label: `Pick existing message (${messages.length})…` },
+                  ...messages.slice(0, 20).map((m) => ({
+                    value: m.message_id,
+                    label: `${m.type} · ${m.message_id.slice(0, 14)} · ${m.author}`,
+                  })),
+                ]}
+              />
+            )}
+          </div>
           <Field label="Reason / Grounding Note" placeholder="Required for objection / escalation / halt" value={envReason} onChange={(e) => setEnvReason(e.target.value)} />
           <Field label="Evidence Artifact IDs" placeholder="Required for objection (comma-separated)" value={envArtifacts} onChange={(e) => setEnvArtifacts(e.target.value)} />
           {envType === 'review' && (

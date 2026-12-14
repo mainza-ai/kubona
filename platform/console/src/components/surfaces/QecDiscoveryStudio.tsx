@@ -429,13 +429,22 @@ export function QecDiscoveryStudio({
           throw new Error(`Experiment dispatch returned no job id for ${String(spec.kind ?? 'qec')}`);
         }
         setSelectedId(jid);
+        let terminalStatus = '';
+        let terminalError = '';
         for (let i = 0; i < 60; i += 1) {
           const cur = await fetchJob(jid, sessionId);
           const st = String(cur?.status ?? '').toLowerCase();
           if (st.includes('completed') || st.includes('failed')) {
+            terminalStatus = st;
+            const resObj = (cur?.result_json ?? {}) as Record<string, unknown>;
+            const rawCur = cur as unknown as Record<string, unknown> | null;
+            terminalError = String(resObj.error ?? rawCur?.error ?? '');
             break;
           }
           await new Promise((r) => setTimeout(r, 500));
+        }
+        if (terminalStatus.includes('failed')) {
+          throw new Error(`${label} failed (${jid.slice(0, 12)}): ${terminalError || 'job returned FAILED'}`);
         }
       }
       if (onRefresh) await onRefresh();
@@ -926,6 +935,13 @@ export function QecDiscoveryStudio({
                   family: customFamily,
                   distance: Number(customDistance) || 3,
                 };
+                if (customFamily === 'bb') {
+                  spec.ell = 6;
+                  spec.m = 6;
+                  spec.a_terms = [[3, 0], [0, 1], [0, 2]];
+                  spec.b_terms = [[0, 3], [1, 0], [2, 0]];
+                  spec.code_name = 'bravyi2024_bb_72_12_6';
+                }
                 if (customFamily === 'custom_css') {
                   const hx = parseParityMatrix(customHxJson);
                   const hz = parseParityMatrix(customHzJson);

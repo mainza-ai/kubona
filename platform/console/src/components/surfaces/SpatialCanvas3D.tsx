@@ -18,11 +18,13 @@ import { CampaignState } from '@/types';
 import { admetGeometry, builtinGeometry, builtinKey, type MoleculeGeometry } from '@/lib/molecule-geometry';
 import { QecLerTerrain } from './QecLerTerrain';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import { fmtFixed } from '@/lib/guards';
 import {
   appendLedgerEvent,
   assertPrediction,
   evaluatePrediction,
   fetchCalibration,
+  fetchJobs,
   type AuthorCalibration,
   fetchLatestPrediction,
   fetchLedgerExport,
@@ -390,17 +392,52 @@ export function SpatialCanvas3D({
     }
   }, [campaign?.session_id, anchorComputed, sealBusy, sealMeanStr, sealStdStr, fciGround, targetSystem, rho]);
 
-  // Evaluate the sealed prediction strictly against the latest settled
-  // ledger measurement (never against a synthetic Morse-mesh raycast click).
-  // A-14: the request names the job so the server verifies the value (A-04).
+  const [vaultJobs, setVaultJobs] = useState<Array<{ id: string; molecule: string; energy: number }>>([]);
+  const [selectedVaultJobId, setSelectedVaultJobId] = useState<string>('');
+
+  useEffect(() => {
+    const sid = campaign?.session_id;
+    if (!sid) return;
+    let alive = true;
+    void fetchJobs(sid)
+      .then((jobs) => {
+        if (!alive) return;
+        const candidates: Array<{ id: string; molecule: string; energy: number }> = [];
+        for (const j of jobs ?? []) {
+          const status = String(j.status ?? '').toUpperCase();
+          if (status !== 'COMPLETED') continue;
+          const res = (j.result_json ?? {}) as Record<string, unknown>;
+          const energyVal = typeof res.energy === 'number' ? res.energy : typeof res.energy_measured === 'number' ? res.energy_measured : null;
+          if (energyVal === null || !Number.isFinite(energyVal)) continue;
+          const params = (j.params_json ?? {}) as Record<string, unknown>;
+          const mol = String(res.molecule ?? params.molecule ?? j.job_type ?? 'run');
+          candidates.push({ id: j.id, molecule: mol, energy: energyVal });
+        }
+        setVaultJobs(candidates);
+        if (candidates.length > 0) {
+          const targetMol = (campaign?.quantum_factors?.target_molecule || campaign?.target_system || '').toUpperCase();
+          const matching = candidates.find((c) => targetMol && targetMol.includes(c.molecule.toUpperCase()));
+          setSelectedVaultJobId((prev) => (prev && candidates.some((c) => c.id === prev) ? prev : (matching?.id ?? candidates[0].id)));
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [campaign?.session_id, campaign?.measurement?.job_id, campaign?.quantum_factors?.target_molecule, campaign?.target_system]);
+
+  // Evaluate the sealed prediction strictly against a settled ledger measurement
+  // (preferring the selected job matching the target molecule over an unrelated
+  // run from another molecule in the same session).
+  const activeVaultJob = vaultJobs.find((j) => j.id === selectedVaultJobId) ?? null;
   const settledEnergy =
-    typeof campaign?.measurement?.energy === 'number' && Number.isFinite(campaign.measurement.energy)
+    activeVaultJob?.energy ??
+    (typeof campaign?.measurement?.energy === 'number' && Number.isFinite(campaign.measurement.energy)
       ? campaign.measurement.energy
-      : null;
+      : null);
   const settledJobId =
-    typeof campaign?.measurement?.job_id === 'string' && campaign.measurement.job_id
+    activeVaultJob?.id ??
+    (typeof campaign?.measurement?.job_id === 'string' && campaign.measurement.job_id
       ? campaign.measurement.job_id
-      : null;
+      : null);
   const handleEvaluateLatest = useCallback(async () => {
     const sid = campaign?.session_id;
     if (!sid || !sealed || sealBusy) return;
@@ -1729,6 +1766,20 @@ export function SpatialCanvas3D({
               {sealBusy ? '…' : 'Seal'}
             </button>
           </div>
+          {vaultJobs.length > 0 && (
+            <select
+              aria-label="Settled measurement job for Vault evaluation"
+              value={selectedVaultJobId}
+              onChange={(e) => setSelectedVaultJobId(e.target.value)}
+              className="mt-2 w-full rounded-control-compact bg-field border border-border px-2 py-1 text-[12px] font-code text-text"
+            >
+              {vaultJobs.map((j) => (
+                <option key={j.id} value={j.id} className="bg-surface text-text">
+                  {j.molecule} · {fmtFixed(j.energy, 5)} Ha ({j.id.slice(0, 8)})
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={handleEvaluateLatest}
             disabled={!sealed || !settledJobId || sealBusy}

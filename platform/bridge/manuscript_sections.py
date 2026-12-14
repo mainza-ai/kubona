@@ -526,7 +526,12 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
             hid = short_job_id(str(h.get("id") or "--"))
             stmt = latex_escape(str(h.get("statement") or h.get("title") or "--"))
             st = latex_escape(str(h.get("status") or "active"))
-            elo = fmt_num(h.get("elo_rating", h.get("elo")), 1)
+            elo_raw = h.get("elo_rating")
+            if elo_raw is None:
+                elo_raw = h.get("elo")
+            if elo_raw is None:
+                elo_raw = h.get("score")
+            elo = fmt_num(elo_raw, 2)
             hlines.append(f"\\texttt{{{latex_escape(hid)}}} & {stmt} & {st} & {elo} \\\\")
         hlines += [
             r"\bottomrule",
@@ -573,7 +578,11 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     if isinstance(lab_claims, list) and lab_claims:
         contested = sum(1 for c in lab_claims if isinstance(c, dict) and str(c.get("status") or "") == "contested")
         corroborated = sum(1 for c in lab_claims if isinstance(c, dict) and int(c.get("corroboration_count") or 0) >= 2)
-        disp_n = len(lab_disputes) if isinstance(lab_disputes, list) else 0
+        disp_n = (
+            sum(1 for d in lab_disputes if isinstance(d, dict) and str(d.get("status") or "open").lower() == "open")
+            if isinstance(lab_disputes, list)
+            else 0
+        )
         parts.append(
             r"\subsection*{Bitemporal Lab Claims \& Contradiction Ledger}" + "\n"
             + f"This campaign indexes {_plural(len(lab_claims), 'bitemporal scientific claim')} "
