@@ -101,8 +101,14 @@ func (s *Server) missionOversight(sessionID string, row *ledger.MissionRow, doc 
 		turn = row.Checkpoint
 		objective = row.Objective
 	}
+	mode := policy.ModeFor(autonomy.StageExecute)
+	if mode == autonomy.ModeApprove {
+		if approvedCP, ok := doc["approved_checkpoint"].(float64); ok && int(approvedCP) == turn {
+			mode = autonomy.ModeAct
+		}
+	}
 	return autonomy.EvaluateQuietOversightGuard(autonomy.OversightCheckInput{
-		Mode:               policy.ModeFor(autonomy.StageExecute),
+		Mode:               mode,
 		TurnIndex:          turn,
 		CheckpointInterval: 5,
 		LastCheckpointTurn: last,
@@ -1292,9 +1298,15 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if b, ok := runReq.Payload["budget_usd"].(float64); ok && b > 0 {
 			stepBudget = b
 		}
+		planID := strings.TrimSpace(runReq.PlanID)
+		if planID == "" {
+			if ap, ok := doc["approved_plan_id"].(string); ok && strings.TrimSpace(ap) != "" {
+				planID = strings.TrimSpace(ap)
+			}
+		}
 		// A-09: same plan binding as /step. A plan authorizes exactly one
 		// bound step, so a bound run is a single-step run.
-		binding, bcode, berr := s.resolveMissionPlanBinding(sessionID, runReq.PlanID, stepAction, runReq.Payload, stepBudget, policy)
+		binding, bcode, berr := s.resolveMissionPlanBinding(sessionID, planID, stepAction, runReq.Payload, stepBudget, policy)
 		if berr != nil {
 			WriteAPIError(w, missionPlanErrorCode(bcode), berr.Error(), map[string]any{"mission_id": mid})
 			return
@@ -1599,7 +1611,40 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 				}
 			}
 			row.Status = "running"
+			doc["approved_checkpoint"] = float64(row.Checkpoint)
 			delete(doc, "blocker")
+			// A-09: mint a single-use, ledger-bound approved ExperimentPlan for the
+			// next step of this mission so /step consumes an explicit plan_id in approve mode.
+			if s.ledger != nil {
+				remBudget := float64(row.BudgetCommittedMicro-row.MeasuredSpendMicro) / 1e6
+				if remBudget < 0 {
+					remBudget = 0
+				}
+				tenantID := ""
+				if sess, serr := s.sessionMgr.GetSession(sessionID); serr == nil && sess != nil {
+					tenantID = sess.TenantID
+				}
+				planMethod := strings.TrimSpace(row.Domain)
+				if planMethod == "" {
+					planMethod = "experiment"
+				}
+				planID := fmt.Sprintf("plan_mis_%s_%d_%d", mid, row.Checkpoint, time.Now().UTC().UnixNano())
+				ap := &ledger.ExperimentPlan{
+					ID:               planID,
+					SessionID:        sessionID,
+					Statement:        fmt.Sprintf("Approved mission %s step #%d (%s)", mid, row.Checkpoint+1, row.Objective),
+					Method:           planMethod,
+					Observable:       "mission_step_outcome",
+					AcceptanceMetric: "ledger_anchored_step",
+					StopRule:         "single bound mission step",
+					BudgetUSD:        remBudget,
+					SpecJSON:         "{}",
+					Status:           ledger.PlanApproved,
+				}
+				if cerr := s.ledger.CreatePlan(sessionID, tenantID, ap); cerr == nil {
+					doc["approved_plan_id"] = planID
+				}
+			}
 		}
 		doc["status"] = row.Status
 		if err := s.saveMissionDoc(*row, doc); err != nil {
@@ -1620,6 +1665,7 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 			"approvals_granted": row.ApprovalsGranted,
 			"human_minutes":     row.HumanMinutes,
 			"fatigue_paused":    fatiguePaused,
+			"plan_id":           doc["approved_plan_id"],
 		})
 
 	case "checkpoint":
@@ -1751,9 +1797,15 @@ func (s *Server) handleMissionAction(w http.ResponseWriter, r *http.Request, ses
 		if b, ok := body.Payload["budget_usd"].(float64); ok && b > 0 {
 			stepBudget = b
 		}
+		planID := strings.TrimSpace(body.PlanID)
+		if planID == "" {
+			if ap, ok := doc["approved_plan_id"].(string); ok && strings.TrimSpace(ap) != "" {
+				planID = strings.TrimSpace(ap)
+			}
+		}
 		// A-09: bind the step to a named approved plan. The old inference
 		// (ApprovalsGranted > 0 => approved) let any approval unlock any step.
-		binding, bcode, berr := s.resolveMissionPlanBinding(sessionID, body.PlanID, stepAction, body.Payload, stepBudget, policy)
+		binding, bcode, berr := s.resolveMissionPlanBinding(sessionID, planID, stepAction, body.Payload, stepBudget, policy)
 		if berr != nil {
 			WriteAPIError(w, missionPlanErrorCode(bcode), berr.Error(), map[string]any{"mission_id": mid})
 			return
@@ -2195,6 +2247,10 @@ func (s *Server) executeSingleMissionStep(
 			_ = s.saveMissionDoc(*row, doc)
 		}
 		return ledger.MissionStepRow{}, fmt.Errorf("oversight %s: %s", ov.Action, ov.Reason)
+	}
+	if approvedCP, ok := doc["approved_checkpoint"].(float64); ok && int(approvedCP) == row.Checkpoint {
+		delete(doc, "approved_checkpoint")
+		_ = s.saveMissionDoc(*row, doc)
 	}
 	nextIdx := row.Checkpoint + 1
 	stepID := fmt.Sprintf("stp_%s_%d", mid, nextIdx)

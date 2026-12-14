@@ -407,7 +407,12 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
               if (!existing.includes(id)) setEvidenceRunIds([...existing, id].join(', '));
             }}
             options={[
-              { value: '', label: qecRuns.length > 0 ? `Pick from ${qecRuns.length} settled run(s)…` : 'No QEC runs recorded yet' },
+              {
+                value: '',
+                label: (qecRuns.length + jobs.length) > 0
+                  ? `Pick from ${qecRuns.length + jobs.length} settled run(s)…`
+                  : 'No settled runs recorded yet',
+              },
               ...qecRuns.map((r) => ({
                 value: r.run_id,
                 label: `${r.code_family || 'css'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.run_id.slice(0, 12)}`,

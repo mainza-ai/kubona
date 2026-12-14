@@ -29,6 +29,8 @@ services:
       dockerfile: docker/Dockerfile.kubonad
       args:
         VERSION: ${KUBONA_VERSION:-dev}
+        COMMIT: ${KUBONA_COMMIT:-unknown}
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
     entrypoint: ["/usr/local/bin/kubonad", "sandboxd"]
     command:
       - "--socket"

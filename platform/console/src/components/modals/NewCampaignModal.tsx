@@ -238,7 +238,7 @@ function NewCampaignModalBody({ onClose, authRequired, onOpenLabs, onCreate }: O
 
         {/* Modal Form Body (GA-06: scrollable content with sticky visible footer) */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="p-6 overflow-y-auto space-y-5 flex-1">
+          <div className="p-6 pb-8 overflow-y-auto space-y-4 flex-1">
           {/* Header Introduction */}
           <div>
             <h2 id="new-campaign-title" className="text-subtitle font-bold text-text tracking-tight">

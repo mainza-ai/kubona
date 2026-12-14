@@ -111,7 +111,7 @@ export const API_TIMEOUT_MS = 15000;
 export const API_LONG_TIMEOUT_MS = 240000;
 
 const LONG_TIMEOUT_PATH_RE =
-  /\/api\/(?:chat\/tribunal|discovery\/(?:plan|run)|codesign\/rerun|autoresearch\/loops\/[^/]+\/step|sessions\/[^/]+\/(?:hypotheses(?:\/tournament)?|manuscripts\/[^/]+\/(?:build|verify|reviews)))/;
+  /\/api\/(?:v1\/)?(?:chat\/tribunal|tribunal\/resume|lab\/cycle|discovery\/(?:plan|run)|codesign\/rerun|autoresearch\/loops\/[^/]+\/step|sessions\/[^/]+\/(?:hypotheses(?:\/tournament)?|missions\/[^/]+\/step|manuscripts\/[^/]+\/(?:build|verify|reviews)))/;
 
 function defaultTimeoutFor(input: RequestInfo | URL): number {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -2729,10 +2729,12 @@ export interface QuantumJobSubmit {
 
 export async function submitQuantumJob(
   job: QuantumJobSubmit
-): Promise<{ ok: boolean; job_id?: string; queued?: boolean; dry_run?: boolean; estimate?: Record<string, unknown>; fidelity?: Record<string, unknown>; session_id?: string; unknown?: boolean; error?: string }> {
+): Promise<{ ok: boolean; admitted?: boolean; reason?: string; job_id?: string; queued?: boolean; dry_run?: boolean; estimate?: Record<string, unknown>; fidelity?: Record<string, unknown>; session_id?: string; unknown?: boolean; error?: string }> {
   try {
     return (await requestOperation('submitQuantumJob', { body: job })) as {
       ok: boolean;
+      admitted?: boolean;
+      reason?: string;
       job_id?: string;
       queued?: boolean;
       dry_run?: boolean;

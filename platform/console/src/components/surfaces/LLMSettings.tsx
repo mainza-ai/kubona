@@ -859,7 +859,7 @@ export function LLMSettings() {
           </div>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {dirty && (
             <span className="px-2.5 py-1 rounded-capsule text-[12px] font-mono bg-warning-wash text-warning-ink border border-warning-edge">
               Unsaved changes

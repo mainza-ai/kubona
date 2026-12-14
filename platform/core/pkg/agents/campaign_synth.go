@@ -323,10 +323,13 @@ func BuildCampaignProposal(
 	}
 
 	// Canonical molecule row (W1.6): single physics source (molecule_table.go).
-	// The row supplies target geometry and proposed-circuit shape. Its RHF/FCI
-	// reference values are deliberately NOT copied into campaign state: they
-	// are not a computation at this bond/target.
-	spec := LookupMolecule(upper)
+	// When the caller names targetMolecule explicitly, honor it strictly rather
+	// than letting title/prompt keywords (e.g. "H2/LiH ...") override the selection.
+	lookupKey := upper
+	if targetNorm != "" {
+		lookupKey = targetNorm
+	}
+	spec := LookupMolecule(lookupKey)
 	mol := spec.Mol
 	formula := spec.Formula
 	bondDist := spec.BondDist

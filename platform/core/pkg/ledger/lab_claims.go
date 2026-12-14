@@ -1025,8 +1025,15 @@ func (l *Ledger) SetLabClaimStatus(claimID, status, reason, supersededBy, actor 
 		return nil, fmt.Errorf("cannot move claim from %q to %q", current, status)
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	sets := []string{"status = ?", "valid_to = ?", "version = version + 1"}
-	args := []any{status, now}
+	sets := []string{"status = ?", "version = version + 1"}
+	args := []any{status}
+	if status == "superseded" || status == "retracted" {
+		sets = append(sets, "valid_to = ?")
+		args = append(args, now)
+	} else {
+		sets = append(sets, "valid_from = COALESCE(NULLIF(valid_from, ''), ?)", "valid_to = ''")
+		args = append(args, now)
+	}
 	if strings.TrimSpace(supersededBy) != "" {
 		sets = append(sets, "superseded_by = ?")
 		args = append(args, strings.TrimSpace(supersededBy))

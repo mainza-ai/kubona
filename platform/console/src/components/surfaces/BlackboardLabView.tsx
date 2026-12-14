@@ -60,8 +60,21 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [envBlinded, setEnvBlinded] = useState(true);
   const [envBodyJson, setEnvBodyJson] = useState('{"hypothesis":"Compare baseline protocol against candidate under matched resources","domain":"general"}');
 
-  // Enqueue task form
-  const [taskType, setTaskType] = useState('qec_schedule_rank');
+  // Enqueue task form (executor-backed types + editable payload template)
+  const TASK_PAYLOAD_TEMPLATES: Record<string, string> = {
+    qec_schedule_rank: JSON.stringify({ source: 'console', zero_qpu: true }, null, 2),
+    review_followup: JSON.stringify({
+      critique: {
+        action_kind: 'revise_claim',
+        instruction: 'Verify reported Wilson CI against settled M1 qec_runs evidence',
+        target_section: 'results',
+      },
+      source: 'console',
+      zero_qpu: true,
+    }, null, 2),
+  };
+  const [taskType, setTaskType] = useState<'qec_schedule_rank' | 'review_followup'>('qec_schedule_rank');
+  const [taskPayloadJson, setTaskPayloadJson] = useState(TASK_PAYLOAD_TEMPLATES.qec_schedule_rank);
   const [cycleDomain, setCycleDomain] = useState<'qec' | 'chemistry'>('qec');
   const [taskPriority, setTaskPriority] = useState('10');
 
@@ -233,17 +246,31 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
     setBusy(true);
     setErrorMsg(null);
     try {
+      let payloadObj: Record<string, unknown> = { source: 'console', zero_qpu: true };
+      if (taskPayloadJson.trim()) {
+        try {
+          const parsed = JSON.parse(taskPayloadJson);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            setErrorMsg('Task payload must be a JSON object.');
+            return;
+          }
+          payloadObj = parsed as Record<string, unknown>;
+        } catch (err) {
+          setErrorMsg(`Invalid task payload JSON: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+      }
       const res = await enqueueLabTask({
         campaign_id: campaignId,
         session_id: sessionId || undefined,
-        task_type: taskType.trim() || 'qec_schedule_rank',
+        task_type: taskType,
         priority: Number(taskPriority) || 10,
-        payload: { source: 'console', zero_qpu: true },
+        payload: payloadObj,
       });
       if (!res.ok) {
         setErrorMsg(res.error);
       } else {
-        setStatusMsg(`Enqueued leased task ${res.task.task_id.slice(0, 12)}.`);
+        setStatusMsg(`Enqueued leased task ${res.task.task_id.slice(0, 12)} (${taskType}).`);
         await load();
       }
     } finally {
@@ -509,21 +536,46 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         )}
       </div>
 
-      {/* Leased Task Queue */}
+      {/* Leased Task Queue & Worker Health */}
       <div className="rounded-row border border-border bg-card p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-label font-semibold text-text">Leased Lab Task Queue ({tasks.length})</div>
-            <p className="text-caption text-muted">SQLite transactional worker leases with heartbeat expiry and automatic retry.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-label font-semibold text-text">Leased Lab Task Queue ({tasks.length})</span>
+              <Badge tone={tasks.some((t) => t.status === 'failed') ? 'warning' : 'success'}>
+                {tasks.filter((t) => t.status === 'queued').length} queued · {tasks.filter((t) => t.status === 'completed').length} done · {tasks.filter((t) => t.status === 'failed').length} failed
+              </Badge>
+            </div>
+            <p className="text-caption text-muted">SQLite transactional worker leases with registered executors (qec_schedule_rank, review_followup), heartbeat expiry, and automatic retry.</p>
           </div>
-          <div className="flex items-end gap-1.5 text-caption">
-            <Field label="Task type" hideLabel value={taskType} onChange={(e) => setTaskType(e.target.value)} className="w-40" />
+          <div className="flex flex-wrap items-end gap-1.5 text-caption">
+            <Select
+              label="Task type"
+              hideLabel
+              value={taskType}
+              onChange={(e) => {
+                const next = e.target.value as 'qec_schedule_rank' | 'review_followup';
+                setTaskType(next);
+                setTaskPayloadJson(TASK_PAYLOAD_TEMPLATES[next] ?? '{"source":"console","zero_qpu":true}');
+              }}
+              options={[
+                { value: 'qec_schedule_rank', label: 'qec_schedule_rank' },
+                { value: 'review_followup', label: 'review_followup' },
+              ]}
+              className="w-44"
+            />
             <Field label="Task priority" hideLabel value={taskPriority} onChange={(e) => setTaskPriority(e.target.value)} className="w-16" />
             <Button size="compact" variant="secondary" pending={busy} onClick={() => void handleEnqueueTask()}>
               Enqueue Task
             </Button>
           </div>
         </div>
+        <TextArea
+          label="Task Payload (JSON)"
+          rows={3}
+          value={taskPayloadJson}
+          onChange={(e) => setTaskPayloadJson(e.target.value)}
+        />
 
         {tasks.length === 0 ? (
           <EmptyState title="No queued lab tasks">

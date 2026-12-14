@@ -2067,6 +2067,7 @@ export default function Home() {
                     key={currentSessionId || 'none'}
                     sessionId={currentSessionId || null}
                     tenantId={sessions.find((s) => s.id === currentSessionId)?.tenant_id}
+                    campaignTarget={campaign?.quantum_factors?.target_molecule || campaign?.target_system || null}
                   />
                   <DiscoveryProtocolPanel sessionId={currentSessionId || null} />
                 </div>
@@ -2077,7 +2078,7 @@ export default function Home() {
         )}
 
         {surface !== 'arena' && (
-          <main id="kubona-main" ref={mainScrollRef} tabIndex={-1} className="relative z-10 flex-1 overflow-y-auto bg-page">
+          <main id="kubona-main" ref={mainScrollRef} tabIndex={-1} className="relative z-10 flex-1 overflow-y-auto bg-page pb-24">
             {surface === 'proofs' && subToggle(
               [
                 { id: 'manuscripts', label: 'Manuscripts', group: 'Publish' },
@@ -2180,7 +2181,7 @@ export default function Home() {
               {surface === 'proofs' && proofsTab === 'circuits' && <CodesignCockpit sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'research' && <ResearchEvidencePanel sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'missions' && <MissionControlPanel sessionId={currentSessionId} />}
-              {surface === 'proofs' && proofsTab === 'manifold' && <EpistemicManifold
+              {(surface === 'manifold' || (surface === 'proofs' && proofsTab === 'manifold')) && <EpistemicManifold
                 campaign={campaign}
                 sessionId={currentSessionId || null}
                 onOpenTribunal={() => { setSurface('proofs'); setProofsTab('tribunal'); }}
@@ -2189,7 +2190,7 @@ export default function Home() {
               {surface === 'mesh' && meshTab === 'mesh' && <CognitiveMesh campaign={campaign} />}
               {surface === 'mesh' && meshTab === 'guardrails' && <AutonomyCockpit campaign={campaign} session={session} focus={cockpitFocus} />}
               {surface === 'mesh' && meshTab === 'models' && <HuggingFaceModelHub />}
-              {surface === 'mesh' && meshTab === 'recorder' && (
+              {(surface === 'recorder' || (surface === 'mesh' && meshTab === 'recorder')) && (
                 <FlightRecorder loops={loops} events={events} sessionId={currentSessionId || null} campaign={campaign} onLoopsChanged={refreshLoops} onSessionImported={handleSessionImported} />
               )}
               {surface === 'mesh' && meshTab === 'labs' && <LabsView />}

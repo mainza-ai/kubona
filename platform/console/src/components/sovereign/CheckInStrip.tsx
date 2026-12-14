@@ -140,10 +140,14 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
       )}
       {spend && (
         <span className="hidden xl:inline shrink-0 text-muted">
-          · LLM ${formatUSD(spend.spent_usd)}
+          · LLM {formatUSD(spend.spent_usd)}
           {spend.track_only ? ' · no cap' : ` / $${formatDecimal(spend.cap_usd, 0)} cap`}
           {spend.local_bypass ? ' · local $0' : ''}
-          {spend.unmetered_count > 0 ? ` · ${spend.unmetered_count} blind` : ''}
+          {spend.unmetered_count > 0 ? (
+            <span title="Unmetered blind-stream LLM calls recorded without provider token counts">
+              {` · ${spend.unmetered_count} blind`}
+            </span>
+          ) : ''}
         </span>
       )}
       {showAlert && (

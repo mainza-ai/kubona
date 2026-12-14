@@ -3708,9 +3708,10 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		display += "\n\n⚠️ Multiple proposals generated — ambiguous intent, none kept. Resubmit one."
 	}
 	// Streaming is the console's primary chat path. Mirror the non-streaming
-	// fallback so a model that emits only tool calls still yields an explicitly
-	// attributed server-fallback proposal instead of a dead turn with no card.
-	if proposalJSON == nil && !multiProposal {
+	// fallback ONLY when the model emitted a tool-only dead turn (empty display)
+	// or the user explicitly asked for a launchable experiment/proposal — never
+	// attach a spurious fallback card to a completed analytical response.
+	if proposalJSON == nil && !multiProposal && shouldSynthesizeFallbackProposal(req.Content, display) {
 		proposalJSON = s.fallbackProposal(req.Content, raw)
 	}
 	preSummary := display
@@ -4004,6 +4005,27 @@ func (s *Server) handleChatRewrite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"rewritten": true, "message": msg})
 }
 
+// shouldSynthesizeFallbackProposal guards server-fallback proposal generation:
+// fire when the model returned no prose (tool-only dead turn) OR the prompt
+// asks to propose/design/launch/run an experiment; never attach a spurious
+// scaffolding card to a completed analytical response.
+func shouldSynthesizeFallbackProposal(content, display string) bool {
+	if strings.TrimSpace(display) == "" {
+		return true
+	}
+	lower := strings.ToLower(content)
+	for _, kw := range []string{
+		"propose", "proposal", "launchable", "design a", "design an",
+		"suggest an experiment", "suggest a vqe", "create a circuit",
+		"run a vqe", "run vqe", "launch a", "plan a vqe", "recommend a circuit",
+	} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 // fallbackProposal synthesizes launchable scaffolding when the model emits
 // no proposal: a Bell-ladder QASM for the detected molecule plus a live (or
 // explicitly fallback-labeled) anchor string. Attribution is structural —
@@ -4204,8 +4226,9 @@ func (s *Server) generateCopilotResponseForAgent(ctx context.Context, sessionID,
 	}
 	reply = sanitizeCopilotReply(display)
 
-	// If the model did not close or generate the proposal block, dynamically synthesize by computing classical anchor from Python bridge
-	if proposalJSON == nil {
+	// If the model did not close or generate the proposal block, dynamically synthesize
+	// only for proposal-intent prompts or empty/tool-only turns.
+	if proposalJSON == nil && shouldSynthesizeFallbackProposal(content, reply) {
 		proposalJSON = s.fallbackProposal(content, reply)
 	}
 	reply = ensureAssistantText(reply, observations, proposalJSON != nil)

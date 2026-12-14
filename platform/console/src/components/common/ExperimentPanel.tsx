@@ -96,10 +96,22 @@ export function ExperimentPanel({
     if (raw.includes('H2O')) return 'H2O';
     return 'H2';
   });
+  const EQUILIBRIUM_BOND: Record<string, string> = {
+    H2: '0.7414',
+    LiH: '1.5957',
+    BeH2: '1.3300',
+    H2O: '0.9572',
+  };
   const [customAtom, setCustomAtom] = useState('H 0 0 0; H 0 0 0.7414');
   const [ncas, setNcas] = useState('2');
   const [nelecas, setNelecas] = useState('2');
-  const [bond, setBond] = useState('0.7414');
+  const [bond, setBond] = useState(() => {
+    const raw = (campaignTarget || '').toUpperCase();
+    if (raw.includes('LIH')) return '1.5957';
+    if (raw.includes('BEH2')) return '1.3300';
+    if (raw.includes('H2O')) return '0.9572';
+    return '0.7414';
+  });
   const [rMin, setRMin] = useState('0.6');
   const [rMax, setRMax] = useState('0.9');
   const [shots, setShots] = useState('16384');
@@ -734,7 +746,7 @@ export function ExperimentPanel({
         ) : (
           <>
             <label className="space-y-1">Molecule
-              <select aria-label="Experiment molecule" value={molecule} onChange={(e) => { const next = e.target.value; setMolecule(next); if (next === 'H2') setFullSpace(false); if (next === 'H2') { setRMin('0.6'); setRMax('0.9'); } else if (next === 'H2O') { setRMin('0.8'); setRMax('1.2'); } else { setRMin('1.2'); setRMax('2.0'); } }} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text">
+              <select aria-label="Experiment molecule" value={molecule} onChange={(e) => { const next = e.target.value; setMolecule(next); if (EQUILIBRIUM_BOND[next]) setBond(EQUILIBRIUM_BOND[next]); if (next === 'H2') setFullSpace(false); if (next === 'H2') { setRMin('0.6'); setRMax('0.9'); } else if (next === 'H2O') { setRMin('0.8'); setRMax('1.2'); } else { setRMin('1.2'); setRMax('2.0'); } }} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text">
                 <option value="H2">H2</option><option value="LiH">LiH</option><option value="BeH2">BeH2</option><option value="H2O">H2O</option>
                 {(kind === 'vqe' || kind === 'geometry_optimization') && (
                   <option value="custom">Custom PySCF geometry</option>

@@ -401,7 +401,9 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
                     <span className="w-2 h-2 rounded-capsule bg-soft-lilac" />
-                    <span className="text-label font-mono font-bold text-text">Port 50051</span>
+                    <span className="text-label font-mono font-bold text-text">
+                      {(ep50051 as { transport?: string } | undefined)?.transport === 'uds' ? 'Unix Socket (UDS)' : 'Bridge gRPC'}
+                    </span>
                     <span className="text-[12px] font-mono text-soft-lilac-ink bg-soft-indigo-wash px-2 py-0.5 rounded-chip border border-soft-indigo-edge">
                       gRPC
                     </span>
@@ -522,7 +524,9 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                   <div>
                     <span className="text-muted block text-[12px] font-medium">Coherence T₁</span>
                     <strong className="text-info-ink text-label font-bold">
-                      {b.t1_us && b.t1_us !== 'unknown' ? `${b.t1_us}${/^[0-9.]+$/.test(b.t1_us) ? ' µs' : ''}` : 'N/A (T1 not reported)'}
+                      {b.t1_us && b.t1_us !== 'unknown'
+                        ? (/^[0-9.]+$/.test(b.t1_us) ? `${Number(b.t1_us).toLocaleString('en-US', { maximumFractionDigits: 1 })} µs` : b.t1_us)
+                        : 'N/A (T1 not reported)'}
                     </strong>
                   </div>
                   <div>
@@ -563,7 +567,7 @@ export function FleetRadar({ campaign }: FleetRadarProps) {
                     {typeof b.avg_t2_us === 'number' && Number.isFinite(b.avg_t2_us) && b.avg_t2_us > 0 && (
                       <div className="flex justify-between text-label-secondary font-medium">
                         <span>Coherence T₂ (Dephasing):</span>
-                        <strong className="text-info-ink">{b.avg_t2_us} µs</strong>
+                        <strong className="text-info-ink">{Number(b.avg_t2_us).toLocaleString('en-US', { maximumFractionDigits: 1 })} µs</strong>
                       </div>
                     )}
                     <div className="flex justify-between text-label-secondary font-medium">

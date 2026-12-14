@@ -20,7 +20,7 @@ export const StatusStrip = React.memo(function StatusStrip({ loops, error, strea
       <div className="min-w-0 flex-1 overflow-x-auto">
         <CheckInStrip loops={loops} compact />
       </div>
-      <span className="hidden lg:inline shrink-0 font-mono text-[12px] text-muted">
+      <span className="hidden 2xl:inline shrink-0 font-mono text-[12px] text-muted">
         {streamLive ? 'stream live' : 'stream idle'}
       </span>
       <span className="hidden xl:contents">

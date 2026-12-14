@@ -92,7 +92,7 @@ export function CommandPalette({
     },
     {
       id: 'fleet',
-      title: 'Quantum Fleet Radar (QuEra, IBM & Slurm HPC)',
+      title: 'Quantum Fleet Radar (Simulators, IBM & Continuum)',
       category: 'Surfaces',
       shortcut: SHORTCUTS.fleetRadar,
       icon: Radio,

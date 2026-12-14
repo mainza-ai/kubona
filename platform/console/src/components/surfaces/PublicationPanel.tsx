@@ -1058,10 +1058,11 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               size="compact"
               variant={selected.manuscript.state === 'built' ? 'primary' : 'secondary'}
               pending={busy === 'sign'}
-              disabled={selected.open_annotations > 0}
+              disabled={selected.open_annotations > 0 || Boolean(selected.manuscript.signoff)}
+              title={selected.manuscript.signoff ? 'Manuscript already cryptographically signed (create a new editable revision to modify)' : undefined}
               onClick={() => void run('sign', () => performSignoff(false), 'Signed off cryptographically over the content hash.')}
             >
-              Sign off (Ed25519)
+              {selected.manuscript.signoff ? 'Signed (Ed25519)' : 'Sign off (Ed25519)'}
             </Button>
             <Button
               size="compact"
@@ -1324,6 +1325,32 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                     ))}
                 </ul>
               )}
+              {(() => {
+                const reportAny = verification.report as unknown as { open_disputes?: Array<{ dispute_id?: string; reason?: string; subject?: string }> | number };
+                const summaryAny = verification.report.summary as unknown as { open_disputes?: number; blocking?: number } | undefined;
+                const disputeList = Array.isArray(reportAny.open_disputes) ? reportAny.open_disputes : [];
+                const disputeCount = disputeList.length > 0 ? disputeList.length : (typeof reportAny.open_disputes === 'number' ? reportAny.open_disputes : (summaryAny?.open_disputes ?? 0));
+                const renderedIssues =
+                  (verification.report.numbers ?? []).filter((n) => n.status !== 'matched' && n.status !== 'verified').length +
+                  (verification.report.citations ?? []).filter((c) => !citationVerified(c)).length;
+                const unexplainedBlocking = Math.max(0, (summaryAny?.blocking ?? 0) - renderedIssues);
+                if (disputeCount === 0 && unexplainedBlocking === 0) return null;
+                return (
+                  <ul className="list-disc pl-5 text-caption text-warning-ink">
+                    {disputeList.length > 0
+                      ? disputeList.map((d, idx) => (
+                          <li key={`disp-${idx}`}>
+                            Open dispute {d.dispute_id ?? `#${idx + 1}`}{d.subject ? ` (${d.subject})` : ''}{d.reason ? ` — ${d.reason}` : ''} · resolve in Lab Claims &amp; Disputes before signoff
+                          </li>
+                        ))
+                      : (
+                        <li key="disp-summary">
+                          {disputeCount > 0 ? `${disputeCount} open lab dispute(s)` : `${unexplainedBlocking} unresolved governance blocker(s)`} — resolve in Lab Claims &amp; Disputes before signoff
+                        </li>
+                      )}
+                  </ul>
+                );
+              })()}
             </div>
           )}
 

@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  API_BASE,
+  apiFetch,
   fetchCapabilities,
   fetchFidelity,
   fetchSessionContext,
@@ -15,6 +17,7 @@ import { Button } from '@/components/ui/Button';
 
 export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null }) {
   const [caps, setCaps] = useState<CapabilitiesPayload | null>(null);
+  const [readyInfo, setReadyInfo] = useState<{ ready?: boolean; degraded_capabilities?: Array<{ capability?: string; available?: boolean; reason?: string }> } | null>(null);
   const [ctx, setCtx] = useState<SessionContext | null>(null);
   const [device, setDevice] = useState('ibm_heron');
   const [depth, setDepth] = useState('12');
@@ -39,6 +42,14 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
     fetchCapabilities().then((c) => {
       if (live) setCaps(c);
     });
+    apiFetch(`${API_BASE}/api/ready`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (live && data && typeof data === 'object') {
+          setReadyInfo(data as { ready?: boolean; degraded_capabilities?: Array<{ capability?: string; available?: boolean; reason?: string }> });
+        }
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -112,6 +123,20 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
           <div>harnesses {caps?.harnesses?.length ?? '—'} · tools {Array.isArray(caps?.tools) ? caps?.tools.length : '—'}</div>
           <div>reviewer {String(caps?.flags?.reviewer_configured ?? 'unknown')} · bridge {String(caps?.flags?.bridge_connected ?? 'unknown')}</div>
           <div>tool rounds {String(caps?.budget?.max_tool_rounds ?? '—')} · observation chars {String(caps?.budget?.max_observation_chars ?? '—')}</div>
+          {readyInfo && (
+            <div className="pt-1 border-t border-border space-y-0.5">
+              <div>
+                infra ready: <span className={readyInfo.ready ? 'text-success-ink' : 'text-danger-ink'}>{String(readyInfo.ready ?? false)}</span>
+              </div>
+              {Array.isArray(readyInfo.degraded_capabilities) && readyInfo.degraded_capabilities.length > 0 && (
+                readyInfo.degraded_capabilities.map((d, idx) => (
+                  <div key={idx} className="text-warning-ink">
+                    degraded · {d.capability ?? 'capability'}: {d.reason ?? 'unavailable'}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
         <div className="p-2 rounded-row bg-card border border-border space-y-1">
           <div className="flex gap-1">

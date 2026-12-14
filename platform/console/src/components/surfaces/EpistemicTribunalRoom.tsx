@@ -575,8 +575,8 @@ export function EpistemicTribunalRoom({
         </div>
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           {phases.map((p) => {
-            const isDone = currentPhase > p.num;
-            const isCurrent = currentPhase === p.num;
+            const isDone = currentPhase > p.num || (currentPhase === p.num && !isSimulating && Array.isArray(turns) && turns.length > 0);
+            const isCurrent = currentPhase === p.num && isSimulating;
             return (
               <div
                 key={p.num}

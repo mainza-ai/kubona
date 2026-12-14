@@ -824,7 +824,7 @@ export function QecDiscoveryStudio({
               Dispatch zero-QPU full-group HiGHS MILP + DRAT proofs, Campaign B schedule ranking, Campaign A OpenEvolve, or Magic-State search.
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone="info">Full-Group MILP · DRAT · BPLSD</Badge>
             <Button
               size="compact"

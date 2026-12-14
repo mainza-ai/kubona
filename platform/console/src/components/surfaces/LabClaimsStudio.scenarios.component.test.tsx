@@ -163,7 +163,7 @@ describe('LabClaimsStudio populated table', () => {
     expect(text).toContain('1 lineage (uncorroborated)');
     expect(text).toContain('→ claim_ex');
     expect(text).toContain('Contradiction Disputes Queue (2)');
-    expect(text).toContain('Pick from 2 settled run(s)…');
+    expect(text).toContain('Pick from 3 settled run(s)…');
     expect(text).toContain('qec_memory_sim job · job-complete');
   });
 
@@ -296,7 +296,7 @@ describe('LabClaimsStudio recording', () => {
   it('adds a settled run to the evidence list from the picker', async () => {
     const calls = installFetch();
     const screen = await render(<LabClaimsStudio sessionId="s1" />);
-    await expect.poll(() => screen.container.textContent ?? '').toContain('Pick from 2 settled run(s)…');
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Pick from 3 settled run(s)…');
     const picker = fieldByLabel(screen.container, 'Add settled QEC run') as HTMLSelectElement;
     await userEvent.selectOptions(picker, 'run-1');
     const evidence = fieldByLabel(screen.container, 'Evidence Run IDs') as HTMLInputElement;

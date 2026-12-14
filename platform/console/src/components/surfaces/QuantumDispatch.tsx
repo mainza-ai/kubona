@@ -210,6 +210,10 @@ export function QuantumDispatch({
       setEstimateError(res.error ?? 'Estimate refused.');
       return;
     }
+    if (res.admitted === false) {
+      setEstimateError(res.reason || res.error || 'Dry-run estimate refused by admission guardrail.');
+      return;
+    }
     setEstimate((res.estimate ?? {}) as Record<string, unknown>);
     setFidelity((res.fidelity ?? {}) as Record<string, unknown>);
     setQuoteFingerprint(fingerprint);

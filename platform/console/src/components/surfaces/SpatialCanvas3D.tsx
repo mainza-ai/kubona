@@ -234,11 +234,14 @@ export function SpatialCanvas3D({
 
   // Target system & equilibrium parameters (single source of truth:
   // @/lib/morse — shared with the 2D workbench so both surfaces agree).
-  const targetSystem = campaign?.target_system || 'No target';  const qecMode = useMemo(
+  const targetSystem = campaign?.target_system || 'No target';
+  const defaultQecMode = useMemo(
     () => /qec|surface code|logical|stabilizer|magic state|repetition code/i.test(`${campaign?.target_system ?? ''} ${campaign?.research_goal ?? ''}`)
       || (campaign?.experiments ?? []).some((e) => String(e.kind).startsWith('qec')),
     [campaign?.target_system, campaign?.research_goal, campaign?.experiments],
   );
+  const [observatoryOverride, setObservatoryOverride] = useState<'auto' | 'molecule' | 'qec'>('auto');
+  const qecMode = observatoryOverride === 'qec' ? true : observatoryOverride === 'molecule' ? false : defaultQecMode;
   const [smilesGeom, setSmilesGeom] = useState<MoleculeGeometry | null>(null);
   useEffect(() => {
     const smiles = String(campaign?.smiles ?? '').trim();
@@ -1486,7 +1489,16 @@ export function SpatialCanvas3D({
 
   if (qecMode) {
     return (
-      <div className="relative flex-1 my-4" data-testid="qec-observatory-mode">
+      <div className="relative flex-1 my-4 space-y-2" data-testid="qec-observatory-mode">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setObservatoryOverride('molecule')}
+            className="rounded-chip border border-border bg-surface px-2.5 py-1 text-caption font-medium text-label-secondary hover:text-text"
+          >
+            Switch to 3D Molecular Geometry
+          </button>
+        </div>
         <QecLerTerrain sessionId={campaign?.session_id} target={targetSystem} />
       </div>
     );

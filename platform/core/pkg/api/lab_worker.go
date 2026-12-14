@@ -14,6 +14,29 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
+var registeredLabTaskTypes = []string{"review_followup", "qec_schedule_rank"}
+var allowedLabTaskTypes = []string{"review_followup", "qec_schedule_rank", "qec_verify"}
+
+func isSupportedLabTaskType(taskType string) bool {
+	t := strings.TrimSpace(taskType)
+	for _, allowed := range registeredLabTaskTypes {
+		if t == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func isAllowedLabTaskType(taskType string) bool {
+	t := strings.TrimSpace(taskType)
+	for _, allowed := range allowedLabTaskTypes {
+		if t == allowed {
+			return true
+		}
+	}
+	return false
+}
+
 // StartLabTaskWorker starts the background consumer for durable lab_tasks that
 // are not owned by the synchronous blackboard coordinator. It is idempotent.
 func (s *Server) StartLabTaskWorker(ctx context.Context) {
@@ -26,8 +49,9 @@ func (s *Server) StartLabTaskWorker(ctx context.Context) {
 			interval = time.Duration(ms) * time.Millisecond
 		}
 	}
-	worker, err := labworker.New(s.ledger, "kubonad-lab-worker", []string{"review_followup"}, 2*time.Minute, interval, map[string]labworker.Handler{
-		"review_followup": s.handleReviewFollowupTask,
+	worker, err := labworker.New(s.ledger, "kubonad-lab-worker", registeredLabTaskTypes, 2*time.Minute, interval, map[string]labworker.Handler{
+		"review_followup":   s.handleReviewFollowupTask,
+		"qec_schedule_rank": s.handleQecScheduleRankTask,
 	})
 	if err != nil {
 		return
@@ -40,6 +64,44 @@ func (s *Server) StartLabTaskWorker(ctx context.Context) {
 	s.labWorker = worker
 	s.labWorkerMu.Unlock()
 	worker.Start(ctx)
+}
+
+// handleQecScheduleRankTask deterministically ranks settled QEC runs in the
+// task's session by lowest LER (then highest proved distance) at $0 QPU spend.
+func (s *Server) handleQecScheduleRankTask(_ context.Context, task *ledger.LabTask) (map[string]any, error) {
+	if s.ledger == nil {
+		return nil, fmt.Errorf("ledger unavailable for qec_schedule_rank")
+	}
+	runs, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: task.SessionID, Limit: 100})
+	if err != nil {
+		return nil, fmt.Errorf("list qec runs: %w", err)
+	}
+	ranked := make([]map[string]any, 0, len(runs))
+	for _, r := range runs {
+		ranked = append(ranked, map[string]any{
+			"run_id":      r.RunID,
+			"code_family": r.CodeFamily,
+			"n":           r.N,
+			"k":           r.K,
+			"d_proved":    r.DProved,
+			"schedule_id": r.ScheduleID,
+			"noise_model": r.NoiseModel,
+			"decoder":     r.Decoder,
+			"ler":         r.LogicalErrorRate,
+			"shots":       r.Shots,
+		})
+	}
+	result := map[string]any{
+		"session_id":  task.SessionID,
+		"campaign_id": task.CampaignID,
+		"ranked_runs": len(ranked),
+		"top_runs":    ranked,
+		"zero_qpu":    true,
+	}
+	_ = s.ledger.AppendEvent(task.SessionID, "lab_task_qec_schedule_ranked", map[string]any{
+		"task_id": task.TaskID, "ranked_runs": len(ranked),
+	})
+	return result, nil
 }
 
 // handleReviewFollowupTask records the premise-checked remediation as a durable
@@ -92,19 +154,41 @@ func (s *Server) handleLabWorkerHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pending := 0
+	queuedByType := map[string]int{}
+	unsupportedQueued := 0
+	var oldestAgeSec float64
 	if s.ledger != nil {
 		if tasks, err := s.ledger.ListLabTasks("", "queued", 200); err == nil {
 			pending = len(tasks)
+			now := time.Now().UTC()
+			for _, t := range tasks {
+				queuedByType[t.TaskType]++
+				if !isSupportedLabTaskType(t.TaskType) {
+					unsupportedQueued++
+				}
+				if ts, perr := time.Parse(time.RFC3339Nano, t.CreatedAt); perr == nil {
+					if age := now.Sub(ts).Seconds(); age > oldestAgeSec {
+						oldestAgeSec = age
+					}
+				}
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "worker": worker.Metrics(), "queued_tasks": pending,
+		"ok":                  true,
+		"worker":              worker.Metrics(),
+		"registered_types":    registeredLabTaskTypes,
+		"queued_tasks":        pending,
+		"queued_by_type":      queuedByType,
+		"unsupported_queued":  unsupportedQueued,
+		"oldest_queued_age_s": oldestAgeSec,
 	})
 }
 
 // labWorkerForTest builds the production worker without starting its loop.
 func (s *Server) labWorkerForTest() (*labworker.Worker, error) {
-	return labworker.New(s.ledger, "kubonad-lab-worker", []string{"review_followup"}, 2*time.Minute, time.Hour, map[string]labworker.Handler{
-		"review_followup": s.handleReviewFollowupTask,
+	return labworker.New(s.ledger, "kubonad-lab-worker", registeredLabTaskTypes, 2*time.Minute, time.Hour, map[string]labworker.Handler{
+		"review_followup":   s.handleReviewFollowupTask,
+		"qec_schedule_rank": s.handleQecScheduleRankTask,
 	})
 }

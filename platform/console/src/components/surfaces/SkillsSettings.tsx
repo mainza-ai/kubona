@@ -223,10 +223,11 @@ export function SkillsSettings({
                     <button
                       type="button"
                       aria-label={`Preview ${skill.name}`}
+                      title={!hasOperatorBearer() ? 'Requires operator bearer token in multi-lab mode (global skill body inspection).' : undefined}
                       onClick={async () => {
                         const out = await loadBody(skill.name);
                         if (out.ok) setPreview(out.body);
-                        else setStatus(`${skill.name}: ${out.error}`);
+                        else setStatus(`${skill.name}: ${out.error} (operator authority required in multi-lab mode)`);
                       }}
                       className="rounded-chip border border-border px-1.5 py-0.5 text-caption text-label-secondary hover:text-text"
                     >

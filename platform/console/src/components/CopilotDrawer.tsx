@@ -420,6 +420,16 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
             >
               Dismiss
             </button>
+            {p.designed_by === 'server-fallback' && canRegenerate && (
+              <button
+                type="button"
+                onClick={() => void chat.regenerate()}
+                disabled={regenerating || loading || runningTribunal}
+                className="rounded-row border border-info-edge bg-info-wash px-3 py-1.5 text-[12px] font-medium text-info-ink hover:opacity-90 disabled:opacity-40"
+              >
+                {regenerating ? 'Retrying…' : 'Retry final answer'}
+              </button>
+            )}
           </div>
         )}
       </div>

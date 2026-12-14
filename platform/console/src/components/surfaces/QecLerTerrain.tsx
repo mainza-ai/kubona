@@ -25,11 +25,17 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
     return () => { live = false; };
   }, [sessionId]);
 
-  const measured = useMemo(() => runs.filter((r) => Number.isFinite(r.p_physical) && Number.isFinite(r.d_proved) && r.d_proved > 0), [runs]);
+  const effDist = (r: QecRunRecord) => {
+    const dCirc = (r as QecRunRecord & { d_circ?: number }).d_circ;
+    if (Number.isFinite(r.d_proved) && r.d_proved > 0) return r.d_proved;
+    if (typeof dCirc === 'number' && Number.isFinite(dCirc) && dCirc > 0) return dCirc;
+    return 0;
+  };
+  const measured = useMemo(() => runs.filter((r) => Number.isFinite(r.p_physical) && effDist(r) > 0), [runs]);
   const bounds = useMemo(() => {
     if (measured.length === 0) return null;
     const ps = measured.map((r) => r.p_physical);
-    const ds = measured.map((r) => r.d_proved);
+    const ds = measured.map((r) => effDist(r));
     const pMin = Math.min(...ps), pMax = Math.max(...ps);
     const dMin = Math.min(...ds), dMax = Math.max(...ds);
     return {
@@ -56,7 +62,7 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
         let vsum = 0;
         for (const r of measured) {
           const dp = (p - r.p_physical) / Math.max(bounds.pMax - bounds.pMin, 1e-9);
-          const dd = (d - r.d_proved) / Math.max(bounds.dMax - bounds.dMin, 1e-9);
+          const dd = (d - effDist(r)) / Math.max(bounds.dMax - bounds.dMin, 1e-9);
           const w = 1 / (dp * dp + dd * dd + 1e-4);
           wsum += w; vsum += w * Math.log10(r.logical_error_rate);
         }
@@ -119,15 +125,16 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
         })}
         {measured.map((r, i) => {
           if (!bounds) return null;
+          const dVal = effDist(r);
           const x = ((r.p_physical - bounds.pMin) / Math.max(bounds.pMax - bounds.pMin, 1e-9)) * W;
-          const y = H - ((r.d_proved - bounds.dMin) / Math.max(bounds.dMax - bounds.dMin, 1e-9)) * H;
+          const y = H - ((dVal - bounds.dMin) / Math.max(bounds.dMax - bounds.dMin, 1e-9)) * H;
           return (
             <g key={r.run_id}>
               <circle cx={x} cy={y} r={4} className="fill-warning" stroke="currentColor" strokeOpacity="0.8" />
               <text x={x + 6} y={y - 5} className="fill-current text-caption font-mono">
                 {formatLER(r.logical_error_rate)}
               </text>
-              <title>{`${r.code_family} d=${r.d_proved} p=${r.p_physical} LER=${formatLER(r.logical_error_rate)} (${r.decoder})`}</title>
+              <title>{`${r.code_family} d=${dVal} p=${r.p_physical} LER=${formatLER(r.logical_error_rate)} (${r.decoder})`}</title>
               {i === measured.length - 1 && (
                 <text x={W - 8} y={14} textAnchor="end" className="fill-current text-caption font-mono">LER (log color)</text>
               )}
@@ -140,7 +147,7 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
       <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-caption font-mono text-muted">
         {measured.slice(0, 6).map((r) => (
           <li key={r.run_id} className="rounded-control border border-border bg-card px-2 py-1">
-            {r.code_family} · d={r.d_proved} · p={r.p_physical} · {r.decoder} · {formatLER(r.logical_error_rate)}
+            {r.code_family} · d={effDist(r)} · p={r.p_physical} · {r.decoder} · {formatLER(r.logical_error_rate)}
           </li>
         ))}
       </ul>
