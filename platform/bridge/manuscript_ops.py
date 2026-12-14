@@ -31,7 +31,13 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from manuscript_datasheet import CANONICAL_METHOD_REFERENCES, canonical_citations_for_campaign
+from manuscript_datasheet import (
+    CANONICAL_BY_DOI,
+    CANONICAL_METHOD_REFERENCES,
+    canonical_citations_for_campaign,
+    normalize_doi,
+    normalize_energy_delta,
+)
 
 _MAX_FIGURE_BYTES = 8 * 1024 * 1024
 _MAX_TOTAL_ARTIFACT_BYTES = 32 * 1024 * 1024
@@ -431,15 +437,52 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
 
 
 def _table_env(venue: str, tabularx_spec: str, plain_spec: str) -> tuple[str, str]:
-    """REVTeX's tabularx interaction is broken ('Extra \or'); use a plain
+    r"""REVTeX's tabularx interaction is broken ('Extra \or'); use a plain
     tabular with fixed-width p-columns there instead."""
     if str(venue or "").strip().lower() == "revtex4-2":
         return (r"\begin{tabular}{" + plain_spec + "}", r"\end{tabular}")
     return (r"\begin{tabularx}{\linewidth}{" + tabularx_spec + "}", r"\end{tabularx}")
 
 
-def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
-    if not rows:
+def _format_system_target(row: Dict[str, Any]) -> str:
+    """Concise human-readable system/target label for Table 1 (AUD-06)."""
+    kind_l = str(row.get("kind") or "").lower().strip()
+    mol = str(row.get("molecule_label") or row.get("label") or row.get("molecule") or "").strip()
+    if mol.lower() == "custom" and row.get("atom"):
+        # Infer molecular formula from atom coordinates if custom label was unset
+        syms = [tok.split()[0] for tok in str(row["atom"]).split(";") if tok.strip()]
+        if syms:
+            from collections import Counter
+            cnt = Counter(syms)
+            mol = "".join(f"{el}{n if n > 1 else ''}" for el, n in cnt.items())
+    if kind_l == "thermodynamic_limit":
+        model = str(row.get("model") or "DMRG").strip()
+        return f"1D {model} DMRG"
+    if kind_l in ("spin_chain", "spin_chain_hardware"):
+        model = str(row.get("model") or "spin").upper()
+        n_s = row.get("n_sites")
+        return f"1D {model} (N={int(n_s)})" if n_s is not None else f"1D {model}"
+    if kind_l in ("reaction", "reaction_energy"):
+        rxn = str(row.get("reaction") or row.get("name") or mol or "reaction").strip()
+        return rxn
+    if mol:
+        asp = row.get("active_space")
+        if isinstance(asp, (list, tuple)) and len(asp) == 2:
+            return f"{mol} CAS({asp[0]},{asp[1]})"
+        if isinstance(asp, dict) and asp.get("electrons") and asp.get("orbitals"):
+            return f"{mol} CAS({asp['electrons']},{asp['orbitals']})"
+        bd = row.get("bond_distance")
+        if bd is not None:
+            try:
+                return f"{mol} ({float(bd):.3f} A)"
+            except (TypeError, ValueError):
+                pass
+        return mol
+    return str(row.get("model") or row.get("code_name") or "--").strip()
+
+
+def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_runs: Optional[List[Dict[str, Any]]] = None) -> str:
+    if not rows and not codesign_runs:
         return (
             "No measured result is present in the campaign projection. "
             "This section is intentionally empty rather than populated with a template value."
@@ -463,6 +506,27 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
         else:
             other_rows.append(row)
 
+    # AUD-06: fold campaign codesign_runs into Table C if not already present as jobs
+    if codesign_runs:
+        existing_cs = {str(r.get("job_id") or r.get("run_id") or "") for r in other_rows if str(r.get("kind") or "").lower() in ("codesign_run", "circuit_claim")}
+        for cr in codesign_runs:
+            if not isinstance(cr, dict):
+                continue
+            rid = str(cr.get("run_id") or cr.get("id") or "")
+            if rid and rid in existing_cs:
+                continue
+            other_rows.append({
+                "job_id": rid or "--",
+                "kind": "codesign_run",
+                "status": "valid" if cr.get("valid") else "invalid",
+                "claim_id": cr.get("claim_id") or cr.get("target") or "",
+                "toffoli": cr.get("toffoli"),
+                "peak_qubits": cr.get("peak_qubits") or cr.get("qubits"),
+                "tq": cr.get("tq"),
+                "verification_method": cr.get("verification_method") or ("exhaustive" if cr.get("valid") else "failed"),
+                "backend": "codesign-verifier",
+            })
+
     blocks: List[str] = []
 
     # Table A: Quantum Chemistry & Many-Body Energies
@@ -470,17 +534,18 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
         t = [
             r"\begin{table*}[htbp]",
             r"\centering\scriptsize",
-            r"\setlength{\tabcolsep}{4pt}",
+            r"\setlength{\tabcolsep}{3.5pt}",
             _table_env(venue,
-                r"@{}ll>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X@{}",
-                r"@{}llp{2.4cm}lrrp{3.2cm}@{}")[0],
+                r"@{}ll>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}",
+                r"@{}llp{2.0cm}lrrp{2.2cm}p{2.2cm}@{}")[0],
             r"\toprule",
-            r"Job & Protocol & Status & Measured / Value & Exact Reference & $\Delta$ / Summary & Solver \\",
+            r"Job & Protocol & System / Target & Status & Measured & Exact Ref. & $\Delta$ / Summary & Solver \\",
             r"\midrule",
         ]
         for row in energy_rows:
             kind_s = str(row.get("kind") or "--").replace("_", " ")
             kind_l = str(row.get("kind") or "").lower()
+            sys_s = _breakable_cell(_format_system_target(row))
             status_s = _row_status(row)
             measured_str, exact_str, delta_str = "--", "--", "--"
             if kind_l in ("hardware_pes", "pes") and isinstance(row.get("points"), list) and row["points"]:
@@ -493,46 +558,40 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
                 if deltas:
                     delta_str = f"max {max(deltas):.2f} mHa"
             elif kind_l == "thermodynamic_limit":
-                e_site = row.get("energy_per_site")
-                exact_site = row.get("exact_energy_per_site")
+                e_site, exact_site, d_val, d_unit = normalize_energy_delta(row)
                 bond = row.get("max_bond_dim")
                 finite_list = row.get("finite_size")
                 if isinstance(finite_list, list) and finite_list and isinstance(finite_list[-1], dict):
-                    e_site = e_site if e_site is not None else finite_list[-1].get("energy_per_site")
                     bond = bond if bond is not None else finite_list[-1].get("max_bond_dim", finite_list[-1].get("bond_dim"))
-                tl_block = row.get("thermodynamic_limit")
-                if exact_site is None and isinstance(tl_block, dict):
-                    exact_site = tl_block.get("energy_per_site")
                 if bond is None and row.get("bond_dim") is not None:
                     bond = row.get("bond_dim")
                 measured_str = _fmt(e_site, 6)
                 exact_str = _fmt(exact_site, 6)
-                delta_str = f"bond $\\chi={int(bond)}$" if bond is not None else "--"
+                parts_d = []
+                if d_val is not None:
+                    parts_d.append(f"{_fmt(d_val, 4)} {_latex_escape(d_unit)}")
+                if bond is not None:
+                    parts_d.append(f"$\\chi={int(bond)}$")
+                delta_str = ", ".join(parts_d) if parts_d else "--"
             else:
-                measured_v = row.get("energy")
-                if measured_v is None:
-                    measured_v = row.get("ground_energy", row.get("ground_state_energy", row.get("reaction_energy")))
-                exact_v = extract_anchor_energy(row)
+                measured_v, exact_v, delta_val, delta_unit = normalize_energy_delta(row)
                 measured_str = _fmt(measured_v)
                 exact_str = _fmt(exact_v)
-                delta_mha = row.get("delta_mha")
-                if delta_mha is None and measured_v is not None and exact_v is not None:
-                    delta_mha = abs(float(measured_v) - float(exact_v)) * 1000.0
-                elif delta_mha is None and row.get("delta") is not None:
-                    raw_d = abs(float(row["delta"]))
-                    delta_mha = raw_d * 1000.0 if "spin_chain" in kind_l else raw_d
-                if delta_mha is not None:
-                    delta_str = f"{_fmt(delta_mha, 3)} mHa"
+                if delta_val is not None:
+                    prec = 3 if delta_unit == "mHa" else 4
+                    delta_str = f"{_fmt(delta_val, prec)} {_latex_escape(delta_unit)}"
+                    if kind_l == "excited_state" and (row.get("gap") is not None or row.get("excitation_energy") is not None):
+                        delta_str = f"gap {delta_str}"
             t.append(
                 f"\\texttt{{{_latex_escape(short_job_id(str(row.get('job_id') or '--')))}}} & "
-                f"{_latex_escape(kind_s)} & {_latex_escape(status_s)} & "
+                f"{_latex_escape(kind_s)} & {sys_s} & {_latex_escape(status_s)} & "
                 f"{measured_str} & {exact_str} & {delta_str} & "
                 f"{_latex_escape(_infer_row_backend(row))} \\\\"
             )
         t += [
             r"\bottomrule",
             _table_env(venue, "", "")[1],
-            r"\caption{Quantum chemistry and many-body energy measurements anchored to exact classical references (short IDs map to full UUIDs in Appendix~A).}",
+            r"\caption{Quantum chemistry (energies in Ha, discrepancies in mHa) and dimensionless many-body lattice ($J = 1$) measurements anchored to exact classical references (short IDs map to full UUIDs in Appendix~A).}",
             r"\label{tab:results-energy}",
             r"\end{table*}",
         ]
@@ -643,37 +702,58 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
                 rv = row.get("approximation_ratio")
                 delta_str = f"{_fmt(rv, 4)} ratio" if rv is not None else "--"
             elif kind_l == "lattice_dynamics":
-                measured_str = _fmt(row.get("energy_initial"), 4)
+                # AUD-06: report post-quench energy (or final-time energy), never pre-quench initial energy
+                post_e = row.get("energy_post_quench", row.get("post_quench_energy", row.get("energy_final")))
                 times_list = row.get("times")
+                if post_e is None and isinstance(times_list, list) and times_list and isinstance(times_list[-1], dict):
+                    post_e = times_list[-1].get("energy", row.get("energy_initial"))
+                if post_e is None:
+                    post_e = row.get("energy_initial")
+                measured_str = _fmt(post_e, 4)
                 if isinstance(times_list, list) and times_list:
                     le_vals = [float(x["loschmidt_echo"]) for x in times_list if isinstance(x, dict) and x.get("loschmidt_echo") is not None]
                     zz_vals = [float(x["zz_correlator_mean"]) for x in times_list if isinstance(x, dict) and x.get("zz_correlator_mean") is not None]
                     if le_vals:
-                        exact_str = f"min $L={min(le_vals):.3f}$"
+                        max_rev = max(le_vals[1:]) if len(le_vals) > 1 else le_vals[0]
+                        exact_str = f"min $L={min(le_vals):.3f}$, rev {max_rev:.3f}"
                     if zz_vals:
                         delta_str = f"mean $\\langle ZZ\\rangle={sum(zz_vals)/len(zz_vals):.3f}$"
             elif kind_l in ("codesign_run", "circuit_claim"):
                 t_cnt, q_cnt, tq_v = row.get("toffoli"), row.get("peak_qubits"), row.get("tq")
                 if t_cnt is not None and q_cnt is not None:
                     measured_str = f"{int(t_cnt)}T $\\times$ {int(q_cnt)}Q"
-                exact_str = f"TQ={int(tq_v)}" if tq_v is not None else "--"
+                if tq_v is not None and float(tq_v) < 1e15:
+                    exact_str = f"TQ={int(tq_v)}"
+                else:
+                    exact_str = "invalid" if str(row.get("status") or "").lower() == "invalid" else "--"
                 vm = str(row.get("verification_method") or "")
-                delta_str = "exhaustive ($\\varepsilon=0$)" if vm == "exhaustive" else _latex_escape(vm or "verified")
+                claim_lbl = str(row.get("claim_id") or "").strip()
+                lbl_prefix = f"{_latex_escape(claim_lbl)}: " if claim_lbl else ""
+                delta_str = lbl_prefix + ("exhaustive ($\\varepsilon=0$)" if vm == "exhaustive" else _latex_escape(vm or "verified"))
             elif "conjecture" in kind_l:
                 measured_str = _latex_escape(str(row.get("status") or row.get("verdict") or row.get("novelty_status") or "evaluated"))
                 law = row.get("law") or row.get("expression") or row.get("best_law")
+                best_obj = None
                 if not law:
                     for list_key in ("laws", "candidates", "candidate_laws"):
                         items = row.get(list_key)
                         if isinstance(items, list) and items:
                             first = items[0]
                             if isinstance(first, dict):
+                                best_obj = first
                                 law = first.get("formula") or first.get("expression") or first.get("equation") or first.get("law")
                             elif isinstance(first, str) and first.strip():
                                 law = first.strip()
                             if law:
                                 break
-                if row.get("holdout_verified") is True:
+                hv = row.get("holdout_verified")
+                if hv is None and isinstance(best_obj, dict):
+                    hv = best_obj.get("holdout_verified")
+                h_pass = row.get("holdout_passed") or (best_obj.get("holdout_passed") if isinstance(best_obj, dict) else None)
+                h_tot = row.get("holdout_total") or (best_obj.get("holdout_total") if isinstance(best_obj, dict) else None)
+                if h_pass is not None and h_tot is not None:
+                    exact_str = f"{int(h_pass)}/{int(h_tot)} holdout"
+                elif hv is True:
                     exact_str = "holdout verified"
                 delta_str = _latex_escape(str(law)[:56]) if law else "no law found"
             t.append(
@@ -705,7 +785,7 @@ def _figures_section(figures: List[Tuple[str, bytes]], captions: Optional[Dict[s
         out.append(r"\begin{figure}[tbp]")
         out.append(r"\centering")
         out.append(rf"\includegraphics[width=0.9\linewidth]{{figures/{name}}}")
-        out.append(rf"\caption{{{_latex_escape(cap)}}}")
+        out.append(rf"\caption{{{_safe_narrative_latex(cap)}}}")
         out.append(rf"\label{{fig:{slug}}}")
         out.append(r"\end{figure}")
     return "\n".join(out)
@@ -913,6 +993,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         build_appendix_provenance,
         build_conclusions_section,
         build_discussion_section,
+        build_dossier_certification_section,
         build_economics_governance_section,
         build_keywords,
         build_methods_section,
@@ -936,7 +1017,23 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     measured = _measured_rows(campaign)
     reportable = _reportable_rows(campaign)
     target = infer_target_system(req, campaign, reportable)
-    title = str(req.get("title") or f"Measured results for {target}").strip()
+    session_title = str(req.get("session_title") or campaign.get("session_title") or campaign.get("title") or "").strip()
+    kinds_set = {str(r.get("kind") or "").lower() for r in reportable}
+    domain_buckets = set()
+    if any(k in ("vqe", "pes", "hardware_pes", "excited_state", "geometry_optimization", "reaction", "reaction_energy") for k in kinds_set):
+        domain_buckets.add("chemistry")
+    if any(k.startswith("qec_") for k in kinds_set):
+        domain_buckets.add("qec")
+    if any(k in ("spin_chain", "lattice_dynamics", "thermodynamic_limit") for k in kinds_set):
+        domain_buckets.add("manybody")
+    if any("qaoa" in k for k in kinds_set):
+        domain_buckets.add("qaoa")
+    default_title = (
+        session_title
+        if session_title and len(domain_buckets) > 1
+        else f"Measured results for {target}"
+    )
+    title = str(req.get("title") or default_title).strip()
     if not title:
         raise ManuscriptError("invalid_request", "title is empty")
     authors = [str(a).strip() for a in (req.get("authors") or []) if str(a).strip()]
@@ -950,38 +1047,110 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
 
     citations: List[Dict[str, Any]] = []
     used_keys: set[str] = set()
+    seen_dois: Dict[str, int] = {}
+    seen_arxiv: Dict[str, int] = {}
+    seen_titles: Dict[str, int] = {}
     canonical_by_lower = {k.lower(): k for k in CANONICAL_METHOD_REFERENCES}
+
+    def _extract_arxiv(entry_d: Dict[str, Any]) -> str:
+        for field_name in ("arxiv_id", "key", "doi", "url", "id"):
+            s = str(entry_d.get(field_name) or "").strip()
+            if not s:
+                continue
+            m = re.search(r"(?:arxiv\.org/(?:abs|pdf)/|arxiv:|10\.48550/arxiv\.)([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)", s, re.IGNORECASE)
+            if m:
+                return m.group(1)
+        return ""
+
+    def _norm_title(t: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "", str(t or "").lower())
+
+    def _merge_citation(existing: Dict[str, Any], incoming: Dict[str, Any]) -> None:
+        for fk in ("title", "authors", "year", "doi", "journal", "venue", "volume", "pages", "url", "arxiv_id", "claim_id"):
+            if not existing.get(fk) and incoming.get(fk):
+                existing[fk] = incoming[fk]
+
     raw_citations = list(req.get("citations") or [])
     if not raw_citations and reportable:
         raw_citations = canonical_citations_for_campaign(reportable)
     for entry in raw_citations:
         if not isinstance(entry, dict):
             continue
+        norm_d = normalize_doi(str(entry.get("doi") or ""))
+        arxiv_raw = _extract_arxiv(entry)
+        arxiv_base = re.sub(r"v\d+$", "", arxiv_raw.lower()) if arxiv_raw else ""
+        norm_t = _norm_title(str(entry.get("title") or ""))
+
+        # AUD-03: Deduplicate identical works by normalized DOI, arXiv ID, or title
+        # BEFORE assigning any _2 suffix so duplicate [1]..[N] entries never appear.
+        dup_idx: Optional[int] = None
+        if norm_d and norm_d in seen_dois:
+            dup_idx = seen_dois[norm_d]
+        elif arxiv_base and arxiv_base in seen_arxiv:
+            dup_idx = seen_arxiv[arxiv_base]
+        elif len(norm_t) >= 16 and norm_t in seen_titles:
+            dup_idx = seen_titles[norm_t]
+        if dup_idx is not None:
+            _merge_citation(citations[dup_idx], entry)
+            continue
+
+        # Match canonical entry by key (case-insensitive); if matched by DOI only,
+        # enrich missing journal/volume/pages without clobbering caller's cite key/authors.
         raw_key = str(entry.get("key") or entry.get("doi") or entry.get("title") or "")
-        key = _CITE_KEY_RE.sub("_", raw_key).strip("_")[:64]
-        if not key:
+        cand = _CITE_KEY_RE.sub("_", raw_key).strip("_")[:64]
+        canonical_key = canonical_by_lower.get(cand.lower())
+        doi_canonical_key = CANONICAL_BY_DOI.get(norm_d) if norm_d else None
+        if canonical_key is None and doi_canonical_key is not None and doi_canonical_key in used_keys:
+            # Already have the canonical entry under its canonical key -> merge into it.
+            for existing in citations:
+                if existing["key"] == doi_canonical_key:
+                    _merge_citation(existing, entry)
+                    break
             continue
-        # BibTeX keys are case-insensitive. A caller key such as "kandala2017"
-        # therefore collides with the canonical "Kandala2017" entry and aborts
-        # the build with "Repeated entry"; remap the citation onto the
-        # canonical key so the richer reference is used exactly once.
-        canonical_key = canonical_by_lower.get(key.lower())
+
         if canonical_key is not None:
-            if canonical_key not in used_keys:
-                used_keys.add(canonical_key)
-                citations.append({**entry, "key": canonical_key})
-            continue
-        # Two distinct references can sanitize to the same BibTeX key
-        # ("10.1/x" and "10.1_x"). Silently reusing it makes the PDF cite the
-        # wrong entry; suffix deterministically instead.
-        base = key
-        n = 2
-        while key in used_keys:
-            suffix = f"_{n}"
-            key = f"{base[:64 - len(suffix)]}{suffix}"
-            n += 1
+            if canonical_key in used_keys:
+                for existing in citations:
+                    if existing["key"] == canonical_key:
+                        _merge_citation(existing, entry)
+                        break
+                continue
+            key = canonical_key
+        else:
+            # Clean arXiv URLs into canonical cite keys (arxiv_1704_05018v2 instead of http___arxiv_org_abs_...)
+            if arxiv_raw and ("http" in raw_key.lower() or "arxiv.org" in raw_key.lower() or not raw_key.strip()):
+                key = f"arxiv_{_CITE_KEY_RE.sub('_', arxiv_raw).strip('_')}"[:64]
+            else:
+                key = cand
+            if not key:
+                continue
+            base = key
+            n = 2
+            while key in used_keys:
+                suffix = f"_{n}"
+                key = f"{base[:64 - len(suffix)]}{suffix}"
+                n += 1
+
         used_keys.add(key)
-        citations.append({**entry, "key": key})
+        merged_entry = {**entry, "key": key}
+        if doi_canonical_key and doi_canonical_key in CANONICAL_METHOD_REFERENCES:
+            # Enrich missing journal/volume/pages from the canonical peer-reviewed entry
+            canon_bib = CANONICAL_METHOD_REFERENCES[doi_canonical_key]
+            for fld in ("journal", "volume", "pages"):
+                if not merged_entry.get(fld):
+                    m_fld = re.search(rf"\b{fld}\s*=\s*\{{([^}}]+)\}}", canon_bib, re.IGNORECASE)
+                    if m_fld:
+                        merged_entry[fld] = m_fld.group(1).strip()
+        if arxiv_raw and not merged_entry.get("arxiv_id"):
+            merged_entry["arxiv_id"] = arxiv_raw
+        idx_new = len(citations)
+        citations.append(merged_entry)
+        if norm_d:
+            seen_dois[norm_d] = idx_new
+        if arxiv_base:
+            seen_arxiv[arxiv_base] = idx_new
+        if len(norm_t) >= 16:
+            seen_titles[norm_t] = idx_new
     # W4-03: canonicalize citation order by sanitized BibTeX key so create and
     # SQL ORDER BY cite_key rebuilds always produce identical content hashes.
     citations.sort(key=lambda c: c["key"])
@@ -1018,7 +1187,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
                 })
     figure_sha = [_dig(raw) for _, raw in figures]
 
-    goal_raw = str(campaign.get("research_goal") or "").strip()
+    goal_raw = str(campaign.get("research_goal") or "").strip().rstrip(".")
     target_esc = _latex_escape(target)
     if goal_raw and goal_raw.lower() != target.lower():
         goal_clause = f" The session research objective is: {_latex_escape(goal_raw)}."
@@ -1048,7 +1217,12 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
     narrative = build_results_narrative(reportable, campaign)
     if narrative:
         results_parts.append(narrative)
-    results_parts.append(_results_table(reportable, str(req.get("venue_template") or (evidence.get("_scholarly") or {}).get("venue_template") or "article")))
+    codesign_runs = campaign.get("codesign_runs") if isinstance(campaign.get("codesign_runs"), list) else None
+    results_parts.append(_results_table(
+        reportable,
+        str(req.get("venue_template") or (evidence.get("_scholarly") or {}).get("venue_template") or "article"),
+        codesign_runs=codesign_runs,
+    ))
     if figures:
         results_parts.append(_figures_section(figures, figure_captions))
     results = "\n\n".join(results_parts)
@@ -1068,17 +1242,39 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
 
     zne_unc_tex = build_zne_and_uncertainty_section(reportable)
 
-    # Proper publication section order (P-03): Main body -> References -> \appendix -> Appendix A/B
-    sections = [
+    # Proper publication section order (P-03 + AUD-08 format differentiation):
+    # - discovery_dossier leads with Cryptographic Audit & Certification Scorecard
+    # - white_paper surfaces Utility-vs-Cost Economics early right after Introduction
+    # - academic_preprint follows standard IMRaD order
+    sections: List[Any] = []
+    if doc_type == "discovery_dossier":
+        sections.append(
+            ManuscriptSection(
+                slug="audit_scorecard",
+                title="Audit and Certification Scorecard",
+                latex_content=build_dossier_certification_section(reportable, campaign, evidence),
+            )
+        )
+    sections.extend([
         ManuscriptSection(slug="introduction", title="Introduction and Scientific Motivation",
                           latex_content=intro, bibtex_keys=cite_keys),
+    ])
+    if doc_type == "white_paper":
+        sections.append(
+            ManuscriptSection(
+                slug="economics_governance",
+                title="Executive Utility-vs-Cost Economics and Governance",
+                latex_content=build_economics_governance_section(reportable, evidence),
+            )
+        )
+    sections.extend([
         ManuscriptSection(slug="related_work", title="Related Work and Grounded Literature",
                           latex_content=related_work, bibtex_keys=cite_keys),
         ManuscriptSection(slug="methods", title="Theoretical Formulation and Experimental Methodology",
                           latex_content=methods),
         ManuscriptSection(slug="results", title="Experimental Results and Quantitative Analysis",
                           latex_content=results),
-    ]
+    ])
     if zne_unc_tex:
         sections.append(
             ManuscriptSection(
@@ -1097,7 +1293,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         ManuscriptSection(slug="conclusions", title="Conclusions and Outlook",
                           latex_content=conclusions),
     ]
-    if doc_type in ("white_paper", "discovery_dossier"):
+    if doc_type == "discovery_dossier":
         sections.append(
             ManuscriptSection(slug="economics_governance", title="Utility-vs-Cost Economics and Sovereign Governance",
                               latex_content=build_economics_governance_section(reportable, evidence))
@@ -1140,14 +1336,33 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         year = raw_year if re.fullmatch(r"(?:\d{4}|n\.d\.)", raw_year) else _latex_escape(raw_year)
         # Never LaTeX-escape raw DOI strings in BibTeX (P-05)
         doi = str(entry.get("doi") or "").strip().replace("{", "").replace("}", "")
+        journal = str(entry.get("journal") or entry.get("venue") or "").strip()
+        volume = str(entry.get("volume") or "").strip()
+        pages = str(entry.get("pages") or "").strip()
+        arxiv_id = str(entry.get("arxiv_id") or "").strip()
+        url = str(entry.get("url") or "").strip().replace("{", "").replace("}", "")
+        if not url and arxiv_id:
+            url = f"https://arxiv.org/abs/{arxiv_id}"
         fields = [
             f"  author = {{{cite_authors}}},",
             f"  title = {{{{{_latex_escape(str(entry.get('title') or key))}}}}},",
             f"  year = {{{year}}},",
         ]
+        if journal:
+            fields.append(f"  journal = {{{_latex_escape(journal)}}},")
+        if volume:
+            fields.append(f"  volume = {{{_latex_escape(volume)}}},")
+        if pages:
+            fields.append(f"  pages = {{{_latex_escape(pages)}}},")
         if doi:
             fields.append(f"  doi = {{{doi}}},")
-        bibtex_entries[key] = "@misc{" + key + ",\n" + "\n".join(fields) + "\n}"
+        if arxiv_id:
+            fields.append(f"  eprint = {{{arxiv_id}}},")
+            fields.append("  archivePrefix = {arXiv},")
+        if url and not doi:
+            fields.append(f"  url = {{{url}}},")
+        entry_type = "article" if journal else "misc"
+        bibtex_entries[key] = f"@{entry_type}{{" + key + ",\n" + "\n".join(fields) + "\n}"
 
     epoch_val = int(req.get("source_date_epoch") or 0)
     date_str = str(req.get("date_str") or "").strip() or _format_epoch_date(epoch_val)
@@ -1470,10 +1685,21 @@ def build_project(
                 raise ManuscriptError("build_failed", "artifact set exceeds the total size cap")
             data = path.read_bytes()
             artifacts.append({"name": rel, "sha256": _dig(data), "content_b64": _b64(data)})
+        full_log_text = "\n".join(log)
+        # AUD-10: detect undefined citations & severe Overfull \hbox (> 15pt) in build log
+        build_warnings = 0
+        for ln in full_log_text.splitlines():
+            if "Citation `" in ln and "undefined" in ln:
+                build_warnings += 1
+            elif "Overfull \\hbox (" in ln:
+                m_ov = re.search(r"Overfull \\hbox \(([0-9.]+)pt", ln)
+                if m_ov and float(m_ov.group(1)) > 15.0:
+                    build_warnings += 1
         return {
             "build_hash": _dig(pdf),
             "pdf_sha256": _dig(pdf),
-            "log": "\n".join(log)[-_MAX_BUILD_LOG:],
+            "log": full_log_text[-_MAX_BUILD_LOG:],
+            "build_warnings": build_warnings,
             "artifacts": artifacts,
         }
     finally:

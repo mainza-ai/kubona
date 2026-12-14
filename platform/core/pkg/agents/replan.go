@@ -544,10 +544,23 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 			state.ClassicalAnchor.DiscrepancyMHa = delta
 			state.ClassicalAnchor.ChemicalAccuracyPassed = chemicalAccuracy
 		}
+		molTag := ""
+		if raw, ok := present("molecule_label"); ok {
+			_ = json.Unmarshal(raw, &molTag)
+		}
+		if molTag == "" {
+			if raw, ok := present("molecule"); ok {
+				_ = json.Unmarshal(raw, &molTag)
+			}
+		}
+		if molTag == "" {
+			molTag = state.QuantumFactors.TargetMolecule
+		}
 		state.Trajectory = append(state.Trajectory, TrajectoryStep{
 			Step: len(state.Trajectory) + 1, Energy: energy, Loss: math.Abs(energy - fci),
 			Theta: theta, GradNorm: 0, Watchdog: "measured_vqe",
 			Timestamp: time.Now().UTC().Format(time.RFC3339), Source: "measured",
+			JobID: jobID, Molecule: molTag, Method: method,
 		})
 		nb := ensureNotebook(&state)
 		if state.ClassicalAnchor.AnchorComputed {
@@ -611,7 +624,7 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 		if provider == "" {
 			provider = backend
 		}
-		state.Measurement = &MeasurementSummary{
+		incomingMeasurement := &MeasurementSummary{
 			JobID: jobID, ClaimID: cite, Method: method, Ansatz: ansatz,
 			Backend: backend, Energy: energy, EnergyExact: exact,
 			FCIEnergy: fci, ActiveSpaceFCIEnergy: activeFci,
@@ -632,7 +645,22 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 			Layout: layout, Calibration: calibration, Counts: counts, EvidenceRefs: evidenceRefs,
 		}
 		if raw, ok := present("converged"); ok {
-			_ = json.Unmarshal(raw, &state.Measurement.Converged)
+			_ = json.Unmarshal(raw, &incomingMeasurement.Converged)
+		}
+		// AUD-20: Maintain non-regressing per-system DomainBest portfolio and never
+		// allow a lower-tier non-claimable run to clobber a claimable state.Measurement.
+		if state.DomainBest == nil {
+			state.DomainBest = map[string]*MeasurementSummary{}
+		}
+		domainKey := strings.ToLower(strings.TrimSpace(jobType)) + ":" + strings.ToUpper(strings.TrimSpace(molTag))
+		prevBest := state.DomainBest[domainKey]
+		if prevBest == nil ||
+			(incomingMeasurement.Claimable && !prevBest.Claimable) ||
+			(incomingMeasurement.Claimable == prevBest.Claimable && incomingMeasurement.DeltaMHa <= prevBest.DeltaMHa) {
+			state.DomainBest[domainKey] = incomingMeasurement
+		}
+		if state.Measurement == nil || !state.Measurement.Claimable || incomingMeasurement.Claimable {
+			state.Measurement = incomingMeasurement
 		}
 		if jobType == "geometry_optimization" || jobType == "vqe_repeats" {
 			var molecule string

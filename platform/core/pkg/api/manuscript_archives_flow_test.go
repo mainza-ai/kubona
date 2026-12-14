@@ -226,6 +226,54 @@ func TestServeArxivTarGZKeepsSubmissionSourcesOnly(t *testing.T) {
 	}
 }
 
+func TestServeArxivTarGZIncludesRootLogoAndExcludesMainPDF(t *testing.T) {
+	srv, sessionID, id := archiveFixture(t)
+	arts := map[string][]byte{
+		"main.tex":               []byte(`\documentclass{article}\begin{document}\includegraphics{milimo_kubona_logo.png}\end{document}`),
+		"main.bbl":               []byte(`\bibitem{K1} Reference`),
+		"main.pdf":               []byte("%PDF-1.4\n"),
+		"milimo_kubona_logo.png": []byte("\x89PNG\r\n\x1a\nlogo"),
+		"custom.sty":             []byte("% custom style\n"),
+		"figures/a.png":          []byte("\x89PNG\r\n\x1a\n"),
+		"sections/r.tex":         []byte(`\section{Results}`),
+	}
+	if err := srv.ledger.ReplaceManuscriptArtifacts(sessionID, id, "build-cur", arts); err != nil {
+		t.Fatalf("save extra artifacts: %v", err)
+	}
+	ms, err := srv.ledger.GetManuscript(sessionID, id)
+	if err != nil {
+		t.Fatalf("get manuscript: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.serveArxivTarGZ(rec, sessionID, ms)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip open: %v", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	names := map[string]bool{}
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("tar next: %v", err)
+		}
+		names[hdr.Name] = true
+	}
+	if !names["milimo_kubona_logo.png"] || !names["custom.sty"] {
+		t.Fatalf("arxiv bundle missing root TeX assets: %v", names)
+	}
+	if names["main.pdf"] {
+		t.Fatalf("arxiv source bundle must not include main.pdf: %v", names)
+	}
+}
+
 func TestHandleManuscriptDepositBundleDeduplicatesZenodoMetadata(t *testing.T) {
 	srv, sessionID, id := archiveFixture(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/sessions/"+sessionID+"/manuscripts/"+id+"/deposit/bundle.zip", nil)

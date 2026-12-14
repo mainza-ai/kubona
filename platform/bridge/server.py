@@ -1410,6 +1410,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     nelecas=spec.get("nelecas"),
                     ansatz_family=str(spec.get("ansatz_family") or "hardware_efficient"),
                     mapper_mode=str(spec.get("mapper_mode") or "jordan_wigner"),
+                    label=str(spec.get("label") or spec.get("molecule_label") or ""),
                     cancel_event=cancel_event,
                 )
             elif kind == "geometry_optimization":

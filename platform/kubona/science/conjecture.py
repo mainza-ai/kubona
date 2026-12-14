@@ -31,13 +31,36 @@ MAX_DEGREE = 6
 #: registry", never "novel" for everything else. External novelty requires a
 #: literature/database search and a proof; neither is claimed here.
 KNOWN_LAWS: dict[str, str] = {
-    "a(n) = 1*a(n-1) + 1*a(n-2)": "Fibonacci recurrence",
-    "a(n) = 1*n^2": "square numbers",
-    "a(n) = 1/2*n^2 + 1/2*n": "triangular numbers",
-    "a(n) = 1*a(n-1) + 2": "odd numbers / arithmetic progression (step 2)",
-    "a(n) = 1*a(n-1) + 1": "natural numbers / arithmetic progression (step 1)",
-    "a(n) = 2*a(n-1)": "geometric progression (ratio 2)",
+    "a(n) = 1*a(n-1) + 1*a(n-2)": "Fibonacci / Lucas recurrence (OEIS A000045 / A000032)",
+    "a(n) = 1*n^2": "square numbers (OEIS A000290)",
+    "a(n) = 1*n^3": "cubic numbers (OEIS A000578)",
+    "a(n) = 1/2*n^2 + 1/2*n": "triangular numbers (OEIS A000217)",
+    "a(n) = 3/2*n^2 - 1/2*n": "pentagonal numbers (OEIS A000326)",
+    "a(n) = 1/6*n^3 + 1/2*n^2 + 1/3*n": "tetrahedral numbers (OEIS A000292)",
+    "a(n) = 1*a(n-1) + 2": "odd numbers / arithmetic progression (step 2, OEIS A005408)",
+    "a(n) = 1*a(n-1) + 1": "natural numbers / arithmetic progression (step 1, OEIS A000027)",
+    "a(n) = 2*a(n-1)": "powers of 2 / geometric progression (ratio 2, OEIS A000079)",
+    "a(n) = 3*a(n-1)": "powers of 3 / geometric progression (ratio 3, OEIS A000244)",
+    "a(n) = 2*a(n-1) + 1*a(n-2)": "Pell numbers (OEIS A000129)",
+    "a(n) = 1*a(n-1) + 2*a(n-2)": "Jacobsthal numbers (OEIS A001045)",
+    "a(n) = 1*a(n-1) + 1*a(n-2) + 1*a(n-3)": "Tribonacci numbers (OEIS A000073)",
+    "a(n) = 2*a(n-1) - 1*a(n-2)": "arithmetic progression (order-2 linear recurrence)",
 }
+
+# Core OEIS integer sequence prefixes for direct catalog recognition (AUD-14)
+KNOWN_OEIS_PREFIXES: tuple[tuple[tuple[int, ...], str], ...] = (
+    ((1, 1, 2, 5, 14, 42), "Catalan numbers (OEIS A000108)"),
+    ((1, 1, 2, 6, 24, 120), "Factorial numbers n! (OEIS A000142)"),
+    ((2, 3, 5, 7, 11, 13), "Prime numbers (OEIS A000040)"),
+    ((0, 1, 1, 2, 3, 5, 8), "Fibonacci numbers (OEIS A000045)"),
+    ((1, 1, 2, 3, 5, 8, 13), "Fibonacci numbers (OEIS A000045)"),
+    ((2, 1, 3, 4, 7, 11, 18), "Lucas numbers (OEIS A000032)"),
+    ((0, 1, 4, 9, 16, 25), "Square numbers (OEIS A000290)"),
+    ((1, 4, 9, 16, 25, 36), "Square numbers (OEIS A000290)"),
+    ((0, 1, 3, 6, 10, 15), "Triangular numbers (OEIS A000217)"),
+    ((1, 3, 6, 10, 15, 21), "Triangular numbers (OEIS A000217)"),
+    ((1, 2, 4, 8, 16, 32), "Powers of 2 (OEIS A000079)"),
+)
 
 
 def _fraction(value: Any) -> Fraction:
@@ -376,6 +399,22 @@ def discover_sequence_laws(
         seen.add(key)
         unique.append(candidate)
     candidates = unique
+    oeis_match: str | None = None
+    int_seq = [int(v) for v in seq if v.denominator == 1]
+    if len(int_seq) == len(seq):
+        for prefix, desc in KNOWN_OEIS_PREFIXES:
+            n_cmp = min(len(prefix), len(int_seq))
+            if n_cmp >= 5 and tuple(int_seq[:n_cmp]) == prefix[:n_cmp]:
+                oeis_match = desc
+                break
+        if oeis_match and candidates:
+            from dataclasses import replace as _dc_replace
+            candidates = [
+                _dc_replace(c, novelty_status="known", known_as=oeis_match)
+                if c.novelty_status != "known" else c
+                for c in candidates
+            ]
+
     external_novelty: dict[str, Any] = {
         "status": "not_run",
         "source": "openalex",
@@ -393,6 +432,7 @@ def discover_sequence_laws(
         "holdout_terms": len(test),
         "candidates": [c.to_dict() for c in candidates],
         "candidate_count": len(candidates),
+        "known_oeis_match": oeis_match,
         "status": "conjecture" if candidates else "no_law_verified",
         "novelty_status": (
             "known" if candidates and all(c.novelty_status == "known" for c in candidates)

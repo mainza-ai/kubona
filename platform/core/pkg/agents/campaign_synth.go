@@ -97,6 +97,9 @@ type TrajectoryStep struct {
 	Watchdog  string    `json:"watchdog"`
 	Timestamp string    `json:"timestamp"`
 	Source    string    `json:"source,omitempty"`
+	JobID     string    `json:"job_id,omitempty"`
+	Molecule  string    `json:"molecule,omitempty"`
+	Method    string    `json:"method,omitempty"`
 }
 
 // EpistemicState represents the tripartite credibility manifold
@@ -244,22 +247,23 @@ type CampaignResultRef struct {
 }
 
 type CampaignState struct {
-	SessionID       string               `json:"session_id"`
-	ResearchGoal    string               `json:"research_goal"`
-	TargetSystem    string               `json:"target_system"`
-	SMILES          string               `json:"smiles,omitempty"`
-	QuantumFactors  QuantumFactors       `json:"quantum_factors"`
-	ClassicalAnchor ClassicalAnchor      `json:"classical_anchor"`
-	Trajectory      []TrajectoryStep     `json:"trajectory"`
-	Measurement     *MeasurementSummary  `json:"measurement,omitempty"`
-	PesPoints       []PesPoint           `json:"pes_points,omitempty"`
-	Branches        []any                `json:"branches"`
-	Epistemics      *EpistemicState      `json:"epistemics"`
-	ADMET           any                  `json:"admet,omitempty"`
-	Notebook        *SystematicNotebook  `json:"notebook"`
-	Experiments     []CampaignExperiment `json:"experiments,omitempty"`
-	ResultReceipts  []CampaignResultRef  `json:"result_receipts,omitempty"`
-	UpdatedAt       time.Time            `json:"updated_at"`
+	SessionID       string                         `json:"session_id"`
+	ResearchGoal    string                         `json:"research_goal"`
+	TargetSystem    string                         `json:"target_system"`
+	SMILES          string                         `json:"smiles,omitempty"`
+	QuantumFactors  QuantumFactors                 `json:"quantum_factors"`
+	ClassicalAnchor ClassicalAnchor                `json:"classical_anchor"`
+	Trajectory      []TrajectoryStep               `json:"trajectory"`
+	Measurement     *MeasurementSummary            `json:"measurement,omitempty"`
+	DomainBest      map[string]*MeasurementSummary `json:"domain_best,omitempty"`
+	PesPoints       []PesPoint                     `json:"pes_points,omitempty"`
+	Branches        []any                          `json:"branches"`
+	Epistemics      *EpistemicState                `json:"epistemics"`
+	ADMET           any                            `json:"admet,omitempty"`
+	Notebook        *SystematicNotebook            `json:"notebook"`
+	Experiments     []CampaignExperiment           `json:"experiments,omitempty"`
+	ResultReceipts  []CampaignResultRef            `json:"result_receipts,omitempty"`
+	UpdatedAt       time.Time                      `json:"updated_at"`
 }
 
 // BuildCampaignProposal constructs the truth-preserving campaign scaffold:

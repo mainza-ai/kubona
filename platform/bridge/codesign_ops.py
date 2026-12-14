@@ -280,11 +280,26 @@ def _packs_state_path() -> Path:
     return base / "codesign_packs.json"
 
 
+def _is_smoke_pack_ref(ref: str) -> bool:
+    s = str(ref or "").strip().lower()
+    return ":smoke" in s or s.endswith("/smoke") or s == "smoke"
+
+
 def _load_pack_promotions() -> dict[str, dict[str, str]]:
     p = _packs_state_path()
     try:
         data = _locked_read_json(p)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
+        # AUD-15: strip legacy smoke-test pack refs in production environments.
+        if os.environ.get("KUBONA_ENV", "").strip().lower() == "production" and os.environ.get("KUBONA_ALLOW_SMOKE_PACKS") != "1":
+            return {
+                k: v for k, v in data.items()
+                if isinstance(v, dict)
+                and not _is_smoke_pack_ref(str(v.get("anchor_ref") or ""))
+                and not _is_smoke_pack_ref(str(v.get("proof_ref") or ""))
+            }
+        return data
     except Exception:
         return {}
 
@@ -315,6 +330,9 @@ def op_pack_promote(body):
     name = str(body.get("name") or "").strip()
     anchor_ref = str(body.get("anchor_ref") or "").strip()
     proof_ref = str(body.get("proof_ref") or "").strip()
+    if os.environ.get("KUBONA_ENV", "").strip().lower() == "production" and os.environ.get("KUBONA_ALLOW_SMOKE_PACKS") != "1":
+        if _is_smoke_pack_ref(anchor_ref) or _is_smoke_pack_ref(proof_ref):
+            raise ValueError("smoke pack references are refused in production: supply a real ledger anchor and proof")
     reg = default_registry()
     if name not in reg:
         raise ValueError(f"unknown pack {name!r}: refusing")

@@ -24,12 +24,18 @@ type AtomicClaimReport struct {
 }
 
 var (
-	sentenceSplitRE = regexp.MustCompile(`(?m)(?:[.!?]\s+|\n+)`)
-	numericTokenRE  = regexp.MustCompile(`\b\d+(?:\.\d+)?\s*(?:mHa|Ha|%|us|µs|ms|s|qubits?|RU)\b`)
-	comparativeRE   = regexp.MustCompile(`(?i)\b(outperform\w*|lower\s+than|higher\s+than|beat\w*|reduces?\s+error|improves?\s+by|achieves?\s+chemical\s+accuracy|proves?)\b`)
-	citationTagRE   = regexp.MustCompile(`(?:\\cite\{[^}]+\}|\[[A-Za-z0-9_.:-]+\])`)
-	wordTokenRE     = regexp.MustCompile(`[a-z0-9_.-]{3,}`)
+	sentenceSplitRE     = regexp.MustCompile(`(?m)(?:[.!?]\s+|\n+)`)
+	numericTokenRE      = regexp.MustCompile(`\b\d+(?:\.\d+)?\s*(?:mHa|Ha|%|us|µs|ms|s|qubits?|RU)\b`)
+	comparativeRE       = regexp.MustCompile(`(?i)\b(outperform\w*|lower\s+than|higher\s+than|beat\w*|reduces?\s+error|improves?\s+by|achieves?\s+chemical\s+accuracy|proves?)\b`)
+	citationTagRE       = regexp.MustCompile(`(?:\\cite[a-zA-Z]*\{[^}]+\}|\[[A-Za-z0-9_.:-]+\])`)
+	latexOptBracketRE   = regexp.MustCompile(`\\(?:begin|end)\{[^}]+\}\s*\[[^\]]*\]|\\(?:includegraphics|documentclass|usepackage|caption|section|subsection|subsubsection|paragraph|item|makebox|parbox|raisebox|rule|newcommand|renewcommand|tabularx|longtable|multicolumn)\*?(?:\{[^}]*\})?\s*\[[^\]]*\]|\\\\\s*\[[^\]]*\]`)
+	latexStructuralOnly = regexp.MustCompile(`^\s*(?:\\(?:begin|end)\{[^}]+\}(?:\s*\[[^\]]*\])?(?:\{[^}]*\})*|\\(?:centering|toprule|midrule|bottomrule|hline|FloatBarrier|clearpage|newpage|noindent|footnotesize|scriptsize|small|normalsize|label\{[^}]*\}|setlength\{[^}]*\}\{[^}]*\}|renewcommand\{[^}]*\}\{[^}]*\}|vspace\*?\{[^}]*\}|hspace\*?\{[^}]*\})\s*)+$`)
+	wordTokenRE         = regexp.MustCompile(`[a-z0-9_.-]{3,}`)
 )
+
+func stripLaTeXOptionBrackets(s string) string {
+	return latexOptBracketRE.ReplaceAllString(s, " ")
+}
 
 func tokenSet(s string) map[string]struct{} {
 	out := make(map[string]struct{})
@@ -58,9 +64,13 @@ func DecomposeAtomicClaims(markdown string, ledgerFacts []string) AtomicClaimRep
 		if len(s) < 12 {
 			continue
 		}
-		hasNum := numericTokenRE.MatchString(s)
-		hasComp := comparativeRE.MatchString(s)
-		hasCite := citationTagRE.MatchString(s)
+		if latexStructuralOnly.MatchString(s) {
+			continue
+		}
+		cleaned := stripLaTeXOptionBrackets(s)
+		hasNum := numericTokenRE.MatchString(cleaned)
+		hasComp := comparativeRE.MatchString(cleaned)
+		hasCite := citationTagRE.MatchString(cleaned)
 		if !hasNum && !hasComp && !hasCite {
 			continue
 		}

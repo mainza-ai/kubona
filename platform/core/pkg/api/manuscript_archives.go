@@ -171,9 +171,20 @@ func (s *Server) serveArxivTarGZ(w http.ResponseWriter, sessionID string, ms *le
 		if a.Name == "" {
 			continue
 		}
-		// Keep arXiv submission bundle clean: LaTeX sources, main.bbl, and figures only.
+		// Keep arXiv submission bundle clean and self-contained: LaTeX sources,
+		// main.bbl, figures/*, plus root-level TeX assets (brand logo PNG/JPG,
+		// custom .cls/.sty/.bst) referenced by main.tex — never main.pdf or logs.
+		lower := strings.ToLower(a.Name)
+		isRootTexAsset := !strings.Contains(a.Name, "/") &&
+			(strings.HasSuffix(lower, ".png") ||
+				strings.HasSuffix(lower, ".jpg") ||
+				strings.HasSuffix(lower, ".jpeg") ||
+				strings.HasSuffix(lower, ".cls") ||
+				strings.HasSuffix(lower, ".sty") ||
+				strings.HasSuffix(lower, ".bst"))
 		if a.Name == "main.tex" || a.Name == "main.bbl" || a.Name == "references.bib" ||
-			strings.HasPrefix(a.Name, "sections/") || strings.HasPrefix(a.Name, "figures/") {
+			strings.HasPrefix(a.Name, "sections/") || strings.HasPrefix(a.Name, "figures/") ||
+			isRootTexAsset {
 			names = append(names, a.Name)
 		}
 	}

@@ -131,18 +131,37 @@ def _validate_id(value: str, label: str) -> str | None:
 
 def get_classical_anchor(
     molecule: str,
-    bond_distance_angstrom: float = 0.74,
+    bond_distance_angstrom: float | None = None,
     basis: str = "sto-3g",
+    bond_distance: float | None = None,
+    bond_length: float | None = None,
 ) -> dict:
     """Compute a PySCF classical reference anchor (RHF/FCI) via kubonad + bridge.
 
     Always call this before claiming a quantum energy, gap, or advantage.
     Fails closed when kubonad or the Python chemistry bridge is unavailable.
+    Accepts ``bond_distance_angstrom`` (canonical) as well as ``bond_distance``
+    and ``bond_length`` aliases to match ``vqe_run``/``pes``/``reaction`` tool schemas.
     """
     mol = (molecule or "").strip()
     if not mol:
         return {"ok": False, "error_code": "bad_request", "error": "molecule is required"}
-    if not (0.1 <= float(bond_distance_angstrom) <= 20.0):
+    resolved_dist = bond_distance_angstrom
+    if resolved_dist is None:
+        resolved_dist = bond_distance
+    if resolved_dist is None:
+        resolved_dist = bond_length
+    if resolved_dist is None:
+        resolved_dist = 0.74
+    try:
+        dist_val = float(resolved_dist)
+    except (TypeError, ValueError):
+        return {
+            "ok": False,
+            "error_code": "bad_request",
+            "error": "bond_distance_angstrom must be a number between 0.1 and 20.0",
+        }
+    if not (0.1 <= dist_val <= 20.0):
         return {
             "ok": False,
             "error_code": "bad_request",
@@ -153,7 +172,7 @@ def get_classical_anchor(
         "/api/chemistry/anchor",
         payload={
             "molecule": mol,
-            "bond_distance_angstrom": float(bond_distance_angstrom),
+            "bond_distance_angstrom": dist_val,
             "basis": (basis or "sto-3g").strip(),
         },
         timeout=60,

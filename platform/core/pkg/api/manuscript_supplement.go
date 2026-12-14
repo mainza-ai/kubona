@@ -87,10 +87,47 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 	if len(resultJSON) > 0 {
 		var res map[string]any
 		if json.Unmarshal(resultJSON, &res) == nil && res != nil {
-			// Lattice/spin-chain results record `ci95` in Hartree while the
-			// manuscript table expects `ci95_mha`. Without this mapping those
-			// rows print as point estimates even though an interval exists.
-			if row["ci95_mha"] == nil {
+			// AUD-06 / AUD-09: also extract QASM metadata (circuit_sha256,
+			// qasm_gate_lines, two_qubit_gate_count) from simulator results when
+			// not already present in params["qasm"].
+			if _, hasSHA := row["circuit_sha256"]; !hasSHA {
+				for _, qk := range []string{"ansatz_qasm", "circuit_qasm", "qasm", "transpiled_qasm"} {
+					if qasm, ok := res[qk].(string); ok && strings.TrimSpace(qasm) != "" {
+						sum := sha256.Sum256([]byte(qasm))
+						row["circuit_sha256"] = hex.EncodeToString(sum[:])
+						row["qasm_bytes"] = len(qasm)
+						lines, twoQ := summarizeQASMLines(qasm)
+						if _, exists := row["qasm_gate_lines"]; !exists {
+							row["qasm_gate_lines"] = lines
+						}
+						if _, exists := row["two_qubit_gate_count"]; !exists && twoQ > 0 {
+							row["two_qubit_gate_count"] = twoQ
+						}
+						break
+					}
+				}
+			}
+			// Preserve excited-state / reaction / QAOA fields needed by datasheet & tables.
+			for _, rk := range []string{
+				"reaction_energy", "reaction_energy_exact",
+				"gap", "gap_exact", "exact_gap", "excitation_energy", "exact_excitation_energy",
+				"excited_energy", "excited_energy_exact", "exact_excited_energy", "gap_delta_mha",
+				"measured_cut", "cut_value", "optimal_cut", "molecule_label", "label",
+			} {
+				if v, ok := res[rk]; ok && v != nil {
+					if cur, exists := row[rk]; !exists || cur == nil {
+						row[rk] = v
+					}
+				}
+			}
+			kindLower := strings.ToLower(strings.TrimSpace(fmtVal(row["kind"])))
+			isDimensionless := kindLower == "spin_chain" || kindLower == "spin_chain_hardware" ||
+				kindLower == "thermodynamic_limit" || kindLower == "lattice_dynamics"
+			if isDimensionless {
+				if v, ok := res["ci95"].(float64); ok && v > 0 {
+					row["ci95"] = v
+				}
+			} else if row["ci95_mha"] == nil {
 				if v, ok := res["ci95_mha"].(float64); ok && v > 0 {
 					row["ci95_mha"] = v
 				} else if v, ok := res["ci95"].(float64); ok && v > 0 {
@@ -440,7 +477,7 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 	cw := csv.NewWriter(&csvBuf)
 	_ = cw.Write([]string{
 		"job_id", "kind", "backend", "hardware", "mitigated", "mitigation_method", "shots", "seed",
-		"energy", "anchor_energy", "delta_mha", "ci95_mha",
+		"energy", "anchor_energy", "delta_mha", "delta_value", "delta_unit", "ci95_mha",
 		"approximation_ratio", "ratio_ci95", "energy_per_site",
 		"code_name", "n", "k", "d", "ler", "ci_low", "ci_high", "fom", "gamma",
 		"usage_seconds", "actual_usd", "circuit_sha256", "counts_sha256", "vendor_ref",
@@ -502,6 +539,18 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 		if j != nil && len(j.ResultJSON) > 0 {
 			var res map[string]any
 			if json.Unmarshal(j.ResultJSON, &res) == nil && res != nil {
+				// AUD-09: also export simulator/transpiled QASM persisted in job results
+				// (ansatz_qasm, circuit_qasm, qasm) when not already staged from params.
+				if qasmPath == "" {
+					for _, qk := range []string{"ansatz_qasm", "circuit_qasm", "qasm", "transpiled_qasm"} {
+						if qv, ok := res[qk].(string); ok && strings.TrimSpace(qv) != "" {
+							qasmPath = "supplement/qasm/" + jid + ".qasm"
+							artifacts[qasmPath] = []byte(qv)
+							qasmPaths = append(qasmPaths, qasmPath)
+							break
+						}
+					}
+				}
 				countsMap, _ := res["counts"].(map[string]any)
 				if len(countsMap) == 0 {
 					countsMap, _ = res["bitstring_counts"].(map[string]any)
@@ -609,6 +658,7 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 		usedQubits := extractUsedQubits(r["layout"], r["transpile"])
 		usedQubitCal := extractUsedQubitCalibration(r["calibration"], usedQubits)
 
+		normEnergy, normAnchor, deltaVal, deltaUnit, normDeltaMha := normalizeSupplementDelta(r)
 		dsEntry := map[string]any{
 			"job_id":                   jid,
 			"kind":                     r["kind"],
@@ -648,9 +698,11 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 			"symmetry":                 symmetryMeta,
 			"counts_artifacts":         countsArtifacts,
 			"calibration":              r["calibration"],
-			"energy":                   r["energy"],
-			"anchor_energy":            firstNonNil(r, "fci_exact_energy", "active_space_fci_energy", "exact_energy", "energy_exact"),
-			"delta_mha":                firstNonNil(r, "delta_mha", "delta"),
+			"energy":                   normEnergy,
+			"anchor_energy":            normAnchor,
+			"delta_mha":                normDeltaMha,
+			"delta_value":              deltaVal,
+			"delta_unit":               deltaUnit,
 			"ci95_mha":                 r["ci95_mha"],
 			"usage_seconds":            r["usage_seconds"],
 			"actual_usd":               r["actual_usd"],
@@ -662,7 +714,7 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 			"geometry":                 r["geometry"],
 			// Multi-domain fields (QAOA, DMRG, QEC, Magic-State)
 			"approximation_ratio":   r["approximation_ratio"],
-			"measured_cut":          r["measured_cut"],
+			"measured_cut":          firstNonNil(r, "measured_cut", "cut_value"),
 			"optimal_cut":           r["optimal_cut"],
 			"energy_per_site":       r["energy_per_site"],
 			"exact_energy_per_site": r["exact_energy_per_site"],
@@ -689,9 +741,11 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 			mitigationMethod,
 			fmtVal(r["shots"]),
 			fmtVal(r["seed"]),
-			fmtVal(r["energy"]),
-			fmtVal(dsEntry["anchor_energy"]),
-			fmtVal(dsEntry["delta_mha"]),
+			fmtVal(normEnergy),
+			fmtVal(normAnchor),
+			fmtVal(normDeltaMha),
+			fmtVal(deltaVal),
+			deltaUnit,
 			fmtVal(r["ci95_mha"]),
 			fmtVal(r["approximation_ratio"]),
 			fmtVal(r["ratio_ci95"]),
@@ -809,6 +863,144 @@ func firstNonNil(m map[string]any, keys ...string) any {
 		}
 	}
 	return nil
+}
+
+func asFloatVal(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		if !math.IsNaN(t) && !math.IsInf(t, 0) {
+			return t, true
+		}
+	case float32:
+		f := float64(t)
+		if !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return f, true
+		}
+	case int:
+		return float64(t), true
+	case int64:
+		return float64(t), true
+	case json.Number:
+		if f, err := t.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return f, true
+		}
+	}
+	return 0, false
+}
+
+// normalizeSupplementDelta computes canonical (energy, anchor, delta_value,
+// delta_unit, delta_mha) for a campaign experiment row so datasheet.json,
+// jobs.csv, Table 1, and Table 4 never mix Hartree and milli-Hartree or
+// label dimensionless spin/DMRG J=1 energies as mHa (AUD-02).
+func normalizeSupplementDelta(r map[string]any) (energy any, anchor any, deltaVal any, deltaUnit string, deltaMha any) {
+	kind := strings.ToLower(strings.TrimSpace(fmtVal(r["kind"])))
+
+	// QEC runs: LER metric
+	if strings.HasPrefix(kind, "qec_") || r["ler"] != nil {
+		if ler, ok := asFloatVal(r["ler"]); ok {
+			return nil, nil, ler, "LER", nil
+		}
+		return nil, nil, nil, "", nil
+	}
+
+	// QAOA: approximation ratio
+	if strings.Contains(kind, "qaoa") || r["approximation_ratio"] != nil {
+		e := firstNonNil(r, "measured_cut", "cut_value", "energy")
+		a := firstNonNil(r, "optimal_cut", "exact_energy", "energy_exact")
+		if ratio, ok := asFloatVal(r["approximation_ratio"]); ok {
+			return e, a, ratio, "ratio", nil
+		}
+		return e, a, nil, "", nil
+	}
+
+	// Dimensionless lattice/spin/DMRG models (J = 1) — NEVER report in mHa.
+	if kind == "thermodynamic_limit" || kind == "spin_chain" || kind == "spin_chain_hardware" || kind == "lattice_dynamics" {
+		if kind == "thermodynamic_limit" {
+			e := firstNonNil(r, "energy_per_site", "energy")
+			a := firstNonNil(r, "exact_energy_per_site", "exact_energy", "energy_exact")
+			if ef, okE := asFloatVal(e); okE {
+				if af, okA := asFloatVal(a); okA {
+					return ef, af, math.Abs(ef - af), "J/site", nil
+				}
+			}
+			if df, ok := asFloatVal(r["delta"]); ok {
+				return e, a, math.Abs(df), "J/site", nil
+			}
+			return e, a, nil, "J/site", nil
+		}
+		e := firstNonNil(r, "energy", "energy_initial")
+		a := firstNonNil(r, "energy_exact", "exact_energy")
+		if ef, okE := asFloatVal(e); okE {
+			if af, okA := asFloatVal(a); okA {
+				return ef, af, math.Abs(ef - af), "J", nil
+			}
+		}
+		if df, ok := asFloatVal(r["delta"]); ok {
+			return e, a, math.Abs(df), "J", nil
+		}
+		return e, a, nil, "J", nil
+	}
+
+	// Reaction energies (Hartree -> mHa)
+	if kind == "reaction" || kind == "reaction_energy" {
+		e := firstNonNil(r, "reaction_energy", "energy")
+		a := firstNonNil(r, "reaction_energy_exact", "exact_energy", "energy_exact")
+		if dm, ok := asFloatVal(r["delta_mha"]); ok {
+			return e, a, math.Abs(dm), "mHa", math.Abs(dm)
+		}
+		if ef, okE := asFloatVal(e); okE {
+			if af, okA := asFloatVal(a); okA {
+				dm := math.Abs(ef-af) * 1000.0
+				return ef, af, dm, "mHa", dm
+			}
+		}
+		if df, ok := asFloatVal(r["delta"]); ok {
+			dm := math.Abs(df) * 1000.0
+			return e, a, dm, "mHa", dm
+		}
+		return e, a, nil, "mHa", nil
+	}
+
+	// Excited state (Hartree -> mHa; prefer excitation gap when present)
+	if kind == "excited_state" {
+		e := firstNonNil(r, "gap", "excitation_energy", "excited_energy", "energy")
+		a := firstNonNil(r, "gap_exact", "exact_gap", "exact_excitation_energy", "excited_energy_exact", "exact_excited_energy", "fci_exact_energy", "exact_energy", "energy_exact")
+		if dm, ok := asFloatVal(r["gap_delta_mha"]); ok {
+			return e, a, math.Abs(dm), "mHa", math.Abs(dm)
+		}
+		if ef, okE := asFloatVal(e); okE {
+			if af, okA := asFloatVal(a); okA {
+				dm := math.Abs(ef-af) * 1000.0
+				return ef, af, dm, "mHa", dm
+			}
+		}
+		if dm, ok := asFloatVal(r["delta_mha"]); ok {
+			return e, a, math.Abs(dm), "mHa", math.Abs(dm)
+		}
+		if df, ok := asFloatVal(r["delta"]); ok {
+			dm := math.Abs(df) * 1000.0
+			return e, a, dm, "mHa", dm
+		}
+		return e, a, nil, "mHa", nil
+	}
+
+	// Default molecular chemistry (VQE, PES, geometry_optimization, vqe_repeats, QEM)
+	e := firstNonNil(r, "energy", "mitigated_energy", "ground_energy", "ground_state_energy")
+	a := firstNonNil(r, "fci_exact_energy", "active_space_fci_energy", "exact_energy", "energy_exact")
+	if dm, ok := asFloatVal(r["delta_mha"]); ok {
+		return e, a, math.Abs(dm), "mHa", math.Abs(dm)
+	}
+	if ef, okE := asFloatVal(e); okE {
+		if af, okA := asFloatVal(a); okA {
+			dm := math.Abs(ef-af) * 1000.0
+			return ef, af, dm, "mHa", dm
+		}
+	}
+	if df, ok := asFloatVal(r["delta"]); ok {
+		dm := math.Abs(df) * 1000.0
+		return e, a, dm, "mHa", dm
+	}
+	return e, a, nil, "", nil
 }
 
 func extractUsedQubits(layout, transpile any) []int {

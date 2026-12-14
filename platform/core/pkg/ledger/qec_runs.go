@@ -445,18 +445,28 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, error) {
 	var r QecRunRecord
 	var seedsRaw string
+	var lerNull, ciLowNull, ciHighNull sql.NullFloat64
 	err := scanner.Scan(
 		&r.RunID, &r.SessionID, &r.PlanID, &r.HypothesisID, &r.CampaignID, &r.ParentRunID, &r.RetryOfRunID, &r.RequestedBy,
 		&r.CodeCanonicalHash, &r.CodeFamily, &r.N, &r.K, &r.DProved, &r.CircuitQubits, &r.DCirc, &r.GeneratorProgramHash, &r.ScheduleID,
 		&r.NoiseModel, &r.NoiseParamsJSON, &r.Decoder, &r.DecoderParamsJSON, &r.PPhysical, &r.Rounds, &r.Basis,
 		&r.GitSHA, &r.DirtyDiffHash, &r.EnvLockHash, &r.ContainerDigest, &seedsRaw, &r.Host, &r.Cores,
-		&r.Shots, &r.Errors, &r.LogicalErrorRate, &r.CILow, &r.CIHigh, &r.CILevel, &r.RuntimeS, &r.CostUSD,
+		&r.Shots, &r.Errors, &lerNull, &ciLowNull, &ciHighNull, &r.CILevel, &r.RuntimeS, &r.CostUSD,
 		&r.ArtifactManifestHash, &r.ExecutionStatus, &r.MeasurementStatus, &r.ScientificOutcome,
 		&r.ProvenanceTier, &r.JobID, &r.BaselineRunID,
 		&r.Notes, &r.ExperimentKey, &r.Version, &r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
 		return QecRunRecord{}, err
+	}
+	if lerNull.Valid {
+		r.LogicalErrorRate = lerNull.Float64
+	}
+	if ciLowNull.Valid {
+		r.CILow = ciLowNull.Float64
+	}
+	if ciHighNull.Valid {
+		r.CIHigh = ciHighNull.Float64
 	}
 	_ = json.Unmarshal([]byte(seedsRaw), &r.Seeds)
 	return r, nil

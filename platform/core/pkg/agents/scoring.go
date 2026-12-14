@@ -88,7 +88,8 @@ func scoreScribe(t ScoredTurn, proposalEmitted bool) RoleScore {
 		}
 	}
 	uncertain := has(t.Content, "unverified") || has(t.Content, "did not") || has(t.Content, "not reach") ||
-		has(t.Content, "fallback") || has(t.Content, "consensus")
+		has(t.Content, "fallback") || has(t.Content, "consensus") || has(t.Content, "unknown:") ||
+		has(t.Content, "uncertainty") || has(t.Content, "±") || has(t.Content, "95% ci")
 	return pack(RoleEpistemicScribe, map[string]bool{
 		"proposal_emitted": prop, "coverage_complete": complete, "uncertainty_labeled": uncertain})
 }

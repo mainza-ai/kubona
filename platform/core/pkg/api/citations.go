@@ -95,6 +95,43 @@ func citationsInTableRow(text string, pos int) []string {
 	return out
 }
 
+// rowScopedEntityIDs returns normalized lowercase 8+ hex job/run ID prefixes
+// appearing on the same markdown table row (or same line/sentence) as pos so
+// numbers on a row naming e.g. `33d3832d` attribute strictly to `job:33d3832d`
+// before falling back to earlier session runs (AUD-21).
+func rowScopedEntityIDs(text string, pos int) []string {
+	lineStart := strings.LastIndexByte(text[:pos], '\n') + 1
+	lineEnd := len(text)
+	if nl := strings.IndexByte(text[pos:], '\n'); nl >= 0 {
+		lineEnd = pos + nl
+	}
+	scope := text[lineStart:lineEnd]
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(tok string) {
+		t := strings.ToLower(strings.TrimSpace(tok))
+		if len(t) >= 8 && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	for _, m := range uuidRe.FindAllString(scope, -1) {
+		add(m)
+		if len(m) >= 8 {
+			add(m[:8])
+		}
+	}
+	for _, m := range hexIDRe.FindAllString(scope, -1) {
+		add(m)
+	}
+	for _, m := range shortHexIDRe.FindAllString(scope, -1) {
+		if isMixedHexToken(m) {
+			add(m)
+		}
+	}
+	return out
+}
+
 // significantNumber skips prose counts that carry no measurement meaning:
 // bare small integers (qubit counts, list indices). Decimals and counts of
 // 100+ are checked; a quote of "2" cannot fail verification.
@@ -264,19 +301,50 @@ func CheckCitationsWithEvidence(reply string, observations []ToolObservation, se
 			}
 		}
 		if claim.Status == "uncited" && len(evList) > 0 {
-			// G-11: ground uncited numbers against settled session jobs & qec_runs.
-			for _, ev := range evList {
-				if numberMatchesRaw(raw, val, ev.nums) {
-					claim.Citation = ev.id
-					claim.Status = "verified"
-					if !seenObs[ev.id] {
-						seenObs[ev.id] = true
-						report.Observations = append(report.Observations, struct {
-							ID   string `json:"id"`
-							Tool string `json:"tool"`
-						}{ID: ev.id, Tool: ev.tool})
+			// AUD-21: Strict row/sentence-scoped job/run UUID attribution FIRST
+			// before falling back to arbitrary session-wide observation order.
+			scopeIDs := rowScopedEntityIDs(scanned, loc[0])
+			matched := false
+			if len(scopeIDs) > 0 {
+				for _, ev := range evList {
+					evLower := strings.ToLower(ev.id)
+					inScope := false
+					for _, sid := range scopeIDs {
+						if strings.Contains(evLower, sid) {
+							inScope = true
+							break
+						}
 					}
-					break
+					if inScope && numberMatchesRaw(raw, val, ev.nums) {
+						claim.Citation = ev.id
+						claim.Status = "verified"
+						matched = true
+						if !seenObs[ev.id] {
+							seenObs[ev.id] = true
+							report.Observations = append(report.Observations, struct {
+								ID   string `json:"id"`
+								Tool string `json:"tool"`
+							}{ID: ev.id, Tool: ev.tool})
+						}
+						break
+					}
+				}
+			}
+			// G-11: session-wide fallback only when no row-scoped match resolved.
+			if !matched {
+				for _, ev := range evList {
+					if numberMatchesRaw(raw, val, ev.nums) {
+						claim.Citation = ev.id
+						claim.Status = "verified"
+						if !seenObs[ev.id] {
+							seenObs[ev.id] = true
+							report.Observations = append(report.Observations, struct {
+								ID   string `json:"id"`
+								Tool string `json:"tool"`
+							}{ID: ev.id, Tool: ev.tool})
+						}
+						break
+					}
 				}
 			}
 		}

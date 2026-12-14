@@ -225,16 +225,27 @@ def _shot_energy(
     qc = _ansatz(theta, layers, ansatz_family=ansatz_family)
     if qwc_grouping:
         from kubona.mitigation.qwc import (
+            allocate_neyman_shots,
             estimate_energy_from_qwc_counts,
             group_pauli_terms,
             measurement_circuit_for_basis,
         )
         grouped = group_pauli_terms(coeffs)
+        groups = grouped["groups"]
+        total_budget = int(shots) * max(1, len(groups))
+        shot_alloc = allocate_neyman_shots(
+            groups,
+            total_budget,
+            min_shots=max(64, int(shots) // 4),
+        ) if len(groups) > 1 else [int(shots)] * len(groups)
         group_counts = []
-        for idx, grp in enumerate(grouped["groups"]):
+        counts_by_term: dict[str, dict[str, int]] = {}
+        for idx, (grp, g_shots) in enumerate(zip(groups, shot_alloc)):
             mc = measurement_circuit_for_basis(qc, grp["basis"])
-            cnts = sim.run(mc, shots=shots, seed_simulator=seed + idx).result().get_counts()
-            group_counts.append({str(k): int(v) for k, v in cnts.items()})
+            cnts = sim.run(mc, shots=int(g_shots), seed_simulator=seed + idx).result().get_counts()
+            clean_cnts = {str(k): int(v) for k, v in cnts.items()}
+            group_counts.append(clean_cnts)
+            counts_by_term[str(grp["basis"])] = clean_cnts
         est = estimate_energy_from_qwc_counts(grouped, group_counts)
         return {
             "energy": float(est["energy"]),
@@ -243,6 +254,8 @@ def _shot_energy(
             "seed": seed,
             "terms": est["terms"],
             "qwc_groups": est["groups"],
+            "neyman_shot_allocation": shot_alloc,
+            "counts_by_term": counts_by_term,
         }
     by_term: dict[str, Any] = {}
     energy = 0.0
@@ -3048,6 +3061,8 @@ def run_vqe(
     nelecas: int | None = None,
     ansatz_family: str = "hardware_efficient",
     mapper_mode: str = "jordan_wigner",
+    label: str = "",
+    molecule_label: str = "",
     cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Run a real H2 VQE with a live anchor and shot-measured final energy."""
@@ -3059,6 +3074,7 @@ def run_vqe(
             atom=str(atom), basis=str(basis), charge=int(charge), spin=int(spin),
             ncas=ncas, nelecas=nelecas, layers=int(layers), shots=int(shots), seed=int(seed),
             max_iterations=int(max_iterations), mapper_mode=str(mapper_mode or "jordan_wigner"),
+            label=str(label or molecule_label or ("" if str(molecule or "").strip().lower() in ("", "h2", "custom") else molecule)),
             cancel_event=cancel_event,
         )
     mol = (molecule or "").upper()
@@ -3150,12 +3166,14 @@ def run_vqe(
         "uncertainty": float(measured["uncertainty"]),
         "ci95_mha": _ci95_mha(measured["uncertainty"]),
         "measurements": measured["terms"],
+        "counts_by_term": measured.get("counts_by_term"),
         "fci_exact_energy": float(fci),
         "rhf_mean_field_energy": float(rhf),
         "delta_mha": float(delta * 1000.0),
         "chemical_accuracy": _claimable_against_anchor(energy, fci, measured["uncertainty"]),
         "claimable": _claimable_against_anchor(energy, fci, measured["uncertainty"]),
         "below_fci": bool(energy < fci - 3.0 * measured["uncertainty"]),
+        "z_below_fci": (float((fci - energy) / measured["uncertainty"]) if measured["uncertainty"] > 0 and energy < fci else 0.0),
         "chemical_accuracy_limit_mha": 1.6,
         "converged": bool(opt.success),
         "trajectory": trajectory,
@@ -3368,23 +3386,36 @@ def _pauli_measurement_energy(
     }
     if qwc_grouping and coeffs:
         from kubona.mitigation.qwc import (
+            allocate_neyman_shots,
             estimate_energy_from_qwc_counts,
             group_pauli_terms,
             measurement_circuit_for_basis,
         )
         grouped = group_pauli_terms(coeffs)
-        if grouped["groups"]:
+        groups = grouped["groups"]
+        if groups:
+            total_budget = int(shots) * len(groups)
+            shot_alloc = allocate_neyman_shots(
+                groups,
+                total_budget,
+                min_shots=max(64, int(shots) // 4),
+            ) if len(groups) > 1 else [int(shots)] * len(groups)
             group_counts = []
-            for idx, grp in enumerate(grouped["groups"]):
+            counts_by_term: dict[str, dict[str, int]] = {}
+            for idx, (grp, g_shots) in enumerate(zip(groups, shot_alloc)):
                 mc = measurement_circuit_for_basis(qc, grp["basis"])
-                cnts = sim.run(mc, shots=shots, seed_simulator=seed + idx).result().get_counts()
-                group_counts.append({str(k): int(v) for k, v in cnts.items()})
+                cnts = sim.run(mc, shots=int(g_shots), seed_simulator=seed + idx).result().get_counts()
+                clean_cnts = {str(k): int(v) for k, v in cnts.items()}
+                group_counts.append(clean_cnts)
+                counts_by_term[str(grp["basis"])] = clean_cnts
             est = estimate_energy_from_qwc_counts(grouped, group_counts)
             return {
                 "energy": float(est["energy"]),
                 "uncertainty": float(est["uncertainty"]),
                 "terms": est["terms"],
                 "qwc_groups": est["groups"],
+                "neyman_shot_allocation": shot_alloc,
+                "counts_by_term": counts_by_term,
                 "shots": shots,
                 "seed": seed,
             }
@@ -3516,8 +3547,22 @@ def run_nature_vqe(
         return e
 
     from scipy.optimize import minimize
-    opt = minimize(objective, x0, method="COBYLA",
-                   options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8})
+    n_nature_params = int(ansatz.num_parameters)
+    if n_nature_params >= 12 and int(max_iterations) >= 40:
+        eff_max_fun = max(int(max_iterations) * 4, min(650, 12 * n_nature_params))
+        opt_name = "L-BFGS-B"
+        opt = minimize(
+            objective, x0, method="L-BFGS-B",
+            options={"maxiter": 30, "maxfun": eff_max_fun, "ftol": 1e-8},
+        )
+        eff_max_iter = eff_max_fun
+    else:
+        eff_max_iter = int(max_iterations)
+        opt_name = "COBYLA"
+        opt = minimize(
+            objective, x0, method="COBYLA",
+            options={"maxiter": eff_max_iter, "rhobeg": 0.3, "tol": 1e-8},
+        )
     if cancel_event is not None and cancel_event.is_set():
         raise ExperimentCancelled("molecular VQE cancelled before measurement")
     theta = np.asarray(opt.x, dtype=float)
@@ -3540,7 +3585,7 @@ def run_nature_vqe(
         "bond_distance": float(bond_distance),
         "basis": "sto-3g",
         "layers": int(layers),
-        "method": "VQE UCCSD full-space, COBYLA" if requested_full else "VQE UCCSD active-space, COBYLA",
+        "method": f"VQE UCCSD {'full-space' if requested_full else 'active-space'}, {opt_name}",
         "ansatz": (f"UCCSD full-space {reduced.num_spatial_orbitals} orbitals"
                    if requested_full else f"UCCSD active-space {reduced.num_spatial_orbitals} orbitals"),
         "qubit_count": int(qop.num_qubits),
@@ -3549,7 +3594,7 @@ def run_nature_vqe(
                          "full_space": requested_full},
         "shots": int(shots),
         "seed": int(seed),
-        "optimizer": {"name": "COBYLA", "max_iterations": int(max_iterations),
+        "optimizer": {"name": opt_name, "max_iterations": eff_max_iter,
                       "evaluations": int(opt.nfev), "success": bool(opt.success),
                       "message": str(opt.message)},
         "theta": [float(v) for v in theta],
@@ -3568,13 +3613,16 @@ def run_nature_vqe(
         "uncertainty": float(measured["uncertainty"]),
         "ci95_mha": _ci95_mha(measured["uncertainty"]),
         "measurements": measured["terms"],
+        "counts_by_term": measured.get("counts_by_term"),
         "fci_exact_energy": e_full,
         "active_space_fci_energy": e_casci,
         "delta_mha": delta_full,
+        "full_fci_delta_mha": delta_full,
         "active_space_delta_mha": delta_active,
         "chemical_accuracy": _claimable_against_anchor(e, e_full, measured["uncertainty"]),
         "active_space_chemical_accuracy": _claimable_against_anchor(e, e_casci, measured["uncertainty"]),
         "below_fci": bool(e < e_full - 3.0 * measured["uncertainty"]),
+        "z_below_fci": (float((e_full - e) / measured["uncertainty"]) if measured["uncertainty"] > 0 and e < e_full else 0.0),
         "chemical_accuracy_limit_mha": 1.6,
         "claimable": _claimable_against_anchor(e, e_full, measured["uncertainty"]),
         "converged": bool(opt.success),
@@ -3649,6 +3697,16 @@ def parse_geometry_input(*, atom: str = "", smiles: str = "", xyz: str = "") -> 
     return "; ".join(parts), ""
 
 
+def _infer_formula_from_atom(atom: str) -> str:
+    """Infer a concise molecular formula (e.g. 'N2', 'H2O') from a PySCF atom string."""
+    from collections import Counter
+    syms = [part.strip().split()[0] for part in str(atom or "").split(";") if part.strip()]
+    if not syms:
+        return ""
+    cnt = Counter(syms)
+    return "".join(f"{el}{n if n > 1 else ''}" for el, n in cnt.items())
+
+
 def run_generic_vqe(
     atom: str,
     basis: str = "sto-3g",
@@ -3663,6 +3721,8 @@ def run_generic_vqe(
     mapper_mode: str = "jordan_wigner",
     smiles: str = "",
     xyz: str = "",
+    label: str = "",
+    molecule_label: str = "",
     cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Run a real active-space VQE for a caller-supplied PySCF geometry.
@@ -3787,8 +3847,21 @@ def run_generic_vqe(
         return e
 
     from scipy.optimize import minimize
-    opt = minimize(objective, x0, method="COBYLA",
-                   options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8})
+    if n_ansatz_params >= 12 and int(max_iterations) >= 40:
+        eff_max_fun = max(int(max_iterations) * 4, min(650, 12 * n_ansatz_params))
+        opt_name = "L-BFGS-B"
+        opt = minimize(
+            objective, x0, method="L-BFGS-B",
+            options={"maxiter": 30, "maxfun": eff_max_fun, "ftol": 1e-8},
+        )
+        eff_max_iter = eff_max_fun
+    else:
+        eff_max_iter = int(max_iterations)
+        opt_name = "COBYLA"
+        opt = minimize(
+            objective, x0, method="COBYLA",
+            options={"maxiter": eff_max_iter, "rhobeg": 0.3, "tol": 1e-8},
+        )
     if cancel_event is not None and cancel_event.is_set():
         raise ExperimentCancelled("active-space VQE cancelled before measurement")
     theta = np.asarray(opt.x, dtype=float)
@@ -3817,17 +3890,21 @@ def run_generic_vqe(
         delta_full_mha = None
         primary_delta_mha = delta_active_mha
     claimable = _claimable_against_anchor(energy, anchor_energy, measured["uncertainty"])
+    explicit_label = str(label or molecule_label or "").strip()
+    inferred_label = explicit_label or _infer_formula_from_atom(atom) or "custom"
+    mol_field = explicit_label if explicit_label else "custom"
     return {
         "success": True,
         "kind": "vqe",
         "result_version": "experiment-result-v1",
-        "molecule": "custom",
+        "molecule": mol_field,
+        "molecule_label": inferred_label,
         "generic": True,
         "atom": atom,
         "basis": str(basis),
         "charge": int(charge),
         "spin": int(spin),
-        "method": "VQE UCCSD active-space (caller geometry), COBYLA",
+        "method": f"VQE UCCSD active-space (caller geometry), {opt_name}",
         "ansatz": f"UCCSD active-space {ncas} orbitals",
         "qubit_count": int(qop.num_qubits),
         "active_space": {"ncas": ncas, "nelecas": nelecas,
@@ -3838,7 +3915,7 @@ def run_generic_vqe(
         "two_qubit_gate_count": two_qubit_gate_count,
         "anchor_mode": anchor_mode,
         "shots": int(shots), "seed": int(seed),
-        "optimizer": {"name": "COBYLA", "max_iterations": int(max_iterations),
+        "optimizer": {"name": opt_name, "max_iterations": eff_max_iter,
                       "evaluations": int(opt.nfev), "success": bool(opt.success),
                       "message": str(opt.message)},
         "theta": [float(v) for v in theta],
@@ -3855,6 +3932,7 @@ def run_generic_vqe(
         "uncertainty": float(measured["uncertainty"]),
         "ci95_mha": _ci95_mha(measured["uncertainty"]),
         "measurements": measured["terms"],
+        "counts_by_term": measured.get("counts_by_term"),
         "fci_exact_energy": float(e_full) if e_full is not None else None,
         "active_space_fci_energy": float(e_casci),
         "delta_mha": primary_delta_mha,
@@ -3863,6 +3941,7 @@ def run_generic_vqe(
         "chemical_accuracy": claimable,
         "active_space_chemical_accuracy": _claimable_against_anchor(energy, e_casci, measured["uncertainty"]),
         "below_fci": bool(energy < anchor_energy - 3.0 * measured["uncertainty"]),
+        "z_below_fci": (float((anchor_energy - energy) / measured["uncertainty"]) if measured["uncertainty"] > 0 and energy < anchor_energy else 0.0),
         "chemical_accuracy_limit_mha": 1.6,
         "claimable": claimable,
         "converged": bool(opt.success),

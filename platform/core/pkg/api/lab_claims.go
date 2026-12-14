@@ -84,6 +84,19 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 		}
 		claim.Status = "proposed"
 		claim.ProvenanceTier = "client_proposed"
+		// AUD-22: Refuse storing an unbounded conformal PRA output (no CI bounds)
+		// as a positive numeric claim.
+		if strings.EqualFold(strings.TrimSpace(claim.Polarity), "positive") {
+			predL := strings.ToLower(strings.TrimSpace(claim.Predicate))
+			if unb, ok := claim.Conditions["unbounded"].(bool); ok && unb {
+				WriteAPIError(w, "bad_request", "unbounded conformal/PRA intervals (unbounded=true) cannot be stored as positive numeric claims", nil)
+				return
+			}
+			if strings.Contains(predL, "conformal") && !claim.HasCI {
+				WriteAPIError(w, "bad_request", "conformal claims with polarity='positive' require finite ci_low and ci_high bounds", nil)
+				return
+			}
+		}
 		verifiedRuns := make([]string, 0, len(claim.EvidenceRunIDs))
 		for _, rid := range claim.EvidenceRunIDs {
 			rid = strings.TrimSpace(rid)
@@ -126,6 +139,11 @@ func (s *Server) handleQecClaims(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		claim.VerifiedRunIDs = verifiedRuns
+		if len(verifiedRuns) > 0 {
+			// AUD-22: Promote provenance_tier to ledger_verified when every cited
+			// run/job resolved against server-settled ledger records (status stays proposed).
+			claim.ProvenanceTier = "ledger_verified"
+		}
 		res, err := s.ledger.ClassifyAndRecordClaim(claim)
 		if err != nil {
 			WriteAPIError(w, "bad_request", err.Error(), nil)

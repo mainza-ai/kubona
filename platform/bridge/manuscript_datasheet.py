@@ -16,7 +16,7 @@ the settled campaign rows passed in; declarations contain no fabricated numbers.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from manuscript_sections import extract_anchor_energy, fmt_num, latex_escape, short_job_id
 
@@ -374,6 +374,138 @@ CANONICAL_CITATION_METADATA: Dict[str, Dict[str, str]] = {
 }
 
 
+def normalize_doi(raw: str) -> str:
+    s = str(raw or "").strip().lower()
+    for pref in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:"):
+        if s.startswith(pref):
+            s = s[len(pref):]
+    return s.strip("/. ")
+
+
+CANONICAL_BY_DOI: Dict[str, str] = {
+    normalize_doi(meta["doi"]): key
+    for key, meta in CANONICAL_CITATION_METADATA.items()
+    if meta.get("doi")
+}
+
+
+def _to_float_or_none(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+        return f if (f == f and abs(f) != float("inf")) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize_energy_delta(r: Dict[str, Any]) -> Tuple[Optional[float], Optional[float], Optional[float], str]:
+    """Single source of truth for (measured_value, anchor_value, delta_value, unit)
+    shared across Table 1, Table 4, Figure 1, and supplement datasheets (AUD-02).
+
+    Returns:
+      - molecular chemistry kinds (vqe, reaction, excited_state, geometry_optimization, pes):
+        delta in ``mHa`` (always multiplied by 1000 from Hartree)
+      - dimensionless spin/lattice/DMRG models (thermodynamic_limit, spin_chain, lattice_dynamics):
+        delta in ``J/site`` or ``J`` (NEVER labeled mHa)
+    """
+    kind_l = str(r.get("kind") or "").lower().strip()
+
+    if kind_l == "thermodynamic_limit":
+        e = _to_float_or_none(r.get("energy_per_site"))
+        anc = _to_float_or_none(r.get("exact_energy_per_site"))
+        finite_list = r.get("finite_size")
+        if e is None and isinstance(finite_list, list) and finite_list and isinstance(finite_list[-1], dict):
+            e = _to_float_or_none(finite_list[-1].get("energy_per_site"))
+        tl_block = r.get("thermodynamic_limit")
+        if anc is None and isinstance(tl_block, dict):
+            anc = _to_float_or_none(tl_block.get("energy_per_site"))
+        if e is None:
+            e = _to_float_or_none(r.get("energy"))
+        if anc is None:
+            anc = _to_float_or_none(extract_anchor_energy(r))
+        if e is not None and anc is not None:
+            return e, anc, abs(e - anc), "J/site"
+        raw_d = _to_float_or_none(r.get("delta"))
+        return e, anc, (abs(raw_d) if raw_d is not None else None), "J/site"
+
+    if kind_l in ("spin_chain", "spin_chain_hardware", "lattice_dynamics"):
+        e = _to_float_or_none(r.get("energy"))
+        if e is None:
+            e = _to_float_or_none(r.get("energy_initial"))
+        anc = _to_float_or_none(r.get("energy_exact"))
+        if anc is None:
+            anc = _to_float_or_none(r.get("exact_energy"))
+        if e is not None and anc is not None:
+            return e, anc, abs(e - anc), "J"
+        raw_d = _to_float_or_none(r.get("delta"))
+        return e, anc, (abs(raw_d) if raw_d is not None else None), "J"
+
+    if kind_l in ("reaction", "reaction_energy"):
+        e = _to_float_or_none(r.get("reaction_energy"))
+        if e is None:
+            e = _to_float_or_none(r.get("energy"))
+        anc = _to_float_or_none(r.get("reaction_energy_exact"))
+        if anc is None:
+            anc = _to_float_or_none(extract_anchor_energy(r))
+        dm = _to_float_or_none(r.get("delta_mha"))
+        if dm is None:
+            if e is not None and anc is not None:
+                dm = abs(e - anc) * 1000.0
+            else:
+                raw_d = _to_float_or_none(r.get("delta"))
+                if raw_d is not None:
+                    dm = abs(raw_d) * 1000.0
+        return e, anc, (abs(dm) if dm is not None else None), "mHa"
+
+    if kind_l == "excited_state":
+        # Prefer excitation gap (S1 - S0) when available so excited-state rows
+        # report the actual excited-state benchmark rather than duplicating S0.
+        gap = _to_float_or_none(r.get("gap"))
+        if gap is None:
+            gap = _to_float_or_none(r.get("excitation_energy"))
+        exact_gap = _to_float_or_none(r.get("gap_exact"))
+        if exact_gap is None:
+            exact_gap = _to_float_or_none(r.get("exact_gap"))
+        if exact_gap is None:
+            exact_gap = _to_float_or_none(r.get("exact_excitation_energy"))
+        if gap is not None and exact_gap is not None:
+            dm = _to_float_or_none(r.get("gap_delta_mha"))
+            if dm is None:
+                dm = abs(gap - exact_gap) * 1000.0
+            return gap, exact_gap, abs(dm), "mHa"
+        e = _to_float_or_none(r.get("excited_energy"))
+        anc = _to_float_or_none(r.get("excited_energy_exact"))
+        if anc is None:
+            anc = _to_float_or_none(r.get("exact_excited_energy"))
+        if e is None or anc is None:
+            e = _to_float_or_none(r.get("energy", r.get("ground_energy")))
+            anc = _to_float_or_none(extract_anchor_energy(r))
+        dm = _to_float_or_none(r.get("delta_mha"))
+        if dm is None and e is not None and anc is not None:
+            dm = abs(e - anc) * 1000.0
+        return e, anc, (abs(dm) if dm is not None else None), "mHa"
+
+    # Default molecular chemistry (vqe, geometry_optimization, pes, qem, vqe_repeats)
+    e = _to_float_or_none(r.get("energy"))
+    if e is None:
+        e = _to_float_or_none(r.get("mitigated_energy"))
+    if e is None:
+        e = _to_float_or_none(r.get("ground_energy"))
+    if e is None:
+        e = _to_float_or_none(r.get("ground_state_energy"))
+    anc = _to_float_or_none(extract_anchor_energy(r))
+    dm = _to_float_or_none(r.get("delta_mha"))
+    if dm is None:
+        if e is not None and anc is not None:
+            dm = abs(e - anc) * 1000.0
+        else:
+            raw_d = _to_float_or_none(r.get("delta"))
+            if raw_d is not None:
+                dm = abs(raw_d) * 1000.0
+    return e, anc, (abs(dm) if dm is not None else None), "mHa"
+
+
 def canonical_citations_for_campaign(rows: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     """Select DOI-backed canonical peer-reviewed citations matching the campaign kinds (G5)."""
     keys: list[str] = []
@@ -498,11 +630,16 @@ def build_experiment_datasheet_section(rows: List[Dict[str, Any]]) -> str:
     for r in shown_rows:
         jid = rf"\texttt{{{latex_escape(short_job_id(str(r.get('job_id') or '--')))}}}"
         be = latex_escape(_infer_row_backend(r))
-        seed_s = str(int(r["seed"])) if r.get("seed") is not None else "--"
-        shots_s = str(int(r["shots"])) if r.get("shots") is not None else "--"
+        kind_l = str(r.get("kind") or "").lower().strip()
+        is_deterministic_milp = kind_l in ("qec_code_eval", "qec_distance")
+        seed_s = "--" if is_deterministic_milp else (str(int(r["seed"])) if r.get("seed") is not None else "--")
+        shots_s = "--" if is_deterministic_milp else (str(int(r["shots"])) if r.get("shots") is not None else "--")
         cells = [jid, be, seed_s, shots_s]
         if has_twoq:
-            cells.append(str(int(r["two_qubit_gate_count"])) if r.get("two_qubit_gate_count") is not None else "--")
+            twoq = r.get("two_qubit_gate_count")
+            if twoq is None:
+                twoq = r.get("two_qubit_gates")
+            cells.append(str(int(twoq)) if twoq is not None else "--")
         if has_usage:
             cells.append(fmt_num(r.get("usage_seconds"), 2) if r.get("usage_seconds") is not None else "--")
         if has_circuit_sha:
@@ -659,91 +796,95 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
         0 if (r.get("ci95_mha") is not None or r.get("ratio_ci95") is not None or r.get("ci_low") is not None) else 1,
     ))
     lines = [
-        "Table~\\ref{tab:uncertainty-audit} reports every energy discrepancy $\\Delta$ (in mHa), "
+        "Table~\\ref{tab:uncertainty-audit} reports every energy discrepancy $\\Delta$ (in mHa for molecular "
+        "chemistry or $J$ / $J/\\text{site}$ for dimensionless lattice models), "
         "QAOA approximation ratio, and QEC logical error rate (LER) alongside its recorded statistical "
         "confidence interval (95\\% CI for energies/ratios; Wilson score interval for QEC memory shots). "
         "Entries without a retained shot-level interval are explicitly tagged \\texttt{point estimate} "
         "and must not be read as statistically separated claims.",
-        "",
-        r"\begin{table*}[htbp]",
-        r"\centering\scriptsize",
-        r"\setlength{\tabcolsep}{4pt}",
-        r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
-        r"\toprule",
-        r"Job & Experiment & Mode & Value & Reference & Metric (Unit) & Interval / Status \\",
-        r"\midrule",
     ]
-    shown = relevant[:28]
-    for r in shown:
-        jid = rf"\texttt{{{latex_escape(short_job_id(str(r.get('job_id') or '--')))}}}"
-        kind_raw = str(r.get("kind") or "--")
-        kind = latex_escape(kind_raw.replace("_", " "))
-        mit_obj = r.get("mitigation") if isinstance(r.get("mitigation"), dict) else {}
-        mit_name = latex_escape(str(r.get("mitigation_method") or mit_obj.get("method") or "").upper())
-        if bool(r.get("mitigated")):
-            mode = f"{mit_name} mitigated" if mit_name else "QEM mitigated"
-        else:
-            mode = "hardware" if bool(r.get("hardware")) else "simulator"
-        cstatus = str(r.get("counts_status") or "")
-        if r.get("ler") is not None:
-            ler = float(r["ler"])
-            ci_lo = r.get("ci_low")
-            ci_hi = r.get("ci_high")
-            if ci_lo is not None and ci_hi is not None:
-                ci_s = f"[{float(ci_lo):.4f}, {float(ci_hi):.4f}] (Wilson CI)"
+    chunk_size = 28
+    total_chunks = (len(relevant) + chunk_size - 1) // chunk_size
+    for part_idx in range(total_chunks):
+        chunk = relevant[part_idx * chunk_size:(part_idx + 1) * chunk_size]
+        lines.extend([
+            "",
+            r"\begin{table*}[htbp]",
+            r"\centering\scriptsize",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xlrr>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}",
+            r"\toprule",
+            r"Job & Experiment & Mode & Value & Reference & Metric (Unit) & Interval / Status \\",
+            r"\midrule",
+        ])
+        for r in chunk:
+            jid = rf"\texttt{{{latex_escape(short_job_id(str(r.get('job_id') or '--')))}}}"
+            kind_raw = str(r.get("kind") or "--")
+            kind = latex_escape(kind_raw.replace("_", " "))
+            mit_obj = r.get("mitigation") if isinstance(r.get("mitigation"), dict) else {}
+            mit_name = latex_escape(str(r.get("mitigation_method") or mit_obj.get("method") or "").upper())
+            if bool(r.get("mitigated")):
+                mode = f"{mit_name} mitigated" if mit_name else "QEM mitigated"
             else:
-                ci_s = r"\texttt{point estimate}"
-            ref_s = latex_escape(str(r.get("code_name") or r.get("best_schedule") or "QEC"))
-            lines.append(
-                f"{jid} & {kind} & {mode} & {ler:.4f} & {ref_s} & LER & {ci_s} \\\\"
-            )
-            continue
-        if r.get("approximation_ratio") is not None:
-            ratio = float(r["approximation_ratio"])
-            interval = r.get("ratio_ci95")
-            if isinstance(interval, (list, tuple)) and len(interval) == 2:
-                ci_s = f"[{float(interval[0]):.3f}, {float(interval[1]):.3f}] (95\\% CI)"
+                mode = "hardware" if bool(r.get("hardware")) else "simulator"
+            cstatus = str(r.get("counts_status") or "")
+            if r.get("ler") is not None:
+                ler = float(r["ler"])
+                ci_lo = r.get("ci_low")
+                ci_hi = r.get("ci_high")
+                if ci_lo is not None and ci_hi is not None:
+                    ci_s = f"[{float(ci_lo):.4f}, {float(ci_hi):.4f}] (Wilson CI)"
+                else:
+                    ci_s = r"\texttt{point estimate}"
+                ref_s = latex_escape(str(r.get("code_name") or r.get("best_schedule") or "QEC"))
+                lines.append(
+                    f"{jid} & {kind} & {mode} & {ler:.4f} & {ref_s} & LER & {ci_s} \\\\"
+                )
+                continue
+            if r.get("approximation_ratio") is not None:
+                ratio = float(r["approximation_ratio"])
+                interval = r.get("ratio_ci95")
+                if isinstance(interval, (list, tuple)) and len(interval) == 2:
+                    ci_s = f"[{float(interval[0]):.3f}, {float(interval[1]):.3f}] (95\\% CI)"
+                else:
+                    ci_s = r"\texttt{point estimate}"
+                mc = r.get("measured_cut")
+                if mc is None:
+                    mc = r.get("cut_value", r.get("energy"))
+                oc = r.get("optimal_cut")
+                lines.append(
+                    f"{jid} & {kind} & {mode} & {fmt_num(mc, 3)} & {fmt_num(oc, 3)} & {ratio:.4f} ratio & {ci_s} \\\\"
+                )
+                continue
+            e, anc, delta_val, delta_unit = normalize_energy_delta(r)
+            if delta_unit == "mHa":
+                ci = r.get("ci95_mha")
+                if ci is not None:
+                    ci_s = f"$\\pm${fmt_num(ci, 3)} mHa"
+                elif cstatus == "not_retained":
+                    ci_s = r"\texttt{point est. (no counts)}"
+                else:
+                    ci_s = r"\texttt{point estimate}"
+                delta_cell = f"{fmt_num(delta_val, 3)} mHa" if delta_val is not None else "--"
             else:
-                ci_s = r"\texttt{point estimate}"
-            mc = r.get("measured_cut")
-            oc = r.get("optimal_cut")
+                ci_dim = r.get("ci95")
+                if ci_dim is not None:
+                    ci_s = f"$\\pm${fmt_num(ci_dim, 4)} {latex_escape(delta_unit)}"
+                else:
+                    ci_s = r"\texttt{point estimate}"
+                delta_cell = f"{fmt_num(delta_val, 4)} {latex_escape(delta_unit)}" if delta_val is not None else "--"
             lines.append(
-                f"{jid} & {kind} & {mode} & {fmt_num(mc, 3)} & {fmt_num(oc, 3)} & {ratio:.4f} ratio & {ci_s} \\\\"
+                f"{jid} & {kind} & {mode} & {fmt_num(e, 6)} & {fmt_num(anc, 6)} & {delta_cell} & {ci_s} \\\\"
             )
-            continue
-        e = r.get("energy", r.get("mitigated_energy", r.get("ground_energy")))
-        anc = extract_anchor_energy(r)
-        # Always normalize energy discrepancies to mHa so columns never mix Ha and mHa (P-07).
-        delta_mha = r.get("delta_mha")
-        if delta_mha is None:
-            if e is not None and anc is not None:
-                delta_mha = abs(float(e) - float(anc)) * 1000.0
-            elif r.get("delta") is not None:
-                raw_d = abs(float(r["delta"]))
-                delta_mha = raw_d * 1000.0 if raw_d < 10.0 and e is not None and anc is not None and abs(abs(float(e) - float(anc)) - raw_d) < 1e-3 else raw_d
-        ci = r.get("ci95_mha")
-        if ci is not None:
-            ci_s = f"$\\pm${fmt_num(ci, 3)} mHa"
-        elif cstatus == "not_retained":
-            ci_s = r"\texttt{point est. (no counts)}"
-        else:
-            ci_s = r"\texttt{point estimate}"
-        delta_cell = f"{fmt_num(delta_mha, 3)} mHa" if delta_mha is not None else "--"
-        lines.append(
-            f"{jid} & {kind} & {mode} & {fmt_num(e, 6)} & {fmt_num(anc, 6)} & {delta_cell} & {ci_s} \\\\"
-        )
-    if len(relevant) > len(shown):
-        lines.append(
-            rf"\multicolumn{{7}}{{l}}{{\textit{{Showing first {len(shown)} of {len(relevant)} rows; "
-            rf"complete record in {_breakable_path('supplement/datasheet.json')}.}}}} \\"
-        )
-    lines.extend([
-        r"\bottomrule",
-        r"\end{tabularx}",
-        r"\caption{Uncertainty, QAOA count-derived 95\% ratio CI, QEC Wilson CI, and error-mitigation (ZNE/CDR/VD) audit table. Mitigated points remain explicitly separated from raw measurements.}",
-        r"\label{tab:uncertainty-audit}",
-        r"\end{table*}",
-    ])
+        part_suffix = f" (Part {part_idx + 1} of {total_chunks})" if total_chunks > 1 else ""
+        label_tex = r"\label{tab:uncertainty-audit}" if part_idx == 0 else rf"\label{{tab:uncertainty-audit-p{part_idx + 1}}}"
+        lines.extend([
+            r"\bottomrule",
+            r"\end{tabularx}",
+            rf"\caption{{Uncertainty, QAOA count-derived 95\% ratio CI, QEC Wilson CI, and error-mitigation (ZNE/CDR/VD) audit table{part_suffix}. Mitigated points remain explicitly separated from raw measurements.}}",
+            label_tex,
+            r"\end{table*}",
+        ])
     ablation_rows = [
         r for r in relevant
         if isinstance(r.get("ablation_layers"), dict) and r["ablation_layers"]

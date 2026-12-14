@@ -176,6 +176,8 @@ class ReviewEvidence:
     empirical_rigor_notes: List[str] = field(default_factory=list)
     completeness_ok: Optional[bool] = None
     verification_blocking: int = 0
+    duplicate_citations: int = 0
+    build_warnings: int = 0
 
 
 @dataclass
@@ -431,7 +433,7 @@ class ScientificManuscript:
         title_prefix = ""
         if is_branded:
             if self.brand_logo_bytes:
-                title_prefix += r"\includegraphics[height=1.0cm]{milimo_kubona_logo.png}\\[0.5em]"
+                title_prefix += r"\IfFileExists{milimo_kubona_logo.png}{\includegraphics[height=1.0cm]{milimo_kubona_logo.png}\\[0.5em]}{}"
             title_prefix += (
                 r"\colorbox{kubonaNavy}{\parbox{\dimexpr0.96\textwidth-2\fboxsep\relax}{"
                 rf"\vspace{{0.3em}}\centering\color{{white}}\small\textbf{{{doc_label}}}\vspace{{0.3em}}"
@@ -974,6 +976,12 @@ class ManuscriptGenerator:
             if evidence.verification_blocking > 0:
                 hygiene = 4.0
                 critiques.append(f"{evidence.verification_blocking} blocking numeric/citation verification finding(s) must be resolved.")
+            elif evidence.duplicate_citations > 0:
+                hygiene = 7.0
+                critiques.append(f"{evidence.duplicate_citations} duplicate bibliography entry/entries detected (DOI/arXiv/title collision).")
+            elif evidence.build_warnings > 0:
+                hygiene = 7.5
+                critiques.append(f"{evidence.build_warnings} LaTeX build warning(s) (undefined citations or overfull hbox > 15pt) must be resolved.")
             elif unresolved:
                 hygiene = 6.0
                 critiques.append(f"{len(unresolved)} provenance receipt(s) could not be resolved against the ledger.")
@@ -1065,6 +1073,8 @@ class ManuscriptGenerator:
                 and mean >= 8.5
                 and not unresolved
                 and evidence.verification_blocking == 0
+                and evidence.duplicate_citations == 0
+                and evidence.build_warnings == 0
             ):
                 rec = "ACCEPT"
                 summary = f"Accepted ({track}): ledger-verified empirical evidence, full provenance, clean verification-v1 hygiene."

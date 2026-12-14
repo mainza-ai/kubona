@@ -255,3 +255,21 @@ func TestCheckCitationsWithSessionEvidenceVerifiesSettledQECAndVQE(t *testing.T)
 		t.Fatalf("expected 7 verified and 1 unverified, got verified=%d unverified=%d (%+v)", report.Verified, report.Unverified, report.Claims)
 	}
 }
+
+func TestCheckCitationsPrefersRowScopedJobIDOverEarlierSessionRun(t *testing.T) {
+	sessionEv := []ToolObservation{
+		observation("job:229c5df5", "vqe_run", `{"layers":2,"fom":6.0}`),
+		observation("job:33d3832d", "qec_code_eval", `{"n":72,"k":12,"d":6,"fom":6.0}`),
+	}
+	reply := "| Job | Code | FOM |\n|---|---|---|\n| 33d3832d | BB-72 [[72,12,6]] | 6.0 |"
+	report := CheckCitationsWithEvidence(reply, nil, sessionEv)
+	for _, c := range report.Claims {
+		if c.Number == "6.0" {
+			if c.Citation != "job:33d3832d" {
+				t.Fatalf("expected 6.0 on row 33d3832d to attribute to job:33d3832d, got %+v", c)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected claim for 6.0 in %+v", report.Claims)
+}

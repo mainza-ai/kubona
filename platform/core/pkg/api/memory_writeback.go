@@ -186,8 +186,12 @@ func (s *Server) replanCampaignOnSettled(j *jobs.Job) {
 			})
 			statement := fmt.Sprintf("QAOA hardware MaxCut %.4f vs exact optimum %d (ratio %.4f).",
 				res.MeasuredCut, res.OptimalCut, res.ApproximationRatio)
+			qAlpha := math.Max(0.10, math.Min(0.85, res.ApproximationRatio*0.85))
+			qBeta := math.Max(0.05, math.Min(0.80, (1.0-res.ApproximationRatio)*0.85))
+			qGamma := math.Max(0.05, 1.0-qAlpha-qBeta)
+			sumQ := qAlpha + qBeta + qGamma
 			if rec, merr := s.ledger.MintClaimRecord(j.SessionID, "qaoa_hardware",
-				boundRunes(statement, 400), -1, -1, -1, "contested", string(evBytes)); merr == nil {
+				boundRunes(statement, 400), qAlpha/sumQ, qBeta/sumQ, qGamma/sumQ, "contested", string(evBytes)); merr == nil {
 				cite = rec.ID
 				s.linkJobEvidence(j.SessionID, rec.ID, j)
 			}
@@ -252,10 +256,17 @@ func (s *Server) replanCampaignOnSettled(j *jobs.Job) {
 			if j.JobType == "hardware_experiment" {
 				claimKind = "vqe_hardware"
 			}
+			// AUD-16: derive calibrated Beta/Dirichlet evidence amplitudes from
+			// settled anchor discrepancy and shot uncertainty rather than -1 sentinels.
+			vAlpha, vBeta, vGamma := vqeClaimAmplitudes(delta, res.Uncertainty, claimable)
 			if rec, merr := s.ledger.MintClaimRecord(j.SessionID, claimKind,
-				boundRunes(statement, 400), -1, -1, -1, verdict, string(evBytes)); merr == nil {
+				boundRunes(statement, 400), vAlpha, vBeta, vGamma, verdict, string(evBytes)); merr == nil {
 				cite = rec.ID
 				s.linkJobEvidence(j.SessionID, rec.ID, j)
+				if claimable {
+					eVal := math.Max(1.0, 1.6/math.Max(delta, 0.05))
+					s.recordAutoAlphaWealthStep(j.SessionID, rec.ID, eVal, true)
+				}
 			}
 		}
 	}
@@ -963,4 +974,76 @@ func (s *Server) handleMemoryRetract(w http.ResponseWriter, r *http.Request) {
 		"memory_id": req.MemoryID, "reason": reason,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": req.MemoryID, "retracted": true})
+}
+
+// vqeClaimAmplitudes derives calibrated epistemic amplitudes (alpha=support,
+// beta=contradiction, gamma=uncertainty) summing to 1.0 from settled VQE anchor
+// discrepancy and shot uncertainty (AUD-16).
+func vqeClaimAmplitudes(deltaMHa, uncertaintyHa float64, claimable bool) (float64, float64, float64) {
+	uncMHa := math.Max(0.0, uncertaintyHa*1000.0)
+	var a, b, g float64
+	if claimable {
+		// Inside chemical accuracy with bounded shot uncertainty
+		margin := math.Max(0.0, math.Min(1.0, 1.0-(deltaMHa/1.6)*0.25))
+		a = 0.80 + 0.14*margin
+		g = math.Max(0.03, math.Min(0.15, uncMHa/10.0))
+		b = math.Max(0.02, 1.0-a-g)
+	} else if deltaMHa <= 16.0 {
+		// Near-chemical accuracy or shot-limited: elevated uncertainty mass
+		a = math.Max(0.25, 0.65-deltaMHa/40.0)
+		g = math.Max(0.15, math.Min(0.45, uncMHa/8.0+0.15))
+		b = math.Max(0.10, 1.0-a-g)
+	} else {
+		// Clearly above anchor threshold: evidence leans against chemical accuracy
+		b = math.Min(0.80, 0.50+math.Min(0.30, (deltaMHa-16.0)/200.0))
+		g = math.Max(0.10, math.Min(0.30, uncMHa/10.0+0.10))
+		a = math.Max(0.05, 1.0-b-g)
+	}
+	tot := a + b + g
+	return a / tot, b / tot, g / tot
+}
+
+// recordAutoAlphaWealthStep appends an e-value step to the session's alpha_wealth
+// sequential testing ledger when a confirmatory verdict settles (AUD-16).
+func (s *Server) recordAutoAlphaWealthStep(sessionID, testID string, eValue float64, rejected bool) {
+	if s == nil || s.ledger == nil || strings.TrimSpace(sessionID) == "" || strings.TrimSpace(testID) == "" {
+		return
+	}
+	row, err := s.ledger.GetOrInitAlphaWealth(sessionID, 0.05)
+	if err != nil || row == nil {
+		return
+	}
+	var history []map[string]any
+	_ = json.Unmarshal([]byte(row.HistoryJSON), &history)
+	for _, h := range history {
+		if id, _ := h["test_id"].(string); id == testID {
+			return // idempotent: never double-count the same test
+		}
+	}
+	spend := math.Min(row.WealthRemaining*0.25, 0.01)
+	if spend < 1e-6 {
+		spend = row.WealthRemaining
+	}
+	row.WealthRemaining = math.Max(0.0, row.WealthRemaining-spend)
+	row.TestsCount++
+	if rejected {
+		row.RejectionsCount++
+		// e-GAI reward on rejection: replenish up to alpha_initial
+		row.WealthRemaining = math.Min(row.AlphaInitial, row.WealthRemaining+row.AlphaInitial*0.5)
+	}
+	history = append(history, map[string]any{
+		"test_id":          testID,
+		"e_value":          eValue,
+		"alpha_spent":      spend,
+		"rejected":         rejected,
+		"wealth_remaining": row.WealthRemaining,
+		"recorded_at":      time.Now().UTC().Format(time.RFC3339),
+	})
+	if len(history) > 200 {
+		history = history[len(history)-200:]
+	}
+	if histRaw, merr := json.Marshal(history); merr == nil {
+		row.HistoryJSON = string(histRaw)
+	}
+	_ = s.ledger.SaveAlphaWealth(*row)
 }

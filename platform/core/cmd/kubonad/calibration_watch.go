@@ -37,6 +37,12 @@ func startCalibrationWatch(stop <-chan struct{}, l *ledger.Ledger) {
 			if at, err := time.Parse(time.RFC3339, p.CalibratedAt); err == nil {
 				age = fmt.Sprintf("%.1fh", time.Since(at).Hours())
 			}
+			// AUD-23: Unconfigured catalog-only device profiles (CalibratedAt empty,
+			// age=unknown) log at INFO instead of repeating stale WARN/critical alerts.
+			if p.CalibratedAt == "" || age == "unknown" {
+				slog.Info("[Kubona Core] calibration catalog-only (unconfigured backend)", "device", p.Name, "source", p.Source)
+				continue
+			}
 			_ = l.AppendEvent("global", "calibration_stale", map[string]any{
 				"device": p.Name, "calibrated_at": p.CalibratedAt,
 				"age": age, "source": p.Source, "version": p.Version,

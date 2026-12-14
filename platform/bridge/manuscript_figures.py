@@ -136,80 +136,148 @@ def _short_backend_label(raw: Any) -> str:
     return s[:11]
 
 
+def _short_system_label(r: Dict[str, Any]) -> str:
+    kind = str(r.get("kind") or "").lower().strip()
+    mol = str(r.get("molecule_label") or r.get("label") or r.get("molecule") or "").strip()
+    if mol.lower() == "custom" and r.get("atom"):
+        from collections import Counter
+        syms = [tok.split()[0] for tok in str(r["atom"]).split(";") if tok.strip()]
+        if syms:
+            cnt = Counter(syms)
+            mol = "".join(f"{el}{n if n > 1 else ''}" for el, n in cnt.items())
+    if kind in ("reaction", "reaction_energy"):
+        return "Rxn"
+    if kind == "excited_state":
+        return f"{mol or 'Mol'} S1"
+    if kind == "geometry_optimization":
+        return f"{mol or 'Mol'} opt"
+    if kind in ("spin_chain", "spin_chain_hardware"):
+        m = str(r.get("model") or "spin").upper()
+        n = r.get("n_sites")
+        return f"{m} N={int(n)}" if n is not None else m
+    if mol:
+        asp = r.get("active_space")
+        if isinstance(asp, (list, tuple)) and len(asp) == 2:
+            return f"{mol}({asp[0]},{asp[1]})"
+        return mol
+    return kind.replace("_", "-")[:10]
+
+
 def _render_energy_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
     if not HAS_MPL:
         return None
-    pts = []
+    from manuscript_datasheet import normalize_energy_delta
+
+    mol_pts = []
+    spin_pts = []
+    seen_sig = set()
     for r in rows:
-        kind = str(r.get("kind") or "").lower()
+        kind = str(r.get("kind") or "").lower().strip()
         if "qaoa" in kind or kind.startswith("qec_") or kind in (
             "lattice_dynamics", "thermodynamic_limit", "conjecture", "conjecture_run",
             "hardware_pes", "pes", "codesign_run", "circuit_claim",
         ):
             continue
-        delta = r.get("delta_mha")
-        if delta is None:
-            e = r.get("energy", r.get("ground_energy", r.get("ground_state_energy")))
-            ex = r.get("fci_exact_energy", r.get("active_space_fci_energy", r.get("exact_energy", r.get("energy_exact"))))
-            if e is not None and ex is not None:
-                delta = abs(float(e) - float(ex)) * 1000.0
+        _, _, delta, unit = normalize_energy_delta(r)
         if delta is None or not math.isfinite(float(delta)):
             continue
-        ci = float(r.get("ci95_mha") or 0.0)
-        jid = str(r.get("job_id") or "")[:6]
+        delta_f = abs(float(delta))
+        ci = float(r.get("ci95_mha") or 0.0) if unit == "mHa" else float(r.get("ci95") or 0.0)
+        sys_lbl = _short_system_label(r)
         be = _short_backend_label(r.get("backend"))
-        k_short = kind.replace("geometry_optimization", "geom-opt").replace("_", "-")
-        label = f"{jid}\n{k_short}\n({be})"
+        # AUD-07: deduplicate identical repeated runs (e.g. identical seed repeats)
+        sig = (kind, sys_lbl, round(delta_f, 4), round(ci, 4), be, bool(r.get("mitigated")), bool(r.get("hardware")))
+        if sig in seen_sig:
+            continue
+        seen_sig.add(sig)
+        jid = str(r.get("job_id") or "")[:6]
+        label = f"{sys_lbl}\n({jid})"
         color = HEX_TEAL if r.get("mitigated") else (HEX_ORANGE if r.get("hardware") else HEX_NAVY)
-        pts.append((label, abs(float(delta)), max(0.0, ci), color, bool(r.get("mitigated")), bool(r.get("hardware"))))
-    if len(pts) < 2:
+        entry = (label, delta_f, max(0.0, ci), color, bool(r.get("mitigated")), bool(r.get("hardware")))
+        if unit == "mHa":
+            mol_pts.append(entry)
+        else:
+            spin_pts.append(entry)
+
+    if len(mol_pts) + len(spin_pts) < 2:
         return None
-    total_pts = len(pts)
-    pts = pts[:12]
+    total_pts = len(mol_pts) + len(spin_pts)
+    mol_pts = mol_pts[:16]
+    spin_pts = spin_pts[:8]
 
     _mpl_style()
-    fig, ax = plt.subplots(figsize=(7.6, 3.8))
-    xs = list(range(len(pts)))
-    vals = [p[1] for p in pts]
-    cis = [p[2] for p in pts]
-    colors = [p[3] for p in pts]
-    labels = [p[0] for p in pts]
-
-    pos_vals = [v for v in vals if v > 0]
-    use_log = bool(pos_vals) and (max(pos_vals) / max(min(pos_vals), 1e-3) > 18.0)
-
-    ax.bar(xs, vals, width=0.52, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
-    for x, v, ci in zip(xs, vals, cis):
-        if ci > 0:
-            lower = min(ci, v * 0.92) if use_log else min(ci, v)
-            ax.errorbar(x, v, yerr=[[lower], [ci]], fmt="none", ecolor=HEX_INK, elinewidth=1.1, capsize=3.5, zorder=4)
-        top_y = (v + ci) * (1.22 if use_log else 1.0) + (0.0 if use_log else max(vals) * 0.03)
-        val_txt = f"{v:.3f}" if v < 0.1 else (f"{v:.2f}" if v < 1.0 else f"{v:.1f}")
-        ax.text(x, top_y, val_txt, ha="center", va="bottom", fontsize=8, fontweight="bold", color=HEX_INK)
-
-    ax.axhline(1.6, color=HEX_RED, linestyle="--", linewidth=1.2, label="Chemical accuracy (1.6 mHa)", zorder=2)
-    if use_log:
-        ax.set_yscale("log")
-        y_floor = max(1e-3, min(min(pos_vals) * 0.35, 0.2))
-        ax.set_ylim(y_floor, max(v + c for v, c in zip(vals, cis)) * 2.8)
+    if mol_pts and spin_pts:
+        fig, (ax_m, ax_s) = plt.subplots(
+            1, 2, figsize=(8.8, 3.9),
+            gridspec_kw={"width_ratios": [max(2.0, len(mol_pts)), max(1.2, len(spin_pts))]},
+        )
+    elif mol_pts:
+        fig, ax_m = plt.subplots(figsize=(7.8, 3.9))
+        ax_s = None
     else:
-        ax.set_ylim(0.0, max(max(v + c for v, c in zip(vals, cis)) * 1.25, 3.0))
+        fig, ax_s = plt.subplots(figsize=(7.2, 3.8))
+        ax_m = None
 
-    ax.set_xticks(xs)
-    ax.set_xticklabels(labels, fontsize=7.5)
-    ax.set_ylabel(r"$|E - E_{\mathrm{exact}}|$ (mHa)" + (" [log scale]" if use_log else ""))
-    ax.set_xlabel("Settled Job, Protocol & Backend (Navy: Simulator, Orange: Hardware, Teal: QEM)")
-    ax.set_title("Energy Discrepancy vs. Exact Classical Anchor")
-    ax.yaxis.grid(True, linestyle=":", zorder=0)
-    ax.legend(loc="upper right", frameon=True)
+    use_log = False
+    if ax_m is not None and mol_pts:
+        xs = list(range(len(mol_pts)))
+        vals = [p[1] for p in mol_pts]
+        cis = [p[2] for p in mol_pts]
+        colors = [p[3] for p in mol_pts]
+        labels = [p[0] for p in mol_pts]
+        pos_vals = [v for v in vals if v > 0]
+        use_log = bool(pos_vals) and (max(pos_vals) / max(min(pos_vals), 1e-3) > 18.0)
+        ax_m.bar(xs, vals, width=0.56, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+        for x, v, ci in zip(xs, vals, cis):
+            if ci > 0:
+                lower = min(ci, v * 0.92) if use_log else min(ci, v)
+                ax_m.errorbar(x, v, yerr=[[lower], [ci]], fmt="none", ecolor=HEX_INK, elinewidth=1.0, capsize=3.0, zorder=4)
+            top_y = (v + ci) * (1.22 if use_log else 1.0) + (0.0 if use_log else max(vals) * 0.03)
+            val_txt = f"{v:.3f}" if v < 0.1 else (f"{v:.2f}" if v < 1.0 else f"{v:.1f}")
+            ax_m.text(x, top_y, val_txt, ha="center", va="bottom", fontsize=7.4, fontweight="bold", color=HEX_INK)
+        ax_m.axhline(1.6, color=HEX_RED, linestyle="--", linewidth=1.2, label="Chemical accuracy (1.6 mHa)", zorder=2)
+        if use_log:
+            ax_m.set_yscale("log")
+            y_floor = max(1e-3, min(min(pos_vals) * 0.35, 0.2))
+            ax_m.set_ylim(y_floor, max(v + c for v, c in zip(vals, cis)) * 3.0)
+        else:
+            ax_m.set_ylim(0.0, max(max(v + c for v, c in zip(vals, cis)) * 1.28, 3.0))
+        ax_m.set_xticks(xs)
+        ax_m.set_xticklabels(labels, fontsize=7.3, rotation=28, ha="right")
+        ax_m.set_ylabel(r"$|E - E_{\mathrm{exact}}|$ (mHa)" + (" [log]" if use_log else ""))
+        ax_m.set_title("Molecular Chemistry (mHa)")
+        ax_m.yaxis.grid(True, linestyle=":", zorder=0)
+        ax_m.legend(loc="upper right", frameon=True, fontsize=7.8)
+
+    if ax_s is not None and spin_pts:
+        xs = list(range(len(spin_pts)))
+        vals = [p[1] for p in spin_pts]
+        cis = [p[2] for p in spin_pts]
+        colors = [p[3] for p in spin_pts]
+        labels = [p[0] for p in spin_pts]
+        ax_s.bar(xs, vals, width=0.52, color=colors, edgecolor=HEX_INK, linewidth=0.7, zorder=3)
+        for x, v, ci in zip(xs, vals, cis):
+            if ci > 0:
+                ax_s.errorbar(x, v, yerr=[[min(ci, v)], [ci]], fmt="none", ecolor=HEX_INK, elinewidth=1.0, capsize=3.0, zorder=4)
+            top_y = v + ci + max(max(vals) * 0.04, 1e-4)
+            val_txt = f"{v:.4f}" if v < 0.01 else f"{v:.3f}"
+            ax_s.text(x, top_y, val_txt, ha="center", va="bottom", fontsize=7.5, fontweight="bold", color=HEX_INK)
+        ax_s.set_ylim(0.0, max(max(v + c for v, c in zip(vals, cis)) * 1.28, 1e-3))
+        ax_s.set_xticks(xs)
+        ax_s.set_xticklabels(labels, fontsize=7.5, rotation=24, ha="right")
+        ax_s.set_ylabel(r"$|E - E_{\mathrm{exact}}|$ ($J = 1$)")
+        ax_s.set_title(r"Spin Models (Dimensionless $J=1$)")
+        ax_s.yaxis.grid(True, linestyle=":", zorder=0)
+
     fig.tight_layout()
-
-    shown_note = f"{len(pts)} of {total_pts}" if total_pts > len(pts) else f"{len(pts)}"
+    shown_n = len(mol_pts) + len(spin_pts)
+    shown_note = f"{shown_n} of {total_pts}" if total_pts > shown_n else f"{shown_n}"
     scale_note = " on a logarithmic error axis" if use_log else ""
     caption = (
-        f"Absolute energy discrepancy |E - E_exact| (mHa) across {shown_note} settled jobs{scale_note} "
-        "(navy: simulator, orange: raw hardware, teal: error-mitigated; whiskers denote 95% CI when "
-        "recorded; dashed red line marks the 1.6 mHa chemical-accuracy benchmark)."
+        f"Absolute energy discrepancy $|E - E_{{\\mathrm{{exact}}}}|$ across {shown_note} unique settled "
+        f"benchmarks{scale_note}, separating molecular chemistry (mHa, dashed red line at 1.6 mHa) "
+        "from dimensionless lattice models ($J = 1$). Navy: simulator, orange: raw hardware, teal: QEM; "
+        "whiskers show 95\\% CI when retained."
     )
     return "fig_energy_benchmark.png", _fig_to_png(fig), caption
 
@@ -346,13 +414,13 @@ def _render_quench_dynamics(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     fig.tight_layout()
     caption = (
         f"Exact finite-size 2D TFIM non-equilibrium quench dynamics across {len(dyn[:5])} quench field(s): "
-        "Loschmidt echo L(t) (left) and signed mean nearest-neighbor correlator ⟨Z_i Z_j(t)⟩ (right)."
+        r"Loschmidt echo $L(t)$ (left) and signed mean nearest-neighbor correlator $\langle Z_i Z_j(t)\rangle$ (right)."
     )
     return "fig_quench_dynamics.png", _fig_to_png(fig), caption
 
 
 def _render_dmrg_scaling(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    """Render DMRG finite-size energy-per-site scaling vs 1/N and thermodynamic limit."""
+    """Render DMRG finite-size energy-per-site scaling vs 1/N for ALL settled models (AUD-07)."""
     if not HAS_MPL:
         return None
     dmrg_rows = [
@@ -362,40 +430,62 @@ def _render_dmrg_scaling(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] |
     ]
     if not dmrg_rows:
         return None
-    r0 = dmrg_rows[0]
-    raw_pts = r0.get("finite_size") or r0.get("sizes") or []
-    pts = [
-        (int(p.get("n_sites", p.get("N", 0))), float(p["energy_per_site"]))
-        for p in raw_pts
-        if isinstance(p, dict) and p.get("energy_per_site") is not None and int(p.get("n_sites", p.get("N", 0))) > 0
-    ]
-    if len(pts) < 2:
+    # Collect unique models with >=2 finite-size points
+    panels = []
+    seen_models = set()
+    for r in dmrg_rows:
+        model_name = str(r.get("model") or "1D Spin Chain").strip()
+        raw_pts = r.get("finite_size") or r.get("sizes") or []
+        pts = [
+            (int(p.get("n_sites", p.get("N", 0))), float(p["energy_per_site"]))
+            for p in raw_pts
+            if isinstance(p, dict) and p.get("energy_per_site") is not None and int(p.get("n_sites", p.get("N", 0))) > 0
+        ]
+        if len(pts) < 2:
+            continue
+        key = (model_name.lower(), tuple(n for n, _ in pts))
+        if key in seen_models:
+            continue
+        seen_models.add(key)
+        pts.sort(key=lambda x: x[0])
+        tl = r.get("thermodynamic_limit") if isinstance(r.get("thermodynamic_limit"), dict) else {}
+        e_inf = tl.get("energy_per_site", r.get("exact_energy_per_site"))
+        panels.append((model_name, pts, e_inf))
+    if not panels:
         return None
-    pts.sort(key=lambda x: x[0])
-    inv_n = [1.0 / n for n, _ in pts]
-    e_site = [e for _, e in pts]
-    tl = r0.get("thermodynamic_limit") if isinstance(r0.get("thermodynamic_limit"), dict) else {}
-    e_inf = tl.get("energy_per_site", r0.get("exact_energy_per_site"))
+    panels = panels[:3]
 
     _mpl_style()
-    fig, ax = plt.subplots(figsize=(6.8, 3.5))
-    ax.plot(inv_n, e_site, color=HEX_NAVY, marker="o", markersize=6, linewidth=1.6, label=r"Finite-size DMRG $E(N)/N$")
-    for x, y, (n, _) in zip(inv_n, e_site, pts):
-        ax.annotate(f"N={n}", (x, y), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8, color=HEX_SLATE)
-    if e_inf is not None:
-        e_inf_f = float(e_inf)
-        ax.plot([0.0, max(inv_n)], [e_inf_f, e_site[0]], color=HEX_TEAL, linestyle="--", linewidth=1.3, label=f"Extrapolated $E_\\infty/N = {e_inf_f:.5f}$ Ha")
-        ax.scatter([0.0], [e_inf_f], color=HEX_ORANGE, s=60, marker="D", zorder=5, label=r"$N \to \infty$ limit")
-    ax.set_xlim(-0.008, max(inv_n) * 1.15)
-    ax.set_xlabel(r"Inverse System Size $1/N$")
-    ax.set_ylabel(r"Energy per Site $E/N$ (Ha)")
-    ax.set_title("DMRG Finite-Size Scaling & Thermodynamic-Limit Extrapolation")
-    ax.grid(True, linestyle=":", zorder=0)
-    ax.legend(loc="best", frameon=True)
+    n_panels = len(panels)
+    fig, axes = plt.subplots(1, n_panels, figsize=(4.6 * n_panels if n_panels > 1 else 6.8, 3.6))
+    if n_panels == 1:
+        axes = [axes]
+
+    model_summaries = []
+    for idx, (ax, (model_name, pts, e_inf)) in enumerate(zip(axes, panels)):
+        inv_n = [1.0 / n for n, _ in pts]
+        e_site = [e for _, e in pts]
+        clr = HEX_SERIES[idx % len(HEX_SERIES)]
+        ax.plot(inv_n, e_site, color=clr, marker="o", markersize=5.8, linewidth=1.6, label=r"DMRG $E(N)/N$")
+        for x, y, (n, _) in zip(inv_n, e_site, pts):
+            ax.annotate(f"N={n}", (x, y), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=7.6, color=HEX_SLATE)
+        if e_inf is not None:
+            e_inf_f = float(e_inf)
+            ax.plot([0.0, max(inv_n)], [e_inf_f, e_site[0]], color=HEX_TEAL, linestyle="--", linewidth=1.3,
+                    label=rf"$E_\infty/N = {e_inf_f:.5f}$ ($J=1$)")
+            ax.scatter([0.0], [e_inf_f], color=HEX_ORANGE, s=55, marker="D", zorder=5, label=r"$N \to \infty$ anchor")
+        ax.set_xlim(-0.008, max(inv_n) * 1.18)
+        ax.set_xlabel(r"Inverse System Size $1/N$")
+        ax.set_ylabel(r"Energy per Site $E/N$ ($J = 1$)")
+        ax.set_title(f"1D {model_name.upper()} DMRG Scaling")
+        ax.grid(True, linestyle=":", zorder=0)
+        ax.legend(loc="best", frameon=True, fontsize=7.6)
+        model_summaries.append(f"{model_name} (N={','.join(str(n) for n, _ in pts)})")
+
     fig.tight_layout()
     caption = (
-        f"DMRG finite-size energy-per-site scaling across N = {', '.join(str(n) for n, _ in pts)} sites "
-        "extrapolated to the thermodynamic limit (1/N -> 0)."
+        f"DMRG finite-size energy-per-site scaling in dimensionless coupling units ($J = 1$) across "
+        f"{'; '.join(model_summaries)}, extrapolated to the thermodynamic limit ($1/N \\to 0$)."
     )
     return "fig_dmrg_scaling.png", _fig_to_png(fig), caption
 
@@ -442,7 +532,9 @@ def _render_qaoa_utility(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] |
 
 
 def _render_qec_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    """Render log-scale QEC Logical Error Rate benchmark with Wilson CI error bars."""
+    """Render QEC Logical Error Rate benchmark: log-log threshold-crossing curve
+    (LER vs physical error rate p) when multi-p sweeps exist, otherwise log-scale
+    bar chart with Wilson CI whiskers (AUD-07)."""
     if not HAS_MPL:
         return None
     qec_sims = [
@@ -452,9 +544,108 @@ def _render_qec_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] 
     ]
     if not qec_sims:
         return None
-    qec_sims = qec_sims[:10]
+
+    # Check if we have multi-p sweep data across >= 1 code family
+    series_by_code: Dict[str, List[Dict[str, Any]]] = {}
+    for r in qec_sims:
+        p_val = r.get("p_physical", r.get("physical_error_rate"))
+        if p_val is None or float(p_val) <= 0:
+            continue
+        code = str(r.get("code_name") or r.get("best_schedule") or r.get("family") or "QEC").strip()
+        d_val = r.get("d") or r.get("distance") or r.get("d_circ")
+        if d_val is not None and f"d={int(d_val)}" not in code and f"d{int(d_val)}" not in code.lower() and "[[" not in code:
+            code = f"{code} (d={int(d_val)})"
+        series_by_code.setdefault(code, []).append(r)
+
+    has_threshold_sweep = any(
+        len({round(float(r.get("p_physical", r.get("physical_error_rate"))), 8) for r in pts}) >= 2
+        for pts in series_by_code.values()
+    )
 
     _mpl_style()
+    if has_threshold_sweep:
+        fig, ax = plt.subplots(figsize=(7.6, 3.8))
+        markers = ["o", "s", "^", "D", "v", "P", "X"]
+        all_p, all_y = [], []
+        for idx, (code_lbl, pts) in enumerate(sorted(series_by_code.items())):
+            # Deduplicate by p keeping highest-shot run
+            by_p: Dict[float, Dict[str, Any]] = {}
+            for r in pts:
+                pv = float(r.get("p_physical", r.get("physical_error_rate")))
+                prev = by_p.get(pv)
+                if prev is None or int(r.get("shots") or 0) > int(prev.get("shots") or 0):
+                    by_p[pv] = r
+            ordered = sorted(by_p.items(), key=lambda kv: kv[0])
+            clr = HEX_SERIES[idx % len(HEX_SERIES)]
+            mk = markers[idx % len(markers)]
+
+            # Separate nonzero LER points from 0/N upper-bound points
+            pos_ps, pos_ys, pos_lo, pos_hi = [], [], [], []
+            ub_ps, ub_hi = [], []
+            for pv, r in ordered:
+                ler_f = float(r["ler"])
+                ci_lo = r.get("ci_low")
+                ci_hi = r.get("ci_high")
+                shots = max(1, int(r.get("shots") or 1000))
+                all_p.append(pv)
+                if ler_f > 0:
+                    pos_ps.append(pv)
+                    pos_ys.append(ler_f)
+                    lo_e = max(0.0, ler_f - float(ci_lo)) if ci_lo is not None else 0.0
+                    hi_e = max(0.0, float(ci_hi) - ler_f) if ci_hi is not None else 0.0
+                    pos_lo.append(min(lo_e, ler_f * 0.9))
+                    pos_hi.append(hi_e)
+                    all_y.append(ler_f)
+                else:
+                    ub = float(ci_hi) if ci_hi is not None and float(ci_hi) > 0 else (3.0 / shots)
+                    ub_ps.append(pv)
+                    ub_hi.append(ub)
+                    all_y.append(ub)
+
+            if pos_ps:
+                ax.errorbar(
+                    pos_ps, pos_ys, yerr=[pos_lo, pos_hi],
+                    color=clr, marker=mk, markersize=5.8, linewidth=1.7, capsize=3.0,
+                    label=code_lbl, zorder=4,
+                )
+            if ub_ps:
+                # Plot 0/N observations at their 95% Wilson upper bound with downward arrow
+                yerr_dn = [u * 0.45 for u in ub_hi]
+                ax.errorbar(
+                    ub_ps, ub_hi, yerr=yerr_dn, uplims=True,
+                    fmt=mk, color=clr, markerfacecolor="white", markersize=6.0,
+                    linewidth=1.2, capsize=3.0,
+                    label=(f"{code_lbl} (0/N 95% UB)" if not pos_ps else None),
+                    zorder=4,
+                )
+                if pos_ps:
+                    # Connect with dashed guide line to the adjacent nonzero point
+                    comb_p = pos_ps + ub_ps
+                    comb_y = pos_ys + ub_hi
+                    pairs = sorted(zip(comb_p, comb_y))
+                    ax.plot([a for a, _ in pairs], [b for _, b in pairs], color=clr, linestyle=":", linewidth=1.0, alpha=0.65, zorder=3)
+
+        if all_p:
+            p_lo, p_hi = min(all_p), max(all_p)
+            ax.plot([p_lo * 0.8, p_hi * 1.25], [p_lo * 0.8, p_hi * 1.25], color=HEX_SLATE, linestyle="--", linewidth=1.0, alpha=0.7, label=r"Break-even ($\mathrm{LER} = p$)")
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        if all_y:
+            ax.set_ylim(max(1e-5, min(all_y) * 0.25), min(1.0, max(all_y) * 3.0))
+        ax.set_xlabel(r"Physical Error Rate $p$ (log scale)")
+        ax.set_ylabel(r"Logical Error Rate $\mathrm{LER}$ (log scale)")
+        ax.set_title("Circuit-Level QEC Threshold Scaling (Stim + Decoder)")
+        ax.grid(True, which="both", linestyle=":", zorder=0)
+        ax.legend(loc="best", frameon=True, fontsize=7.6)
+        fig.tight_layout()
+        caption = (
+            f"Log-log circuit-level QEC logical error rate ($\\mathrm{{LER}}$ vs. physical error rate $p$) across "
+            f"{len(series_by_code)} code family/distance curves ({len(qec_sims)} runs) with Wilson 95\\% CI whiskers; "
+            "open markers with downward arrows mark zero-failure ($0/N$) 95\\% upper bounds and the dashed diagonal shows break-even ($\\mathrm{LER}=p$)."
+        )
+        return "fig_qec_benchmark.png", _fig_to_png(fig), caption
+
+    qec_sims = qec_sims[:10]
     fig, ax = plt.subplots(figsize=(7.6, 3.6))
     xs = list(range(len(qec_sims)))
     lers = [max(float(r["ler"]), 1e-6) for r in qec_sims]
@@ -495,7 +686,8 @@ def _render_qec_benchmark(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] 
 
 
 def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str] | None:
-    """Render QEC code rate k/n vs relative distance d/n & magic-state overhead gamma."""
+    """Render QEC code rate k/n vs relative distance d/n & magic-state overhead gamma,
+    merging identical (k/n, d/n) points and applying deterministic 2D label repulsion (AUD-07)."""
     if not HAS_MPL:
         return None
     codes = [
@@ -518,49 +710,101 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     if len(uniq) < 2:
         return None
 
-    _mpl_style()
-    fig, ax = plt.subplots(figsize=(7.4, 3.8))
-    points_meta = []
-    for r in uniq[:10]:
+    # Group identical (rate, rel_d) coordinates so overlapping markers merge cleanly
+    grouped: Dict[Tuple[float, float], List[Dict[str, Any]]] = {}
+    for r in uniq[:14]:
         n, k, d = int(r["n"]), int(r["k"]), int(r["d"])
-        rate = k / n
-        rel_d = d / n
-        fom = float(r.get("fom") or (k * d * d / n))
-        is_ms = str(r.get("kind") or "").lower() == "qec_magic_state_search"
+        coord = (round(k / n, 6), round(d / n, 6))
+        grouped.setdefault(coord, []).append(r)
+
+    _mpl_style()
+    fig, ax = plt.subplots(figsize=(7.6, 4.1))
+    points_meta = []
+    for (rate, rel_d), group in sorted(grouped.items()):
+        fom = max(float(r.get("fom") or (int(r["k"]) * int(r["d"]) ** 2 / int(r["n"]))) for r in group)
+        is_ms = any(str(r.get("kind") or "").lower() == "qec_magic_state_search" for r in group)
         clr = HEX_ORANGE if is_ms else HEX_NAVY
         mk = "^" if is_ms else "o"
-        ax.scatter([rate], [rel_d], s=max(55, min(260, fom * 45)), color=clr, marker=mk, edgecolor=HEX_INK, alpha=0.88, zorder=4)
-        raw_name = str(r.get("code_name") or "code").strip()
-        lbl = raw_name if "[[" in raw_name else f"{raw_name} [[{n},{k},{d}]]"
-        if r.get("gamma") is not None:
-            lbl += f" ($\\gamma$={float(r['gamma']):.2f})"
+        ax.scatter([rate], [rel_d], s=max(55, min(260, fom * 42)), color=clr, marker=mk, edgecolor=HEX_INK, alpha=0.88, zorder=4)
+        names = []
+        for r in group:
+            n, k, d = int(r["n"]), int(r["k"]), int(r["d"])
+            raw_name = str(r.get("code_name") or "code").strip()
+            short_n = raw_name.split("[[")[0].strip()
+            if short_n not in names:
+                names.append(short_n)
+        n0, k0, d0 = int(group[0]["n"]), int(group[0]["k"]), int(group[0]["d"])
+        lbl = " / ".join(names[:2]) + (f" (+{len(names)-2})" if len(names) > 2 else "")
+        lbl = f"{lbl} [[{n0},{k0},{d0}]]"
+        gammas = [float(r["gamma"]) for r in group if r.get("gamma") is not None]
+        if gammas:
+            lbl += f" ($\\gamma$={min(gammas):.2f})"
         points_meta.append([rate, rel_d, lbl])
 
     xs_all = [p[0] for p in points_meta]
     ys_all = [p[1] for p in points_meta]
     x_span = max(0.05, max(xs_all) - min(xs_all))
     y_span = max(0.05, max(ys_all) - min(ys_all))
-    # 18% right & top padding so annotations never clip at axes boundary (RT-24).
-    ax.set_xlim(max(0.0, min(xs_all) - 0.10 * x_span), max(xs_all) + 0.35 * x_span)
-    ax.set_ylim(max(0.0, min(ys_all) - 0.14 * y_span), max(ys_all) + 0.22 * y_span)
+    x_lo = max(0.0, min(xs_all) - 0.12 * x_span)
+    x_hi = max(xs_all) + 0.42 * x_span
+    y_lo = max(0.0, min(ys_all) - 0.18 * y_span)
+    y_hi = max(ys_all) + 0.28 * y_span
+    ax.set_xlim(x_lo, x_hi)
+    ax.set_ylim(y_lo, y_hi)
 
-    # Collision-repulsion vertical offsets for nearby scatter labels.
-    placed: List[Tuple[float, float]] = []
-    for idx, (rx, ry, lbl) in enumerate(sorted(points_meta, key=lambda p: (p[0], p[1]))):
-        dy_pts = 7 if idx % 2 == 0 else -12
-        for px, py in placed:
-            if abs(rx - px) < 0.22 * x_span and abs(ry - py) < 0.14 * y_span:
-                dy_pts = dy_pts + 14 if dy_pts >= 0 else dy_pts - 14
-        placed.append((rx, ry))
+    # Deterministic 2D box-repulsion loop in normalized axes coordinates so zero labels collide
+    pts_sorted = sorted(points_meta, key=lambda p: (p[0], p[1]))
+    nx_span = max(1e-6, x_hi - x_lo)
+    ny_span = max(1e-6, y_hi - y_lo)
+    lpos = []
+    for idx, (rx, ry, lbl) in enumerate(pts_sorted):
+        ux = (rx - x_lo) / nx_span
+        uy = (ry - y_lo) / ny_span
+        # Initial offset staggered above/below and slightly right
+        lx = min(0.76, ux + 0.03)
+        ly = min(0.92, max(0.06, uy + (0.07 if idx % 2 == 0 else -0.09)))
+        lpos.append([lx, ly, ux, uy, lbl])
+
+    box_w, box_h = 0.27, 0.095
+    for _ in range(40):
+        moved = False
+        for i in range(len(lpos)):
+            for j in range(i + 1, len(lpos)):
+                dx = lpos[j][0] - lpos[i][0]
+                dy = lpos[j][1] - lpos[i][1]
+                if abs(dx) < box_w and abs(dy) < box_h:
+                    push_y = (box_h - abs(dy)) * 0.55 + 0.005
+                    if dy >= 0:
+                        lpos[i][1] = max(0.05, lpos[i][1] - push_y)
+                        lpos[j][1] = min(0.94, lpos[j][1] + push_y)
+                    else:
+                        lpos[i][1] = min(0.94, lpos[i][1] + push_y)
+                        lpos[j][1] = max(0.05, lpos[j][1] - push_y)
+                    moved = True
+            # Also push labels away from markers
+            for k in range(len(lpos)):
+                mdx = lpos[i][0] - lpos[k][2]
+                mdy = lpos[i][1] - lpos[k][3]
+                if abs(mdx) < 0.06 and abs(mdy) < 0.055:
+                    lpos[i][1] = min(0.94, lpos[i][1] + 0.05) if mdy >= 0 else max(0.05, lpos[i][1] - 0.05)
+                    moved = True
+        if not moved:
+            break
+
+    for lx, ly, ux, uy, lbl in lpos:
+        tx = x_lo + lx * nx_span
+        ty = y_lo + ly * ny_span
+        rx = x_lo + ux * nx_span
+        ry = y_lo + uy * ny_span
         ax.annotate(
             lbl,
-            (rx, ry),
-            textcoords="offset points",
-            xytext=(6, dy_pts),
+            xy=(rx, ry),
+            xytext=(tx, ty),
             fontsize=7.3,
             color=HEX_INK,
-            bbox={"boxstyle": "round,pad=0.15", "fc": "white", "ec": "none", "alpha": 0.78},
-            arrowprops={"arrowstyle": "-", "color": HEX_SLATE, "lw": 0.6} if abs(dy_pts) > 14 else None,
+            bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": HEX_GRID, "alpha": 0.90},
+            arrowprops={"arrowstyle": "-", "color": HEX_SLATE, "lw": 0.65, "shrinkA": 2, "shrinkB": 4},
+            zorder=5,
         )
 
     ax.set_xlabel(r"Encoding Rate $k / n$")
@@ -569,8 +813,8 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     ax.grid(True, linestyle=":", zorder=0)
     fig.tight_layout()
     caption = (
-        f"Rate-distance profile across {len(uniq)} evaluated QEC codes and verified magic-state distillation "
-        "factories (circles: stabilizer/qLDPC codes sized by k d² / n; triangles: verified triorthogonal magic-state factories)."
+        f"Rate-distance profile across {len(uniq)} evaluated QEC codes ({len(grouped)} distinct $(k/n, d/n)$ coordinates) "
+        r"and verified magic-state factories (circles sized by $k d^2 / n$; triangles: verified triorthogonal factories)."
     )
     return "fig_qec_code_pareto.png", _fig_to_png(fig), caption
 

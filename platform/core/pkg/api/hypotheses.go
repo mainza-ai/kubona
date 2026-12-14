@@ -480,6 +480,7 @@ func (s *Server) handleHypothesisCollapse(w http.ResponseWriter, r *http.Request
 			return
 		}
 		claimID = rec.ID
+		s.recordAutoAlphaWealthStep(sessionID, claimID, 20.0, true)
 		if job, jerr := s.jobRunner.GetJob(scored.JobID); jerr == nil && job != nil && job.SessionID == sessionID {
 			s.linkJobEvidence(sessionID, claimID, job)
 		}

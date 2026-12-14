@@ -1529,6 +1529,11 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		// can expose a latency budget instead of silently dropping it.
 		runtimeS = decoderLatencyUs * float64(shots) / 1e6
 	}
+	if runtimeS == 0 {
+		if ms := numField(res, "execution_time_ms", "elapsed_ms", "solve_time_ms"); ms > 0 {
+			runtimeS = ms / 1000.0
+		}
+	}
 	codeN := int(numField(res, "code_n", "n"))
 	circuitQubits := int(numField(res, "circuit_qubits", "total_qubits"))
 	kVal := int(numField(res, "k"))
@@ -1546,6 +1551,34 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	baselineRunID := strField(params, "baseline_run_id")
 	if baselineRunID == "" {
 		baselineRunID = strField(res, "baseline_run_id")
+	}
+	// AUD-13: Link qec_memory_sim / qec_campaign_b to prior proved algebraic
+	// distance d_proved and baseline_run_id in the same session via canonical hash or (family, n, k).
+	if (j.JobType == "qec_memory_sim" || j.JobType == "qec_campaign_b") && dProved == 0 && j.SessionID != "" {
+		if priorRuns, qerr := r.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: j.SessionID, Limit: 200}); qerr == nil {
+			for _, pr := range priorRuns {
+				if pr.DProved <= 0 {
+					continue
+				}
+				sameHash := codeHash != "" && pr.CodeCanonicalHash == codeHash
+				sameShape := codeN > 0 && pr.N == codeN && pr.K == kVal &&
+					strings.EqualFold(strings.TrimSpace(pr.CodeFamily), strings.TrimSpace(family))
+				if sameHash || sameShape {
+					dProved = pr.DProved
+					if baselineRunID == "" {
+						baselineRunID = pr.RunID
+					}
+					break
+				}
+			}
+		}
+	}
+	hookErrorWarning := ""
+	if dCirc > 0 && dProved > 0 && dCirc < dProved {
+		hookErrorWarning = fmt.Sprintf(
+			"hook_error_warning: circuit distance d_circ=%d < algebraic distance d_proved=%d; schedule optimization (Campaign B) recommended",
+			dCirc, dProved,
+		)
 	}
 	parentRunID := strField(params, "parent_run_id")
 	if parentRunID == "" {
@@ -1623,6 +1656,10 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	if campaignID == "" {
 		campaignID = j.SessionID
 	}
+	notes := fmt.Sprintf("auto-recorded from job %s (%s); decoder_latency_us=%.3f", j.ID, j.JobType, decoderLatencyUs)
+	if hookErrorWarning != "" {
+		notes += "; " + hookErrorWarning
+	}
 	rec := ledger.QecRunRecord{
 		RunID:                "qec_" + j.ID,
 		SessionID:            j.SessionID,
@@ -1662,12 +1699,17 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		ProvenanceTier:       "server_measured",
 		JobID:                j.ID,
 		BaselineRunID:        baselineRunID,
-		Notes:                fmt.Sprintf("auto-recorded from job %s (%s); decoder_latency_us=%.3f", j.ID, j.JobType, decoderLatencyUs),
+		Notes:                notes,
 	}
 	if _, err := r.ledger.RecordQecRun(rec); err != nil {
 		slog.Error("[jobs] failed to record qec_run", "job_id", j.ID, "run_id", rec.RunID, "session_id", j.SessionID, "error", err)
 		_, _ = r.ledger.AppendEventWithSpool(j.SessionID, "qec_run_record_failed", map[string]any{
 			"job_id": j.ID, "run_id": rec.RunID, "job_type": j.JobType, "error": err.Error(),
+		})
+	} else if hookErrorWarning != "" && j.SessionID != "" {
+		_, _ = r.ledger.AppendEventWithSpool(j.SessionID, "qec_hook_error_detected", map[string]any{
+			"job_id": j.ID, "run_id": rec.RunID, "code_family": family,
+			"d_proved": dProved, "d_circ": dCirc, "warning": hookErrorWarning,
 		})
 	}
 }

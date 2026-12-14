@@ -383,17 +383,49 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 		}
 		evidence["citation_distance"] = *body.CitationDistance
 	}
-	// E-08: saved bibliography entries join the composed references.bib unless
-	// the caller already cited the same key.
+	// E-08 + AUD-03: saved bibliography entries join the composed references.bib
+	// unless the caller already cited the same key, normalized DOI, arXiv ID, or title.
 	if bibEntries, berr := s.listSessionBibliography(sessionID); berr == nil && len(bibEntries) > 0 {
-		have := map[string]bool{}
+		haveKey := map[string]bool{}
+		haveDOI := map[string]bool{}
+		haveArxiv := map[string]bool{}
+		haveTitle := map[string]bool{}
+		registerCite := func(c manuscriptCiteIn) {
+			if k := strings.ToLower(strings.TrimSpace(c.Key)); k != "" {
+				haveKey[k] = true
+			}
+			if d := normalizeCitationDOI(c.DOI); d != "" {
+				haveDOI[d] = true
+			}
+			if a := extractCitationArxivID(c.Key, c.DOI, c.Title); a != "" {
+				haveArxiv[a] = true
+			}
+			if t := normalizeCitationTitle(c.Title); t != "" {
+				haveTitle[t] = true
+			}
+		}
+		isDupCite := func(c manuscriptCiteIn) bool {
+			if k := strings.ToLower(strings.TrimSpace(c.Key)); k != "" && haveKey[k] {
+				return true
+			}
+			if d := normalizeCitationDOI(c.DOI); d != "" && haveDOI[d] {
+				return true
+			}
+			if a := extractCitationArxivID(c.Key, c.DOI, c.Title); a != "" && haveArxiv[a] {
+				return true
+			}
+			if t := normalizeCitationTitle(c.Title); t != "" && haveTitle[t] {
+				return true
+			}
+			return false
+		}
 		for _, c := range body.Citations {
-			have[c.Key] = true
+			registerCite(c)
 		}
 		for _, c := range bibliographyCitations(bibEntries) {
-			if !have[c.Key] {
+			if !isDupCite(c) {
 				body.Citations = append(body.Citations, c)
-				have[c.Key] = true
+				registerCite(c)
 			}
 		}
 	}
@@ -2885,4 +2917,54 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 		"prov_json":      provJSON,
 		"credit":         credit,
 	})
+}
+
+func normalizeCitationDOI(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	for _, prefix := range []string{"https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:"} {
+		s = strings.TrimPrefix(s, prefix)
+	}
+	return strings.Trim(strings.TrimSpace(s), "/.")
+}
+
+func extractCitationArxivID(fields ...string) string {
+	for _, raw := range fields {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s == "" {
+			continue
+		}
+		for _, marker := range []string{"arxiv.org/abs/", "arxiv.org/pdf/", "arxiv:", "10.48550/arxiv."} {
+			if idx := strings.Index(s, marker); idx >= 0 {
+				rest := strings.TrimSpace(s[idx+len(marker):])
+				rest = strings.TrimSuffix(rest, ".pdf")
+				// Strip trailing version suffix (v1, v2) so v1 and v2 deduplicate cleanly
+				if vIdx := strings.LastIndex(rest, "v"); vIdx > 4 {
+					allDigits := true
+					for _, ch := range rest[vIdx+1:] {
+						if ch < '0' || ch > '9' {
+							allDigits = false
+							break
+						}
+					}
+					if allDigits && vIdx+1 < len(rest) {
+						rest = rest[:vIdx]
+					}
+				}
+				if rest != "" {
+					return rest
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func normalizeCitationTitle(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

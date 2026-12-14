@@ -3,12 +3,15 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
 
@@ -65,9 +68,6 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 		if _, ok := spec["shots"]; !ok {
 			spec["shots"] = 500.0
 		}
-		if _, ok := spec["seed"]; !ok {
-			spec["seed"] = 7.0
-		}
 	case "qec_code_eval", "qec_distance":
 		if _, ok := spec["family"]; !ok {
 			spec["family"] = "rotated_surface"
@@ -81,9 +81,6 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 		}
 		if _, ok := spec["shots"]; !ok {
 			spec["shots"] = 2048.0
-		}
-		if _, ok := spec["seed"]; !ok {
-			spec["seed"] = 7.0
 		}
 	case "pes":
 		if _, ok := spec["molecule"]; !ok {
@@ -113,6 +110,301 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 		}
 	}
 	return spec
+}
+
+// deriveDeterministicSeed returns a reproducible positive 31-bit integer seed
+// uniquely bound to (sessionID, missionID, stepIndex) so omitted seeds never
+// collapse onto a hardcoded constant (AUD-11).
+func deriveDeterministicSeed(sessionID, missionID string, stepIndex int) int {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("kubona-seed|%s|%s|%d", sessionID, missionID, stepIndex)))
+	v := int(binary.BigEndian.Uint32(sum[:4]) & 0x7fffffff)
+	if v == 0 {
+		return 1
+	}
+	return v
+}
+
+// canonicalMissionSpecKey hashes the normalized JSON encoding of a mission step
+// spec (excluding transient "_" metadata keys) so duplicate dispatches are detected.
+func canonicalMissionSpecKey(spec map[string]any) string {
+	clean := make(map[string]any, len(spec))
+	for k, v := range spec {
+		if strings.HasPrefix(k, "_") {
+			continue
+		}
+		clean[k] = v
+	}
+	raw, err := json.Marshal(clean)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
+
+func missionFloat(m map[string]any, keys ...string) (float64, bool) {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			if f, okF := asFloatVal(v); okF {
+				return f, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// adaptMissionSpecForStep inspects completed prior mission steps and adapts
+// shots, ansatz/layers, physical error rate, distance, and derived seed so an
+// autonomous mission progresses rationally instead of repeating identical runs
+// (AUD-11, AUD-17).
+func adaptMissionSpecForStep(
+	sessionID, missionID, domain string,
+	stepIndex int,
+	priorSteps []ledger.MissionStepRow,
+	payload map[string]any,
+) (map[string]any, string, string) {
+	spec := missionSpecForStep(domain, payload)
+	kind, _ := spec["kind"].(string)
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	_, callerPinnedSeed := payload["seed"]
+
+	seenKeys := map[string]bool{}
+	seenP := map[string]bool{}
+	seenDist := map[int]bool{}
+	var lastEv map[string]any
+	maxPriorShots := 0.0
+	maxPriorLayers := 0.0
+
+	for _, st := range priorSteps {
+		if st.Status != "completed" || len(st.Evidence) == 0 {
+			continue
+		}
+		var ev map[string]any
+		if json.Unmarshal(st.Evidence, &ev) != nil || ev == nil {
+			continue
+		}
+		if ek, _ := ev["experiment_key"].(string); ek != "" {
+			seenKeys[ek] = true
+		}
+		if sh, ok := missionFloat(ev, "shots"); ok && sh > maxPriorShots {
+			maxPriorShots = sh
+		}
+		if ly, ok := missionFloat(ev, "layers"); ok && ly > maxPriorLayers {
+			maxPriorLayers = ly
+		}
+		if p, ok := missionFloat(ev, "physical_error_rate", "p_physical"); ok && p > 0 {
+			seenP[fmt.Sprintf("%.6g", p)] = true
+		}
+		if d, ok := missionFloat(ev, "distance", "d"); ok && d > 0 {
+			seenDist[int(math.Round(d))] = true
+		}
+		lastEv = ev
+	}
+
+	adaptNote := ""
+	if lastEv != nil && stepIndex > 1 {
+		switch kind {
+		case "vqe", "pes", "qaoa", "spin_chain":
+			curShots, hasShots := missionFloat(spec, "shots")
+			if !hasShots || curShots <= 0 {
+				curShots = 2048
+			}
+			if maxPriorShots > curShots {
+				curShots = maxPriorShots
+			}
+			ci95, hasCI := missionFloat(lastEv, "ci95_mha")
+			deltaMha, hasDelta := missionFloat(lastEv, "delta_mha")
+			claimable, _ := lastEv["claimable"].(bool)
+
+			shotLadder := []float64{2048, 8192, 32768, 65536, 100000}
+			nextShots := 0.0
+			for _, rung := range shotLadder {
+				if rung > curShots {
+					nextShots = rung
+					break
+				}
+			}
+
+			if (hasCI && ci95 > 1.6 && nextShots > 0) || (!claimable && nextShots > 0 && curShots < 32768) {
+				spec["shots"] = nextShots
+				adaptNote = fmt.Sprintf("shot_escalation:%.0f->%.0f", curShots, nextShots)
+			} else if hasDelta && deltaMha > 1.6 {
+				// Ansatz/optimizer refinement when shots are already high or variance is small.
+				curLayers, hasL := missionFloat(spec, "layers")
+				if !hasL || curLayers < 1 {
+					curLayers = 2
+				}
+				if maxPriorLayers > curLayers {
+					curLayers = maxPriorLayers
+				}
+				if curLayers < 4 {
+					spec["layers"] = curLayers + 1
+					adaptNote = fmt.Sprintf("ansatz_depth_upgrade:layers=%.0f", curLayers+1)
+				} else if nextShots > 0 {
+					spec["shots"] = nextShots
+					adaptNote = fmt.Sprintf("high_precision_shots:%.0f", nextShots)
+				}
+				if kind == "vqe" {
+					mol := strings.ToUpper(strings.TrimSpace(fmtVal(spec["molecule"])))
+					curAns := strings.ToLower(strings.TrimSpace(fmtVal(spec["ansatz"])))
+					if mol == "H2" && (curAns == "" || curAns == "hea" || curAns == "ryrz") {
+						spec["ansatz"] = "givens"
+						adaptNote = "ansatz_upgrade:givens"
+					}
+					if mi, ok := missionFloat(spec, "max_iterations"); !ok || mi < 200 {
+						spec["max_iterations"] = 200.0
+					}
+				}
+			} else if nextShots > 0 {
+				spec["shots"] = nextShots
+				adaptNote = fmt.Sprintf("verification_replication:shots=%.0f", nextShots)
+			} else {
+				adaptNote = "independent_seed_replication"
+			}
+		case "qec_memory_sim":
+			pLadder := []float64{0.001, 0.003, 0.005, 0.008, 0.01}
+			pickedP := false
+			for _, p := range pLadder {
+				if !seenP[fmt.Sprintf("%.6g", p)] {
+					spec["physical_error_rate"] = p
+					spec["p_physical"] = p
+					adaptNote = fmt.Sprintf("qec_threshold_sweep:p=%g", p)
+					pickedP = true
+					break
+				}
+			}
+			if !pickedP {
+				curShots, _ := missionFloat(spec, "shots")
+				if maxPriorShots > curShots {
+					curShots = maxPriorShots
+				}
+				if curShots < 8000 {
+					spec["shots"] = math.Min(8000, math.Max(2000, curShots*2))
+					adaptNote = fmt.Sprintf("qec_shot_escalation:%.0f", spec["shots"])
+				}
+			}
+		case "qec_code_eval", "qec_distance":
+			for _, d := range []int{3, 5, 7} {
+				if !seenDist[d] {
+					spec["distance"] = float64(d)
+					adaptNote = fmt.Sprintf("qec_distance_sweep:d=%d", d)
+					break
+				}
+			}
+		}
+	}
+
+	if !callerPinnedSeed {
+		spec["seed"] = float64(deriveDeterministicSeed(sessionID, missionID, stepIndex))
+	}
+	expKey := canonicalMissionSpecKey(spec)
+	// Guarantee we never re-dispatch an identical (spec, seed) key in the same mission.
+	for attempt := 1; seenKeys[expKey] && attempt <= 16; attempt++ {
+		spec["seed"] = float64(deriveDeterministicSeed(sessionID, missionID, stepIndex+attempt*97))
+		expKey = canonicalMissionSpecKey(spec)
+		if adaptNote == "" {
+			adaptNote = "deduped_seed_advance"
+		}
+	}
+	return spec, adaptNote, expKey
+}
+
+// extractSessionMLRecords compiles settled session qec_runs and jobs into
+// labeled tabular feature records compatible with kubona.ml.datasets so `ml`
+// missions can train & cross-validate real advisory surrogate predictors
+// without manual CSV uploads (AUD-19).
+func (s *Server) extractSessionMLRecords(sessionID, tenantID string) []any {
+	if s == nil || strings.TrimSpace(sessionID) == "" {
+		return nil
+	}
+	tenant := strings.TrimSpace(tenantID)
+	if tenant == "" {
+		tenant = "default"
+	}
+	out := make([]any, 0, 32)
+	if s.ledger != nil {
+		if qecRuns, err := s.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: sessionID, Limit: 64}); err == nil {
+			for _, qr := range qecRuns {
+				status := "completed"
+				if qr.MeasurementStatus != "valid" || qr.ExecutionStatus != "completed" {
+					status = "failed"
+				}
+				out = append(out, map[string]any{
+					"record_id":           qr.RunID,
+					"tenant_id":           tenant,
+					"kind":                "qec_memory_sim",
+					"code_family":         qr.CodeFamily,
+					"n_qubits":            math.Max(2, float64(qr.N)),
+					"depth":               math.Max(1, float64(qr.Rounds)),
+					"shots":               math.Max(1, float64(qr.Shots)),
+					"physical_error_rate": qr.PPhysical,
+					"budget_usd":          qr.CostUSD,
+					"backend":             "stim-local",
+					"hardware":            false,
+					"status":              status,
+					"created_at":          qr.CreatedAt,
+				})
+			}
+		}
+	}
+	if s.jobRunner != nil {
+		if allJobs, err := s.jobRunner.ListAllSessionJobs(sessionID); err == nil {
+			for _, j := range allJobs {
+				if j == nil || j.JobType == "mission_step" {
+					continue
+				}
+				var res, params map[string]any
+				_ = json.Unmarshal(j.ResultJSON, &res)
+				_ = json.Unmarshal(j.ParamsJSON, &params)
+				status := "completed"
+				if j.Status == pb.JobStatus_JOB_STATUS_FAILED || j.Status == pb.JobStatus_JOB_STATUS_CANCELLED {
+					status = "failed"
+				} else if res != nil {
+					if cl, ok := res["claimable"].(bool); ok && !cl {
+						status = "contested"
+					}
+				}
+				nq := 4.0
+				if v, ok := missionFloat(res, "qubit_count", "n", "n_sites"); ok && v > 0 {
+					nq = v
+				}
+				depth := 4.0
+				if v, ok := missionFloat(res, "ansatz_depth", "layers", "rounds"); ok && v > 0 {
+					depth = v
+				}
+				shots := 1024.0
+				if v, ok := missionFloat(res, "shots"); ok && v > 0 {
+					shots = v
+				} else if v, ok := missionFloat(params, "shots"); ok && v > 0 {
+					shots = v
+				}
+				pErr := 0.003
+				if v, ok := missionFloat(res, "p_physical", "physical_error_rate"); ok && v > 0 {
+					pErr = v
+				}
+				hw, _ := res["hardware"].(bool)
+				backend := fmtVal(res["backend"])
+				if backend == "" {
+					backend = "local_simulator"
+				}
+				out = append(out, map[string]any{
+					"record_id":           j.ID,
+					"tenant_id":           tenant,
+					"kind":                j.JobType,
+					"n_qubits":            nq,
+					"depth":               depth,
+					"shots":               shots,
+					"physical_error_rate": pErr,
+					"budget_usd":          j.ReservedAmount,
+					"backend":             backend,
+					"hardware":            hw,
+					"status":              status,
+					"created_at":          j.CreatedAt.UTC().Format(time.RFC3339),
+				})
+			}
+		}
+	}
+	return out
 }
 
 func missionJobSummary(kind, jobType string, result map[string]any) string {
@@ -211,13 +503,41 @@ func (s *Server) runMissionExperimentJob(
 	kind := ""
 	switch domain {
 	case "experiment", "qec":
-		spec = missionSpecForStep(domain, payload)
+		var priorSteps []ledger.MissionStepRow
+		if s.ledger != nil {
+			if rows, lerr := s.ledger.ListMissionSteps(missionID); lerr == nil {
+				priorSteps = rows
+			}
+		}
+		var adaptNote, expKey string
+		spec, adaptNote, expKey = adaptMissionSpecForStep(sessionID, missionID, domain, stepIndex, priorSteps, payload)
 		if raw, ok := spec["kind"].(string); ok {
 			kind = strings.ToLower(strings.TrimSpace(raw))
+		}
+		if adaptNote != "" {
+			spec["_adaptation_note"] = adaptNote
+		}
+		if expKey != "" {
+			spec["_experiment_key"] = expKey
 		}
 	case "math", "ml", "advantage":
 		jobType = "mission_step"
 		kind = "mission_step"
+		stepPayload := make(map[string]any, len(payload)+2)
+		for k, v := range payload {
+			stepPayload[k] = v
+		}
+		// AUD-19: For ml missions where caller did not supply >=4 labeled records,
+		// automatically compile settled session qec_runs and jobs into ML dataset
+		// rows so the real advisory predictor trains & cross-validates out-of-the-box.
+		if domain == "ml" {
+			existingRecs, _ := stepPayload["records"].([]any)
+			if len(existingRecs) < 4 {
+				if extracted := s.extractSessionMLRecords(sessionID, tenantID); len(extracted) >= 4 {
+					stepPayload["records"] = extracted
+				}
+			}
+		}
 		spec = map[string]any{
 			"kind":       "mission_step",
 			"mission_id": missionID,
@@ -225,7 +545,7 @@ func (s *Server) runMissionExperimentJob(
 			"objective":  objective,
 			"step_index": stepIndex,
 			"tenant_id":  tenantID,
-			"payload":    payload,
+			"payload":    stepPayload,
 		}
 		if v, ok := payload["budget_usd"].(float64); ok && v > 0 && v <= 5.0 {
 			spec["max_cost_usd"] = v
@@ -235,6 +555,10 @@ func (s *Server) runMissionExperimentJob(
 	default:
 		return nil, false
 	}
+	adaptNote, _ := spec["_adaptation_note"].(string)
+	expKey, _ := spec["_experiment_key"].(string)
+	delete(spec, "_adaptation_note")
+	delete(spec, "_experiment_key")
 	budget := 1.0
 	if v, ok := payload["budget_usd"].(float64); ok && v > 0 && v <= 5.0 {
 		budget = v
@@ -423,6 +747,26 @@ func (s *Server) runMissionExperimentJob(
 		if v, ok := result[key]; ok {
 			outcome.FoldedCard[key] = v
 		}
+	}
+	if outcome.Evidence != nil {
+		if expKey != "" {
+			outcome.Evidence["experiment_key"] = expKey
+		}
+		if adaptNote != "" {
+			outcome.Evidence["adaptation_note"] = adaptNote
+		}
+		if sh, ok := spec["shots"]; ok && outcome.Evidence["shots"] == nil {
+			outcome.Evidence["shots"] = sh
+		}
+		if sd, ok := spec["seed"]; ok && outcome.Evidence["seed"] == nil {
+			outcome.Evidence["seed"] = sd
+		}
+	}
+	if adaptNote != "" {
+		outcome.FoldedCard["adaptation_note"] = adaptNote
+	}
+	if expKey != "" {
+		outcome.FoldedCard["experiment_key"] = expKey
 	}
 	return outcome, true
 }

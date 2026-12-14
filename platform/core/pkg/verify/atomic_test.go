@@ -24,3 +24,20 @@ Our method outperforms all surface codes by 99.9% on real 1000-qubit hardware.
 		t.Fatalf("expected fabricated comparative claim flagged unsupported: %+v", rep.Claims[1])
 	}
 }
+
+func TestDecomposeAtomicClaimsIgnoresLaTeXEnvironmentBrackets(t *testing.T) {
+	tex := `
+\begin{table*}[htbp]
+\centering
+\toprule
+\includegraphics[width=\linewidth]{figures/fig_energy_benchmark.png}
+\bottomrule
+\end{table*}
+\begin{figure}[t]
+\end{figure}
+`
+	rep := DecomposeAtomicClaims(tex, nil)
+	if rep.Total != 0 {
+		t.Fatalf("expected 0 claims from LaTeX structural directives/options, got %+v", rep)
+	}
+}

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -214,6 +216,26 @@ func snapshotBeforeMigration(db *sql.DB, target string) error {
 	return nil
 }
 
+// prunePreMigrationSnapshots keeps at most keepCount (default 3, configurable via
+// KUBONA_KEEP_PREMIGRATION_SNAPSHOTS) newest pre-migration backups so local-private
+// volumes never silently accumulate gigabytes of historical snapshots (AUD-23).
+func prunePreMigrationSnapshots(dbPath string) {
+	keep := 3
+	if raw := strings.TrimSpace(os.Getenv("KUBONA_KEEP_PREMIGRATION_SNAPSHOTS")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 {
+			keep = n
+		}
+	}
+	matches, err := filepath.Glob(dbPath + ".pre-migration-*")
+	if err != nil || len(matches) <= keep {
+		return
+	}
+	sort.Strings(matches)
+	for _, old := range matches[:len(matches)-keep] {
+		_ = os.Remove(old)
+	}
+}
+
 // checkSchemaVersion creates the migration ledger and refuses a newer
 // schema before any migration or backfill runs.
 func checkSchemaVersion(db *sql.DB) error {
@@ -341,6 +363,7 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 				releaseLock(lockFile)
 				return nil, fmt.Errorf("pre-migration backup required but failed: %w", err)
 			}
+			prunePreMigrationSnapshots(dbPath)
 		}
 	}
 

@@ -542,13 +542,22 @@ func (s *Server) handlePredictionAssert(w http.ResponseWriter, r *http.Request) 
 		evMap["within_3sigma"] = w3
 	}
 	evBytes, _ := json.Marshal(evMap)
+	vAlpha := math.Max(0.05, math.Min(0.95, req.Rho))
+	vBeta := math.Max(0.02, math.Min(0.85, (1.0-req.Rho)*0.5))
+	vGamma := math.Max(0.03, 1.0-vAlpha-vBeta)
+	vSum := vAlpha + vBeta + vGamma
 	claimRec, merr := s.ledger.MintClaimRecord(req.SessionID, "vault_assert",
 		fmt.Sprintf("Vault assertion: prediction %s (%s %s) asserted at rho=%.3f", req.PredictionHash, sealed.TargetSystem, sealed.Quantity, req.Rho),
-		-1, -1, -1, "asserted", string(evBytes))
+		vAlpha/vSum, vBeta/vSum, vGamma/vSum, "asserted", string(evBytes))
 	if merr != nil {
 		WriteAPIError(w, "internal", fmt.Sprintf("failed to mint claim record: %v", merr), nil)
 		return
 	}
+	eVal := 1.0
+	if w3, ok := evaluated["within_3sigma"].(bool); ok && w3 {
+		eVal = math.Max(2.0, 1.0/math.Max(1.0-req.Rho, 0.05))
+	}
+	s.recordAutoAlphaWealthStep(req.SessionID, claimRec.ID, eVal, eVal >= 20.0)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "prediction_hash": req.PredictionHash, "rho": req.Rho,
 		"claim_record_id": claimRec.ID,

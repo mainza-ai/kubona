@@ -52,6 +52,19 @@ func (s *Server) handleLabBoard(w http.ResponseWriter, r *http.Request) {
 				env.TraceID = span.TraceID
 			}
 		}
+		// AUD-22: Idempotent dedupe against recent identical blackboard envelopes
+		// so retries or double-clicks never create duplicate board posts.
+		if existing, lerr := s.ledger.ListBlackboardMessages(env.SessionID, env.CampaignID, env.Type, 20); lerr == nil {
+			envBody, _ := json.Marshal(env.Body)
+			for _, ex := range existing {
+				exBody, _ := json.Marshal(ex.Body)
+				if ex.Author == env.Author && ex.TargetID == env.TargetID &&
+					ex.Reason == env.Reason && ex.Type == env.Type && string(exBody) == string(envBody) {
+					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deduplicated": true, "message": ex})
+					return
+				}
+			}
+		}
 		saved, err := s.ledger.PostBlackboardMessage(env)
 		if err != nil {
 			WriteAPIError(w, "bad_request", err.Error(), nil)
