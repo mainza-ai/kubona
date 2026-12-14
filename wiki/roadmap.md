@@ -9,63 +9,38 @@ status: living
 
 # Roadmap — Kubona Phases & Acceptance Gates
 
-> ## How to read this page (2026-09-27)
+> ## How to read this page (current: 2026-12-13)
 > **These are acceptance criteria for the blueprint, not a progress bar.** A phase gate
 > marked *proven* means a prototype test exercises that mechanism and passes — most of
-> them on simulators, which is a weaker evidence class than the gate text demands. The
-> blueprint itself is still mostly undecided: 1 `settled` page against 25 `adopted` and 13
-> `open-question` ([[questions]]). Building further will not close a gate that needs a real
-> QPU, a third-party reviewer, a public repo, or a human surface — see
-> [[questions]] §"Surface, ecosystem, operations".
+> them on simulators, a weaker evidence class than the gate text demands. Current
+> blueprint census: **208 pages**, `settled` 6 · `adopted` 74 · `candidate` 15 ·
+> `tracked` 73 · `reference` 12 · `source` 18 · `living` 10, **0 `open-question`**
+> ([[index]] §status legend). Read it as *decidedness*, never as completion.
 >
-> **Prototype state** (evidence, not decisions): `platform/` — 159 Python + 3 Rust +
-> 1 Flutter widget test green locally as of 2026-09-27. Repo
-> `github.com/mainza-ai/kubona` is **public since 2026-10-26** (Q-27 closed; it was
-> private by decision before the flip — the dated test counts above are historical). **M0 hardened:** single non-`/tmp`
-> state root, production fail-closed auth, `kubona serve`/`doctor` entrypoints, CI scaffold,
-> x402 fail-closed. The hosted `ci.yml` push pipeline had **never been green (all 17 recorded
-> runs failed)** while `scripts/ci.sh` passed locally; fixed 2026-09-27. The earlier diagnosis
-> here was wrong: `run_all()` classified skips correctly — the gate's *rule* was written twice,
-> once filtering skips (`ci.sh`) and once not (`ci.yml:68`), so legitimate fail-closed providers
-> failed the build. The rule now lives in one function, `release_gate()`, run by both paths as
-> `python -m kubona.canary --gate`. **Verified green on the hosted runner** (first green in the
-> pipeline's history): the gate step reports `release gate: OK (3 executable providers; 5 skipped)`
-> — it really executed providers rather than passing on nothing. CI counts differ from local:
-> **156 passed + 3 skipped on the runner, 159 passed locally**, so "N tests green" must always
-> name the environment. CI had also been watching only `main`, which this repo advances by
-> fast-forwarding develop onto it, so no commit was ever gated as it landed; `develop` and
-> `workflow_dispatch` are triggers now. ([[implementation-gaps]])
-> Credential-free execution: local-simulator, qiskit-aer, dwave-annealing (QUBO);
-> IBM/Quantinuum/Rigetti have real SDK paths validated against the real SDKs but need creds;
-> Pulser/StrawberryFields are modality-gated and fail closed.
+> **Prototype state (2026-12-13, `dca1bda2`):** 193 HTTP route patterns, 221 OpenAPI
+> paths / 264 operations, 55 Go packages / 1,445 Go tests, 252 Python test files (+10
+> bridge), 227 console test files / 1,267 cases, 36 Rust tests, 8 MCP servers / 64
+> tools, ledger schema 32. The first authenticated live browser audit passed **71/71**
+> functional E2E, **22/22** surface/tab URLs with zero live errors, and **3/3** perf.
+> The 170-item production-completion program is **165 `[x]`, 5 `[ ]`**; the five opens
+> are Wave K. See [[production-completion-and-live-audit-2026-12-13]].
 >
-> > ⚑ State update (2026-10-17): the load-bearing implementation is the Go
-> > core (`platform/core`, 27 pkgs, 84 HTTP routes, single `kubonad` binary) +
-> > Next.js 16 console (`platform/console`, 149 Vitest tests across 32 files) +
-> > Python runtime & gRPC bridge (`platform/kubona` + `platform/bridge`, 676
-> > pytest + 41 bridge tests, 7 gRPC RPCs) + Rust `qir-core` (13 tests) and
-> > `ifc-core` (4 tests) + digest-pinned Docker production stack
-> > (`platform/docker/`); Waves 0–2, Cloudroom S1–S8, REA R0–R6/C1–C6,
-> > leanrea L1–L5, M0–M6 env-driven LLM config, and A1–A4 Ed25519 challenge-response
-> > session auth are all landed and green locally and in CI.
-> >
-> > ⚑ State update (2026-10-26): All 48 blueprint questions closed (`open-question=0`);
-> > repository history scrub complete via `git-filter-repo` (0 residual dev-docs/ or
-> > .obsidian/ objects), repo visibility is public, and branch protections are active;
-> > Go Core expanded to 29 packages (93 routes), Next.js console to 56 test files /
-> > 272 tests, Rust `qir-core` to 14 tests, and all audit findings remediated.
-> > Full component breakdown: [[full-platform-audit-2026-10-12]] and [[remaining-work]].
-> > The 2026-08/09 phase-status blocks below are historical records of the
-> > Python-scaffold era, not current state.
-
+> **Historical note.** The 2026-08/09 phase-status blocks below (including the
+> “159 Python + 3 Rust tests”, “1 settled against 25 adopted”, and “CI never green”
+> statements) are records of the Python-scaffold era, not current state. The repo is
+> public since 2026-10-26; the hosted gate has been green since 2026-09-27 and at every
+> recorded release gate since. The 2026-10-17/2026-10-26 updates below are also dated
+> snapshots.
+>
 > ⚑ Plan update (2026-12-04): the fresh audit at `c3a95a84` found the biggest
 > problem is not a missing feature but client-settable trust signals, plus an
 > absent copilot lifecycle, missing statistical safeguards, and a toy science
 > target. The successor plan is [[kubona-ultimate-enhancement-plan-2026-12-04]]
 > (P0 trust → P1 lifecycle/reliability → P2 prereg/FDR/baseline/novelty → P3
 > EIG/beliefs/review→tasks/taste → P4 real target + external benchmarks → P5
-> provenance-first UI → P6 paper mission/publication → P7 safety/ops). Read this
-> roadmap as historical sequencing; execute that plan for the discovery era.
+> provenance-first UI → P6 paper mission/publication → P7 safety/ops). That plan
+> landed through 2026-12-13; current execution is the five Wave K follow-ups from
+> the live audit. Read this roadmap as historical sequencing.
 
 The working implementation plan for Kubona. Phase content, exit criteria, and team shape
 trace to §§7–8 of [[source-gap-analysis-plan]], with the §11.5 (autoresearch engine) and
