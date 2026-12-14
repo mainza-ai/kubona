@@ -6,20 +6,12 @@ heavy-hex backend at strictly $0.00 live QPU spend.
 """
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
-PLATFORM_DIR = Path(__file__).resolve().parents[1]
-BRIDGE_DIR = PLATFORM_DIR / "bridge"
-for p in (str(PLATFORM_DIR), str(BRIDGE_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
 from qiskit import QuantumCircuit, qasm2
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from qiskit_ibm_runtime import SamplerV2
@@ -33,6 +25,9 @@ from kubona.providers.qiskit_provider import (
     _extract_pub_counts,
 )
 from kubona.schema import load_provider
+
+PLATFORM_DIR = Path(__file__).resolve().parents[1]
+BRIDGE_DIR = PLATFORM_DIR / "bridge"
 
 
 BELL_QASM_CREG_C = """OPENQASM 2.0;
@@ -209,6 +204,8 @@ def test_submit_batch_quota_dry_run_and_session_guards(monkeypatch: pytest.Monke
 
 def test_run_qec_hardware_on_fakemarrakesh(monkeypatch: pytest.MonkeyPatch) -> None:
     """IBM-10: run_qec_hardware executes syndrome circuit on FakeMarrakesh and returns Wilson CI."""
+    if str(BRIDGE_DIR) not in sys.path:
+        sys.path.insert(0, str(BRIDGE_DIR))
     import experiments
 
     monkeypatch.setenv("KUBONA_IBM_QISKIT_TOKEN", "test-fake-token")
@@ -327,15 +324,12 @@ def test_deferred_submit_and_poll_merges_counts(
     jid = deferred["hardware_job_id"]
     assert isinstance(jid, str) and len(jid) > 0
 
-    import time
+    # Wait deterministically for the async FakeMarrakesh background job to finish
+    # without mutating/decoding its result (slow 2-core CI runners can exceed 15s
+    # for 156q Aer backend simulation) before exercising poll_hardware_job.
+    svc._jobs[jid].wait_for_final_state(timeout=60)
 
-    polled: dict[str, Any] = {}
-    deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline:
-        polled = prov.poll_hardware_job(jid, service_factory=lambda _t: svc)
-        if polled.get("status") == "completed":
-            break
-        time.sleep(0.05)
+    polled = prov.poll_hardware_job(jid, service_factory=lambda _t: svc)
     assert polled["status"] == "completed"
     res_obj = polled["result"]
     counts_list = res_obj.get("counts_per_circuit") or res_obj.get("pub_counts")

@@ -591,7 +591,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-code text-muted">
               <div>Subject/Predicate: <span className="text-text">{inspectClaim.subject} · {inspectClaim.predicate}</span></div>
               <div>Lineage: <span className="text-text">{inspectClaim.lineage_hash}</span></div>
-              <div>Evidence runs: <span className="text-text">{inspectClaim.evidence_run_ids.length > 0 ? inspectClaim.evidence_run_ids.join(', ') : 'none'}</span></div>
+              <div>Evidence runs: <span className="text-text">{(inspectClaim.evidence_run_ids ?? []).length > 0 ? (inspectClaim.evidence_run_ids ?? []).join(', ') : 'none'}</span></div>
               <div>Author / Recorded: <span className="text-text">{inspectClaim.author || 'operator'} · {inspectClaim.recorded_at}</span></div>
             </div>
             <pre className="max-h-60 overflow-auto rounded-chip bg-fill p-2 font-code text-caption">{JSON.stringify(inspectClaim, null, 2)}</pre>
