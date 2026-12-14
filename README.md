@@ -24,12 +24,14 @@
 
 ---
 
-**Kubona** (from Chitonga *ku-bona*, *"to see, observe, perceive"*) is an open-source, local-first quantum and scientific discovery platform built around a single rule: **no claim without a classical anchor, no execution without a budget hold, and no result without a cryptographic receipt.**
+**Kubona** (from Chitonga *ku-bona*, *"to see, observe, perceive"*) is an open-source, local-first quantum computing and scientific discovery platform built around a single rule: **no claim without a classical or formal anchor, no execution without a budget hold, and no result without a cryptographic receipt.**
 
-It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledger (schema 32) with a Python quantum/chemistry compute bridge (`PySCF`, `Qiskit Aer`, `PennyLane`, `quimb`), a Rust QIR/IFC compiler core, an **8-server MCP tool layer (64 tools**; unified `stdio` + standard Streamable HTTP `/mcp` with profiles, Resources, and Prompts), external AI agent skills (`skills/kubona*`), and a Next.js 3D operator console.
+**Long-Term Vision:** Kubona's ultimate goal is to serve as a universal control plane capable of handling **any type of quantum problem possible** — spanning quantum chemistry, materials, condensed-matter physics, combinatorial optimization, fault-tolerant quantum error correction (QEC), quantum simulation, quantum ML, cryptography, and emerging fault-tolerant workloads — across **every hardware modality** (superconducting, trapped-ion, neutral-atom, photonic, and annealing) on top of one shared governance, verification, and provenance kernel.
+
+It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledger (schema 32) with a Python quantum/chemistry/QEC compute bridge (`PySCF`, `Qiskit`, `Stim`, `quimb`), a Rust QIR/IFC compiler core, an **8-server MCP tool layer (64 tools**; unified `stdio` + standard Streamable HTTP `/mcp` with profiles, Resources, and Prompts), external AI agent skills (`skills/kubona*`), and a Next.js 3D operator console.
 
 > [!NOTE]
-> **Active Development:** A platform like this is never finished on day one; it compounds. **Kubona is in active development and becoming more capable every week** — tightening the feedback loop between what an agent proposes, what physics permits, and what the ledger can prove. Follow phased milestones in [`wiki/roadmap.md`](wiki/roadmap.md) and [`wiki/log.md`](wiki/log.md).
+> **Early-Stage Foundation & Active Development:** Kubona is an early-stage (`v0`) foundation — not a finished suite — built rapidly and compounding every week. The current chemistry, condensed-matter, MaxCut QAOA, qLDPC QEC, and Lean 4 workloads serve as real, end-to-end, hardware-validated proof points for the underlying architecture as we expand toward universal quantum problem and modality coverage. Follow phased milestones in [`wiki/roadmap.md`](wiki/roadmap.md) and [`wiki/log.md`](wiki/log.md).
 
 > [!IMPORTANT]
 > **Deployment Target — Local-Private Production:** Kubona is engineered for single-host local-private operation (`127.0.0.1` bindings for API `:8080` and Console `:3000`, Unix Domain Socket bridge transport, Ed25519 mandate/session signing, and fail-closed budget/fidelity gates). All simulators, classical anchors, and local LLMs run offline at `$0.00`; cloud QPU dispatch and cloud LLMs (BYOK) are explicit opt-ins. See [`docs/local-deployment.md`](docs/local-deployment.md).
