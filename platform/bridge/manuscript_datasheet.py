@@ -870,6 +870,8 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
                 ci_dim = r.get("ci95")
                 if ci_dim is not None:
                     ci_s = f"$\\pm${fmt_num(ci_dim, 4)} {latex_escape(delta_unit)}"
+                elif cstatus == "not_retained":
+                    ci_s = r"\texttt{point est. (no counts)}"
                 else:
                     ci_s = r"\texttt{point estimate}"
                 delta_cell = f"{fmt_num(delta_val, 4)} {latex_escape(delta_unit)}" if delta_val is not None else "--"

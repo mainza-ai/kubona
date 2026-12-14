@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "a1bb9715a1465a74729113d87dae72ee9f7eade03f64338761f5bb20113b9e82",
+  "digest": "a924132726e02b7499244fff4af3f6b71a8e41a580ee89d0da49502a2091548b",
   "tools": [
     {
       "name": "compile_circuit",
@@ -2084,14 +2084,45 @@
             "type": "string"
           },
           "bond_distance_angstrom": {
-            "default": 0.74,
-            "title": "Bond Distance Angstrom",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bond Distance Angstrom"
           },
           "basis": {
             "default": "sto-3g",
             "title": "Basis",
             "type": "string"
+          },
+          "bond_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bond Distance"
+          },
+          "bond_length": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bond Length"
           }
         },
         "required": [

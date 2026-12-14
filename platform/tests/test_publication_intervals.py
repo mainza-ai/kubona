@@ -68,4 +68,5 @@ def test_r2_uncertainty_table_prioritises_hardware_and_declares_truncation():
     rows.append({"job_id": "hardware-claim", "kind": "vqe_hardware", "hardware": True, "ci95_mha": 2.0, "delta_mha": 1.0})
     tex = manuscript_datasheet.build_zne_and_uncertainty_section(rows)
     assert "hardware-claim" in tex
-    assert "Showing first 28 of 31 rows" in tex
+    assert "(Part 1 of 2)" in tex and "(Part 2 of 2)" in tex
+    assert "sim-29" in tex

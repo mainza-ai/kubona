@@ -1081,6 +1081,14 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         arxiv_base = re.sub(r"v\d+$", "", arxiv_raw.lower()) if arxiv_raw else ""
         norm_t = _norm_title(str(entry.get("title") or ""))
 
+        # Match canonical entry by key (case-insensitive) BEFORE title-deduping so
+        # distinct canonical papers (e.g. Kandala2017, Peruzzo2014, Kim2023) passed
+        # with placeholder titles are never collapsed into one another.
+        raw_key = str(entry.get("key") or entry.get("doi") or entry.get("title") or "")
+        cand = _CITE_KEY_RE.sub("_", raw_key).strip("_")[:64]
+        canonical_key = canonical_by_lower.get(cand.lower())
+        doi_canonical_key = CANONICAL_BY_DOI.get(norm_d) if norm_d else None
+
         # AUD-03: Deduplicate identical works by normalized DOI, arXiv ID, or title
         # BEFORE assigning any _2 suffix so duplicate [1]..[N] entries never appear.
         dup_idx: Optional[int] = None
@@ -1088,18 +1096,12 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
             dup_idx = seen_dois[norm_d]
         elif arxiv_base and arxiv_base in seen_arxiv:
             dup_idx = seen_arxiv[arxiv_base]
-        elif len(norm_t) >= 16 and norm_t in seen_titles:
+        elif canonical_key is None and len(norm_t) >= 16 and norm_t in seen_titles:
             dup_idx = seen_titles[norm_t]
         if dup_idx is not None:
             _merge_citation(citations[dup_idx], entry)
             continue
 
-        # Match canonical entry by key (case-insensitive); if matched by DOI only,
-        # enrich missing journal/volume/pages without clobbering caller's cite key/authors.
-        raw_key = str(entry.get("key") or entry.get("doi") or entry.get("title") or "")
-        cand = _CITE_KEY_RE.sub("_", raw_key).strip("_")[:64]
-        canonical_key = canonical_by_lower.get(cand.lower())
-        doi_canonical_key = CANONICAL_BY_DOI.get(norm_d) if norm_d else None
         if canonical_key is None and doi_canonical_key is not None and doi_canonical_key in used_keys:
             # Already have the canonical entry under its canonical key -> merge into it.
             for existing in citations:

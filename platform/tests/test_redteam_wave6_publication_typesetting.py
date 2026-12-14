@@ -133,4 +133,4 @@ def test_rt14_and_rt24_figures_render_sub_0_1_mha_and_filtered_qec_pareto():
     fig5 = _render_qec_code_pareto(qec_rows)
     assert fig5 is not None and fig5[1].startswith(b"\x89PNG")
     assert "across 2 evaluated QEC codes" in fig5[2]
-    assert "k d² / n" in fig5[2]
+    assert "$k d^2 / n$" in fig5[2]
