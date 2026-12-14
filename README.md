@@ -16,6 +16,7 @@
   <a href="platform/crates/"><img src="https://img.shields.io/badge/Rust-QIR%20%26%20IFC-DEA584?logo=rust&logoColor=white" alt="Rust" /></a>
   <a href="platform/console/"><img src="https://img.shields.io/badge/Next.js-Sovereign%20Console-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
   <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-208%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
+  <a href="https://www.youtube.com/watch?v=64Cn9nG3wZc"><img src="https://img.shields.io/badge/YouTube-Live%20Flagship%20Demo-FF0000?logo=youtube&logoColor=white" alt="Watch Live Demo on YouTube" /></a>
   <a href="https://www.linkedin.com/in/mainza-kangombe-6214295"><img src="https://img.shields.io/badge/Author-Mainza%20Kangombe-0A66C2?logo=linkedin&logoColor=white" alt="Author" /></a>
 </p>
 
@@ -34,6 +35,18 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 > **Deployment Target — Local-Private Production:** Kubona is engineered for single-host local-private operation (`127.0.0.1` bindings for API `:8080` and Console `:3000`, Unix Domain Socket bridge transport, Ed25519 mandate/session signing, and fail-closed budget/fidelity gates). All simulators, classical anchors, and local LLMs run offline at `$0.00`; cloud QPU dispatch and cloud LLMs (BYOK) are explicit opt-ins. See [`docs/local-deployment.md`](docs/local-deployment.md).
 
 > **Status:** generated counts live in [`docs/repo-counts.md`](docs/repo-counts.md); run the gates below on the exact commit. Hosted CI is the authority for a pushed commit — do not cite a green state from a local run. The 2026-12-13 authenticated live browser audit is recorded in [`docs/live-e2e-audit-2026-12-13.md`](docs/live-e2e-audit-2026-12-13.md); the production-completion close-out (13 partials closed, schema 32) is in [`docs/comprehensive-implementation-audit-2026-12-13.md`](docs/comprehensive-implementation-audit-2026-12-13.md).
+
+---
+
+## Live Flagship Discovery Demo (YouTube)
+
+<div align="center">
+  <a href="https://www.youtube.com/watch?v=64Cn9nG3wZc">
+    <img src="https://img.youtube.com/vi/64Cn9nG3wZc/hqdefault.jpg" alt="Watch the Kubona Live Flagship Discovery Experiment on YouTube" width="720" style="border-radius: 8px;" />
+  </a>
+  <p><strong><a href="https://www.youtube.com/watch?v=64Cn9nG3wZc">▶ Watch the full end-to-end flagship run on YouTube</a></strong><br />
+  <em>Live local-private run ($0.00 QPU spend): claimable H₂ chemical accuracy, Bethe-ansatz DMRG, Bravyi BB [[72,12,6]] exact MILP proof, rotated-surface threshold suppression, 10 PRA kernels, 4-Agent Epistemic Tribunal, Sovereign Copilot (15/15 verified claims), adversarial fabrication guard, and compiled Technical White Paper PDF + RO-Crate 1.1 export.</em></p>
+</div>
 
 ---
 
