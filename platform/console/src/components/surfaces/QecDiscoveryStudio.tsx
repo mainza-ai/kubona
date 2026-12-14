@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { formatDecimal, formatLER } from '@/lib/format-science';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, SearchField, Select, TextArea } from '@/components/ui/Forms';
 import { QuantileDotplot } from '@/components/data/QuantileDotplot';
@@ -434,8 +435,10 @@ export function QecDiscoveryStudio({
         for (let i = 0; i < 60; i += 1) {
           const cur = await fetchJob(jid, sessionId);
           const st = String(cur?.status ?? '').toLowerCase();
-          if (st.includes('completed') || st.includes('failed')) {
-            terminalStatus = st;
+          const isCompleted = st === '3' || st.includes('completed');
+          const isFailed = st === '4' || st === '5' || st.includes('failed') || st.includes('cancelled');
+          if (isCompleted || isFailed) {
+            terminalStatus = isFailed ? 'failed' : 'completed';
             const resObj = (cur?.result_json ?? {}) as Record<string, unknown>;
             const rawCur = cur as unknown as Record<string, unknown> | null;
             terminalError = String(resObj.error ?? rawCur?.error ?? '');
@@ -868,7 +871,7 @@ export function QecDiscoveryStudio({
                 options={[
                   { value: 'rotated_surface', label: 'Rotated Surface' },
                   { value: 'bb', label: 'Bivariate Bicycle (BB)' },
-                  { value: 'color_666', label: 'Color 6.6.6' },
+                  { value: 'color_code_666', label: 'Color 6.6.6' },
                   { value: 'custom_css', label: 'Custom CSS (Hx/Hz)' },
                 ]}
               />
@@ -1235,20 +1238,34 @@ export function QecDiscoveryStudio({
                     })}
 
                     {(() => {
+                      // Deduplicate identical (n,k,d) points (preferring proved/highest FOM)
+                      // so Steane/Color [[7,1,3]] and repeats never double-print labels.
+                      const byDims = new Map<string, ParsedQecJob>();
+                      for (const p of codeJobs) {
+                        const key = `${p.n ?? '?'}:${p.k ?? '?'}:${p.d ?? '?'}`;
+                        const existing = byDims.get(key);
+                        const pProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
+                        const eProved = existing?.dKind === 'proved' && existing?.proofScope === 'full_logical_group';
+                        if (!existing || (pProved && !eProved) || (p.fom ?? 0) > (existing.fom ?? 0)) {
+                          byDims.set(key, p);
+                        }
+                      }
+                      const uniqueCodes = [...byDims.values()].sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
                       const placed: Array<{ x: number; y: number }> = [];
-                      return codeJobs.map((p) => {
+                      return uniqueCodes.map((p) => {
                         const cx = xCode(p.n ?? 0);
                         const cy = yFom(p.fom ?? 0);
                         const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
                         const isSel = selected?.job.id === p.job.id;
-                        let labelY = cy - 9;
-                        for (const prev of placed) {
-                          if (Math.abs(prev.x - cx) < 58 && Math.abs(prev.y - labelY) < 12) {
-                            labelY = labelY > PAD_T + 18 ? labelY - 12 : labelY + 20;
-                          }
+                        let labelY = cy - 10;
+                        let guard = 0;
+                        while (guard < 6 && placed.some((prev) => Math.abs(prev.x - cx) < 68 && Math.abs(prev.y - labelY) < 13)) {
+                          labelY = labelY > PAD_T + 22 ? labelY - 13 : labelY + 22;
+                          guard += 1;
                         }
                         placed.push({ x: cx, y: labelY });
-                        const anchor = cx > PAD_L + plotW * 0.85 ? 'end' : cx < PAD_L + plotW * 0.12 ? 'start' : 'middle';
+                        const anchor = cx > PAD_L + plotW * 0.8 ? 'end' : cx < PAD_L + plotW * 0.14 ? 'start' : 'middle';
+                        const fomTag = (p.fom ?? 0) >= 2.0 ? ` · ${formatDecimal(p.fom ?? 0, 2)}` : '';
                         return (
                           <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
                             <circle
@@ -1260,7 +1277,7 @@ export function QecDiscoveryStudio({
                               strokeWidth={isSel ? 2.5 : 1.8}
                             />
                             <text x={cx} y={labelY} textAnchor={anchor} fontSize="9" fill="var(--color-text)">
-                              [[{p.n},{p.k},{p.d ?? '?'}]]
+                              [[{p.n},{p.k},{p.d ?? '?'}]]{fomTag}
                             </text>
                           </g>
                         );
@@ -1307,6 +1324,44 @@ export function QecDiscoveryStudio({
                   </>
                 )}
               </svg>
+              {plotMode === 'noise_space' && (() => {
+                // Compute real multi-distance error suppression factor Λ = LER(d_low) / LER(d_high)
+                // across runs sharing the same code_family and physical error rate p.
+                const byFamP = new Map<string, QecRunRecord[]>();
+                for (const r of qecRuns) {
+                  if (r.shots <= 0 || !Number.isFinite(r.p_physical)) continue;
+                  const key = `${r.code_family || 'css'}@${r.p_physical}`;
+                  const list = byFamP.get(key) ?? [];
+                  list.push(r);
+                  byFamP.set(key, list);
+                }
+                const comparisons: string[] = [];
+                for (const [key, list] of byFamP.entries()) {
+                  const byDist = new Map<number, QecRunRecord>();
+                  for (const r of list) {
+                    const dVal = r.d_proved > 0 ? r.d_proved : ((r as QecRunRecord & { d_circ?: number }).d_circ ?? 0);
+                    if (dVal > 0 && !byDist.has(dVal)) byDist.set(dVal, r);
+                  }
+                  const dists = [...byDist.keys()].sort((a, b) => a - b);
+                  if (dists.length >= 2) {
+                    const lo = byDist.get(dists[0])!;
+                    const hi = byDist.get(dists[dists.length - 1])!;
+                    const lambda = hi.logical_error_rate > 0
+                      ? `${formatDecimal(lo.logical_error_rate / hi.logical_error_rate, 2)}×`
+                      : lo.logical_error_rate > 0 ? '∞ (0 errors at high d)' : '—';
+                    comparisons.push(
+                      `${key}: d=${dists[0]} (${formatLER(lo.logical_error_rate)}) → d=${dists[dists.length - 1]} (${formatLER(hi.logical_error_rate)}) · Λ=${lambda}`,
+                    );
+                  }
+                }
+                if (comparisons.length === 0) return null;
+                return (
+                  <div className="mt-2 rounded-control border border-success-edge bg-success-wash/40 px-2.5 py-1.5 text-caption font-code text-text">
+                    <span className="font-semibold">Threshold Suppression Scaling (Λ): </span>
+                    {comparisons.join(' · ')}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -1382,6 +1437,11 @@ export function QecDiscoveryStudio({
                         <th scope="row" className="px-2 py-2 border-b border-border font-medium whitespace-nowrap">
                           <div title={run.run_id}>{run.run_id.slice(0, 12)}</div>
                           <div className="text-muted" title={run.experiment_key}>key {run.experiment_key.slice(0, 10)}…</div>
+                          {run.code_canonical_hash && (
+                            <div className="text-muted" title={`code_canonical_hash: ${run.code_canonical_hash}`}>
+                              hash {run.code_canonical_hash.slice(0, 10)}…
+                            </div>
+                          )}
                         </th>
                         <td className="px-2 py-2 border-b border-border whitespace-nowrap">
                           <div>{run.code_family || 'css'}</div>
@@ -1435,6 +1495,24 @@ export function QecDiscoveryStudio({
                             </Button>
                             <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleLintRun(run)}>
                               Lint Run
+                            </Button>
+                            <Button
+                              size="compact"
+                              variant="ghost"
+                              className="whitespace-nowrap shrink-0"
+                              onClick={() => {
+                                setHwtHash(run.code_canonical_hash || run.code_family || '');
+                                setHwtSchedule(run.schedule_id || '');
+                                setHwtNoise(run.noise_model || 'si1000');
+                                setHwtDecoder(run.decoder || 'bplsd');
+                                if (run.p_physical) setHwtP(String(run.p_physical));
+                                if (run.rounds) setHwtRounds(String(run.rounds));
+                                if (run.basis) setHwtBasis(run.basis);
+                                setSection('preflight');
+                                setStatusMsg(`Pre-filled "Have we tried?" from ${run.run_id.slice(0, 12)} (hash ${(run.code_canonical_hash || '').slice(0, 10)}).`);
+                              }}
+                            >
+                              Check similar
                             </Button>
                             <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleCopyReplay(run.run_id)}>
                               {copiedRunId === run.run_id ? 'Copied' : 'Copy replay'}
@@ -1550,6 +1628,28 @@ export function QecDiscoveryStudio({
                 <div className="flex flex-wrap gap-1.5">
                   {selected.witnessSha && <Badge tone="success">witness {selected.witnessSha.slice(0, 10)}</Badge>}
                   {selected.dratSha && <Badge tone="info">DRAT {selected.dratSha.slice(0, 10)}</Badge>}
+                  {(() => {
+                    const rawRes = (selected.job.result_json ?? {}) as Record<string, unknown>;
+                    const drat = rawRes.drat_certificate ?? rawRes.drat_bundle;
+                    if (!drat) return null;
+                    return (
+                      <Button
+                        size="compact"
+                        variant="secondary"
+                        onClick={() => {
+                          const blob = new Blob([JSON.stringify(drat, null, 2)], { type: 'application/json' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `drat-${selected.codeName.replace(/[^a-zA-Z0-9_-]+/g, '_')}-${selected.job.id.slice(0, 8)}.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                      >
+                        Download DRAT Bundle
+                      </Button>
+                    );
+                  })()}
                   {selected.independentChecked && <Badge tone="success">Indep GF(2) verified</Badge>}
                   {selected.codetablesStatus && <Badge tone="neutral">CodeTables: {selected.codetablesStatus}</Badge>}
                 </div>

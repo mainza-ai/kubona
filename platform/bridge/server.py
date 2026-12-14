@@ -1826,7 +1826,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         check_catalog=check_catalog,
                     )
                     result["code_family"] = "rotated_surface"
-                elif family in ("color", "color_code_666"):
+                elif family in ("color", "color_666", "color_code_666"):
                     dist = int(spec.get("distance", 3))
                     hx_mat, hz_mat = build_color_code_666(dist)
                     result = evaluate_css_code(
@@ -1958,7 +1958,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     resolved_family = "rotated_surface"
                     code_hash = canonical_fingerprint(hx_s, hz_s)
                     schedule_id = f"surface_d{dist}_memory"
-                elif family in ("color", "color_code_666"):
+                elif family in ("color", "color_666", "color_code_666"):
                     dist = int(spec.get("distance", 3))
                     hx, hz = build_color_code_666(dist)
                     code_n = int(hx.shape[1])

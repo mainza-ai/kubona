@@ -58,12 +58,22 @@ func TestBeliefStateEIGAndSimulatorTrustAuditing(t *testing.T) {
 }
 
 func TestContradictionReviewTasksTasteAuditAndFrontierMap(t *testing.T) {
-	// 1. Contradiction -> discriminating experiment.
+	// 1. Contradiction -> discriminating experiment (QEC).
 	spec := SynthesizeContradictionExperiment(ledger.LabDispute{
 		DisputeID: "disp_1", ClaimAID: "cA", ClaimBID: "cB", Subject: "bb18", Predicate: "ler", Reason: "disjoint CIs",
 	}, &ledger.LabClaim{Shots: 2000, Conditions: map[string]any{"noise_model": "si1000"}}, &ledger.LabClaim{Shots: 4000})
 	if spec.TargetShots != 8000 || len(spec.Seeds) < 2 {
-		t.Fatalf("unexpected contradiction spec: %+v", spec)
+		t.Fatalf("expected 8000 shots and 2 seeds, got %+v", spec)
+	}
+	if spec.Spec["kind"] != "qec_memory_sim" {
+		t.Fatalf("expected qec_memory_sim for QEC dispute, got %v", spec.Spec["kind"])
+	}
+	// 1b. Chemistry contradiction -> discriminating VQE experiment (EXP-25).
+	chemSpec := SynthesizeContradictionExperiment(ledger.LabDispute{
+		DisputeID: "disp_chem", ClaimAID: "c1", ClaimBID: "c2", Subject: "H2_sto3g_0735", Predicate: "ground_state_energy", Reason: "disjoint CIs",
+	}, &ledger.LabClaim{Shots: 4096, Conditions: map[string]any{"molecule": "H2", "bond_distance": 0.735}}, &ledger.LabClaim{Shots: 4096})
+	if chemSpec.Spec["kind"] != "vqe" {
+		t.Fatalf("expected vqe for chemistry dispute, got %v", chemSpec.Spec["kind"])
 	}
 
 	// 2. PremiseCheck review-to-tasks catches invalid reviewer premise.

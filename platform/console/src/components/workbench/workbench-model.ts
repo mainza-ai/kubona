@@ -1,6 +1,7 @@
 import type { ProvenanceKind } from '@/components/common/ProvenanceBadge';
 import type { CampaignState, Job, Loop, Need, Task } from '@/types';
 import { jobStatusLabel } from '@/lib/job-status';
+import { formatDecimal, formatLER } from '@/lib/format-science';
 import type { ObligationRow } from '@/lib/api';
 import type { ChartSpec } from '@/components/data/chart';
 
@@ -726,6 +727,12 @@ export const REPEATABLE_JOB_TYPES = new Set([
   'hardware_pes',
   'krylov_solve',
   'krylov_json',
+  'qec_code_eval',
+  'qec_distance',
+  'qec_memory_sim',
+  'qec_campaign_a',
+  'qec_campaign_b',
+  'qec_magic_state_search',
 ]);
 
 const RUN_HISTORY_CAP = 3;
@@ -1522,11 +1529,25 @@ export function buildWorkbench(
     const runRows: WorkbenchRunItem[] = group.slice().reverse().map((entry) => {
       const energy = jobResultNumber(entry.result, ['energy', 'ground_energy', 'expected_cut', 'best_cut']);
       const delta = jobResultNumber(entry.result, ['delta_mha', 'discrepancy_mha']);
-      const metric = energy !== null
-        ? `${energy.toFixed(5)} ${energyUnit}`
-        : delta !== null
-          ? `${delta.toFixed(2)} mHa`
-          : undefined;
+      const ratio = jobResultNumber(entry.result, ['approximation_ratio']);
+      const ler = jobResultNumber(entry.result, ['ler', 'logical_error_rate']);
+      const fom = jobResultNumber(entry.result, ['fom']);
+      const molTag = typeof entry.result.molecule === 'string' && entry.result.molecule.trim()
+        ? `${entry.result.molecule.trim()} `
+        : '';
+      let metric: string | undefined;
+      if (ratio !== null) {
+        metric = `r=${formatDecimal(ratio, 4)}`;
+      } else if (ler !== null) {
+        const pPhys = jobResultNumber(entry.result, ['p_physical', 'physical_error_rate']);
+        metric = `LER ${formatLER(ler)}${pPhys !== null ? ` (p=${pPhys})` : ''}`;
+      } else if (fom !== null && typeof entry.result.n === 'number' && typeof entry.result.k === 'number') {
+        metric = `[[${entry.result.n},${entry.result.k},${entry.result.d ?? '?'}]] FOM ${formatDecimal(fom, 2)}`;
+      } else if (energy !== null) {
+        metric = `${molTag}${formatDecimal(energy, 5)} ${energyUnit}`;
+      } else if (delta !== null) {
+        metric = `${molTag}${formatDecimal(delta, 2)} mHa`;
+      }
       return {
         id: entry.job.id,
         label: `${cleanTitle.toLowerCase().replaceAll(/\s+/g, '_')}_${entry.job.id.slice(0, 6)}`,
@@ -1535,6 +1556,33 @@ export function buildWorkbench(
         at: entry.job.completed_at || entry.job.created_at || undefined,
       };
     });
+
+    const latestRes = latest.result;
+    const resultSummary = (() => {
+      if (!latest.job.result_json) return 'not recorded';
+      const r = jobResultNumber(latestRes, ['approximation_ratio']);
+      if (r !== null) return `r = ${formatDecimal(r, 4)}`;
+      const ler = jobResultNumber(latestRes, ['ler', 'logical_error_rate']);
+      if (ler !== null) return `LER ${formatLER(ler)}`;
+      const fom = jobResultNumber(latestRes, ['fom']);
+      if (fom !== null && typeof latestRes.n === 'number' && typeof latestRes.k === 'number') {
+        return `[[${latestRes.n},${latestRes.k},${latestRes.d ?? '?'}]] · FOM ${formatDecimal(fom, 2)}`;
+      }
+      const gamma = jobResultNumber(latestRes, ['gamma']);
+      if (gamma !== null) return `γ = ${formatDecimal(gamma, 4)}`;
+      const laws = Array.isArray(latestRes.laws) ? latestRes.laws : [];
+      if (laws.length > 0 && typeof laws[0] === 'object' && laws[0] !== null) {
+        const f = (laws[0] as { formula?: unknown; expression?: unknown }).formula ?? (laws[0] as { expression?: unknown }).expression;
+        if (typeof f === 'string' && f.trim()) return f.trim().slice(0, 36);
+      }
+      const minL = jobResultNumber(latestRes, ['min_loschmidt_echo']);
+      if (minL !== null) return `min L(t) = ${formatDecimal(minL, 4)}`;
+      const eSite = jobResultNumber(latestRes, ['energy_per_site']);
+      if (eSite !== null) return `E₀/L = ${formatDecimal(eSite, 5)}`;
+      const dMha = jobResultNumber(latestRes, ['delta_mha']);
+      if (dMha !== null) return `|ΔE| = ${formatDecimal(dMha, 3)} mHa${latestRes.claimable === true ? ' · claimable' : ''}`;
+      return 'recorded';
+    })();
 
     placeRun(1, {
       id: `job-${root.job.id}`,
@@ -1550,7 +1598,7 @@ export function buildWorkbench(
         ...(measuredDelta ? [{ label: 'Delta', value: measuredDelta }] : []),
         { label: 'Backend', value: backend },
         { label: 'Shots', value: shots },
-        { label: 'Result', value: latest.job.result_json ? 'recorded' : 'not recorded' },
+        { label: 'Result', value: resultSummary },
       ].map(sourced('job', root.job.id)),
       meta: {
         jobId: root.job.id,

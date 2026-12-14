@@ -375,18 +375,27 @@ export function buildLeanAttestation(astHash: string | null, claimVerified: bool
   ].join('\n');
 }
 
+function bibSanitizeValue(v: string): string {
+  return v
+    .replace(/[\u2009\u200a\u202f\u00a0]/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[{}]/g, '')
+    .trim();
+}
+
 export function buildBibtex(entries: Array<{ id?: string; title?: string; authors?: string; year?: string; doi?: string; url?: string }>): string {
   return entries
     .filter((e) => typeof e.title === 'string' && e.title.trim() !== '')
     .map((e) => {
-      const key = (e.id || e.doi || 'entry').replace(/[^A-Za-z0-9:_-]/g, '_');
-      const lines = [`@article{${key},`, `  title = {${e.title}}`];
-      if (e.authors) lines.push(`  author = {${e.authors}}`);
-      if (e.year) lines.push(`  year = {${e.year}}`);
-      if (e.doi) lines.push(`  doi = {${e.doi}}`);
-      if (e.url) lines.push(`  url = {${e.url}}`);
-      lines.push('}');
-      return lines.join('\n');
+      const key = (e.id || e.doi || 'entry').replace(/[^A-Za-z0-9_-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'entry';
+      const fields: string[] = [`  title = {${bibSanitizeValue(e.title ?? '')}}`];
+      if (e.authors) fields.push(`  author = {${bibSanitizeValue(e.authors)}}`);
+      if (e.year) fields.push(`  year = {${bibSanitizeValue(e.year)}}`);
+      if (e.doi) fields.push(`  doi = {${bibSanitizeValue(e.doi)}}`);
+      if (e.url) fields.push(`  url = {${bibSanitizeValue(e.url)}}`);
+      const body = fields.map((line, i) => (i < fields.length - 1 ? `${line},` : `${line},`)).join('\n');
+      return `@article{${key},\n${body}\n}`;
     })
     .join('\n\n');
 }

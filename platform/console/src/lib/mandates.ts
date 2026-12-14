@@ -264,17 +264,34 @@ export function verifyMissionReportLocally(
       if (MISSION_SIG_META_KEYS.has(k) || report[k] === undefined) continue;
       stripped[k] = canonicalJsonValue(report[k]);
     }
-    const material = new TextEncoder().encode(JSON.stringify(stripped));
-    const computedHash = bytesToHex(sha256(material));
-    if (wantHash && computedHash !== wantHash) {
-      return { status: 'invalid', reason: 'report SHA-256 mismatch' };
-    }
+    const rawJson = JSON.stringify(stripped);
     const pubKeyBytes = ed.etc.hexToBytes(pubHex);
     const sigBytes = ed.etc.hexToBytes(sigHex);
-    if (!ed.verify(sigBytes, material, pubKeyBytes)) {
-      return { status: 'invalid', reason: 'Ed25519 signature verification failed' };
+    const encoder = new TextEncoder();
+    const candidates = [rawJson];
+    // Back-compat: historical Go json.Marshal HTML-escaped <, >, & before signing.
+    if (/[<>&]/.test(rawJson)) {
+      candidates.push(
+        rawJson
+          .replace(/</g, '\\u003c')
+          .replace(/>/g, '\\u003e')
+          .replace(/&/g, '\\u0026'),
+      );
     }
-    return { status: 'verified', pubkeyHex: pubHex, sha256: computedHash, keyPinned: Boolean(pinned) };
+    let lastHash = '';
+    for (const candidate of candidates) {
+      const material = encoder.encode(candidate);
+      const computedHash = bytesToHex(sha256(material));
+      lastHash = computedHash;
+      if (wantHash && computedHash !== wantHash) continue;
+      if (ed.verify(sigBytes, material, pubKeyBytes)) {
+        return { status: 'verified', pubkeyHex: pubHex, sha256: computedHash, keyPinned: Boolean(pinned) };
+      }
+    }
+    if (wantHash && lastHash !== wantHash) {
+      return { status: 'invalid', reason: 'report SHA-256 mismatch' };
+    }
+    return { status: 'invalid', reason: 'Ed25519 signature verification failed' };
   } catch {
     return { status: 'invalid', reason: 'signature verification threw' };
   }

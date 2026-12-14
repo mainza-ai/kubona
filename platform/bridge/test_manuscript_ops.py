@@ -557,3 +557,57 @@ def test_revtex_tables_compile_with_measured_rows():
     assert resp["ok"], resp
     assert "main.pdf" in {a["name"] for a in resp["build"]["artifacts"]}
     assert r"\begin{tabularx}" not in resp["main_tex"]
+
+
+def test_conjecture_laws_unicode_thin_space_and_claimable_primary_point():
+    """EXP-29 + EXP-30: OpenAlex U+2009 thin space in authors is sanitized for
+    pdfLaTeX, conjecture_run laws render in tab:results-other, and claimable
+    VQE measurement takes precedence over a later noisier notebook summary."""
+    campaign = {
+        "target_system": "H2 Multi-Domain",
+        "notebook": {
+            "quantum_energy": -1.126923,
+            "classical_energy": -1.137270,
+            "delta_mha": 10.347,
+        },
+        "experiments": [
+            {
+                "job_id": "02ddf299-1111-2222-3333-444444444444",
+                "kind": "vqe",
+                "molecule": "H2",
+                "energy": -1.137602,
+                "fci_exact_energy": -1.137306,
+                "delta_mha": 0.295,
+                "measured": True,
+                "claimable": True,
+                "backend": "qiskit-aer-simulator",
+            },
+            {
+                "job_id": "7bd297cb-1111-2222-3333-444444444444",
+                "kind": "conjecture_run",
+                "status": "known",
+                "holdout_verified": True,
+                "laws": [{"formula": "a(n) = 1*a(n-1) + 1*a(n-2)"}],
+                "measured": False,
+            },
+        ],
+    }
+    resp = manuscript_ops.run(_req(
+        campaign=campaign,
+        citations=[{
+            "key": "10_1103_physrevx_6_031007",
+            "title": "Scalable Quantum Simulation of Molecular Energies",
+            "authors": "P.\u2009J.\u2009J. O\u2019Malley, R. Babbush",
+            "year": "2016",
+            "doi": "10.1103/physrevx.6.031007",
+        }],
+    ))
+    assert resp["ok"], resp
+    assert "0.2950 mHa" in resp["abstract"], resp["abstract"]
+    assert "chemical accuracy is met" in resp["abstract"], resp["abstract"]
+    results = next(s for s in resp["sections"] if s["slug"] == "results")["latex"]
+    assert "a(n) = 1*a(n-1) + 1*a(n-2)" in results
+    assert "no law found" not in results
+    related = next(s for s in resp["sections"] if s["slug"] == "related_work")["latex"]
+    assert "\u2009" not in related
+    assert "\u2019" not in related

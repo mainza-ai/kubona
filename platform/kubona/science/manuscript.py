@@ -9,40 +9,69 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 _SLUG_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
-_LATEX_ESCAPE_MAP: Dict[str, str] = {
-    "\\": r"\textbackslash{}",
-    "&": r"\&",
-    "%": r"\%",
-    "$": r"\$",
-    "#": r"\#",
-    "_": r"\_",
-    "{": r"\{",
-    "}": r"\}",
-    "~": r"\textasciitilde{}",
-    "^": r"\textasciicircum{}",
-    "<": r"\textless{}",
-    ">": r"\textgreater{}",
+_UNICODE_SAFE_MAP: Dict[str, str] = {
+    # Unicode whitespace & invisible controls from OpenAlex / arXiv metadata
+    "\u2009": " ",                       # thin space (APS / Phys. Rev. initials)
+    "\u200a": " ",                       # hair space
+    "\u202f": " ",                       # narrow no-break space
+    "\u2002": " ",                       # en space
+    "\u2003": " ",                       # em space
+    "\u2004": " ",                       # three-per-em space
+    "\u2005": " ",                       # four-per-em space
+    "\u2006": " ",                       # six-per-em space
+    "\u2007": " ",                       # figure space
+    "\u2008": " ",                       # punctuation space
+    "\u200b": "",                        # zero-width space
+    "\u200c": "",                        # zero-width non-joiner
+    "\u200d": "",                        # zero-width joiner
+    "\ufeff": "",                        # BOM
+    "\u00ad": "",                        # soft hyphen
+    "\u00a0": "~",                       # non-breaking space
+    # Typographic quotes & dashes
+    "\u2018": "'",                       # left single quote
+    "\u2019": "'",                       # right single quote / apostrophe
+    "\u201c": "``",                      # left double quote
+    "\u201d": "''",                      # right double quote
+    "\u2212": "-",                       # minus sign
+    "\u2010": "-",                       # hyphen
+    "\u2011": "-",                       # non-breaking hyphen
+    "\u2013": "--",                      # en dash
+    "\u2014": "---",                     # em dash
+    "\u2026": r"\ldots{}",               # ellipsis
     # Unicode math, Greek, units, and typographic symbols safe in pdfLaTeX (T1)
     "\u00b1": r"\ensuremath{\pm}",       # ±
     "\u0394": r"\ensuremath{\Delta}",    # Δ
+    "\u039b": r"\ensuremath{\Lambda}",   # Λ
+    "\u03a3": r"\ensuremath{\Sigma}",    # Σ
+    "\u03a9": r"\ensuremath{\Omega}",    # Ω
+    "\u03b1": r"\ensuremath{\alpha}",    # α
+    "\u03b2": r"\ensuremath{\beta}",     # β
     "\u03b3": r"\ensuremath{\gamma}",    # γ
     "\u03b5": r"\ensuremath{\varepsilon}",  # ε
+    "\u03b8": r"\ensuremath{\theta}",    # θ
     "\u03c7": r"\ensuremath{\chi}",      # χ
     "\u03bc": r"\ensuremath{\mu}",       # μ
     "\u00b5": r"\ensuremath{\mu}",       # µ
+    "\u03c1": r"\ensuremath{\rho}",      # ρ
     "\u03c3": r"\ensuremath{\sigma}",    # σ
     "\u03c0": r"\ensuremath{\pi}",       # π
     "\u03bb": r"\ensuremath{\lambda}",   # λ
     "\u03ba": r"\ensuremath{\kappa}",    # κ
+    "\u03c6": r"\ensuremath{\phi}",      # φ
+    "\u03c8": r"\ensuremath{\psi}",      # ψ
     "\u2264": r"\ensuremath{\le}",       # ≤
     "\u2265": r"\ensuremath{\ge}",       # ≥
     "\u2248": r"\ensuremath{\approx}",   # ≈
     "\u2260": r"\ensuremath{\ne}",       # ≠
+    "\u221e": r"\ensuremath{\infty}",    # ∞
+    "\u2208": r"\ensuremath{\in}",       # ∈
+    "\u2202": r"\ensuremath{\partial}",  # ∂
     "\u00d7": r"\ensuremath{\times}",    # ×
     "\u2192": r"\ensuremath{\to}",       # →
     "\u2194": r"\ensuremath{\leftrightarrow}",  # ↔
@@ -58,21 +87,54 @@ _LATEX_ESCAPE_MAP: Dict[str, str] = {
     "\u00b3": r"\ensuremath{^3}",        # ³
     "\u207a": r"\ensuremath{^+}",        # ⁺
     "\u207b": r"\ensuremath{^-}",        # ⁻
-    "\u2212": r"-",                      # − (minus sign)
-    "\u2013": r"--",                     # – (en dash)
-    "\u2014": r"---",                    # — (em dash)
-    "\u2026": r"\ldots{}",               # …
     "\u00b7": r"\ensuremath{\cdot}",     # ·
-    "\u00a0": r"~",                      # non-breaking space
+}
+_UNICODE_SAFE_RE = re.compile(
+    "|".join(re.escape(k) for k in _UNICODE_SAFE_MAP.keys())
+)
+_LATEX_ESCAPE_MAP: Dict[str, str] = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "<": r"\textless{}",
+    ">": r"\textgreater{}",
+    **_UNICODE_SAFE_MAP,
 }
 _LATEX_ESCAPE_RE = re.compile(
     "|".join(re.escape(k) for k in _LATEX_ESCAPE_MAP.keys())
 )
 
 
+def _sanitize_pdflatex_unicode(text: str) -> str:
+    """Normalize raw Unicode characters in LaTeX/BibTeX so pdfLaTeX T1/utf8
+    never aborts on external OpenAlex/arXiv typography (e.g. U+2009 thin space)."""
+    s = _UNICODE_SAFE_RE.sub(lambda m: _UNICODE_SAFE_MAP[m.group(0)], str(text))
+    if s.isascii():
+        return s
+    # Keep safe Latin-1 accented letters supported by inputenc[utf8] (U+00C0..U+00FF),
+    # and degrade any remaining exotic Unicode codepoints via NFKD ASCII fallback.
+    out: List[str] = []
+    for ch in s:
+        o = ord(ch)
+        if o < 128 or (0x00C0 <= o <= 0x00FF and o != 0x00D7 and o != 0x00F7):
+            out.append(ch)
+        else:
+            norm = unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode("ascii")
+            out.append(norm if norm else " ")
+    return "".join(out)
+
+
 def _escape_latex(text: str) -> str:
     """Single-pass ASCII + Unicode LaTeX escaper safe under pdfLaTeX T1."""
-    return _LATEX_ESCAPE_RE.sub(lambda m: _LATEX_ESCAPE_MAP[m.group(0)], str(text))
+    escaped = _LATEX_ESCAPE_RE.sub(lambda m: _LATEX_ESCAPE_MAP[m.group(0)], str(text))
+    return _sanitize_pdflatex_unicode(escaped)
 
 
 def _validate_section_slug(slug: str) -> None:
@@ -301,6 +363,14 @@ class ScientificManuscript:
         out.append(r"\usepackage[T1]{fontenc}")
         out.append(r"\usepackage{lmodern}")
         out.append(r"\usepackage[utf8]{inputenc}")
+        out.append(r"\DeclareUnicodeCharacter{2009}{\,}")
+        out.append(r"\DeclareUnicodeCharacter{200A}{\,}")
+        out.append(r"\DeclareUnicodeCharacter{202F}{\,}")
+        out.append(r"\DeclareUnicodeCharacter{2018}{`}")
+        out.append(r"\DeclareUnicodeCharacter{2019}{'}")
+        out.append(r"\DeclareUnicodeCharacter{201C}{``}")
+        out.append(r"\DeclareUnicodeCharacter{201D}{''}")
+        out.append(r"\DeclareUnicodeCharacter{2212}{-}")
         out.append(rf"\usepackage[margin={margin_spec}]{{geometry}}")
         out.append(r"\usepackage{amsmath,amssymb}")
         out.append(r"\usepackage{graphicx}")
@@ -492,8 +562,8 @@ class ScientificManuscript:
         return "\n\n".join(out)
 
     def compile_bibtex(self) -> str:
-        """Assembles all BibTeX citations."""
-        return "\n\n".join(self.bibtex_entries.values())
+        """Assembles all BibTeX citations, sanitized for pdfLaTeX/BibTeX."""
+        return _sanitize_pdflatex_unicode("\n\n".join(self.bibtex_entries.values()))
 
     def content_hash(self) -> str:
         """Canonical SHA-256 manifest hash covering main.tex, every section,
@@ -544,7 +614,9 @@ class ScientificManuscript:
             if sections_dir.resolve() not in sec_path.parents:
                 raise ValueError(f"section slug escapes sections/: {sec.slug!r}")
             sec_path.write_text(
-                f"\\section{{{sec.title}}}\n\n{sec.latex_content}", encoding="utf-8")
+                _sanitize_pdflatex_unicode(f"\\section{{{sec.title}}}\n\n{sec.latex_content}"),
+                encoding="utf-8",
+            )
 
         # Write figures (compile_latex already refused non-includable formats)
         for fig_name, fig_content in self.figures.items():

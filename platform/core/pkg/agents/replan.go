@@ -438,6 +438,9 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 				}
 			}
 		}
+		if fci == 0 && activeFci != 0 {
+			fci = activeFci
+		}
 		if energy == 0 || fci == 0 {
 			return nil, false, "vqe energy/anchor absent"
 		}
@@ -531,9 +534,16 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 		if claimablePresent {
 			chemicalAccuracy = claimableFlag
 		}
-		state.ClassicalAnchor.VqeExpectationEnergy = energy
-		state.ClassicalAnchor.DiscrepancyMHa = delta
-		state.ClassicalAnchor.ChemicalAccuracyPassed = chemicalAccuracy
+		// Never let a later noisy/exploratory unclaimable run demote an
+		// already certified chemical-accuracy anchor/epistemic state to
+		// CONTESTED (matching vqe_pes monotonicity). Still append every run
+		// to Trajectory, Notebook sections, and ResultReceipts for full audit.
+		preserveVerified := state.ClassicalAnchor.ChemicalAccuracyPassed && !chemicalAccuracy
+		if !preserveVerified {
+			state.ClassicalAnchor.VqeExpectationEnergy = energy
+			state.ClassicalAnchor.DiscrepancyMHa = delta
+			state.ClassicalAnchor.ChemicalAccuracyPassed = chemicalAccuracy
+		}
 		state.Trajectory = append(state.Trajectory, TrajectoryStep{
 			Step: len(state.Trajectory) + 1, Energy: energy, Loss: math.Abs(energy - fci),
 			Theta: theta, GradNorm: 0, Watchdog: "measured_vqe",
@@ -546,37 +556,39 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 				state.QuantumFactors.TargetMolecule, state.QuantumFactors.BondDistance,
 				fci, state.QuantumFactors.QASM)
 		}
-		nb.QuantumEnergy = energy
-		nb.ClassicalEnergy = fci
-		nb.DeltaMHa = delta
-		nb.ChemicalAccuracy = chemicalAccuracy
-		if nb.ChemicalAccuracy {
-			nb.EpistemicVerdict = "VERIFIED"
-		} else {
-			nb.EpistemicVerdict = "CONTESTED"
+		if !preserveVerified {
+			nb.QuantumEnergy = energy
+			nb.ClassicalEnergy = fci
+			nb.DeltaMHa = delta
+			nb.ChemicalAccuracy = chemicalAccuracy
+			if nb.ChemicalAccuracy {
+				nb.EpistemicVerdict = "VERIFIED"
+			} else {
+				nb.EpistemicVerdict = "CONTESTED"
+			}
+			// Keep the campaign's proof projection in step with the measured
+			// verdict. Amplitudes stay unknown (no invented alpha/beta/gamma);
+			// the claim record and the measured statement carry the evidence.
+			ep := ensureEpistemics(&state)
+			ep.Status = nb.EpistemicVerdict
+			if nb.ChemicalAccuracy {
+				ep.Status = "COLLAPSED_VERIFIED"
+			}
+			ep.Statement = fmt.Sprintf("VQE measured %.6f Ha vs FCI %.6f Ha (Δ=%.3f mHa).",
+				energy, fci, delta)
+			sourceKind := jobType
+			if sourceKind == "" {
+				sourceKind = "vqe_run"
+			}
+			ep.Sources = []string{"bridge:" + sourceKind + ":" + jobID}
+			// Amplitudes were not evaluated by this VQE; use the explicit
+			// not-evaluated sentinel rather than zeroes that render as certainty.
+			ep.AlphaCorroborated = -1
+			ep.BetaContested = -1
+			ep.GammaUnverified = -1
+			ep.PCorrelated = -1
+			ep.LiteratureDrift = -1
 		}
-		// Keep the campaign's proof projection in step with the measured
-		// verdict. Amplitudes stay unknown (no invented alpha/beta/gamma);
-		// the claim record and the measured statement carry the evidence.
-		ep := ensureEpistemics(&state)
-		ep.Status = nb.EpistemicVerdict
-		if nb.ChemicalAccuracy {
-			ep.Status = "COLLAPSED_VERIFIED"
-		}
-		ep.Statement = fmt.Sprintf("VQE measured %.6f Ha vs FCI %.6f Ha (Δ=%.3f mHa).",
-			energy, fci, delta)
-		sourceKind := jobType
-		if sourceKind == "" {
-			sourceKind = "vqe_run"
-		}
-		ep.Sources = []string{"bridge:" + sourceKind + ":" + jobID}
-		// Amplitudes were not evaluated by this VQE; use the explicit
-		// not-evaluated sentinel rather than zeroes that render as certainty.
-		ep.AlphaCorroborated = -1
-		ep.BetaContested = -1
-		ep.GammaUnverified = -1
-		ep.PCorrelated = -1
-		ep.LiteratureDrift = -1
 		var optimizerHistory []OptimizerPoint
 		if raw, ok := present("trajectory"); ok {
 			var path []struct {
@@ -638,8 +650,17 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 				Hardware: hardware, Backend: backend, ResultVersion: resultVersion,
 			}, jobID)
 		}
+		accLabel := "outside chemical accuracy"
+		switch {
+		case chemicalAccuracy:
+			accLabel = "within chemical accuracy (claimable)"
+		case delta <= 1.6 && ci95 > 1.6:
+			accLabel = fmt.Sprintf("point within 1.6 mHa, underpowered (95%% CI %.3f mHa > 1.6 mHa)", ci95)
+		case delta <= 1.6:
+			accLabel = "point within 1.6 mHa (unclaimable)"
+		}
 		measureLine("VQE measured E=%.6f Ha ± %.6f Ha vs FCI %.6f Ha (Δ=%.3f mHa; %s).%s",
-			energy, unc, fci, delta, map[bool]string{true: "within", false: "outside"}[nb.ChemicalAccuracy]+" chemical accuracy", citeSuffix(cite))
+			energy, unc, fci, delta, accLabel, citeSuffix(cite))
 		return marshalReplan(&state, true, "VQE energy folded into trajectory")
 
 	case "vqe_pes":

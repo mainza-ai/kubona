@@ -6,6 +6,7 @@ import { CampaignState } from '@/types';
 import { fetchQirCompile, type QirCompileReceipt } from '@/lib/api';
 import { asRecord } from '@/lib/guards';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import { Button } from '@/components/ui/Button';
 import {
   buildFallbackDagLayout,
   DAG_NODE_H,
@@ -41,6 +42,9 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
   const [receipt, setReceipt] = useState<QirCompileReceipt | null | undefined>(undefined);
   const [compileError, setCompileError] = useState<string | null>(null);
   const [compiling, setCompiling] = useState(false);
+  const hasSettledExperiments = (campaign?.experiments?.length ?? 0) > 0;
+  const [dagViewMode, setDagViewMode] = useState<'auto' | 'provenance' | 'circuit'>('auto');
+  const activeDagMode = dagViewMode === 'auto' ? (hasSettledExperiments ? 'provenance' : 'circuit') : dagViewMode;
 
   const campaignKey = `${campaign?.session_id ?? ''}::${campaign?.quantum_factors?.qasm ?? ''}`;
   const [prevCampaignKey, setPrevCampaignKey] = useState(campaignKey);
@@ -106,15 +110,30 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
   const fallbackGraph = useMemo(() => {
     const rawNodes = (campaign?.quantum_factors?.dag_nodes ?? []) as unknown[];
     const rawEdges = (campaign?.quantum_factors?.dag_edges ?? []) as unknown[];
-    if (rawNodes.length > 0) {
+    const exps = campaign?.experiments ?? [];
+    if (activeDagMode === 'circuit' && rawNodes.length > 0) {
       return buildFallbackDagLayout(rawNodes, rawEdges, wireCuts);
     }
-    // F-12: when a multi-domain/QEC campaign has no synthesized single-circuit
-    // QASM DAG but holds settled experiments, render the real measured
-    // experiment provenance DAG (never template gates).
-    const exps = campaign?.experiments ?? [];
     if (exps.length === 0) {
+      if (rawNodes.length > 0) {
+        return buildFallbackDagLayout(rawNodes, rawEdges, wireCuts);
+      }
       return buildFallbackDagLayout([], [], wireCuts);
+    }
+    const domainOf = (kind: string): string => {
+      const k = kind.toLowerCase();
+      if (k.startsWith('qec_')) return 'QEC';
+      if (k.includes('qaoa')) return 'Optimization';
+      if (k.includes('conjecture')) return 'Conjectures';
+      if (k.includes('thermodynamic') || k.includes('lattice') || k.includes('spin')) return 'Many-Body';
+      return 'Chemistry';
+    };
+    const grouped = new Map<string, typeof exps>();
+    for (const exp of exps.slice(0, 24)) {
+      const d = domainOf(exp.kind || '');
+      const list = grouped.get(d) ?? [];
+      list.push(exp);
+      grouped.set(d, list);
     }
     const provNodes: unknown[] = [
       {
@@ -122,25 +141,39 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
         position: { x: 40, y: 120 },
         data: {
           type: 'Campaign Scope',
-          label: campaign?.quantum_factors?.target_molecule || campaign?.target_system || 'Campaign',
+          label: `${campaign?.quantum_factors?.target_molecule || campaign?.target_system || 'Campaign'} (${exps.length} settled)`,
         },
       },
-      ...exps.slice(0, 20).map((exp, idx) => ({
-        id: `exp-${exp.job_id}`,
-        position: { x: 280 + (idx % 3) * 210, y: 40 + Math.floor(idx / 3) * 86 },
-        data: {
-          type: exp.backend || exp.kind,
-          label: `${exp.kind} · ${exp.model || exp.molecule || exp.job_id.slice(0, 8)}`,
-        },
-      })),
     ];
-    const provEdges: unknown[] = exps.slice(0, 20).map((exp) => ({
-      id: `e-root-${exp.job_id}`,
-      source: 'campaign-root',
-      target: `exp-${exp.job_id}`,
-    }));
+    const provEdges: unknown[] = [];
+    let domIdx = 0;
+    for (const [dom, list] of grouped.entries()) {
+      const hubId = `domain-${dom.toLowerCase()}`;
+      provNodes.push({
+        id: hubId,
+        position: { x: 260, y: 40 + domIdx * 110 },
+        data: {
+          type: 'Domain Hub',
+          label: `${dom} (${list.length})`,
+        },
+      });
+      provEdges.push({ id: `e-root-${hubId}`, source: 'campaign-root', target: hubId });
+      list.slice(0, 6).forEach((exp, idx) => {
+        const expId = `exp-${exp.job_id}`;
+        provNodes.push({
+          id: expId,
+          position: { x: 500 + (idx % 2) * 210, y: 40 + (domIdx * 2 + Math.floor(idx / 2)) * 84 },
+          data: {
+            type: exp.backend || exp.kind,
+            label: `${exp.kind} · ${exp.model || exp.molecule || exp.job_id.slice(0, 8)}`,
+          },
+        });
+        provEdges.push({ id: `e-${hubId}-${expId}`, source: hubId, target: expId });
+      });
+      domIdx += 1;
+    }
     return buildFallbackDagLayout(provNodes, provEdges, wireCuts);
-  }, [campaign?.quantum_factors?.dag_nodes, campaign?.quantum_factors?.dag_edges, campaign?.experiments, campaign?.quantum_factors?.target_molecule, campaign?.target_system, wireCuts]);
+  }, [activeDagMode, campaign?.quantum_factors?.dag_nodes, campaign?.quantum_factors?.dag_edges, campaign?.experiments, campaign?.quantum_factors?.target_molecule, campaign?.target_system, wireCuts]);
 
   const layoutKey = useMemo(
     () => `${fallbackGraph.nodes.map((n) => n.id).join(',')}|${fallbackGraph.edges.map((e) => `${e.source}->${e.target}`).join(',')}|${wireCuts.length}`,
@@ -190,8 +223,13 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
   // executed circuit graph. Keep the measured result in the Measurement /
   // Claim cards; never relabel a proposal as measured just because a notebook
   // exists.
-  const proposedOnly = campaign?.notebook == null || campaign?.quantum_factors?.synthesized === true;
-  const dagLabel = proposedOnly ? 'Proposed circuit DAG' : 'Executed circuit DAG';
+  const isProvenanceDag = activeDagMode === 'provenance' && hasSettledExperiments;
+  const proposedOnly = !isProvenanceDag && (campaign?.notebook == null || campaign?.quantum_factors?.synthesized === true);
+  const dagLabel = isProvenanceDag
+    ? 'Campaign provenance DAG'
+    : proposedOnly
+      ? 'Proposed circuit DAG'
+      : 'Executed circuit DAG';
 
   if (graph.nodes.length === 0) {
     return (
@@ -207,9 +245,18 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
 
   return (
     <div data-testid="proof-dag" data-layout-engine={graph.engine} className="absolute inset-0 flex flex-col">
-      <div className="pt-20 pb-1 flex items-center justify-center gap-2 font-code text-[12px] text-muted shrink-0">
-        <ProvenanceBadge kind={proposedOnly ? 'proposed' : 'measured'} detail={proposedOnly ? 'Synthesized proposal; the execution result is in Measurement/Claim.' : 'Executed circuit evidence.'} />
+      <div className="pt-20 pb-1 flex flex-wrap items-center justify-center gap-2 font-code text-[12px] text-muted shrink-0">
+        <ProvenanceBadge kind={proposedOnly ? 'proposed' : 'measured'} detail={isProvenanceDag ? 'Multi-domain settled campaign provenance graph.' : proposedOnly ? 'Synthesized proposal; the execution result is in Measurement/Claim.' : 'Executed circuit evidence.'} />
         <span>{dagLabel} · {graph.nodes.length} nodes · {graph.edges.length} edges · {campaign?.target_system || 'untargeted'}</span>
+        {hasSettledExperiments && (campaign?.quantum_factors?.dag_nodes?.length ?? 0) > 0 && (
+          <Button
+            size="compact"
+            variant="secondary"
+            onClick={() => setDagViewMode((m) => (m === 'circuit' ? 'provenance' : 'circuit'))}
+          >
+            {isProvenanceDag ? 'View circuit proposal' : 'View campaign provenance'}
+          </Button>
+        )}
       </div>
       {/* Wire-cut ledger: proposed cuts vs measured cut jobs. Proposed cuts
           are labeled, never presented as executed. */}

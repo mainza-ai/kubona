@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
@@ -179,6 +180,44 @@ type ContradictionExperimentSpec struct {
 	Rationale   string         `json:"rationale"`
 }
 
+func inferDisputeExperimentKind(d ledger.LabDispute, claimA, claimB *ledger.LabClaim) string {
+	joined := strings.ToLower(strings.Join([]string{
+		d.Subject, d.Predicate, d.Reason,
+	}, " "))
+	condHas := func(keys ...string) bool {
+		for _, c := range []*ledger.LabClaim{claimA, claimB} {
+			if c == nil {
+				continue
+			}
+			for _, k := range keys {
+				if _, ok := c.Conditions[k]; ok {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if condHas("molecule", "bond_distance", "atom") ||
+		strings.Contains(joined, "h2") ||
+		strings.Contains(joined, "lih") ||
+		strings.Contains(joined, "beh2") ||
+		strings.Contains(joined, "h2o") ||
+		strings.Contains(joined, "sto3g") ||
+		strings.Contains(joined, "vqe") ||
+		strings.Contains(joined, "ground_state_energy") ||
+		strings.Contains(joined, "hartree") ||
+		strings.Contains(joined, "fci") {
+		return "vqe"
+	}
+	if strings.Contains(joined, "qaoa") || strings.Contains(joined, "maxcut") || strings.Contains(joined, "approximation_ratio") {
+		return "qaoa"
+	}
+	if strings.Contains(joined, "tfim") || strings.Contains(joined, "heisenberg") || strings.Contains(joined, "dmrg") {
+		return "spin_chain"
+	}
+	return "qec_memory_sim"
+}
+
 // SynthesizeContradictionExperiment converts an open LabDispute into a high-power
 // discriminating experiment specification with fresh independent seeds (P3.3).
 func SynthesizeContradictionExperiment(d ledger.LabDispute, claimA, claimB *ledger.LabClaim) ContradictionExperimentSpec {
@@ -193,7 +232,7 @@ func SynthesizeContradictionExperiment(d ledger.LabDispute, claimA, claimB *ledg
 		shots = 50000
 	}
 	spec := map[string]any{
-		"kind":       "qec_memory_sim",
+		"kind":       inferDisputeExperimentKind(d, claimA, claimB),
 		"subject":    d.Subject,
 		"predicate":  d.Predicate,
 		"shots":      shots,

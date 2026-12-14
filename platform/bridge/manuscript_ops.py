@@ -295,9 +295,34 @@ def _row_status(row: Dict[str, Any]) -> str:
 def _primary_point(campaign: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
     """Return (measured, exact_anchor, delta_mha) for the primary molecular point.
 
-    Only measured values with an exact anchor qualify. The notebook is the
-    canonical fold; a measurement without an anchor has no discrepancy.
+    Prioritizes the campaign's best claimable molecular measurement (smallest
+    |ΔE| with an exact anchor) so a later low-shot exploratory mission step
+    never overrides a certified chemical-accuracy result in the Abstract.
+    Falls back to the notebook fold and measurement summary when no claimable
+    row exists.
     """
+    from manuscript_sections import extract_anchor_energy
+
+    best_claimable: Optional[Tuple[float, float, float]] = None
+    for row in _measured_rows(campaign):
+        kind_l = str(row.get("kind") or "").lower().strip()
+        if not (kind_l in ("vqe", "vqe_run", "geometry_optimization", "vqe_repeats") or "vqe" in kind_l):
+            continue
+        if not bool(row.get("claimable")):
+            continue
+        q = row.get("energy")
+        if q is None:
+            q = row.get("ground_energy", row.get("ground_state_energy"))
+        c = extract_anchor_energy(row)
+        if q is None or c is None:
+            continue
+        d = row.get("delta_mha")
+        delta = abs(float(d)) if d is not None else abs(float(q) - float(c)) * 1000.0
+        if best_claimable is None or delta < best_claimable[2]:
+            best_claimable = (float(q), float(c), delta)
+    if best_claimable is not None:
+        return best_claimable
+
     notebook = campaign.get("notebook") or {}
     if isinstance(notebook, dict):
         q = notebook.get("quantum_energy")
@@ -617,9 +642,22 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article") -> str:
                 vm = str(row.get("verification_method") or "")
                 delta_str = "exhaustive ($\\varepsilon=0$)" if vm == "exhaustive" else _latex_escape(vm or "verified")
             elif "conjecture" in kind_l:
-                measured_str = _latex_escape(str(row.get("status") or row.get("verdict") or "evaluated"))
-                law = row.get("law") or row.get("expression")
-                delta_str = _latex_escape(str(law)[:48]) if law else "no law found"
+                measured_str = _latex_escape(str(row.get("status") or row.get("verdict") or row.get("novelty_status") or "evaluated"))
+                law = row.get("law") or row.get("expression") or row.get("best_law")
+                if not law:
+                    for list_key in ("laws", "candidates", "candidate_laws"):
+                        items = row.get(list_key)
+                        if isinstance(items, list) and items:
+                            first = items[0]
+                            if isinstance(first, dict):
+                                law = first.get("formula") or first.get("expression") or first.get("equation") or first.get("law")
+                            elif isinstance(first, str) and first.strip():
+                                law = first.strip()
+                            if law:
+                                break
+                if row.get("holdout_verified") is True:
+                    exact_str = "holdout verified"
+                delta_str = _latex_escape(str(law)[:56]) if law else "no law found"
             t.append(
                 f"\\texttt{{{_latex_escape(short_job_id(str(row.get('job_id') or '--')))}}} & "
                 f"{_latex_escape(kind_s)} & {_latex_escape(status_s)} & "
@@ -1354,9 +1392,20 @@ def build_project(
                     )
                 except OSError:
                     pass
+                err_lines = [
+                    ln.strip() for ln in detail.splitlines()
+                    if ln.lstrip().startswith("!") or "LaTeX Error" in ln or "Undefined control sequence" in ln
+                ]
+                err_summary = " | ".join(err_lines[:4])
+                tail_detail = detail[-_MAX_BUILD_LOG:]
+                msg = (
+                    f"{cmd[0]} failed ({err_summary}): {tail_detail}"
+                    if err_summary
+                    else f"{cmd[0]} failed: {tail_detail}"
+                )
                 raise ManuscriptError(
                     "build_failed",
-                    f"{cmd[0]} failed: {detail[-_MAX_BUILD_LOG:]}",
+                    msg,
                     build_log=scrubbed_log[-_MAX_BUILD_LOG:],
                 )
         pdf_path = project / "main.pdf"

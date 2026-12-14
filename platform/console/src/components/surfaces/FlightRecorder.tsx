@@ -178,21 +178,28 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
 
   const energyChart = useMemo<ChartSpec | null>(() => {
     if (!trajectory || trajectory.length === 0) return null;
-    const points = trajectory
-      .filter((step) => typeof step.step === 'number' && Number.isFinite(step.step) && Number.isFinite(step.energy))
-      .map((step) => ({
-        x: step.step,
-        y: step.energy,
-        display: `${step.energy.toFixed(5)} Ha`,
-      }));
-    if (points.length === 0) return null;
     const anchorKnown =
       campaign?.classical_anchor?.anchor_computed === true &&
       typeof campaign?.classical_anchor?.fci_exact_energy === 'number' &&
       Number.isFinite(campaign.classical_anchor.fci_exact_energy);
+    const anchor = anchorKnown ? campaign!.classical_anchor!.fci_exact_energy! : null;
+    const finiteSteps = trajectory.filter(
+      (step) => typeof step.step === 'number' && Number.isFinite(step.step) && Number.isFinite(step.energy),
+    );
+    // Prevent cross-molecule energies (e.g. LiH -7.86, H2O -74.95, N2 -107.45 Ha)
+    // from collapsing the scale or fabricating giant discrepancies against an H2 anchor.
+    const inScopeSteps = anchor != null
+      ? finiteSteps.filter((step) => Math.abs(step.energy - anchor) <= 2.0)
+      : finiteSteps;
+    const excludedCount = finiteSteps.length - inScopeSteps.length;
+    const points = (inScopeSteps.length > 0 ? inScopeSteps : finiteSteps).map((step) => ({
+      x: step.step,
+      y: step.energy,
+      display: `${step.energy.toFixed(5)} Ha`,
+    }));
+    if (points.length === 0) return null;
     const series: ChartSpec['series'] = [{ name: 'VQE energy', points }];
-    if (anchorKnown) {
-      const anchor = campaign!.classical_anchor!.fci_exact_energy!;
+    if (anchorKnown && anchor != null && inScopeSteps.length > 0) {
       const band = Number.isFinite(chemLimit) && chemLimit > 0 ? chemLimit / 1000 : null;
       series.push({
         name: 'FCI anchor',
@@ -216,7 +223,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       x: { label: 'Iteration', kind: 'linear' },
       y: { label: 'Energy', unit: 'Ha', format: 'number' },
       basis: anchorKnown
-        ? `Measured trajectory against the computed FCI anchor; dashed limits mark the ±${chemLimit} mHa chemical-accuracy band.`
+        ? `Measured trajectory against the computed FCI anchor; dashed limits mark the ±${chemLimit} mHa chemical-accuracy band.${excludedCount > 0 ? ` (${excludedCount} cross-molecule point${excludedCount === 1 ? '' : 's'} with different FCI scale excluded.)` : ''}`
         : 'Measured trajectory; no computed FCI anchor, so no reference line.',
       detail: 'full',
     };
@@ -231,7 +238,13 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
     if (!anchorKnown) return null;
     const anchor = campaign!.classical_anchor!.fci_exact_energy!;
     const points = trajectory
-      .filter((step) => typeof step.step === 'number' && Number.isFinite(step.step) && Number.isFinite(step.energy))
+      .filter(
+        (step) =>
+          typeof step.step === 'number' &&
+          Number.isFinite(step.step) &&
+          Number.isFinite(step.energy) &&
+          Math.abs(step.energy - anchor) <= 2.0,
+      )
       .map((step) => ({
         x: step.step,
         y: Math.abs(step.energy - anchor) * 1000,
@@ -247,7 +260,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       ],
       x: { label: 'Iteration', kind: 'linear' },
       y: { label: 'Absolute error', unit: 'mHa', format: 'number' },
-      basis: 'Each point is |trajectory energy − computed FCI anchor| × 1000. The limit line is the configured chemical-accuracy threshold.',
+      basis: 'Each point is |trajectory energy − computed FCI anchor| × 1000 for target-molecule runs (cross-molecule runs use their own per-job anchors).',
       detail: 'full',
     };
   }, [campaign, trajectory, chemLimit]);

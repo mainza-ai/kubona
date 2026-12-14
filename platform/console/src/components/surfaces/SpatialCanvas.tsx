@@ -7,7 +7,8 @@ import { CampaignState } from '@/types';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
 import { admetGeometry, builtinGeometry, builtinKey, bondAngle, parseXyz, project2D, type MoleculeGeometry } from '@/lib/molecule-geometry';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
-import { TextArea } from '@/components/ui/Forms';
+import { Button } from '@/components/ui/Button';
+import { Field, TextArea } from '@/components/ui/Forms';
 import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
 import { fmtFixed } from '@/lib/guards';
@@ -414,14 +415,18 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
     };
   }, [lensOpId, lensImageUrl, lensSessionId, refreshLensHistory]);
 
+  const [customAdmetSmiles, setCustomAdmetSmiles] = useState<string | null>(null);
+  const [customSmilesInput, setCustomSmilesInput] = useState<string>('');
+  const effectiveAdmetSmiles = customAdmetSmiles ?? targetSmiles;
+
   // Adjust state during render when the target changes (same pattern as
   // the campaign-key guard above): reset profile + loading synchronously,
   // then the effect below fetches exactly once per target. This keeps
   // setState out of the effect body (react-hooks/set-state-in-effect).
-  if (targetSmiles !== admetSmiles) {
-    setAdmetSmiles(targetSmiles);
+  if (effectiveAdmetSmiles !== admetSmiles) {
+    setAdmetSmiles(effectiveAdmetSmiles);
     setAdmetProfile(null);
-    setAdmetLoading(!!targetSmiles);
+    setAdmetLoading(!!effectiveAdmetSmiles);
   }
 
   useEffect(() => {
@@ -971,15 +976,62 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
 
           {/* Molecular Pharmacology & ADMET Profile (RDKit Bridge Anchored) */}
           <div className="w-full max-w-md mt-5 p-4 rounded-card bg-surface border border-border space-y-3">
-            <div className="flex items-center justify-between text-label">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-label">
               <span className="font-semibold text-label-secondary uppercase tracking-wider font-mono text-[12px] flex items-center space-x-2">
                 <Atom className="w-4 h-4 text-success-ink" />
                 <span>Molecular Pharmacology &amp; ADMET</span>
                 <ProvenanceBadge kind="model" detail="RDKit heuristic pharmacology profile (not wet-lab measured)." />
               </span>
               <span className="text-muted font-mono text-[12px]">
-                SMILES: <code className="text-info-ink">{targetSmiles ?? 'not chemical / none'}</code>{targetSmiles && smilesInferred ? ' (inferred)' : ''}
+                SMILES: <code className="text-info-ink">{effectiveAdmetSmiles ?? 'not chemical / none'}</code>{!customAdmetSmiles && targetSmiles && smilesInferred ? ' (inferred)' : ''}
               </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex-1 min-w-[160px]">
+                <Field
+                  label="ADMET SMILES input"
+                  hideLabel
+                  placeholder={effectiveAdmetSmiles || 'Enter SMILES (e.g. CC(=O)OC1=CC=CC=C1C(=O)O)'}
+                  value={customSmilesInput}
+                  onChange={(e) => setCustomSmilesInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && customSmilesInput.trim()) {
+                      setCustomAdmetSmiles(customSmilesInput.trim());
+                    }
+                  }}
+                />
+              </div>
+              <Button
+                size="compact"
+                variant="secondary"
+                onClick={() => {
+                  if (customSmilesInput.trim()) setCustomAdmetSmiles(customSmilesInput.trim());
+                }}
+              >
+                Profile
+              </Button>
+              {[
+                { label: 'Aspirin', smiles: 'CC(=O)OC1=CC=CC=C1C(=O)O' },
+                { label: 'PAINS', smiles: 'O=C1C=CC(=O)C=C1' },
+                { label: 'Reset', smiles: '' },
+              ].map((preset) => (
+                <Button
+                  key={preset.label}
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => {
+                    if (!preset.smiles) {
+                      setCustomAdmetSmiles(null);
+                      setCustomSmilesInput('');
+                    } else {
+                      setCustomSmilesInput(preset.smiles);
+                      setCustomAdmetSmiles(preset.smiles);
+                    }
+                  }}
+                >
+                  {preset.label}
+                </Button>
+              ))}
             </div>
 
             {admetLoading && (

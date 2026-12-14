@@ -80,8 +80,30 @@ func parseBibTeX(raw string) ([]BibliographyEntry, error) {
 	return out, nil
 }
 
+var bibKeySanitizeRE = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
 func bibEscape(v string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(v, "{", ""), "}", "")
+	r := strings.NewReplacer(
+		"{", "",
+		"}", "",
+		"\u2009", " ",
+		"\u200a", " ",
+		"\u202f", " ",
+		"\u00a0", " ",
+		"\u2018", "'",
+		"\u2019", "'",
+		"\u201c", "\"",
+		"\u201d", "\"",
+	)
+	return strings.TrimSpace(r.Replace(v))
+}
+
+func bibKey(raw string) string {
+	k := strings.Trim(bibKeySanitizeRE.ReplaceAllString(strings.TrimSpace(raw), "_"), "_")
+	if k == "" {
+		return "entry"
+	}
+	return k
 }
 
 func formatBibTeX(entries []BibliographyEntry) string {
@@ -96,12 +118,9 @@ func formatBibTeX(entries []BibliographyEntry) string {
 				kind = k
 			}
 		}
-		key := strings.TrimSpace(e.ID)
-		if key == "" {
-			key = strings.TrimSpace(e.DOI)
-		}
-		if key == "" {
-			key = "entry"
+		key := bibKey(e.ID)
+		if strings.TrimSpace(e.ID) == "" && strings.TrimSpace(e.DOI) != "" {
+			key = bibKey(e.DOI)
 		}
 		fmt.Fprintf(&b, "@%s{%s,\n", kind, key)
 		fmt.Fprintf(&b, "  title = {%s},\n", bibEscape(e.Title))

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -278,6 +279,19 @@ func missionPath(sessionID, missionID string) (string, error) {
 	return filepath.Join(sdir, missionID+".json"), nil
 }
 
+// marshalCanonicalNoHTMLEscape encodes JSON identically to JS JSON.stringify
+// (sorted map keys, no \u003c / \u003e / \u0026 HTML escaping) so server-signed
+// Ed25519 mission reports verify identically in both Go and browser WebCrypto.
+func marshalCanonicalNoHTMLEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
 // verifyMissionReportSignature checks that any mission report claiming
 // signed=true carries a cryptographically valid Ed25519 signature over the
 // canonical report body (and matches KUBONA_REVIEWER_PUBKEY_HEX when configured).
@@ -318,9 +332,25 @@ func verifyMissionReportSignature(m map[string]any) error {
 			stripped[k] = v
 		}
 	}
-	material, err := json.Marshal(stripped)
+	material, err := marshalCanonicalNoHTMLEscape(stripped)
 	if err != nil {
 		return errors.New("failed to canonicalize mission report")
+	}
+	verifyCandidate := func(candidate []byte) bool {
+		if wantHash, _ := rep["report_sha256"].(string); strings.TrimSpace(wantHash) != "" {
+			sum := sha256.Sum256(candidate)
+			if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(wantHash)) {
+				return false
+			}
+		}
+		return ed25519.Verify(ed25519.PublicKey(pubBytes), candidate, sigBytes)
+	}
+	if verifyCandidate(material) {
+		return nil
+	}
+	// Legacy fallback for historical reports signed with Go's HTML-escaping json.Marshal.
+	if legacy, lerr := json.Marshal(stripped); lerr == nil && verifyCandidate(legacy) {
+		return nil
 	}
 	if wantHash, _ := rep["report_sha256"].(string); strings.TrimSpace(wantHash) != "" {
 		sum := sha256.Sum256(material)
@@ -328,10 +358,7 @@ func verifyMissionReportSignature(m map[string]any) error {
 			return errors.New("mission report_sha256 mismatch")
 		}
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), material, sigBytes) {
-		return errors.New("mission report Ed25519 signature verification failed")
-	}
-	return nil
+	return errors.New("mission report Ed25519 signature verification failed")
 }
 
 func (s *Server) signMissionReport(rep map[string]any) {
@@ -347,7 +374,7 @@ func (s *Server) signMissionReport(rep map[string]any) {
 			stripped[k] = v
 		}
 	}
-	material, err := json.Marshal(stripped)
+	material, err := marshalCanonicalNoHTMLEscape(stripped)
 	if err != nil {
 		return
 	}

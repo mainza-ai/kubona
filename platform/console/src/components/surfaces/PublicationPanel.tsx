@@ -158,6 +158,17 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     else setError(detail.error);
   }, [sessionId, selected?.manuscript.id]);
 
+  const [prevSessionId, setPrevSessionId] = useState<string | null>(sessionId);
+  if (prevSessionId !== sessionId) {
+    setPrevSessionId(sessionId);
+    setSelected(null);
+    setItems([]);
+    setCompleteness(null);
+    setVerification(null);
+    setDepositManifest(null);
+    setDiffReport(null);
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function initial() {
@@ -276,7 +287,7 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
         setSectionOverrides({});
         setDiffBaseId('');
       }
-      if (!sessionId || !selectedManuscript) return;
+      if (!sessionId || !selectedManuscript || selectedManuscript.session_id !== sessionId) return;
       void fetchManuscriptCompleteness(sessionId, selectedManuscript.id).then((res) => {
         if (!cancelled && res.ok) setCompleteness(res.data.completeness);
       });

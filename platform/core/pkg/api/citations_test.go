@@ -4,6 +4,8 @@ package api
 // tears a citation mark. No model judge is involved.
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -73,6 +75,67 @@ func TestCheckCitationsEmptyObservationsAreUnverified(t *testing.T) {
 	report := CheckCitations("Energy -1.13727 Ha.", nil)
 	if len(report.Claims) != 1 || report.Claims[0].Status != "uncited" || report.Unverified != 1 {
 		t.Fatalf("no observations means no verified citation: %+v", report)
+	}
+}
+
+func TestCheckCitationsHexIDsUnicodeMinusAndTableRow(t *testing.T) {
+	observations := []ToolObservation{
+		observation("o3", "get_job", `{"energy":-1.1376015,"delta_mha":0.295,"fci_exact_energy":-1.1373060}`),
+		observation("o4", "get_job", `{"energy_per_site":-1.7725887}`),
+		observation("o7", "get_anchor", `{"fci_exact_energy":-1.1373060}`),
+	}
+	reply := strings.Join([]string{
+		"| Domain | Job ID | Measured | Anchor | Citation |",
+		"|---|---|---|---|---|",
+		"| H2 VQE | `02ddf299` | −1.1376015 Ha (0.295 mHa) | −1.1373060 Ha [o7] | [o3] |",
+		"| DMRG | `98c715ba` | −1.7725887 | — | [o4] |",
+		"Jobs `b351a4e5` and `33d3832d` completed cleanly.",
+	}, "\n")
+	report := CheckCitations(reply, observations)
+	if report.Unverified != 0 || report.Verified < 4 {
+		t.Fatalf("expected 0 unverified and >=4 verified, got verified=%d unverified=%d claims=%+v",
+			report.Verified, report.Unverified, report.Claims)
+	}
+	// Ensure fabricated number inside the same table still fails verification.
+	bad := CheckCitations("| H2 VQE | `02ddf299` | -9.999999 Ha | [o3] |", observations)
+	if bad.Unverified == 0 {
+		t.Fatalf("fabricated number in table must stay unverified: %+v", bad.Claims)
+	}
+}
+
+func TestMissionReportSignatureWithHTMLCharsMatchesUnescapedJSON(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("ed25519.GenerateKey: %v", err)
+	}
+	s := &Server{signerPrivKey: priv}
+	rep := map[string]any{
+		"mission_id": "mis_qec_amp",
+		"objective":  "Flagship BB-72 & Rotated Surface <d=5> -> pass",
+		"domain":     "qec",
+		"steps":      1,
+	}
+	s.signMissionReport(rep)
+	if rep["signed"] != true {
+		t.Fatalf("expected signed=true")
+	}
+	// Verify server-side verification succeeds.
+	if err := verifyMissionReportSignature(map[string]any{"report": rep}); err != nil {
+		t.Fatalf("server verifyMissionReportSignature failed: %v", err)
+	}
+	// Confirm canonical signed material does NOT HTML-escape '&' to '\u0026'.
+	stripped := map[string]any{
+		"domain":     "qec",
+		"mission_id": "mis_qec_amp",
+		"objective":  "Flagship BB-72 & Rotated Surface <d=5> -> pass",
+		"steps":      1,
+	}
+	raw, err := marshalCanonicalNoHTMLEscape(stripped)
+	if err != nil {
+		t.Fatalf("marshalCanonicalNoHTMLEscape failed: %v", err)
+	}
+	if strings.Contains(string(raw), `\u0026`) || strings.Contains(string(raw), `\u003c`) {
+		t.Fatalf("canonical mission material must not HTML-escape <>&: %s", string(raw))
 	}
 }
 

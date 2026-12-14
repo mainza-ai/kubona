@@ -1591,7 +1591,7 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 		"energy_initial", "times", "quench_field",
 		"energy_per_site", "exact_energy_per_site", "max_bond_dim", "sizes",
 		"finite_size", "thermodynamic_limit", "anisotropy", "bond_dim",
-		"points", "status", "verdict", "law", "expression",
+		"points", "status", "verdict", "law", "expression", "best_law", "laws", "candidates", "candidate_laws", "novelty_status", "holdout_verified",
 		"mitigated", "hardware", "actual_usd", "usage_seconds",
 		"seed", "layout", "layout_quality", "transpile", "readout_mitigation", "error_suppression", "zne_scales", "raw_energy", "mitigated_energy", "optimizer_iterations",
 		"backend", "requested_backend", "model",

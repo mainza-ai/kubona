@@ -1241,10 +1241,12 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                     value: String(r.run_id ?? ''),
                     label: `${String(r.run_id ?? '')} · ${String(r.spec_kind ?? 'run')}${r.valid === true ? ' · valid' : ''}`,
                   })),
-                  ...settledJobs.map((j) => ({
-                    value: j.id,
-                    label: `${j.job_type} · ${j.id.slice(0, 12)} · settled`,
-                  })),
+                  ...settledJobs
+                    .filter((j) => /^(vqe|qec_|thermodynamic_limit|spin_chain|qaoa|geometry_optimization|reaction|excited_state)/.test(j.job_type))
+                    .map((j) => ({
+                      value: j.id,
+                      label: `${j.job_type} · ${j.id.slice(0, 12)} · settled`,
+                    })),
                   ...qecJoint.map((q) => ({
                     value: q.run_id,
                     label: `QEC ${q.code_family || 'css'} [[${q.n},${q.k},${q.d_proved || '?'}]] · ${q.run_id.slice(0, 12)}`,
@@ -1262,17 +1264,23 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                 onChange={(e) => setPromoteProofRef(e.target.value)}
                 options={[
                   { value: '', label: 'proof_ref (verified ledger run)…' },
+                  ...qecJoint.filter((q) => q.d_proved > 0).map((q) => ({
+                    value: q.run_id,
+                    label: `QEC PROVED ${q.code_family || 'css'} [[${q.n},${q.k},${q.d_proved}]] · ${q.run_id.slice(0, 12)}`,
+                  })),
                   ...recentRuns.filter((r) => r.valid === true).map((r) => ({
                     value: String(r.run_id ?? ''),
                     label: `${String(r.run_id ?? '')} · ${String(r.spec_kind ?? 'run')} · verified`,
                   })),
-                  ...settledJobs.map((j) => ({
-                    value: j.id,
-                    label: `${j.job_type} · ${j.id.slice(0, 12)} · settled`,
-                  })),
-                  ...qecJoint.map((q) => ({
+                  ...settledJobs
+                    .filter((j) => /^(qec_code_eval|qec_distance|qec_magic_state_search|vqe_run|qec_memory_sim)/.test(j.job_type))
+                    .map((j) => ({
+                      value: j.id,
+                      label: `${j.job_type} · ${j.id.slice(0, 12)} · settled`,
+                    })),
+                  ...qecJoint.filter((q) => q.d_proved <= 0).map((q) => ({
                     value: q.run_id,
-                    label: `QEC ${q.code_family || 'css'} [[${q.n},${q.k},${q.d_proved || '?'}]] · ${q.run_id.slice(0, 12)}`,
+                    label: `QEC ${q.code_family || 'css'} [[${q.n},${q.k},?]] · ${q.run_id.slice(0, 12)}`,
                   })),
                 ]}
               />

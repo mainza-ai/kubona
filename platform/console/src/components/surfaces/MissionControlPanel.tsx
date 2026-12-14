@@ -670,7 +670,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                         Run Step
                       </Button>
                       <Button size="compact" variant="secondary" disabled={busy} onClick={() => void handleBoundedRun(m)}>
-                        Run 3 Steps
+                        Run {Number(draft.max_steps) > 0 ? Number(draft.max_steps) : 3} Steps
                       </Button>
                       <Button size="compact" variant="ghost" disabled={busy} onClick={() => void handleServerAction(m, 'checkpoint', { branch_label: `cp-${steps.length + 1}` })}>
                         Checkpoint
@@ -860,17 +860,23 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                           <TextArea label="Eval samples (JSON array)" rows={2} value={draft.eval_samples ?? ''} onChange={(e) => setDraftField(m, 'eval_samples', e.target.value)} />
                         </div>
                       )}
-                      {m.domain === 'paper' && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <Select
-                            label="Publication stage"
-                            value={draft.stage ?? 'triage'}
-                            onChange={(e) => setDraftField(m, 'stage', e.target.value)}
-                            options={['triage','literature','hypothesize','preregister','execute','verify','compose','review','revise','signoff','deposit'].map((v) => ({ value: v, label: v }))}
-                          />
-                          <Field label="Manuscript id (optional)" value={draft.manuscript_id ?? ''} onChange={(e) => setDraftField(m, 'manuscript_id', e.target.value)} />
-                        </div>
-                      )}
+                      {m.domain === 'paper' && (() => {
+                        const stages = ['triage','literature','hypothesize','preregister','execute','verify','compose','review','revise','signoff','deposit'];
+                        const completedCount = steps.filter((st) => st.status === 'completed').length;
+                        const inferredStage = stages[Math.min(completedCount, stages.length - 1)] ?? 'triage';
+                        const activeStage = draft.stage && draft.stage !== 'triage' ? draft.stage : inferredStage;
+                        return (
+                          <div className="grid grid-cols-2 gap-2">
+                            <Select
+                              label="Publication stage"
+                              value={activeStage}
+                              onChange={(e) => setDraftField(m, 'stage', e.target.value)}
+                              options={stages.map((v) => ({ value: v, label: v }))}
+                            />
+                            <Field label="Manuscript id (optional)" value={draft.manuscript_id ?? ''} onChange={(e) => setDraftField(m, 'manuscript_id', e.target.value)} />
+                          </div>
+                        );
+                      })()}
                       {!['experiment', 'qec', 'math', 'advantage', 'ml', 'paper'].includes(m.domain) && (
                         <TextArea
                           label="Payload (JSON)"

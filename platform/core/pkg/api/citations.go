@@ -47,10 +47,53 @@ var (
 	citationMarkRe = regexp.MustCompile(`\[o(\d{1,6})\]`)
 	uuidRe         = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	hexIDRe        = regexp.MustCompile(`(?i)\b(?:sha256:|qec_|claim_|disp_|ms_|mis_|bb_|task_|plan_|hyp_|ob_|cs_|kn_|run-|prereg_|eig_|cp_|stp_)[0-9a-z_-]{5,}\b`)
+	shortHexIDRe   = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{8}|[0-9a-f]{12,64})\b`)
 	isoDateRe      = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b`)
 	numberRe       = regexp.MustCompile(`-?\d+(?:\.\d+)?`)
 	fenceRe        = regexp.MustCompile("(?s)```.*?```")
 )
+
+func isMixedHexToken(s string) bool {
+	hasDigit, hasAlpha := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			hasDigit = true
+		} else if (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
+			hasAlpha = true
+		}
+	}
+	return hasDigit && hasAlpha
+}
+
+// citationsInTableRow returns all [oN] citations appearing on the same
+// markdown table line (| ... |) as pos so cells citing their row's [oN] tag
+// verify accurately without weakening fabricated-number checks.
+func citationsInTableRow(text string, pos int) []string {
+	lineStart := strings.LastIndexByte(text[:pos], '\n') + 1
+	lineEnd := len(text)
+	if nl := strings.IndexByte(text[pos:], '\n'); nl >= 0 {
+		lineEnd = pos + nl
+	}
+	line := text[lineStart:lineEnd]
+	if !strings.HasPrefix(strings.TrimSpace(line), "|") {
+		return nil
+	}
+	matches := citationMarkRe.FindAllStringSubmatch(line, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(matches))
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		id := "o" + m[1]
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
 
 // significantNumber skips prose counts that carry no measurement meaning:
 // bare small integers (qubit counts, list indices). Decimals and counts of
@@ -171,13 +214,22 @@ func CheckCitationsWithEvidence(reply string, observations []ToolObservation, se
 		}
 	}
 	// Fenced code is machine text (QASM), not a numeric claim.
-	scanned := fenceRe.ReplaceAllString(reply, " ")
-	// Mask citation marks, UUIDs, prefixed ledger/receipt IDs, and ISO timestamps
-	// so identifier digits are never falsely flagged as unverified numeric claims.
+	// Normalize Unicode minus (U+2212) to ASCII '-' so negative energies like
+	// "−1.1376015" keep their sign during extraction and observation matching.
+	scanned := strings.ReplaceAll(fenceRe.ReplaceAllString(reply, " "), "\u2212", "-")
+	// Mask citation marks, UUIDs, prefixed ledger/receipt IDs, bare 8/12+ hex
+	// job IDs (e.g. 02ddf299, 98c715ba), and ISO timestamps so identifier digits
+	// are never falsely flagged as unverified numeric claims.
 	maskWithSpaces := func(s string) string { return strings.Repeat(" ", len(s)) }
 	masked := citationMarkRe.ReplaceAllStringFunc(scanned, maskWithSpaces)
 	masked = uuidRe.ReplaceAllStringFunc(masked, maskWithSpaces)
 	masked = hexIDRe.ReplaceAllStringFunc(masked, maskWithSpaces)
+	masked = shortHexIDRe.ReplaceAllStringFunc(masked, func(s string) string {
+		if isMixedHexToken(s) {
+			return maskWithSpaces(s)
+		}
+		return s
+	})
 	masked = isoDateRe.ReplaceAllStringFunc(masked, maskWithSpaces)
 	for _, loc := range numberRe.FindAllStringIndex(masked, -1) {
 		if len(report.Claims) >= citationMaxClaims {
@@ -189,7 +241,8 @@ func CheckCitationsWithEvidence(reply string, observations []ToolObservation, se
 		}
 		val := parseNumber(raw)
 		claim := CitationClaim{Number: raw, Status: "uncited"}
-		// The citation must follow the number (the rule the prompt states).
+		// The citation must follow the number (the rule the prompt states), or
+		// appear in the same markdown table row (| ... | [oN] |).
 		if id, ok := citationAt(scanned, loc[1]); ok {
 			claim.Citation = id
 			candidates, known := numbersByID[id]
@@ -201,7 +254,16 @@ func CheckCitationsWithEvidence(reply string, observations []ToolObservation, se
 			default:
 				claim.Status = "not_in_observation"
 			}
-		} else if len(evList) > 0 {
+		} else if rowIDs := citationsInTableRow(scanned, loc[0]); len(rowIDs) > 0 {
+			for _, id := range rowIDs {
+				if candidates, known := numbersByID[id]; known && numberMatchesRaw(raw, val, candidates) {
+					claim.Citation = id
+					claim.Status = "verified"
+					break
+				}
+			}
+		}
+		if claim.Status == "uncited" && len(evList) > 0 {
 			// G-11: ground uncited numbers against settled session jobs & qec_runs.
 			for _, ev := range evList {
 				if numberMatchesRaw(raw, val, ev.nums) {

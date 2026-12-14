@@ -275,8 +275,12 @@ export function ExperimentPanel({
       spec.model = model;
       spec.sizes = thermoSizes.split(/[,\s]+/).filter(Boolean).map(Number);
       spec.coupling = Number(coupling);
-      spec.field = Number(field);
-      spec.anisotropy = Number(anisotropy);
+      if (model !== 'heisenberg') {
+        spec.field = Number(field);
+      }
+      if (model === 'xxz') {
+        spec.anisotropy = Number(anisotropy);
+      }
       spec.bond_dim = Number(bondDim);
       spec.sweeps = Number(sweeps);
     } else if (kind === 'conjecture') {
@@ -718,9 +722,11 @@ export function ExperimentPanel({
             <label className="space-y-1">Coupling J
               <input aria-label="Thermodynamic coupling" value={coupling} onChange={(e) => setCoupling(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
             </label>
-            <label className="space-y-1">Field h
-              <input aria-label="Thermodynamic field" value={field} onChange={(e) => setField(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
-            </label>
+            {model !== 'heisenberg' && (
+              <label className="space-y-1">Field h
+                <input aria-label="Thermodynamic field" value={field} onChange={(e) => setField(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+              </label>
+            )}
             {model === 'xxz' && (
               <label className="space-y-1">Anisotropy Δ
                 <input aria-label="Thermodynamic anisotropy" value={anisotropy} onChange={(e) => setAnisotropy(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
@@ -744,7 +750,7 @@ export function ExperimentPanel({
             </label>
           </>
         ) : kind === 'qaoa' ? (
-          <p className="col-span-2 text-caption text-muted">4-node MaxCut benchmark graph (exact classical optimum = 10).</p>
+          <p className="col-span-2 text-caption text-muted">8-node, 12-edge 3-regular MaxCut benchmark graph (exact classical optimum = 10).</p>
         ) : (
           <>
             <label className="space-y-1">Molecule
@@ -804,8 +810,8 @@ export function ExperimentPanel({
         )}
         {!NON_VARIATIONAL_KINDS.has(kind) && (
           <>
-            <label className="space-y-1">Shots
-              <input aria-label="Shots" value={shots} onChange={(e) => setShots(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+            <label className="space-y-1">Experiment shots
+              <input aria-label="Experiment shots" value={shots} onChange={(e) => setShots(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
             </label>
             <label className="space-y-1">Layers
               <input aria-label="Layers" value={layers} onChange={(e) => setLayers(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
@@ -813,6 +819,15 @@ export function ExperimentPanel({
             <label className="space-y-1">Max iterations
               <input aria-label="Max iterations" value={iterations} onChange={(e) => setIterations(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
             </label>
+            {kind === 'vqe' && (
+              <p className="col-span-2 text-caption text-muted">
+                {molecule === 'H2'
+                  ? 'Statistical power guide: ≥73,000 shots targets 95% CI ≤ 1.6 mHa (claimable chemical accuracy) on H2 STO-3G.'
+                  : molecule === 'H2O' || molecule === 'custom'
+                    ? 'Active-space depth advisory: 8+ qubit CAS(4,4) circuits require ≥200 optimizer iterations for tight convergence.'
+                    : 'Active-space VQE compares directly against exact PySCF CASCI and full-space FCI references.'}
+              </p>
+            )}
           </>
         )}
         {kind === 'vqe_repeats' && (
