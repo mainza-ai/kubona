@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { DiscoveryRigorPanel } from '@/components/surfaces/DiscoveryRigorPanel';
+import { ResearchPipelinePanel } from '@/components/surfaces/ResearchPipelinePanel';
+import { LiteraturePanel } from '@/components/surfaces/LiteraturePanel';
 import { ResearchMapPanel } from './ResearchMapPanel';
 import {
   fetchAllResearchCapabilities,
@@ -131,6 +133,7 @@ function initialFormValues(kind: string): Record<string, string> {
 }
 
 export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}) {
+  const [sectionTab, setSectionTab] = useState<'rigor' | 'pipeline' | 'literature'>('rigor');
   const [caps, setCaps] = useState<ResearchCapability[]>([]);
   const [pythonCaps, setPythonCaps] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -246,16 +249,43 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
 
   return (
     <section aria-labelledby="research-evidence-title" className="space-y-4">
-      <header>
-        <h2 id="research-evidence-title" className="text-title font-semibold text-text">Research Evidence</h2>
-        <p className="text-body text-muted">
-          Backend-measured PRA evidence kernel (Go + gRPC-bridged Python workers). Values are computed
-          live with zero QPU spend; this panel never invents a score or a model result.
-        </p>
+      <header className="space-y-3">
+        <div>
+          <h2 id="research-evidence-title" className="text-title font-semibold text-text">Research Evidence</h2>
+          <p className="text-body text-muted">
+            Backend-measured PRA evidence kernel (Go + gRPC-bridged Python workers), Hypothesis/Plan Pipeline, Research Map, and Literature Workspace. Zero QPU spend.
+          </p>
+        </div>
+        <div role="tablist" aria-label="Research workspace sections" className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+          {([
+            ['rigor', 'Rigor, PRA Kernel & Map'],
+            ['pipeline', 'Pipeline, Hypotheses & Plans'],
+            ['literature', 'Literature & BibTeX'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={sectionTab === id}
+              onClick={() => setSectionTab(id)}
+              className={`px-3 py-1.5 rounded-control-compact text-label font-medium border transition ${
+                sectionTab === id
+                  ? 'bg-accent text-on-accent border-accent'
+                  : 'bg-fill text-label-secondary border-border hover:text-text'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </header>
 
-      {/* P2 Statistical Rigor & P3 Closed-Loop Discovery Panel (GA-07) */}
-      <DiscoveryRigorPanel sessionId={sessionId} />
+      {sectionTab === 'pipeline' && <ResearchPipelinePanel sessionId={sessionId ?? null} />}
+      {sectionTab === 'literature' && <LiteraturePanel sessionId={sessionId ?? null} />}
+      {sectionTab === 'rigor' && (
+        <>
+          {/* P2 Statistical Rigor & P3 Closed-Loop Discovery Panel (GA-07) */}
+          <DiscoveryRigorPanel sessionId={sessionId} />
 
       {/* Interactive PRA Runner */}
       <div className="rounded-row border border-border bg-card p-3 space-y-2.5" data-testid="research-runner">
@@ -352,6 +382,8 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
             <p className="text-body text-muted">No research capabilities reported.</p>
           )}
         </div>
+      )}
+        </>
       )}
     </section>
   );

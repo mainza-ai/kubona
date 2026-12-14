@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, Pencil } from 'lucide-react';
+import { ChevronDown, Pencil, Sparkles } from 'lucide-react';
 import { updateSession } from '@/domain/session';
 import { publishInvalidation } from '@/lib/invalidation';
 import { Button } from '@/components/ui/Button';
@@ -14,12 +14,16 @@ export const CampaignHeader = React.memo(function CampaignHeader({
   statusText,
   mode,
   onOpenCampaigns,
+  onOpenInspector,
+  inspectorOpen,
 }: {
   campaign: CampaignState | null;
   session: Session | null;
   statusText?: string | null;
   mode?: 'local_private' | 'multi_lab';
   onOpenCampaigns: () => void;
+  onOpenInspector?: () => void;
+  inspectorOpen?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -125,6 +129,17 @@ export const CampaignHeader = React.memo(function CampaignHeader({
         ${spend.toFixed(2)}{cap != null ? ` / $${cap.toFixed(2)}` : ''}
       </span>
       <button type="button" className="k-campaign-account" data-popover-trigger="campaigns" onClick={onOpenCampaigns}>Campaigns</button>
+      {onOpenInspector && !inspectorOpen && (
+        <button
+          type="button"
+          onClick={onOpenInspector}
+          title="Open Inspector (⌘J)"
+          className="inline-flex items-center gap-1.5 rounded-capsule border border-accent-edge bg-surface px-2.5 py-1 text-caption font-semibold text-label-secondary hover:bg-fill-hover hover:text-text shrink-0"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-accent-ink" aria-hidden="true" />
+          <span>Inspector</span>
+        </button>
+      )}
       {editing && session && (
         <div
           role="dialog"

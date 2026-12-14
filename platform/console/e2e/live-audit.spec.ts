@@ -152,5 +152,21 @@ test.describe('live audit: every primary surface', () => {
     fs.writeFileSync(path.join(OUT, 'results', 'auth-errors.json'), JSON.stringify(unauthorised, null, 2));
     const clientErrors = observations.flatMap((o) => o.clientErrors.map((e) => ({ url: o.url, request: e })));
     fs.writeFileSync(path.join(OUT, 'results', 'client-errors.json'), JSON.stringify(clientErrors, null, 2));
+
+    // K-09: Mobile 390x844 horizontal-overflow guard across key surfaces.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const mobileUrl of ['/?surface=arena', '/?surface=proofs&tab=manuscripts', '/?surface=proofs&tab=claims', '/?surface=mesh&tab=guardrails']) {
+      await page.goto(mobileUrl, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#kubona-main')).toBeVisible();
+      await page.waitForTimeout(350);
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `${mobileUrl} overflowed horizontally at 390x844 (${overflow.scrollWidth}px > ${overflow.innerWidth}px)`,
+      ).toBeLessThanOrEqual(overflow.innerWidth + 1);
+    }
   });
 });

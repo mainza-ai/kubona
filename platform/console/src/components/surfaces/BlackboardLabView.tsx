@@ -8,14 +8,18 @@ import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
 import { authWhoami, fetchAccess, hasOperatorBearer } from '@/domain/auth-state';
 import {
   enqueueLabTask,
+  fetchJobs,
   fetchLabBoard,
   fetchLabTasks,
+  fetchLabWorkerHealth,
   fetchQecRuns,
   leaseLabTask,
   postLabBoardMessage,
   runLabCycle,
   type BlackboardEnvelopeRecord,
+  type Job,
   type LabTaskRecord,
+  type LabWorkerHealthRecord,
 } from '@/domain/research';
 
 const ENVELOPE_TYPES = [
@@ -40,6 +44,8 @@ function envelopeTone(t: string): 'success' | 'warning' | 'danger' | 'info' | 'n
 export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
   const [messages, setMessages] = useState<BlackboardEnvelopeRecord[]>([]);
   const [tasks, setTasks] = useState<LabTaskRecord[]>([]);
+  const [settledRefs, setSettledRefs] = useState<Array<{ id: string; label: string }>>([]);
+  const [workerHealth, setWorkerHealth] = useState<LabWorkerHealthRecord | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -101,7 +107,7 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
         return;
       }
       setNeedsSession(false);
-      const [m, t] = await Promise.all([
+      const [m, t, qRuns, sessJobs] = await Promise.all([
         fetchLabBoard({
           session_id: sessionId || undefined,
           type: typeFilter === 'all' ? undefined : typeFilter,
@@ -112,9 +118,18 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
           campaign_id: campaignId || undefined,
           limit: 50,
         }),
+        sessionId ? fetchQecRuns({ session_id: sessionId, limit: 20 }).catch(() => []) : Promise.resolve([]),
+        sessionId ? fetchJobs(sessionId).catch(() => [] as Job[]) : Promise.resolve([] as Job[]),
       ]);
       setMessages(m);
       setTasks(t);
+      setSettledRefs([
+        ...qRuns.map((r) => ({ id: r.run_id, label: `QEC ${r.code_family || 'css'} [[${r.n},${r.k},${r.d_proved || '?'}]] · ${r.run_id.slice(0, 12)}` })),
+        ...sessJobs.filter((j) => j.status === 'completed').map((j) => ({ id: j.id, label: `${j.job_type} · ${j.id.slice(0, 12)}` })),
+      ]);
+      if (hasOperatorBearer()) {
+        void fetchLabWorkerHealth().then((wh) => { if (wh) setWorkerHealth(wh); });
+      }
     } finally {
       setLoading(false);
     }
@@ -395,6 +410,63 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
       {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
       {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
 
+      {/* Scribe Digest & Background Worker Health (K-07) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="rounded-row border border-border bg-card p-3 space-y-1.5" data-testid="lab-scribe-digest">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-label font-semibold text-text">Scribe Digest</span>
+            <Badge tone={messages.some((m) => m.type === 'digest') ? 'info' : 'neutral'}>
+              {messages.filter((m) => m.type === 'digest').length} digest(s)
+            </Badge>
+          </div>
+          {(() => {
+            const latestDigest = messages.find((m) => m.type === 'digest');
+            if (!latestDigest) {
+              return (
+                <p className="text-caption text-muted">
+                  No scribe digest posted yet. Run a blinded coordinator cycle or post a `digest` envelope to synthesize campaign state.
+                </p>
+              );
+            }
+            return (
+              <div className="text-caption space-y-1">
+                <div className="font-code text-muted">{latestDigest.author} · {latestDigest.message_id.slice(0, 12)}</div>
+                {latestDigest.reason && <div className="text-text">{latestDigest.reason}</div>}
+                {latestDigest.body && Object.keys(latestDigest.body).length > 0 && (
+                  <pre className="max-h-24 overflow-auto rounded-chip bg-field border border-border p-1.5 font-code text-muted">
+                    {JSON.stringify(latestDigest.body, null, 2)}
+                  </pre>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        <div className="rounded-row border border-border bg-card p-3 space-y-1.5" data-testid="lab-worker-health">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-label font-semibold text-text">Background Worker Health</span>
+            {(() => {
+              const supported = new Set(workerHealth?.registered_types ?? ['review_followup', 'qec_schedule_rank']);
+              const unsupported = workerHealth?.unsupported_queued ?? tasks.filter((t) => t.status === 'queued' && !supported.has(t.task_type)).length;
+              return (
+                <Badge tone={unsupported > 0 ? 'danger' : 'success'}>
+                  {unsupported > 0 ? `${unsupported} unsupported queued` : 'executors healthy'}
+                </Badge>
+              );
+            })()}
+          </div>
+          <div className="text-caption font-code text-muted space-y-0.5">
+            <div>executors: {(workerHealth?.registered_types ?? ['review_followup', 'qec_schedule_rank']).join(', ')}</div>
+            <div>
+              queue: {tasks.filter((t) => t.status === 'queued').length} queued · {tasks.filter((t) => t.status === 'leased').length} leased · {tasks.filter((t) => t.status === 'completed').length} completed · {tasks.filter((t) => t.status === 'failed').length} failed
+            </div>
+            {workerHealth && typeof workerHealth.oldest_queued_age_s === 'number' && workerHealth.oldest_queued_age_s > 0 && (
+              <div>oldest queued age: {Math.round(workerHealth.oldest_queued_age_s)}s</div>
+            )}
+          </div>
+        </div>
+      </div>
+
       {cycleReport && (
         <div className="rounded-row border border-info-edge bg-info-wash p-3 space-y-1 text-caption font-code" data-testid="lab-cycle-report">
           <div className="font-semibold text-info-ink">Latest Coordinator Cycle Digest</div>
@@ -509,6 +581,19 @@ export function BlackboardLabView({ sessionId }: { sessionId: string | null }) {
                 )}
                 {approvingMsgId === m.message_id && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border text-caption">
+                    {settledRefs.length > 0 && (
+                      <Select
+                        label="Pick settled run"
+                        hideLabel
+                        value=""
+                        onChange={(e) => { if (e.target.value) setApprovalEvidenceInput(e.target.value); }}
+                        options={[
+                          { value: '', label: `Pick settled run (${settledRefs.length})…` },
+                          ...settledRefs.map((r) => ({ value: r.id, label: r.label })),
+                        ]}
+                        className="w-52"
+                      />
+                    )}
                     <Field
                       label="Grounding evidence artifact / run ID"
                       hideLabel

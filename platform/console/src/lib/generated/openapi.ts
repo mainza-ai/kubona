@@ -1660,6 +1660,24 @@ export type BibliographyDelete = {
   "deleted": boolean;
 };
 
+export type JobsAnnotationsList = {
+  "annotations": unknown[];
+};
+
+export type JobsAnnotationsCreate = {
+  "annotation": unknown;
+};
+
+export type OpsLabWorker = {
+  "ok": boolean;
+  "worker_id"?: string;
+  "executors"?: string[];
+  "counts"?: unknown;
+  "queued_by_type"?: unknown;
+  "unsupported_queued"?: number;
+  "oldest_queued_age_s"?: number;
+};
+
 export type ApiOperationResponse = {
   appendLedgerEvent: LedgerAppend;
   appendQecNotebook: QecNotebookAppend;
@@ -1684,6 +1702,7 @@ export type ApiOperationResponse = {
   closeObligation: ObligationsClose;
   collapseHypothesis: HypothesesCollapse;
   createCustomAgent: AgentOne;
+  createJobAnnotation: JobsAnnotationsCreate;
   createLab: Lab;
   createLabKnowledge: LabKnowledgeCreate;
   createManuscript: ManuscriptsCreate;
@@ -1740,6 +1759,7 @@ export type ApiOperationResponse = {
   fetchFormalVerifications: FormalList;
   fetchHypotheses: HypothesesList;
   fetchJob: Job;
+  fetchJobAnnotations: JobsAnnotationsList;
   fetchJobsResult: JobsList;
   fetchLLMEvalStatus: LlmEvalStatus;
   fetchLLMModels: LlmModels;
@@ -1749,6 +1769,7 @@ export type ApiOperationResponse = {
   fetchLabDisputes: QecDisputesList;
   fetchLabKnowledge: LabKnowledgeList;
   fetchLabTasks: LabTasksList;
+  fetchLabWorkerHealth: OpsLabWorker;
   fetchLabs: LabsList;
   fetchLatestPrediction: VaultLatest;
   fetchLedgerExport: LedgerExportDocument;
@@ -1953,6 +1974,7 @@ export const API_OPERATIONS = {
   closeObligation: { method: "post", path: "/api/obligations/{id}", response: "obligations.close" },
   collapseHypothesis: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/{id}/collapse", response: "hypotheses.collapse" },
   createCustomAgent: { method: "post", path: "/api/agents/custom", response: "agent.one" },
+  createJobAnnotation: { method: "post", path: "/api/sessions/{sessionId}/jobs/{jobId}/annotations", response: "jobs.annotations.create" },
   createLab: { method: "post", path: "/api/tenants", response: "lab" },
   createLabKnowledge: { method: "post", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.create" },
   createManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts", response: "manuscripts.create" },
@@ -2009,6 +2031,7 @@ export const API_OPERATIONS = {
   fetchFormalVerifications: { method: "get", path: "/api/sessions/{sessionId}/formal-verifications", response: "formal.list" },
   fetchHypotheses: { method: "get", path: "/api/sessions/{sessionId}/hypotheses", response: "hypotheses.list" },
   fetchJob: { method: "get", path: "/api/jobs/{id}", response: "job" },
+  fetchJobAnnotations: { method: "get", path: "/api/sessions/{sessionId}/jobs/{jobId}/annotations", response: "jobs.annotations.list" },
   fetchJobsResult: { method: "get", path: "/api/jobs", response: "jobs.list" },
   fetchLLMEvalStatus: { method: "get", path: "/api/evals/llm", response: "llm.eval.status" },
   fetchLLMModels: { method: "get", path: "/api/llm/models", response: "llm.models" },
@@ -2018,6 +2041,7 @@ export const API_OPERATIONS = {
   fetchLabDisputes: { method: "get", path: "/api/qec/disputes", response: "qec.disputes.list" },
   fetchLabKnowledge: { method: "get", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.list" },
   fetchLabTasks: { method: "get", path: "/api/lab/tasks", response: "lab.tasks.list" },
+  fetchLabWorkerHealth: { method: "get", path: "/api/ops/lab-worker", response: "ops.lab_worker" },
   fetchLabs: { method: "get", path: "/api/tenants", response: "labs.list" },
   fetchLatestPrediction: { method: "get", path: "/api/vault/predictions/latest", response: "vault.latest" },
   fetchLedgerExport: { method: "post", path: "/api/ledger/export", response: "ledger.export.document" },

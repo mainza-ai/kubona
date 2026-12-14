@@ -436,6 +436,12 @@ export function EpistemicTribunalRoom({
     return acc;
   }, []) : roundTurns;
 
+  const scoutTurn = turns?.find((t) => t.role.toLowerCase().includes('scout'));
+  const criticTurn = turns?.find((t) => t.role.toLowerCase().includes('disconfirmation'));
+  const scoutModelKey = scoutTurn?.llm?.model ? `${scoutTurn.llm.provider ?? ''}:${scoutTurn.llm.model}` : '';
+  const criticModelKey = criticTurn?.llm?.model ? `${criticTurn.llm.provider ?? ''}:${criticTurn.llm.model}` : '';
+  const monoModelWarning = Boolean(scoutModelKey && criticModelKey && scoutModelKey === criticModelKey);
+
   return (
     <div className="space-y-6">
       {/* Header & Chamber Overview */}
@@ -565,6 +571,14 @@ export function EpistemicTribunalRoom({
       {synthNotice && (
         <div className="rounded-row border border-info-edge bg-info-wash px-4 py-2 text-label text-info-ink" role="status">
           {synthNotice}
+        </div>
+      )}
+      {monoModelWarning && (
+        <div className="rounded-row border border-warning-edge bg-warning-wash px-4 py-2 text-caption text-warning-ink flex items-center gap-2" role="status">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>
+            Mono-model deliberation advisory: Ansatz Scout and Disconfirmation Officer both ran on <code className="font-mono">{scoutModelKey}</code>. Assign distinct models in Sovereign Settings for independent adversarial scrutiny.
+          </span>
         </div>
       )}
 

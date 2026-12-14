@@ -118,8 +118,9 @@ export function AppearanceSettings() {
       </div>
 
       <div className="flex flex-wrap gap-6 pt-1">
-        <label className="k-choice k-toggle cursor-pointer">
+        <label htmlFor="appearance-contrast" className="k-choice k-toggle cursor-pointer">
           <input
+            id="appearance-contrast"
             type="checkbox"
             className="k-choice-input"
             checked={prefs.contrast}
@@ -129,8 +130,9 @@ export function AppearanceSettings() {
           <span>Increase contrast</span>
         </label>
 
-        <label className="k-choice k-toggle cursor-pointer">
+        <label htmlFor="appearance-reduce-motion" className="k-choice k-toggle cursor-pointer">
           <input
+            id="appearance-reduce-motion"
             type="checkbox"
             className="k-choice-input"
             checked={prefs.reduceMotion}

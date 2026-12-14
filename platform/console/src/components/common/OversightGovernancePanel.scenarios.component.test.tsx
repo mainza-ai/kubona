@@ -117,7 +117,8 @@ describe('OversightGovernancePanel', () => {
     expect(text).toContain('policy is append-only');
     expect(text).toContain('Science Ops Telemetry');
     expect(text).toContain('active missions');
-    expect(text).toContain('{"running":3}');
+    expect(text).toContain('running');
+    expect(text).toContain('3');
   });
 
   it('renders nothing without a session', async () => {

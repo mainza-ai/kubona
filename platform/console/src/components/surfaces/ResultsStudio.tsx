@@ -952,7 +952,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
                 Literature Workspace (arXiv, OpenAlex &amp; Lacuna — filter, BibTeX &amp; cite in draft)
               </summary>
               <div className="mt-4">
-                <LiteraturePanel initialQuery={target} sessionId={sessionId} />
+                <LiteraturePanel initialQuery={target === 'unrecorded target' ? '' : target} sessionId={sessionId} />
               </div>
             </details>
             <details
@@ -1237,7 +1237,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
           )}
 
           {activeTab === 'literature' && (
-            <LiteraturePanel initialQuery={target} sessionId={sessionId ?? null} />
+            <LiteraturePanel initialQuery={target === 'unrecorded target' ? '' : target} sessionId={sessionId ?? null} />
           )}
 
           {activeTab === 'pipeline' && (

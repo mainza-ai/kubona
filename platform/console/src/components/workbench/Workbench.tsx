@@ -1336,6 +1336,11 @@ export const Workbench = React.memo(React.forwardRef<WorkbenchHandle, Props>(fun
       return;
     }
     event.stopPropagation();
+    const additive = Boolean(event.shiftKey || event.metaKey || event.ctrlKey);
+    if (additive) {
+      selectObject(object, true);
+      return;
+    }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const group = selected.includes(object.id) ? selected : [object.id];
     if (!selected.includes(object.id)) selectObject(object, false);

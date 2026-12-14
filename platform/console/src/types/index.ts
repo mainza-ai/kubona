@@ -63,6 +63,8 @@ export interface TribunalTurn {
   timestamp?: string;
   /** Debate round; absent on legacy transcripts, inferred from turn_index. */
   round?: number;
+  /** Optional LLM provenance metadata recorded on server-sealed turns. */
+  llm?: { provider?: string; model?: string };
 }
 
 export interface TribunalResult {

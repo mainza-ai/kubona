@@ -5,10 +5,12 @@ import { acceptWrite, newWriteRequestId, settleWrite, writeSettlementLabel, IDLE
 import { Zap, Play, Ban, RefreshCw, Receipt, FlaskConical, Upload, Download } from 'lucide-react';
 import {
   submitQuantumJob,
+  fetchCapabilities,
   fetchQuantumJob,
   cancelQuantumJob,
   fetchLedgerExport,
   fetchJobs,
+  type CapabilitiesPayload,
 } from '@/lib/api';
 import type { Job } from '@/types';
 import { CryptographicMandateCardWidget } from '@/components/widgets/CryptographicMandateCardWidget';
@@ -54,10 +56,26 @@ export function QuantumDispatch({
   const backends = quantumSettings?.backends ?? [];
   const defaultProvider = typeof quantumSettings?.settings?.default_backend === 'string' ? quantumSettings.settings.default_backend : 'local-simulator';
   const [providerDraft, setProvider] = useState('');
-  // F-22: route the estimate through a configured per-harness backend.
+  // F-22: route the estimate through a configured per-harness backend or declared capability harness.
   const harnessMap = (quantumSettings?.settings?.harness_backends ?? {}) as Record<string, string>;
+  const [declaredHarnesses, setDeclaredHarnesses] = useState<string[]>([]);
   const [harness, setHarness] = useState('');
+  const [mitigationAdvisor, setMitigationAdvisor] = useState<'AUTO' | 'NONE' | 'CDR' | 'VNCDR' | 'VD_M3' | 'EV_M3' | 'ZNE'>('AUTO');
+  const [enforcePowerGate, setEnforcePowerGate] = useState(true);
   const provider = providerDraft || defaultProvider;
+  useEffect(() => {
+    let live = true;
+    fetchCapabilities()
+      .then((caps: CapabilitiesPayload | null) => {
+        if (!live || !Array.isArray(caps?.harnesses)) return;
+        const names = caps.harnesses
+          .map((h) => (typeof h === 'string' ? h : typeof h === 'object' && h && 'name' in h ? String((h as { name?: unknown }).name ?? '') : ''))
+          .filter(Boolean);
+        setDeclaredHarnesses(names);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
   const [qasm, setQasm] = useState(BELL_QASM);
   const [shots, setShots] = useState(1024);
   const [jurisdictions, setJurisdictions] = useState('US, UK, EU, CA, DE');
@@ -417,10 +435,41 @@ export function QuantumDispatch({
             className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
           >
             <option value="">No harness override</option>
-            {Object.entries(harnessMap).map(([name, backend]) => (
-              <option key={name} value={name}>{name} → {backend}</option>
-            ))}
+            {Array.from(new Set([...Object.keys(harnessMap), ...declaredHarnesses])).map((name) => {
+              const mapped = harnessMap[name];
+              return (
+                <option key={name} value={name}>
+                  {mapped ? `${name} → ${mapped}` : `${name} (default: ${defaultProvider})`}
+                </option>
+              );
+            })}
           </select>
+        </label>
+        <label className="block text-label font-mono text-label-secondary space-y-1.5">
+          <span className="uppercase tracking-wider text-[12px]">Mitigation Advisor</span>
+          <select
+            aria-label="Mitigation Advisor"
+            value={mitigationAdvisor}
+            onChange={(e) => setMitigationAdvisor(e.target.value as typeof mitigationAdvisor)}
+            className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
+          >
+            <option value="AUTO">AUTO (Autonomous QEM Advisor)</option>
+            <option value="NONE">None (raw shots)</option>
+            <option value="CDR">CDR (ISA Virtual-RZ)</option>
+            <option value="VNCDR">vnCDR (Variable-Noise CDR)</option>
+            <option value="VD_M3">VD + M3 (Virtual Distillation + M3)</option>
+            <option value="EV_M3">EV + M3 (Echo Verification + M3)</option>
+            <option value="ZNE">ZNE (Stratified All-Gate Folding)</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-label font-mono text-label-secondary md:col-span-2">
+          <input
+            type="checkbox"
+            checked={enforcePowerGate}
+            onChange={(e) => setEnforcePowerGate(e.target.checked)}
+            className="rounded border-border"
+          />
+          <span>Enforce pre-dispatch Statistical Power Gate (blocks underpowered shot budgets before spend)</span>
         </label>
         <label className="block text-label font-mono text-label-secondary space-y-1.5">
           <span className="uppercase tracking-wider text-[12px]">Backend</span>

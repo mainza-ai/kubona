@@ -688,6 +688,80 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/jobs/{jobId}/annotations": {
+      "post": {
+        "operationId": "createJobAnnotation",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: jobs.annotations.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/jobs.annotations.create"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchJobAnnotations",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: jobs.annotations.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/jobs.annotations.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tenants": {
       "post": {
         "operationId": "createLab",
@@ -2968,6 +3042,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/qec.disputes.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/lab-worker": {
+      "get": {
+        "operationId": "fetchLabWorkerHealth",
+        "tags": [
+          "ops"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: ops.lab_worker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ops.lab_worker"
                 }
               }
             }
@@ -12087,6 +12181,55 @@
           },
           "deleted": {
             "type": "boolean"
+          }
+        }
+      },
+      "jobs.annotations.list": {
+        "type": "object",
+        "required": [
+          "annotations"
+        ],
+        "properties": {
+          "annotations": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "jobs.annotations.create": {
+        "type": "object",
+        "required": [
+          "annotation"
+        ],
+        "properties": {
+          "annotation": {}
+        }
+      },
+      "ops.lab_worker": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "executors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {},
+          "queued_by_type": {},
+          "unsupported_queued": {
+            "type": "number"
+          },
+          "oldest_queued_age_s": {
+            "type": "number"
           }
         }
       }

@@ -2748,6 +2748,58 @@ export async function submitQuantumJob(
   }
 }
 
+export interface JobAnnotationRecord {
+  annotation_id: string;
+  session_id: string;
+  job_id: string;
+  author: string;
+  body: string;
+  status: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export async function fetchJobAnnotations(sessionId: string, jobId: string): Promise<JobAnnotationRecord[]> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}/annotations`,
+      { cache: 'no-store', headers: authHeaders() },
+    );
+    if (!res.ok) return [];
+    const data = contract('jobs.annotations.list', await res.json()) as { annotations?: JobAnnotationRecord[] };
+    return Array.isArray(data.annotations) ? data.annotations : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createJobAnnotation(
+  sessionId: string,
+  jobId: string,
+  body: string,
+  author = 'researcher',
+): Promise<{ ok: true; annotation: JobAnnotationRecord } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}/annotations`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ body, author, status: 'open' }),
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as { annotation?: JobAnnotationRecord; message?: string; error?: string };
+    if (!res.ok || !data.annotation) {
+      return { ok: false, error: String(data.message ?? data.error ?? `HTTP ${res.status}`) };
+    }
+    const checked = contract('jobs.annotations.create', data) as { annotation: JobAnnotationRecord };
+    return { ok: true, annotation: checked.annotation };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
 export async function fetchQuantumJob(jobId: string): Promise<Record<string, unknown> | null> {
   try {
     return (await requestOperation('fetchQuantumJob', { params: { id: jobId } })) as Record<string, unknown>;
@@ -6776,6 +6828,31 @@ export async function postLabBoardMessage(
   }
 }
 
+export interface LabWorkerHealthRecord {
+  ok?: boolean;
+  running?: boolean;
+  registered_types?: string[];
+  queued_tasks?: number;
+  queued_by_type?: Record<string, number>;
+  unsupported_queued?: number;
+  oldest_queued_age_s?: number;
+  worker?: Record<string, unknown>;
+}
+
+export async function fetchLabWorkerHealth(): Promise<LabWorkerHealthRecord | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/ops/lab-worker`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return null;
+    const data = contract('ops.lab_worker', await res.json()) as LabWorkerHealthRecord;
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLabTasks(params: {
   session_id?: string;
   campaign_id?: string;
@@ -7132,7 +7209,7 @@ export async function saveSessionMission(
 export async function runMissionAction(
   sessionId: string,
   missionId: string,
-  action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint' | 'clone',
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint' | 'clone' | 'retry',
   body?: Record<string, unknown>,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {

@@ -46,16 +46,16 @@ export const LADDER = {
     trackOn: 0.66, ink: 1, // overlays are white in dark
   },
   light: {
-    chroma: 0.0065,
-    canvas: 0.972, chrome: 0.940, surface: 1, raised: 1, elev: 0.968, float: 1,
-    text: 0.195, label: 0.38,
-    lit: 0.25, litHover: 0.315, onLit: 1,
-    trackOn: 0.5, track: 0.885, ink: 0.195, // overlays are neutral ink in light
+    chroma: 0.005,
+    canvas: 0.985, chrome: 0.962, surface: 1, raised: 1, elev: 0.98, float: 1,
+    text: 0.16, label: 0.28,
+    lit: 0.22, litHover: 0.29, onLit: 1,
+    trackOn: 0.48, track: 0.885, ink: 0.16, // overlays are crisp dark ink in light
   },
 };
 
 /** Text alpha over the ladder (muted / faint). Verified >= 4.5:1 below. */
-export const TEXT_ALPHA = { dark: { muted: 0.74, faint: 0.64 }, light: { muted: 0.80, faint: 0.72 } };
+export const TEXT_ALPHA = { dark: { muted: 0.74, faint: 0.64 }, light: { muted: 0.86, faint: 0.78 } };
 
 /**
  * One geometric alpha ladder for every overlay fill, hairline and shadow:

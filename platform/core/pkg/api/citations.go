@@ -45,6 +45,9 @@ type CitationReport struct {
 
 var (
 	citationMarkRe = regexp.MustCompile(`\[o(\d{1,6})\]`)
+	uuidRe         = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	hexIDRe        = regexp.MustCompile(`(?i)\b(?:sha256:|qec_|claim_|disp_|ms_|mis_|bb_|task_|plan_|hyp_|ob_|cs_|kn_|run-|prereg_|eig_|cp_|stp_)[0-9a-z_-]{5,}\b`)
+	isoDateRe      = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b`)
 	numberRe       = regexp.MustCompile(`-?\d+(?:\.\d+)?`)
 	fenceRe        = regexp.MustCompile("(?s)```.*?```")
 )
@@ -169,10 +172,13 @@ func CheckCitationsWithEvidence(reply string, observations []ToolObservation, se
 	}
 	// Fenced code is machine text (QASM), not a numeric claim.
 	scanned := fenceRe.ReplaceAllString(reply, " ")
-	// Mask citation marks so their digits are not read as prose numbers.
-	masked := citationMarkRe.ReplaceAllStringFunc(scanned, func(mark string) string {
-		return strings.Repeat(" ", len(mark))
-	})
+	// Mask citation marks, UUIDs, prefixed ledger/receipt IDs, and ISO timestamps
+	// so identifier digits are never falsely flagged as unverified numeric claims.
+	maskWithSpaces := func(s string) string { return strings.Repeat(" ", len(s)) }
+	masked := citationMarkRe.ReplaceAllStringFunc(scanned, maskWithSpaces)
+	masked = uuidRe.ReplaceAllStringFunc(masked, maskWithSpaces)
+	masked = hexIDRe.ReplaceAllStringFunc(masked, maskWithSpaces)
+	masked = isoDateRe.ReplaceAllStringFunc(masked, maskWithSpaces)
 	for _, loc := range numberRe.FindAllStringIndex(masked, -1) {
 		if len(report.Claims) >= citationMaxClaims {
 			break

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { SurfaceLoading } from '@/components/shell/SurfaceLoading';
-import { Sparkles, Plus, Zap, Info, HelpCircle, Trash2, Clock, X, Pencil, Archive } from 'lucide-react';
+import { Plus, Zap, Info, HelpCircle, Trash2, Clock, X, Pencil, Archive } from 'lucide-react';
 import { Session, LedgerEvent, RunPhase, ProbeId } from '@/types';
 import { fetchSessionsResult, fetchSession, createSession, deleteSession, updateSession, settleSessionLoops, createTask, createTasksBatch, updateTaskStatus, closeObligation, fetchLoopsResult, fetchEventsResult, fetchCampaignState, authWhoami, fetchAccess, wasRecentAuthFailure, hasOperatorBearer, type AccessState, ApiFailureError, API_BASE, CONSOLE_WORKBENCH_ENABLED, authHeaders, configureApiBase, apiFetch } from '@/lib/api';
 import { useJobsProjection } from '@/domain/useJobsProjection';
@@ -130,6 +130,7 @@ export default function Home() {
   // Sovereign shell state
   const [surface, setSurface] = useState<DockSurface>('arena');
   const [arenaView, setArenaView] = useState<ArenaView>('workbench');
+  const [arenaHardwareMode, setArenaHardwareMode] = useState<'fleet' | 'dispatch'>('fleet');
   const [workbenchEnabled, setWorkbenchEnabled] = useState(true);
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [proofsTab, setProofsTab] = useState<ProofsTab>('manuscripts');
@@ -1409,7 +1410,7 @@ export default function Home() {
       <div
         role="group"
         aria-label={label}
-        className="bg-float border border-border-strong rounded-card sm:rounded-capsule p-1 flex flex-wrap items-center justify-center max-w-full shadow-[var(--shadow-float)]"
+        className="bg-float border border-border-strong rounded-capsule p-1 flex flex-nowrap overflow-x-auto lg:flex-wrap lg:justify-center items-center max-w-full shadow-[var(--shadow-float)]"
       >
         {options.map((o, i) => (
           <React.Fragment key={o.id}>
@@ -1874,6 +1875,8 @@ export default function Home() {
             statusText={runStatusText}
             mode={access?.mode}
             onOpenCampaigns={() => setShowCampaignMenu((value) => !value)}
+            onOpenInspector={() => openInspector('details')}
+            inspectorOpen={inspectorOpen}
           />
         )}
         {surface === 'arena' && (
@@ -1960,14 +1963,48 @@ export default function Home() {
               </ErrorBoundary>
             )}
             {arenaView === 'hardware-qpu' && !moleculeObjectViewOpen && (
-              // G-01 decision: this is the COMPACT Fleet view inside the Arena;
-              // the full Fleet Radar lives at Operations → Fleet (one canonical
-              // route, the ?surface=fleet alias redirects there).
+              // G-01 decision: Arena Hardware QPU offers both compact Fleet Radar
+              // and direct Human Dispatch / Dry-Run Estimator without leaving Arena.
               <div className="h-full overflow-y-auto overscroll-contain p-4 sm:p-6">
-                <div className="max-w-6xl mx-auto">
-                  <ErrorBoundary key="arena-fleet" label="Hardware Fleet" isolate>
-                    <FleetRadar campaign={campaign} />
-                  </ErrorBoundary>
+                <div className="max-w-6xl mx-auto space-y-4">
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Hardware QPU view">
+                    <button
+                      type="button"
+                      aria-pressed={arenaHardwareMode === 'fleet'}
+                      onClick={() => setArenaHardwareMode('fleet')}
+                      className={`px-3 py-1.5 rounded-control-compact text-label font-medium border transition ${
+                        arenaHardwareMode === 'fleet'
+                          ? 'bg-accent text-on-accent border-accent'
+                          : 'bg-fill text-label-secondary border-border hover:text-text'
+                      }`}
+                    >
+                      Fleet Radar
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={arenaHardwareMode === 'dispatch'}
+                      onClick={() => setArenaHardwareMode('dispatch')}
+                      className={`px-3 py-1.5 rounded-control-compact text-label font-medium border transition ${
+                        arenaHardwareMode === 'dispatch'
+                          ? 'bg-accent text-on-accent border-accent'
+                          : 'bg-fill text-label-secondary border-border hover:text-text'
+                      }`}
+                    >
+                      Human Dispatch &amp; Dry-Run
+                    </button>
+                  </div>
+                  {arenaHardwareMode === 'fleet' ? (
+                    <ErrorBoundary key="arena-fleet" label="Hardware Fleet" isolate>
+                      <FleetRadar campaign={campaign} />
+                    </ErrorBoundary>
+                  ) : (
+                    <ErrorBoundary key="arena-dispatch" label="Quantum Dispatch" isolate>
+                      <QuantumDispatch
+                        sessionId={currentSessionId || null}
+                        tenantId={sessions.find((s) => s.id === currentSessionId)?.tenant_id}
+                      />
+                    </ErrorBoundary>
+                  )}
                 </div>
               </div>
             )}
@@ -2322,20 +2359,6 @@ export default function Home() {
           />
         }
       />
-      {!inspectorOpen && surface !== 'arena' && (
-        <button
-          onClick={() => { openInspector('details'); }}
-          className="fixed bottom-10 right-3 sm:bottom-12 sm:right-6 z-40 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-capsule bg-float border border-accent-edge hover:bg-fill-hover text-text shadow-[var(--shadow-float)] flex items-center space-x-2 group transition-colors duration-200"
-          title={`Open Inspector (${SHORTCUTS.copilot})`}
-        >
-          <div className="relative">
-            <Sparkles className="w-4 h-4 text-accent-ink" />
-            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-capsule bg-success" />
-          </div>
-          <span className="text-label font-semibold text-label-secondary group-hover:text-text">Inspector</span>
-          <span className="hidden sm:inline-flex"><KeyHint>{SHORTCUTS.copilot}</KeyHint></span>
-        </button>
-      )}
       <Dialog
         open={Boolean(liftedObject)}
         onClose={() => setLiftedObject(null)}

@@ -1064,6 +1064,18 @@ export const RESPONSE_SCHEMAS = {
   'bibliography.list': obj({ ok: bool, session_id: str, count: num, entries: arr(any) }, ['ok', 'entries']),
   'bibliography.save': obj({ ok: bool, entry: any }, ['ok', 'entry']),
   'bibliography.delete': obj({ ok: bool, entry_id: str, deleted: bool }, ['ok', 'deleted']),
+  // E-12 / K-07: Job annotations & background lab worker health
+  'jobs.annotations.list': obj({ annotations: arr(any) }, ['annotations']),
+  'jobs.annotations.create': obj({ annotation: any }, ['annotation']),
+  'ops.lab_worker': obj({
+    ok: bool,
+    worker_id: str,
+    executors: arr(str),
+    counts: any,
+    queued_by_type: any,
+    unsupported_queued: num,
+    oldest_queued_age_s: num,
+  }, ['ok']),
 } satisfies Record<string, ResponseSchema>;
 
 export type ContractName = keyof typeof RESPONSE_SCHEMAS;

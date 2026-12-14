@@ -531,16 +531,16 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 	bondDist := spec.BondDist
 	target := fmt.Sprintf("%s Ground State VQE (R=%.4f A)", mol, bondDist)
 	fciAnchor := FCIAnchorLabel(spec.FCI)
-	qasm := "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\n"
+	qasm := "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[2];\nx q[0];\nry(0.22) q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\n"
 	budget := "$0.00 (Local Simulator)"
 	tier := "Local Simulator (qiskit-aer-simulator)"
 
 	if mol == "LiH" {
-		target = "LiH Ground State VQE (R=1.595 A)"
-		qasm = "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[4];\ncreg c[4];\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\nmeasure q[2] -> c[2];\n"
+		target = "LiH Ground State VQE (R=1.5957 A)"
+		qasm = "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[4];\ncreg c[4];\nx q[0];\nx q[1];\nry(0.18) q[0];\nry(0.12) q[2];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[2], q[3];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\nmeasure q[2] -> c[2];\nmeasure q[3] -> c[3];\n"
 	} else if mol == "BeH2" {
-		target = "BeH2 Linear Ground State VQE (R=1.33 A)"
-		qasm = "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[6];\ncreg c[6];\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[2], q[3];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\nmeasure q[2] -> c[2];\nmeasure q[3] -> c[3];\n"
+		target = "BeH2 Linear Ground State VQE (R=1.3300 A)"
+		qasm = "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[6];\ncreg c[6];\nx q[0];\nx q[1];\nry(0.15) q[0];\nry(0.15) q[2];\nry(0.10) q[4];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[2], q[3];\ncx q[3], q[4];\ncx q[4], q[5];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\nmeasure q[2] -> c[2];\nmeasure q[3] -> c[3];\nmeasure q[4] -> c[4];\nmeasure q[5] -> c[5];\n"
 	}
 
 	// 1. Compute genuine PySCF ab-initio classical anchor via bridge
@@ -912,7 +912,7 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		escapedQASM := strings.ReplaceAll(qasm, "\n", "\\n")
 		turn4Prompt, breached4 := projectTurn(4, "turn-4 scribe", []string{
 			fmt.Sprintf("Prior evidence:\n%s\n%s\n%s", Summarize(ev1, 1500), Summarize(ev2, 1500), Summarize(ev3, 1500)),
-			fmt.Sprintf("Synthesize tribunal debate for %s. Collapsed credibility wavefunction P_corr = 90.25%%. Output an AP2 mandate proposal with a JSON proposal block formatted as ```json_proposal {\"target\": \"%s\", \"molecule\": \"%s\", \"spend_estimate\": \"%s\", \"recommended_tier\": \"%s\", \"classical_anchor\": \"%s\", \"qasm\": \"%s\"} ```. Tag every verdict claim on its own line outside the proposal block: 'seen:' with a citation (file:offset, symbol, ledger entry hash, or record id), 'inferred:' for conclusions, 'unknown:' for unestablished facts (never assert absence). Do not call tools in this turn; use the supplied evidence.", target, target, mol, budget, tier, fciAnchor, escapedQASM),
+			fmt.Sprintf("Synthesize tribunal debate for %s. Collapsed credibility wavefunction P_corr = 90.25%%. Output an AP2 mandate proposal with a JSON proposal block formatted as ```json_proposal {\"target\": \"%s\", \"molecule\": \"%s\", \"spend_estimate\": \"%s\", \"recommended_tier\": \"%s\", \"classical_anchor\": \"%s\", \"qasm\": \"%s\"} ``` (keep the qasm field aligned with the deliberated molecule/qubit count from Turn 1). Tag every verdict claim on its own line outside the proposal block: 'seen:' with a citation (file:offset, symbol, ledger entry hash, or record id), 'inferred:' for conclusions, 'unknown:' for unestablished facts (never assert absence). Do not call tools in this turn; use the supplied evidence.", target, target, mol, budget, tier, fciAnchor, escapedQASM),
 		})
 		scribeContent = fmt.Sprintf("Tribunal synthesis failed for %s (LLM unavailable — review_failed; no consensus reached, no credibility collapse).\n\n```json_proposal\n{\n  \"target\": \"%s\",\n  \"molecule\": \"%s\",\n  \"spend_estimate\": \"%s\",\n  \"recommended_tier\": \"%s\",\n  \"classical_anchor\": \"%s\",\n  \"qasm\": \"%s\"\n}\n```\nseen: unauthored fallback proposal shell only (review_failed — zero turns LLM-authored).\ninferred: no consensus reached and no credibility collapse occurred.\nunknown: live ab-initio anchor status; hardware noise on the target backend; LLM-authored specialist reviews.", target, target, mol, budget, tier, fciAnchor, escapedQASM)
 		var llmMeta4 *llm.InvocationMeta

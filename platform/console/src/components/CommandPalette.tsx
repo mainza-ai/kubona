@@ -164,7 +164,7 @@ export function CommandPalette({
     },
     {
       id: 'research',
-      title: 'Research Evidence (PRA-01..24 Kernel & Python Workers)',
+      title: 'Research Evidence, Pipeline (Hypotheses/Plans) & Literature',
       category: 'Proofs & Evidence',
       shortcut: undefined,
       icon: FlaskConical,

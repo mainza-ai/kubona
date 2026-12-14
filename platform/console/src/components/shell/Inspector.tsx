@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CampaignState, Task, Job } from '@/types';
 import type { WorkbenchObject } from '@/components/workbench/workbench-model';
-import { cancelQuantumJob, jobStatusLabel } from '@/lib/api';
+import { cancelQuantumJob, createJobAnnotation, fetchJobAnnotations, jobStatusLabel, type JobAnnotationRecord } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -50,6 +50,67 @@ function Fact({ label, value }: { label: string; value: string }) {
     <div className="min-w-0">
       <dt className="text-muted">{label}</dt>
       <dd className="m-0 min-w-0 font-mono text-text break-all">{value}</dd>
+    </div>
+  );
+}
+
+function JobAnnotationsPanel({ sessionId, jobId }: { sessionId: string; jobId: string }) {
+  const [items, setItems] = useState<JobAnnotationRecord[]>([]);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void fetchJobAnnotations(sessionId, jobId).then((rows) => {
+      if (live) setItems(rows);
+    });
+    return () => { live = false; };
+  }, [sessionId, jobId]);
+
+  const handleAdd = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setSaving(true);
+    setErr(null);
+    const res = await createJobAnnotation(sessionId, jobId, text);
+    setSaving(false);
+    if (!res.ok) {
+      setErr(res.error);
+      return;
+    }
+    setDraft('');
+    setItems((prev) => [res.annotation, ...prev]);
+  };
+
+  return (
+    <div className="border-t border-border pt-3 space-y-2" data-testid="job-annotations-panel">
+      <div className="text-[12px] font-semibold text-text">Scientific Annotations ({items.length})</div>
+      <div className="flex gap-1.5">
+        <input
+          type="text"
+          aria-label="Add job annotation"
+          placeholder="Record a durable note on this run…"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAdd(); } }}
+          className="flex-1 min-w-0 rounded-control-compact border border-border bg-field px-2 py-1 text-[12px] text-text"
+        />
+        <Button type="button" size="compact" variant="secondary" disabled={saving || !draft.trim()} onClick={() => void handleAdd()}>
+          {saving ? 'Saving…' : 'Annotate'}
+        </Button>
+      </div>
+      {err && <p role="alert" className="text-[12px] text-danger-ink">{err}</p>}
+      {items.length > 0 && (
+        <ul className="space-y-1.5 text-[12px]">
+          {items.map((a) => (
+            <li key={a.annotation_id} className="rounded-control border border-border bg-card px-2 py-1.5 space-y-0.5">
+              <div className="text-text">{a.body}</div>
+              <div className="font-mono text-[11px] text-muted">{a.author} · {a.status}</div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -227,6 +288,9 @@ export const Inspector = React.memo(function Inspector({
                       return <Button type="button" size="compact" variant="ghost" onClick={() => onTaskStatus(task.id, next)}>{next === 'done' ? 'Mark done' : 'Reopen task'}</Button>;
                     })()}
                   </div>
+                  {selectedObject.ref?.domain === 'job' && campaign?.session_id && (
+                    <JobAnnotationsPanel sessionId={campaign.session_id} jobId={selectedObject.ref.id} />
+                  )}
                 </>
               ) : campaign ? (
                 <>

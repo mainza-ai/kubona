@@ -10,6 +10,7 @@ import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { TextArea } from '@/components/ui/Forms';
 import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
+import { fmtFixed } from '@/lib/guards';
 
 // Wave-3 code-split: three.js + EXR must not load on first paint for users
 // who never open 3D. The observatory (SpatialCanvas3D, which statically
@@ -795,6 +796,43 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
         </div>
       )}
 
+      {/* Top 3-Depth Progressive Disclosure Switcher (always visible above fold) */}
+      {canvasMode === 'workbench' && (
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div role="group" aria-label="Workbench depth" className="flex items-center p-1 rounded-card bg-surface border border-border shadow-inner">
+            {([
+              [1, '1. Physical System'],
+              [2, '2. Quantum Circuit'],
+              [3, '3. Exact Integrals'],
+            ] as const).map(([depth, label]) => (
+              <button
+                key={depth}
+                type="button"
+                aria-pressed={disclosureDepth === depth}
+                onClick={() => setDisclosureDepth(depth)}
+                className={`px-3.5 py-1.5 rounded-row text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
+                  disclosureDepth === depth
+                    ? 'bg-fill-hover text-text shadow-sm font-semibold'
+                    : 'text-muted hover:text-text'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center space-x-4 text-label font-mono">
+            <div>
+              <span className="text-muted font-medium">Morse model at R: </span>
+              <span className="text-text font-bold">{energyCalculated.modelEnergy != null && Number.isFinite(energyCalculated.modelEnergy) ? `${energyCalculated.modelEnergy.toFixed(5)} Ha` : 'UNVERIFIED'}</span>
+            </div>
+            <div>
+              <span className="text-muted font-medium">FCI anchor: </span>
+              <span className="text-success-ink font-bold">{energyCalculated.anchorFci != null && Number.isFinite(energyCalculated.anchorFci) ? `${energyCalculated.anchorFci.toFixed(5)} Ha` : 'UNVERIFIED'}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Central Living Discovery Stage (Depth 1: The Molecular Target) */}
       {canvasMode === 'workbench' && disclosureDepth === 1 && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center my-6">
@@ -1207,54 +1245,11 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
         </div>
       )}
 
-      {/* Bottom Floating Control Pill (3-Depth Progressive Disclosure Switcher) */}
+      {/* Bottom Energy Readout Footer */}
       {canvasMode === 'workbench' && (
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-border">
-          {/* Real-time energy readouts */}
-          <div className="flex items-center space-x-6 text-label font-mono">
-            <div>
-              <span className="text-muted font-medium">Morse model at R: </span>
-              <span className="text-text font-bold">{energyCalculated.modelEnergy != null && Number.isFinite(energyCalculated.modelEnergy) ? `${energyCalculated.modelEnergy.toFixed(5)} Ha` : 'UNVERIFIED'}</span>
-            </div>
-            <div>
-              <span className="text-muted font-medium">FCI anchor: </span>
-              <span className="text-success-ink font-bold">{energyCalculated.anchorFci != null && Number.isFinite(energyCalculated.anchorFci) ? `${energyCalculated.anchorFci.toFixed(5)} Ha` : 'UNVERIFIED'}</span>
-            </div>
-          </div>
-
-          {/* 3-Depth Progressive Disclosure Segmented Switch */}
-          <div role="group" aria-label="Canvas mode" className="flex items-center p-1 rounded-card bg-surface border border-border shadow-inner">
-            <button
-              onClick={() => setDisclosureDepth(1)}
-              className={`px-3.5 py-1.5 rounded-row text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
-                disclosureDepth === 1
-                  ? 'bg-fill-hover text-text shadow-sm font-semibold'
-                  : 'text-muted hover:text-text'
-              }`}
-            >
-              1. Physical System
-            </button>
-            <button
-              onClick={() => setDisclosureDepth(2)}
-              className={`px-3.5 py-1.5 rounded-row text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
-                disclosureDepth === 2
-                  ? 'bg-fill-hover text-text shadow-sm font-semibold'
-                  : 'text-muted hover:text-text'
-              }`}
-            >
-              2. Quantum Circuit
-            </button>
-            <button
-              onClick={() => setDisclosureDepth(3)}
-              className={`px-3.5 py-1.5 rounded-row text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
-                disclosureDepth === 3
-                  ? 'bg-fill-hover text-text shadow-sm font-semibold'
-                  : 'text-muted hover:text-text'
-              }`}
-            >
-              3. Exact Integrals
-            </button>
-          </div>
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-border text-caption font-mono text-muted">
+          <span>Active view: {disclosureDepth === 1 ? '1. Physical System' : disclosureDepth === 2 ? '2. Quantum Circuit' : '3. Exact Integrals'}</span>
+          <span>Bond R = {fmtFixed(bondDistance, 4)} Å</span>
         </div>
       )}
       {disclosureDepth === 1 && Array.isArray(campaign?.pes_points) && campaign.pes_points.length > 0 && (() => {

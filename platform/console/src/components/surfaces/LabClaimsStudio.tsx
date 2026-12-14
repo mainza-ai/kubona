@@ -490,7 +490,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                   })
                   .map((c) => (
                   <tr key={c.claim_id} className="hover:bg-fill-hover text-text">
-                    <th scope="row" className="px-3 py-2 border-b border-border font-medium whitespace-nowrap">
+                    <th scope="row" className="px-3 py-2 border-b border-border font-medium min-w-[180px] max-w-[260px] break-words">
                       <div>{c.subject} · {c.predicate}</div>
                       <div className="text-muted">{c.claim_id.slice(0, 12)} · {c.polarity}</div>
                     </th>
@@ -500,7 +500,7 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                         <div className="text-muted">[{c.ci_low.toFixed(4)}, {c.ci_high.toFixed(4)}]</div>
                       )}
                     </td>
-                    <td className="px-3 py-2 border-b border-border max-w-[240px] truncate text-muted" title={JSON.stringify(c.conditions)}>
+                    <td className="px-3 py-2 border-b border-border max-w-[200px] truncate text-muted" title={JSON.stringify(c.conditions)}>
                       {JSON.stringify(c.conditions)}
                     </td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
@@ -515,8 +515,8 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                       <Badge tone={claimTone(c.status)}>{c.status}</Badge>
                       {c.superseded_by && <div className="text-muted mt-0.5">→ {c.superseded_by.slice(0, 8)}</div>}
                     </td>
-                    <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      <div className="flex gap-1">
+                    <td className="px-3 py-2 border-b border-border">
+                      <div className="flex flex-wrap gap-1">
                         {['proposed', 'executed', 'reproduced', 'contested'].includes(c.status) && (
                           <Button
                             size="compact"

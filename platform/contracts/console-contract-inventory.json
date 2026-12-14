@@ -84,6 +84,8 @@
     "hypotheses.status",
     "hypotheses.tournament",
     "job",
+    "jobs.annotations.create",
+    "jobs.annotations.list",
     "jobs.list",
     "lab",
     "lab.board.list",
@@ -155,6 +157,7 @@
     "notifications.state",
     "obligations.close",
     "obligations.open",
+    "ops.lab_worker",
     "ops.science",
     "plans.create",
     "plans.execute",
@@ -321,6 +324,8 @@
     "hypotheses.status",
     "hypotheses.tournament",
     "job",
+    "jobs.annotations.create",
+    "jobs.annotations.list",
     "jobs.list",
     "lab",
     "lab.board.list",
@@ -392,6 +397,7 @@
     "notifications.state",
     "obligations.close",
     "obligations.open",
+    "ops.lab_worker",
     "ops.science",
     "plans.create",
     "plans.execute",
@@ -612,6 +618,12 @@
       "path": "/api/agents/custom",
       "method": "POST",
       "contract": "agent.one"
+    },
+    {
+      "function": "createJobAnnotation",
+      "path": "/api/sessions/:sessionId/jobs/:jobId/annotations",
+      "method": "POST",
+      "contract": "jobs.annotations.create"
     },
     {
       "function": "createLab",
@@ -950,6 +962,12 @@
       "contract": "job"
     },
     {
+      "function": "fetchJobAnnotations",
+      "path": "/api/sessions/:sessionId/jobs/:jobId/annotations",
+      "method": "GET",
+      "contract": "jobs.annotations.list"
+    },
+    {
       "function": "fetchJobsResult",
       "path": "/api/jobs",
       "method": "GET",
@@ -1002,6 +1020,12 @@
       "path": "/api/lab/tasks",
       "method": "GET",
       "contract": "lab.tasks.list"
+    },
+    {
+      "function": "fetchLabWorkerHealth",
+      "path": "/api/ops/lab-worker",
+      "method": "GET",
+      "contract": "ops.lab_worker"
     },
     {
       "function": "fetchLabs",

@@ -422,7 +422,7 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
 
   const handleServerAction = useCallback(async (
     m: Mission,
-    action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint',
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'complete' | 'run' | 'approve' | 'step' | 'checkpoint' | 'clone' | 'retry',
     body?: Record<string, unknown>,
   ) => {
     if (!sessionId) return;
@@ -875,11 +875,43 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                     <div className="pt-1 border-t border-border space-y-1">
                       <div className="font-semibold text-text">ESTRA Checkpoints ({checkpoints.length})</div>
                       <div className="flex flex-wrap gap-1.5 font-code text-muted">
-                        {checkpoints.slice(0, 6).map((cp) => (
-                          <span key={cp.checkpoint_id} className="px-2 py-0.5 rounded-chip border border-border bg-surface">
-                            {cp.branch_label}@{cp.step_index} ({cp.checkpoint_id.slice(0, 14)})
-                          </span>
-                        ))}
+                        {checkpoints.slice(0, 6).map((cp) => {
+                          const isTerminal = m.status === 'completed' || m.status === 'failed' || m.status === 'aborted';
+                          return (
+                            <span key={cp.checkpoint_id} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-chip border border-border bg-surface">
+                              <span>{cp.branch_label}@{cp.step_index} ({cp.checkpoint_id.slice(0, 14)})</span>
+                              {(m.status === 'failed' || m.status === 'aborted') && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleServerAction(m, 'retry', { from_checkpoint: cp.checkpoint_id })}
+                                  className="rounded px-1.5 py-0.5 text-[11px] bg-info-wash text-info-ink border border-info-edge hover:opacity-90 disabled:opacity-40"
+                                >
+                                  Retry from cp
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={busy || !isTerminal}
+                                title={isTerminal ? `Fork a fresh mission branch from ${cp.checkpoint_id}` : `Active mission (${m.status}): complete or abort before forking from a checkpoint`}
+                                onClick={() => void handleServerAction(m, 'clone', { from_checkpoint: cp.checkpoint_id })}
+                                className="rounded px-1.5 py-0.5 text-[11px] bg-fill text-label-secondary border border-border hover:text-text disabled:opacity-40"
+                              >
+                                Fork from cp
+                              </button>
+                              {(m.status === 'paused' || m.status === 'blocked') && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleServerAction(m, 'resume', { checkpoint_id: cp.checkpoint_id })}
+                                  className="rounded px-1.5 py-0.5 text-[11px] bg-success-wash text-success-ink border border-success-edge hover:opacity-90 disabled:opacity-40"
+                                >
+                                  Resume
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   )}

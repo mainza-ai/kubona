@@ -7,7 +7,7 @@ import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
 import { Field, Select } from '@/components/ui/Forms';
-import { fetchQecRuns, type QecRunRecord } from '@/domain/research';
+import { fetchJobs, fetchQecRuns, type Job, type QecRunRecord } from '@/domain/research';
 import { Button } from '@/components/ui/Button';
 import type { ChartSpec } from '@/components/data/chart';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
@@ -95,6 +95,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   const [budgetBusy, setBudgetBusy] = useState(false);
   const [frontier, setFrontier] = useState<CodesignFrontierResult | null>(null);
   const [qecJoint, setQecJoint] = useState<QecRunRecord[]>([]);
+  const [settledJobs, setSettledJobs] = useState<Job[]>([]);
   const [frontierError, setFrontierError] = useState<string | null>(null);
   const [verified, setVerified] = useState<CodesignVerifiedResult | null>(null);
   const [verifiedError, setVerifiedError] = useState<string | null>(null);
@@ -681,11 +682,14 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   };
 
   useEffect(() => {
-    if (!sessionId) { queueMicrotask(() => setQecJoint([])); return; }
+    if (!sessionId) { queueMicrotask(() => { setQecJoint([]); setSettledJobs([]); }); return; }
     let alive = true;
-    void fetchQecRuns({ session_id: sessionId, limit: 6 }).then((runs) => {
+    void fetchQecRuns({ session_id: sessionId, limit: 12 }).then((runs) => {
       if (alive) setQecJoint(runs);
     });
+    void fetchJobs(sessionId).then((rows) => {
+      if (alive) setSettledJobs(rows.filter((j) => j.status === 'completed'));
+    }).catch(() => {});
     return () => { alive = false; };
   }, [sessionId]);
 
@@ -940,12 +944,55 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
               >
                 Download JSON
               </Button>
-              {Array.isArray(evalRes.artifact) && evalRes.artifact.length > 0 && (
-                <div className="mt-2 rounded-row border border-border bg-surface p-2">
-                  <div className="text-caption font-semibold text-text">Artifact circuit</div>
-                  <CircuitDiagram qasm={artifactToQasm(evalRes.artifact)} />
-                </div>
-              )}
+              {(() => {
+                let gates: unknown = Array.isArray(evalRes.artifact) && evalRes.artifact.length > 0 ? evalRes.artifact : null;
+                if (!gates) {
+                  try {
+                    const parsed = JSON.parse(evalArtifact) as unknown;
+                    if (Array.isArray(parsed) && parsed.length > 0) gates = parsed;
+                  } catch {
+                    gates = null;
+                  }
+                }
+                const qasmText = gates ? artifactToQasm(gates) : '';
+                if (!qasmText) return null;
+                return (
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    onClick={() => {
+                      const blob = new Blob([qasmText], { type: 'text/plain;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `codesign-${evalSpecKind || 'eval'}.qasm`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    Download OpenQASM
+                  </Button>
+                );
+              })()}
+              {(() => {
+                let gates: unknown = Array.isArray(evalRes.artifact) && evalRes.artifact.length > 0 ? evalRes.artifact : null;
+                if (!gates) {
+                  try {
+                    const parsed = JSON.parse(evalArtifact) as unknown;
+                    if (Array.isArray(parsed) && parsed.length > 0) gates = parsed;
+                  } catch {
+                    gates = null;
+                  }
+                }
+                const qasmText = gates ? artifactToQasm(gates) : '';
+                if (!qasmText) return null;
+                return (
+                  <div className="mt-2 rounded-row border border-border bg-surface p-2">
+                    <div className="text-caption font-semibold text-text">Artifact circuit</div>
+                    <CircuitDiagram qasm={qasmText} />
+                  </div>
+                );
+              })()}
               {qecJoint.length > 0 && (
                 <div className="mt-2 rounded-row border border-border bg-surface p-2" aria-label="QEC joint evidence">
                   <div className="text-caption font-semibold text-text">QEC joint evidence ({qecJoint.length})</div>
@@ -1182,7 +1229,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                 <option key={name} value={name} className="bg-surface text-text">{name}</option>
               ))}
             </select>
-            {recentRuns.length > 0 ? (
+            {(recentRuns.length > 0 || settledJobs.length > 0 || qecJoint.length > 0) ? (
               <Select
                 label="Anchor run (ledger)"
                 hideLabel
@@ -1194,12 +1241,20 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                     value: String(r.run_id ?? ''),
                     label: `${String(r.run_id ?? '')} · ${String(r.spec_kind ?? 'run')}${r.valid === true ? ' · valid' : ''}`,
                   })),
+                  ...settledJobs.map((j) => ({
+                    value: j.id,
+                    label: `${j.job_type} · ${j.id.slice(0, 12)} · settled`,
+                  })),
+                  ...qecJoint.map((q) => ({
+                    value: q.run_id,
+                    label: `QEC ${q.code_family || 'css'} [[${q.n},${q.k},${q.d_proved || '?'}]] · ${q.run_id.slice(0, 12)}`,
+                  })),
                 ]}
               />
             ) : (
               <Field label="Anchor ref" hideLabel placeholder="anchor_ref (run id)" value={promoteAnchorRef} onChange={(e) => setPromoteAnchorRef(e.target.value)} />
             )}
-            {recentRuns.some((r) => r.valid === true) ? (
+            {(recentRuns.some((r) => r.valid === true) || settledJobs.length > 0 || qecJoint.length > 0) ? (
               <Select
                 label="Proof run (ledger, verified)"
                 hideLabel
@@ -1210,6 +1265,14 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
                   ...recentRuns.filter((r) => r.valid === true).map((r) => ({
                     value: String(r.run_id ?? ''),
                     label: `${String(r.run_id ?? '')} · ${String(r.spec_kind ?? 'run')} · verified`,
+                  })),
+                  ...settledJobs.map((j) => ({
+                    value: j.id,
+                    label: `${j.job_type} · ${j.id.slice(0, 12)} · settled`,
+                  })),
+                  ...qecJoint.map((q) => ({
+                    value: q.run_id,
+                    label: `QEC ${q.code_family || 'css'} [[${q.n},${q.k},${q.d_proved || '?'}]] · ${q.run_id.slice(0, 12)}`,
                   })),
                 ]}
               />

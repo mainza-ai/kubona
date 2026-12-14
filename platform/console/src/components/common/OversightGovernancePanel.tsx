@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { subscribeInvalidation } from '@/domain/invalidation';
+import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select } from '@/components/ui/Forms';
@@ -106,7 +106,12 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
     });
     if (!res.ok) setError(res.error);
     else {
-      setNotice(unlock ? 'Operator lock cleared and policy updated.' : 'Autonomy policy saved.');
+      const msg = unlock ? 'Operator lock cleared and policy updated.' : 'Autonomy policy saved.';
+      setNotice(msg);
+      publishInvalidation(new Set(['approvals', 'jobs', 'loops', 'cost']));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('kubona:surface-toast', { detail: { text: msg, tone: 'info' } }));
+      }
       await load();
     }
     setBusy(null);
@@ -119,7 +124,12 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
     const res = await haltAutonomy(sessionId, haltReason.trim() || 'operator halt');
     if (!res.ok) setError(res.error);
     else {
-      setNotice(`Operator halt applied (${res.data.cancelled_jobs ?? 0} jobs cancelled, ${res.data.paused_loops ?? 0} loops paused).`);
+      const msg = `Operator halt applied (${res.data.cancelled_jobs ?? 0} jobs cancelled, ${res.data.paused_loops ?? 0} loops paused).`;
+      setNotice(msg);
+      publishInvalidation(new Set(['approvals', 'jobs', 'loops', 'cost']));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('kubona:surface-toast', { detail: { text: msg, tone: 'error' } }));
+      }
       await load();
     }
     setBusy(null);
@@ -262,16 +272,37 @@ export function OversightGovernancePanel({ sessionId }: { sessionId: string }) {
         )}
       </details>
 
+      <div className="rounded-control border border-border bg-card px-3 py-2 text-caption space-y-1">
+        <div className="font-semibold text-text">Risk Classifier v2 Taxonomy (Enforced Server-Side)</div>
+        <div className="flex flex-wrap gap-1.5 font-code text-muted">
+          <Badge tone="danger">bio / chem / rad / cyber</Badge>
+          <Badge tone="warning">human / animal / env</Badge>
+          <Badge tone="info">hardware QPU spend</Badge>
+          <Badge tone="neutral">budget &amp; autonomy cap</Badge>
+        </div>
+      </div>
+
       {telemetry && (
         <details className="border-t border-border pt-2">
           <summary className="cursor-pointer text-label font-medium text-text">Science Ops Telemetry</summary>
-          <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {Object.entries(telemetry).map(([k, v]) => (
-              <div key={k} className="rounded-control border border-border bg-card px-2.5 py-1.5">
-                <div className="text-caption text-muted truncate">{k.replace(/_/g, ' ')}</div>
-                <div className="font-code text-label text-text truncate">
-                  {typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}
-                </div>
+              <div key={k} className="rounded-control border border-border bg-card px-2.5 py-2 space-y-1">
+                <div className="text-caption font-semibold text-muted uppercase tracking-wide">{k.replace(/_/g, ' ')}</div>
+                {v && typeof v === 'object' && !Array.isArray(v) ? (
+                  <dl className="space-y-0.5 text-caption font-code">
+                    {Object.entries(v as Record<string, unknown>).slice(0, 8).map(([sk, sv]) => (
+                      <div key={sk} className="flex items-center justify-between gap-2">
+                        <dt className="text-muted truncate">{sk.replace(/_/g, ' ')}</dt>
+                        <dd className="text-text font-semibold shrink-0">{typeof sv === 'object' && sv !== null ? JSON.stringify(sv) : String(sv ?? '—')}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <div className="font-code text-label font-semibold text-text">
+                    {Array.isArray(v) ? `${v.length} item(s)` : String(v ?? '—')}
+                  </div>
+                )}
               </div>
             ))}
           </div>

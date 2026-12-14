@@ -811,15 +811,15 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 variant="ghost"
                 aria-current={selected?.manuscript.id === m.id ? 'true' : undefined}
                 onClick={() => void load(m.id)}
-                className={`w-full justify-start text-left px-3 py-2 rounded-control border ${
+                className={`w-full h-auto whitespace-normal flex-col items-start justify-start text-left px-3 py-2 rounded-control border ${
                   selected?.manuscript.id === m.id ? 'border-accent bg-surface-elev' : 'border-border hover:bg-surface-elev'
                 }`}
               >
-                <span className="flex items-center gap-2">
-                  <span className="text-label font-medium">{m.title}</span>
+                <span className="flex flex-wrap items-center gap-2 w-full">
+                  <span className="text-label font-medium leading-snug break-words min-w-0">{m.title}</span>
                   <Badge tone={toneFor(m.state)}>{m.state}</Badge>
                 </span>
-                <span className="block text-caption text-muted">
+                <span className="block text-caption text-muted break-all mt-0.5">
                   {m.content_hash.slice(0, 12)}… · updated {m.updated_at}
                 </span>
               </Button>
