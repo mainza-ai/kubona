@@ -30,7 +30,7 @@ function label(s: BackendStatus | null): { text: string; tone: string; dot: stri
     s.diskLevel && s.diskLevel !== 'ok' && s.diskLevel !== 'OK'
       ? ` · disk ${s.diskLevel}`
       : '';
-  const build = s.commit ? ` · ${s.commit.slice(0, 8)}` : '';
+  const build = s.commit && s.commit !== 'unknown' ? ` · ${s.commit.slice(0, 8)}` : '';
   return {
     text: `${s.service || 'kubonad'}${s.version ? ` ${s.version}` : ''}${build} · ready${disk}`,
     tone: 'bg-success-wash border-success-edge text-success-ink',

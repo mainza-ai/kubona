@@ -4938,6 +4938,7 @@ export function resetDedupForTests(): void {
 export interface ManuscriptSummary {
   id: string;
   title: string;
+  document_type?: string;
   state: 'draft' | 'reviewed' | 'signed' | 'built' | string;
   content_hash: string;
   build_hash?: string;
@@ -6440,6 +6441,7 @@ export interface LabClaimRecord {
   evidence_run_ids: string[];
   lineage_hash: string;
   corroboration_count: number;
+  provenance_tier?: string;
   author?: string;
   status: string;
   valid_from: string;

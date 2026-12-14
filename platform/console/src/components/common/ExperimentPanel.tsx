@@ -103,6 +103,7 @@ export function ExperimentPanel({
     H2O: '0.9572',
   };
   const [customAtom, setCustomAtom] = useState('H 0 0 0; H 0 0 0.7414');
+  const [customLabel, setCustomLabel] = useState('');
   const [ncas, setNcas] = useState('2');
   const [nelecas, setNelecas] = useState('2');
   const [bond, setBond] = useState(() => {
@@ -223,6 +224,10 @@ export function ExperimentPanel({
       spec.molecule = molecule;
       if (molecule === 'custom') {
         spec.atom = customAtom.trim();
+        if (customLabel.trim()) {
+          spec.label = customLabel.trim();
+          spec.molecule_label = customLabel.trim();
+        }
         spec.ncas = Number(ncas);
         spec.nelecas = Number(nelecas);
         spec.basis = 'sto-3g';
@@ -366,6 +371,10 @@ export function ExperimentPanel({
       }
       spec.molecule = 'custom';
       spec.atom = customAtom.trim();
+      if (customLabel.trim()) {
+        spec.label = customLabel.trim();
+        spec.molecule_label = customLabel.trim();
+      }
       spec.ncas = Number(ncas);
       spec.nelecas = Number(nelecas);
       spec.basis = 'sto-3g';
@@ -768,6 +777,15 @@ export function ExperimentPanel({
             )}
             {molecule === 'custom' && (kind === 'vqe' || kind === 'geometry_optimization') && (
               <>
+                <div className="col-span-2">
+                  <Field
+                    label="Molecule label (optional)"
+                    aria-label="Custom molecule label"
+                    placeholder="e.g. N2 (CAS 4,4)"
+                    value={customLabel}
+                    onChange={(e) => setCustomLabel(e.target.value)}
+                  />
+                </div>
                 <label className="col-span-2 space-y-1">PySCF atom geometry
                   <textarea aria-label="Custom atom geometry" value={customAtom} onChange={(e) => setCustomAtom(e.target.value)} rows={2} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
                 </label>

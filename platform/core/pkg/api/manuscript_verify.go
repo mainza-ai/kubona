@@ -232,6 +232,16 @@ func (s *Server) manuscriptVerificationEvidence(sessionID string, ms *ledger.Man
 			if raw, merr := json.Marshal(qr); merr == nil {
 				add("qec_run:"+qr.RunID, string(raw))
 			}
+			// Rule-of-Three 95% CL upper bound (3/N) for zero-error Stim runs (BRW-01).
+			if qr.Shots > 0 && qr.Errors == 0 {
+				if raw, merr := json.Marshal(map[string]any{
+					"ler_upper_bound_95": 3.0 / float64(qr.Shots),
+					"shots":              qr.Shots,
+					"errors":             0,
+				}); merr == nil {
+					add("qec_run_ub:"+qr.RunID, string(raw))
+				}
+			}
 		}
 	}
 	if labClaims, err := s.ledger.ListActiveClaims(ledger.LabClaimFilter{

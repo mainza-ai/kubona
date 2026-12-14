@@ -402,10 +402,33 @@ export function QecDiscoveryStudio({
     (acc, p) => (p.ler != null && (acc == null || (acc.ler != null && p.ler < acc.ler)) ? p : acc),
     null,
   );
-  const bestRunLer = qecRuns.reduce<number | null>(
-    (acc, r) => (r.shots > 0 && (acc == null || r.logical_error_rate < acc) ? r.logical_error_rate : acc),
-    bestSim?.ler ?? null,
+  const bestRunLerRecord = qecRuns.reduce<{ ler: number; shots: number; errors: number } | null>(
+    (acc, r) => {
+      if (r.shots <= 0) return acc;
+      const cur = { ler: r.logical_error_rate, shots: r.shots, errors: r.errors };
+      if (acc == null) return cur;
+      const curScore = cur.ler > 0 ? cur.ler : 3 / cur.shots;
+      const accScore = acc.ler > 0 ? acc.ler : 3 / acc.shots;
+      return curScore < accScore ? cur : acc;
+    },
+    bestSim?.ler != null
+      ? {
+          ler: bestSim.ler,
+          shots: (() => {
+            try {
+              const r = typeof bestSim.job.result_json === 'string'
+                ? (JSON.parse(bestSim.job.result_json) as Record<string, unknown>)
+                : ((bestSim.job.result_json ?? {}) as Record<string, unknown>);
+              return Number(r.shots ?? 0) || 0;
+            } catch {
+              return 0;
+            }
+          })(),
+          errors: bestSim.ler === 0 ? 0 : 1,
+        }
+      : null,
   );
+  const bestRunLer = bestRunLerRecord?.ler ?? null;
   const heronJob = simJobs.find((p) => p.calibrationSnapshotId != null) ?? null;
 
   const runPreset = async (presetKey: string, label: string, specs: Array<Record<string, unknown>>) => {
@@ -811,8 +834,21 @@ export function QecDiscoveryStudio({
         </div>
         <div className="rounded-row border border-border bg-card p-3">
           <div className="text-caption text-muted">Lowest Measured LER</div>
-          <div className="text-title font-code font-semibold text-text mt-0.5">
-            {bestRunLer != null ? bestRunLer.toFixed(4) : '—'}
+          <div
+            className="text-title font-code font-semibold text-text mt-0.5"
+            title={
+              bestRunLerRecord && bestRunLerRecord.ler === 0 && bestRunLerRecord.shots > 0
+                ? `0/${bestRunLerRecord.shots} logical errors (95% Rule-of-Three upper bound)`
+                : undefined
+            }
+          >
+            {bestRunLerRecord == null
+              ? '—'
+              : bestRunLerRecord.ler === 0 && bestRunLerRecord.shots > 0
+                ? `< ${(3 / bestRunLerRecord.shots).toExponential(1)}`
+                : bestRunLer != null
+                  ? bestRunLer.toFixed(4)
+                  : '—'}
             {bestSim?.dCirc != null && <span className="text-caption font-normal text-muted"> · d_circ {bestSim.dCirc}</span>}
           </div>
         </div>
@@ -1655,40 +1691,109 @@ export function QecDiscoveryStudio({
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                <Badge tone={selected.n != null ? 'success' : 'neutral'}>
-                  G0 CSS Valid: {selected.n != null ? `[[${selected.n},${selected.k},${selected.d ?? '?'}]]` : selected.job.job_type}
-                </Badge>
-                <Badge tone={selected.dKind === 'proved' ? 'success' : 'warning'}>G1 Distance: {selected.proofScope}</Badge>
-                <Badge tone={selected.decomposable === false ? 'success' : 'neutral'}>
-                  G2 Indecomposable: {selected.decomposable === false ? 'yes' : selected.decomposable === true ? 'decomposable' : 'unchecked'}
-                </Badge>
-                <Badge tone={selected.catalogKnown === false ? 'success' : selected.catalogKnown === true ? 'warning' : 'neutral'}>
-                  G3 Catalog: {selected.catalogKnown ? `known (${selected.catalogMatch ?? 'catalog'})` : selected.catalogKnown === false ? 'novel' : 'unchecked'}
-                </Badge>
-                <Badge tone={selectedRunLer != null ? 'info' : 'neutral'}>
-                  G4 Circuit LER: {selectedRunLer != null ? selectedRunLer.toFixed(4) : 'none for this code'}
-                </Badge>
-                <Badge tone={selectedHeron?.calibrationSnapshotId ? 'info' : 'neutral'}>
-                  G5 Held-Out Cal: {selectedHeron?.calibrationSnapshotId ?? 'pending for this code'}
-                </Badge>
-                {(() => {
-                  let gate6Passed = false;
+              {(() => {
+                const matchedProvedRun =
+                  selected.n != null && selected.k != null
+                    ? qecRuns.find((r) => r.n === selected.n && r.k === selected.k && r.d_proved > 0)
+                    : undefined;
+                const matchedProvedCode =
+                  selected.n != null && selected.k != null
+                    ? codeJobs.find((p) => p.n === selected.n && p.k === selected.k && p.d != null && p.d > 0 && p.dKind === 'proved')
+                    : undefined;
+                const linkedDProved =
+                  selected.d != null && selected.d > 0
+                    ? selected.d
+                    : (matchedProvedRun?.d_proved ?? matchedProvedCode?.d ?? null);
+                const hookErrorDegraded =
+                  selected.dCirc != null && linkedDProved != null && selected.dCirc < linkedDProved;
+                const milpRuntimeS = (() => {
                   try {
-                    const report = JSON.parse(String(selectedClaim?.gate_report_json ?? '{}')) as Record<string, unknown>;
-                    const g6 = report.gate6_reproduced as Record<string, unknown> | undefined;
-                    gate6Passed = g6?.passed === true;
-                  } catch { /* malformed report = not verified */ }
-                  return (
-                    <Badge tone={gate6Passed ? 'success' : 'neutral'}>
-                      G6 Independent Repro: {gate6Passed ? 'passed (distinct seed)' : 'pending'}
-                    </Badge>
-                  );
-                })()}
-                <Badge tone={selectedClaim?.status === 'claimed' ? 'success' : 'neutral'}>
-                  G7 Ed25519 Signoff: {selectedClaim?.status === 'claimed' ? 'CLAIMED' : 'requires G0–G6 verified'}
-                </Badge>
-              </div>
+                    const res = typeof selected.job.result_json === 'string'
+                      ? (JSON.parse(selected.job.result_json) as Record<string, unknown>)
+                      : ((selected.job.result_json ?? {}) as Record<string, unknown>);
+                    const rt = Number(res.runtime_s ?? res.solver_runtime_s ?? res.elapsed_s);
+                    return Number.isFinite(rt) && rt > 0 ? rt : null;
+                  } catch {
+                    return null;
+                  }
+                })();
+                return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge tone={selected.n != null ? 'success' : 'neutral'}>
+                        G0 CSS Valid: {selected.n != null ? `[[${selected.n},${selected.k},${linkedDProved ?? '?'}]]` : selected.job.job_type}
+                      </Badge>
+                      <Badge tone={selected.dKind === 'proved' || linkedDProved != null ? 'success' : 'warning'}>
+                        G1 Distance: {selected.dKind === 'proved'
+                          ? selected.proofScope
+                          : linkedDProved != null
+                            ? `linked d_proved=${linkedDProved}${selected.dCirc != null ? ` (d_circ=${selected.dCirc})` : ''}`
+                            : selected.proofScope}
+                      </Badge>
+                      {milpRuntimeS != null && (
+                        <Badge tone="neutral">MILP runtime: {Math.round(milpRuntimeS * 100) / 100}s</Badge>
+                      )}
+                      <Badge tone={selected.decomposable === false ? 'success' : 'neutral'}>
+                        G2 Indecomposable: {selected.decomposable === false ? 'yes' : selected.decomposable === true ? 'decomposable' : 'unchecked'}
+                      </Badge>
+                      <Badge tone={selected.catalogKnown === false ? 'success' : selected.catalogKnown === true ? 'warning' : 'neutral'}>
+                        G3 Catalog: {selected.catalogKnown ? `known (${selected.catalogMatch ?? 'catalog'})` : selected.catalogKnown === false ? 'novel' : 'unchecked'}
+                      </Badge>
+                      <Badge tone={selectedRunLer != null ? 'info' : 'neutral'}>
+                        G4 Circuit LER: {selectedRunLer != null ? selectedRunLer.toFixed(4) : 'none for this code'}
+                      </Badge>
+                      <Badge tone={selectedHeron?.calibrationSnapshotId ? 'info' : 'neutral'}>
+                        G5 Held-Out Cal: {selectedHeron?.calibrationSnapshotId ?? 'pending for this code'}
+                      </Badge>
+                      {(() => {
+                        let gate6Passed = false;
+                        try {
+                          const report = JSON.parse(String(selectedClaim?.gate_report_json ?? '{}')) as Record<string, unknown>;
+                          const g6 = report.gate6_reproduced as Record<string, unknown> | undefined;
+                          gate6Passed = g6?.passed === true;
+                        } catch { /* malformed report = not verified */ }
+                        return (
+                          <Badge tone={gate6Passed ? 'success' : 'neutral'}>
+                            G6 Independent Repro: {gate6Passed ? 'passed (distinct seed)' : 'pending'}
+                          </Badge>
+                        );
+                      })()}
+                      <Badge tone={selectedClaim?.status === 'claimed' ? 'success' : 'neutral'}>
+                        G7 Ed25519 Signoff: {selectedClaim?.status === 'claimed' ? 'CLAIMED' : 'requires G0–G6 verified'}
+                      </Badge>
+                    </div>
+                    {hookErrorDegraded && (
+                      <div
+                        data-testid="qec-hook-error-warning"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink"
+                      >
+                        <span>
+                          Hook-error degradation detected: circuit distance d_circ={selected.dCirc} &lt; proved algebraic distance d_proved={linkedDProved}. Schedule optimization (Campaign B) recommended.
+                        </span>
+                        <Button
+                          size="compact"
+                          variant="secondary"
+                          disabled={!sessionId || busyPreset !== null}
+                          onClick={() =>
+                            void runPreset('campaign-b-hook-opt', `Campaign B schedule optimization for ${selected.codeName}`, [
+                              {
+                                kind: 'qec_campaign_b',
+                                code_name: selected.codeName,
+                                noise_model: 'si1000',
+                                p_physical: 0.003,
+                                decoder: 'bplsd',
+                                shots: 1000,
+                              },
+                            ])
+                          }
+                        >
+                          Optimize Schedule (Campaign B)
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             );
           })()}

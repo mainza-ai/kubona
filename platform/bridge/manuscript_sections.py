@@ -662,10 +662,17 @@ def build_dossier_certification_section(rows: List[Dict[str, Any]], campaign: Di
     hw_n = sum(1 for r in rows if bool(r.get("hardware")))
     total_usd = sum(float(r.get("actual_usd") or 0.0) for r in rows)
     preds = campaign.get("predictions") or campaign.get("prediction_vault") or []
+    preregs = campaign.get("preregistrations") or []
+    plans = campaign.get("plans") or []
     hyps = campaign.get("hypotheses") or []
     claims = campaign.get("lab_claims") or []
     trib = campaign.get("tribunal") if isinstance(campaign.get("tribunal"), dict) else {}
-    trib_status = str(trib.get("consensus") or "not attached")
+    trib_status = str(trib.get("consensus") or trib.get("verdict") or "not attached")
+    if trib_status == "not attached" and trib.get("turns"):
+        trib_status = f"completed ({int(trib.get('turns'))} turns)"
+    pred_summary = f"{len(preds)} pre-registered predictions"
+    if len(preds) == 0 and (len(preregs) > 0 or len(plans) > 0):
+        pred_summary = f"{len(preregs)} sealed preregistrations, {len(plans)} experiment plans"
     proof_ok = bool(evidence.get("lean_proof_verified"))
 
     lines = [
@@ -681,7 +688,7 @@ def build_dossier_certification_section(rows: List[Dict[str, Any]], campaign: Di
         r"\midrule",
         f"Settled Ledger Jobs & {len(rows)} reportable measurements ({claimable_n} claimable, {hw_n} hardware) & VERIFIED \\\\",
         f"Ed25519 Receipt Coverage & {len(resolved)} resolved, {len(unresolved)} unresolved ledger receipts & {'PASS' if len(unresolved) == 0 else 'ATTENTION'} \\\\",
-        f"Hypothesis \\& Prediction Vault & {len(hyps)} hypotheses, {len(preds)} pre-registered predictions & RECORDED \\\\",
+        f"Hypothesis \\& Prediction Vault & {len(hyps)} hypotheses, {pred_summary} & RECORDED \\\\",
         f"Bitemporal Claims \\& Tribunal & {len(claims)} lab claims; Tribunal consensus: \\texttt{{{latex_escape(trib_status)}}} & AUDITED \\\\",
         f"Formal Lean 4 Attestation & {'Live kernel proof verified (0 sorryAx)' if proof_ok else 'Empirical track (classical exact anchors + MILP)'} & {'PROVED' if proof_ok else 'ANCHORED'} \\\\",
         f"Realized Hardware Spend & \\${total_usd:.2f} USD across settled jobs (mandate-gated) & RECONCILED \\\\",
@@ -896,8 +903,17 @@ def _clean_math_symbols(s: str) -> str:
     repl = (
         (r"$\Delta$", "Δ"), (r"\Delta", "Δ"),
         (r"$\gamma$", "γ"), (r"\gamma", "γ"),
+        (r"$\chi$", "χ"), (r"\chi", "χ"),
+        (r"$\alpha$", "α"), (r"\alpha", "α"),
+        (r"$\beta$", "β"), (r"\beta", "β"),
+        (r"$\sigma$", "σ"), (r"\sigma", "σ"),
+        (r"$\lambda$", "λ"), (r"\lambda", "λ"),
+        (r"$\kappa$", "κ"), (r"\kappa", "κ"),
+        (r"$\theta$", "θ"), (r"\theta", "θ"),
+        (r"$\epsilon$", "ε"), (r"\epsilon", "ε"),
         (r"$\mu$", "μ"), (r"\mu", "μ"),
         (r"$\pm$", "±"), (r"\pm", "±"),
+        (r"$\approx$", "≈"), (r"\approx", "≈"),
         (r"$\le$", "≤"), (r"\le", "≤"), (r"\leq", "≤"),
         (r"$\ge$", "≥"), (r"\ge", "≥"), (r"\geq", "≥"),
         (r"$\to$", "→"),
@@ -906,6 +922,7 @@ def _clean_math_symbols(s: str) -> str:
         (r"$\langle$", "⟨"), (r"\langle", "⟨"),
         (r"$\rangle$", "⟩"), (r"\rangle", "⟩"),
         (r"\infty", "∞"),
+        (r"\textasciicircum{}", "^"), (r"\textasciicircum", "^"),
         (r"\{", "{"), (r"\}", "}"),
         (r"\"a", "ä"), (r"\ldots{}", "…"), (r"\ldots", "…"),
     )

@@ -3213,6 +3213,7 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		}
 		rawState, rev, err := s.ledger.GetCampaignStateWithRevision(sessionID)
 		if err == nil && len(rawState) > 0 {
+			rawState = s.hydrateCampaignEpistemics(sessionID, rawState)
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Campaign-Revision", strconv.FormatInt(rev, 10))
 			w.WriteHeader(http.StatusOK)
@@ -4663,7 +4664,16 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		if !s.authorizeSessionRead(w, r, sess) {
 			return
 		}
-		jobsList, err := s.jobRunner.ListJobs(sessionID, 50)
+		jobLimit := 200
+		if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
+			if n, perr := strconv.Atoi(rawLim); perr == nil && n > 0 {
+				if n > 500 {
+					n = 500
+				}
+				jobLimit = n
+			}
+		}
+		jobsList, err := s.jobRunner.ListJobs(sessionID, jobLimit)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

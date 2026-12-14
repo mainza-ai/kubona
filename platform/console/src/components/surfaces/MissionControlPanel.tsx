@@ -893,25 +893,41 @@ export function MissionControlPanel({ sessionId }: { sessionId: string }) {
                     <p className="text-muted">No steps executed yet for this mission.</p>
                   ) : (
                     <ol className="space-y-1.5">
-                      {steps.map((step, idx) => (
-                        <li key={step.step_id ?? idx} className="space-y-1 border-b border-border pb-1.5 last:border-0">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-code text-text">
-                              #{step.index ?? idx + 1} · {step.kind || 'step'} {step.summary ? `— ${step.summary}` : ''}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              {step.job_id && <Badge tone="info">job {step.job_id.slice(0, 14)}</Badge>}
-                              {step.blame?.layer && (
-                                <Badge tone={step.blame.layer === 'execution_fault' ? 'warning' : 'danger'}>
-                                  blame: {step.blame.layer} → {step.blame.action}
-                                </Badge>
-                              )}
-                              <Badge tone={missionTone(step.status || 'neutral')}>{step.status || 'recorded'}</Badge>
+                      {steps.map((step, idx) => {
+                        const ev = (step.evidence ?? {}) as Record<string, unknown>;
+                        const seedVal = ev.seed != null ? String(ev.seed) : null;
+                        const expKey = typeof ev.experiment_key === 'string' && ev.experiment_key ? ev.experiment_key : null;
+                        const adaptNote = typeof ev.adaptation_note === 'string' && ev.adaptation_note ? ev.adaptation_note : null;
+                        const mlStage = typeof ev.stage === 'string' && ev.stage ? ev.stage : null;
+                        const brier = typeof ev.brier_score === 'number' ? ev.brier_score : null;
+                        const ece = typeof ev.ece === 'number' ? ev.ece : null;
+                        const sampleCount = typeof ev.sample_count === 'number' ? ev.sample_count : (typeof ev.n_samples === 'number' ? ev.n_samples : null);
+                        return (
+                          <li key={step.step_id ?? idx} className="space-y-1 border-b border-border pb-1.5 last:border-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-code text-text">
+                                #{step.index ?? idx + 1} · {mlStage ? `${step.kind || 'step'} (${mlStage})` : (step.kind || 'step')} {step.summary ? `— ${step.summary}` : ''}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                {seedVal && <Badge tone="neutral">seed {seedVal}</Badge>}
+                                {expKey && <Badge tone="neutral">key {expKey.slice(0, 10)}</Badge>}
+                                {sampleCount != null && <Badge tone="info">n={sampleCount}</Badge>}
+                                {brier != null && <Badge tone="info">Brier {Math.round(brier * 10000) / 10000}</Badge>}
+                                {ece != null && <Badge tone="info">ECE {Math.round(ece * 10000) / 10000}</Badge>}
+                                {step.job_id && <Badge tone="info">job {step.job_id.slice(0, 14)}</Badge>}
+                                {step.blame?.layer && (
+                                  <Badge tone={step.blame.layer === 'execution_fault' ? 'warning' : 'danger'}>
+                                    blame: {step.blame.layer} → {step.blame.action}
+                                  </Badge>
+                                )}
+                                <Badge tone={missionTone(step.status || 'neutral')}>{step.status || 'recorded'}</Badge>
+                              </div>
                             </div>
-                          </div>
-                          {step.reason && <div className="text-warning-ink font-code">{step.reason}</div>}
-                        </li>
-                      ))}
+                            {adaptNote && <div className="text-info-ink font-code text-caption">Adaptation: {adaptNote}</div>}
+                            {step.reason && <div className="text-warning-ink font-code">{step.reason}</div>}
+                          </li>
+                        );
+                      })}
                     </ol>
                   )}
                   {checkpoints.length > 0 && (

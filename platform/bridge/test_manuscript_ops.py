@@ -614,3 +614,28 @@ def test_conjecture_laws_unicode_thin_space_and_claimable_primary_point():
     bib = resp.get("bibtex", "")
     assert " and R. Babbush" in bib, bib
     assert "\u2009" not in bib
+
+
+def test_brw01_abstract_ler_upper_bound_and_brw02_qec_pareto():
+    """BRW-01 + BRW-02: abstract excludes 0-shot MILP LER 0.0000 and formats
+    zero-error Stim runs using the 95% Rule-of-Three upper bound (< 3/N),
+    and QEC Pareto figure renders cleanly across all 6 flagship coordinates."""
+    import manuscript_figures
+
+    rows = [
+        {"job_id": "m1", "kind": "qec_code_eval", "code_name": "steane_7_1_3", "n": 7, "k": 1, "d": 3, "ler": 0.0, "shots": 0, "measured": False},
+        {"job_id": "m2", "kind": "qec_code_eval", "code_name": "color_code_666", "n": 7, "k": 1, "d": 3, "ler": 0.0, "shots": 0, "measured": False},
+        {"job_id": "m3", "kind": "qec_code_eval", "code_name": "surface_d3", "n": 9, "k": 1, "d": 3, "ler": 0.0, "shots": 0, "measured": False},
+        {"job_id": "m4", "kind": "qec_code_eval", "code_name": "hgp", "n": 13, "k": 1, "d": 3, "ler": 0.0, "shots": 0, "measured": False},
+        {"job_id": "m5", "kind": "qec_magic_state_search", "code_name": "Reed-Muller", "n": 15, "k": 1, "d": 3, "gamma": 2.46, "measured": False},
+        {"job_id": "m6", "kind": "qec_code_eval", "code_name": "OpenEvolve-W5-BB(3,3)", "n": 18, "k": 4, "d": 3, "ler": 0.0, "shots": 0, "measured": False},
+        {"job_id": "m7", "kind": "qec_code_eval", "code_name": "bravyi2024_bb_72_12_6", "n": 72, "k": 12, "d": 6, "ler": 0.0, "shots": 0, "measured": False},
+        {"job_id": "s1", "kind": "qec_memory_sim", "code_name": "surface_d5", "n": 25, "k": 1, "d": 5, "ler": 0.0, "shots": 4000, "measured": True},
+        {"job_id": "s2", "kind": "qec_memory_sim", "code_name": "surface_d5", "n": 25, "k": 1, "d": 5, "ler": 0.0052, "shots": 4000, "measured": True},
+    ]
+    resp = manuscript_ops.run(_req(campaign={"target_system": "H2", "experiments": rows}))
+    assert resp["ok"], resp
+    assert "LER 0.0000" not in resp["abstract"], resp["abstract"]
+    assert "< 0.0008 (0/4000 logical errors, 95% CL)" in resp["abstract"], resp["abstract"]
+    out = manuscript_figures._render_qec_code_pareto(rows)
+    assert out is not None and out[0] == "fig_qec_code_pareto.png" and out[1].startswith(b"\x89PNG")

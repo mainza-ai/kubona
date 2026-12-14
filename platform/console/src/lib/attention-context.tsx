@@ -116,7 +116,9 @@ export function AttentionProvider({ children }: { children: React.ReactNode }) {
         return {
           ...routed,
           id: idRef.current,
-          message: `${input.source}: ${routed.reason}`,
+          message: routed.reason.startsWith(`${input.source}:`)
+            ? routed.reason
+            : `${input.source}: ${routed.reason}`,
           source: input.source,
           at: Date.now(),
           duplicates: 0,

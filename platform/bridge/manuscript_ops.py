@@ -424,8 +424,33 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
         )
     qec_n = sum(1 for r in reportable if str(r.get("kind") or "").lower().startswith("qec_"))
     if qec_n > 0:
-        best_ler_vals = [float(r["ler"]) for r in reportable if r.get("ler") is not None]
-        ler_clause = f" with minimum observed circuit-level LER {min(best_ler_vals):.4f}" if best_ler_vals else ""
+        # Exclude 0-shot MILP algebraic distance proofs from circuit-level LER;
+        # format zero-error Stim runs using the 95% Rule-of-Three upper bound (< 3/N) (BRW-01).
+        pos_ler_vals: List[float] = []
+        zero_err_shots: List[int] = []
+        for r in reportable:
+            if r.get("ler") is None:
+                continue
+            shots_i = int(r.get("shots") or 0)
+            kind_l = str(r.get("kind") or "").lower()
+            if shots_i <= 0 and kind_l in ("qec_code_eval", "qec_distance"):
+                continue
+            ler_f = float(r["ler"])
+            if ler_f > 0.0:
+                pos_ler_vals.append(ler_f)
+            elif shots_i > 0:
+                zero_err_shots.append(shots_i)
+        if zero_err_shots:
+            max_zero_shots = max(zero_err_shots)
+            ub = 3.0 / float(max_zero_shots)
+            if pos_ler_vals and min(pos_ler_vals) < ub:
+                ler_clause = f" with minimum observed circuit-level LER {min(pos_ler_vals):.4f}"
+            else:
+                ler_clause = f" with lowest circuit-level LER < {ub:.4f} (0/{max_zero_shots} logical errors, 95% CL)"
+        elif pos_ler_vals:
+            ler_clause = f" with minimum observed circuit-level LER {min(pos_ler_vals):.4f}"
+        else:
+            ler_clause = ""
         parts.append(f"Quantum error correction coverage comprises {qec_n} evaluation and simulation runs{ler_clause}.")
     parts.append(f"Solvers and backends: {', '.join(backends)}.")
     if claimable > 0:

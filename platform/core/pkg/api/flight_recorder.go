@@ -36,14 +36,69 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// 1. Terminal verdict and stop reason from claims or recent events
+	// 1. Terminal verdict and stop reason from claims or recent events.
+	// Prefer the claim referenced by campaign.domain_best (or the most recent
+	// verified claim) so a later low-shot noisy diagnostic run never overwrites
+	// a certified claimable achievement (BRW-11).
+	rawState, _ := s.ledger.GetCampaignState(sessionID)
+	rawState = s.hydrateCampaignEpistemics(sessionID, rawState)
+	var domainBest map[string]any
+	domainBestClaimIDs := map[string]bool{}
+	if len(rawState) > 0 {
+		var cs map[string]any
+		if json.Unmarshal(rawState, &cs) == nil {
+			if db, ok := cs["domain_best"].(map[string]any); ok && len(db) > 0 {
+				domainBest = db
+				for _, entry := range db {
+					if m, ok := entry.(map[string]any); ok {
+						if cid, _ := m["claim_id"].(string); cid != "" {
+							domainBestClaimIDs[cid] = true
+						}
+					}
+				}
+			}
+		}
+	}
+
 	terminalVerdict := "IN_PROGRESS"
 	stopReason := "Active"
 	var terminalTime time.Time
-	claims, _ := s.ledger.ListClaimRecords(sessionID, 5)
+	claims, _ := s.ledger.ListClaimRecords(sessionID, 25)
 	if len(claims) > 0 {
-		terminalVerdict = claims[0].Verdict
-		stopReason = claims[0].Statement
+		chosen := claims[0]
+		foundBest := false
+		for _, c := range claims {
+			if domainBestClaimIDs[c.ID] {
+				chosen = c
+				foundBest = true
+				break
+			}
+		}
+		if !foundBest && strings.ToLower(chosen.Verdict) != "verified" {
+			for _, c := range claims {
+				if strings.ToLower(c.Verdict) == "verified" {
+					chosen = c
+					break
+				}
+			}
+		}
+		terminalVerdict = chosen.Verdict
+		stopReason = chosen.Statement
+		// Keep chosen claim first in last_claims so UI cards referencing last_claims[0]
+		// align with terminal_verdict while preserving all other claims.
+		if chosen.ID != claims[0].ID {
+			reordered := make([]ledger.ClaimRecord, 0, len(claims))
+			reordered = append(reordered, chosen)
+			for _, c := range claims {
+				if c.ID != chosen.ID {
+					reordered = append(reordered, c)
+				}
+			}
+			claims = reordered
+		}
+		if len(claims) > 5 {
+			claims = claims[:5]
+		}
 	}
 
 	// 2. Budget and spend metrics
@@ -110,7 +165,6 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	rawState, _ := s.ledger.GetCampaignState(sessionID)
 	endTime := time.Now()
 	if !terminalTime.IsZero() && terminalTime.After(sess.CreatedAt) {
 		endTime = terminalTime
@@ -147,5 +201,97 @@ func (s *Server) handleCampaignFlightRecorder(w http.ResponseWriter, r *http.Req
 		"recent_events":    recentEvents,
 		"campaign_state":   json.RawMessage(rawState),
 	}
+	if len(domainBest) > 0 {
+		resp["domain_best"] = domainBest
+	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// hydrateCampaignEpistemics backfills negative sentinel (-1) epistemic
+// amplitudes on campaign_state from the matching ledger ClaimRecord (BRW-06),
+// so Epistemic Manifold, Workbench Hypothesis, and Inspector Evidence agree
+// with evaluated claim amplitudes without mutating historical snapshots.
+func (s *Server) hydrateCampaignEpistemics(sessionID string, rawState []byte) []byte {
+	if s.ledger == nil || len(rawState) == 0 {
+		return rawState
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(rawState, &doc); err != nil {
+		return rawState
+	}
+	epi, ok := doc["epistemics"].(map[string]any)
+	if !ok || epi == nil {
+		return rawState
+	}
+	alphaVal, hasAlpha := epi["alpha_corroborated"].(float64)
+	if hasAlpha && alphaVal >= 0 {
+		return rawState
+	}
+	claims, err := s.ledger.ListClaimRecords(sessionID, 50)
+	if err != nil || len(claims) == 0 {
+		return rawState
+	}
+	// Collect referenced job IDs from epistemics.sources (e.g. "bridge:vqe_run:<job_id>").
+	wantJobs := map[string]bool{}
+	if srcs, ok := epi["sources"].([]any); ok {
+		for _, item := range srcs {
+			if str, ok := item.(string); ok {
+				parts := strings.Split(str, ":")
+				if len(parts) > 0 {
+					last := strings.TrimSpace(parts[len(parts)-1])
+					if len(last) >= 8 {
+						wantJobs[last] = true
+					}
+				}
+			}
+		}
+	}
+	var picked *ledger.ClaimRecord
+	for i := range claims {
+		c := &claims[i]
+		if c.Alpha < 0 || c.Beta < 0 || c.Gamma < 0 {
+			continue
+		}
+		if len(wantJobs) > 0 && c.Evidence != "" {
+			for jid := range wantJobs {
+				if strings.Contains(c.Evidence, jid) {
+					picked = c
+					break
+				}
+			}
+			if picked != nil {
+				break
+			}
+		}
+	}
+	if picked == nil {
+		for i := range claims {
+			c := &claims[i]
+			if c.Alpha >= 0 && c.Beta >= 0 && c.Gamma >= 0 && strings.EqualFold(c.Verdict, "verified") {
+				picked = c
+				break
+			}
+		}
+	}
+	if picked == nil {
+		for i := range claims {
+			c := &claims[i]
+			if c.Alpha >= 0 && c.Beta >= 0 && c.Gamma >= 0 {
+				picked = c
+				break
+			}
+		}
+	}
+	if picked == nil {
+		return rawState
+	}
+	epi["alpha_corroborated"] = picked.Alpha
+	epi["beta_contested"] = picked.Beta
+	epi["gamma_unverified"] = picked.Gamma
+	epi["p_correlated"] = picked.Alpha * picked.Alpha
+	doc["epistemics"] = epi
+	if out, merr := json.Marshal(doc); merr == nil {
+		return out
+	}
+	return rawState
 }

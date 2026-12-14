@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/Button';
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
-import { AUTH_REQUIRED_EVENT } from '@/lib/api';
+import { AUTH_CHANGED_EVENT, AUTH_REQUIRED_EVENT } from '@/lib/api';
 import { useCostProjection } from '@/domain/useCostProjection';
 import { useAttention } from '@/lib/attention-context';
 import type { Loop } from '@/types';
@@ -32,8 +32,13 @@ export function CheckInStrip({ loops, compact = false }: { loops: Loop[]; compac
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onRequired = () => setReadOnly(true);
+    const onAuthChanged = () => setReadOnly(false);
     window.addEventListener(AUTH_REQUIRED_EVENT, onRequired);
-    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onRequired);
+    window.addEventListener(AUTH_CHANGED_EVENT, onAuthChanged);
+    return () => {
+      window.removeEventListener(AUTH_REQUIRED_EVENT, onRequired);
+      window.removeEventListener(AUTH_CHANGED_EVENT, onAuthChanged);
+    };
   }, []);
 
   let running = 0;

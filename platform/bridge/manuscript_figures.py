@@ -745,14 +745,16 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     ys_all = [p[1] for p in points_meta]
     x_span = max(0.05, max(xs_all) - min(xs_all))
     y_span = max(0.05, max(ys_all) - min(ys_all))
-    x_lo = max(0.0, min(xs_all) - 0.12 * x_span)
-    x_hi = max(xs_all) + 0.42 * x_span
-    y_lo = max(0.0, min(ys_all) - 0.18 * y_span)
-    y_hi = max(ys_all) + 0.28 * y_span
+    x_lo = max(0.0, min(xs_all) - 0.14 * x_span)
+    x_hi = max(xs_all) + 0.48 * x_span
+    y_lo = max(0.0, min(ys_all) - 0.22 * y_span)
+    y_hi = max(ys_all) + 0.30 * y_span
     ax.set_xlim(x_lo, x_hi)
     ax.set_ylim(y_lo, y_hi)
 
-    # Deterministic 2D box-repulsion loop in normalized axes coordinates so zero labels collide
+    # Deterministic 2D text-width-aware box-repulsion loop in normalized axes
+    # coordinates so zero labels overlap (BRW-02). Each entry stores:
+    # [x_left, y_center, ux, uy, box_w, box_h, lbl].
     pts_sorted = sorted(points_meta, key=lambda p: (p[0], p[1]))
     nx_span = max(1e-6, x_hi - x_lo)
     ny_span = max(1e-6, y_hi - y_lo)
@@ -760,38 +762,56 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
     for idx, (rx, ry, lbl) in enumerate(pts_sorted):
         ux = (rx - x_lo) / nx_span
         uy = (ry - y_lo) / ny_span
-        # Initial offset staggered above/below and slightly right
-        lx = min(0.76, ux + 0.03)
-        ly = min(0.92, max(0.06, uy + (0.07 if idx % 2 == 0 else -0.09)))
-        lpos.append([lx, ly, ux, uy, lbl])
+        # Estimate normalized box width from character count (fontsize=7.0 on 7.6 in wide axes)
+        clean_len = len(lbl.replace("$\\gamma$", "g"))
+        bw = min(0.56, max(0.18, clean_len * 0.0118 + 0.045))
+        bh = 0.095
+        # Place rightmost labels to the left of their marker if they would clip the right edge
+        if ux + 0.03 + bw > 0.97:
+            lx = max(0.02, ux - 0.03 - bw)
+        else:
+            lx = max(0.02, min(0.97 - bw, ux + 0.025))
+        ly = min(0.91, max(0.08, uy + (0.09 if idx % 2 == 0 else -0.10)))
+        lpos.append([lx, ly, ux, uy, bw, bh, lbl])
 
-    box_w, box_h = 0.27, 0.095
-    for _ in range(40):
+    pad_x, pad_y = 0.015, 0.018
+    for _ in range(120):
         moved = False
         for i in range(len(lpos)):
+            xi, yi, _, _, wi, hi, _ = lpos[i]
             for j in range(i + 1, len(lpos)):
-                dx = lpos[j][0] - lpos[i][0]
-                dy = lpos[j][1] - lpos[i][1]
-                if abs(dx) < box_w and abs(dy) < box_h:
-                    push_y = (box_h - abs(dy)) * 0.55 + 0.005
-                    if dy >= 0:
-                        lpos[i][1] = max(0.05, lpos[i][1] - push_y)
-                        lpos[j][1] = min(0.94, lpos[j][1] + push_y)
+                xj, yj, _, _, wj, hj, _ = lpos[j]
+                # True bounding-box overlap test using left/right edges & center-y
+                overlap_x = min(xi + wi, xj + wj) - max(xi, xj) + pad_x
+                overlap_y = (hi + hj) * 0.5 + pad_y - abs(yi - yj)
+                if overlap_x > 0 and overlap_y > 0:
+                    push_y = overlap_y * 0.55 + 0.008
+                    if yi <= yj:
+                        lpos[i][1] = max(0.06, yi - push_y)
+                        lpos[j][1] = min(0.93, yj + push_y)
                     else:
-                        lpos[i][1] = min(0.94, lpos[i][1] + push_y)
-                        lpos[j][1] = max(0.05, lpos[j][1] - push_y)
+                        lpos[i][1] = min(0.93, yi + push_y)
+                        lpos[j][1] = max(0.06, yj - push_y)
+                    # Gentle horizontal nudge if vertical bounds are saturated
+                    if lpos[i][1] <= 0.07 or lpos[j][1] >= 0.92 or lpos[j][1] <= 0.07 or lpos[i][1] >= 0.92:
+                        push_x = min(0.04, overlap_x * 0.35)
+                        if xi <= xj:
+                            lpos[i][0] = max(0.01, xi - push_x)
+                            lpos[j][0] = min(0.98 - wj, xj + push_x)
+                        else:
+                            lpos[j][0] = max(0.01, xj - push_x)
+                            lpos[i][0] = min(0.98 - wi, xi + push_x)
                     moved = True
-            # Also push labels away from markers
+            # Also keep label boxes clear of all scatter markers
             for k in range(len(lpos)):
-                mdx = lpos[i][0] - lpos[k][2]
-                mdy = lpos[i][1] - lpos[k][3]
-                if abs(mdx) < 0.06 and abs(mdy) < 0.055:
-                    lpos[i][1] = min(0.94, lpos[i][1] + 0.05) if mdy >= 0 else max(0.05, lpos[i][1] - 0.05)
+                mx, my = lpos[k][2], lpos[k][3]
+                if (lpos[i][0] - 0.025) <= mx <= (lpos[i][0] + wi + 0.025) and abs(lpos[i][1] - my) < (hi * 0.5 + 0.032):
+                    lpos[i][1] = min(0.93, lpos[i][1] + 0.045) if lpos[i][1] >= my else max(0.06, lpos[i][1] - 0.045)
                     moved = True
         if not moved:
             break
 
-    for lx, ly, ux, uy, lbl in lpos:
+    for lx, ly, ux, uy, _bw, _bh, lbl in lpos:
         tx = x_lo + lx * nx_span
         ty = y_lo + ly * ny_span
         rx = x_lo + ux * nx_span
@@ -800,9 +820,11 @@ def _render_qec_code_pareto(rows: List[Dict[str, Any]]) -> Tuple[str, bytes, str
             lbl,
             xy=(rx, ry),
             xytext=(tx, ty),
-            fontsize=7.3,
+            ha="left",
+            va="center",
+            fontsize=7.0,
             color=HEX_INK,
-            bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": HEX_GRID, "alpha": 0.90},
+            bbox={"boxstyle": "round,pad=0.18", "fc": "white", "ec": HEX_GRID, "alpha": 0.92},
             arrowprops={"arrowstyle": "-", "color": HEX_SLATE, "lw": 0.65, "shrinkA": 2, "shrinkB": 4},
             zorder=5,
         )

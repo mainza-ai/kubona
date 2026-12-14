@@ -734,8 +734,8 @@ export const CommandDock = React.memo(function CommandDock({
                 setModelStatus(null);
                 setMorph('model');
               }}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-row text-muted hover:bg-fill-hover hover:text-text ${
-                morph === 'model' ? 'bg-accent-soft text-accent-ink' : ''
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-row border border-border text-text hover:bg-fill-hover ${
+                morph === 'model' ? 'border-accent-edge bg-accent-soft text-accent-ink' : 'bg-fill/40'
               }`}
             >
               <ChevronUp className={`h-4 w-4 shrink-0 transition-transform ${morph === 'model' ? 'rotate-180' : ''}`} />

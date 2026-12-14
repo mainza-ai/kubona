@@ -733,6 +733,7 @@ export const REPEATABLE_JOB_TYPES = new Set([
   'qec_campaign_a',
   'qec_campaign_b',
   'qec_magic_state_search',
+  'mission_step',
 ]);
 
 const RUN_HISTORY_CAP = 3;

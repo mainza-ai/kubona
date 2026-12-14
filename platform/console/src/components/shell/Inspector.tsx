@@ -260,6 +260,50 @@ export const Inspector = React.memo(function Inspector({
                     <p className="mt-1 text-[12px] leading-relaxed text-muted">{selectedObject.detail}</p>
                   </div>
                   <dl className="space-y-2 text-[12px]">{selectedObject.facts.map((fact) => <Fact key={fact.label} label={fact.label} value={fact.value} />)}</dl>
+                  {selectedObject.ref?.domain === 'job' && (() => {
+                    const matchedJob = jobs.find((j) => j.id === selectedObject.ref!.id);
+                    if (!matchedJob?.result_json) return null;
+                    let r: Record<string, unknown> | null = null;
+                    try {
+                      r = typeof matchedJob.result_json === 'object'
+                        ? (matchedJob.result_json as Record<string, unknown>)
+                        : (JSON.parse(String(matchedJob.result_json)) as Record<string, unknown>);
+                    } catch { r = null; }
+                    if (!r) return null;
+                    const extraFacts: Array<{ label: string; value: string }> = [];
+                    const molLabel = String(r.molecule_label ?? r.label ?? r.molecule ?? '').trim();
+                    if (molLabel) extraFacts.push({ label: 'Molecule', value: molLabel });
+                    if (typeof r.casci_delta_mha === 'number' && Number.isFinite(r.casci_delta_mha)) {
+                      extraFacts.push({ label: 'Active-space CASCI Δ', value: `${Math.round(r.casci_delta_mha * 1000) / 1000} mHa` });
+                    }
+                    if (typeof r.full_fci_delta_mha === 'number' && Number.isFinite(r.full_fci_delta_mha)) {
+                      extraFacts.push({ label: 'Full-FCI Δ', value: `${Math.round(r.full_fci_delta_mha * 1000) / 1000} mHa` });
+                    }
+                    if (typeof r.z_below_fci === 'number' && Number.isFinite(r.z_below_fci)) {
+                      extraFacts.push({ label: 'Variational z (below FCI)', value: `${Math.round(r.z_below_fci * 100) / 100}σ` });
+                    }
+                    const countsMap = r.counts_by_term;
+                    if (countsMap && typeof countsMap === 'object' && !Array.isArray(countsMap)) {
+                      extraFacts.push({ label: 'QWC measurement groups', value: String(Object.keys(countsMap as Record<string, unknown>).length) });
+                    }
+                    const qasm = typeof r.circuit_qasm === 'string' ? r.circuit_qasm : (typeof r.qasm === 'string' ? r.qasm : '');
+                    if (extraFacts.length === 0 && !qasm) return null;
+                    return (
+                      <div className="space-y-2 border-t border-border pt-2" data-testid="inspector-job-science-facts">
+                        {extraFacts.length > 0 && (
+                          <dl className="space-y-1.5 text-caption">
+                            {extraFacts.map((f) => <Fact key={f.label} label={f.label} value={f.value} />)}
+                          </dl>
+                        )}
+                        {qasm && (
+                          <details className="rounded-chip border border-border bg-surface px-2 py-1 text-caption">
+                            <summary className="cursor-pointer font-code text-muted">OpenQASM ({qasm.length} bytes)</summary>
+                            <pre className="mt-1 max-h-40 overflow-auto font-code text-label-secondary">{qasm.slice(0, 1200)}</pre>
+                          </details>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {selectedObject.basis && <p className="k-inspector-basis">{selectedObject.basis}</p>}
                   {selectedObject.sources?.length ? (
                     <div>

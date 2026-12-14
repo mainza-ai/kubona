@@ -832,6 +832,24 @@ func (s *Server) buildStoredManuscript(ctx context.Context, ms *ledger.Manuscrip
 	}); err != nil {
 		return err
 	}
+	// Auto-run verification-v1 right after building an unsigned manuscript so
+	// every freshly built White Paper and Discovery Dossier immediately carries
+	// its verified badge (BRW-15). Best-effort so transient verifier issues
+	// never block a valid PDF build.
+	if ms.Signoff == nil {
+		if latest, lerr := s.ledger.GetManuscript(ms.SessionID, ms.ID); lerr == nil && latest != nil {
+			if report, verr := s.verifyManuscript(ctx, ms.SessionID, latest); verr == nil {
+				_ = s.ledger.SetManuscriptVerification(ms.SessionID, ms.ID, report.JSON())
+				if len(report.Citations) > 0 {
+					verifiedByKey := make(map[string]bool, len(report.Citations))
+					for _, cf := range report.Citations {
+						verifiedByKey[cf.Key] = cf.Status == verify.CitationVerifiedDOI || cf.Status == verify.CitationVerifiedTitle
+					}
+					_ = s.ledger.SetManuscriptCitationsVerified(ms.SessionID, ms.ID, verifiedByKey)
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -1743,6 +1761,31 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 			SessionID: sessionID, Limit: 50,
 		}); derr == nil && len(disputes) > 0 {
 			doc["lab_disputes"] = disputes
+		}
+		if preregs, perr := s.ledger.ListPreregistrations(sessionID, 50); perr == nil && len(preregs) > 0 {
+			doc["preregistrations"] = preregs
+		}
+		if plans, plerr := s.ledger.ListPlans(sessionID, 50); plerr == nil && len(plans) > 0 {
+			doc["plans"] = plans
+		}
+		if _, hasTrib := doc["tribunal"]; !hasTrib {
+			if claims, clerr := s.ledger.ListClaimRecords(sessionID, 50); clerr == nil {
+				for _, cl := range claims {
+					if strings.EqualFold(strings.TrimSpace(cl.TurnKind), "tribunal") {
+						verdict := strings.TrimSpace(cl.Verdict)
+						if verdict == "" {
+							verdict = "recorded"
+						}
+						doc["tribunal"] = map[string]any{
+							"consensus": verdict,
+							"verdict":   verdict,
+							"statement": cl.Statement,
+							"claim_id":  cl.ID,
+						}
+						break
+					}
+				}
+			}
 		}
 	}
 	enriched, err := json.Marshal(doc)

@@ -420,8 +420,40 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
               </Badge>
             </div>
             {alphaWealth && (
-              <div className="font-mono text-caption tabular-nums text-muted">
-                tests: {alphaWealth.tests_count} · rejections: {alphaWealth.rejections_count} · preregistrations: {preregs.length}
+              <div className="space-y-1.5">
+                <div className="font-mono text-caption tabular-nums text-muted">
+                  tests: {alphaWealth.tests_count} · rejections: {alphaWealth.rejections_count} · preregistrations: {preregs.length}
+                </div>
+                {Array.isArray(alphaWealth.history) && alphaWealth.history.length > 0 && (
+                  <div className="overflow-x-auto rounded-control border border-border bg-card" data-testid="alpha-wealth-history">
+                    <table className="w-full text-left font-mono text-caption">
+                      <thead className="border-b border-border bg-surface text-muted">
+                        <tr>
+                          <th className="px-2 py-1 font-semibold">Test ID</th>
+                          <th className="px-2 py-1 font-semibold">e-value</th>
+                          <th className="px-2 py-1 font-semibold">α spend</th>
+                          <th className="px-2 py-1 font-semibold">Verdict</th>
+                          <th className="px-2 py-1 font-semibold">Wealth</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {alphaWealth.history.slice(-8).reverse().map((step, idx) => (
+                          <tr key={`${step.test_id}-${idx}`} className="border-b border-border last:border-0 text-text">
+                            <td className="px-2 py-1">{step.test_id}</td>
+                            <td className="px-2 py-1">{String(Math.round(Number(step.e_value) * 1000) / 1000)}</td>
+                            <td className="px-2 py-1">{String(Math.round(Number(step.alpha_spent) * 10000) / 10000)}</td>
+                            <td className="px-2 py-1">
+                              <Badge tone={step.rejected ? 'success' : 'neutral'}>{step.rejected ? 'rejected' : 'retained'}</Badge>
+                            </td>
+                            <td className="px-2 py-1">
+                              {step.wealth_after != null ? String(Math.round(Number(step.wealth_after) * 10000) / 10000) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -525,7 +557,9 @@ export function DiscoveryRigorPanel({ sessionId }: { sessionId?: string }) {
                         <span className="text-text">
                           {entry.code_family} [[{entry.n},{entry.k},{entry.d_proved}]] · FOM {entry.fom.toFixed(2)}
                         </span>
-                        <span className="text-muted">CI↑ {formatLER(entry.ci_high)}</span>
+                        <span className="text-muted">
+                          {entry.ci_high > 0 ? `CI↑ ${formatLER(entry.ci_high)}` : 'distance proof'}
+                        </span>
                       </li>
                     ))}
                   </ul>

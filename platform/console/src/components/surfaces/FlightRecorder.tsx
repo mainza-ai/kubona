@@ -187,10 +187,13 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       (step) => typeof step.step === 'number' && Number.isFinite(step.step) && Number.isFinite(step.energy),
     );
     // Prevent cross-molecule energies (e.g. LiH -7.86, H2O -74.95, N2 -107.45 Ha)
-    // from collapsing the scale or fabricating giant discrepancies against an H2 anchor.
+    // and bond-stretched PES scan points (watchdog="measured_vqe_pes" / "measured_hardware_pes")
+    // from collapsing the scale or fabricating spikes against the equilibrium FCI anchor (BRW-12).
+    const isPesPoint = (step: { watchdog?: string }) =>
+      String(step.watchdog || '').toLowerCase().includes('_pes');
     const inScopeSteps = anchor != null
-      ? finiteSteps.filter((step) => Math.abs(step.energy - anchor) <= 2.0)
-      : finiteSteps;
+      ? finiteSteps.filter((step) => !isPesPoint(step) && Math.abs(step.energy - anchor) <= 2.0)
+      : finiteSteps.filter((step) => !isPesPoint(step));
     const excludedCount = finiteSteps.length - inScopeSteps.length;
     const points = (inScopeSteps.length > 0 ? inScopeSteps : finiteSteps).map((step) => ({
       x: step.step,
@@ -223,7 +226,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       x: { label: 'Iteration', kind: 'linear' },
       y: { label: 'Energy', unit: 'Ha', format: 'number' },
       basis: anchorKnown
-        ? `Measured trajectory against the computed FCI anchor; dashed limits mark the ±${chemLimit} mHa chemical-accuracy band.${excludedCount > 0 ? ` (${excludedCount} cross-molecule point${excludedCount === 1 ? '' : 's'} with different FCI scale excluded.)` : ''}`
+        ? `Measured equilibrium trajectory against the computed FCI anchor; dashed limits mark the ±${chemLimit} mHa chemical-accuracy band.${excludedCount > 0 ? ` (${excludedCount} PES scan / cross-molecule point${excludedCount === 1 ? '' : 's'} excluded.)` : ''}`
         : 'Measured trajectory; no computed FCI anchor, so no reference line.',
       detail: 'full',
     };
@@ -243,6 +246,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
           typeof step.step === 'number' &&
           Number.isFinite(step.step) &&
           Number.isFinite(step.energy) &&
+          !String(step.watchdog || '').toLowerCase().includes('_pes') &&
           Math.abs(step.energy - anchor) <= 2.0,
       )
       .map((step) => ({
@@ -260,7 +264,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       ],
       x: { label: 'Iteration', kind: 'linear' },
       y: { label: 'Absolute error', unit: 'mHa', format: 'number' },
-      basis: 'Each point is |trajectory energy − computed FCI anchor| × 1000 for target-molecule runs (cross-molecule runs use their own per-job anchors).',
+      basis: 'Each point is |trajectory energy − computed FCI anchor| × 1000 for equilibrium target-molecule runs (PES scan and cross-molecule runs use their own per-geometry anchors).',
       detail: 'full',
     };
   }, [campaign, trajectory, chemLimit]);

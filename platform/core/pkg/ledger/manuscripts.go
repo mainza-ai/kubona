@@ -205,13 +205,14 @@ type Manuscript struct {
 }
 
 type ManuscriptSummary struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	State       string `json:"state"`
-	ContentHash string `json:"content_hash"`
-	BuildHash   string `json:"build_hash,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	DocumentType string `json:"document_type,omitempty"`
+	State        string `json:"state"`
+	ContentHash  string `json:"content_hash"`
+	BuildHash    string `json:"build_hash,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -271,7 +272,7 @@ func (l *Ledger) CreateManuscript(m *Manuscript) error {
 }
 
 func (l *Ledger) ListManuscripts(sessionID string) ([]ManuscriptSummary, error) {
-	rows, err := l.DB().Query(`SELECT id, title, state, content_hash, build_hash, created_at, updated_at
+	rows, err := l.DB().Query(`SELECT id, title, CASE WHEN json_valid(evidence_json) THEN COALESCE(json_extract(evidence_json, '$._document_type'), '') ELSE '' END, state, content_hash, build_hash, created_at, updated_at
 		FROM manuscripts WHERE session_id = ? ORDER BY created_at DESC, id`, sessionID)
 	if err != nil {
 		return nil, err
@@ -280,7 +281,7 @@ func (l *Ledger) ListManuscripts(sessionID string) ([]ManuscriptSummary, error) 
 	out := []ManuscriptSummary{}
 	for rows.Next() {
 		var s ManuscriptSummary
-		if err := rows.Scan(&s.ID, &s.Title, &s.State, &s.ContentHash, &s.BuildHash,
+		if err := rows.Scan(&s.ID, &s.Title, &s.DocumentType, &s.State, &s.ContentHash, &s.BuildHash,
 			&s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -923,7 +924,7 @@ func (l *Ledger) ListManuscriptsPage(sessionID string, limit, offset int) ([]Man
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := l.DB().Query(`SELECT id, title, state, content_hash, build_hash, created_at, updated_at
+	rows, err := l.DB().Query(`SELECT id, title, CASE WHEN json_valid(evidence_json) THEN COALESCE(json_extract(evidence_json, '$._document_type'), '') ELSE '' END, state, content_hash, build_hash, created_at, updated_at
 		FROM manuscripts WHERE session_id = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?`,
 		sessionID, limit+1, offset)
 	if err != nil {
@@ -933,7 +934,7 @@ func (l *Ledger) ListManuscriptsPage(sessionID string, limit, offset int) ([]Man
 	out := []ManuscriptSummary{}
 	for rows.Next() {
 		var s ManuscriptSummary
-		if err := rows.Scan(&s.ID, &s.Title, &s.State, &s.ContentHash, &s.BuildHash,
+		if err := rows.Scan(&s.ID, &s.Title, &s.DocumentType, &s.State, &s.ContentHash, &s.BuildHash,
 			&s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, false, err
 		}

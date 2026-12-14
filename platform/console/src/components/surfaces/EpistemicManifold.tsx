@@ -86,9 +86,18 @@ export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: Epist
     ? wavefunctions
     : (campaignClaim ? [campaignClaim] : []);
   const clampedIndex = selectedIndex < allClaims.length ? selectedIndex : 0;
+  const campaignHasAmplitudes = Boolean(
+    campaignClaim &&
+    Number.isFinite(campaignClaim.alpha_corr) && campaignClaim.alpha_corr >= 0 &&
+    Number.isFinite(campaignClaim.beta_cont) && campaignClaim.beta_cont >= 0 &&
+    Number.isFinite(campaignClaim.gamma_unv) && campaignClaim.gamma_unv >= 0,
+  );
+  const firstEvaluatedWave = wavefunctions.find(
+    (w) => Number.isFinite(w.alpha_corr) && w.alpha_corr >= 0 && Number.isFinite(w.beta_cont) && w.beta_cont >= 0 && Number.isFinite(w.gamma_unv) && w.gamma_unv >= 0,
+  );
   const liveClaim = wavefunctions.length > 1
     ? allClaims[clampedIndex]
-    : (campaignClaim ?? wavefunctions[0]);
+    : (campaignHasAmplitudes ? campaignClaim : (firstEvaluatedWave ?? campaignClaim ?? wavefunctions[0]));
   const hasLive = Boolean(liveClaim && (liveClaim.record_id || liveClaim.status !== 'UNVERIFIED'));
   const active = liveClaim ?? {
     claim_id: 'none',

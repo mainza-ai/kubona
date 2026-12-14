@@ -321,15 +321,6 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
           Sign in to a Lab (Operations → Laboratories) to load claims and disputes in this multi-lab deployment.
         </div>
       )}
-      {inspectClaim && (
-        <div className="rounded-row border border-border bg-surface p-3 space-y-1 text-[12px]">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold">Claim {inspectClaim.claim_id}</span>
-            <Button size="compact" variant="ghost" onClick={() => setInspectClaim(null)}>Close</Button>
-          </div>
-          <pre className="max-h-60 overflow-auto rounded-chip bg-fill p-2 font-code text-caption">{JSON.stringify(inspectClaim, null, 2)}</pre>
-        </div>
-      )}
       {statusMsg && <p role="status" className="text-caption font-code text-info-ink">{statusMsg}</p>}
       {errorMsg && <p role="alert" className="text-caption font-code text-danger-ink">{errorMsg}</p>}
       {reconcileSummary && (
@@ -512,7 +503,14 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                       <div className="text-muted">lineage {c.lineage_hash.slice(0, 10)}…</div>
                     </td>
                     <td className="px-3 py-2 border-b border-border whitespace-nowrap">
-                      <Badge tone={claimTone(c.status)}>{c.status}</Badge>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge tone={claimTone(c.status)}>{c.status}</Badge>
+                        {c.provenance_tier && (
+                          <Badge tone={c.provenance_tier === 'ledger_verified' ? 'success' : 'neutral'}>
+                            {c.provenance_tier}
+                          </Badge>
+                        )}
+                      </div>
                       {c.superseded_by && <div className="text-muted mt-0.5">→ {c.superseded_by.slice(0, 8)}</div>}
                     </td>
                     <td className="px-3 py-2 border-b border-border">
@@ -571,6 +569,32 @@ export function LabClaimsStudio({ sessionId }: { sessionId: string | null }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {inspectClaim && (
+          <div
+            data-testid="lab-claim-inspector"
+            className="rounded-row border border-accent-edge bg-surface p-3 space-y-2 text-caption"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-text font-code">Claim {inspectClaim.claim_id}</span>
+                <Badge tone={claimTone(inspectClaim.status)}>{inspectClaim.status}</Badge>
+                {inspectClaim.provenance_tier && (
+                  <Badge tone={inspectClaim.provenance_tier === 'ledger_verified' ? 'success' : 'neutral'}>
+                    {inspectClaim.provenance_tier}
+                  </Badge>
+                )}
+              </div>
+              <Button size="compact" variant="ghost" onClick={() => setInspectClaim(null)}>Close</Button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-code text-muted">
+              <div>Subject/Predicate: <span className="text-text">{inspectClaim.subject} · {inspectClaim.predicate}</span></div>
+              <div>Lineage: <span className="text-text">{inspectClaim.lineage_hash}</span></div>
+              <div>Evidence runs: <span className="text-text">{inspectClaim.evidence_run_ids.length > 0 ? inspectClaim.evidence_run_ids.join(', ') : 'none'}</span></div>
+              <div>Author / Recorded: <span className="text-text">{inspectClaim.author || 'operator'} · {inspectClaim.recorded_at}</span></div>
+            </div>
+            <pre className="max-h-60 overflow-auto rounded-chip bg-fill p-2 font-code text-caption">{JSON.stringify(inspectClaim, null, 2)}</pre>
           </div>
         )}
       </div>

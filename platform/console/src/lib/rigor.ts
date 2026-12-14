@@ -14,12 +14,23 @@ export interface PreregistrationRecord {
   signature_hex?: string;
 }
 
+export interface AlphaWealthStepRecord {
+  test_id: string;
+  e_value: number;
+  alpha_spent: number;
+  rejected: boolean;
+  wealth_before?: number;
+  wealth_after?: number;
+  timestamp?: string;
+}
+
 export interface AlphaWealthState {
   session_id: string;
   alpha_initial: number;
   wealth_remaining: number;
   tests_count: number;
   rejections_count: number;
+  history?: AlphaWealthStepRecord[];
 }
 
 export interface FrontierEntryRecord {

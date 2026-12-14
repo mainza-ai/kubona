@@ -300,7 +300,9 @@ export function extractConformalIntervals(jobs: Job[]): GalleryConformalItem[] {
     const ciLow = num(r.ci_low);
     const ciHigh = num(r.ci_high);
     const ler = num(r.ler);
-    if (ciLow != null && ciHigh != null && ler != null) {
+    const shotsVal = num(r.shots);
+    const isDistanceOnly = job.job_type === 'qec_code_eval' || job.job_type === 'qec_distance';
+    if (ciLow != null && ciHigh != null && ler != null && !isDistanceOnly && (shotsVal == null || shotsVal > 0)) {
       out.push({
         jobId: job.id,
         jobType: job.job_type,

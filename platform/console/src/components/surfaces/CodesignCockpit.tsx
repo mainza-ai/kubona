@@ -1023,11 +1023,15 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           <details className="mt-3 text-[12px] text-label-secondary">
             <summary className="cursor-pointer text-info-ink">Persisted receipts ({recentRuns.length})</summary>
             <ul className="mt-1 space-y-1 font-mono">
-              {recentRuns.slice(0, 10).map((r, i) => (
-                <li key={String(r.run_id ?? i)}>
-                  {String(r.run_id)} · {String(r.spec_kind)} · TQ={String(r.tq)} · {String(r.verification_method || 'n/a')}
-                </li>
-              ))}
+              {recentRuns.slice(0, 10).map((r, i) => {
+                const tqNum = Number(r.tq);
+                const tqInvalid = r.valid === false || !Number.isFinite(tqNum) || tqNum >= 1e18;
+                return (
+                  <li key={String(r.run_id ?? i)}>
+                    {String(r.run_id)} · {String(r.spec_kind)} · TQ={tqInvalid ? 'invalid (refused)' : String(r.tq)} · {String(r.verification_method || 'n/a')}
+                  </li>
+                );
+              })}
             </ul>
           </details>
         )}

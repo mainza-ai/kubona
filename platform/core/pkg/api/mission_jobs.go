@@ -447,6 +447,55 @@ func missionJobSummary(kind, jobType string, result map[string]any) string {
 			result["code_name"], dVal, result["rounds"], result["shots"],
 			result["ler"], result["ci_low"], result["ci_high"],
 		)
+	case "mission_step":
+		if sum, _ := result["summary"].(string); strings.TrimSpace(sum) != "" {
+			return strings.TrimSpace(sum)
+		}
+		// Format structured ML / math / advantage mission_step outputs instead of generic text (BRW-03).
+		stage, _ := result["stage"].(string)
+		if stage == "" {
+			stage, _ = result["action"].(string)
+		}
+		if metrics, ok := result["metrics"].(map[string]any); ok && len(metrics) > 0 {
+			parts := make([]string, 0, 4)
+			for _, k := range []string{"brier_score", "brier", "ece", "accuracy", "auc", "f1", "sample_count", "n_samples", "n_train", "n_eval"} {
+				if v, exists := metrics[k]; exists && v != nil {
+					if f, ok := v.(float64); ok {
+						parts = append(parts, fmt.Sprintf("%s=%.4f", k, f))
+					} else {
+						parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+					}
+				}
+			}
+			if len(parts) > 0 {
+				prefix := "ML step"
+				if stage != "" {
+					prefix = fmt.Sprintf("ML %s", stage)
+				}
+				return fmt.Sprintf("%s: %s", prefix, strings.Join(parts, ", "))
+			}
+		}
+		parts := make([]string, 0, 5)
+		for _, k := range []string{"sample_count", "n_samples", "train_count", "eval_count", "brier_score", "ece", "accuracy", "model_id", "artifact_id"} {
+			if v, exists := result[k]; exists && v != nil && fmt.Sprintf("%v", v) != "" {
+				if f, ok := v.(float64); ok && (k == "brier_score" || k == "ece" || k == "accuracy") {
+					parts = append(parts, fmt.Sprintf("%s=%.4f", k, f))
+				} else {
+					parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+				}
+			}
+		}
+		if len(parts) > 0 {
+			prefix := "mission_step"
+			if stage != "" {
+				prefix = fmt.Sprintf("stage %s", stage)
+			}
+			return fmt.Sprintf("%s completed (%s)", prefix, strings.Join(parts, ", "))
+		}
+		if stage != "" {
+			return fmt.Sprintf("mission_step (%s) completed", stage)
+		}
+		return fmt.Sprintf("%s job completed", jobType)
 	default:
 		return fmt.Sprintf("%s job completed", jobType)
 	}
@@ -471,6 +520,9 @@ func missionResultEvidence(domain, jobType, jobID, status string, result map[str
 		"below_fci", "backend", "hardware", "code_name", "family", "n", "k", "d",
 		"distance", "rounds", "decoder", "basis", "physical_error_rate", "ler",
 		"ci_low", "ci_high", "d_kind", "scientific_outcome",
+		"stage", "sample_count", "n_samples", "train_count", "eval_count",
+		"brier_score", "ece", "accuracy", "model_id", "metrics",
+		"adaptation_note", "experiment_key",
 	} {
 		if v, ok := result[key]; ok {
 			ev[key] = v

@@ -828,10 +828,21 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               >
                 <span className="flex flex-wrap items-center gap-2 w-full">
                   <span className="text-label font-medium leading-snug break-words min-w-0">{m.title}</span>
+                  {m.document_type && (
+                    <Badge tone="neutral">
+                      {m.document_type === 'white_paper'
+                        ? 'White Paper'
+                        : m.document_type === 'discovery_dossier'
+                          ? 'Discovery Dossier'
+                          : m.document_type === 'technical_report'
+                            ? 'Tech Report'
+                            : 'Preprint'}
+                    </Badge>
+                  )}
                   <Badge tone={toneFor(m.state)}>{m.state}</Badge>
                 </span>
-                <span className="block text-caption text-muted break-all mt-0.5">
-                  {m.content_hash.slice(0, 12)}… · updated {m.updated_at}
+                <span className="block text-caption text-muted break-all mt-0.5 font-mono">
+                  {m.id} · {m.content_hash.slice(0, 12)}… · updated {m.updated_at}
                 </span>
               </Button>
             </li>

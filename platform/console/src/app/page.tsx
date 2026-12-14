@@ -1416,14 +1416,14 @@ export default function Home() {
           <React.Fragment key={o.id}>
             {/* G-03: grouped clusters keep a ten-tab row readable. */}
             {o.group && (i === 0 || options[i - 1].group !== o.group) && (
-              <span className="px-2 py-1 font-code text-caption uppercase tracking-wider text-faint" aria-hidden="true">
+              <span className="shrink-0 whitespace-nowrap px-2 py-1 font-code text-caption uppercase tracking-wider text-faint" aria-hidden="true">
                 {o.group}
               </span>
             )}
             <button
               aria-pressed={value === o.id}
               onClick={() => onChange(o.id)}
-              className={`px-3.5 py-1.5 rounded-capsule text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
+              className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-capsule text-label font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform,filter] ${
                 value === o.id ? 'bg-fill-active text-text' : 'text-muted hover:text-text'
               }`}
             >
