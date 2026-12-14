@@ -32,6 +32,42 @@ function extractDoi(record: LiteratureRecord): string {
   return '';
 }
 
+function formatBibtexAuthors(raw: string): string {
+  const clean = raw
+    .replace(/[\u2009\u200a\u202f\u00a0]/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[{}]/g, '')
+    .trim();
+  if (!clean) return 'Unknown';
+  if (clean.includes(';')) {
+    return clean.split(';').map((s) => s.trim()).filter(Boolean).join(' and ');
+  }
+  if (!/\band\b/i.test(clean) && clean.includes(',')) {
+    const parts = clean.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 2 || (parts.length === 2 && (parts[0].includes(' ') || parts[1].includes(' ')))) {
+      return parts.join(' and ');
+    }
+  }
+  return clean;
+}
+
+function sanitizeBibKey(raw: string): string {
+  const trimmed = raw
+    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+    .replace(/^https?:\/\/arxiv\.org\/abs\//i, 'arxiv_')
+    .trim();
+  return trimmed.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'entry';
+}
+
+function sanitizeBibVal(raw: string): string {
+  return raw
+    .replace(/[\u2009\u200a\u202f\u00a0]/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[{}]/g, '')
+    .trim();
+}
+
 function buildBibtex(record: LiteratureRecord): string {
   const firstAuthor = (record.authors || 'unknown').split(',')[0]?.trim().split(/\s+/).pop() || 'ref';
   const year = record.publication_year > 0 ? String(record.publication_year) : 'nd';
@@ -539,14 +575,13 @@ export function LiteraturePanel({
               variant="ghost"
               onClick={() => {
                 const bib = savedBib.map((e) => {
-                  const key = (e.id || e.doi || 'entry').replace(/[^A-Za-z0-9:_-]/g, '_');
-                  const lines = [`@article{${key},`, `  title = {${e.title}}`];
-                  if (e.authors) lines.push(`  author = {${e.authors}}`);
-                  if (e.year) lines.push(`  year = {${e.year}}`);
-                  if (e.doi) lines.push(`  doi = {${e.doi}}`);
-                  if (e.url) lines.push(`  url = {${e.url}}`);
-                  lines.push('}');
-                  return lines.join('\n');
+                  const key = sanitizeBibKey(e.id || e.doi || 'entry');
+                  const fields = [`  title = {${sanitizeBibVal(e.title)}},`];
+                  if (e.authors) fields.push(`  author = {${formatBibtexAuthors(e.authors)}},`);
+                  if (e.year) fields.push(`  year = {${sanitizeBibVal(e.year)}},`);
+                  if (e.doi) fields.push(`  doi = {${sanitizeBibVal(e.doi)}},`);
+                  if (e.url) fields.push(`  url = {${sanitizeBibVal(e.url)}},`);
+                  return `@article{${key},\n${fields.join('\n')}\n}`;
                 }).join('\n\n');
                 const blob = new Blob([bib], { type: 'application/x-bibtex' });
                 const url = URL.createObjectURL(blob);

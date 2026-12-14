@@ -611,3 +611,6 @@ def test_conjecture_laws_unicode_thin_space_and_claimable_primary_point():
     related = next(s for s in resp["sections"] if s["slug"] == "related_work")["latex"]
     assert "\u2009" not in related
     assert "\u2019" not in related
+    bib = resp.get("bibtex", "")
+    assert " and R. Babbush" in bib, bib
+    assert "\u2009" not in bib

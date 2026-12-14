@@ -117,6 +117,24 @@ def _safe_narrative_latex(text: str) -> str:
     return "".join(out)
 
 
+def _format_bibtex_authors(raw: str) -> str:
+    """Convert comma/semicolon-separated author lists from OpenAlex/arXiv into
+    valid BibTeX 'and'-delimited author names so bibtex/unsrtnat never aborts
+    with 'Too many commas in name 1'."""
+    s = str(raw or "").strip()
+    if not s:
+        return "Unknown"
+    if ";" in s:
+        parts = [p.strip() for p in s.split(";") if p.strip()]
+        return " and ".join(parts) if parts else "Unknown"
+    if " and " not in s.lower() and "," in s:
+        parts = [p.strip() for p in s.split(",") if p.strip()]
+        # Preserve a single "Last, First" pair; convert multi-author comma lists.
+        if len(parts) > 2 or (len(parts) == 2 and (" " in parts[0] or " " in parts[1])):
+            return " and ".join(parts)
+    return s
+
+
 def _dig(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -1117,7 +1135,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         if canonical_key is not None and canonical_key in CANONICAL_METHOD_REFERENCES:
             bibtex_entries[canonical_key] = CANONICAL_METHOD_REFERENCES[canonical_key]
             continue
-        cite_authors = _latex_escape(str(entry.get("authors") or "Unknown"))
+        cite_authors = _latex_escape(_format_bibtex_authors(str(entry.get("authors") or "Unknown")))
         raw_year = str(entry.get("year") or "n.d.").strip()
         year = raw_year if re.fullmatch(r"(?:\d{4}|n\.d\.)", raw_year) else _latex_escape(raw_year)
         # Never LaTeX-escape raw DOI strings in BibTeX (P-05)

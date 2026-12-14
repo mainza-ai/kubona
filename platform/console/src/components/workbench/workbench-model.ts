@@ -1570,10 +1570,16 @@ export function buildWorkbench(
       }
       const gamma = jobResultNumber(latestRes, ['gamma']);
       if (gamma !== null) return `γ = ${formatDecimal(gamma, 4)}`;
-      const laws = Array.isArray(latestRes.laws) ? latestRes.laws : [];
+      const laws = Array.isArray(latestRes.laws)
+        ? latestRes.laws
+        : (Array.isArray(latestRes.candidates) ? latestRes.candidates : []);
       if (laws.length > 0 && typeof laws[0] === 'object' && laws[0] !== null) {
-        const f = (laws[0] as { formula?: unknown; expression?: unknown }).formula ?? (laws[0] as { expression?: unknown }).expression;
+        const first = laws[0] as { formula?: unknown; expression?: unknown; law?: unknown };
+        const f = first.formula ?? first.expression ?? first.law;
         if (typeof f === 'string' && f.trim()) return f.trim().slice(0, 36);
+      }
+      if (typeof latestRes.best_law === 'string' && latestRes.best_law.trim()) {
+        return latestRes.best_law.trim().slice(0, 36);
       }
       const minL = jobResultNumber(latestRes, ['min_loschmidt_echo']);
       if (minL !== null) return `min L(t) = ${formatDecimal(minL, 4)}`;
