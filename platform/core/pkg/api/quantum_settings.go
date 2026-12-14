@@ -212,11 +212,19 @@ func quantumBackends() []quantumBackendRow {
 			r.IntegrationStatus = "live_wired"
 		case "ibm-qiskit":
 			r.IntegrationStatus = "live_wired"
-			if strings.TrimSpace(os.Getenv(r.CredentialEnv)) != "" {
-				r.CredentialState = "ready"
+			hasEnvToken := strings.TrimSpace(os.Getenv(r.CredentialEnv)) != ""
+			hasOpenBao := strings.TrimSpace(os.Getenv("KUBONA_OPENBAO_ADDR")) != ""
+			if hasEnvToken || hasOpenBao {
+				// IBM-12: recognize both env-injected tokens and OpenBao brokered
+				// secrets; report configured_unverified until live status probe confirms.
+				if hasEnvToken {
+					r.CredentialState = "ready"
+				} else {
+					r.CredentialState = "openbao_brokered"
+				}
 				r.Executable = true
 				r.DispatchReady = true
-				r.LiveVerified = true
+				r.LiveVerified = false
 			} else {
 				r.CredentialState = "credentialless"
 				r.LiveVerified = false

@@ -24,9 +24,11 @@ export {
   fetchSessionDiscoveryClaims,
   generateHypotheses,
   ingestQecSpool,
+  launchQECHardware,
   leaseLabTask,
   lintQecReport,
   postLabBoardMessage,
+  prepareQECHardware,
   reconcileMemoryLessons,
   recordLabClaim,
   recordQecRun,
@@ -35,6 +37,7 @@ export {
   reverifySessionDiscoveryClaims,
   runContextRestartDrill,
   runExperiment,
+  runHardwarePreflight,
   runHypothesisTournament,
   runLabCycle,
   setLabClaimStatus,
@@ -42,10 +45,13 @@ export {
   setHypothesisStatus,
   setPlanStatus,
   signSessionDiscoveryClaim,
+  verifySpendMandate,
 } from '@/lib/api';
 export type {
   BlackboardEnvelopeRecord,
   ExperimentPlanRecord,
+  HardwarePreflightResult,
+  HardwarePrepareResult,
   HaveWeTriedResult,
   HypothesisRecord,
   LabClaimRecord,
@@ -57,5 +63,5 @@ export type {
   QecRunRecord,
   ResearchGraphPayload,
 } from '@/lib/api';
-export { signDiscoveryClaimWithCustody } from '@/lib/mandates';
+export { createSignedSpendMandateWithCustody, signDiscoveryClaimWithCustody } from '@/lib/mandates';
 export type { Job } from '@/types';

@@ -51,45 +51,79 @@ type fidelityContract struct {
 }
 
 var (
-	contractOnce   sync.Once
+	contractMu     sync.RWMutex
+	contractLoaded bool
 	loadedContract fidelityContract
 )
 
 func loadFidelityContract() fidelityContract {
-	contractOnce.Do(func() {
-		var candidates []string
-		if dir := os.Getenv("KUBONA_CONTRACTS_DIR"); dir != "" {
-			candidates = append(candidates, filepath.Join(dir, "fidelity-devices.json"))
+	contractMu.RLock()
+	if contractLoaded {
+		c := loadedContract
+		contractMu.RUnlock()
+		return c
+	}
+	contractMu.RUnlock()
+
+	contractMu.Lock()
+	defer contractMu.Unlock()
+	if contractLoaded {
+		return loadedContract
+	}
+	var candidates []string
+	if dir := os.Getenv("KUBONA_CONTRACTS_DIR"); dir != "" {
+		candidates = append(candidates, filepath.Join(dir, "fidelity-devices.json"))
+	}
+	if _, thisFile, _, ok := runtime.Caller(0); ok {
+		candidates = append(candidates, filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "contracts", "fidelity-devices.json"))
+	}
+	candidates = append(candidates,
+		"../contracts/fidelity-devices.json",
+		"../../contracts/fidelity-devices.json",
+		"../../../contracts/fidelity-devices.json",
+		"platform/contracts/fidelity-devices.json",
+	)
+	var raw []byte
+	var readErr error
+	for _, p := range candidates {
+		raw, readErr = os.ReadFile(p)
+		if readErr == nil {
+			break
 		}
-		if _, thisFile, _, ok := runtime.Caller(0); ok {
-			candidates = append(candidates, filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "contracts", "fidelity-devices.json"))
-		}
-		candidates = append(candidates,
-			"../contracts/fidelity-devices.json",
-			"../../contracts/fidelity-devices.json",
-			"../../../contracts/fidelity-devices.json",
-			"platform/contracts/fidelity-devices.json",
-		)
-		var raw []byte
-		var readErr error
-		for _, p := range candidates {
-			raw, readErr = os.ReadFile(p)
-			if readErr == nil {
-				break
-			}
-		}
-		if readErr != nil && len(embeddedFidelityContract) > 0 {
-			raw = embeddedFidelityContract
-			readErr = nil
-		}
-		if readErr != nil {
-			panic(fmt.Sprintf("cannot read fidelity-devices.json contract: %v", readErr))
-		}
-		if err := json.Unmarshal(raw, &loadedContract); err != nil {
-			panic(fmt.Sprintf("cannot parse fidelity-devices.json contract: %v", err))
-		}
-	})
+	}
+	if readErr != nil && len(embeddedFidelityContract) > 0 {
+		raw = embeddedFidelityContract
+		readErr = nil
+	}
+	if readErr != nil {
+		panic(fmt.Sprintf("cannot read fidelity-devices.json contract: %v", readErr))
+	}
+	if err := json.Unmarshal(raw, &loadedContract); err != nil {
+		panic(fmt.Sprintf("cannot parse fidelity-devices.json contract: %v", err))
+	}
+	contractLoaded = true
 	return loadedContract
+}
+
+// UpdateContractDevice hot-reloads a refreshed calibration profile into the
+// shared fidelity contract in-memory (IBM-16), so StaleCalibrations and
+// calibration_watch immediately reflect live IBM calibration without a restart.
+func UpdateContractDevice(profile DeviceProfile) {
+	_ = loadFidelityContract()
+	contractMu.Lock()
+	defer contractMu.Unlock()
+	nameLower := strings.ToLower(strings.TrimSpace(profile.Name))
+	for i := range loadedContract.Devices {
+		if strings.ToLower(loadedContract.Devices[i].Name) == nameLower {
+			aliases := loadedContract.Devices[i].Aliases
+			if len(profile.Aliases) == 0 {
+				profile.Aliases = aliases
+			}
+			loadedContract.Devices[i] = profile
+			return
+		}
+	}
+	loadedContract.Devices = append(loadedContract.Devices, profile)
 }
 
 // MaxCalibrationAgeHours is the shared freshness budget from the fidelity

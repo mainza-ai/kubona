@@ -27,13 +27,13 @@ func TestEmbeddedCardMatchesCanonical(t *testing.T) {
 }
 
 func TestValidateCurrentCard(t *testing.T) {
-	if err := Validate(time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)); err != nil {
+	if err := Validate(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("current card must validate: %v", err)
 	}
 }
 
 func TestValidateRefusesStaleCard(t *testing.T) {
-	err := Validate(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	err := Validate(time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC))
 	if err == nil {
 		t.Fatal("stale card must refuse")
 	}
@@ -59,11 +59,22 @@ func TestLensAndModelLookup(t *testing.T) {
 }
 
 func TestIsStale(t *testing.T) {
-	if IsStale(time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)) {
+	if IsStale(time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)) {
 		t.Fatal("current card reported stale")
 	}
-	if !IsStale(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)) {
+	if !IsStale(time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatal("expired card not reported stale")
+	}
+}
+
+func TestQPUPriceForPlan(t *testing.T) {
+	openRate, ok := QPUPriceForPlan("ibm-qiskit", "open")
+	if !ok || openRate.PerSecondUSD != 0.0 || openRate.PricingType != "free" {
+		t.Fatalf("ibm-qiskit open tier = %+v (ok=%v), want $0/s free", openRate, ok)
+	}
+	paygRate, ok := QPUPriceForPlan("ibm-qiskit", "payg")
+	if !ok || paygRate.PerSecondUSD != 1.60 || paygRate.PricingType != "per_second" {
+		t.Fatalf("ibm-qiskit payg tier = %+v (ok=%v), want $1.60/s per_second", paygRate, ok)
 	}
 }
 

@@ -720,6 +720,9 @@ func (s *Server) registerRoutes() {
 	s.route("/api/experiments/vqe/hardware", s.handleHardwareVQE)
 	s.route("/api/experiments/spin-chain/hardware/prepare", s.handlePrepareSpinChainHardware)
 	s.route("/api/experiments/spin-chain/hardware", s.handleSpinChainHardware)
+	s.route("/api/experiments/qec/hardware/prepare", s.handlePrepareQECHardware)
+	s.route("/api/experiments/qec/hardware", s.handleQECHardware)
+	s.route("/api/experiments/hardware/preflight", s.handleHardwarePreflight)
 	s.route("/api/loops", s.requireBearer(s.handleLoops))
 	s.route("/api/loops/", s.requireBearer(s.handleLoopActions))
 	s.route("/api/events", s.handleEvents)
@@ -787,6 +790,7 @@ func (s *Server) registerRoutes() {
 	// settings: public reads, registration-gated writes.
 	s.route("/api/quantum/settings", s.requireOperatorBearerForWrites(s.handleQuantumSettings))
 	s.route("/api/quantum/backends", s.handleQuantumBackends)
+	s.route("/api/quantum/ibm/status", s.handleIBMStatus)
 	// Human quantum dispatch proxy (R-34) + provider cancel (R-33).
 	// Spend authority lives in the Python rail; these routes authenticate,
 	// authorize, validate, and proxy — never reserve QPU spend themselves.
@@ -1703,10 +1707,53 @@ func (s *Server) handleCalibrationRefresh(w http.ResponseWriter, r *http.Request
 		WriteAPIError(w, "bridge_unavailable", "calibration snapshot refused: "+err.Error(), nil)
 		return
 	}
+	fidelity.UpdateContractDevice(profile)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "backend": backend, "device": device, "profile": profile,
 		"queue": out.Queue, "source": "live-backend-properties",
 	})
+}
+
+// GET /api/quantum/ibm/status — zero-spend read-only IBM Quantum account, plan,
+// quota (service.usage), and operational Heron fleet status (IBM-15).
+func (s *Server) handleIBMStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteAPIError(w, "method_not_allowed", "GET required for IBM status", nil)
+		return
+	}
+	bridge := s.bridgeClient()
+	if bridge == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": false, "configured": strings.TrimSpace(os.Getenv("KUBONA_IBM_QISKIT_TOKEN")) != "",
+			"credential_state": "bridge_unavailable", "backends": []any{},
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	specRaw, _ := json.Marshal(map[string]any{
+		"kind":    "ibm_status",
+		"backend": strings.TrimSpace(r.URL.Query().Get("backend")),
+	})
+	resp, err := bridge.RunExperiment(ctx, &pb.ExperimentRequest{
+		SpecJson: string(specRaw), SessionId: "operator-ibm-status",
+	})
+	if err != nil || resp == nil || !resp.Ok {
+		msg := "bridge status probe unavailable"
+		if err != nil {
+			msg = err.Error()
+		} else if resp != nil && resp.ErrorMessage != "" {
+			msg = resp.ErrorMessage
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": false, "configured": strings.TrimSpace(os.Getenv("KUBONA_IBM_QISKIT_TOKEN")) != "" || strings.TrimSpace(os.Getenv("KUBONA_OPENBAO_ADDR")) != "",
+			"credential_state": "error", "error": msg, "backends": []any{},
+		})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(resp.ResultJson))
 }
 
 type providerQueueSnapshot struct {

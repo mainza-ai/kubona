@@ -94,9 +94,18 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 		CallerJurisdictions *[]string `json:"caller_jurisdictions"`
 		CallerExportClass   string    `json:"caller_export_class"`
 		RequireReview       bool      `json:"require_review"`
+		Mitigation          string    `json:"mitigation,omitempty"`
+		EnforcePowerGate    *bool     `json:"enforce_power_gate,omitempty"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid quantum job request: %v", err), nil)
+		return
+	}
+	mitUpper := strings.ToUpper(strings.TrimSpace(req.Mitigation))
+	switch mitUpper {
+	case "", "NONE", "AUTO", "CDR", "VNCDR", "VD", "EV", "M3", "CVAR", "ZNE", "PEA", "PEC", "QSE", "SQD":
+	default:
+		WriteAPIError(w, "bad_request", fmt.Sprintf("unsupported mitigation %q (use NONE, AUTO, CDR, VNCDR, VD, EV, M3, CVAR, ZNE, PEA, PEC, QSE, or SQD)", req.Mitigation), nil)
 		return
 	}
 	if req.IdempotencyKey == "" {

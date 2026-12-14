@@ -5,12 +5,12 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 
 | Metric | Value | Source |
 |---|---:|---|
-| HTTP route patterns (Go API) | 193 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
-| OpenAPI paths | 223 | generated `platform/contracts/console-openapi.json` |
-| OpenAPI operations | 267 | method+path operations in the generated document |
+| HTTP route patterns (Go API) | 197 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
+| OpenAPI paths | 225 | generated `platform/contracts/console-openapi.json` |
+| OpenAPI operations | 269 | method+path operations in the generated document |
 | Go packages | 55 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1454 | top-level `func Test...` in `*_test.go` |
-| Python test files (tests/) | 253 | `test_*.py` under `platform/tests` |
+| Go test functions | 1455 | top-level `func Test...` in `*_test.go` |
+| Python test files (tests/) | 254 | `test_*.py` under `platform/tests` |
 | Bridge test files | 10 | `test_*.py` under `platform/bridge` |
 | Console test files | 230 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
 | Console test cases | 1284 | `it(` / `test(` declarations in console test files |

@@ -1490,6 +1490,52 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     "snapshot": snapshot,
                     "queue": provider.queue_snapshot(),
                 }
+            elif kind == "ibm_status":
+                from kubona.providers.qiskit_provider import QiskitProvider
+                from kubona.schema import load_provider
+                backend = str(spec.get("backend") or "").strip() or None
+                provider = QiskitProvider(load_provider("ibm-qiskit"), backend_name=backend)
+                status = provider.account_status()
+                result = {
+                    "success": True,
+                    "kind": "ibm_status",
+                    "result_version": "experiment-result-v1",
+                    **status,
+                }
+            elif kind == "hardware_preflight":
+                from kubona.providers.qiskit_provider import QiskitProvider
+                from kubona.schema import load_provider
+                backend = str(spec.get("backend") or spec.get("requested_backend") or "").strip() or None
+                qasm = str(spec.get("qasm") or "").strip()
+                shots = int(spec.get("shots", 1024))
+                seed = int(spec.get("seed", 7))
+                if not qasm:
+                    reset_vendor_pin(pin_token)
+                    return kubona_pb2.ExperimentResponse(
+                        ok=False, error_message="hardware_preflight requires qasm", result_json="")
+                provider = QiskitProvider(load_provider("ibm-qiskit"), backend_name=backend)
+                dry = provider.submit_batch([qasm], shots=shots, seed=seed, dry_run=True)
+                result = {
+                    "success": True,
+                    "kind": "hardware_preflight",
+                    "result_version": "experiment-result-v1",
+                    **dry,
+                }
+            elif kind == "qec_hardware":
+                from experiments import run_qec_hardware
+                result = run_qec_hardware(
+                    code_name=str(spec.get("code_name") or "steane_7_1_3"),
+                    n=int(spec.get("n", 7)),
+                    k=int(spec.get("k", 1)),
+                    d=int(spec.get("d", 3)),
+                    rounds=int(spec.get("rounds", 2)),
+                    shots=int(spec.get("shots", 1024)),
+                    seed=int(spec.get("seed", 7)),
+                    decoder=str(spec.get("decoder") or "pymatching"),
+                    backend=str(spec.get("requested_backend") or spec.get("backend") or "").strip() or None,
+                    qasm=str(spec.get("qasm") or "").strip() or None,
+                    deferred=bool(spec.get("deferred", False)),
+                )
             elif kind == "krylov":
                 from krylov import solve_quantum_krylov
                 result = solve_quantum_krylov(

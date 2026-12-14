@@ -62,16 +62,23 @@ type ModelRate struct {
 	Confidence string `json:"confidence,omitempty"`
 }
 
+type QPUPlanRate struct {
+	PricingType    string  `json:"pricing_type,omitempty"`
+	PerSecondUSD   float64 `json:"per_second_usd"`
+	MonthlySeconds int     `json:"monthly_seconds,omitempty"`
+}
+
 type QPURate struct {
-	Provider     string  `json:"provider,omitempty"`
-	Plan         string  `json:"plan,omitempty"`
-	PricingType  string  `json:"pricing_type,omitempty"`
-	PerSecondUSD float64 `json:"per_second_usd"`
-	MinimumUSD   float64 `json:"minimum_usd,omitempty"`
-	Status       string  `json:"status,omitempty"`
-	Source       string  `json:"source,omitempty"`
-	RetrievedAt  string  `json:"retrieved_at,omitempty"`
-	Notes        string  `json:"notes,omitempty"`
+	Provider     string                 `json:"provider,omitempty"`
+	Plan         string                 `json:"plan,omitempty"`
+	PricingType  string                 `json:"pricing_type,omitempty"`
+	PerSecondUSD float64                `json:"per_second_usd"`
+	MinimumUSD   float64                `json:"minimum_usd,omitempty"`
+	Plans        map[string]QPUPlanRate `json:"plans,omitempty"`
+	Status       string                 `json:"status,omitempty"`
+	Source       string                 `json:"source,omitempty"`
+	RetrievedAt  string                 `json:"retrieved_at,omitempty"`
+	Notes        string                 `json:"notes,omitempty"`
 }
 
 type LensRate struct {
@@ -322,6 +329,11 @@ func validateCard(c *Card, now time.Time) error {
 		if r.PerSecondUSD < 0 || r.MinimumUSD < 0 {
 			return fmt.Errorf("rate card QPU %q has a negative rate", name)
 		}
+		for tier, pr := range r.Plans {
+			if pr.PerSecondUSD < 0 || pr.MonthlySeconds < 0 {
+				return fmt.Errorf("rate card QPU %q plan %q has a negative rate or quota", name, tier)
+			}
+		}
 		if r.Status != "" && r.Status != "active" && r.Status != "deprecated" && r.Status != "retired" {
 			return fmt.Errorf("rate card QPU %q has unknown status %q", name, r.Status)
 		}
@@ -380,6 +392,29 @@ func QPUPrice(provider string) (QPURate, bool) {
 	r, ok := st.card.QPU[strings.TrimSpace(provider)]
 	if !ok || r.Status == "retired" {
 		return QPURate{}, false
+	}
+	return r, true
+}
+
+// QPUPriceForPlan resolves a provider's QPU rate for a specific billing plan
+// tier ("open", "payg", "flex", "standard") when defined in the rate card's
+// plans map, falling back to the top-level QPURate otherwise (IBM-11).
+func QPUPriceForPlan(provider, plan string) (QPURate, bool) {
+	r, ok := QPUPrice(provider)
+	if !ok {
+		return QPURate{}, false
+	}
+	p := strings.ToLower(strings.TrimSpace(plan))
+	if p == "" || len(r.Plans) == 0 {
+		return r, true
+	}
+	if tier, found := r.Plans[p]; found {
+		r.Plan = p
+		if tier.PricingType != "" {
+			r.PricingType = tier.PricingType
+		}
+		r.PerSecondUSD = tier.PerSecondUSD
+		return r, true
 	}
 	return r, true
 }

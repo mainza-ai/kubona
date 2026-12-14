@@ -61,6 +61,14 @@ type HardwareExperimentParams struct {
 	EnergyExact          float64            `json:"energy_exact"`
 	Nodes                int                `json:"nodes"`
 	Edges                [][2]int           `json:"edges"`
+	CodeName             string             `json:"code_name,omitempty"`
+	N                    int                `json:"n,omitempty"`
+	K                    int                `json:"k,omitempty"`
+	D                    int                `json:"d,omitempty"`
+	Rounds               int                `json:"rounds,omitempty"`
+	Decoder              string             `json:"decoder,omitempty"`
+	Deferred             bool               `json:"deferred,omitempty"`
+	UseSession           bool               `json:"use_session,omitempty"`
 	MaxCostUSD           float64            `json:"max_cost_usd"`
 	MandateRef           string             `json:"mandate_ref"`
 	RunAllowanceID       string             `json:"run_allowance_id,omitempty"`
@@ -158,11 +166,16 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 	switch jobType {
 	case "hardware_experiment":
 		molUpper := strings.ToUpper(strings.TrimSpace(p.Molecule))
-		if molUpper != "H2" && molUpper != "LIH" && molUpper != "BEH2" && molUpper != "H2O" {
-			return "", 0, fmt.Errorf("hardware_experiment supports H2, LiH, BeH2, H2O; refusing %q", p.Molecule)
+		if molUpper == "" {
+			return "", 0, fmt.Errorf("hardware_experiment requires a non-empty molecule label")
 		}
+		// Unlock N2, custom PySCF molecules, and full-space ADAPT-VQE (IBM-08):
+		// any molecule beyond H2 is admitted when it supplies a valid unitary ansatz QASM.
 		if molUpper != "H2" && strings.TrimSpace(p.QASM) == "" {
 			return "", 0, fmt.Errorf("hardware_experiment for %s requires the optimized active-space ansatz QASM", p.Molecule)
+		}
+		if strings.Contains(strings.ToLower(p.QASM), "reset") {
+			return "", 0, fmt.Errorf("hardware_experiment refuses ansatz QASM containing reset")
 		}
 		if p.Loop {
 			if p.MaxIterations < 1 || p.MaxIterations > 30 {
@@ -233,6 +246,19 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 		if p.Loop && (p.MaxIterations < 1 || p.MaxIterations > 30) {
 			return "", 0, fmt.Errorf("QAOA hardware loop max_iterations must be in [1,30]")
 		}
+	case "qec_hardware":
+		if strings.TrimSpace(p.CodeName) == "" {
+			return "", 0, fmt.Errorf("qec_hardware requires code_name")
+		}
+		if p.N < 3 || p.K < 1 || p.D < 2 {
+			return "", 0, fmt.Errorf("qec_hardware requires valid [[n,k,d]] parameters (n>=3, k>=1, d>=2)")
+		}
+		if p.Rounds < 1 || p.Rounds > 20 {
+			return "", 0, fmt.Errorf("qec_hardware rounds must be in [1,20]")
+		}
+		if strings.TrimSpace(p.QASM) == "" {
+			return "", 0, fmt.Errorf("qec_hardware requires syndrome-extraction qasm")
+		}
 	default:
 		return "", 0, fmt.Errorf("unsupported hardware experiment type %q", jobType)
 	}
@@ -268,8 +294,8 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 				}
 			}
 		case "CDR", "VNCDR":
-			if jobType != "hardware_experiment" {
-				return "", 0, fmt.Errorf("%s mitigation is supported for hardware_experiment VQE only, not %q", mitUpper, jobType)
+			if jobType != "hardware_experiment" && jobType != "hardware_pes" && jobType != "spin_chain_hardware" {
+				return "", 0, fmt.Errorf("%s mitigation is supported for VQE/PES/spin-chain hardware only, not %q", mitUpper, jobType)
 			}
 			if p.CDRTrainingCircuits != 0 && (p.CDRTrainingCircuits < 6 || p.CDRTrainingCircuits > 32) {
 				return "", 0, fmt.Errorf("cdr_training_circuits %d must be in [6, 32]", p.CDRTrainingCircuits)
@@ -277,12 +303,16 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 			if p.CDRMode != "" && p.CDRMode != "global" && p.CDRMode != "per_group" {
 				return "", 0, fmt.Errorf("cdr_mode %q must be global or per_group", p.CDRMode)
 			}
-		case "VD", "EV", "PEA", "PEC", "QSE", "SQD", "AUTO":
+		case "VD", "EV", "AUTO", "M3", "CVAR":
+			if jobType == "qec_hardware" {
+				return "", 0, fmt.Errorf("%s mitigation is not applicable to qec_hardware", mitUpper)
+			}
+		case "PEA", "PEC", "QSE", "SQD":
 			if jobType != "hardware_experiment" {
 				return "", 0, fmt.Errorf("%s mitigation is supported for hardware_experiment VQE only, not %q", mitUpper, jobType)
 			}
 		default:
-			return "", 0, fmt.Errorf("hardware_experiment mitigation %q is unsupported (use ZNE, CDR, VNCDR, VD, EV, PEA, PEC, QSE, SQD, or AUTO)", p.Mitigation)
+			return "", 0, fmt.Errorf("hardware_experiment mitigation %q is unsupported (use ZNE, CDR, VNCDR, VD, EV, M3, CVAR, PEA, PEC, QSE, SQD, or AUTO)", p.Mitigation)
 		}
 	}
 	if len(p.TargetShots) > 0 {

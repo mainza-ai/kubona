@@ -287,6 +287,58 @@ def _snapshot_from_target(target: Any, backend_name: str) -> dict[str, Any] | No
     return snap
 
 
+IBM_PAYG_LIST_USD_PER_SEC = 1.60
+
+
+def _extract_pub_counts(pub_result: Any) -> dict[str, int]:
+    """Extract normalized bitstring counts from any SamplerV2 PUB result (IBM-03).
+
+    Supports circuits with default ``meas`` register, OpenQASM ``creg c[n]``,
+    multi-register QEC syndrome+data layouts (via ``join_data()``), or any
+    custom BitArray field without crashing post-billing on missing ``.meas``.
+    """
+    data = getattr(pub_result, "data", None)
+    if data is None:
+        raise ProviderError("SamplerV2 PUB result carries no data bin")
+    bit_array = None
+    if hasattr(data, "meas"):
+        bit_array = getattr(data, "meas")
+    elif hasattr(data, "c"):
+        bit_array = getattr(data, "c")
+    else:
+        keys: list[str] = []
+        if hasattr(data, "keys"):
+            try:
+                keys = list(data.keys())
+            except Exception:
+                keys = []
+        if len(keys) > 1 and hasattr(pub_result, "join_data"):
+            try:
+                bit_array = pub_result.join_data()
+            except Exception:
+                bit_array = None
+        if bit_array is None and len(keys) > 1 and hasattr(data, "join_data"):
+            try:
+                bit_array = data.join_data()
+            except Exception:
+                bit_array = None
+        if bit_array is None:
+            for k in keys:
+                cand = getattr(data, str(k), None)
+                if cand is not None and hasattr(cand, "get_counts"):
+                    bit_array = cand
+                    break
+    if bit_array is None or not hasattr(bit_array, "get_counts"):
+        avail = list(data.keys()) if hasattr(data, "keys") else []
+        raise ProviderError(
+            f"SamplerV2 DataBin exposes no BitArray with get_counts (fields={avail!r})"
+        )
+    return {
+        "".join(str(b) for b in k): int(v)
+        for k, v in bit_array.get_counts().items()
+    }
+
+
 class QiskitProvider(Provider):
     def __init__(self, capability: ProviderCapability, secrets=None, backend_name: str | None = None):
         self.capability = capability
@@ -952,19 +1004,148 @@ class QiskitProvider(Provider):
             raise ProviderError("circuit exceeds the 5M two-qubit-gate IBM limit")
 
     def _detect_plan(self, service) -> None:
-        if self._plan is not None or service is None:
+        if service is None:
             return
+        import os
+        target_instance = ""
         try:
-            for inst in service.instances() or []:
-                if not isinstance(inst, dict):
-                    continue
-                self._plan = str(inst.get("plan") or "").strip().lower() or None
-                self._pricing_type = str(inst.get("pricing_type") or "").strip().lower() or None
-                if self._plan:
-                    return
+            if hasattr(service, "active_instance"):
+                ai = service.active_instance()
+                target_instance = str(ai or "").strip()
+        except Exception:
+            target_instance = ""
+        if not target_instance:
+            target_instance = os.environ.get("KUBONA_IBM_QISKIT_INSTANCE", "").strip()
+        try:
+            instances = [inst for inst in (service.instances() or []) if isinstance(inst, dict)]
         except Exception as exc:  # noqa: BLE001 — unknown plan keeps list-price estimates
             logger.warning("qiskit_provider plan detection failed; retaining list-price card: %s", exc)
             return
+        if not instances:
+            return
+        matched = None
+        if target_instance:
+            for inst in instances:
+                crn = str(inst.get("crn") or "").strip()
+                name = str(inst.get("name") or "").strip()
+                if target_instance in (crn, name) or (crn and target_instance in crn):
+                    matched = inst
+                    break
+        if matched is None:
+            # Prefer a non-free paid instance only if exclusively present; otherwise first entry.
+            matched = instances[0]
+        plan = str(matched.get("plan") or "").strip().lower() or None
+        pricing_type = str(matched.get("pricing_type") or "").strip().lower() or None
+        if plan:
+            self._plan = plan
+        if pricing_type:
+            self._pricing_type = pricing_type
+
+    def _check_remaining_quota(self, service, estimated_seconds: float) -> dict[str, Any] | None:
+        """Fail closed before QPU submission if free service.usage() shows insufficient quota (IBM-04)."""
+        if service is None or not hasattr(service, "usage"):
+            return None
+        try:
+            usage = service.usage()
+        except Exception as exc:
+            logger.debug("qiskit_provider service.usage() unavailable: %s", exc)
+            return None
+        if not isinstance(usage, dict):
+            return None
+        limit_s = usage.get("usage_limit_seconds")
+        consumed_s = usage.get("usage_consumed_seconds")
+        remaining_s = usage.get("usage_remaining_seconds")
+        if remaining_s is None and limit_s is not None and consumed_s is not None:
+            try:
+                remaining_s = max(0.0, float(limit_s) - float(consumed_s))
+            except (TypeError, ValueError):
+                remaining_s = None
+        if remaining_s is not None:
+            try:
+                rem = float(remaining_s)
+                if rem < max(1.0, float(estimated_seconds)):
+                    raise ProviderError(
+                        f"IBM_QUOTA_EXCEEDED: remaining IBM Runtime quota ({rem:.1f}s) "
+                        f"is below estimated job duration ({float(estimated_seconds):.1f}s); "
+                        "refusing dispatch before spend"
+                    )
+            except (TypeError, ValueError):
+                pass
+        return usage
+
+    def account_status(self, service_factory=None) -> dict[str, Any]:
+        """Read-only zero-spend IBM Quantum account, plan, quota, and fleet status (IBM-15)."""
+        token = self._credential()
+        if not token and service_factory is None:
+            return {
+                "ok": False,
+                "configured": False,
+                "credential_state": "credentialless",
+                "plan": self._plan or "unknown",
+                "error": "KUBONA_IBM_QISKIT_TOKEN unset",
+                "backends": [],
+            }
+        try:
+            service = self._service(token or "", service_factory)
+            self._detect_plan(service)
+            usage = service.usage() if hasattr(service, "usage") else {}
+            active_inst = service.active_instance() if hasattr(service, "active_instance") else ""
+            raw_backends = service.backends(simulator=False, operational=True) if hasattr(service, "backends") else []
+            backends_out = []
+            for b in raw_backends:
+                name = str(getattr(b, "name", ""))
+                n_qubits = int(getattr(b, "num_qubits", 0) or 0)
+                pending = None
+                try:
+                    st = b.status()
+                    pending = int(getattr(st, "pending_jobs", 0))
+                except Exception:
+                    pending = None
+                backends_out.append({
+                    "name": name,
+                    "num_qubits": n_qubits,
+                    "pending_jobs": pending,
+                    "operational": True,
+                })
+            backends_out.sort(key=lambda x: (x["pending_jobs"] is None, x["pending_jobs"] or 0, x["name"]))
+            usage_dict = usage if isinstance(usage, dict) else {}
+            consumed_s = usage_dict.get("usage_consumed_seconds")
+            limit_s = usage_dict.get("usage_limit_seconds")
+            remaining_s = usage_dict.get("usage_remaining_seconds")
+            if remaining_s is None and limit_s is not None and consumed_s is not None:
+                try:
+                    remaining_s = max(0.0, float(limit_s) - float(consumed_s))
+                except (TypeError, ValueError):
+                    remaining_s = None
+            is_free = self._plan in ("open", "free") or self._pricing_type == "free"
+            return {
+                "ok": True,
+                "configured": True,
+                "credential_state": "live_verified",
+                "plan": self._plan or "unknown",
+                "is_free_plan": is_free,
+                "pricing_type": self._pricing_type or ("free" if is_free else "paid"),
+                "active_instance": str(active_inst or ""),
+                "usage": usage_dict,
+                "usage_consumed_seconds": consumed_s,
+                "usage_limit_seconds": limit_s,
+                "usage_remaining_seconds": remaining_s,
+                "backends": backends_out,
+                "per_second_usd": 0.0 if is_free else (
+                    self.capability.pricing.per_second_usd
+                    if self.capability.pricing.per_second_usd > 0
+                    else IBM_PAYG_LIST_USD_PER_SEC
+                ),
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "configured": True,
+                "credential_state": "error",
+                "plan": self._plan or "unknown",
+                "error": str(exc),
+                "backends": [],
+            }
 
     def _actual_usd(self, usage_seconds: float) -> float | None:
         # Open Plan has no per-second charge. Do not bill the local ledger
@@ -972,9 +1153,14 @@ class QiskitProvider(Provider):
         if self._plan in ("open", "free") or self._pricing_type == "free":
             return 0.0
         pricing = self.capability.pricing
-        if pricing.model != "per_second" or pricing.per_second_usd <= 0:
+        per_sec = pricing.per_second_usd if (pricing.model == "per_second" and pricing.per_second_usd > 0) else 0.0
+        if per_sec <= 0 and self._plan and self._plan not in ("open", "free"):
+            # Paid IBM plan detected dynamically while static rate card is Open Plan:
+            # bill at IBM list PAYG rate ($1.60/s) rather than silently recording $0.00 (IBM-02).
+            per_sec = IBM_PAYG_LIST_USD_PER_SEC
+        if per_sec <= 0:
             return None
-        return round(max(1.0, float(usage_seconds)) * pricing.per_second_usd, 6)
+        return round(max(1.0, float(usage_seconds)) * per_sec, 6)
 
     def _max_execution_seconds(self) -> int:
         import os
@@ -1002,6 +1188,8 @@ class QiskitProvider(Provider):
         layout = None
         if service_factory is None:
             service = self._service(token)
+            self._detect_plan(service)
+            self._check_remaining_quota(service, 2.0)
             backend = self._resolve_backend(service)
             if hasattr(backend, "target"):
                 try:
@@ -1057,11 +1245,7 @@ class QiskitProvider(Provider):
                 "layout": layout,
             }
         result = job.result()
-        pub = result[0].data.meas
-        counts = {
-            "".join(str(b) for b in k): int(v)
-            for k, v in pub.get_counts().items()
-        }
+        counts = _extract_pub_counts(result[0])
         out: dict[str, Any] = {
             "counts": counts, "shots": shots,
             "backend": getattr(backend, "name", self.backend_name),
@@ -1096,7 +1280,9 @@ class QiskitProvider(Provider):
                      shots_per_circuit: list[int] | None = None,
                      already_transpiled: bool = False,
                      initial_layout: list[int] | None = None,
-                     wait_for_result: bool = True) -> dict[str, Any]:
+                     wait_for_result: bool = True,
+                     dry_run: bool = False,
+                     use_session: bool = False) -> dict[str, Any]:
         """Submit multiple measurement circuits as one Runtime job.
 
         This is the provider primitive behind one governed hardware experiment:
@@ -1134,18 +1320,35 @@ class QiskitProvider(Provider):
         except ImportError as e:
             raise ProviderError(f"qiskit qasm2 unavailable: {e}")
         service = self._service(token, service_factory)
+        self._detect_plan(service)
+        est_sec = max(2.0, float(len(qasm_list)) * max(1.0, float(shots) / 4096.0) * 0.6)
+        if not dry_run:
+            self._check_remaining_quota(service, est_sec)
         backend = self._resolve_backend(service)
+        session_ctx = None
+        mode_target = backend
+        if use_session:
+            if self._plan in ("open", "free") or self._pricing_type == "free":
+                raise ProviderError("IBM Runtime Session mode is forbidden on Open Plan; use Job Mode")
+            try:
+                from qiskit_ibm_runtime import Session
+                session_ctx = Session(backend=backend, max_time=self._max_execution_seconds())
+                mode_target = session_ctx
+            except Exception as exc:
+                raise ProviderError(f"failed to open paid IBM Session: {exc}") from exc
         try:
             from qiskit_ibm_runtime.executor_sampler import Sampler
-            sampler = Sampler(mode=backend)
+            sampler = Sampler(mode=mode_target)
         except (ImportError, ModuleNotFoundError):
             try:
                 from qiskit_ibm_runtime import SamplerV2 as Sampler
                 try:
-                    sampler = Sampler(mode=backend)
+                    sampler = Sampler(mode=mode_target)
                 except TypeError:
-                    sampler = Sampler(backend=backend)
+                    sampler = Sampler(backend=mode_target)
             except (ImportError, ModuleNotFoundError) as e:
+                if session_ctx is not None:
+                    session_ctx.close()
                 raise ProviderError(f"qiskit-ibm-runtime not installed: {e}")
         # G2 + Phase 0: explicitly configure XY4 ALAP dynamical decoupling and
         # active-accum gate + measurement Pauli twirling with deterministic
@@ -1163,6 +1366,11 @@ class QiskitProvider(Provider):
         }
         opts = getattr(sampler, "options", None)
         if opts is not None:
+            if hasattr(opts, "max_execution_time"):
+                try:
+                    opts.max_execution_time = self._max_execution_seconds()
+                except Exception as exc:
+                    _record_warning(batch_warnings, "max_execution_time", exc)
             dd = getattr(opts, "dynamical_decoupling", None)
             if dd is not None and hasattr(dd, "enable"):
                 try:
@@ -1291,9 +1499,65 @@ class QiskitProvider(Provider):
             expanded_circuits: list[Any] = []
             for qc_item, reps in zip(circuits, expanded_reps):
                 expanded_circuits.extend([qc_item] * reps)
+            if dry_run:
+                if session_ctx is not None:
+                    session_ctx.close()
+                isa_2q = transpile_meta.get("max_transpiled_two_qubit_gates") if isinstance(transpile_meta, dict) else None
+                isa_d = transpile_meta.get("max_transpiled_depth") if isinstance(transpile_meta, dict) else None
+                phys_layout = layout.get("physical_qubits") if isinstance(layout, dict) else layout
+                return {
+                    "success": True,
+                    "dry_run": True,
+                    "counts": [],
+                    "shots": shots,
+                    "seed": seed,
+                    "backend": getattr(backend, "name", self.backend_name),
+                    "hardware": True,
+                    "channel": self._channel(),
+                    "layout": layout,
+                    "physical_layout": phys_layout,
+                    "layout_quality": layout_quality,
+                    "transpile": transpile_meta,
+                    "isa_two_qubit_gates": isa_2q,
+                    "isa_depth": isa_d,
+                    "error_suppression": error_suppression,
+                    "plan": self._plan,
+                    "estimated_seconds": est_sec,
+                    "estimated_usd": self._actual_usd(est_sec),
+                    "actual_usd": 0.0,
+                    "expanded_pubs": len(expanded_circuits),
+                }
             job = sampler.run(expanded_circuits, shots=pub_base_shots)
         else:
             uniform_shots = resolved_shots[0] if resolved_shots is not None else shots
+            if dry_run:
+                if session_ctx is not None:
+                    session_ctx.close()
+                isa_2q = transpile_meta.get("max_transpiled_two_qubit_gates") if isinstance(transpile_meta, dict) else None
+                isa_d = transpile_meta.get("max_transpiled_depth") if isinstance(transpile_meta, dict) else None
+                phys_layout = layout.get("physical_qubits") if isinstance(layout, dict) else layout
+                return {
+                    "success": True,
+                    "dry_run": True,
+                    "counts": [],
+                    "shots": shots,
+                    "seed": seed,
+                    "backend": getattr(backend, "name", self.backend_name),
+                    "hardware": True,
+                    "channel": self._channel(),
+                    "layout": layout,
+                    "physical_layout": phys_layout,
+                    "layout_quality": layout_quality,
+                    "transpile": transpile_meta,
+                    "isa_two_qubit_gates": isa_2q,
+                    "isa_depth": isa_d,
+                    "error_suppression": error_suppression,
+                    "plan": self._plan,
+                    "estimated_seconds": est_sec,
+                    "estimated_usd": self._actual_usd(est_sec),
+                    "actual_usd": 0.0,
+                    "expanded_pubs": len(circuits),
+                }
             job = sampler.run(circuits, shots=uniform_shots)
         job_id = str(job.job_id())
         from kubona.hardware_pin import persist_vendor_batch, persist_vendor_job
@@ -1315,6 +1579,7 @@ class QiskitProvider(Provider):
             return {
                 "success": True,
                 "deferred": True,
+                "status": "queued",
                 "counts": [],
                 "shots": shots,
                 "seed": seed,
@@ -1338,21 +1603,22 @@ class QiskitProvider(Provider):
                 for reps in expanded_reps:
                     merged: dict[str, int] = {}
                     for _ in range(reps):
-                        pub = result[cursor].data.meas
+                        pub_counts_i = _extract_pub_counts(result[cursor])
                         cursor += 1
-                        for k, v in pub.get_counts().items():
-                            bs = "".join(str(b) for b in k)
+                        for bs, v in pub_counts_i.items():
                             merged[bs] = merged.get(bs, 0) + int(v)
                     counts_out.append(merged)
             else:
                 for i in range(len(circuits)):
-                    pub = result[i].data.meas
-                    counts_out.append({
-                        "".join(str(b) for b in k): int(v)
-                        for k, v in pub.get_counts().items()
-                    })
+                    counts_out.append(_extract_pub_counts(result[i]))
         except Exception as e:  # noqa: BLE001 — vendor result is data
             raise ProviderError(f"hardware batch result read failed for job {job_id!r}: {e}")
+        finally:
+            if session_ctx is not None:
+                try:
+                    session_ctx.close()
+                except Exception:
+                    pass
         out: dict[str, Any] = {
             "success": True,
             "counts": counts_out,
@@ -1434,11 +1700,7 @@ class QiskitProvider(Provider):
                     n_pubs = 1
                 pub_counts: list[dict[str, int]] = []
                 for idx in range(n_pubs):
-                    pub = result[idx].data.meas
-                    pub_counts.append({
-                        "".join(str(b) for b in k): int(v)
-                        for k, v in pub.get_counts().items()
-                    })
+                    pub_counts.append(_extract_pub_counts(result[idx]))
                 counts: dict[str, int] = {}
                 for pub_counts_i in pub_counts:
                     for key, value in pub_counts_i.items():

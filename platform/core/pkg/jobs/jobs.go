@@ -1175,7 +1175,7 @@ func (r *Runner) executeJob(j *Job) {
 				execErr = fmt.Errorf("experiment stream returned no success result: %s", string(resultData))
 			}
 
-		case "vqe_run", "geometry_optimization", "vqe_repeats", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search", "mission_step":
+		case "vqe_run", "geometry_optimization", "vqe_repeats", "qaoa_run", "excited_state", "reaction", "spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment", "hardware_pes", "qaoa_hardware", "spin_chain_hardware", "qec_hardware", "qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_b", "qec_campaign_a", "qec_magic_state_search", "mission_step":
 			// The bridge owns the PySCF/Qiskit experiment runner; the Go
 			// worker owns the ledger job, budget, and settlement. The params
 			// object is the versioned experiment spec.
@@ -1206,10 +1206,25 @@ func (r *Runner) executeJob(j *Job) {
 			}
 			resultData = []byte(resp.ResultJson)
 			var probe struct {
-				Success bool `json:"success"`
+				Success       bool   `json:"success"`
+				Deferred      bool   `json:"deferred"`
+				HardwareJobID string `json:"hardware_job_id"`
 			}
 			if err := json.Unmarshal(resultData, &probe); err != nil || !probe.Success {
 				execErr = fmt.Errorf("experiment returned no success result: %s", string(resultData))
+			} else if probe.Deferred && strings.TrimSpace(probe.HardwareJobID) != "" {
+				// IBM-01: non-blocking deferred hardware dispatch. Pin the vendor
+				// handle on the job row, release this worker goroutine immediately,
+				// and poll QuantumJobStatus asynchronously until IBM settles.
+				r.pinVendorRef(j.ID, resultData)
+				j.Status = pb.JobStatus_JOB_STATUS_RUNNING
+				j.ResultJSON = resultData
+				_, _ = r.ledger.DB().Exec(
+					`UPDATE jobs SET status = ?, result_json = ? WHERE id = ? AND status `+liveStatusClause,
+					append([]any{j.Status.String(), string(j.ResultJSON), j.ID}, liveStatusArgs...)...,
+				)
+				go r.pollDeferredHardwareJob(j.ID, j.SessionID, strings.TrimSpace(probe.HardwareJobID))
+				return
 			}
 
 		default:
@@ -2238,4 +2253,51 @@ func (r *Runner) ListAllSessionJobs(sessionID string) ([]*Job, error) {
 		}
 	}
 	return all, nil
+}
+
+// pollDeferredHardwareJob asynchronously tracks a non-blocking IBM Runtime job
+// without occupying a Runner worker goroutine (IBM-01). Stops cleanly on daemon
+// shutdown or once the vendor reaches a terminal state and settles the ledger.
+func (r *Runner) pollDeferredHardwareJob(localJobID, sessionID, hardwareJobID string) {
+	if r.bridgeClient == nil || hardwareJobID == "" {
+		return
+	}
+	delay := 15 * time.Second
+	const maxDelay = 60 * time.Second
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		if r.isAborted(localJobID) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
+		resp, err := r.bridgeClient.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{
+			JobId:           hardwareJobID,
+			CallerSessionId: sessionID,
+		})
+		cancel()
+		if err != nil || resp == nil || !resp.Ok {
+			if delay < maxDelay {
+				delay = delay * 2
+				if delay > maxDelay {
+					delay = maxDelay
+				}
+			}
+			continue
+		}
+		st := strings.ToLower(strings.TrimSpace(resp.Status))
+		if st == "completed" || st == "failed" || st == "cancelled" {
+			r.SyncQuantumBridgeJobStatus(localJobID, st, resp.ResultJson)
+			return
+		}
+		if delay < maxDelay {
+			delay += 10 * time.Second
+			if delay > maxDelay {
+				delay = maxDelay
+			}
+		}
+	}
 }

@@ -533,12 +533,22 @@ export async function prepareSpinChainHardware(
   sourceJobId: string,
   backend: string,
   shots: number,
+  mitigation?: boolean | string,
 ): Promise<HardwarePrepareResult> {
+  const mitMethod = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation ? 'ZNE' : '');
   const res = await apiFetch(`${API_BASE}/api/experiments/spin-chain/hardware/prepare`, {
     method: 'POST',
     cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ session_id: sessionId, source_job_id: sourceJobId, backend, shots }),
+    body: JSON.stringify({
+      session_id: sessionId,
+      source_job_id: sourceJobId,
+      backend,
+      shots,
+      ...(mitMethod && mitMethod !== 'NONE' ? { mitigation: mitMethod } : {}),
+    }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(String(body.message || body.error || `hardware prepare refused (HTTP ${res.status})`).slice(0, 280));
@@ -555,7 +565,11 @@ export async function launchSpinChainHardware(
   budgetUsd: number,
   requestId: string,
   jurisdiction: string,
+  mitigation?: boolean | string,
 ): Promise<Job | null> {
+  const mitMethod = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation ? 'ZNE' : '');
   const res = await apiFetch(`${API_BASE}/api/experiments/spin-chain/hardware`, {
     method: 'POST',
     cache: 'no-store',
@@ -563,6 +577,7 @@ export async function launchSpinChainHardware(
     body: JSON.stringify({
       session_id: sessionId, source_job_id: sourceJobId, mandate_ref: mandateRef,
       backend, shots, budget_usd: budgetUsd, request_id: requestId,
+      ...(mitMethod && mitMethod !== 'NONE' ? { mitigation: mitMethod } : {}),
       caller_jurisdictions: [jurisdiction], caller_export_class: 'public', export_reviewed: true,
     }),
   });
@@ -617,11 +632,18 @@ export async function launchVQEHardware(
 
 export async function prepareQAOAHardware(
   sessionId: string, sourceJobId: string, backend: string, shots: number, loop: boolean,
+  mitigation?: boolean | string,
 ): Promise<HardwarePrepareResult> {
+  const mitMethod = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation ? 'ZNE' : '');
   const res = await apiFetch(`${API_BASE}/api/experiments/qaoa/hardware/prepare`, {
     method: 'POST', cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ session_id: sessionId, source_job_id: sourceJobId, backend, shots, loop, max_iterations: 8 }),
+    body: JSON.stringify({
+      session_id: sessionId, source_job_id: sourceJobId, backend, shots, loop, max_iterations: 8,
+      ...(mitMethod && mitMethod !== 'NONE' ? { mitigation: mitMethod } : {}),
+    }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(String(body.message || body.error || `QAOA hardware prepare refused (HTTP ${res.status})`).slice(0, 280));
@@ -632,18 +654,176 @@ export async function prepareQAOAHardware(
 export async function launchQAOAHardware(
   sessionId: string, sourceJobId: string, mandateRef: string, backend: string,
   shots: number, budgetUsd: number, requestId: string, jurisdiction: string, loop: boolean,
+  mitigation?: boolean | string,
 ): Promise<Job | null> {
+  const mitMethod = typeof mitigation === 'string'
+    ? mitigation.trim().toUpperCase()
+    : (mitigation ? 'ZNE' : '');
   const res = await apiFetch(`${API_BASE}/api/experiments/qaoa/hardware`, {
     method: 'POST', cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       session_id: sessionId, source_job_id: sourceJobId, mandate_ref: mandateRef,
       backend, shots, budget_usd: budgetUsd, request_id: requestId, loop, max_iterations: 8,
+      ...(mitMethod && mitMethod !== 'NONE' ? { mitigation: mitMethod } : {}),
       caller_jurisdictions: [jurisdiction], caller_export_class: 'public', export_reviewed: true,
     }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(String(body.message || body.error || `QAOA hardware launch refused (HTTP ${res.status})`).slice(0, 280));
+  return ((contract('hardware.launch', body) as { job?: Job }).job) || null;
+}
+
+export interface IBMStatusBackend {
+  name: string;
+  num_qubits?: number;
+  operational?: boolean;
+  pending_jobs?: number;
+  status_msg?: string;
+}
+
+export interface IBMStatusPayload {
+  ok: boolean;
+  configured?: boolean;
+  credential_state?: string;
+  active_instance?: string;
+  plan?: string;
+  is_free_plan?: boolean;
+  per_second_usd?: number;
+  usage_consumed_seconds?: number | null;
+  usage_limit_seconds?: number | null;
+  usage_remaining_seconds?: number | null;
+  backends?: IBMStatusBackend[];
+  error?: string;
+}
+
+export async function fetchIBMStatus(backend?: string): Promise<IBMStatusPayload | null> {
+  try {
+    const qs = backend ? `?backend=${encodeURIComponent(backend)}` : '';
+    const res = await apiFetch(`${API_BASE}/api/quantum/ibm/status${qs}`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as IBMStatusPayload;
+  } catch {
+    return null;
+  }
+}
+
+export interface HardwarePreflightResult {
+  success?: boolean;
+  dry_run?: boolean;
+  backend?: string;
+  num_circuits?: number;
+  shots?: number;
+  isa_two_qubit_gates?: number;
+  isa_depth?: number;
+  physical_layout?: number[];
+  estimated_seconds?: number;
+  estimated_usd?: number;
+  usage_remaining_seconds?: number | null;
+  plan?: string;
+  error?: string;
+}
+
+export async function runHardwarePreflight(params: {
+  session_id: string;
+  source_job_id?: string;
+  qasm?: string;
+  backend?: string;
+  shots?: number;
+  seed?: number;
+}): Promise<HardwarePreflightResult> {
+  const res = await apiFetch(`${API_BASE}/api/experiments/hardware/preflight`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(params),
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(String(body.message || body.error || `hardware preflight refused (HTTP ${res.status})`).slice(0, 280));
+  }
+  return body as unknown as HardwarePreflightResult;
+}
+
+export interface QECHardwareParams {
+  sessionId: string;
+  sourceJobId?: string;
+  codeName: string;
+  n: number;
+  k: number;
+  d: number;
+  rounds: number;
+  decoder?: string;
+  qasm?: string;
+  backend: string;
+  shots: number;
+  deferred?: boolean;
+}
+
+export async function prepareQECHardware(params: QECHardwareParams): Promise<HardwarePrepareResult> {
+  const res = await apiFetch(`${API_BASE}/api/experiments/qec/hardware/prepare`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      session_id: params.sessionId,
+      source_job_id: params.sourceJobId,
+      code_name: params.codeName,
+      n: params.n,
+      k: params.k,
+      d: params.d,
+      rounds: params.rounds,
+      decoder: params.decoder ?? 'pymatching',
+      ...(params.qasm ? { qasm: params.qasm } : {}),
+      backend: params.backend,
+      shots: params.shots,
+      ...(params.deferred ? { deferred: true } : {}),
+    }),
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(String(body.message || body.error || `QEC hardware prepare refused (HTTP ${res.status})`).slice(0, 280));
+  const checked = contract('hardware.prepare', body) as { binding?: string; spec?: Record<string, unknown> };
+  return { binding: String(checked.binding || ''), spec: checked.spec || {}, pricing: (checked as { pricing?: Record<string, unknown> }).pricing };
+}
+
+export async function launchQECHardware(
+  params: QECHardwareParams & {
+    mandateRef: string;
+    budgetUsd: number;
+    requestId: string;
+    jurisdiction: string;
+  },
+): Promise<Job | null> {
+  const res = await apiFetch(`${API_BASE}/api/experiments/qec/hardware`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      session_id: params.sessionId,
+      source_job_id: params.sourceJobId,
+      code_name: params.codeName,
+      n: params.n,
+      k: params.k,
+      d: params.d,
+      rounds: params.rounds,
+      decoder: params.decoder ?? 'pymatching',
+      ...(params.qasm ? { qasm: params.qasm } : {}),
+      backend: params.backend,
+      shots: params.shots,
+      budget_usd: params.budgetUsd,
+      mandate_ref: params.mandateRef,
+      request_id: params.requestId,
+      ...(params.deferred ? { deferred: true } : {}),
+      caller_jurisdictions: [params.jurisdiction],
+      caller_export_class: 'public',
+      export_reviewed: true,
+    }),
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(String(body.message || body.error || `QEC hardware launch refused (HTTP ${res.status})`).slice(0, 280));
   return ((contract('hardware.launch', body) as { job?: Job }).job) || null;
 }
 
@@ -2725,6 +2905,8 @@ export interface QuantumJobSubmit {
   caller_jurisdictions?: string[];
   caller_export_class?: string;
   require_review?: boolean;
+  mitigation?: string;
+  enforce_power_gate?: boolean;
 }
 
 export async function submitQuantumJob(

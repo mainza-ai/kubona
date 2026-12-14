@@ -12,16 +12,23 @@ import {
   appendQecNotebook,
   checkHaveWeTried,
   createSessionDiscoveryClaim,
+  createSignedSpendMandateWithCustody,
   fetchJob,
   fetchQecNotebook,
   fetchQecRuns,
   fetchSessionDiscoveryClaims,
   ingestQecSpool,
+  launchQECHardware,
   lintQecReport,
+  prepareQECHardware,
   reverifySessionDiscoveryClaims,
   runExperiment,
+  runHardwarePreflight,
   signDiscoveryClaimWithCustody,
   signSessionDiscoveryClaim,
+  verifySpendMandate,
+  type HardwarePreflightResult,
+  type HardwarePrepareResult,
   type HaveWeTriedResult,
   type Job,
   type QecNotebookEntry,
@@ -80,6 +87,7 @@ const QEC_JOB_TYPES = new Set([
   'qec_campaign_b',
   'qec_campaign_a',
   'qec_magic_state_search',
+  'qec_hardware',
 ]);
 
 function asObj(raw: unknown): Record<string, unknown> {
@@ -292,6 +300,21 @@ export function QecDiscoveryStudio({
   const [hwtText, setHwtText] = useState('');
   const [hwtResult, setHwtResult] = useState<HaveWeTriedResult | null>(null);
   const [hwtBusy, setHwtBusy] = useState(false);
+
+  // Governed Heron QEC hardware launch state (IBM-10)
+  const [qecHwBackend, setQecHwBackend] = useState('ibm_fez');
+  const [qecHwCodeName, setQecHwCodeName] = useState('steane_7_1_3');
+  const [qecHwN, setQecHwN] = useState('7');
+  const [qecHwK, setQecHwK] = useState('1');
+  const [qecHwD, setQecHwD] = useState('3');
+  const [qecHwRounds, setQecHwRounds] = useState('2');
+  const [qecHwShots, setQecHwShots] = useState('1024');
+  const [qecHwBudget, setQecHwBudget] = useState('1.00');
+  const [qecHwBusy, setQecHwBusy] = useState(false);
+  const [qecHwNote, setQecHwNote] = useState<string | null>(null);
+  const [qecHwPreflight, setQecHwPreflight] = useState<HardwarePreflightResult | null>(null);
+  const [qecHwPrepared, setQecHwPrepared] = useState<HardwarePrepareResult | null>(null);
+  const [qecHwJob, setQecHwJob] = useState<Job | null>(null);
 
   // Report linter state
   const [reportText, setReportText] = useState(
@@ -1929,6 +1952,151 @@ export function QecDiscoveryStudio({
                     Line {v.line}: {v.reason} — &ldquo;{v.text.slice(0, 80)}&rdquo;
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-2 rounded-row border border-warning-edge bg-warning-wash p-3 space-y-2.5" aria-label="Heron QEC hardware launch">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-label font-semibold text-text">Governed Heron QEC Hardware Launch</div>
+                <p className="text-caption text-muted">
+                  Compile &amp; preflight syndrome extraction at $0.00, then prepare a canonical mandate binding for governed IBM Heron execution (`qec_hardware`).
+                </p>
+              </div>
+              <Badge tone="info">[[{qecHwN},{qecHwK},{qecHwD}]] · {qecHwBackend}</Badge>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-caption">
+              <Field label="Code name" value={qecHwCodeName} onChange={(e) => { setQecHwCodeName(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="Backend" value={qecHwBackend} onChange={(e) => { setQecHwBackend(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="n (physical)" value={qecHwN} onChange={(e) => { setQecHwN(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="k (logical)" value={qecHwK} onChange={(e) => { setQecHwK(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="d (distance)" value={qecHwD} onChange={(e) => { setQecHwD(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="Rounds" value={qecHwRounds} onChange={(e) => { setQecHwRounds(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="Shots" value={qecHwShots} onChange={(e) => { setQecHwShots(e.target.value); setQecHwPrepared(null); }} />
+              <Field label="Max budget USD" value={qecHwBudget} onChange={(e) => { setQecHwBudget(e.target.value); setQecHwPrepared(null); }} />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                variant="ghost"
+                pending={qecHwBusy}
+                disabled={!sessionId}
+                onClick={async () => {
+                  if (!sessionId) return;
+                  setQecHwBusy(true); setQecHwNote(null); setQecHwPreflight(null);
+                  try {
+                    const nVal = Math.max(3, Math.min(15, Number(qecHwN) || 7));
+                    const lines = [`OPENQASM 2.0;`, `include "qelib1.inc";`, `qreg q[${nVal}];`, `creg c[${nVal}];`];
+                    for (let i = 0; i < nVal - 1; i += 1) lines.push(`cx q[${i}],q[${i + 1}];`);
+                    for (let i = 0; i < nVal; i += 1) lines.push(`measure q[${i}] -> c[${i}];`);
+                    const res = await runHardwarePreflight({
+                      session_id: sessionId,
+                      qasm: lines.join('\n'),
+                      backend: qecHwBackend.trim(),
+                      shots: Math.max(128, Number(qecHwShots) || 1024),
+                    });
+                    setQecHwPreflight(res);
+                  } catch (err) {
+                    setQecHwNote(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setQecHwBusy(false);
+                  }
+                }}
+              >
+                ISA Preflight ($0)
+              </Button>
+              <Button
+                size="compact"
+                variant="secondary"
+                pending={qecHwBusy}
+                disabled={!sessionId}
+                onClick={async () => {
+                  if (!sessionId) return;
+                  setQecHwBusy(true); setQecHwNote(null); setQecHwPrepared(null);
+                  try {
+                    const prep = await prepareQECHardware({
+                      sessionId,
+                      codeName: qecHwCodeName.trim() || 'steane_7_1_3',
+                      n: Number(qecHwN) || 7,
+                      k: Number(qecHwK) || 1,
+                      d: Number(qecHwD) || 3,
+                      rounds: Number(qecHwRounds) || 2,
+                      backend: qecHwBackend.trim() || 'ibm_fez',
+                      shots: Math.max(128, Number(qecHwShots) || 1024),
+                      deferred: true,
+                    });
+                    setQecHwPrepared(prep);
+                  } catch (err) {
+                    setQecHwNote(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setQecHwBusy(false);
+                  }
+                }}
+              >
+                Prepare QEC binding
+              </Button>
+              <Button
+                size="compact"
+                variant="primary"
+                pending={qecHwBusy}
+                disabled={!sessionId || !qecHwPrepared}
+                onClick={async () => {
+                  if (!sessionId || !qecHwPrepared) return;
+                  setQecHwBusy(true); setQecHwNote(null);
+                  try {
+                    const maxBudget = Math.max(0.01, Number(qecHwBudget) || 1.0);
+                    const mandate = await createSignedSpendMandateWithCustody({
+                      tenantId: 'default-lab',
+                      jobHash: qecHwPrepared.binding,
+                      maxBudgetUsd: maxBudget,
+                      ttlSeconds: 900,
+                    });
+                    const verified = await verifySpendMandate(mandate);
+                    if (!verified.valid || !verified.receipt) {
+                      throw new Error(verified.error || 'mandate verification returned no receipt');
+                    }
+                    const job = await launchQECHardware({
+                      sessionId,
+                      codeName: qecHwCodeName.trim() || 'steane_7_1_3',
+                      n: Number(qecHwN) || 7,
+                      k: Number(qecHwK) || 1,
+                      d: Number(qecHwD) || 3,
+                      rounds: Number(qecHwRounds) || 2,
+                      backend: qecHwBackend.trim() || 'ibm_fez',
+                      shots: Math.max(128, Number(qecHwShots) || 1024),
+                      deferred: true,
+                      mandateRef: verified.receipt,
+                      budgetUsd: maxBudget,
+                      requestId: `ui-qec-hw-${Date.now()}`,
+                      jurisdiction: 'ZM',
+                    });
+                    if (job) setQecHwJob(job);
+                    if (onRefresh) await onRefresh();
+                  } catch (err) {
+                    setQecHwNote(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setQecHwBusy(false);
+                  }
+                }}
+              >
+                Sign &amp; Launch QEC Hardware
+              </Button>
+            </div>
+            {qecHwNote && <p role="alert" className="text-caption font-code text-danger-ink">{qecHwNote}</p>}
+            {qecHwPreflight && (
+              <div className="rounded-row border border-border bg-card p-2 text-caption font-code">
+                preflight {qecHwPreflight.backend || qecHwBackend} · ISA 2Q gates {String(qecHwPreflight.isa_two_qubit_gates ?? '—')} · depth {String(qecHwPreflight.isa_depth ?? '—')} · est {typeof qecHwPreflight.estimated_seconds === 'number' ? `${formatDecimal(qecHwPreflight.estimated_seconds, 2)}s` : '—'} ($0.00 spent)
+              </div>
+            )}
+            {qecHwPrepared && (
+              <div className="rounded-row border border-border bg-card p-2 text-caption font-code break-all">
+                binding {qecHwPrepared.binding.slice(0, 22)}… · backend {String(qecHwPrepared.spec.requested_backend || qecHwBackend)} · shots {String(qecHwPrepared.spec.shots || qecHwShots)}
+              </div>
+            )}
+            {qecHwJob && (
+              <div className="rounded-row border border-border bg-card p-2 text-caption font-code">
+                qec_hardware job {qecHwJob.id.slice(0, 8)} · {qecHwJob.status}
               </div>
             )}
           </div>

@@ -60,7 +60,7 @@ export function QuantumDispatch({
   const harnessMap = (quantumSettings?.settings?.harness_backends ?? {}) as Record<string, string>;
   const [declaredHarnesses, setDeclaredHarnesses] = useState<string[]>([]);
   const [harness, setHarness] = useState('');
-  const [mitigationAdvisor, setMitigationAdvisor] = useState<'AUTO' | 'NONE' | 'CDR' | 'VNCDR' | 'VD_M3' | 'EV_M3' | 'ZNE'>('AUTO');
+  const [mitigationAdvisor, setMitigationAdvisor] = useState<'AUTO' | 'NONE' | 'CDR' | 'VNCDR' | 'VD' | 'EV' | 'M3' | 'ZNE'>('AUTO');
   const [enforcePowerGate, setEnforcePowerGate] = useState(true);
   const provider = providerDraft || defaultProvider;
   useEffect(() => {
@@ -200,8 +200,8 @@ export function QuantumDispatch({
 
   const [quoteFingerprint, setQuoteFingerprint] = useState<string | null>(null);
   const currentFingerprint = useMemo(
-    () => JSON.stringify({ sessionId: sessionId ?? null, provider, qasm, shots }),
-    [sessionId, provider, qasm, shots],
+    () => JSON.stringify({ sessionId: sessionId ?? null, provider, qasm, shots, mitigationAdvisor, enforcePowerGate }),
+    [sessionId, provider, qasm, shots, mitigationAdvisor, enforcePowerGate],
   );
   const quoteFresh = estimate != null && quoteFingerprint === currentFingerprint;
 
@@ -212,7 +212,7 @@ export function QuantumDispatch({
     setFidelity(null);
     setMandateRef(null);
     setQuoteFingerprint(null);
-    const fingerprint = JSON.stringify({ sessionId: sessionId ?? null, provider, qasm, shots });
+    const fingerprint = JSON.stringify({ sessionId: sessionId ?? null, provider, qasm, shots, mitigationAdvisor, enforcePowerGate });
     const res = await submitQuantumJob({
       session_id: sessionId ?? undefined,
       qasm,
@@ -220,6 +220,8 @@ export function QuantumDispatch({
       shots,
       idempotency_key: `estimate-${Date.now()}`,
       dry_run: true,
+      mitigation: mitigationAdvisor,
+      enforce_power_gate: enforcePowerGate,
       caller_jurisdictions: jurisdictions.split(',').map((x) => x.trim()).filter(Boolean),
       caller_export_class: exportClass,
     });
@@ -235,7 +237,7 @@ export function QuantumDispatch({
     setEstimate((res.estimate ?? {}) as Record<string, unknown>);
     setFidelity((res.fidelity ?? {}) as Record<string, unknown>);
     setQuoteFingerprint(fingerprint);
-  }, [qasm, provider, shots, sessionId, jurisdictions, exportClass]);
+  }, [qasm, provider, shots, sessionId, jurisdictions, exportClass, mitigationAdvisor, enforcePowerGate]);
 
   // A quote is only valid for the exact provider/QASM/shots/session it was
   // produced from (2026-10-26 audit UI-01). Editing any of them makes the
@@ -273,6 +275,8 @@ export function QuantumDispatch({
       shots,
       idempotency_key: key,
       dry_run: false,
+      mitigation: mitigationAdvisor,
+      enforce_power_gate: enforcePowerGate,
       mandate_ref: mandateRef ?? undefined,
       caller_jurisdictions: jurisdictions.split(',').map((x) => x.trim()).filter(Boolean),
       caller_export_class: exportClass,
@@ -288,7 +292,7 @@ export function QuantumDispatch({
     setJobStatus('queued');
     setJobResult(null);
     pollJob(res.job_id);
-  }, [qasm, provider, shots, sessionId, mandateRef, pollJob, quoteFresh, estCost, jurisdictions, exportClass]);
+  }, [qasm, provider, shots, sessionId, mandateRef, pollJob, quoteFresh, estCost, jurisdictions, exportClass, mitigationAdvisor, enforcePowerGate]);
 
   const onCancel = useCallback(async () => {
     if (!jobId) return;
@@ -454,8 +458,9 @@ export function QuantumDispatch({
             { value: 'NONE', label: 'None (raw shots)' },
             { value: 'CDR', label: 'CDR (ISA Virtual-RZ)' },
             { value: 'VNCDR', label: 'vnCDR (Variable-Noise CDR)' },
-            { value: 'VD_M3', label: 'VD + M3 (Virtual Distillation + M3)' },
-            { value: 'EV_M3', label: 'EV + M3 (Echo Verification + M3)' },
+            { value: 'VD', label: 'VD + M3 (Virtual Distillation + M3)' },
+            { value: 'EV', label: 'EV + M3 (Echo Verification + M3)' },
+            { value: 'M3', label: 'M3 (Matrix-Free Readout Mitigation)' },
             { value: 'ZNE', label: 'ZNE (Stratified All-Gate Folding)' },
           ]}
         />

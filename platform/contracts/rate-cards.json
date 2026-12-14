@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "source": "vendor-list-prices-2026-11-20",
-  "effective_date": "2026-11-20",
+  "source": "vendor-list-prices-2026-12-14",
+  "effective_date": "2026-12-14",
   "stale_after_days": 30,
   "heuristic": false,
   "notes": "Captured 2026-10-30; extended 2026-11-11 with cache/context/capability metadata and multi-provider reference rows. OpenAI/Anthropic/DeepSeek/OpenCode from vendor list pages; NVIDIA/xAI/Mistral/Groq/Google rows use vendor or reference list pricing. DeepSeek/OpenCode use peak rates as the ceiling. Atlas: 1,500 credits at $1.00/1,250 credits = $1.20. Runtime KUBONA_RATE_CARD_PATH/URL overrides this bootstrap; production cloud pricing refuses the embedded bootstrap.",
@@ -288,10 +288,16 @@
       "pricing_type": "free",
       "per_second_usd": 0.0,
       "minimum_usd": 0.0,
+      "plans": {
+        "open": { "pricing_type": "free", "per_second_usd": 0.0, "monthly_seconds": 600 },
+        "payg": { "pricing_type": "per_second", "per_second_usd": 1.60 },
+        "flex": { "pricing_type": "per_second", "per_second_usd": 1.60 },
+        "standard": { "pricing_type": "per_second", "per_second_usd": 1.60 }
+      },
       "status": "active",
       "source": "https://quantum.cloud.ibm.com/docs/en/guides/plans-overview",
-      "retrieved_at": "2026-10-31",
-      "notes": "Configured local instance is IBM Open Plan (600 s/month, $0); paid plans require a runtime vendor rate-card row."
+      "retrieved_at": "2026-12-14",
+      "notes": "Open Plan (600 s/month, $0/s) and Pay-As-You-Go / Flex list rate ($1.60/s = $96/min); dynamically matched against active IBM instance plan."
     }
   }
 }

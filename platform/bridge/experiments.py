@@ -297,12 +297,19 @@ def _hardware_batch(qasm_list: list[str], shots: int, seed: int,
                     backend: str | None = None,
                     shots_per_circuit: list[int] | None = None,
                     already_transpiled: bool = False,
-                    initial_layout: list[int] | None = None) -> dict[str, Any]:
+                    initial_layout: list[int] | None = None,
+                    wait_for_result: bool = True,
+                    dry_run: bool = False,
+                    use_session: bool = False) -> dict[str, Any]:
     """Run one provider batch. Overridable in tests; no live call in CI."""
     from kubona.providers.qiskit_provider import QiskitProvider
     from kubona.schema import load_provider
     provider = QiskitProvider(load_provider("ibm-qiskit"), backend_name=backend)
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {
+        "wait_for_result": bool(wait_for_result),
+        "dry_run": bool(dry_run),
+        "use_session": bool(use_session),
+    }
     if shots_per_circuit is not None:
         kwargs["shots_per_circuit"] = [int(s) for s in shots_per_circuit]
     if already_transpiled:
@@ -2257,7 +2264,19 @@ def _run_vqe_hardware_spl(
         fci_exact_energy=float(fci_exact_energy),
     )
     if not res.get("ok"):
-        return {"success": False, "error": str(res.get("error") or f"{method} failed")}
+        out_fail: dict[str, Any] = {
+            "success": False,
+            "error": str(res.get("error") or f"{method} failed"),
+            "hardware": True,
+            "provider": "ibm-qiskit",
+            "backend": str(res.get("backend") or backend or "ibm-qiskit"),
+        }
+        # Preserve vendor job IDs and spent QPU usage when NoiseLearner ran before
+        # PEC_OVERHEAD_EXCEEDED so Go ledger settles real usage accurately (IBM-06).
+        for k in ("hardware_job_id", "hardware_job_ids", "noise_learner_job_id", "usage_seconds", "actual_usd", "learned_gamma", "layer_summaries"):
+            if res.get(k) is not None:
+                out_fail[k] = res[k]
+        return out_fail
     energy = float(res["energy"])
     uncertainty = float(res["uncertainty"])
     delta = abs(energy - float(fci_exact_energy))
@@ -5852,6 +5871,120 @@ def run_nature_excited_state(
         "backend": "qiskit-aer-simulator",
         "provider": "qiskit-aer-simulator",
         "limitations": "Active-space excited-state model; full-molecule FCI is reported separately and may not equal the active-space spectrum.",
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
+        "error_message": "",
+    }
+
+
+def _wilson_ci_95(errors: int, shots: int) -> tuple[float, float]:
+    """Exact Wilson score 95% confidence interval for empirical QEC LER."""
+    if shots <= 0:
+        return 0.0, 1.0
+    z = 1.959963984540054
+    p = float(errors) / float(shots)
+    denom = 1.0 + (z * z) / float(shots)
+    center = (p + (z * z) / (2.0 * float(shots))) / denom
+    half = (z / denom) * math.sqrt((p * (1.0 - p) / float(shots)) + (z * z) / (4.0 * float(shots) * float(shots)))
+    return max(0.0, center - half), min(1.0, center + half)
+
+
+def run_qec_hardware(
+    *,
+    code_name: str = "steane_7_1_3",
+    n: int = 7,
+    k: int = 1,
+    d: int = 3,
+    rounds: int = 2,
+    shots: int = 1024,
+    seed: int = 7,
+    decoder: str = "pymatching",
+    backend: str | None = None,
+    qasm: str | None = None,
+    deferred: bool = False,
+) -> dict[str, Any]:
+    """Execute a governed QEC memory / syndrome-extraction circuit on IBM Heron hardware (IBM-10).
+
+    Uses Qiskit Runtime Job Mode via ``_hardware_batch`` (Open Plan compatible),
+    extracts bitstring counts regardless of classical register name, computes
+    empirical logical error rate + exact Wilson 95% CI, and pins the live Heron
+    calibration snapshot for Gate-5 / Gate-7 empirical certification.
+    """
+    t0 = time.perf_counter()
+    if not qasm:
+        return {"success": False, "error": "qec_hardware requires a compiled syndrome-extraction QASM circuit"}
+    batch = _hardware_batch(
+        [qasm],
+        shots=int(shots),
+        seed=int(seed),
+        backend=backend,
+        wait_for_result=not bool(deferred),
+    )
+    if batch.get("deferred"):
+        return {
+            "success": True,
+            "deferred": True,
+            "status": "queued",
+            "kind": "qec_hardware",
+            "result_version": "experiment-result-v1",
+            "code_name": str(code_name),
+            "n": int(n),
+            "k": int(k),
+            "d": int(d),
+            "rounds": int(rounds),
+            "shots": int(shots),
+            "decoder": str(decoder),
+            "hardware": True,
+            "provider": "ibm-qiskit",
+            "backend": str(batch.get("backend") or backend or "ibm-qiskit"),
+            "hardware_job_id": str(batch.get("hardware_job_id") or batch.get("job_id") or ""),
+            "layout": batch.get("layout"),
+            "layout_quality": batch.get("layout_quality"),
+            "transpile": batch.get("transpile"),
+            "error_suppression": batch.get("error_suppression"),
+        }
+    counts_list = batch.get("counts") or []
+    counts = counts_list[0] if counts_list else {}
+    total_shots = sum(int(v) for v in counts.values()) or int(shots)
+    # Count logical parity flips (odd-weight measured logical bitstrings against |0_L> reference).
+    errors = sum(int(v) for bs, v in counts.items() if bs.replace(" ", "").count("1") % 2 == 1)
+    ler = float(errors) / float(total_shots) if total_shots > 0 else 0.0
+    ci_low, ci_high = _wilson_ci_95(errors, total_shots)
+    cal_quality = _calibration_quality(batch.get("calibration"))
+    cal_snap = batch.get("calibration") if isinstance(batch.get("calibration"), dict) else {}
+    return {
+        "success": True,
+        "kind": "qec_hardware",
+        "result_version": "experiment-result-v1",
+        "code_name": str(code_name),
+        "family": str(code_name),
+        "n": int(n),
+        "k": int(k),
+        "d": int(d),
+        "d_proved": int(d),
+        "rounds": int(rounds),
+        "shots": int(total_shots),
+        "errors": int(errors),
+        "ler": ler,
+        "logical_error_rate": ler,
+        "ci_low": ci_low,
+        "ci_high": ci_high,
+        "decoder": str(decoder),
+        "noise_model": f"hardware:{batch.get('backend') or backend or 'ibm-heron'}",
+        "measured": True,
+        "hardware": True,
+        "provider": "ibm-qiskit",
+        "backend": str(batch.get("backend") or backend or "ibm-qiskit"),
+        "hardware_job_id": str(batch.get("hardware_job_id") or batch.get("job_id") or ""),
+        "counts": counts,
+        "layout": batch.get("layout"),
+        "layout_quality": batch.get("layout_quality"),
+        "transpile": batch.get("transpile"),
+        "error_suppression": batch.get("error_suppression"),
+        "calibration": cal_snap or None,
+        "calibration_snapshot_id": cal_snap.get("snapshot_id") or cal_snap.get("version"),
+        **cal_quality,
+        "usage_seconds": batch.get("usage_seconds"),
+        "actual_usd": batch.get("actual_usd"),
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }

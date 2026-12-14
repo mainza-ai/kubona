@@ -4571,6 +4571,26 @@
         }
       }
     },
+    "/api/experiments/qec/hardware": {
+      "post": {
+        "operationId": "launchQECHardware",
+        "tags": [
+          "experiments"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: hardware.launch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hardware.launch"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/experiments/spin-chain/hardware": {
       "post": {
         "operationId": "launchSpinChainHardware",
@@ -4820,6 +4840,26 @@
     "/api/experiments/qaoa/hardware/prepare": {
       "post": {
         "operationId": "prepareQAOAHardware",
+        "tags": [
+          "experiments"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: hardware.prepare",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hardware.prepare"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/experiments/qec/hardware/prepare": {
+      "post": {
+        "operationId": "prepareQECHardware",
         "tags": [
           "experiments"
         ],
@@ -12237,10 +12277,12 @@
   "x-kubona-unmodeled-functions": [
     "activateHFDownload",
     "addLabMember",
+    "fetchIBMStatus",
     "fetchLabMembers",
     "fetchToolObservation",
     "importSessionBibliographyBibtex",
     "revokeLabMember",
+    "runHardwarePreflight",
     "setLabClaimStatus"
   ],
   "x-kubona-client-only-functions": [

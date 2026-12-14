@@ -104,12 +104,15 @@ def run_estimator_spl_mitigation(
 
     if service_factory is not None:
         service = service_factory()
+        provider._detect_plan(service)
         backend = provider._resolve_backend(service)
     else:
         token = provider._credential()
         if not token:
             return {"ok": False, "error": "cannot run IBM SPL mitigation without KUBONA_IBM_QISKIT_TOKEN"}
         service = provider._service(token)
+        provider._detect_plan(service)
+        provider._check_remaining_quota(service, 6.0)
         backend = provider._resolve_backend(service)
 
     chosen_layout = None
@@ -143,6 +146,12 @@ def run_estimator_spl_mitigation(
         # EstimatorV2 ResilienceOptionsV2.layer_noise_model (expects LayerError).
         from qiskit_ibm_runtime import NoiseLearner
         learner = NoiseLearner(mode=backend)
+        nl_opts = getattr(learner, "options", None)
+        if nl_opts is not None and hasattr(nl_opts, "max_execution_time"):
+            try:
+                nl_opts.max_execution_time = provider._max_execution_seconds()
+            except Exception:
+                pass
 
     nl_job = learner.run([isa_qc])
     nl_job_id = str(nl_job.job_id())
@@ -180,9 +189,12 @@ def run_estimator_spl_mitigation(
             ),
             "method": mode,
             "noise_learner_job_id": nl_job_id,
+            "hardware_job_id": nl_job_id,
+            "hardware_job_ids": [nl_job_id] if nl_job_id else [],
             "learned_gamma": learned_gamma,
             "layer_summaries": layer_summaries,
             "usage_seconds": nl_usage,
+            "actual_usd": provider._actual_usd(nl_usage),
         }
 
     # 2. Build client-side Estimator in Job Mode (Open Plan compatible; NEVER Session!)
@@ -200,6 +212,11 @@ def run_estimator_spl_mitigation(
     # real paired difference CI.
     base_opts = getattr(baseline_estimator, "options", None)
     if base_opts is not None:
+        if hasattr(base_opts, "max_execution_time"):
+            try:
+                base_opts.max_execution_time = provider._max_execution_seconds()
+            except Exception:
+                pass
         if hasattr(base_opts, "default_precision"):
             base_opts.default_precision = float(precision)
         base_res_opts = getattr(base_opts, "resilience", None)
@@ -236,6 +253,11 @@ def run_estimator_spl_mitigation(
         base_usage = float(u_base)
     opts = getattr(estimator, "options", None)
     if opts is not None:
+        if hasattr(opts, "max_execution_time"):
+            try:
+                opts.max_execution_time = provider._max_execution_seconds()
+            except Exception:
+                pass
         if hasattr(opts, "default_precision"):
             opts.default_precision = float(precision)
         dd = getattr(opts, "dynamical_decoupling", None)

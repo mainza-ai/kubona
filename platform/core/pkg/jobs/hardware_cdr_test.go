@@ -61,16 +61,17 @@ func TestHardwareExperimentCDRBindingAndValidation(t *testing.T) {
 		t.Fatalf("expected target_shots refusal, got %v", err)
 	}
 
-	badType := cdr
-	badType.Model = "tfim"
-	badType.NSites = 2
-	badType.StateMode = "vqe"
-	badType.TargetError = 0.05
-	badType.EnergyExact = -2.0
-	badType.PauliCoefficients = map[string]float64{"ZZ": -1.0, "XI": -1.0}
-	raw, _ = json.Marshal(badType)
-	if _, _, err := r.planHardwareExperiment("t1", "s1", "spin_chain_hardware", raw); err == nil || !strings.Contains(err.Error(), "CDR mitigation is supported") {
-		t.Fatalf("expected spin_chain_hardware CDR refusal, got %v", err)
+	// IBM-09: CDR is now admitted for VQE, PES, and spin-chain hardware,
+	// while QAOA and QEC hardware still fail closed on CDR.
+	badQAOA := cdr
+	badQAOA.Kind = "qaoa_hardware"
+	badQAOA.Nodes = 2
+	badQAOA.Edges = [][2]int{{0, 1}}
+	badQAOA.OptimalCut = 1
+	badQAOA.Layers = 1
+	raw, _ = json.Marshal(badQAOA)
+	if _, _, err := r.planHardwareExperiment("t1", "s1", "qaoa_hardware", raw); err == nil || !strings.Contains(err.Error(), "CDR mitigation is supported") {
+		t.Fatalf("expected qaoa_hardware CDR refusal, got %v", err)
 	}
 }
 

@@ -1836,6 +1836,7 @@ export type ApiOperationResponse = {
   launchPESHardware: HardwareLaunch;
   launchProposal: ChatLaunch;
   launchQAOAHardware: HardwareLaunch;
+  launchQECHardware: HardwareLaunch;
   launchSpinChainHardware: HardwareLaunch;
   launchVQEHardware: HardwareLaunch;
   leaseLabTask: LabTasksLease;
@@ -1851,6 +1852,7 @@ export type ApiOperationResponse = {
   postLabBoardMessage: LabBoardPost;
   preparePESHardware: HardwarePrepare;
   prepareQAOAHardware: HardwarePrepare;
+  prepareQECHardware: HardwarePrepare;
   prepareSpinChainHardware: HardwarePrepare;
   prepareVQEHardware: HardwarePrepare;
   reconcileMemoryLessons: MemoryLessonsReconcile;
@@ -2108,6 +2110,7 @@ export const API_OPERATIONS = {
   launchPESHardware: { method: "post", path: "/api/experiments/pes/hardware", response: "hardware.launch" },
   launchProposal: { method: "post", path: "/api/chat/launch", response: "chat.launch" },
   launchQAOAHardware: { method: "post", path: "/api/experiments/qaoa/hardware", response: "hardware.launch" },
+  launchQECHardware: { method: "post", path: "/api/experiments/qec/hardware", response: "hardware.launch" },
   launchSpinChainHardware: { method: "post", path: "/api/experiments/spin-chain/hardware", response: "hardware.launch" },
   launchVQEHardware: { method: "post", path: "/api/experiments/vqe/hardware", response: "hardware.launch" },
   leaseLabTask: { method: "post", path: "/api/lab/tasks/lease", response: "lab.tasks.lease" },
@@ -2123,6 +2126,7 @@ export const API_OPERATIONS = {
   postLabBoardMessage: { method: "post", path: "/api/lab/board", response: "lab.board.post" },
   preparePESHardware: { method: "post", path: "/api/experiments/pes/hardware/prepare", response: "hardware.prepare" },
   prepareQAOAHardware: { method: "post", path: "/api/experiments/qaoa/hardware/prepare", response: "hardware.prepare" },
+  prepareQECHardware: { method: "post", path: "/api/experiments/qec/hardware/prepare", response: "hardware.prepare" },
   prepareSpinChainHardware: { method: "post", path: "/api/experiments/spin-chain/hardware/prepare", response: "hardware.prepare" },
   prepareVQEHardware: { method: "post", path: "/api/experiments/vqe/hardware/prepare", response: "hardware.prepare" },
   reconcileMemoryLessons: { method: "post", path: "/api/memory/lessons/reconcile", response: "memory.lessons_reconcile" },
