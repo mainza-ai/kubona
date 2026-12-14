@@ -18,7 +18,7 @@ snapshots were kept dated, current-state pages corrected.
 - `skills/kubona-connect/SKILL.md`: OpenAPI 208/245 → **221 paths / 264
   operations**.
 
-The earlier close-out (`390e501c`, `106f4801`) already corrected README,
+The earlier close-out (`db86387a`, `d995cce0`) already corrected README,
 AGENTS, platform README, docs schema/count prose, skills/agent card, and the
 wiki overview/roadmap/remaining-work/implementation-gaps/entity/risks pages,
 and added `wiki/concepts/production-completion-and-live-audit-2026-12-13.md`.

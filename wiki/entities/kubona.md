@@ -25,7 +25,7 @@ reproducible results (see [[science-discovery]]) — unifying [[qiskit]], [[penn
 [[google-cirq]], and the major quantum cloud providers behind a single, agent-native
 [[mcp-and-context-flooding|MCP]] interface (source-gap-analysis-plan).
 
-> ⚑ **Current state (2026-12-13, `4135df82`):** the 170-item production
+> ⚑ **Current state (2026-12-13, `dca1bda2`):** the 170-item production
 > program is **165 `[x]`, 5 `[ ]`**; all 13 previously partial items are closed
 > by Wave J, and the five opens are Wave K (queue executor coverage, per-type
 > worker health, copilot retry-final-answer, hosted live sweep, CI-only visual

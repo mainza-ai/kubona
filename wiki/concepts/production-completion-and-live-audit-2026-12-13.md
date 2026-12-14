@@ -34,7 +34,7 @@ concerned; dated audit pages remain historical snapshots.
 
 ## Live browser audit
 
-Run at `4135df82` on the production compose stack with real Chrome and the
+Run at `dca1bda2` on the production compose stack with real Chrome and the
 live API, after a verified pre-audit backup:
 
 | Check | Result |

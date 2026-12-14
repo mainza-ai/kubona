@@ -723,7 +723,7 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > live mission step completed with measured evidence; `$0.00` QPU spend.
 
 > ⚑ State update (2026-12-13, production completion + live browser audit;
-> `4135df82`): the 170-item production-completion program stands at **165
+> `dca1bda2`): the 170-item production-completion program stands at **165
 > `[x]`, 5 `[ ]`, 0 `[~]`**. Wave J closed all **13 items previously recorded
 > as partial** with code and acceptance tests: B-02 M3 CDR for 5–10 qubits +
 > ISA `already_transpiled`; C-10 background `lab_tasks` worker with heartbeat
@@ -749,9 +749,9 @@ fast-forwarding develop onto it — so no commit was ever gated as it landed, an
 > 101/329 objects). It found and fixed the streaming-copilot fallback
 > proposal, the proposal card's missing molecule, unscoped claims/blackboard
 > deep links, and several test-harness defects. Hosted at the final SHA:
-> `develop` CI 23/23 (`49171724547`) + Console E2E 133 passed
-> (`49171724564`); `main` CI 23/23 (`49172932974`) + Console E2E 133 passed
-> (`49172932937`).
+> `develop` CI 23/23 (`49191598546`) + Console E2E 133 passed
+> (`49191598558`); `main` CI 23/23 (`49191598550`) + Console E2E 133 passed
+> (`49191598492`).
 >
 > **Current generated counts** (`docs/repo-counts.md` is authority): **193**
 > HTTP route patterns, **221** OpenAPI paths / **264** operations, **55** Go

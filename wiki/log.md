@@ -8179,3 +8179,23 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
   otherwise cite them.
 - Verification: wiki-lint **208 pages clean**, skill-lint OK, repo-counts OK,
   contract inventory/OpenAPI current.
+
+## [2026-12-14] maintenance | history rewrite removed a Claude co-author trailer
+
+- Root cause: one commit message trailer (`Co-Authored-By: Claude
+  Opus 5.5 <noreply@anthropic.com>`) on the 2026-11-12 commit `00ccacc3`
+  caused GitHub to list Claude as a contributor. The commit content was not
+  Claude-authored.
+- The operator backed up all refs, rewrote the mirror with `git filter-repo`
+  removing only that trailer, verified the tree and parent chain, force-pushed
+  `main`, `develop`, and the dependabot heads, and restored both protection
+  layers. The rewritten 2026-11-12 commit is `e2147b87`.
+- Post-rewrite current-state SHAs used in this wiki/docs:
+  `236aa438` (Go/schema), `7f2a590b` (bridge), `c17ef235` (console),
+  `e66a83e1` (CI fix), `87907a54` (Wave J evidence), `dca1bda2` (live-audit
+  fixes), `db86387a` (docs close-out), `d995cce0` (census), `84193ac9`
+  (documentation audit), `782d80e9` (pre-program baseline).
+- Historical log entries above keep their pre-rewrite SHAs by append-only
+  policy; current README/AGENTS/docs/wiki pages now use post-rewrite SHAs.
+  Backup bundle: `kubona-pre-rewrite-2026-12-13.bundle` (local, 120 MB).
+  Do not push the local `backup-local-pub` branch; it contains the old commit.

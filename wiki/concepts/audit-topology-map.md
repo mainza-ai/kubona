@@ -10,7 +10,7 @@ status: living
 
 # Audit Topology & Live Verification Map
 
-> ⚑ **Correction (2026-12-13, `4135df82`):** the current edge is **193**
+> ⚑ **Correction (2026-12-13, `dca1bda2`):** the current edge is **193**
 > route patterns / **221** OpenAPI paths / **264** operations on ledger schema
 > **32**, with **8** MCP servers / **64** tools and a new background lab worker
 > (`/api/ops/lab-worker`). The authenticated live audit passed 71/71 functional

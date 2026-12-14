@@ -16,7 +16,7 @@ sources: [source-frontier-repo-audit-2026]
 > `de3428c` (2026-11-10), `d6fff39` (2026-10-29), `86afb3a` (2026-10-21) —
 > retained below / in [[log]]. The diagram was refreshed on 2026-11-29 to show
 > the M1–M4 QEC/lab stores and console surfaces.
-> ⚑ **Current-state correction (2026-12-13, `4135df82`):** the live map is
+> ⚑ **Current-state correction (2026-12-13, `dca1bda2`):** the live map is
 > **193** HTTP route patterns, **221** OpenAPI paths / **264** operations,
 > **8** MCP servers / **64** tools, ledger schema **32** (claim summary; the
 > earlier mission/QEC/lab tables remain), **55** Go packages, **227** console

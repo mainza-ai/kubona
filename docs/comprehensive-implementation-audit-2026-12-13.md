@@ -5,7 +5,7 @@
 partial, and the implementation behind every console surface, API rail, and
 worker the plan claims.
 
-**Baseline audited:** `2371c532` on `develop` = `main` (CI 23/23 and Console
+**Baseline audited:** `782d80e9` on `develop` = `main` (CI 23/23 and Console
 E2E green at that SHA). No QPU was dispatched; vendor-backed jobs remain 118.
 
 **Verdict:** the 132 `[x]` items hold up: their acceptance tests exist and pass,
@@ -92,8 +92,8 @@ master plan. No ratchet baseline, coverage floor, or contract check is loosened.
 ## Remediation outcome (same day)
 
 Every finding above is closed by code with a red-first acceptance test, not by
-re-labeling the item. Commits: `2ac34ab8` (Go/schema), `5556009c` (Python
-bridge), `2b3702c0` (console/contracts), `096ca87b` (Ruff + CI-generated
+re-labeling the item. Commits: `236aa438` (Go/schema), `7f2a590b` (Python
+bridge), `c17ef235` (console/contracts), `e66a83e1` (Ruff + CI-generated
 baselines).
 
 | Finding | Acceptance evidence |
@@ -114,6 +114,6 @@ baselines).
 
 **Verification:** schema 32 restore drill clean (`sessions=425 jobs=1161
 events=14932 claims=413`, identical backup/restore sha256); CI 23/23 on
-`49150474657` and Console E2E green on `49150474740` at `096ca87b`; Go full
+`49191598546` and Console E2E green on `49191598558` at `e66a83e1`; Go full
 suite green; console 435 node / 863 browser; runtime budget 3/3; Ruff
 hold-the-line green. After the follow-up live audit, the master plan reads **165 `[x]`, 5 `[ ]`, 0 `[~]`** (170 items); the five opens are Wave K (K-06…K-10) recorded in the implementation plan and [[production-completion-and-live-audit-2026-12-13]] in the wiki.
