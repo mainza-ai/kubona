@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  fetchIBMStatus,
   launchPESHardware,
   launchQAOAHardware,
+  launchQECHardware,
   launchSpinChainHardware,
   launchVQEHardware,
   preparePESHardware,
   prepareQAOAHardware,
+  prepareQECHardware,
   prepareSpinChainHardware,
   prepareVQEHardware,
+  runHardwarePreflight,
   settleSessionLoops,
 } from './api';
 
@@ -137,5 +141,85 @@ describe('settleSessionLoops error fallbacks', () => {
     expect(await settleSessionLoops('s1')).toEqual({ ok: true, settled: ['lp-1'] });
     vi.stubGlobal('fetch', async () => ok({ settled: undefined, session_id: 's1' }));
     expect(await settleSessionLoops('s1')).toEqual({ ok: true, settled: [] });
+  });
+});
+
+describe('IBM Heron status, ISA preflight, QEC hardware & mitigation helpers', () => {
+  it('fetches IBM status with optional backend filter and degrades to null on error', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return ok({ ok: true, plan: 'open', is_free_plan: true, usage_remaining_seconds: 15, backends: [] });
+    });
+    const st1 = await fetchIBMStatus();
+    const st2 = await fetchIBMStatus('ibm_fez');
+    expect(st1?.plan).toBe('open');
+    expect(st2?.usage_remaining_seconds).toBe(15);
+    expect(urls[1]).toContain('?backend=ibm_fez');
+
+    vi.stubGlobal('fetch', async () => bad(503, {}));
+    expect(await fetchIBMStatus()).toBeNull();
+
+    vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+    expect(await fetchIBMStatus()).toBeNull();
+  });
+
+  it('runs zero-spend ISA hardware preflight and propagates refusals', async () => {
+    const bodies = capture(() => ok({ success: true, dry_run: true, backend: 'ibm_fez', isa_two_qubit_gates: 4, isa_depth: 12, physical_layout: [5, 6] }));
+    const res = await runHardwarePreflight({ session_id: 's1', source_job_id: 'j1', backend: 'ibm_fez', shots: 1024 });
+    expect(res.isa_two_qubit_gates).toBe(4);
+    expect(bodies[0]).toMatchObject({ session_id: 's1', backend: 'ibm_fez' });
+
+    capture(() => bad(400, { error: 'missing qasm' }));
+    await expect(runHardwarePreflight({ session_id: 's1' })).rejects.toThrow('missing qasm');
+    capture(() => bad(502, {}));
+    await expect(runHardwarePreflight({ session_id: 's1' })).rejects.toThrow('hardware preflight refused (HTTP 502)');
+  });
+
+  it('prepares and launches QEC hardware and carries mitigation on spin-chain & QAOA', async () => {
+    const bodies = capture(() => ok({ binding: 'bind-qec', spec: { code_name: 'steane_7_1_3' } }));
+    const prep = await prepareQECHardware({
+      sessionId: 's1', codeName: 'steane_7_1_3', n: 7, k: 1, d: 3, rounds: 2,
+      backend: 'ibm_fez', shots: 1024, qasm: 'OPENQASM 2.0;', deferred: true,
+    });
+    expect(prep.binding).toBe('bind-qec');
+    expect(bodies[0]).toMatchObject({ code_name: 'steane_7_1_3', deferred: true, qasm: 'OPENQASM 2.0;' });
+
+    await prepareSpinChainHardware('s1', 'j-spin', 'ibm_fez', 1024, 'CDR');
+    await prepareSpinChainHardware('s1', 'j-spin', 'ibm_fez', 1024, true);
+    await prepareQAOAHardware('s1', 'j-qaoa', 'ibm_fez', 1024, false, 'CVAR');
+    await prepareQAOAHardware('s1', 'j-qaoa', 'ibm_fez', 1024, false, true);
+    expect(bodies[1]).toMatchObject({ mitigation: 'CDR' });
+    expect(bodies[2]).toMatchObject({ mitigation: 'ZNE' });
+    expect(bodies[3]).toMatchObject({ mitigation: 'CVAR' });
+    expect(bodies[4]).toMatchObject({ mitigation: 'ZNE' });
+
+    const launchBodies = capture(() => ok({ job: { id: 'qec-hw-1', status: 'QUEUED' } }));
+    const qecJob = await launchQECHardware({
+      sessionId: 's1', codeName: 'steane_7_1_3', n: 7, k: 1, d: 3, rounds: 2,
+      backend: 'ibm_fez', shots: 1024, qasm: 'OPENQASM 2.0;', deferred: true,
+      mandateRef: 'm1', budgetUsd: 1.0, requestId: 'req-1', jurisdiction: 'ZM',
+    });
+    expect(qecJob?.id).toBe('qec-hw-1');
+    expect(launchBodies[0]).toMatchObject({ mandate_ref: 'm1', deferred: true });
+
+    await launchSpinChainHardware('s1', 'j-spin', 'm1', 'ibm_fez', 1024, 1, 'r1', 'ZM', 'CDR');
+    await launchSpinChainHardware('s1', 'j-spin', 'm1', 'ibm_fez', 1024, 1, 'r2', 'ZM', true);
+    await launchQAOAHardware('s1', 'j-qaoa', 'm1', 'ibm_fez', 1024, 1, 'r3', 'ZM', false, 'M3');
+    await launchQAOAHardware('s1', 'j-qaoa', 'm1', 'ibm_fez', 1024, 1, 'r4', 'ZM', false, true);
+    expect(launchBodies[1]).toMatchObject({ mitigation: 'CDR' });
+    expect(launchBodies[2]).toMatchObject({ mitigation: 'ZNE' });
+    expect(launchBodies[3]).toMatchObject({ mitigation: 'M3' });
+    expect(launchBodies[4]).toMatchObject({ mitigation: 'ZNE' });
+
+    capture(() => bad(400, { message: 'bad qec' }));
+    await expect(prepareQECHardware({
+      sessionId: 's1', codeName: 'c', n: 7, k: 1, d: 3, rounds: 2, backend: 'ibm_fez', shots: 1024,
+    })).rejects.toThrow('bad qec');
+    capture(() => bad(500, {}));
+    await expect(launchQECHardware({
+      sessionId: 's1', codeName: 'c', n: 7, k: 1, d: 3, rounds: 2, backend: 'ibm_fez', shots: 1024,
+      mandateRef: 'm1', budgetUsd: 1, requestId: 'r', jurisdiction: 'ZM',
+    })).rejects.toThrow('QEC hardware launch refused (HTTP 500)');
   });
 });

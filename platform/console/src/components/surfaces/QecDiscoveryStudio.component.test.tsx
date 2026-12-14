@@ -120,4 +120,56 @@ describe('QecDiscoveryStudio in a real browser', () => {
     expect(spec?.calibration_snapshot_id).toBeUndefined();
     expect(screen.container.textContent ?? '').not.toContain('cal_8f65e57d6f49');
   });
+
+  it('runs zero-spend ISA preflight, prepares binding, and launches QEC hardware in Pre-Flight tab', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && parsed.pathname === '/api/experiments/hardware/preflight') {
+        return { ok: true, status: 200, json: async () => ({ success: true, backend: 'ibm_fez', isa_two_qubit_gates: 6, isa_depth: 14, estimated_seconds: 1.2 }) };
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/qec/hardware/prepare') {
+        return { ok: true, status: 200, json: async () => ({ binding: 'qec-bind-999999999999999999999', spec: { requested_backend: 'ibm_fez', shots: 1024 } }) };
+      }
+      if (method === 'POST' && parsed.pathname === '/api/mandates/verify') {
+        return { ok: true, status: 200, json: async () => ({ valid: true, receipt: 'rcpt-qec-1' }) };
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/qec/hardware') {
+        return { ok: true, status: 200, json: async () => ({ job: makeJob('job-qec-hw-1', 'qec_hardware', { hardware_job_id: 'ibm-qec-1' }) }) };
+      }
+      return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+    });
+
+    const onRefresh = vi.fn(async () => {});
+    const screen = await render(<QecDiscoveryStudio sessionId="sess-qec" jobs={[]} onRefresh={onRefresh} />);
+    await screen.getByRole('tab', { name: /Pre-Flight/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('Governed Heron QEC Hardware Launch');
+
+    await screen.getByRole('button', { name: /ISA Preflight/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('ISA 2Q gates 6');
+
+    await screen.getByRole('button', { name: /Prepare QEC binding/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('qec-bind-9999999999999');
+
+    await screen.getByRole('button', { name: /Sign & Launch QEC Hardware/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('qec_hardware job job-qec-');
+    expect(onRefresh).toHaveBeenCalled();
+
+    // Exercise input edits & refusal branch for preflight/prepare error handling
+    const qecHwCard = screen.getByLabelText('Heron QEC hardware launch');
+    await qecHwCard.getByLabelText('Code name').fill('rep_3_1_3');
+    await qecHwCard.getByLabelText('Backend').fill('ibm_marrakesh');
+    await qecHwCard.getByLabelText('n (physical)').fill('3');
+    await qecHwCard.getByLabelText('k (logical)').fill('1');
+    await qecHwCard.getByLabelText('d (distance)').fill('3');
+    await qecHwCard.getByLabelText('Rounds').fill('3');
+    await qecHwCard.getByLabelText('Shots').fill('512');
+    await qecHwCard.getByLabelText('Max budget USD').fill('2.00');
+
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 400, json: async () => ({ error: 'qec preflight refused' }) }));
+    await screen.getByRole('button', { name: /ISA Preflight/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('qec preflight refused');
+    await screen.getByRole('button', { name: /Prepare QEC binding/ }).click();
+    await expect.poll(() => screen.container.textContent).toContain('qec preflight refused');
+  });
 });

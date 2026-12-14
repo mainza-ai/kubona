@@ -149,6 +149,14 @@ describe('QuantumDispatch human flow in a real browser', () => {
     await expect.poll(() => stub.submits.length).toBe(1);
     expect(stub.submits[0].body).toMatchObject({
       caller_jurisdictions: ['US', 'EU'], caller_export_class: 'uk-only',
+      mitigation: 'AUTO', enforce_power_gate: true,
+    });
+    await screen.getByLabelText('Mitigation Advisor').selectOptions('VD');
+    await screen.getByLabelText(/Enforce pre-dispatch Statistical Power Gate/).click();
+    await estimateBtn(screen).click();
+    await expect.poll(() => stub.submits.length).toBe(2);
+    expect(stub.submits[1].body).toMatchObject({
+      mitigation: 'VD', enforce_power_gate: false,
     });
   });
 

@@ -237,4 +237,182 @@ describe('HardwareLaunchPanel in a real browser', () => {
 
     await expect.poll(() => calls.filter((c) => c.method === 'GET' && c.path.startsWith('/api/jobs/')).length, { timeout: 5000 }).toBe(1);
   }, 10_000);
+
+  it('shows live IBM status, refreshes calibration, runs ISA preflight, applies Frontier preset, and supports cancel & deposit readiness', async () => {
+    const vqeSource = {
+      id: 'job-vqe-2', session_id: 's', status: 'JOB_STATUS_COMPLETED', job_type: 'vqe_run',
+      params_json: {}, created_at: '', result_json: { kind: 'vqe', molecule: 'H2', theta: [0.1], ansatz_qasm: 'OPENQASM 2.0; qreg q[2];' },
+    };
+    const calls: Call[] = [];
+    let pollCount = 0;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path: parsed.pathname, body });
+      if (method === 'GET' && parsed.pathname === '/api/quantum/ibm/status') {
+        return ok({
+          ok: true, credential_state: 'live_verified', plan: 'open', is_free_plan: true,
+          usage_remaining_seconds: 15, per_second_usd: 0,
+          backends: [
+            { name: 'ibm_fez', num_qubits: 156, pending_jobs: 0, operational: true },
+            { name: 'ibm_marrakesh', num_qubits: 156, pending_jobs: 2, operational: true },
+          ],
+        });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/fleet/calibration/refresh') {
+        return ok({ ok: true, backend: 'ibm_marrakesh' });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/hardware/preflight') {
+        return ok({
+          success: true, dry_run: true, backend: 'ibm_marrakesh',
+          isa_two_qubit_gates: 2, isa_depth: 9, physical_layout: [14, 15],
+          estimated_seconds: 1.5, estimated_usd: 0,
+        });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/vqe/hardware/prepare') {
+        return ok({ binding: 'binding-frontier', spec: { requested_backend: 'ibm_marrakesh', shots: 1024, max_cost_usd: 1 } });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/mandates/verify') {
+        return ok({ valid: true, receipt: 'receipt-frontier' });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/vqe/hardware') {
+        return ok({
+          job: {
+            id: 'job-vqe-running', session_id: 's', status: 'JOB_STATUS_RUNNING', job_type: 'hardware_experiment',
+            params_json: {}, created_at: '', result_json: { hardware_job_id: 'ibm-run-1' },
+          },
+        });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/quantum/jobs/ibm-run-1/cancel') {
+        return ok({ ok: true, provider_recall_status: 'cancelled' });
+      }
+      if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
+        pollCount += 1;
+        return ok({
+          job: {
+            id: 'job-vqe-running', session_id: 's',
+            status: pollCount === 1 ? 'JOB_STATUS_RUNNING' : 'JOB_STATUS_COMPLETED',
+            job_type: 'hardware_experiment', params_json: {}, created_at: '',
+            result_json: {
+              hardware_job_id: 'ibm-run-1',
+              calibration_snapshot_id: 'cal_abc123',
+              ci_half_width_mha: 1.2,
+              mitigation_method: 'AUTO',
+              power_gate: { verdict: 'PASS', predicted_se_mha: 0.9, recommendation: 'Ready' },
+            },
+          },
+        });
+      }
+      return { ok: false, status: 404, json: async () => ({ error: 'not found' }), text: async () => 'not found' };
+    });
+
+    const screen = await render(<HardwareLaunchPanel sessionId="s" tenantId="lab" sourceJob={vqeSource as never} />);
+    await expect.poll(() => document.body.textContent).toContain('Quota 15s left');
+
+    await screen.getByRole('button', { name: /ibm_marrakesh/ }).click();
+    await screen.getByRole('button', { name: /Refresh cal/ }).click();
+    await expect.poll(() => document.body.textContent).toContain('Live calibration hot-reloaded');
+
+    await screen.getByRole('button', { name: /Apply Heron Frontier Preset/ }).click();
+    await screen.getByRole('button', { name: /ISA Preflight/ }).click();
+    await expect.poll(() => document.body.textContent).toContain('physical layout [14, 15]');
+
+    await screen.getByRole('button', { name: 'Prepare binding' }).click();
+    await expect.poll(() => document.body.textContent).toContain('binding-frontier');
+    await screen.getByRole('button', { name: 'Sign & launch' }).click();
+    await screen.getByRole('textbox', { name: /to confirm/ }).fill('launch');
+    const launchConfirm = screen.getByRole('button', { name: 'Sign and launch' });
+    await expect.poll(() => (launchConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await launchConfirm.click();
+
+    await expect.poll(() => document.body.textContent).toContain('Cancel & reconcile');
+    await screen.getByRole('button', { name: /Cancel & reconcile/ }).click();
+    await expect.poll(() => document.body.textContent).toContain('Cancel & reconcile requested');
+    expect(calls.some((c) => c.path === '/api/quantum/jobs/ibm-run-1/cancel')).toBe(true);
+  }, 10_000);
+
+  it('handles QAOA launch, paid PAYG status badge, error fallbacks, and Empirical Deposit Readiness badges', async () => {
+    const qaoaSource = {
+      id: 'job-qaoa-1', session_id: 's', status: 'JOB_STATUS_COMPLETED', job_type: 'qaoa_run',
+      params_json: {}, created_at: '', result_json: { kind: 'qaoa', circuit_qasm: 'OPENQASM 2.0;' },
+    };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && parsed.pathname === '/api/quantum/ibm/status') {
+        return ok({
+          ok: true, credential_state: 'live_verified', plan: 'payg', is_free_plan: false,
+          usage_remaining_seconds: 120, per_second_usd: 1.6,
+          backends: [{ name: 'ibm_kingston', num_qubits: 156, pending_jobs: 4, operational: true }],
+        });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/fleet/calibration/refresh') {
+        return { ok: false, status: 503, json: async () => ({ error: 'cal offline' }), text: async () => 'cal offline' };
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/hardware/preflight') {
+        return { ok: false, status: 400, json: async () => ({ error: 'bad qasm' }), text: async () => 'bad qasm' };
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/qaoa/hardware/prepare') {
+        return ok({ binding: 'binding-qaoa', spec: { requested_backend: 'ibm_kingston', shots: 1024, max_cost_usd: 1 } });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/mandates/verify') {
+        return ok({ valid: true, receipt: 'receipt-qaoa' });
+      }
+      if (method === 'POST' && parsed.pathname === '/api/experiments/qaoa/hardware') {
+        return ok({
+          job: {
+            id: 'job-qaoa-done', session_id: 's', status: 'JOB_STATUS_COMPLETED', job_type: 'qaoa_hardware',
+            params_json: {}, created_at: '',
+            result_json: {
+              hardware_job_id: 'ibm-qaoa-9',
+              calibration_snapshot_id: 'cal_kingston_1',
+              ci_half_width_mha: 0.8,
+              mitigation_method: 'CVAR',
+              power_gate: { power_ok: true, estimated_se_mha: 0.75, recommendation: 'Sufficient' },
+            },
+          },
+        });
+      }
+      if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
+        return ok({
+          job: {
+            id: 'job-qaoa-done', session_id: 's', status: 'JOB_STATUS_COMPLETED', job_type: 'qaoa_hardware',
+            params_json: {}, created_at: '',
+            result_json: {
+              hardware_job_id: 'ibm-qaoa-9',
+              calibration_snapshot_id: 'cal_kingston_1',
+              ci_half_width_mha: 0.8,
+              mitigation_method: 'CVAR',
+              power_gate: { power_ok: true, estimated_se_mha: 0.75, recommendation: 'Sufficient' },
+            },
+          },
+        });
+      }
+      return { ok: false, status: 404, json: async () => ({ error: 'not found' }), text: async () => 'not found' };
+    });
+
+    const screen = await render(<HardwareLaunchPanel sessionId="s" tenantId="lab" sourceJob={qaoaSource as never} />);
+    await expect.poll(() => document.body.textContent).toContain('$1.60/s');
+    await expect.poll(() => document.body.textContent).toContain('Quota 120s left');
+
+    await screen.getByRole('button', { name: /ibm_kingston/ }).click();
+    await screen.getByRole('button', { name: /Refresh cal/ }).click();
+    await expect.poll(() => document.body.textContent).toContain('cal offline');
+
+    await screen.getByRole('button', { name: /ISA Preflight/ }).click();
+    await expect.poll(() => document.body.textContent).toContain('bad qasm');
+
+    await screen.getByRole('button', { name: 'Prepare binding' }).click();
+    await expect.poll(() => document.body.textContent).toContain('binding-qaoa');
+    await screen.getByRole('button', { name: 'Sign & launch' }).click();
+    await screen.getByRole('textbox', { name: /to confirm/ }).fill('launch');
+    const launchConfirm = screen.getByRole('button', { name: 'Sign and launch' });
+    await expect.poll(() => (launchConfirm.element() as HTMLButtonElement).disabled).toBe(false);
+    await launchConfirm.click();
+
+    await expect.poll(() => document.body.textContent).toContain('Hardware ID pinned');
+    await expect.poll(() => document.body.textContent).toContain('Cal snapshot attached');
+    await expect.poll(() => document.body.textContent).toContain('Uncertainty CI recorded');
+  }, 10_000);
 });
