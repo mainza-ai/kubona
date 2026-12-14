@@ -451,6 +451,12 @@ blueprint milestone.
 as completion: six settled policies against 62 adopted mechanisms and zero open
 questions means the blueprint is fully settled and contributor-ready.
 
+> ⚑ Census update (2026-12-13, `scripts/wiki-lint.py --strict`): **208 pages**
+> — `settled` 6 · `adopted` 74 · `candidate` 15 · `tracked` 73 · `reference`
+> 12 · `source` 18 · `living` 10 · `open-question` 0 (`49` entities · `136`
+> concepts · `18` sources · `5` meta). Counts are generated; see
+> [[production-completion-and-live-audit-2026-12-13]].
+>
 > ⚑ Census update (2026-11-18, `scripts/wiki-lint.py --strict`): **168 pages** —
 > `settled` 6 · `adopted` 65 · `candidate` 13 · `tracked` 56 · `reference` 9 ·
 > `source` 11 · `living` 8 · `open-question` 0 (`48` entities · `104` concepts ·
