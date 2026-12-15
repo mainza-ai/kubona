@@ -2,7 +2,7 @@
 type: entity
 name: IBM Quantum Platform
 date: 2026-10-28
-updated: 2026-11-18
+updated: 2026-12-14
 tags: [provider, ibm, quantum, cloud, sdk]
 sources: [source-architecture-paper, source-gap-analysis-plan]
 status: tracked
@@ -169,6 +169,19 @@ settles measured usage (regression-tested). Calibrated-subgraph guard
 recorded physical 146/147, max readout 0.29% — no Marrakesh-class anomaly.
 No fidelity claim.
 
+## 2026-11-25/26 R2 ZNE audit, CDR pilot & 2026-12-14 Heron hardware readiness
+
+- **SDK currency (verified in `kubona-prod-bridge-1`, 2026-12-14):** `qiskit==2.6.2`,
+  `qiskit-ibm-runtime==0.52.1`, `qiskit-aer==0.18.4`.
+- **Recorded QPU spend summary (all recorded runs on Open Plan `pricing_type=free`, `$0.00` actual vendor dollars; the earlier `$3.20` figure on 2026-10-28 was a pre-plan-detection list-price ledger settlement, not a paid invoice):**
+  - **2026-10-28 (`ibm_marrakesh`):** `13 s` total across initial validation (`dbgva40te5oc738j0ui0`, 2 s) and readout-anomaly replay (`dbh4sspq260s73buh8o0`, 3 s).
+  - **2026-10-29 (`ibm_fez`):** `dbha28pq260s73busu70` (2 s DONE; `20 s / 600 s` consumed through 2026-10-30).
+  - **2026-11-09 (`ibm_fez`):** Five live science-rail acceptance workloads (`da0b1703`, `5f0064eb`, `1b6bb0ec`, `7014cd0c`, `1ad0e5fb`; all `claimable:false`, `$0.00` settled).
+  - **2026-11-25 (`ibm_fez`):** Phase-4B ZNE subset consumed remaining `1.4 RU` of the prior window; R2 ZNE not achieved (mixed global/local folding axis defect).
+  - **2026-11-26 (`ibm_kingston` & `ibm_fez`, new 10 RU / 600 s rolling window):** Corrected-axis ZNE (`K1`, `F1`, `F2`) consumed **`3.799795 RU`** (still inadequate); four same-batch `QWC + live 4×4 readout + Z2 + ODR CDR` runs on `ibm_fez` (`C1` `dc42qqanj2vs73dj9vv0`, `C2` `dc42sleq4uuc73a7vo1g` = `83 s / 1.375 RU`; `C3` `dc43a05hdvas73bott6g`, `C4` `dc43bi6q4uuc73a80r50` = `92 s / 1.533 RU`) achieved 4/4 model adequacy and 6.4–12.8σ raw separation (`C1`/`C3` 40/40; strict consecutive `≤ 1.6 mHa` remains `0.193 mHa` open), leaving `0.384519 RU / 19 s` on 2026-11-29 (`581 / 600 s`). Full record: [[hardware-validation-r2-2026-11-25]].
+  - **2026-12-14 live read-only status probe (`$0.00` spend):** `GET /api/quantum/ibm/status` reported rolling window `2026-11-16T19:11:08Z .. 2026-12-14T19:11:08Z` with **`585 / 600 s`** (`9.673071 / 10 RU`) consumed and **`15 s / 0.326929 RU`** remaining across operational 156-qubit Heron backends `ibm_fez`, `ibm_marrakesh`, and `ibm_kingston`.
+- **2026-12-14 Hardware Readiness (`IBM-01`–`IBM-20`; `41fa6a00`..`151f6710`):** Register-agnostic `SamplerV2` BitArray extraction (`_extract_pub_counts` + `join_data()`), active-instance plan matching with `$1.60/s` PAYG fallback, `submit_batch` `max_execution_time` + free `service.usage()` `IBM_QUOTA_EXCEEDED` guard, paid-only `Session` guard, SPL `PEC_OVERHEAD_EXCEEDED` usage preservation, deferred non-blocking polling, in-memory calibration hot-reload, zero-spend `/api/quantum/ibm/status` & `/api/experiments/hardware/preflight`, governed `qec_hardware`, multi-tier rate cards (`QPUPriceForPlan`), OpenBao brokered posture, and the 6-test 156-qubit `FakeMarrakesh` CI suite. Full record: [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
+
 ## Agent rules
 
 1. Read the linked IBM page before quoting a limit, price, backend, or API shape.
@@ -181,4 +194,5 @@ No fidelity claim.
 
 Related: [[qiskit]] · [[qiskit-mcp-servers]] · [[ibm-quantum-composer]] ·
 [[quantum-cloud-pricing]] · [[quantum-advantage-realism]] ·
+[[hardware-validation-r2-2026-11-25]] · [[ibm-heron-hardware-readiness-2026-12-14]] ·
 [[production-readiness-audit-2026-10-26]]

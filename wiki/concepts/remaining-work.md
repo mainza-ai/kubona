@@ -2,7 +2,7 @@
 type: concept
 name: Remaining work queue
 date: 2026-10-17
-updated: 2026-12-13
+updated: 2026-12-14
 tags: [plan, queue, production]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026]
 status: tracked
@@ -37,6 +37,21 @@ status: tracked
 >   false local macOS comparisons.
 >
 > Full record: [[production-completion-and-live-audit-2026-12-13]].
+
+> ⚑ **State update (2026-12-14, IBM Heron Hardware Readiness `151f6710`, `$0.00` live QPU spend):**
+> All 20 hardware-readiness code/UI items (`IBM-01`–`IBM-20`; `41fa6a00`..`151f6710`) are landed
+> and green on hosted CI (`ci.yml` `49394024318`/`49394032632`; `console-e2e.yml`
+> `49394024341`/`49394032550`), including 6 zero-spend 156-qubit `FakeMarrakesh` E2E tests and 18
+> refreshed Linux mobile visual baselines (closing K-10). Live read-only `/api/quantum/ibm/status`
+> on 2026-12-14 confirmed Open Plan (`$0.00/s`) rolling window `2026-11-16..2026-12-14` has
+> **`15 s / 0.326929 RU`** remaining (`585 / 600 s` consumed across prior Open Plan runs; zero
+> live QPU spend since 2026-11-26; historical `$3.20` on 2026-10-28 was a pre-plan-detection
+> list-price ledger estimate rather than a paid invoice). True remaining hardware/operator
+> residuals: (1) next-cycle/paid Givens 1-CZ + ISA-RZ CDR live Heron run to close the `0.193 mHa`
+> strict consecutive `≤ 1.6 mHa` R2 gap, (2) live QPU validation of `VD`/`EV`/`PEA`/`PEC`/`SQD`/
+> `QSE`/`qec_hardware`, (3) operator-owned paid-tier invoice evidence if PAYG is exercised, and
+> (4) manual VoiceOver/NVDA sign-off and general open-shell/reaction-network chemistry. See
+> [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
 
 > ⚑ **State update (2026-11-28, QEC/lab rail + Frontier QEM):** M1–M4 and
 > Q1–Q5 are landed (ledger schema **22**): authoritative `qec_runs` with

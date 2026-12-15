@@ -15,7 +15,7 @@
   <a href="platform/core/"><img src="https://img.shields.io/badge/Go-Orchestrator-00ADD8?logo=go&logoColor=white" alt="Go" /></a>
   <a href="platform/crates/"><img src="https://img.shields.io/badge/Rust-QIR%20%26%20IFC-DEA584?logo=rust&logoColor=white" alt="Rust" /></a>
   <a href="platform/console/"><img src="https://img.shields.io/badge/Next.js-Sovereign%20Console-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-208%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
+  <a href="wiki/"><img src="https://img.shields.io/badge/Blueprint-209%20Wiki%20Pages-purple?logo=obsidian&logoColor=white" alt="Wiki" /></a>
   <a href="https://www.youtube.com/watch?v=64Cn9nG3wZc"><img src="https://img.shields.io/badge/YouTube-Live%20Flagship%20Demo-FF0000?logo=youtube&logoColor=white" alt="Watch Live Demo on YouTube" /></a>
   <a href="https://www.linkedin.com/in/mainza-kangombe-6214295"><img src="https://img.shields.io/badge/Author-Mainza%20Kangombe-0A66C2?logo=linkedin&logoColor=white" alt="Author" /></a>
 </p>
@@ -62,7 +62,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 
 - **Executive Presentation Deck (PDF):** [`assets/misc/Kubona_Quantum_AI_Discovery_Platform.pdf`](assets/misc/Kubona_Quantum_AI_Discovery_Platform.pdf)
 - **Living Blueprint & Audit Trail:** [`wiki/overview.md`](wiki/overview.md) · [`wiki/roadmap.md`](wiki/roadmap.md) · [`docs/repo-counts.md`](docs/repo-counts.md)
-- **Operator documentation:** [`docs/README.md`](docs/README.md) · [`docs/local-deployment.md`](docs/local-deployment.md) · [`docs/autonomous-missions-and-alien-sampler.md`](docs/autonomous-missions-and-alien-sampler.md) · [`docs/backup-restore.md`](docs/backup-restore.md) · [`docs/release.md`](docs/release.md)
+- **Operator documentation:** [`docs/README.md`](docs/README.md) · [`docs/local-deployment.md`](docs/local-deployment.md) · [`docs/ibm-hardware-readiness.md`](docs/ibm-hardware-readiness.md) · [`docs/autonomous-missions-and-alien-sampler.md`](docs/autonomous-missions-and-alien-sampler.md) · [`docs/backup-restore.md`](docs/backup-restore.md) · [`docs/release.md`](docs/release.md)
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 type: log
 date: 2026-08-16
-updated: 2026-12-02
+updated: 2026-12-14
 tags: [log]
 status: living
 ---
@@ -8199,3 +8199,41 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
   policy; current README/AGENTS/docs/wiki pages now use post-rewrite SHAs.
   Backup bundle: `kubona-pre-rewrite-2026-12-13.bundle` (local, 120 MB).
   Do not push the local `backup-local-pub` branch; it contains the old commit.
+
+## [2026-12-14] impl | IBM Quantum Heron hardware readiness (IBM-01..IBM-20) & live CI green
+
+- Landed all five waves (`41fa6a00`..`151f6710`, strictly `$0.00` live QPU spend):
+  register-agnostic `SamplerV2` BitArray extraction (`_extract_pub_counts` +
+  `join_data()`), active-instance plan matching with `$1.60/s` PAYG fallback,
+  `submit_batch` `max_execution_time` + `service.usage()` `IBM_QUOTA_EXCEEDED`
+  guard, paid-only Session guard, SPL `PEC_OVERHEAD_EXCEEDED` usage preservation;
+  non-blocking deferred hardware dispatch + `pollDeferredHardwareJob` (`15s → 60s`),
+  in-memory fidelity contract hot-reload (`UpdateContractDevice`), zero-spend
+  `GET /api/quantum/ibm/status` & `POST /api/experiments/hardware/preflight`;
+  governed `qec_hardware` prepare/launch with exact 95% Wilson CI, unlocked
+  `N2`/custom/full-space VQE, PES/Spin/QAOA Frontier QEM, `run_allowance_id`
+  parity, deterministic per-session seed derivation, multi-tier IBM QPU rate
+  cards (`QPUPriceForPlan`), OpenBao brokered credential posture; Console
+  `QuantumDispatch`, `HardwareLaunchPanel`, and `QecDiscoveryStudio` hardware
+  cockpit upgrades; 6-test 156-qubit `FakeMarrakesh` hardware-in-the-loop CI
+  suite (`platform/tests/test_ibm_heron_fakemarrakesh_e2e.py`); plus
+  `LabClaimsStudio` undefined-guard fix, Ruff baseline restoration (`375/375`),
+  coverage tests (`branches 70.02%`), and 18 refreshed Linux mobile visual
+  baselines.
+- README (`aeac0c91`) updated to state Kubona's early-stage (`v0`) foundation
+  posture alongside its universal long-term vision (any quantum problem, every
+  hardware modality).
+- Hosted CI green on both `develop` and `main` at `151f6710`: `ci.yml` runs
+  `49394024318`/`49394032632`, `console-e2e.yml` runs
+  `49394024341`/`49394032550`. Live zero-spend `kubona-prod` `/api/quantum/ibm/status`
+  probe verified `plan: open`, `15 s / 0.327 RU` remaining, and operational
+  156-qubit Heron backends (`ibm_fez`, `ibm_marrakesh`, `ibm_kingston`).
+
+## [2026-12-14] wiki | IBM Heron hardware readiness docs & wiki synchronization
+
+- Added evergreen operator guide `docs/ibm-hardware-readiness.md` and wiki
+  concept page [[ibm-heron-hardware-readiness-2026-12-14]] (`adopted`).
+- Updated `docs/README.md`, `docs/rate-cards.md`, `docs/error-mitigation.md`,
+  [[overview]], [[roadmap]], [[index]] (209 pages, 137 concepts, 75 adopted),
+  [[hardware-validation-r2-2026-11-25]], `AGENTS.md`, and generated
+  `docs/repo-counts.md`.

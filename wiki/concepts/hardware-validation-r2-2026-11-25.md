@@ -2,7 +2,7 @@
 type: concept
 name: Hardware Validation R2 — ZNE Axis Audit
 date: 2026-11-25
-updated: 2026-11-28
+updated: 2026-12-14
 tags: [hardware, zne, validation, error-mitigation, reproducibility]
 sources: [source-architecture-paper]
 status: tracked
@@ -292,12 +292,21 @@ the Open Plan period). On real `ibm_fez` (`C3`/`C4`), `fit_se` dropped in half t
      live 4×4 readout + `Z2` + Compile-Once ISA-RZ CDR achieved **18/20 (90%)** single-job
      chemical accuracy (`mean |Δ| = 0.818 mHa` vs `14.294 mHa` raw); on a deep 13-CX noisy
      Heron circuit, Transversal `VD + M3` suppressed error **11.6×** (`+38.6 → +3.33 mHa`).
-- **No further QPU spend** in this Open Plan billing period (`0.384519 RU / 19 s` remain).
+- **No further QPU spend** in this Open Plan billing period (`0.384519 RU / 19 s` remain;
+  live zero-spend `/api/quantum/ibm/status` probe on 2026-12-14 confirmed `15 s / 0.327 RU`
+  remaining across `ibm_fez`, `ibm_marrakesh`, and `ibm_kingston`). The 2026-12-14 IBM
+  Heron Hardware Readiness upgrade (`IBM-01`–`IBM-20`; `41fa6a00`..`151f6710`) hardened
+  Runtime v2 count extraction, PAYG/Open billing, pre-spend quota gating, deferred
+  polling, calibration hot-reload, zero-spend ISA preflight, `qec_hardware`, and
+  156-qubit `FakeMarrakesh` CI verification without spending live QPU time — see
+  [[ibm-heron-hardware-readiness-2026-12-14]].
   Pre-registered next-cycle hardware command:
   `scripts/run_peer_reviewed_experiment.py --mode hardware --mitigation cdr --ansatz givens --target-shots 131072,98304 --shots 8192`.
 
 ## Reading
 
+- [[ibm-heron-hardware-readiness-2026-12-14]] — 2026-12-14 IBM Heron runtime, billing,
+  preflight, QEC hardware, and `FakeMarrakesh` CI hardening (`$0.00` spend).
 - [[error-mitigation]] — technique family and the standing no-silent-claimability rule.
 - [[quantum-advantage-realism]] — record the backend, compute the classical anchor,
   never claim advantage.

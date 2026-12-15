@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-12-13
+updated: 2026-12-14
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (208 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (209 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -29,7 +29,7 @@ arrives, place it here first and it will find its page.
 |---|---|---|---|
 | **L0 · Method** | How Kubona is allowed to *know* and *claim*: evidence classes, anchors, credibility, ontology | [[quantum-advantage-realism]], [[evaluation-and-benchmarks]], [[provenance-and-reproducibility]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]], [[fidelity-accounting]], [[forensic-audit-2026]], [[mathematical-physics-anchors]], [[formal-proof-verification-lean-comparator]], [[epistemic-continuum-and-ontology]], [[quantum-triage-engine]] | mostly `adopted` with mathematical grounding |
 | **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[secrets-and-workload-isolation]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
-| **L2 · Compute** | Compilation, providers, mitigation, the machine itself | [[qir-mlir-compilation]], [[agentic-qir-compilation]], [[protocol-strategy]], [[mcp-and-context-flooding]], [[nisq-and-hybrid-orchestration]], [[error-mitigation]], [[hardware-validation-r2-2026-11-25]], [[circuit-cutting]], [[vqa-vqe]], [[barren-plateau]] + provider entities, [[qiskit-mcp-servers]], [[early-fault-tolerant-quantum-and-subspace-methods]], [[divstep-packing]], [[circuit-codesign-production-readiness]], [[circuit-codesign-followups]], [[circuit-codesign-implementation-plan]] | `adopted` mechanisms, `tracked` vendors, dual-model register allocation |
+| **L2 · Compute** | Compilation, providers, mitigation, the machine itself | [[qir-mlir-compilation]], [[agentic-qir-compilation]], [[protocol-strategy]], [[mcp-and-context-flooding]], [[nisq-and-hybrid-orchestration]], [[error-mitigation]], [[hardware-validation-r2-2026-11-25]], [[ibm-heron-hardware-readiness-2026-12-14]], [[circuit-cutting]], [[vqa-vqe]], [[barren-plateau]] + provider entities, [[qiskit-mcp-servers]], [[early-fault-tolerant-quantum-and-subspace-methods]], [[divstep-packing]], [[circuit-codesign-production-readiness]], [[circuit-codesign-followups]], [[circuit-codesign-implementation-plan]] | `adopted` mechanisms, `tracked` vendors, dual-model register allocation |
 | **L3 · Research** | Autonomy that compounds: search, meta-search, packs, the discovery loop, memory | [[science-discovery]], [[autonomous-qec-discovery-and-lab-infrastructure]], [[karpathy-autoresearch]], [[meta-search-and-self-evolution]], [[five-ring-research-loop]], [[multi-agent-research-collective]], [[quantum-domain-packs]], [[agentic-memory-and-observability]], [[autonomous-ansatz-optimization]], [[differentiable-quantum-stack]], [[autonomous-mathematical-discovery]], [[frontier-benchmark-saturation]], [[epistemic-information-lifecycle-and-memory]], [[autonomous-manuscript-synthesis-and-peer-review]], [[publication-pipeline]], [[multimodal-mission-control-and-custom-agents]] | `adopted` core research mechanisms |
 | **L4 · Surface** | Where a human sees and limits the agent | [[ui-ux-vision]], [[copilot-drawer-layout-audit-2026-11-17]], [[agent-ux-control-plane]], [[workflows-and-agent-authoring]], [[confidentiality-lattice-provenance]], [[scientific-agentic-experience-triad]], [[frontend-backend-ui-ux-audit]], [[feedback-loops-and-notifications]], [[observatory-spatial-representation-layer]], [[runtime-honesty-and-commit-policy]] | `adopted` cognitive cockpit & AX triad |
 | **L5 · Ecosystem** | How it gets used, funded, and extended by others | [[agent-resource-economy]], [[x402]], [[cloudflare]], [[aaif]], [[a2a]], [[ap2]], [[integration-topology-and-licence-discipline]], [[openai-math]], [[hugging-face-hub]], [[cloudroom]], [[rea]], [[leanrea]] | 1 `settled` policy; standard delegation, model hub, and payment rails; `reference` agent-room + REA + leanrea prior art |
@@ -74,12 +74,12 @@ Describes **how decided** something is — never how finished.
 | `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (208 pages = 49 entities · 136 concepts · 18 sources · 5 meta), 2026-12-13:**
-`settled` 6 · `adopted` 74 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
+**Census (209 pages = 49 entities · 137 concepts · 18 sources · 5 meta), 2026-12-14:**
+`settled` 6 · `adopted` 75 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
 `reference` 12 · `source` 18 · `living` 10 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
-census shows 0. Six `settled` against 74
+census shows 0. Six `settled` against 75
 `adopted` keeps the honest reading: the load-bearing constraints are **chosen**, everything
 else remains **understood**. `settled` stays small by rule — each entry needed test
 enforcement plus dependents ([[overview]] §Settled constraints); new candidates must meet
@@ -87,7 +87,7 @@ the same bar.
 
 **Machine-checkable:** `python3 scripts/wiki-lint.py --strict` enforces this vocabulary, the
 canonical `sources` keys, link and index integrity, and the no-`dev-docs`-anchors rule.
-Run it after any batch edit; clean (`208 pages`) on 2026-12-13.
+Run it after any batch edit; clean (`209 pages`) on 2026-12-14.
 
 ## Taxonomy note (Q-03, closed 2026-10-10): no `claim` page type
 
@@ -190,6 +190,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[vqa-vqe]] | Variational algorithms: H2/LiH/BeH2/H2O/custom geometry, PES, excited/reaction, SPSA HILO VQE & QAOA on `ibm_fez` |
 | [[barren-plateau]] | Vanishing-gradient phenomenon; WBP detection; GQE alternative |
 | [[error-mitigation]] | ZNE / PEC / CDR (`ZNEResult` refit, `measured:false` / `claimable:false` invariant, live `ibm_fez` ZNE VQE, batched `hardware_pes`) |
+| [[ibm-heron-hardware-readiness-2026-12-14]] | IBM Heron hardware readiness (`IBM-01`–`IBM-20`): register-agnostic `SamplerV2` counts, PAYG/Open active-instance billing & quota guard, deferred polling, `qec_hardware`, zero-spend status/preflight, `FakeMarrakesh` CI (`adopted`) |
 | [[circuit-cutting]] | Partitioning large circuits; ILP cut placement; overhead math |
 | [[nisq-and-hybrid-orchestration]] | Noisy intermediate-scale reality; Qiskit Serverless / Pilot-Quantum |
 | [[cost-governance]] | Pre-flight, budget ceilings, approval gate, burn-rate telemetry |

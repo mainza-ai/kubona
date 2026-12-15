@@ -36,6 +36,17 @@ substitute for the operator's runtime card. Prices are USD per 1M tokens
 | `anthropic/claude-haiku-5-5` | $0.10 | $0.50 | OpenCode/Anthropic list | aggregator |
 | `atlas-lens` (`marble-1.1`) | 1,500 credits | ≈ $1.20/dispatch | World Labs API pricing | vendor |
 
+### IBM Quantum QPU multi-tier pricing (refreshed 2026-12-14)
+
+`platform/contracts/rate-cards.json` (`qpu.ibm-qiskit`, `effective_date: "2026-12-14"`) defines multi-tier IBM Quantum pricing resolved via `rates.QPUPriceForPlan("ibm-qiskit", plan)` in Go and dynamically matched against `service.active_instance()` in Python (`QiskitProvider._detect_plan`):
+
+| Plan tier | Pricing type | Per-second USD | Quota / Notes |
+|---|---|---:|---|
+| `open` | `free` | `$0.00` | 600 s/month Open Plan (Job Mode only) |
+| `payg` | `per_second` | `$1.60` | IBM Pay-As-You-Go list rate (`$96/min`) |
+| `flex` | `per_second` | `$1.60` | IBM Flex list rate |
+| `standard` | `per_second` | `$1.60` | IBM Standard list rate |
+
 Retired/legacy entries (`deepseek-chat`, Claude 3.5/3.7, GPT-4o, o3, old
 Meta Llama rows, etc.) were removed. The provider's live `/models` endpoint is
 the authority for availability, not this table.

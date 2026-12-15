@@ -40,6 +40,7 @@ released, and verified — not the history of how it got there.
 | [`llm-proposer.md`](llm-proposer.md) | Circuit proposer providers (local Strata / BYOK NVIDIA), gate adapter, air-gap and billing posture |
 | [`provenance-spool.md`](provenance-spool.md) | Receipt spool for irreversible side effects, replay semantics, operator backup notes |
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
+| [`ibm-hardware-readiness.md`](ibm-hardware-readiness.md) | IBM Heron hardware rail (`IBM-01`–`IBM-20`): zero-spend live status & ISA preflight, deferred polling, `qec_hardware`, PAYG/Open billing & quota guards, `FakeMarrakesh` CI |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
 | [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **32**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 | [`workbench-mission-control-audit-2026-12-03.md`](workbench-mission-control-audit-2026-12-03.md) | Workbench card-vs-run counts, Mission Control experiment ImportError, deterministic PDF.js preview, latent ML/Lacuna imports, oMLX `oQ8` default; G-01…G-14 implementation plan |

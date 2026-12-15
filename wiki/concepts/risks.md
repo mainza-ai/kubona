@@ -2,7 +2,7 @@
 type: concept
 name: Key Risks & Mitigations
 date: 2026-08-16
-updated: 2026-12-13
+updated: 2026-12-14
 tags: [risks, kubona, governance]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026, source-lean-4-36-release-2026-11-29]
 status: adopted
@@ -46,7 +46,7 @@ project evolves.
 | **Lean kernel proves the wrong formalization** | Formalization-faithfulness audit + counterexample/vacuity checks (HL-05) | Planned M8c |
 | **Advantage claim omits a classical challenger** | Versioned instance, classical run, assumptions/CI, `blocked` otherwise (HL-09…HL-14) | Planned M10 |
 | **Stale math submodule diverges from upstream Lean corpus** | Pin upstream `3344da5` after comparator regression ([[external-dependencies-audit-2026-11-29]] D1) | Planned |
-| **QPU work runs past the Open Plan 19 s** | Pre-registered seconds/claims + next-cycle/paid gate (D3) | Planned |
+| **QPU work runs past remaining Open Plan quota (`15 s / 0.327 RU` as of 2026-12-14)** | Automated pre-spend `service.usage()` `IBM_QUOTA_EXCEEDED` guard + `opts.max_execution_time` cap in `submit_batch`/SPL + live Console quota badge (`IBM-04`/`IBM-15`) | **Mitigated in code (2026-12-14)** |
 | **ASB lab runtime pulls Docker/Harbor into core** | Pinned submodule + separate `asb-lab` sidecar; replay/twin first (D4) | Planned |
 | **GPL/proprietary lab stack contaminates Apache core** | Uni-Lab-OS reference only; MIT/Apache sidecars only (Q-131) | Active design |
 | **Mission state lives only on a host CLI** | Server-owned mission store/API/console (HL-15…HL-18) | Planned M11 |

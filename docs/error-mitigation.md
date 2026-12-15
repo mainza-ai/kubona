@@ -89,6 +89,8 @@ model adequacy and raw separation on all four runs (`χ²_red = 0.426–1.232`,
 `6.4–12.8σ`), with `C1` and `C3` at 40/40; strict consecutive single-job `≤ 1.6 mHa`
 reproduction remains `0.193 mHa` open (`C4 = −1.793 ± 3.086 mHa`).
 
+**2026-12-14 hardware readiness update (`$0.00` spend):** Frontier QEM strategies (`CDR`, `VNCDR`, `VD`, `EV`, `M3`, `CVAR`, `AUTO`) are now unlocked across PES, Spin-Chain, and QAOA hardware rails in addition to VQE; `QuantumDispatch` and `HardwareLaunchPanel` wire `mitigation` and `enforce_power_gate` end-to-end; SPL `PEC_OVERHEAD_EXCEEDED` preserves NoiseLearner usage and job IDs; and `platform/tests/test_ibm_heron_fakemarrakesh_e2e.py` verifies the full Runtime v2 rail against 156-qubit `FakeMarrakesh` in CI. See [`docs/ibm-hardware-readiness.md`](ibm-hardware-readiness.md).
+
 > ⚑ Correction (2026-11-26 raw-count audit): the post-run audit confirmed that
 > (1) `_fold_local_all` tail-slicing caused `logical_2q` to jump `2 → 4` at `s = 1.5`
 > (`1.40×` total) and stay `4` at `s = 2.0`, creating a `+5.8–7.0 mHa` kink that

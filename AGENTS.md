@@ -258,6 +258,28 @@ development — re-verify the gate on the exact commit before citing
 > [[autonomous-qec-discovery-and-lab-infrastructure]],
 > [[hardware-validation-r2-2026-11-25]], `docs/lab-and-qec-discovery.md`.
 
+> ⚑ State update (2026-12-14, `151f6710`): IBM Quantum Heron Hardware Readiness
+> (`IBM-01`–`IBM-20`; `41fa6a00`..`151f6710`) and the post-fix browser audit
+> (`5e53a3c5`) are landed on ledger schema **32** with hosted push CI green on both
+> `develop` and `main` (`ci.yml` `49394024318`/`49394032632`; `console-e2e.yml`
+> `49394024341`/`49394032550`). Highlights (`$0.00` live QPU spend): register-agnostic
+> `SamplerV2` count extraction (`_extract_pub_counts` + `join_data()`), active-instance
+> PAYG `$1.60/s` vs Open `$0/s` billing, `submit_batch` `max_execution_time` +
+> `service.usage()` `IBM_QUOTA_EXCEEDED` pre-spend guard, paid-only Session guard, SPL
+> `PEC_OVERHEAD_EXCEEDED` usage preservation, non-blocking deferred hardware polling,
+> in-memory calibration hot-reload (`UpdateContractDevice`), zero-spend
+> `GET /api/quantum/ibm/status` and `POST /api/experiments/hardware/preflight`, governed
+> `qec_hardware` with Wilson CI, unlocked `N2`/custom/full-space VQE and PES/Spin/QAOA
+> Frontier QEM, `run_allowance_id` parity, multi-tier IBM QPU rate cards, OpenBao
+> brokered credential posture, Console Hardware QPU cockpit upgrades, 18 refreshed
+> Linux mobile visual baselines, and the 6-test 156-qubit `FakeMarrakesh` E2E CI suite.
+> Live zero-spend `/api/quantum/ibm/status` probe on `kubona-prod` verified `plan: open`,
+> `15 s / 0.327 RU` remaining, and operational `ibm_fez`, `ibm_marrakesh`, `ibm_kingston`.
+> README (`aeac0c91`) states Kubona's early-stage (`v0`) foundation posture alongside
+> its universal long-term goal (any quantum problem, every hardware modality). Always
+> read generated counts from `docs/repo-counts.md`. Full records:
+> [[ibm-heron-hardware-readiness-2026-12-14]], `docs/ibm-hardware-readiness.md`.
+
 ## Three layers
 
 - `dev-docs/` — local working copies of source documents. **Never committed to git, never pushed —

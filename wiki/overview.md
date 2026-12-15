@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-13
+updated: 2026-12-14
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -84,6 +84,30 @@ ledger receipt, a cited anchor), never to an assertion.
 > **1,267** cases, **36** Rust tests, **8** MCP servers / **64** tools, **208**
 > wiki pages; ledger schema **32**. Full record:
 > [[production-completion-and-live-audit-2026-12-13]].
+>
+> ⚑ Update (2026-12-14, `151f6710`): two major verification and hardening milestones
+> landed on `develop` and `main` (both hosted push gates green: `ci.yml` runs
+> `49394024318`/`49394032632`, `console-e2e.yml` runs `49394024341`/`49394032550`).
+> First, the flagship live browser post-fix audit (`5e53a3c5`) closed 22 UI/science/
+> mobile findings and refreshed all 18 Linux `*-390-dark.png` mobile visual baselines
+> (`151f6710`). Second, the 5-wave **IBM Quantum Heron Hardware Readiness** program
+> (`IBM-01`–`IBM-20`; `41fa6a00`..`151f6710`) hardened Qiskit Runtime v2 (`_extract_pub_counts`
+> multi-register `join_data()`, active-instance PAYG `$1.60/s` vs Open `$0/s` billing,
+> `max_execution_time`, `service.usage()` `IBM_QUOTA_EXCEEDED` pre-spend guard, paid-only
+> Session guard, SPL `PEC_OVERHEAD_EXCEEDED` usage preservation), added deferred
+> non-blocking hardware polling, in-memory calibration hot-reload (`UpdateContractDevice`),
+> zero-spend `GET /api/quantum/ibm/status` and `POST /api/experiments/hardware/preflight`,
+> governed `qec_hardware` with exact 95% Wilson CI, unlocked `N2`/custom/full-space VQE
+> and PES/Spin/QAOA Frontier QEM, added `run_allowance_id` parity, multi-tier IBM QPU
+> rate cards, OpenBao brokered credential posture, Console Hardware QPU cockpit & QEC
+> launch controls, and a 6-test 156-qubit `FakeMarrakesh` hardware-in-the-loop CI suite
+> (`$0.00` live QPU spend). README (`aeac0c91`) now explicitly states Kubona's early-stage
+> (`v0`) foundation posture alongside its universal long-term goal of handling any quantum
+> problem across every hardware modality. Current counts live in `docs/repo-counts.md`
+> (197 routes, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 tests, 254
+> Python + 10 bridge test files, 230 console files / 1,290 cases, 36 Rust tests, 8 MCP
+> servers / 64 tools, 209 wiki pages, ledger schema 32). Full record:
+> [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
 
 ## The eighteen sources ingested
 
