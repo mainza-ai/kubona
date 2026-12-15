@@ -6,6 +6,92 @@
     "description": "Generated from the console contract inventory. Modeled operations and response schemas are documented; client-only helpers and any unmodeled functions are listed explicitly."
   },
   "paths": {
+    "/api/hf/downloads/{taskId}/activate": {
+      "post": {
+        "operationId": "activateHFDownload",
+        "tags": [
+          "hf"
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: hf.downloads.activate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hf.downloads.activate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lab-members": {
+      "post": {
+        "operationId": "addLabMember",
+        "tags": [
+          "lab-members"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab_members.add",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab_members.add"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchLabMembers",
+        "tags": [
+          "lab-members"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab_members.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab_members.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revokeLabMember",
+        "tags": [
+          "lab-members"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: lab_members.revoke",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/lab_members.revoke"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ledger/append": {
       "post": {
         "operationId": "appendLedgerEvent",
@@ -1637,7 +1723,7 @@
         }
       },
       "post": {
-        "operationId": "saveSessionBibliographyEntry",
+        "operationId": "importSessionBibliographyBibtex",
         "tags": [
           "sessions"
         ],
@@ -2800,6 +2886,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/hypotheses.generate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quantum/ibm/status": {
+      "get": {
+        "operationId": "fetchIBMStatus",
+        "tags": [
+          "quantum"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: quantum.ibm.status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/quantum.ibm.status"
                 }
               }
             }
@@ -4270,6 +4376,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/tool_approval.inbox"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/observations/{observationId}": {
+      "get": {
+        "operationId": "fetchToolObservation",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "observationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: observations.detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/observations.detail"
                 }
               }
             }
@@ -5755,6 +5899,26 @@
         }
       }
     },
+    "/api/experiments/hardware/preflight": {
+      "post": {
+        "operationId": "runHardwarePreflight",
+        "tags": [
+          "experiments"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: experiments.hardware.preflight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/experiments.hardware.preflight"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/hypotheses/tournament": {
       "post": {
         "operationId": "runHypothesisTournament",
@@ -6082,6 +6246,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/hypotheses.status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/claims/{claimId}/status": {
+      "post": {
+        "operationId": "setLabClaimStatus",
+        "tags": [
+          "qec"
+        ],
+        "parameters": [
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.claims.status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.claims.status"
                 }
               }
             }
@@ -12195,14 +12389,26 @@
       "bibliography.save": {
         "type": "object",
         "required": [
-          "ok",
-          "entry"
+          "ok"
         ],
         "properties": {
           "ok": {
             "type": "boolean"
           },
-          "entry": {}
+          "entry": {},
+          "imported": {
+            "type": "number"
+          },
+          "count": {
+            "type": "number"
+          },
+          "entries": {
+            "type": "array",
+            "items": {}
+          },
+          "total": {
+            "type": "number"
+          }
         }
       },
       "bibliography.delete": {
@@ -12271,20 +12477,163 @@
             "type": "number"
           }
         }
+      },
+      "quantum.ibm.status": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "credential_state": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "account": {},
+          "usage": {},
+          "backends": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "experiments.hardware.preflight": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "num_circuits": {
+            "type": "number"
+          },
+          "shots": {
+            "type": "number"
+          },
+          "isa_two_qubit_gates": {
+            "type": "number"
+          },
+          "isa_depth": {
+            "type": "number"
+          },
+          "physical_layout": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "estimated_seconds": {
+            "type": "number"
+          },
+          "estimated_usd": {
+            "type": "number"
+          }
+        }
+      },
+      "hf.downloads.activate": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "activated": {
+            "type": "boolean"
+          },
+          "runtime": {
+            "type": "string"
+          }
+        }
+      },
+      "lab_members.list": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "lab_members.add": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "member": {}
+        }
+      },
+      "lab_members.revoke": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "member": {}
+        }
+      },
+      "qec.claims.status": {
+        "type": "object",
+        "required": [
+          "claim"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "claim": {}
+        }
+      },
+      "observations.detail": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "data": {}
+        }
       }
     }
   },
-  "x-kubona-unmodeled-functions": [
-    "activateHFDownload",
-    "addLabMember",
-    "fetchIBMStatus",
-    "fetchLabMembers",
-    "fetchToolObservation",
-    "importSessionBibliographyBibtex",
-    "revokeLabMember",
-    "runHardwarePreflight",
-    "setLabClaimStatus"
-  ],
+  "x-kubona-unmodeled-functions": [],
   "x-kubona-client-only-functions": [
     "apiFetch",
     "configureApiBase",

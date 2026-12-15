@@ -64,6 +64,7 @@
     "events.list",
     "experiment.export",
     "experiment.submit",
+    "experiments.hardware.preflight",
     "fidelity",
     "fleet",
     "fleet.calibration",
@@ -77,6 +78,7 @@
     "hf.details",
     "hf.download",
     "hf.downloads",
+    "hf.downloads.activate",
     "hf.search",
     "hypotheses.collapse",
     "hypotheses.generate",
@@ -97,6 +99,9 @@
     "lab_knowledge.create",
     "lab_knowledge.list",
     "lab_knowledge.retract",
+    "lab_members.add",
+    "lab_members.list",
+    "lab_members.revoke",
     "labs.list",
     "ledger.append",
     "ledger.export.document",
@@ -157,6 +162,7 @@
     "notifications.state",
     "obligations.close",
     "obligations.open",
+    "observations.detail",
     "ops.lab_worker",
     "ops.science",
     "plans.create",
@@ -171,6 +177,7 @@
     "proposals.list",
     "qec.claims.list",
     "qec.claims.record",
+    "qec.claims.status",
     "qec.disputes.list",
     "qec.disputes.resolve",
     "qec.have_we_tried",
@@ -184,6 +191,7 @@
     "quantum.backends",
     "quantum.canary",
     "quantum.cancel",
+    "quantum.ibm.status",
     "quantum.job",
     "quantum.settings",
     "quantum.submit",
@@ -304,6 +312,7 @@
     "events.list",
     "experiment.export",
     "experiment.submit",
+    "experiments.hardware.preflight",
     "fidelity",
     "fleet",
     "fleet.calibration",
@@ -317,6 +326,7 @@
     "hf.details",
     "hf.download",
     "hf.downloads",
+    "hf.downloads.activate",
     "hf.search",
     "hypotheses.collapse",
     "hypotheses.generate",
@@ -337,6 +347,9 @@
     "lab_knowledge.create",
     "lab_knowledge.list",
     "lab_knowledge.retract",
+    "lab_members.add",
+    "lab_members.list",
+    "lab_members.revoke",
     "labs.list",
     "ledger.append",
     "ledger.export.document",
@@ -397,6 +410,7 @@
     "notifications.state",
     "obligations.close",
     "obligations.open",
+    "observations.detail",
     "ops.lab_worker",
     "ops.science",
     "plans.create",
@@ -411,6 +425,7 @@
     "proposals.list",
     "qec.claims.list",
     "qec.claims.record",
+    "qec.claims.status",
     "qec.disputes.list",
     "qec.disputes.resolve",
     "qec.have_we_tried",
@@ -424,6 +439,7 @@
     "quantum.backends",
     "quantum.canary",
     "quantum.cancel",
+    "quantum.ibm.status",
     "quantum.job",
     "quantum.settings",
     "quantum.submit",
@@ -481,6 +497,18 @@
     "workflow.run"
   ],
   "modeled_functions": [
+    {
+      "function": "activateHFDownload",
+      "path": "/api/hf/downloads/:taskId/activate",
+      "method": "POST",
+      "contract": "hf.downloads.activate"
+    },
+    {
+      "function": "addLabMember",
+      "path": "/api/lab-members",
+      "method": "POST",
+      "contract": "lab_members.add"
+    },
     {
       "function": "appendLedgerEvent",
       "path": "/api/ledger/append",
@@ -956,6 +984,12 @@
       "contract": "hypotheses.list"
     },
     {
+      "function": "fetchIBMStatus",
+      "path": "/api/quantum/ibm/status",
+      "method": "GET",
+      "contract": "quantum.ibm.status"
+    },
+    {
       "function": "fetchJob",
       "path": "/api/jobs/:id",
       "method": "GET",
@@ -1014,6 +1048,12 @@
       "path": "/api/sessions/:sessionId/lab-knowledge",
       "method": "GET",
       "contract": "lab_knowledge.list"
+    },
+    {
+      "function": "fetchLabMembers",
+      "path": "/api/lab-members",
+      "method": "GET",
+      "contract": "lab_members.list"
     },
     {
       "function": "fetchLabTasks",
@@ -1340,6 +1380,12 @@
       "contract": "tool_approval.inbox"
     },
     {
+      "function": "fetchToolObservation",
+      "path": "/api/sessions/:sessionId/observations/:observationId",
+      "method": "GET",
+      "contract": "observations.detail"
+    },
+    {
       "function": "fetchVaultLeases",
       "path": "/api/vault/leases",
       "method": "GET",
@@ -1380,6 +1426,12 @@
       "path": "/api/sessions/import",
       "method": "POST",
       "contract": "session.import"
+    },
+    {
+      "function": "importSessionBibliographyBibtex",
+      "path": "/api/sessions/:sessionId/bibliography",
+      "method": "POST",
+      "contract": "bibliography.save"
     },
     {
       "function": "ingestQecSpool",
@@ -1682,6 +1734,12 @@
       "contract": "manuscripts.review"
     },
     {
+      "function": "revokeLabMember",
+      "path": "/api/lab-members",
+      "method": "DELETE",
+      "contract": "lab_members.revoke"
+    },
+    {
       "function": "revokeRunAllowance",
       "path": "/api/run-allowances/:id/revoke",
       "method": "POST",
@@ -1746,6 +1804,12 @@
       "path": "/api/codesign/families",
       "method": "POST",
       "contract": "codesign.families"
+    },
+    {
+      "function": "runHardwarePreflight",
+      "path": "/api/experiments/hardware/preflight",
+      "method": "POST",
+      "contract": "experiments.hardware.preflight"
     },
     {
       "function": "runHypothesisTournament",
@@ -1890,6 +1954,12 @@
       "path": "/api/llm/settings",
       "method": "PATCH",
       "contract": "settings.update"
+    },
+    {
+      "function": "setLabClaimStatus",
+      "path": "/api/qec/claims/:claimId/status",
+      "method": "POST",
+      "contract": "qec.claims.status"
     },
     {
       "function": "setManuscriptAnnotationStatus",
@@ -2182,60 +2252,5 @@
       "reason": "auth timing helper"
     }
   ],
-  "unmodeled_functions": [
-    {
-      "function": "activateHFDownload",
-      "path": "/api/hf/downloads/:taskId/activate",
-      "method": "POST",
-      "contract": null
-    },
-    {
-      "function": "addLabMember",
-      "path": "/api/lab-members",
-      "method": "POST",
-      "contract": null
-    },
-    {
-      "function": "fetchIBMStatus",
-      "path": "/api/quantum/ibm/status",
-      "method": "GET",
-      "contract": null
-    },
-    {
-      "function": "fetchLabMembers",
-      "path": "/api/lab-members",
-      "method": "GET",
-      "contract": null
-    },
-    {
-      "function": "fetchToolObservation",
-      "path": "/api/sessions/:sessionId/observations/:observationId",
-      "method": "GET",
-      "contract": null
-    },
-    {
-      "function": "importSessionBibliographyBibtex",
-      "path": "/api/sessions/:sessionId/bibliography",
-      "method": "POST",
-      "contract": null
-    },
-    {
-      "function": "revokeLabMember",
-      "path": "/api/lab-members",
-      "method": "DELETE",
-      "contract": null
-    },
-    {
-      "function": "runHardwarePreflight",
-      "path": "/api/experiments/hardware/preflight",
-      "method": "POST",
-      "contract": null
-    },
-    {
-      "function": "setLabClaimStatus",
-      "path": "/api/qec/claims/:claimId/status",
-      "method": "POST",
-      "contract": null
-    }
-  ]
+  "unmodeled_functions": []
 }

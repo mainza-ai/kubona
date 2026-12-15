@@ -705,7 +705,7 @@ export async function fetchIBMStatus(backend?: string): Promise<IBMStatusPayload
       headers: authHeaders(),
     });
     if (!res.ok) return null;
-    return (await res.json()) as IBMStatusPayload;
+    return contract('quantum.ibm.status', await res.json()) as IBMStatusPayload;
   } catch {
     return null;
   }
@@ -745,7 +745,7 @@ export async function runHardwarePreflight(params: {
   if (!res.ok) {
     throw new Error(String(body.message || body.error || `hardware preflight refused (HTTP ${res.status})`).slice(0, 280));
   }
-  return body as unknown as HardwarePreflightResult;
+  return contract('experiments.hardware.preflight', body) as unknown as HardwarePreflightResult;
 }
 
 export interface QECHardwareParams {
@@ -964,7 +964,8 @@ export async function fetchToolObservation(
     );
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    return { ok: true, tool: String(payload.tool ?? ''), data: payload.data };
+    const checked = contract('observations.detail', payload) as Record<string, unknown>;
+    return { ok: true, tool: String(checked.tool ?? ''), data: checked.data };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -3314,7 +3315,8 @@ export async function activateHFDownload(taskId: string): Promise<{ ok: true; ru
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    return { ok: true, runtime: String(payload.runtime ?? 'local runtime') };
+    const checked = contract('hf.downloads.activate', payload) as Record<string, unknown>;
+    return { ok: true, runtime: String(checked.runtime ?? 'local runtime') };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -3531,7 +3533,8 @@ export async function fetchLabMembers(tenantId: string): Promise<{ ok: boolean; 
     });
     const data = (await res.json().catch(() => ({}))) as { members?: LabMember[]; message?: string };
     if (!res.ok) return { ok: false, members: [], error: data.message || `HTTP ${res.status}` };
-    return { ok: true, members: data.members || [] };
+    const checked = contract('lab_members.list', data) as { members?: LabMember[] };
+    return { ok: true, members: checked.members || [] };
   } catch (err) {
     return { ok: false, members: [], error: err instanceof Error ? err.message : String(err) };
   }
@@ -3546,7 +3549,8 @@ export async function addLabMember(tenantId: string, pubkeyHex: string, role: La
     });
     const data = (await res.json().catch(() => ({}))) as { member?: LabMember; message?: string };
     if (!res.ok) return { ok: false, error: data.message || `HTTP ${res.status}` };
-    return { ok: true, member: data.member };
+    const checked = contract('lab_members.add', data) as { member?: LabMember };
+    return { ok: true, member: checked.member };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -3561,6 +3565,7 @@ export async function revokeLabMember(tenantId: string, memberId: string): Promi
     });
     const data = (await res.json().catch(() => ({}))) as { message?: string };
     if (!res.ok) return { ok: false, error: data.message || `HTTP ${res.status}` };
+    contract('lab_members.revoke', data);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -6864,7 +6869,8 @@ export async function setLabClaimStatus(
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    return { ok: true, claim: payload.claim as LabClaimRecord };
+    const checked = contract('qec.claims.status', payload) as { claim: LabClaimRecord };
+    return { ok: true, claim: checked.claim };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -7629,8 +7635,9 @@ export async function importSessionBibliographyBibtex(
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const entries = Array.isArray(payload.entries) ? (payload.entries as BibliographyEntry[]) : [];
-    return { ok: true, imported: Number(payload.imported ?? 0), entries };
+    const checked = contract('bibliography.save', payload) as Record<string, unknown>;
+    const entries = Array.isArray(checked.entries) ? (checked.entries as BibliographyEntry[]) : [];
+    return { ok: true, imported: Number(checked.imported ?? 0), entries };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

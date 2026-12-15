@@ -1,7 +1,7 @@
 [project]
 name = "kubona-platform"
 version = "0.1.0"
-description = "Kubona — open-source, MCP-native quantum-computing and AI-enhanced science discovery platform. Phase 0 skeleton."
+description = "Kubona — open-source, MCP-native quantum-computing and AI-enhanced science discovery platform."
 requires-python = ">=3.11"
 dependencies = [
     # Pinned == : the suite-verified set (2026-10-12). Floors rot CI into

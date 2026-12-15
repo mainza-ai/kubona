@@ -61,6 +61,11 @@ def transpile_to_native(circuit: Circuit) -> Circuit:
                    num_classical=circuit.num_classical)
 
 
+_QIS_INTRINSIC_ALIASES: dict[str, str] = {
+    "cx": "cnot",
+}
+
+
 def _qir_text(circuit: Circuit) -> str:
     """Emit QIR-like textual LLVM IR for the circuit (reference semantics).
 
@@ -76,12 +81,13 @@ def _qir_text(circuit: Circuit) -> str:
     for q in range(circuit.num_qubits):
         lines.append(f"  %q{q} = call %Qubit* @__quantum__rt__qubit_allocate()")
     for i, g in enumerate(circuit.gates):
+        intrinsic = _QIS_INTRINSIC_ALIASES.get(g.name, g.name)
         qs = ", ".join(f"%q{q}" for q in g.qubits)
         if g.params:
             ps = ", ".join(f"{p:g}" for p in g.params)
-            lines.append(f"  call void @__quantum__qis__{g.name}__body({ps}, {qs})")
+            lines.append(f"  call void @__quantum__qis__{intrinsic}__body({ps}, {qs})")
         else:
-            lines.append(f"  call void @__quantum__qis__{g.name}__body({qs})")
+            lines.append(f"  call void @__quantum__qis__{intrinsic}__body({qs})")
     for q in range(circuit.num_qubits):
         lines.append(f"  call void @__quantum__rt__record_output({q})")
     lines.append("  ret void")

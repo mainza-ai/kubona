@@ -1062,7 +1062,14 @@ export const RESPONSE_SCHEMAS = {
   'research.lacuna': obj({ query: str, source: str, results: arr(any) }, ['results']),
   // PC-8: Persisted session bibliography
   'bibliography.list': obj({ ok: bool, session_id: str, count: num, entries: arr(any) }, ['ok', 'entries']),
-  'bibliography.save': obj({ ok: bool, entry: any }, ['ok', 'entry']),
+  'bibliography.save': obj({
+    ok: bool,
+    entry: any,
+    imported: num,
+    count: num,
+    entries: arr(any),
+    total: num,
+  }, ['ok']),
   'bibliography.delete': obj({ ok: bool, entry_id: str, deleted: bool }, ['ok', 'deleted']),
   // E-12 / K-07: Job annotations & background lab worker health
   'jobs.annotations.list': obj({ annotations: arr(any) }, ['annotations']),
@@ -1076,6 +1083,60 @@ export const RESPONSE_SCHEMAS = {
     unsupported_queued: num,
     oldest_queued_age_s: num,
   }, ['ok']),
+  // Hardware status & zero-spend preflight, lab member CRUD, HF activation,
+  // tool observations, lab-claim status transitions, and BibTeX bulk import.
+  'quantum.ibm.status': obj({
+    ok: bool,
+    configured: bool,
+    plan: str,
+    credential_state: str,
+    error: str,
+    account: any,
+    usage: any,
+    backends: arr(any),
+  }, ['ok']),
+  'experiments.hardware.preflight': obj({
+    success: bool,
+    dry_run: bool,
+    backend: str,
+    num_circuits: num,
+    shots: num,
+    isa_two_qubit_gates: num,
+    isa_depth: num,
+    physical_layout: arr(num),
+    estimated_seconds: num,
+    estimated_usd: num,
+  }, []),
+  'hf.downloads.activate': obj({
+    ok: bool,
+    task_id: str,
+    activated: bool,
+    runtime: str,
+  }, []),
+  'lab_members.list': obj({
+    ok: bool,
+    tenant_id: str,
+    members: arr(any),
+  }, []),
+  'lab_members.add': obj({
+    ok: bool,
+    member: any,
+  }, []),
+  'lab_members.revoke': obj({
+    ok: bool,
+    member: any,
+  }, []),
+  'qec.claims.status': obj({
+    ok: bool,
+    claim: any,
+  }, ['claim']),
+  'observations.detail': obj({
+    ok: bool,
+    session_id: str,
+    observation_id: str,
+    tool: str,
+    data: any,
+  }, []),
 } satisfies Record<string, ResponseSchema>;
 
 export type ContractName = keyof typeof RESPONSE_SCHEMAS;

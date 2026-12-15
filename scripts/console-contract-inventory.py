@@ -182,10 +182,19 @@ def main() -> int:
         if OUT.read_text(encoding="utf-8") != rendered:
             print("console-contract-inventory: stale; run scripts/console-contract-inventory.py --write", file=sys.stderr)
             return 1
+        unmodeled = inventory["unmodeled_functions"]
+        if unmodeled:
+            names = ", ".join(str(item["function"]) for item in unmodeled)
+            print(
+                f"console-contract-inventory: {len(unmodeled)} unmodeled API function(s): {names} "
+                "(add a responseContract schema or classify in CLIENT_ONLY)",
+                file=sys.stderr,
+            )
+            return 1
         print(
             f"console-contract-inventory: {len(inventory['modeled_functions'])} modeled, "
             f"{len(inventory['client_only_functions'])} client-only, "
-            f"{len(inventory['unmodeled_functions'])} unmodeled, {len(inventory['schemas'])} schemas"
+            f"{len(unmodeled)} unmodeled, {len(inventory['schemas'])} schemas"
         )
         return 0
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -1651,7 +1651,11 @@ export type BibliographyList = {
 
 export type BibliographySave = {
   "ok": boolean;
-  "entry": unknown;
+  "entry"?: unknown;
+  "imported"?: number;
+  "count"?: number;
+  "entries"?: unknown[];
+  "total"?: number;
 };
 
 export type BibliographyDelete = {
@@ -1678,7 +1682,69 @@ export type OpsLabWorker = {
   "oldest_queued_age_s"?: number;
 };
 
+export type QuantumIbmStatus = {
+  "ok": boolean;
+  "configured"?: boolean;
+  "plan"?: string;
+  "credential_state"?: string;
+  "error"?: string;
+  "account"?: unknown;
+  "usage"?: unknown;
+  "backends"?: unknown[];
+};
+
+export type ExperimentsHardwarePreflight = {
+  "success"?: boolean;
+  "dry_run"?: boolean;
+  "backend"?: string;
+  "num_circuits"?: number;
+  "shots"?: number;
+  "isa_two_qubit_gates"?: number;
+  "isa_depth"?: number;
+  "physical_layout"?: number[];
+  "estimated_seconds"?: number;
+  "estimated_usd"?: number;
+};
+
+export type HfDownloadsActivate = {
+  "ok"?: boolean;
+  "task_id"?: string;
+  "activated"?: boolean;
+  "runtime"?: string;
+};
+
+export type LabMembersList = {
+  "ok"?: boolean;
+  "tenant_id"?: string;
+  "members"?: unknown[];
+};
+
+export type LabMembersAdd = {
+  "ok"?: boolean;
+  "member"?: unknown;
+};
+
+export type LabMembersRevoke = {
+  "ok"?: boolean;
+  "member"?: unknown;
+};
+
+export type QecClaimsStatus = {
+  "ok"?: boolean;
+  "claim": unknown;
+};
+
+export type ObservationsDetail = {
+  "ok"?: boolean;
+  "session_id"?: string;
+  "observation_id"?: string;
+  "tool"?: string;
+  "data"?: unknown;
+};
+
 export type ApiOperationResponse = {
+  activateHFDownload: HfDownloadsActivate;
+  addLabMember: LabMembersAdd;
   appendLedgerEvent: LedgerAppend;
   appendQecNotebook: QecNotebookAppend;
   applyMetasearchProposal: MetasearchChange;
@@ -1758,6 +1824,7 @@ export type ApiOperationResponse = {
   fetchFleet: Fleet;
   fetchFormalVerifications: FormalList;
   fetchHypotheses: HypothesesList;
+  fetchIBMStatus: QuantumIbmStatus;
   fetchJob: Job;
   fetchJobAnnotations: JobsAnnotationsList;
   fetchJobsResult: JobsList;
@@ -1768,6 +1835,7 @@ export type ApiOperationResponse = {
   fetchLabClaims: QecClaimsList;
   fetchLabDisputes: QecDisputesList;
   fetchLabKnowledge: LabKnowledgeList;
+  fetchLabMembers: LabMembersList;
   fetchLabTasks: LabTasksList;
   fetchLabWorkerHealth: OpsLabWorker;
   fetchLabs: LabsList;
@@ -1822,6 +1890,7 @@ export type ApiOperationResponse = {
   fetchTenantAgenticDefault: TenantsAgenticDefault;
   fetchTenantGrants: GrantsList;
   fetchToolApprovals: ToolApprovalInbox;
+  fetchToolObservation: ObservationsDetail;
   fetchVaultLeases: VaultLeasesList;
   fetchWorkbenchLayout: WorkbenchLayout;
   fetchWorkbenchView: WorkbenchView;
@@ -1829,6 +1898,7 @@ export type ApiOperationResponse = {
   getHFModelDetails: HfDetails;
   haltAutonomy: AutonomyHalt;
   importSession: SessionImport;
+  importSessionBibliographyBibtex: BibliographySave;
   ingestQecSpool: QecSpoolIngest;
   installSkill: SkillsInstall;
   issueTenantGrant: TenantGrant;
@@ -1879,6 +1949,7 @@ export type ApiOperationResponse = {
   reverifySessionDiscoveryClaims: DiscoveryClaimsReverify;
   reviewClaim: ClaimsReview;
   reviewManuscript: ManuscriptsReview;
+  revokeLabMember: LabMembersRevoke;
   revokeRunAllowance: RunAllowanceRevoke;
   revokeTenantAutonomy: TenantWrite;
   revokeTenantGrant: TenantGrantRevoke;
@@ -1890,6 +1961,7 @@ export type ApiOperationResponse = {
   runDiscoveryProtocol: DiscoveryRun;
   runExperiment: ExperimentSubmit;
   runFamilySearch: CodesignFamilies;
+  runHardwarePreflight: ExperimentsHardwarePreflight;
   runHypothesisTournament: HypothesesTournament;
   runLabCycle: LabCycle;
   runMissionAction: MissionsAction;
@@ -1914,6 +1986,7 @@ export type ApiOperationResponse = {
   sendFeedback: ChatFeedback;
   setHypothesisStatus: HypothesesStatus;
   setLLMAirGap: SettingsUpdate;
+  setLabClaimStatus: QecClaimsStatus;
   setManuscriptAnnotationStatus: ManuscriptsDetail;
   setPlanStatus: PlansStatus;
   setSessionAgentic: SessionAgenticUpdate;
@@ -1953,6 +2026,8 @@ export type ApiOperationResponse = {
 };
 
 export const API_OPERATIONS = {
+  activateHFDownload: { method: "post", path: "/api/hf/downloads/{taskId}/activate", response: "hf.downloads.activate" },
+  addLabMember: { method: "post", path: "/api/lab-members", response: "lab_members.add" },
   appendLedgerEvent: { method: "post", path: "/api/ledger/append", response: "ledger.append" },
   appendQecNotebook: { method: "post", path: "/api/qec/notebook", response: "qec.notebook.append" },
   applyMetasearchProposal: { method: "post", path: "/api/metasearch/apply", response: "metasearch.change" },
@@ -2032,6 +2107,7 @@ export const API_OPERATIONS = {
   fetchFleet: { method: "get", path: "/api/fleet", response: "fleet" },
   fetchFormalVerifications: { method: "get", path: "/api/sessions/{sessionId}/formal-verifications", response: "formal.list" },
   fetchHypotheses: { method: "get", path: "/api/sessions/{sessionId}/hypotheses", response: "hypotheses.list" },
+  fetchIBMStatus: { method: "get", path: "/api/quantum/ibm/status", response: "quantum.ibm.status" },
   fetchJob: { method: "get", path: "/api/jobs/{id}", response: "job" },
   fetchJobAnnotations: { method: "get", path: "/api/sessions/{sessionId}/jobs/{jobId}/annotations", response: "jobs.annotations.list" },
   fetchJobsResult: { method: "get", path: "/api/jobs", response: "jobs.list" },
@@ -2042,6 +2118,7 @@ export const API_OPERATIONS = {
   fetchLabClaims: { method: "get", path: "/api/qec/claims", response: "qec.claims.list" },
   fetchLabDisputes: { method: "get", path: "/api/qec/disputes", response: "qec.disputes.list" },
   fetchLabKnowledge: { method: "get", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.list" },
+  fetchLabMembers: { method: "get", path: "/api/lab-members", response: "lab_members.list" },
   fetchLabTasks: { method: "get", path: "/api/lab/tasks", response: "lab.tasks.list" },
   fetchLabWorkerHealth: { method: "get", path: "/api/ops/lab-worker", response: "ops.lab_worker" },
   fetchLabs: { method: "get", path: "/api/tenants", response: "labs.list" },
@@ -2096,6 +2173,7 @@ export const API_OPERATIONS = {
   fetchTenantAgenticDefault: { method: "get", path: "/api/tenants/agentic-default", response: "tenants.agentic_default" },
   fetchTenantGrants: { method: "get", path: "/api/tenant-grants", response: "grants.list" },
   fetchToolApprovals: { method: "get", path: "/api/sessions/{sessionId}/tool-approvals", response: "tool_approval.inbox" },
+  fetchToolObservation: { method: "get", path: "/api/sessions/{sessionId}/observations/{observationId}", response: "observations.detail" },
   fetchVaultLeases: { method: "get", path: "/api/vault/leases", response: "vault.leases.list" },
   fetchWorkbenchLayout: { method: "get", path: "/api/workbench/layout", response: "workbench.layout" },
   fetchWorkbenchView: { method: "get", path: "/api/workbench/view", response: "workbench.view" },
@@ -2103,6 +2181,7 @@ export const API_OPERATIONS = {
   getHFModelDetails: { method: "get", path: "/api/hf/models/{id}", response: "hf.details" },
   haltAutonomy: { method: "post", path: "/api/sessions/{sessionId}/autonomy/halt", response: "autonomy.halt" },
   importSession: { method: "post", path: "/api/sessions/import", response: "session.import" },
+  importSessionBibliographyBibtex: { method: "post", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.save" },
   ingestQecSpool: { method: "post", path: "/api/qec/spool/ingest", response: "qec.spool.ingest" },
   installSkill: { method: "post", path: "/api/skills", response: "skills.install" },
   issueTenantGrant: { method: "post", path: "/api/tenant-grants/issue", response: "tenant.grant" },
@@ -2153,6 +2232,7 @@ export const API_OPERATIONS = {
   reverifySessionDiscoveryClaims: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims/reverify", response: "discovery_claims.reverify" },
   reviewClaim: { method: "post", path: "/api/sessions/{sessionId}/claims/{claimId}/review", response: "claims.review" },
   reviewManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/reviews", response: "manuscripts.review" },
+  revokeLabMember: { method: "delete", path: "/api/lab-members", response: "lab_members.revoke" },
   revokeRunAllowance: { method: "post", path: "/api/run-allowances/{id}/revoke", response: "runAllowance.revoke" },
   revokeTenantAutonomy: { method: "post", path: "/api/tenants/revoke", response: "tenant.write" },
   revokeTenantGrant: { method: "post", path: "/api/tenant-grants/revoke", response: "tenant.grant.revoke" },
@@ -2164,6 +2244,7 @@ export const API_OPERATIONS = {
   runDiscoveryProtocol: { method: "post", path: "/api/discovery/run", response: "discovery.run" },
   runExperiment: { method: "post", path: "/api/experiments", response: "experiment.submit" },
   runFamilySearch: { method: "post", path: "/api/codesign/families", response: "codesign.families" },
+  runHardwarePreflight: { method: "post", path: "/api/experiments/hardware/preflight", response: "experiments.hardware.preflight" },
   runHypothesisTournament: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/tournament", response: "hypotheses.tournament" },
   runLabCycle: { method: "post", path: "/api/lab/cycle", response: "lab.cycle" },
   runMissionAction: { method: "post", path: "/api/sessions/{sessionId}/missions/{missionId}/{action}", response: "missions.action" },
@@ -2188,6 +2269,7 @@ export const API_OPERATIONS = {
   sendFeedback: { method: "post", path: "/api/chat/feedback", response: "chat.feedback" },
   setHypothesisStatus: { method: "patch", path: "/api/sessions/{sessionId}/hypotheses/{id}", response: "hypotheses.status" },
   setLLMAirGap: { method: "patch", path: "/api/llm/settings", response: "settings.update" },
+  setLabClaimStatus: { method: "post", path: "/api/qec/claims/{claimId}/status", response: "qec.claims.status" },
   setManuscriptAnnotationStatus: { method: "patch", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations/{annotationId}", response: "manuscripts.detail" },
   setPlanStatus: { method: "patch", path: "/api/sessions/{sessionId}/plans/{id}", response: "plans.status" },
   setSessionAgentic: { method: "put", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic.update" },

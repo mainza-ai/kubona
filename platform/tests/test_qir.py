@@ -56,3 +56,16 @@ def test_multi_register_width_uses_offsets():
     circuit = parse_qasm2("qreg a[2]; qreg b[3]; h a[1]; h b[0];")
     assert circuit.num_qubits == 5
     assert circuit.gates[1].qubits == (2,)
+
+
+def test_python_fallback_normalizes_cx_to_cnot(monkeypatch):
+    """Force the Python reference fallback so CI verifies it even when Rust qir-core is built."""
+    import kubona.qir.native as qir_native
+
+    monkeypatch.setattr(qir_native, "lower_with_rust", lambda _qasm: None)
+    out = lower("OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];")
+    assert out["ok"] and out["engine"] == "python-reference"
+    assert "__quantum__qis__h__body" in out["qir_text"]
+    assert "__quantum__qis__cnot__body" in out["qir_text"]
+    assert "__quantum__qis__cx__body" not in out["qir_text"]
+    assert "__quantum__rt__qubit_allocate" in out["qir_text"]
