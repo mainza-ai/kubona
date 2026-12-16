@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,8 +53,8 @@ func TestOpaqueAgentTokenScopesAndRevocationOnGoAPI(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+readToken)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("read token on write route must 403, got %d: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "required scope") {
+		t.Fatalf("read token on write route must 403 with scope reason, got %d: %s", w.Code, w.Body.String())
 	}
 	// Write token passes the scope check (handler validation may 400).
 	req = httptest.NewRequest(http.MethodPost, "/api/memory/retain", nil)

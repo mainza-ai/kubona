@@ -62,7 +62,11 @@ func (s *Server) checkCallerAuth(w http.ResponseWriter, r *http.Request) (tenant
 	if code != http.StatusOK {
 		switch code {
 		case http.StatusForbidden:
-			WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
+				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
+			} else {
+				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+			}
 		case http.StatusServiceUnavailable:
 			WriteAPIError(w, "server_misconfigured", "operator token not configured: cannot authenticate reads", nil)
 		default:

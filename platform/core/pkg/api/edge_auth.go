@@ -49,7 +49,11 @@ func (s *Server) requireBearer(next http.HandlerFunc) http.HandlerFunc {
 		case http.StatusServiceUnavailable:
 			WriteAPIError(w, "server_misconfigured", "API token not configured: set KUBONA_API_TOKEN or log in", nil)
 		case http.StatusForbidden:
-			WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
+				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
+			} else {
+				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+			}
 		default:
 			WriteAPIError(w, "unauthorized", "missing or invalid bearer token or session: log in or pass a bearer token", nil)
 		}
@@ -82,7 +86,11 @@ func (s *Server) requireOperatorBearer(next http.HandlerFunc) http.HandlerFunc {
 		case http.StatusServiceUnavailable:
 			WriteAPIError(w, "server_misconfigured", "API token not configured: set KUBONA_API_TOKEN or log in", nil)
 		case http.StatusForbidden:
-			WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
+				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
+			} else {
+				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+			}
 		default:
 			WriteAPIError(w, "unauthorized", "missing or invalid bearer token or session: log in or pass a bearer token", nil)
 		}
