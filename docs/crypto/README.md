@@ -5,6 +5,11 @@
 - [`provider-tls-matrix.md`](provider-tls-matrix.md) — zero-spend TLS 1.3
   capability probe results (hybrid `X25519MLKEM768` vs recorded classical
   downgrades), refreshed nightly by `scripts/provider-tls-probe.py`.
+- [`jose-cose-evaluation.md`](jose-cose-evaluation.md) — RFC 9964 ML-DSA
+  JOSE/COSE and composite-draft evaluation; decision to keep opaque agent
+  tokens until a vetted library/rotation/interop criteria are met.
+- [`qkd-qrng-assessment.md`](qkd-qrng-assessment.md) — QKD/QRNG assessment
+  and decision: not required, CSPRNG-only, optional external hardware only.
 - [`benchmarks-baseline.md`](benchmarks-baseline.md) — primitive sizes and
   timings that motivate the storage/protocol-overhead budgets.
 

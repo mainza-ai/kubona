@@ -30,6 +30,8 @@ released, and verified — not the history of how it got there.
 | [`crypto/CRYPTO_POLICY.md`](crypto/CRYPTO_POLICY.md) | Adopted cryptographic policy: facades, hybrid TLS/envelopes, dual signatures, key custody, deprecation schedule |
 | [`crypto/README.md`](crypto/README.md) | Crypto facade overview, CBOM/TLS/vector gates, advisory crypto audit agent, provider TLS matrix |
 | [`crypto/crypto-audit-agent.md`](crypto/crypto-audit-agent.md) | Advisory crypto audit agent: scanner/CLI/MCP/API/console panel, signed-report upload, safety limits |
+| [`crypto/jose-cose-evaluation.md`](crypto/jose-cose-evaluation.md) | ML-DSA JOSE/COSE + composite evaluation and opaque-token decision |
+| [`crypto/qkd-qrng-assessment.md`](crypto/qkd-qrng-assessment.md) | QKD/QRNG assessment and decision |
 | [`image-size-budget.md`](image-size-budget.md) | Measured prod image sizes and hard size budgets (bridge compute stack, kubonad, console) |
 | [`openbao-production.md`](openbao-production.md) | Opt-in production OpenBao profile (`--profile openbao`): embedded PebbleDB storage, init/unseal, AppRole, KV-v2 leases, loopback/TLS posture |
 | [`release.md`](release.md) | Signed-tag release flow (tag signature verified), GHCR images, OCI labels, cosign/SBOM verification, dry run |
@@ -109,4 +111,3 @@ the cleanup), and durable conclusions were folded into `wiki/`.
 > Historical `docs/<name>.md` citations inside `wiki/` (and older issues) refer
 > to this table; a few of them (`docs/api.md`, `docs/storage.md`, …) never
 > existed and are stale pointers, not files removed here.
-

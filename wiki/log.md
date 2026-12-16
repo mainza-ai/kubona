@@ -8253,3 +8253,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | dual-signed admin actions + workflow approvals
 - Browser tenant-admin `AdminAction` and Go workflow approval tokens gained optional dual Ed25519+ML-DSA-65 envelopes with legacy Ed25519 compatibility and tamper-refusal tests.
+
+## [2026-12-16] decision | ML-DSA JOSE evaluation + QKD/QRNG assessment
+- Recorded RFC 9964/composite ML-DSA JOSE/COSE evaluation (opaque tokens primary; migrate when vetted library/keyring/interop criteria met) and QKD/QRNG decision (not required; CSPRNG-only).
