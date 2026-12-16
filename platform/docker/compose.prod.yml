@@ -149,6 +149,12 @@ services:
       # Preflight opens sealed provider keys to prove KUBONA_SECRET_KEY works;
       # omitting the key made a correctly sealed state fail preflight.
       KUBONA_SECRET_KEY: ${KUBONA_SECRET_KEY:-}
+      # Trust anchors for chain verification: reviewer/result signing keys
+      # and any explicit extra anchors; tenant admin/member keys are read
+      # from the ledger. Omitting these makes valid signed history fail.
+      KUBONA_REVIEWER_PRIVKEY_HEX: ${KUBONA_REVIEWER_PRIVKEY_HEX:-}
+      KUBONA_RESULT_SIGNING_KEY_HEX: ${KUBONA_RESULT_SIGNING_KEY_HEX:-}
+      KUBONA_TRUSTED_PUBKEYS: ${KUBONA_TRUSTED_PUBKEYS:-}
       KUBONA_BACKUP_MAX_AGE: ${KUBONA_BACKUP_MAX_AGE:-26h}
       KUBONA_ALERT_WEBHOOK_URL: ${KUBONA_ALERT_WEBHOOK_URL:-}
       KUBONA_PREFLIGHT_REQUIRE_BACKUP: ${KUBONA_PREFLIGHT_REQUIRE_BACKUP:-0}
@@ -362,6 +368,11 @@ services:
       KUBONA_BACKUP_INTERVAL_SECONDS: ${KUBONA_BACKUP_INTERVAL_SECONDS:-86400}
       KUBONA_BACKUP_KEEP: ${KUBONA_BACKUP_KEEP:-7}
       KUBONA_BACKUP_AGE_RECIPIENT: ${KUBONA_BACKUP_AGE_RECIPIENT:-}
+      # Chain verification inside `kubonad backup` needs the same trust
+      # anchors as preflight/kubonad (reviewer/result keys + ledger keys).
+      KUBONA_REVIEWER_PRIVKEY_HEX: ${KUBONA_REVIEWER_PRIVKEY_HEX:-}
+      KUBONA_RESULT_SIGNING_KEY_HEX: ${KUBONA_RESULT_SIGNING_KEY_HEX:-}
+      KUBONA_TRUSTED_PUBKEYS: ${KUBONA_TRUSTED_PUBKEYS:-}
       KUBONA_BACKUP_REQUIRE_ENCRYPTION: ${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-1}
       KUBONA_BACKUP_REQUIRE_INTEGRITY: ${KUBONA_BACKUP_REQUIRE_INTEGRITY:-1}
       KUBONA_BACKUP_PLAINTEXT_ACK: ${KUBONA_BACKUP_PLAINTEXT_ACK:-0}
