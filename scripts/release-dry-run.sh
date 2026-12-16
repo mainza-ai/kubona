@@ -7,9 +7,11 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "release dry-run refused: working tree is dirty (commit/stash first)" >&2
   exit 1
 fi
-if [ -n "$(git status --porcelain)" ]; then
+# Ignore untracked junk inside submodules (e.g. macOS .DS_Store) but still
+# refuse superproject modifications and tracked submodule changes.
+if [ -n "$(git status --porcelain --ignore-submodules=untracked)" ]; then
   echo "release dry-run refused: untracked files present" >&2
-  git status --short >&2
+  git status --short --ignore-submodules=untracked >&2
   exit 1
 fi
 
