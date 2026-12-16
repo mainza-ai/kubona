@@ -14,6 +14,7 @@ Exit non-zero on a missing path or an out-of-range line.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -761,13 +762,10 @@ def base_component(ref, name, description, locs, props, asset_type, extra_crypto
 
 
 def build() -> dict:
-    try:
-        commit = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
-        commit_iso = subprocess.check_output(["git", "-C", str(REPO), "show", "-s", "--format=%cI", "HEAD"], text=True).strip()
-        ts = datetime.fromisoformat(commit_iso).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except Exception:
-        commit = "unknown"
-        ts = "2026-12-15T00:00:00Z"
+    # Deterministic content anchor instead of the volatile HEAD SHA: a CBOM
+    # checked in as part of a commit cannot embed that commit's own hash, so
+    # CI `--check` would always fail. Fingerprint the anchored source lines.
+    ts = "2026-12-15T00:00:00Z"
     components = []
     for a in ALGORITHMS:
         components.append(base_component(
@@ -787,10 +785,18 @@ def build() -> dict:
             m["ref"], m["name"], m["description"], m["locations"], m["props"],
             "related-crypto-material", {"relatedCryptoMaterialProperties": rcm}))
 
+    fp = hashlib.sha256()
+    for c in components:
+        for occ in c["evidence"]["occurrences"]:
+            p = REPO / occ["location"]
+            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+            text = lines[occ["line"] - 1].strip() if 0 < occ["line"] <= len(lines) else ""
+            fp.update(f"{occ['location']}:{occ['line']}:{text}\n".encode("utf-8"))
+    source_fp = fp.hexdigest()
     return {
         "bomFormat": "CycloneDX",
         "specVersion": "1.7",
-        "serialNumber": "urn:uuid:" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"kubona-cbom-{commit}")),
+        "serialNumber": "urn:uuid:" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"kubona-cbom-{source_fp}")),
         "version": 1,
         "metadata": {
             "timestamp": ts,
@@ -799,15 +805,15 @@ def build() -> dict:
                 "type": "application",
                 "bom-ref": "kubona-platform",
                 "name": "kubona",
-                "version": commit[:12],
+                "version": source_fp[:12],
                 "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores).",
             },
             "properties": [
-                {"name": "kubona:sourceCommit", "value": commit},
+                {"name": "kubona:sourceFingerprint", "value": "sha256:" + source_fp},
                 {"name": "kubona:method", "value": "static file-grounded code audit (no codebase-memory graph)"},
                 {"name": "kubona:auditDate", "value": "2026-12-15"},
                 {"name": "kubona:scope", "value": "tracked application source, Docker/Compose, CI/release workflows; excludes third-party binaries and operator-supplied certs"},
-                {"name": "kubona:notes", "value": "See ../02-crypto-inventory.md and ../notes/ for per-file evidence and gaps."},
+                {"name": "kubona:notes", "value": "See docs/crypto/CRYPTO_POLICY.md and the audit evidence for gaps."},
             ],
         },
         "components": components,

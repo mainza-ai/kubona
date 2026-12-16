@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:c5917dbb-df73-5366-bb05-a610b3734def",
+  "serialNumber": "urn:uuid:35702224-7092-503c-8b08-3c6261e8caf9",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-15T09:17:34Z",
+    "timestamp": "2026-12-15T00:00:00Z",
     "lifecycles": [
       {
         "phase": "discovery"
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "687b5889dad2",
+      "version": "ef0c6f327022",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
-        "name": "kubona:sourceCommit",
-        "value": "687b5889dad2395db02748a73d31415cb6df4f6d"
+        "name": "kubona:sourceFingerprint",
+        "value": "sha256:ef0c6f32702224af3b11e19c41c9f849079624626fd61e000bf6801d61f9cb94"
       },
       {
         "name": "kubona:method",
@@ -36,7 +36,7 @@
       },
       {
         "name": "kubona:notes",
-        "value": "See ../02-crypto-inventory.md and ../notes/ for per-file evidence and gaps."
+        "value": "See docs/crypto/CRYPTO_POLICY.md and the audit evidence for gaps."
       }
     ]
   },
