@@ -46,7 +46,14 @@ def build_auth():
     issuer = OAuth2TokenIssuer(signing_key=key)
     token_path = (os.environ.get("KUBONA_AGENT_TOKENS_PATH", "").strip()
                   or str(config.state_path("agent_tokens.json")))
-    opaque = OpaqueTokenAuthProvider(OpaqueTokenStore(token_path))
+    principals_path = (os.environ.get("KUBONA_AGENT_PRINCIPALS_PATH", "").strip()
+                       or str(config.state_path("agent_principals.json")))
+    from kubona.security.principals import PrincipalStore
+    principal_store = PrincipalStore(principals_path)
+    token_store = OpaqueTokenStore(token_path, principals_store=principal_store)
+    if os.environ.get("KUBONA_AGENT_REQUIRE_PRINCIPAL") == "1":
+        token_store.set_require_principal(True)
+    opaque = OpaqueTokenAuthProvider(token_store)
     return CompositeAuthProvider(OAuth2AccessTokenProvider(issuer=issuer), opaque)
 
 

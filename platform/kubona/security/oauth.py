@@ -249,7 +249,8 @@ class OpaqueTokenAuthProvider(AuthProvider):
         except TokenError as exc:
             raise AuthError(str(exc)) from exc
         return Principal(sub=rec.subject, role=rec.role,
-                         scopes=tuple(rec.scopes), tenant=rec.tenant_id)
+                         scopes=tuple(rec.scopes), tenant=rec.tenant_id,
+                         principal_id=rec.principal_id)
 
 
 class CompositeAuthProvider(AuthProvider):

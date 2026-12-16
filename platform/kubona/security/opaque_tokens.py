@@ -10,7 +10,7 @@ import json
 import os
 import re
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from kubona.crypto import hash_sha256, hexs, random_bytes
@@ -33,14 +33,23 @@ class OpaqueToken:
     created_at: float
     expires_at: float
     revoked_at: float | None = None
+    principal_id: str = ""
 
 
 class OpaqueTokenStore:
-    def __init__(self, path: str | os.PathLike | None = None):
+    def __init__(self, path: str | os.PathLike | None = None, principals_store=None):
         self.path = Path(path) if path else None
+        self._principals = principals_store
+        self._require_principal = False
         self._by_hash: dict[str, OpaqueToken] = {}
         self._by_id: dict[str, OpaqueToken] = {}
         self._load()
+
+    def set_principals(self, principals_store) -> None:
+        self._principals = principals_store
+
+    def set_require_principal(self, require: bool) -> None:
+        self._require_principal = require
 
     def _load(self) -> None:
         if self.path is None:
@@ -70,9 +79,11 @@ class OpaqueTokenStore:
         os.replace(tmp, self.path)
 
     def issue(self, subject: str, tenant_id: str, scopes: tuple[str, ...],
-              ttl_s: float, role: str = "agent") -> tuple[str, OpaqueToken]:
-        if not subject.strip() or not tenant_id.strip():
-            raise TokenError("opaque token requires subject and tenant")
+              ttl_s: float, role: str = "agent", principal_id: str | None = None
+              ) -> tuple[str, OpaqueToken]:
+        principal_id = (principal_id or "").strip()
+        if not principal_id and self._require_principal:
+            raise TokenError("opaque token requires principal_id (unlinked tokens refused)")
         if not (0 < ttl_s <= 86400):
             raise TokenError("opaque token TTL must be within (0, 24h]")
         if not scopes:
@@ -84,13 +95,38 @@ class OpaqueTokenStore:
             if not isinstance(s, str) or "*" in s or not _SCOPE_RE.match(s):
                 raise TokenError(f"opaque token scope {s!r} refused (explicit allowlist only)")
             clean.append(s)
+        if principal_id:
+            if self._principals is None:
+                raise TokenError("principal store required for linked token")
+            from kubona.security.principals import PrincipalError, STATUS_ACTIVE
+            try:
+                p = self._principals.get(principal_id)
+            except PrincipalError as exc:
+                raise TokenError(str(exc)) from exc
+            if p.status != STATUS_ACTIVE:
+                raise TokenError(f"agent principal {p.principal_id!r} is {p.status}: token issuance refused")
+            if not tenant_id.strip():
+                tenant_id = p.tenant_id
+            if tenant_id != p.tenant_id:
+                raise TokenError(f"token tenant {tenant_id!r} does not match principal tenant {p.tenant_id!r}")
+            if not subject.strip():
+                subject = p.name
+            if not role.strip():
+                role = p.role
+            elif role != p.role:
+                raise TokenError(f"token role {role!r} must match principal role {p.role!r}")
+            outside = [s for s in clean if s not in p.scopes]
+            if outside:
+                raise TokenError(f"scopes {outside} outside principal envelope")
+        if not subject.strip() or not tenant_id.strip():
+            raise TokenError("opaque token requires subject and tenant")
         plain = "kbt_" + base64.urlsafe_b64encode(random_bytes(32)).decode().rstrip("=")
         now = time.time()
         rec = OpaqueToken(
             token_id="agt_" + hexs(random_bytes(12)),
             token_hash=hexs(hash_sha256(plain.encode())),
             subject=subject, tenant_id=tenant_id, role=role, scopes=tuple(clean),
-            created_at=now, expires_at=now + ttl_s,
+            created_at=now, expires_at=now + ttl_s, principal_id=principal_id,
         )
         self._by_hash[rec.token_hash] = rec
         self._by_id[rec.token_id] = rec
@@ -110,7 +146,25 @@ class OpaqueTokenStore:
         rec = self._by_hash.get(hexs(hash_sha256(plain.encode())))
         if rec is None or rec.revoked_at is not None or not time.time() < rec.expires_at:
             raise TokenError("opaque token unknown, revoked, or expired")
-        return rec
+        if not rec.principal_id:
+            if self._require_principal:
+                raise TokenError("opaque token is unlinked: principal required")
+            return rec
+        if self._principals is None:
+            raise TokenError(f"opaque token links principal {rec.principal_id!r} but no principal store is configured")
+        from kubona.security.principals import PrincipalError, STATUS_ACTIVE
+        try:
+            p = self._principals.get(rec.principal_id)
+        except PrincipalError as exc:
+            raise TokenError(f"opaque token principal unavailable: {exc}") from exc
+        if p.status != STATUS_ACTIVE:
+            raise TokenError(f"opaque token principal {p.principal_id!r} is {p.status}")
+        if p.tenant_id != rec.tenant_id:
+            raise TokenError("opaque token tenant differs from principal tenant")
+        eff = p.effective_scopes(rec.scopes)
+        if not eff:
+            raise TokenError(f"opaque token has no scopes permitted by principal {p.principal_id!r}")
+        return replace(rec, scopes=eff, role=p.role or rec.role)
 
     def revoke(self, token_id: str) -> None:
         if self.path is not None:
@@ -126,8 +180,8 @@ def list_tokens(store: OpaqueTokenStore) -> list[dict]:
     return [
         {
             "token_id": t.token_id, "subject": t.subject, "tenant_id": t.tenant_id,
-            "role": t.role, "scopes": list(t.scopes), "created_at": t.created_at,
-            "expires_at": t.expires_at, "revoked_at": t.revoked_at,
+            "role": t.role, "scopes": list(t.scopes), "principal_id": t.principal_id,
+            "created_at": t.created_at, "expires_at": t.expires_at, "revoked_at": t.revoked_at,
         }
         for t in sorted(store._by_id.values(), key=lambda x: x.created_at)
     ]
@@ -145,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
     issue.add_argument("--scope", action="append", required=True)
     issue.add_argument("--ttl-seconds", type=float, required=True)
     issue.add_argument("--role", default="agent")
+    issue.add_argument("--principal-id", default="")
+    issue.add_argument("--principals-store", default="")
     verify = sub.add_parser("verify")
     verify.add_argument("--store", required=True)
     verify.add_argument("--token", required=True)
@@ -154,16 +210,28 @@ def main(argv: list[str] | None = None) -> int:
     lst = sub.add_parser("list")
     lst.add_argument("--store", required=True)
     args = ap.parse_args(argv)
-    store = OpaqueTokenStore(args.store)
+    principals = None
+    ppath = getattr(args, "principals_store", "") or os.environ.get("KUBONA_AGENT_PRINCIPALS_PATH", "")
+    if not ppath and args.cmd == "issue" and getattr(args, "principal_id", ""):
+        ppath = str(Path(args.store).with_name("agent_principals.json"))
+    if ppath and Path(ppath).exists():
+        from kubona.security.principals import PrincipalStore
+        principals = PrincipalStore(ppath)
+    store = OpaqueTokenStore(args.store, principals_store=principals)
+    if os.environ.get("KUBONA_AGENT_REQUIRE_PRINCIPAL") == "1":
+        store.set_require_principal(True)
     if args.cmd == "issue":
         plain, rec = store.issue(args.subject, args.tenant, tuple(args.scope),
-                                 args.ttl_seconds, role=args.role)
+                                 args.ttl_seconds, role=args.role,
+                                 principal_id=getattr(args, "principal_id", "") or None)
         print(json.dumps({"token": plain, "token_id": rec.token_id,
+                          "principal_id": rec.principal_id,
                           "expires_at": rec.expires_at}, sort_keys=True))
     elif args.cmd == "verify":
         rec = store.verify(args.token)
         print(json.dumps({"subject": rec.subject, "tenant_id": rec.tenant_id,
-                          "role": rec.role, "scopes": list(rec.scopes)}, sort_keys=True))
+                          "role": rec.role, "scopes": list(rec.scopes),
+                          "principal_id": rec.principal_id}, sort_keys=True))
     elif args.cmd == "revoke":
         store.revoke(args.token_id)
         print(json.dumps({"revoked": args.token_id}, sort_keys=True))

@@ -179,6 +179,12 @@ type Server struct {
 	registeredRoutes []string
 	// Opaque scoped agent tokens (hashed server-side store; reloaded on use).
 	agentTokens *agents.OpaqueTokenStore
+	// Owner-bound agent principals + live per-principal rate/budget gate and
+	// JSONL audit path for token-use records.
+	agentPrincipals *agents.PrincipalStore
+	principalGate   *agents.PrincipalGate
+	agentAuditPath  string
+	agentAuditMu    sync.Mutex
 }
 
 // SetDiskGuard attaches the S2 disk guard. Nil detaches (tests).
@@ -479,6 +485,33 @@ func NewServer(
 	} else {
 		s.agentTokens = &agents.OpaqueTokenStore{}
 	}
+	principalStorePath := strings.TrimSpace(os.Getenv("KUBONA_AGENT_PRINCIPALS_PATH"))
+	if principalStorePath == "" && tokenStorePath != "" {
+		principalStorePath = filepath.Join(filepath.Dir(tokenStorePath), "agent_principals.json")
+	}
+	if principalStorePath != "" {
+		ps, perr := agents.NewPrincipalStore(principalStorePath)
+		if perr != nil {
+			if os.Getenv("KUBONA_ENV") == "production" {
+				log.Fatalf("[Kubona Core] FATAL: agent principal store unavailable: %v", perr)
+			}
+			slog.Warn("[Kubona Core] agent principal store unavailable; linked tokens disabled", "error", perr)
+		} else {
+			s.agentPrincipals = ps
+			s.agentTokens.SetPrincipals(ps)
+		}
+	}
+	if os.Getenv("KUBONA_AGENT_REQUIRE_PRINCIPAL") == "1" {
+		s.agentTokens.SetRequirePrincipal(true)
+	}
+	s.principalGate = agents.NewPrincipalGate()
+	auditPath := strings.TrimSpace(os.Getenv("KUBONA_AGENT_AUDIT_PATH"))
+	if auditPath == "" && l != nil {
+		if p := strings.TrimSpace(l.DBPath()); p != "" && p != ":memory:" && !strings.HasPrefix(p, "file::memory:") {
+			auditPath = filepath.Join(filepath.Dir(p), "agent_token_audit.jsonl")
+		}
+	}
+	s.agentAuditPath = auditPath
 	// x402 payer identity binding: in production a payment payer key must
 	// match an active tenant admin or lab member key in the ledger; dev keeps
 	// the documented self-declared fixture path.
@@ -657,6 +690,10 @@ func (s *Server) Handler() http.Handler {
 			clone.URL.Path = "/api/" + strings.TrimPrefix(r.URL.Path, "/api/v1/")
 			w.Header().Set("Kubona-API-Version", "1")
 			r = clone
+		}
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
+			s.serveAgentTokenRequest(w, r)
+			return
 		}
 		s.mux.ServeHTTP(w, r)
 	})))

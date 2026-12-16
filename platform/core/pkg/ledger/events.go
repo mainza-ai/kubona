@@ -29,6 +29,7 @@ package ledger
 const SettlementSkippedUnknownUsageEvent = "settlement_skipped_unknown_usage"
 
 var KnownEventTypes = map[string]bool{
+	"agent_token_used":                  true,
 	"auth_login":                        true,
 	"auth_login_refused":                true,
 	"agentic_mode_changed":              true,

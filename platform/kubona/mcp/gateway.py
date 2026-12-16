@@ -212,6 +212,8 @@ class KubonaGateway:
             "sub": principal.sub if principal else "anon",
             "tenant": caller["tenant"] if caller is not None else "ambient",
         }
+        if principal is not None and getattr(principal, "principal_id", ""):
+            entry["principal_id"] = principal.principal_id
         self._audit.append(entry)
         if self._audit_path is not None:  # persistent audit export (JSONL, append-only)
             try:

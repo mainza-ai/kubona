@@ -35,6 +35,7 @@ class Principal:
     role: str = "user"
     scopes: tuple[str, ...] = ()
     tenant: str = "default"
+    principal_id: str = ""
 
 
 class AuthProvider(ABC):

@@ -611,6 +611,7 @@ func (s *Server) handleAuthWhoami(w http.ResponseWriter, r *http.Request) {
 				"tenant_id":     rec.TenantID,
 				"role":          rec.Role,
 				"agent_id":      rec.Subject,
+				"principal_id":  rec.PrincipalID,
 				"multi_lab":     !singleLab,
 				"capabilities": map[string]bool{
 					"operator":                    false,

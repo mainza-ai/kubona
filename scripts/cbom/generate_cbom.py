@@ -666,7 +666,7 @@ MATERIALS = [
             "platform/docker/compose.prod.yml:67",
         ],
         props={"kubona:quantumStatus": "symmetric-shared-secret-pq-safe",
-               "kubona:note": "Opaque scoped kbt_ tokens with hashed store/TTL/revocation now exist for Go API + Python MCP gateway; static KUBONA_API_TOKEN is still accepted as wildcard operator in production paths (Python gateway/console) and Go APIs, tracked for explicit break-glass gating (PQC-EXTRA-03/1.5)."},
+               "kubona:note": "Opaque scoped kbt_ tokens with hashed store/TTL/revocation now exist for Go API + Python MCP gateway, linked to owner-bound agent principals with live status/scope checks, per-principal rate + UTC-day call budget gate, and token-use audit events; static KUBONA_API_TOKEN is gated behind explicit production break-glass."},
     ),
     dict(
         ref="crypto-material-lease-hmac-key",

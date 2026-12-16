@@ -41,13 +41,23 @@
 - `platform/.venv/bin/python scripts/crypto-bench.py` (Python facade budgets; CI smoke with `--runs 1`)
 - `scripts/pqc-tls-negotiation-check.sh`
 - `scripts/check-dockerfile-pins.sh` and `scripts/check-image-labels.sh`
-- Go `kubonad agent-token issue|verify|revoke|list --store PATH` manages the
-  same hashed token format for the Go API; `KUBONA_AGENT_TOKENS_PATH` reloads
-  on every request and enforces explicit `api:read` / `api:write` /
-  `api:a2a` / `operator:admin` scopes. Python MCP gateway accepts opaque `kbt_` agent tokens from
-  `KUBONA_AGENT_TOKENS_PATH` (hashed lookup, TTL, scopes, revocation) alongside
-  OAuth tokens; approval replay nonces persist next to the audit log when an
-  audit path is configured.
+- Go `kubonad agent-principal <create|list|get|suspend|resume|revoke> --store PATH`
+  manages owner-bound agent principals (explicit scopes, per-minute rate/burst,
+  UTC-day call budget; revoke is terminal). `kubonad agent-token
+  issue|verify|revoke|list --store PATH [--principals-store PATH --principal ID]`
+  manages the same hashed token format for Go and Python; linked tokens carry
+  `principal_id` and are re-checked live against principal status, tenant, and
+  scope intersection on every verification. `KUBONA_AGENT_REQUIRE_PRINCIPAL=1`
+  refuses unlinked legacy tokens/issuance.
+- Every Go API request carrying `Bearer kbt_` is rate/budget-gated per
+  principal and audited to `agent_token_audit.jsonl` (default beside the
+  ledger; `KUBONA_AGENT_AUDIT_PATH`) plus the ledger `agent_token_used` event
+  with principal_id, agent_id, token_id, scopes, decision, reason, method,
+  path, and status. Python MCP gateway accepts the same linked tokens from
+  `KUBONA_AGENT_TOKENS_PATH` + `KUBONA_AGENT_PRINCIPALS_PATH` (hashed lookup,
+  TTL, live principal scope/status, revocation) alongside OAuth tokens and
+  records `principal_id` in gateway audit entries; approval replay nonces
+  persist next to the audit log when an audit path is configured.
 - Archive ingestion is bounded against traversal, symlinks, file-count and
   expanded-size bombs (`--archive`), never executing or networking scanned content.
 - `scripts/pqc-sign-release.py` (ML-DSA-65 + SLH-DSA-SHA2-128s release manifest

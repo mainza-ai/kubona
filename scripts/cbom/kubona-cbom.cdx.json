@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:34cc51a9-49e0-502c-91c7-522daea5b16b",
+  "serialNumber": "urn:uuid:95c71aa7-7f9b-56cd-a5cb-48981687301b",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "9863674b2b19",
+      "version": "3708c4628e5c",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:9863674b2b1968f06fb5bebfc80efdd6ce5e2706ee2c6617006fad3a7e7d258d"
+        "value": "sha256:3708c4628e5c013b9f4294244541d9a17a3347bf4659e2a8a83ace7fc8ae0d0a"
       },
       {
         "name": "kubona:method",
@@ -2026,7 +2026,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Opaque scoped kbt_ tokens with hashed store/TTL/revocation now exist for Go API + Python MCP gateway; static KUBONA_API_TOKEN is still accepted as wildcard operator in production paths (Python gateway/console) and Go APIs, tracked for explicit break-glass gating (PQC-EXTRA-03/1.5)."
+          "value": "Opaque scoped kbt_ tokens with hashed store/TTL/revocation now exist for Go API + Python MCP gateway, linked to owner-bound agent principals with live status/scope checks, per-principal rate + UTC-day call budget gate, and token-use audit events; static KUBONA_API_TOKEN is gated behind explicit production break-glass."
         }
       ]
     },

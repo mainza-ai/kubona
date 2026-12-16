@@ -8,7 +8,6 @@ package archivalsign
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 const (
@@ -381,7 +382,7 @@ func VerifyManifest(dir string, manifestBytes []byte) (*Manifest, error) {
 }
 
 func sha256Sum(data []byte) []byte {
-	sum := sha256.Sum256(data)
+	sum := kcrypto.HashSHA256(data)
 	return sum[:]
 }
 

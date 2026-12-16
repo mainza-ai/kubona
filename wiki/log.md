@@ -8274,3 +8274,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | SLH-DSA archival co-signatures (schema 35)
 - Manuscript/RO-Crate export archives now emit a deterministic manifest signed with ML-DSA-65 + SLH-DSA-SHA2-128s via `pkg/archivalsign` and verify offline with `kubonad archive-verify`; transparency checkpoints accept an optional persisted SLH-DSA co-signature (`slhdsa_cosig_json`) with legacy checkpoint compatibility.
+
+## [2026-12-16] decision | owner-bound agent principals and token-use audit
+- Opaque `kbt_` tokens now link to owner-bound agent principals with live status/scope verification, per-principal rate and UTC-day call budgets, and `agent_token_used` ledger + JSONL audit records across Go API/CLI and Python gateway; unlinked legacy tokens remain readable unless `KUBONA_AGENT_REQUIRE_PRINCIPAL=1`.

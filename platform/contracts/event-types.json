@@ -107,6 +107,18 @@
       "payload": "MCP gateway audit record.",
       "required": []
     },
+    "agent_token_used": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Per-request audit for an opaque kbt_ agent token: principal_id, agent_id, token_id, tenant_id, scopes, decision, reason, method, path, status.",
+      "required": [
+        "decision",
+        "method",
+        "path",
+        "status"
+      ]
+    },
     "auth_login": {
       "emitters": [
         "go"
