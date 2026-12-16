@@ -8265,3 +8265,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | cross-lab tenant grant dual signatures
 - Tenant grant issue/revoke and live Python/Go grant checks now support optional dual Ed25519+ML-DSA-65 envelopes over the canonical grant/revoke payload with legacy compatibility.
+
+## [2026-12-16] decision | obligation close dual signatures
+- `POST /api/obligations/{id}` owner-key path accepts optional dual Ed25519+ML-DSA-65 proof over obligation-close canonical bytes while preserving legacy Ed25519 verification.

@@ -26,6 +26,42 @@ func obligationCloseCanonical(id string) []byte {
 	return []byte("obligation-close\n" + id)
 }
 
+func obligationCloseDualDomain(mlPubHex string) string {
+	return "kubona:obligation-close-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
+func verifyObligationCloseProof(ownerHex, id, sigHex string, alg []string, kid, mlPubHex string,
+	dual *kcrypto.SignatureEnvelope) bool {
+	pub, err := hex.DecodeString(strings.TrimSpace(ownerHex))
+	if err != nil || len(pub) != kcrypto.Ed25519PublicKeySize {
+		return false
+	}
+	sig, err := hex.DecodeString(strings.TrimSpace(sigHex))
+	if err != nil || len(sig) != kcrypto.Ed25519SignatureSize {
+		return false
+	}
+	canonical := obligationCloseCanonical(id)
+	if err := kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pub), canonical, sig); err != nil {
+		return false
+	}
+	hasAny := len(alg) > 0 || strings.TrimSpace(kid) != "" || strings.TrimSpace(mlPubHex) != "" || dual != nil
+	if !hasAny {
+		return true
+	}
+	if len(alg) != 2 || alg[0] != kcrypto.AlgEd25519 || alg[1] != kcrypto.AlgMLDSA65 ||
+		strings.TrimSpace(kid) == "" || strings.TrimSpace(mlPubHex) == "" || dual == nil {
+		return false
+	}
+	if dual.Domain != obligationCloseDualDomain(mlPubHex) || dual.Kid != kid {
+		return false
+	}
+	mlPub, err := kcrypto.HexDecode(mlPubHex)
+	if err != nil || len(mlPub) == 0 {
+		return false
+	}
+	return kcrypto.VerifyDualEnvelopeRaw(dual, canonical, pub, mlPub) == nil
+}
+
 // obligationRow renders one obligation with its close-readiness for the
 // review queue. Cases carry kinds/verdicts/authorities (evidence IDs, not
 // payloads — refs, never flooded).
@@ -179,18 +215,20 @@ func (s *Server) handleObligationClose(w http.ResponseWriter, r *http.Request) {
 		// Signature path: bearer transport + owner-key signature. Body
 		// carries the hex signature; the owner key IS the authority.
 		var req struct {
-			SignatureHex string `json:"signature_hex"`
+			SignatureHex   string                     `json:"signature_hex"`
+			Alg            []string                   `json:"alg,omitempty"`
+			Kid            string                     `json:"kid,omitempty"`
+			MLDSAPubkeyHex string                     `json:"mldsa_pubkey_hex,omitempty"`
+			DualSignature  *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 		}
 		if err := decodeStrict(r, &req); err != nil {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid request body: %v", err), nil)
 			return
 		}
 		if req.SignatureHex != "" {
-			if pub, err := hex.DecodeString(strings.TrimSpace(ob.Owner)); err == nil && len(pub) == kcrypto.Ed25519PublicKeySize {
-				if sig, err := hex.DecodeString(strings.TrimSpace(req.SignatureHex)); err == nil && len(sig) == kcrypto.Ed25519SignatureSize {
-					authorized = kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pub), obligationCloseCanonical(id), sig) == nil
-				}
-			}
+			authorized = verifyObligationCloseProof(
+				ob.Owner, id, req.SignatureHex, req.Alg, req.Kid, req.MLDSAPubkeyHex, req.DualSignature,
+			)
 		}
 	}
 	if !authorized {
