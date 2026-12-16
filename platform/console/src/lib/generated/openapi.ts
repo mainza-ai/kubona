@@ -120,8 +120,13 @@ export type Access = {
   "mode": string;
   "role": string;
   "single_lab": boolean;
+  "single_lab_declared"?: boolean;
+  "single_lab_mismatch"?: boolean;
   "anonymous_chat": boolean;
   "llm_local": boolean;
+  "llm_active_provider"?: string;
+  "llm_active_local"?: boolean;
+  "cloud_llm_enabled"?: boolean;
   "campaign_create": boolean;
   "auth_required": boolean;
 };
@@ -1214,6 +1219,10 @@ export type QuantumBackends = {
   "credential_state": string;
   "telemetry": string;
   "executable_now": boolean;
+  "dispatch_ready"?: boolean;
+  "admission_ready"?: boolean;
+  "calibration_fresh"?: boolean;
+  "integration_status"?: string;
 }[];
 };
 

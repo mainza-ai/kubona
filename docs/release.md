@@ -33,12 +33,19 @@ git push origin v0.3.0
 
 The `Release` workflow then:
 
-1. Refuses unless the tag commit is on `origin/main` and its `ci.yml` run is
-   `success`.
-2. Builds `kubonad`, `console`, and `bridge` for `linux/amd64`.
+1. Refuses unless the tag commit is on `origin/main`, its `ci.yml` run is
+   `success`, and **`git verify-tag` accepts the tag's cryptographic
+   signature** (unsigned or lightweight tags are rejected).
+2. Builds `kubonad`, `console`, and `bridge` for `linux/amd64`, with OCI
+   revision/version/created/source labels stamped from the build args.
 3. Pushes `ghcr.io/<owner>/<repo>/{kubonad,console,bridge}:<tag>` and
    `:sha-<commit>` with BuildKit provenance and SBOM attestations.
-4. Signs each image digest keyless with cosign.
+4. Signs each image digest keyless with cosign and co-signs the release
+   manifest (version, commit, image tags, CBOM digest) with **ML-DSA-65 +
+   SLH-DSA-SHA2-128s** via `scripts/pqc-sign-release.py`. The workflow refuses
+   to publish if the repository secrets `PQC_MLDSA_PRIVATE_KEY` or
+   `PQC_SLHDSAPRIVATE_KEY` are missing; the signed manifest and bundle attach
+   to the GitHub release and verify offline with the script.
 5. Creates a GitHub release for the tag.
 
 `workflow_dispatch` takes an existing tag; tag push is the normal path.

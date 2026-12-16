@@ -129,6 +129,25 @@ func TestPQCKeyAndVerifyEndpoints(t *testing.T) {
 		t.Fatalf("admin-key mandate must verify valid: %+v %v", vResp, err)
 	}
 
+	// B-02 replay guard: replaying the exact same signed envelope must be
+	// idempotent (replayed:true, same receipt) and never append a second event.
+	replayReq := httptest.NewRequest(http.MethodPost, "/api/mandates/pqc-verify", bytes.NewReader(body))
+	replayReq.Header.Set("Authorization", "Bearer op-token")
+	replayW := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(replayW, replayReq)
+	var replayResp struct {
+		Valid    bool   `json:"valid"`
+		Replayed bool   `json:"replayed"`
+		Receipt  string `json:"receipt"`
+	}
+	if err := json.NewDecoder(replayW.Body).Decode(&replayResp); err != nil || !replayResp.Valid || !replayResp.Replayed {
+		t.Fatalf("PQC replay must be idempotent: %+v %v body=%s", replayResp, err, replayW.Body.String())
+	}
+	var pqcEvents int
+	if err := srv.Ledger().DB().QueryRow(`SELECT COUNT(*) FROM ledger_events WHERE event_type = 'mandate_verified_pqc_mlkem768'`).Scan(&pqcEvents); err != nil || pqcEvents != 1 {
+		t.Fatalf("PQC replay must not append a second event: count=%d err=%v", pqcEvents, err)
+	}
+
 	// W0.12: a mandate signed by a FOREIGN key for the same tenant refuses
 	// (self-signed spend) even though the crypto is valid.
 	_, evilPriv, _ := ed25519.GenerateKey(nil)

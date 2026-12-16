@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional
 
 from kubona.provenance import Ledger
+from kubona.safety import is_airgapped, redact_outbound_text
 
 KEY_ENV = "KUBONA_EPO_OPS_KEY"
 SECRET_ENV = "KUBONA_EPO_OPS_SECRET"
@@ -114,7 +115,10 @@ def search_patents(cql: str, _http: Any = None,
     into the ledger. Parse failures refuse (never partial rows as prior art).
     """
     import base64
+    if is_airgapped():
+        raise OpsError("air-gapped deployment: EPO OPS network egress is refused")
     key, secret = _credentials()
+    cql = redact_outbound_text(cql, max_len=400)
     _respect_rate_limit()
     import httpx
     client = _http or httpx.Client(timeout=30)

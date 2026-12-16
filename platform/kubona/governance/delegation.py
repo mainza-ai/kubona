@@ -100,6 +100,7 @@ class SpendDelegationManager:
             doc = json.loads(self.path.read_text())
         except (OSError, ValueError):
             return
+        migrated = False
         revoked = doc.get("revoked", [])
         if isinstance(revoked, list):
             self._revoked = {str(r) for r in revoked}
@@ -109,17 +110,36 @@ class SpendDelegationManager:
             except (TypeError, ValueError):
                 continue
             # A restart with a different signing key cannot inherit old
-            # mandates: keep only rows whose signature re-verifies now.
-            try:
-                VerifyKey(bytes.fromhex(m.public_key_hex)).verify(
-                    bytes.fromhex(m.signature) + self._payload(
+            # mandates: verify ONLY against this manager's key (the row's
+            # self-declared public key is not a trust anchor).
+            if m.public_key_hex.lower() != self.public_key_hex.lower():
+                continue
+            ok_full = self._verify_with_manager_key(
+                m.signature, self._payload(
+                    m.mandate_id, m.tenant_id, m.agent_id,
+                    m.budget_ceiling_usd, m.spent_usd,
+                    m.parent_mandate_id, m.expires_at
+                )
+            )
+            if not ok_full:
+                # Legacy payload (no spent/parent fields): migrate by
+                # re-signing the current full row under this manager key.
+                if not self._verify_with_manager_key(
+                    m.signature, self._legacy_payload(
                         m.mandate_id, m.tenant_id, m.agent_id,
                         m.budget_ceiling_usd, m.expires_at
                     )
-                )
-            except (BadSignatureError, ValueError):
-                continue
+                ):
+                    continue
+                m.signature = self._sign(self._payload(
+                    m.mandate_id, m.tenant_id, m.agent_id,
+                    m.budget_ceiling_usd, m.spent_usd,
+                    m.parent_mandate_id, m.expires_at
+                ))
+                migrated = True
             self._mandates[m.mandate_id] = m
+        if migrated:
+            self._save()
 
     def _save(self) -> None:
         doc = {
@@ -132,8 +152,20 @@ class SpendDelegationManager:
     def public_key_hex(self) -> str:
         return self._key.verify_key.encode().hex()
 
-    def _payload(self, mid: str, tenant_id: str, agent_id: str, ceiling: float, exp: str) -> bytes:
+    def _verify_with_manager_key(self, signature_hex: str, payload: bytes) -> bool:
+        try:
+            self._key.verify_key.verify(bytes.fromhex(signature_hex) + payload)
+            return True
+        except (BadSignatureError, ValueError):
+            return False
+
+    def _legacy_payload(self, mid: str, tenant_id: str, agent_id: str, ceiling: float, exp: str) -> bytes:
         return f"{mid}:{tenant_id}:{agent_id}:{ceiling:.4f}:{exp}".encode("utf-8")
+
+    def _payload(self, mid: str, tenant_id: str, agent_id: str, ceiling: float,
+                 spent: float = 0.0, parent: Optional[str] = None, exp: str = "") -> bytes:
+        return (f"{mid}:{tenant_id}:{agent_id}:{ceiling:.4f}:{spent:.4f}:"
+                f"{parent or ''}:{exp}").encode("utf-8")
 
     def _sign(self, payload: bytes) -> str:
         return self._key.sign(payload).signature.hex()
@@ -148,14 +180,15 @@ class SpendDelegationManager:
             raise DelegationError(f"mandate {mandate_id} unknown or revoked")
         if m.is_expired():
             raise DelegationError(f"mandate {mandate_id} expired at {m.expires_at}")
-        try:
-            VerifyKey(bytes.fromhex(m.public_key_hex)).verify(
-                bytes.fromhex(m.signature) + self._payload(
-                    m.mandate_id, m.tenant_id, m.agent_id, m.budget_ceiling_usd, m.expires_at
-                )
-            )
-        except (BadSignatureError, ValueError) as e:
-            raise DelegationError(f"mandate {mandate_id} signature invalid: {e}") from None
+        if m.public_key_hex.lower() != self.public_key_hex.lower():
+            raise DelegationError(f"mandate {mandate_id} signer is not this manager's key")
+        if not self._verify_with_manager_key(
+            m.signature,
+            self._payload(m.mandate_id, m.tenant_id, m.agent_id,
+                          m.budget_ceiling_usd, m.spent_usd,
+                          m.parent_mandate_id, m.expires_at),
+        ):
+            raise DelegationError(f"mandate {mandate_id} signature invalid")
         return m
 
     def create_root_mandate(
@@ -169,7 +202,7 @@ class SpendDelegationManager:
         _check_ttl(ttl_seconds)
         mid = f"mandate-{uuid.uuid4().hex[:12]}"
         exp = _rfc3339_now_plus(ttl_seconds)
-        sig = self._sign(self._payload(mid, tenant_id, agent_id, ceiling, exp))
+        sig = self._sign(self._payload(mid, tenant_id, agent_id, ceiling, 0.0, None, exp))
         m = SpendMandate(
             mandate_id=mid,
             tenant_id=tenant_id,
@@ -214,7 +247,7 @@ class SpendDelegationManager:
             parent_exp = datetime.fromisoformat(parent.expires_at.replace("Z", "+00:00"))
             child_exp_dt = datetime.fromtimestamp(time.time() + ttl_seconds, tz=timezone.utc)
             exp = min(parent_exp, child_exp_dt).strftime("%Y-%m-%dT%H:%M:%SZ")
-            sig = self._sign(self._payload(cid, parent.tenant_id, child_agent_id, child_ceiling, exp))
+            sig = self._sign(self._payload(cid, parent.tenant_id, child_agent_id, child_ceiling, 0.0, parent_mandate_id, exp))
             child = SpendMandate(
                 mandate_id=cid,
                 tenant_id=parent.tenant_id,
@@ -247,14 +280,23 @@ class SpendDelegationManager:
                     f"spend ${usd:.4f} exceeds remaining ${m.remaining():.4f}"
                 )
             m.spent_usd = round(m.spent_usd + usd, 6)
+            touched = [m]
             curr = m
             while curr.parent_mandate_id:
                 parent = self._mandates.get(curr.parent_mandate_id)
                 if parent is not None:
                     parent.spent_usd = round(parent.spent_usd + usd, 6)
+                    touched.append(parent)
                     curr = parent
                 else:
                     break
+            # Re-sign every touched row so spent_usd is cryptographically
+            # bound (tampering spent/parent in the JSON now breaks verify).
+            for row in touched:
+                row.signature = self._sign(self._payload(
+                    row.mandate_id, row.tenant_id, row.agent_id,
+                    row.budget_ceiling_usd, row.spent_usd,
+                    row.parent_mandate_id, row.expires_at))
             self._save()
             return m.spent_usd
 

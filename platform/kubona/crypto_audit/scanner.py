@@ -1,0 +1,195 @@
+"""Deterministic crypto audit scanner + CBOM diff + advisory report."""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from kubona.crypto import hash_sha256, hexs
+
+ROOT = Path(__file__).resolve().parents[3]
+POLICY_PATH = ROOT / "docs" / "crypto" / "CRYPTO_POLICY.md"
+CBOM_PATH = ROOT / "scripts" / "cbom" / "kubona-cbom.cdx.json"
+TOOL = {"name": "kubona-crypto-audit", "version": "0.1.0"}
+
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "target", ".next", "dist", "dev-docs"}
+
+# Closed deterministic rules. Each rule records only location/kind/redacted
+# context — never a secret value.
+RULES: list[tuple[str, str, str, re.Pattern[str], str]] = [
+    ("CA001", "critical", "tls.verification-disabled", re.compile(r"InsecureSkipVerify\s*[:=]\s*true|rejectUnauthorized\s*[:=]\s*false|verify\s*=\s*False", re.I),
+     "Re-enable certificate verification; never ship disabled TLS verification."),
+    ("CA002", "critical", "secret.hardcoded", re.compile(r"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*['\"][A-Za-z0-9_+/=-]{12,}['\"]"),
+     "Move credentials to env/OpenBao/KMS and rotate; never commit values."),
+    ("CA003", "high", "signature.classical-only", re.compile(r"crypto/ed25519|@noble/ed25519|Ed25519PrivateKey|Ed25519PublicKey|ed25519\.Sign|ed25519\.Verify"),
+     "Dual-sign with Ed25519 + ML-DSA-65 through a versioned signature envelope (alg/kid)."),
+    ("CA004", "high", "kem.classical-only", re.compile(r"X25519|x25519|P-256|secp256r1|ECDH", re.I),
+     "Use hybrid X25519+ML-KEM-768 envelope or TLS 1.3 X25519MLKEM768."),
+    ("CA005", "high", "jwt.wildcard-or-unpinned", re.compile(r"scopes\s*=\s*\(\s*['\"]\*['\"]|algorithms?\s*=\s*\[\s*['\"]none['\"]", re.I),
+     "Remove wildcard scopes / alg:none; use explicit allowlists and pinned algorithms."),
+    ("CA006", "medium", "transport.plaintext-http", re.compile(r"http://(?!(?:127\.0\.0\.1|localhost|\[::1\]|openbao|kubonad|sandboxd)\b)[A-Za-z0-9.-]+"),
+     "Use HTTPS for non-loopback endpoints; loopback http only behind explicit policy."),
+    ("CA007", "medium", "secret.plaintext-at-rest", re.compile(r"settings\.json.*llm_api_key|\.write_bytes\(.*private|writeFileSync\(.*secret", re.I),
+     "Seal secrets at rest (enc:v2 with kid/AAD) or KMS/OpenBao; 0600/0700 perms."),
+    ("CA008", "low", "hash.classical-compat", re.compile(r"\bSHA-?1\b|\bMD5\b|\bsha1\b|\bmd5\b", re.I),
+     "Replace MD5/SHA-1; allow only non-security stable IDs with usedforsecurity=False."),
+    ("CA009", "high", "pqc.ephemeral-fallback", re.compile(r"falling back to ephemeral|GenerateRecipientKeypair\(\)|ed25519\.keygen\(\)", re.I),
+     "Persist or seal keys; never fall back to ephemeral production signing/encryption keys."),
+    ("CA010", "medium", "backup.plaintext-default", re.compile(r"BACKUP_REQUIRE_ENCRYPTION[^\n]*:-0|BACKUP_PLAINTEXT_ACK[^\n]*:-1"),
+     "Require encryption by default; plaintext requires explicit one-time acknowledgement."),
+]
+
+CBOM_ALG_RE = re.compile(r"Ed25519|ML-KEM-768|X25519|AES-256-GCM|HMAC-SHA256|SHA-256|SHA-384|ML-DSA-65|SLH-DSA")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hexs(hash_sha256(data))
+
+
+def _redact_snippet(line: str) -> str:
+    # Never include a value that matched CA002 or any bearer/key shape.
+    cleaned = re.sub(r"(?i)((?:api[_-]?key|secret|password|token)\s*[:=]\s*)(['\"]?)[^\s,'\"]+", r"\1\2[REDACTED]", line)
+    cleaned = re.sub(r"\b(?:sk|pk|tok|kbt)_[A-Za-z0-9_-]{8,}\b", "[REDACTED]", cleaned)
+    cleaned = re.sub(r"\b(?:Bearer|Basic)\s+\S+", "Bearer [REDACTED]", cleaned)
+    return cleaned.strip()[:180]
+
+
+def _load_cbom_algorithms() -> list[str]:
+    if not CBOM_PATH.exists():
+        return []
+    try:
+        bom = json.loads(CBOM_PATH.read_text())
+        return sorted({c.get("name", "") for c in bom.get("components", []) if c.get("name")})
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def scan_path(path: str | os.PathLike, *, max_files: int = 2000, max_bytes: int = 1_000_000) -> dict[str, Any]:
+    root = Path(path).resolve()
+    if not root.exists():
+        raise ValueError(f"scan path does not exist: {root}")
+    files: list[Path] = []
+    if root.is_file():
+        files = [root]
+    else:
+        for p in sorted(root.rglob("*")):
+            if not p.is_file() or any(part in SKIP_DIRS for part in p.parts):
+                continue
+            files.append(p)
+            if len(files) > max_files:
+                raise ValueError(f"scan file limit {max_files} exceeded: refusing")
+    findings: list[dict[str, Any]] = []
+    coverage_gaps: list[str] = []
+    input_digest = b"\x00" * 32
+    alg_hits: set[str] = set()
+    scanned_files = 0
+    for p in files:
+        rel = str(p.relative_to(root)) if not root.is_file() else p.name
+        try:
+            size = p.stat().st_size
+        except OSError:
+            coverage_gaps.append(f"{rel}: unreadable")
+            continue
+        if size > max_bytes:
+            coverage_gaps.append(f"{rel}: exceeds {max_bytes} byte scan limit")
+            continue
+        try:
+            raw = p.read_bytes()
+        except OSError:
+            coverage_gaps.append(f"{rel}: unreadable")
+            continue
+        if b"\x00" in raw[:4096]:
+            coverage_gaps.append(f"{rel}: binary content (not deep-scanned)")
+            continue
+        scanned_files += 1
+        input_digest = hash_sha256(input_digest + rel.encode("utf-8") + b"\x00" + raw)
+        try:
+            text = raw.decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            coverage_gaps.append(f"{rel}: undecodable text")
+            continue
+        for alg in CBOM_ALG_RE.findall(text):
+            alg_hits.add(alg)
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for rule_id, severity, rule, pattern, remediation in RULES:
+                if pattern.search(line):
+                    # CA006 must ignore URLs inside comments? Evidence still useful;
+                    # we keep deterministic finding and mark confidence.
+                    findings.append({
+                        "id": "", "rule_id": rule_id, "rule": rule, "severity": severity,
+                        "location": {"file": rel, "line": lineno},
+                        "evidence": _redact_snippet(line),
+                        "confidence": 0.9,
+                        "remediation": remediation,
+                        "policy_ref": "docs/crypto/CRYPTO_POLICY.md",
+                    })
+    findings.sort(key=lambda f: (f["location"]["file"], f["location"]["line"], f["rule_id"]))
+    for i, f in enumerate(findings, 1):
+        f["id"] = f"CA-{i:04d}"
+    cbom_algs = _load_cbom_algorithms()
+    known = " ".join(cbom_algs).lower()
+    unregistered = sorted(a for a in alg_hits if a.lower() not in known and a not in {"SHA-256", "SHA-384"})
+    summary = {sev: sum(1 for f in findings if f["severity"] == sev) for sev in ("critical", "high", "medium", "low", "info")}
+    summary["findings_total"] = len(findings)
+    summary["coverage_gaps"] = len(coverage_gaps)
+    summary["scanned_files"] = scanned_files
+    return {
+        "report_version": 1,
+        "advisory_only": True,
+        "disclaimer": "Advisory engineering assessment, not a certification or compliance guarantee.",
+        "tool": {**TOOL, "policy_sha256": _sha256_bytes(POLICY_PATH.read_bytes()) if POLICY_PATH.exists() else "",
+                 "cbom_sha256": _sha256_bytes(CBOM_PATH.read_bytes()) if CBOM_PATH.exists() else ""},
+        "input": {"path": str(path), "content_sha256": hexs(input_digest), "file_count": len(files)},
+        "summary": summary,
+        "cbom_diff": {"discovered_algorithms": sorted(alg_hits), "unregistered_in_cbom": unregistered},
+        "findings": findings,
+        "coverage_gaps": coverage_gaps,
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    lines = [
+        "# Kubona Crypto Audit Report (advisory)",
+        "",
+        f"> {report['disclaimer']}",
+        "",
+        f"- Policy SHA-256: `{report['tool']['policy_sha256']}`",
+        f"- CBOM SHA-256: `{report['tool']['cbom_sha256']}`",
+        f"- Files scanned: {report['summary']['scanned_files']}",
+        f"- Findings: {report['summary']['findings_total']} "
+        f"(critical={report['summary']['critical']}, high={report['summary']['high']}, "
+        f"medium={report['summary']['medium']}, low={report['summary']['low']})",
+        f"- Coverage gaps: {report['summary']['coverage_gaps']}",
+        "",
+        "## Findings",
+        "",
+    ]
+    if not report["findings"]:
+        lines.append("No findings for the scanned patterns. This is not proof of cryptographic safety.")
+    for f in report["findings"]:
+        lines += [
+            f"### {f['id']} — {f['rule']} ({f['severity']})",
+            f"- Location: `{f['location']['file']}:{f['location']['line']}`",
+            f"- Rule: `{f['rule_id']}` · confidence {f['confidence']}",
+            f"- Evidence (redacted): `{f['evidence']}`",
+            f"- Remediation: {f['remediation']}",
+            "",
+        ]
+    if report["coverage_gaps"]:
+        lines += ["## Coverage gaps", ""] + [f"- {g}" for g in report["coverage_gaps"]] + [""]
+    return "\n".join(lines)
+
+
+def sign_report(report_bytes: bytes, ed25519_seed_file: str, mldsa_seed_file: str, kid: str = "crypto-audit") -> dict[str, Any]:
+    """Dual-sign a canonical report with Ed25519 + ML-DSA-65 via kubona.crypto."""
+    from kubona.crypto import ed25519_from_seed, mldsa65_from_seed, sign_dual
+
+    ed_seed = Path(ed25519_seed_file).read_bytes()
+    ml_seed = Path(mldsa_seed_file).read_bytes()
+    if len(ed_seed) != 32 or len(ml_seed) != 32:
+        raise ValueError("signing seed files must each contain exactly 32 bytes")
+    ed_priv = ed25519_from_seed(ed_seed)
+    ml_priv = mldsa65_from_seed(ml_seed)
+    return sign_dual("kubona:crypto-audit-report:v1", report_bytes, kid, ed_priv, ml_priv)

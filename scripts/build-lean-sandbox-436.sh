@@ -25,8 +25,12 @@ if ! grep -q "^ARG LEAN_VERSION=${VERSION}$" "$DOCKERFILE"; then
   exit 1
 fi
 
+COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo "build-lean-sandbox-436: building $IMAGE from $DOCKERFILE"
-docker build -f "$DOCKERFILE" --build-arg "LEAN_VERSION=$VERSION" -t "$IMAGE" "$ROOT"
+docker build -f "$DOCKERFILE" --build-arg "LEAN_VERSION=$VERSION" \
+  --build-arg "COMMIT=$COMMIT" --build-arg "BUILT_AT=$BUILT_AT" \
+  -t "$IMAGE" "$ROOT"
 echo "build-lean-sandbox-436: built $IMAGE"
 
 INSTALLED="$(docker run --rm --entrypoint lean "$IMAGE" --version)"

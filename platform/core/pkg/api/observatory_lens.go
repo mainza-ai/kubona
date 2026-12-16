@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/rates"
 )
@@ -115,6 +116,12 @@ func (s *Server) handleObservatoryLensStatus(w http.ResponseWriter, r *http.Requ
 	if apiBase == "" {
 		apiBase = "https://api.atlas-beta.worldlabs.ai"
 	}
+	validatedBase, verr := egress.ValidateURL(apiBase)
+	if verr != nil {
+		WriteAPIError(w, "bad_request", "WLT_API_BASE_URL rejected: "+verr.Error(), nil)
+		return
+	}
+	apiBase = validatedBase
 
 	if apiKey == "" {
 		WriteAPIError(w, "llm_unavailable", "World Labs Atlas API key (WLT_API_KEY) unconfigured on server", nil)
@@ -307,6 +314,13 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 	if apiBase == "" {
 		apiBase = "https://api.atlas-beta.worldlabs.ai"
 	}
+	validatedBase, verr := egress.ValidateURL(apiBase)
+	if verr != nil {
+		_ = s.sessionMgr.ReleaseSpend(req.SessionID, lensCost)
+		WriteAPIError(w, "bad_request", "WLT_API_BASE_URL rejected: "+verr.Error(), nil)
+		return
+	}
+	apiBase = validatedBase
 
 	if apiKey == "" {
 		// Refund spend and fail closed
@@ -330,7 +344,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 				WriteAPIError(w, "bad_request", "inline snapshot exceeds 9.5 MiB decoded: use the asset upload flow instead", nil)
 				return
 			}
-			assetID, err := uploadInlineAssetToAtlas(atlasBaseURL(apiBase), apiKey, idemKey+"-asset", imageURL, fmt.Sprintf("kubona-lens-%s.png", req.SessionID))
+			assetID, err := uploadInlineAssetToAtlas(atlasBaseURL(apiBase), apiKey, idemKey+"-asset", imageURL, fmt.Sprintf("kubona-lens-%s.png", uuid.NewString()))
 			if err != nil {
 				_ = s.sessionMgr.ReleaseSpend(req.SessionID, lensCost)
 				WriteAPIError(w, "bridge_unavailable", fmt.Sprintf("Atlas asset upload failed: %v", err), nil)
@@ -409,7 +423,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 					WriteAPIError(w, "bad_request", "inline snapshot exceeds 9.5 MiB decoded: use the asset upload flow instead", nil)
 					return
 				}
-				assetID, err := uploadInlineAssetToAtlas(atlasBaseURL(apiBase), apiKey, idemKey+"-asset", imageURL, fmt.Sprintf("kubona-lens-%s.png", req.SessionID))
+				assetID, err := uploadInlineAssetToAtlas(atlasBaseURL(apiBase), apiKey, idemKey+"-asset", imageURL, fmt.Sprintf("kubona-lens-%s.png", uuid.NewString()))
 				if err != nil {
 					_ = s.sessionMgr.ReleaseSpend(req.SessionID, lensCost)
 					WriteAPIError(w, "bridge_unavailable", fmt.Sprintf("Atlas asset upload failed: %v", err), nil)

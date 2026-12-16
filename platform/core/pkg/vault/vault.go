@@ -235,8 +235,11 @@ func (v *VaultClient) IssueLeaseFor(scope, tenantID, sessionID string, ttl time.
 // ConsumeLease retrieves the credential and marks the lease as consumed (single-use)
 func (v *VaultClient) ConsumeLease(leaseID string) (string, error) {
 	if v.broker != nil {
-		// Single-use broker read+delete. Validate the registry first so a
-		// revoked/expired lease can never be revived by a leftover secret.
+		// B-07: atomically CLAIM the lease before reading the broker secret.
+		// The former GET→DELETE→UPDATE order let concurrent callers each read
+		// the secret; now exactly one caller claims and reads, and any broker
+		// error fails closed (the lease stays burned, never double-issued).
+		now := time.Now().UTC()
 		if v.db != nil {
 			var revoked, consumed sql.NullTime
 			var expires time.Time
@@ -251,25 +254,43 @@ func (v *VaultClient) ConsumeLease(leaseID string) (string, error) {
 			if revoked.Valid || consumed.Valid {
 				return "", ErrLeaseNotFound
 			}
-			if time.Now().UTC().After(expires) {
+			if now.After(expires) {
 				return "", ErrLeaseExpired
 			}
-		}
-		secret, err := v.broker.consume(leaseID)
-		if err != nil {
-			return "", err
-		}
-		if v.db != nil {
 			res, uerr := v.db.Exec(`UPDATE vault_leases SET consumed_at = ? WHERE lease_id = ? AND consumed_at IS NULL AND revoked_at IS NULL`,
-				time.Now().UTC(), leaseID)
+				now, leaseID)
 			if uerr != nil {
-				return "", fmt.Errorf("mark lease consumed: %w", uerr)
+				return "", fmt.Errorf("claim lease: %w", uerr)
 			}
-			if n, _ := res.RowsAffected(); n == 0 {
+			if n, _ := res.RowsAffected(); n != 1 {
 				return "", ErrLeaseNotFound
 			}
+			secret, err := v.broker.consume(leaseID)
+			if err != nil {
+				return "", err
+			}
+			return secret, nil
 		}
-		return secret, nil
+		// Memory registry path: claim under lock before broker I/O.
+		v.mu.Lock()
+		if v.revoked[leaseID] {
+			v.mu.Unlock()
+			return "", ErrLeaseNotFound
+		}
+		lease, exists := v.leases[leaseID]
+		if !exists || lease.Consumed || lease.Revoked {
+			v.mu.Unlock()
+			return "", ErrLeaseNotFound
+		}
+		if now.After(lease.ExpiresAt) {
+			delete(v.leases, leaseID)
+			v.mu.Unlock()
+			return "", ErrLeaseExpired
+		}
+		lease.Consumed = true
+		delete(v.leases, leaseID)
+		v.mu.Unlock()
+		return v.broker.consume(leaseID)
 	}
 	if v.db != nil {
 		// The durable registry stores no secret material: refuse explicitly

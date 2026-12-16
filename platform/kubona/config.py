@@ -30,7 +30,11 @@ def state_root() -> Path:
     root = root.resolve()
     if root == Path("/"):
         raise ValueError("KUBONA_STATE_DIR must not be the filesystem root: refusing")
-    root.mkdir(parents=True, exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(root, 0o700)
+    except OSError:
+        pass
     return root
 
 

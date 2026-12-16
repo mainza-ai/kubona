@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
 // Atlas webhook receiver (P6): Standard Webhooks Ed25519 (v1a) verification.
@@ -24,6 +26,35 @@ import (
 // state changes. Delivery is best-effort on both sides (24h retries); the
 // poll+resolve rail stays the correctness path — webhooks only shorten the
 // wait. Delivery never mints spend and never dispatches tasks.
+
+// atlasWebhookSeen dedups Standard Webhooks webhook-id values for the
+// replay window (10 min). Entries expire so a long-lived daemon never grows
+// without bound; duplicate deliveries are acknowledged without re-mutating.
+type webhookReplayStore struct {
+	sync.Mutex
+	ids map[string]time.Time
+}
+
+var atlasWebhookReplay webhookReplayStore
+
+func (w *webhookReplayStore) claim(id string) bool {
+	now := time.Now()
+	w.Lock()
+	defer w.Unlock()
+	if w.ids == nil {
+		w.ids = map[string]time.Time{}
+	}
+	for k, exp := range w.ids {
+		if now.After(exp) {
+			delete(w.ids, k)
+		}
+	}
+	if _, dup := w.ids[id]; dup {
+		return false
+	}
+	w.ids[id] = now.Add(10 * time.Minute)
+	return true
+}
 
 // lensOpSessions maps Atlas operation IDs to Kubona sessions for deliveries
 // that arrive before any poll. Best-effort (process lifetime); correctness
@@ -56,8 +87,12 @@ func fetchAtlasJWKS() (map[string]any, error) {
 		return doc, nil
 	}
 	atlasJWKS.RUnlock()
+	jwksURL, uerr := egress.ValidateURL(atlasJWKSURL())
+	if uerr != nil {
+		return nil, fmt.Errorf("WLT_JWKS_URL rejected: %w", uerr)
+	}
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(atlasJWKSURL())
+	resp, err := client.Get(jwksURL)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +136,10 @@ func verifyAtlasWebhookSignature(jwksDoc map[string]any, headers http.Header, ra
 	signedBytes := append([]byte(signed), rawBody...)
 
 	keys, _ := jwksDoc["keys"].([]any)
+	wantKid := strings.TrimSpace(headers.Get("webhook-key-id"))
+	if wantKid == "" {
+		wantKid = strings.TrimSpace(headers.Get("X-Kubona-Key-Id"))
+	}
 	for _, part := range strings.Fields(sigs) {
 		if !strings.HasPrefix(part, "v1a,") {
 			continue
@@ -112,6 +151,17 @@ func verifyAtlasWebhookSignature(jwksDoc map[string]any, headers http.Header, ra
 		for _, k := range keys {
 			km, _ := k.(map[string]any)
 			if km["kty"] != "OKP" || km["crv"] != "Ed25519" {
+				continue
+			}
+			// B-10: pin JWKS entry metadata — rotation-safe verification
+			// must never accept an encryption-only key or a foreign alg.
+			if use, _ := km["use"].(string); use != "" && use != "sig" {
+				continue
+			}
+			if alg, _ := km["alg"].(string); alg != "" && alg != "EdDSA" {
+				continue
+			}
+			if kid, _ := km["kid"].(string); wantKid != "" && kid != wantKid {
 				continue
 			}
 			xStr, _ := km["x"].(string)
@@ -181,6 +231,12 @@ func (s *Server) handleObservatoryWebhook(w http.ResponseWriter, r *http.Request
 			return
 		}
 		_ = jwks
+	}
+	// Replay protection: a valid signature is necessary but a replayed
+	// webhook-id is a duplicate delivery, not a second state transition.
+	if !atlasWebhookReplay.claim(strings.TrimSpace(r.Header.Get("webhook-id"))) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
+		return
 	}
 
 	var evt atlasWebhookEvent
@@ -347,6 +403,13 @@ func (s *Server) resolveLensOperation(sessionID, opID string) (map[string]any, e
 	if apiKey == "" {
 		return nil, fmt.Errorf("World Labs Atlas API key (WLT_API_KEY) unconfigured on server")
 	}
+	if apiBase != "" {
+		validated, verr := egress.ValidateURL(apiBase)
+		if verr != nil {
+			return nil, fmt.Errorf("WLT_API_BASE_URL rejected: %w", verr)
+		}
+		apiBase = validated
+	}
 	resp, bodyBytes, err := fetchAtlasOperation(apiBase, apiKey, opID)
 	if err != nil {
 		return nil, err
@@ -420,7 +483,7 @@ func (s *Server) resolveLensOperation(sessionID, opID string) (map[string]any, e
 		if purge, _ := disp["ephemeral_purge"].(bool); purge && len(imageURLs) > 0 {
 			if dir, err := artifactsDir(); err == nil {
 				opDir := filepath.Join(dir, opID)
-				if err := os.MkdirAll(opDir, 0o755); err == nil {
+				if err := os.MkdirAll(opDir, 0o700); err == nil {
 					for i, u := range imageURLs {
 						dst := filepath.Join(opDir, fmt.Sprintf("frame-%d.png", i))
 						if dlErr := downloadFile(u, dst, 60*time.Second); dlErr == nil {

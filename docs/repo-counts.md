@@ -8,12 +8,12 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | HTTP route patterns (Go API) | 197 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
 | OpenAPI paths | 231 | generated `platform/contracts/console-openapi.json` |
 | OpenAPI operations | 277 | method+path operations in the generated document |
-| Go packages | 55 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1455 | top-level `func Test...` in `*_test.go` |
-| Python test files (tests/) | 254 | `test_*.py` under `platform/tests` |
+| Go packages | 57 | directories under `platform/core` containing `.go` files |
+| Go test functions | 1474 | top-level `func Test...` in `*_test.go` |
+| Python test files (tests/) | 256 | `test_*.py` under `platform/tests` |
 | Bridge test files | 10 | `test_*.py` under `platform/bridge` |
-| Console test files | 230 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 1290 | `it(` / `test(` declarations in console test files |
+| Console test files | 231 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
+| Console test cases | 1292 | `it(` / `test(` declarations in console test files |
 | Rust tests | 36 | `#[test]` attributes under `platform/crates` |
 | MCP servers | 8 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 64 | reviewed `platform/contracts/mcp-catalog.json` |

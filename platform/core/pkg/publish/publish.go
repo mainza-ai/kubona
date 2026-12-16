@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
 var (
@@ -87,6 +89,9 @@ func (z *ZenodoClient) gate(req Request) error {
 	}
 	if strings.TrimSpace(z.Token) == "" {
 		return ErrNoCredentials
+	}
+	if _, err := egress.ValidateURL(z.BaseURL); err != nil {
+		return fmt.Errorf("Zenodo API base URL rejected: %w", err)
 	}
 	return nil
 }

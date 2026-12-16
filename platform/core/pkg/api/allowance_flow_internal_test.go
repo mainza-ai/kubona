@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 )
 
@@ -53,12 +54,12 @@ func TestRunAllowanceMintDrawTaintRevoke(t *testing.T) {
 	total, _ := money.FromUSD(3.0)
 	expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	nonce := "allowance-nonce-0001"
-	scope := allowanceScope{
+	scope := ledger.AllowanceScope{
 		TenantID: "default", SessionID: sess.ID, Backend: "ibm_fez", JobTypes: []string{"circuit_run"},
 		MaxPerJobMicroUSD: int64(perJob), MaxTotalMicroUSD: int64(total),
 		MaxJobs: 2, ShotsCap: 1024, ExpiresAt: expires, Nonce: nonce,
 	}
-	canonical, err := scope.canonical()
+	canonical, err := scope.Canonical()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,12 +163,12 @@ func mintAllowanceForTest(t *testing.T, srv *Server, h http.Handler, sessionID, 
 	perJob, _ := money.FromUSD(1.0)
 	total, _ := money.FromUSD(3.0)
 	expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	scope := allowanceScope{
+	scope := ledger.AllowanceScope{
 		TenantID: "default", SessionID: sessionID, Backend: "ibm_fez", JobTypes: []string{"circuit_run"},
 		MaxPerJobMicroUSD: int64(perJob), MaxTotalMicroUSD: int64(total),
 		MaxJobs: 2, ShotsCap: 1024, ExpiresAt: expires, Nonce: nonce,
 	}
-	canonical, err := scope.canonical()
+	canonical, err := scope.Canonical()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -391,7 +391,9 @@ export function QuantumDispatch({
     void loadRefunds();
   }, [loadRefunds, jobStatus]);
 
-  const executable = backends.filter((b) => b.dispatch_ready ?? b.executable_now);
+  const backendReady = (b: { admission_ready?: boolean; dispatch_ready?: boolean; executable_now?: boolean }) =>
+    b.admission_ready ?? b.dispatch_ready ?? b.executable_now;
+  const executable = backends.filter(backendReady);
   const selectedBackend = backends.find((b) => b.provider === provider);
   const isQuboModality =
     provider === 'dwave-annealing' ||
@@ -478,10 +480,11 @@ export function QuantumDispatch({
             className="w-full bg-field border border-border rounded-row px-3 py-2 text-text"
           >
             {backends.map((b) => {
-              const ready = b.dispatch_ready ?? b.executable_now;
+              const ready = backendReady(b);
+              const stale = b.admission_ready === false && (b.dispatch_ready ?? b.executable_now);
               return (
                 <option key={b.provider} value={b.provider} disabled={!ready}>
-                  {b.display_name}{ready ? '' : ' (not executable)'}
+                  {b.display_name}{ready ? '' : stale ? ' (calibration stale — refresh required)' : ' (not executable)'}
                 </option>
               );
             })}

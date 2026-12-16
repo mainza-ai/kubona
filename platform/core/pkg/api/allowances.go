@@ -10,7 +10,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -23,26 +22,6 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/money"
 	"github.com/mainza-ai/kubona/core/pkg/rates"
 )
-
-// allowanceScope is the exact bytes the operator signs. Stable field order;
-// integer micro-dollars avoid float formatting drift across languages.
-type allowanceScope struct {
-	TenantID          string   `json:"tenant_id"`
-	SessionID         string   `json:"session_id"`
-	CampaignID        string   `json:"campaign_id"`
-	Backend           string   `json:"backend"`
-	JobTypes          []string `json:"job_types"`
-	MaxPerJobMicroUSD int64    `json:"max_per_job_micro_usd"`
-	MaxTotalMicroUSD  int64    `json:"max_total_micro_usd"`
-	MaxJobs           int      `json:"max_jobs"`
-	ShotsCap          int      `json:"shots_cap"`
-	ExpiresAt         string   `json:"expires_at"`
-	Nonce             string   `json:"nonce"`
-}
-
-func (s allowanceScope) canonical() ([]byte, error) {
-	return json.Marshal(s)
-}
 
 type allowanceView struct {
 	ID              string    `json:"id"`
@@ -228,14 +207,14 @@ func (s *Server) handleRunAllowances(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "forbidden", "allowance signer is not the tenant admin or a commissioned reviewer key", nil)
 			return
 		}
-		scope := allowanceScope{
+		scope := ledger.AllowanceScope{
 			TenantID: tenantID, SessionID: sid, CampaignID: strings.TrimSpace(req.CampaignID),
 			Backend: backend, JobTypes: req.JobTypes,
 			MaxPerJobMicroUSD: int64(perJob), MaxTotalMicroUSD: int64(total),
 			MaxJobs: req.MaxJobs, ShotsCap: req.ShotsCap,
 			ExpiresAt: expires.UTC().Format(time.RFC3339), Nonce: nonce,
 		}
-		canonical, cerr := scope.canonical()
+		canonical, cerr := scope.Canonical()
 		if cerr != nil {
 			WriteAPIError(w, "internal", "allowance scope canonicalization failed", nil)
 			return

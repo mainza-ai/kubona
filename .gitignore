@@ -54,3 +54,6 @@ platform/core/bin/
 
 # Generated local PQC recipient key (never commit)
 pqc_recipient_key.bin
+
+# CBOM validator schema cache (downloaded on demand)
+scripts/cbom/.schemas/

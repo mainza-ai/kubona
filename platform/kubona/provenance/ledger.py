@@ -448,8 +448,11 @@ def emit_to_kubonad_or_spool(
        Go cryptographically verifies and anchors via ``IngestPythonSpool``.
     """
     import urllib.request
+    from kubona.egress import validate_outbound_url
 
     url = (core_url or os.environ.get("KUBONA_CORE_URL") or "").strip().rstrip("/")
+    if url:
+        url = validate_outbound_url(url, allow_service_hosts=("kubonad",))
     token = (api_token or os.environ.get("KUBONA_API_TOKEN") or "").strip()
     if url and token and spool_path is None:
         body = json.dumps({

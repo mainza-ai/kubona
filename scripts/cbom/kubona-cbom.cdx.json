@@ -1,0 +1,2194 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:c5917dbb-df73-5366-bb05-a610b3734def",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-15T09:17:34Z",
+    "lifecycles": [
+      {
+        "phase": "discovery"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "kubona-platform",
+      "name": "kubona",
+      "version": "687b5889dad2",
+      "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
+    },
+    "properties": [
+      {
+        "name": "kubona:sourceCommit",
+        "value": "687b5889dad2395db02748a73d31415cb6df4f6d"
+      },
+      {
+        "name": "kubona:method",
+        "value": "static file-grounded code audit (no codebase-memory graph)"
+      },
+      {
+        "name": "kubona:auditDate",
+        "value": "2026-12-15"
+      },
+      {
+        "name": "kubona:scope",
+        "value": "tracked application source, Docker/Compose, CI/release workflows; excludes third-party binaries and operator-supplied certs"
+      },
+      {
+        "name": "kubona:notes",
+        "value": "See ../02-crypto-inventory.md and ../notes/ for per-file evidence and gaps."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-ed25519",
+      "name": "Ed25519",
+      "description": "Edwards-curve signature (RFC 8032) used for lab admin/member identities, spend mandates, tenant admin actions, grants, UCAN delegation, ledger commit signatures, x402 payment receipts, webhook verification, manuscript/discovery signoffs.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "EdDSA",
+          "parameterSetIdentifier": "Ed25519",
+          "ellipticCurve": "other/Ed25519",
+          "cryptoFunctions": [
+            "keygen",
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/mandates/mandate.go",
+            "line": 66
+          },
+          {
+            "location": "platform/core/pkg/mandates/mandate.go",
+            "line": 93
+          },
+          {
+            "location": "platform/core/pkg/ledger/ledger.go",
+            "line": 1222
+          },
+          {
+            "location": "platform/core/pkg/ledger/verify.go",
+            "line": 203
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 285
+          },
+          {
+            "location": "platform/core/pkg/tenants/tenants.go",
+            "line": 205
+          },
+          {
+            "location": "platform/core/pkg/tenants/grants.go",
+            "line": 206
+          },
+          {
+            "location": "platform/core/pkg/grants/grants.go",
+            "line": 15
+          },
+          {
+            "location": "platform/core/pkg/cost/payment.go",
+            "line": 233
+          },
+          {
+            "location": "platform/core/pkg/api/observatory_webhooks.go",
+            "line": 122
+          },
+          {
+            "location": "platform/core/pkg/api/formal_verification.go",
+            "line": 141
+          },
+          {
+            "location": "platform/core/pkg/api/allowances.go",
+            "line": 253
+          },
+          {
+            "location": "platform/core/pkg/api/missions.go",
+            "line": 346
+          },
+          {
+            "location": "platform/core/pkg/qec/discovery_claim.go",
+            "line": 57
+          },
+          {
+            "location": "platform/core/pkg/stats/prereg.go",
+            "line": 116
+          },
+          {
+            "location": "platform/core/pkg/jobs/jobs.go",
+            "line": 1334
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 18
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 165
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 29
+          },
+          {
+            "location": "platform/kubona/security/tenant.py",
+            "line": 189
+          },
+          {
+            "location": "platform/kubona/identity/registry.py",
+            "line": 17
+          },
+          {
+            "location": "platform/kubona/governance/delegation.py",
+            "line": 26
+          },
+          {
+            "location": "platform/kubona/cost/mandate.py",
+            "line": 24
+          },
+          {
+            "location": "platform/console/src/lib/custody.ts",
+            "line": 1
+          },
+          {
+            "location": "platform/console/src/lib/mandates.ts",
+            "line": 1
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 1
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:pqReplacement",
+          "value": "ML-DSA-65 (FIPS 204), hybrid verify both"
+        },
+        {
+          "name": "kubona:migrationPriority",
+          "value": "P1"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Shor breaks Ed25519 signing keys. Signatures need long-term verification; mandates/tokens are short-lived but ledger signatures/archives are long-lived."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-x25519",
+      "name": "X25519",
+      "description": "Classical ECDH key agreement embedded in the Python hybrid transport demo/stand-in and used indirectly by age backup recipients and OpenSSH.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "algorithmFamily": "ECDH",
+          "parameterSetIdentifier": "X25519",
+          "ellipticCurve": "other/Curve25519",
+          "cryptoFunctions": [
+            "keygen",
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 21
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 38
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 103
+          },
+          {
+            "location": "platform/docker/backup-loop.sh",
+            "line": 41
+          },
+          {
+            "location": "platform/core/cmd/kubonad/offhost_drill.go",
+            "line": 124
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:pqReplacement",
+          "value": "X25519MLKEM768 (RFC 10024) at transport; hybrid KEM wrapping at rest"
+        },
+        {
+          "name": "kubona:migrationPriority",
+          "value": "P0"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Only present in Kubona code inside the Python hybrid demo/stand-in (combined with ML-KEM-768) and delegated to age/ssh. Not used as a standalone application primitive."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-ml-kem-768",
+      "name": "ML-KEM-768",
+      "description": "FIPS 203 module-lattice KEM. Used in Go spend-mandate envelope (ML-KEM-only, called 'HybridSpendMandate') and in Python hybrid transport demo. Go crypto/mlkem is stdlib; Python cryptography 50 provides mlkem.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "algorithmFamily": "ML-KEM",
+          "parameterSetIdentifier": "768",
+          "cryptoFunctions": [
+            "keygen",
+            "encapsulate",
+            "decapsulate"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 6
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 38
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 81
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 139
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6817
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 7570
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 21
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 38
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-resistant"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "partial"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Go mandate envelope is ML-KEM-768 + AES-256-GCM wrapping an Ed25519-signed mandate; it is NOT hybrid X25519+ML-KEM despite the type name. No algorithm identifier/kid/version inside the envelope. Python transport combines X25519+ML-KEM-768 via HKDF-SHA256 but is a tested stand-in, not wired into serve-gateway. Monitor 2026 asymptotic lattice results (no practical impact)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-hybrid-x25519-mlkem768",
+      "name": "X25519+ML-KEM-768 hybrid (Kubona demo)",
+      "description": "Python handshake: X25519 ECDH + ML-KEM-768, concatenated secrets through HKDF-SHA256 with context 'kubona-hybrid-transport-v1' and sorted-public-key binding; AES-256-GCM per message. Named HYBRID_SUITE='X25519+MLKEM768' (non-standard naming).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "combiner",
+          "algorithmFamily": "ML-KEM",
+          "parameterSetIdentifier": "X25519MLKEM768",
+          "cryptoFunctions": [
+            "keygen",
+            "encapsulate",
+            "decapsulate",
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 3,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 25
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 89
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 100
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 109
+          },
+          {
+            "location": "platform/kubona/security/secure_rpc.py",
+            "line": 35
+          },
+          {
+            "location": "platform/kubona/mcp/http_gateway.py",
+            "line": 96
+          },
+          {
+            "location": "platform/kubona/run.py",
+            "line": 97
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "hybrid"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "stand-in-not-wired"
+        },
+        {
+          "name": "kubona:note",
+          "value": "secure_session is None in serve_gateway; /mcp refuses require_secure paths. Handshake has no built-in peer authentication/transcript/ciphertext binding and no downgrade-negotiation log. Do not treat as production wire protection."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-aes-256-gcm",
+      "name": "AES-256-GCM",
+      "description": "AEAD used to seal LLM provider API keys at rest (enc:v1: prefix, KUBONA_SECRET_KEY), encrypt spend-mandate payloads in the Go ML-KEM envelope, encrypt Python hybrid transport messages, and encrypt the browser recovery kit PKCS#8.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "algorithmFamily": "AES",
+          "parameterSetIdentifier": "256",
+          "mode": "gcm",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/llm/secretbox.go",
+            "line": 4
+          },
+          {
+            "location": "platform/core/pkg/llm/secretbox.go",
+            "line": 81
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 4
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 89
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 23
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 81
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 2
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 45
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Symmetric 256-bit AEAD remains adequate (Grover halves margin). Nonce is 12-byte random per message; Go envelope uses recipient fingerprint as AAD."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-hkdf-sha256",
+      "name": "HKDF-SHA256",
+      "description": "Key derivation in Python hybrid transport (salt=None, info=context+length-prefixed sorted public keys).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "HKDF",
+          "parameterSetIdentifier": "SHA-256",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 24
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 89
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 95
+          },
+          {
+            "location": "platform/kubona/security/hybrid_transport.py",
+            "line": 96
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Proposed policy: standardize on HKDF-SHA384 for new envelope KDF (matches suggested metadata); existing demo uses SHA-256 and must be versioned, not silently changed."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-hmac-sha256",
+      "name": "HMAC-SHA256",
+      "description": "Shared-secret authentication: Go<->Python bridge session assertion MAC, lease signatures (KUBONA_LEASE_HMAC_KEY), MRTR approval request-state seal, session import manifest signatures (KUBONA_IMPORT_HMAC_*), EPO OPS not used (Bearer).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "algorithmFamily": "HMAC",
+          "parameterSetIdentifier": "SHA-256",
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/cmd/kubonad/bridge_auth.go",
+            "line": 27
+          },
+          {
+            "location": "platform/bridge/server.py",
+            "line": 222
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6110
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6201
+          },
+          {
+            "location": "platform/kubona/mcp/approval.py",
+            "line": 194
+          },
+          {
+            "location": "platform/kubona/mcp/approval.py",
+            "line": 205
+          },
+          {
+            "location": "platform/core/pkg/session/migrate.go",
+            "line": 262
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Symmetric MACs are PQ-safe; security reduces to shared-secret distribution/rotation. Bridge token doubles as API token by default in compose."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-sha256",
+      "name": "SHA-256",
+      "description": "Content integrity and hash-chain digest: Go ledger chain v1/v2, Python JSONL ledger, evidence_id, job hashes, backup sidecar, artifact/manuscript hashes, session token lookup hash.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "SHA-2",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/ledger/verify.go",
+            "line": 44
+          },
+          {
+            "location": "platform/core/pkg/ledger/verify.go",
+            "line": 84
+          },
+          {
+            "location": "platform/kubona/provenance/ledger.py",
+            "line": 80
+          },
+          {
+            "location": "platform/kubona/provenance/envelope.py",
+            "line": 30
+          },
+          {
+            "location": "platform/core/pkg/mandates/mandate.go",
+            "line": 141
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 143
+          },
+          {
+            "location": "platform/core/pkg/ledger/ledger.go",
+            "line": 168
+          },
+          {
+            "location": "platform/core/cmd/kubonad/backup.go",
+            "line": 119
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Hash chains provide tamper evidence but not authenticity: commit-class events must retain signatures. v1 chain digest uses '|' concatenation; v2 commits tenant/conf/id/timestamp/canonical payload."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-sha512",
+      "name": "SHA-512 (Ed25519 internal)",
+      "description": "Configured as the SHA-512 hash for @noble/ed25519 in the browser console (not a standalone protocol hash).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "SHA-2",
+          "parameterSetIdentifier": "512",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 512,
+          "nistQuantumSecurityLevel": 5,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/console/src/lib/custody.ts",
+            "line": 2
+          },
+          {
+            "location": "platform/console/src/lib/mandates.ts",
+            "line": 2
+          },
+          {
+            "location": "platform/console/src/lib/custody.ts",
+            "line": 5
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-pbkdf2-hmac-sha256",
+      "name": "PBKDF2-HMAC-SHA256 (600,000 iterations)",
+      "description": "Passphrase KDF for the offline lab-admin Ed25519 recovery envelope (PBKDF2-SHA256 + AES-256-GCM, AAD binds tenant+public key).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "PBKDF2",
+          "parameterSetIdentifier": "HMAC-SHA256/600000",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 5
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 6
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 33
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 48
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Passphrase >=12 chars enforced; offline recovery kit JSON includes kdf/iterations metadata (algorithm-agile enough to raise iterations/rotate KDF later)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-age",
+      "name": "age v1 file encryption",
+      "description": "Optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical, not post-quantum). Backup timestamps/sha256 sidecars.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "algorithmFamily": "ChaCha20",
+          "parameterSetIdentifier": "age-v1",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/docker/backup-loop.sh",
+            "line": 41
+          },
+          {
+            "location": "platform/docker/backup-loop.sh",
+            "line": 49
+          },
+          {
+            "location": "platform/core/cmd/kubonad/offhost_drill.go",
+            "line": 124
+          },
+          {
+            "location": "platform/core/cmd/kubonad/offhost_drill.go",
+            "line": 135
+          },
+          {
+            "location": "docs/backup-restore.md",
+            "line": 39
+          },
+          {
+            "location": "platform/docker/Dockerfile.kubonad",
+            "line": 70
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:pqReplacement",
+          "value": "hybrid X25519+ML-KEM-768 envelope for backup data keys (age lacks PQ recipient today)"
+        },
+        {
+          "name": "kubona:migrationPriority",
+          "value": "P1"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Allowed to be plaintext by default in compose unless KUBONA_BACKUP_REQUIRE_ENCRYPTION=1; docs/local stack describes requiring encryption. PQ risk is key-recovery on stored backup ciphertext."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-https-go-ingress",
+      "name": "HTTP(S) ingress (kubonad)",
+      "description": "Go net/http server: loopback plaintext by default; optional --tls-cert/--tls-key via ListenAndServeTLS with nil tls.Config (Go 1.27.5 defaults). Non-loopback plaintext refused unless KUBONA_ALLOW_PLAINTEXT=1. No mTLS, no explicit CurvePreferences, no TLS version pin beyond Go defaults.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2/1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/cmd/kubonad/main.go",
+            "line": 73
+          },
+          {
+            "location": "platform/core/cmd/kubonad/main.go",
+            "line": 227
+          },
+          {
+            "location": "platform/core/cmd/kubonad/main.go",
+            "line": 459
+          },
+          {
+            "location": "platform/core/cmd/kubonad/main.go",
+            "line": 464
+          },
+          {
+            "location": "platform/console/src/lib/securityHeaders.ts",
+            "line": 9
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 216
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 245
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "hybrid-capable-by-library"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "local-http-default; TLS optional behind operator reverse proxy"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Go 1.27.5 default CurvePreferences include X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 (verified locally: Go client/server negotiated X25519MLKEM768, curveID string 'X25519MLKEM768'). If operator supplies --tls-cert, Go server uses defaults and gains hybrid kex automatically; certificate signatures remain classical. If behind an external proxy/CDN, that proxy's TLS is the boundary."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-https-go-outbound",
+      "name": "Outbound HTTPS (Go HTTP clients)",
+      "description": "LLM provider calls (OpenAI/Anthropic/Gemini/OpenRouter/xAI/Mistral/Groq/OpenCode/NVIDIA), Atlas lens/webhooks/JWKS/assets, Zenodo, Hugging Face, Lacuna, OpenBao, alerts. Go http.Transport with default TLS config (no TLSClientConfig override); ValidateEndpointURL enforces https for non-local and loopback-only http; same-origin redirects; air-gap/cloud opt-in dial guard.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2/1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/llm/wire.go",
+            "line": 315
+          },
+          {
+            "location": "platform/core/pkg/llm/endpoint.go",
+            "line": 73
+          },
+          {
+            "location": "platform/core/pkg/llm/config.go",
+            "line": 502
+          },
+          {
+            "location": "platform/core/pkg/api/observatory_lens.go",
+            "line": 137
+          },
+          {
+            "location": "platform/core/pkg/api/observatory_webhooks.go",
+            "line": 59
+          },
+          {
+            "location": "platform/core/pkg/publish/publish.go",
+            "line": 74
+          },
+          {
+            "location": "platform/core/pkg/hf/hub.go",
+            "line": 113
+          },
+          {
+            "location": "platform/core/pkg/literature/lacuna.go",
+            "line": 38
+          },
+          {
+            "location": "platform/core/pkg/vault/broker.go",
+            "line": 54
+          },
+          {
+            "location": "platform/core/pkg/alerts/alerts.go",
+            "line": 37
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "hybrid-capable-by-library"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "depends-on-peer-support"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Go 1.27 default TLS offers X25519MLKEM768/SecP256r1MLKEM768/SecP384r1MLKEM1024 to every HTTPS peer, but the peer must select hybrid. Record per-provider negotiated group via CBOM/telemetry. Alerts webhook uses http.DefaultClient and an unvalidated operator URL (http permitted)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-https-python-outbound",
+      "name": "Outbound HTTPS (Python httpx/SDKs/urllib)",
+      "description": "Quantum provider SDKs (qiskit-ibm-runtime, pytket-quantinuum, pyquil, dimod, etc.), LLM openai-compat/ollama (local HTTP), Hugging Face, OpenBao, Lacuna, EPO OPS, Zenodo, Atlas? (Go only), urllib core API calls. httpx defaults / urllib default context verify certs; several local endpoints use http:// explicitly.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2/1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/secrets.py",
+            "line": 94
+          },
+          {
+            "location": "platform/kubona/secrets.py",
+            "line": 120
+          },
+          {
+            "location": "platform/kubona/llm/openai_compat.py",
+            "line": 25
+          },
+          {
+            "location": "platform/kubona/llm/ollama.py",
+            "line": 22
+          },
+          {
+            "location": "platform/kubona/mesh/hf_hub.py",
+            "line": 196
+          },
+          {
+            "location": "platform/kubona/intelligence/patents.py",
+            "line": 120
+          },
+          {
+            "location": "platform/kubona/literature/lacuna.py",
+            "line": 230
+          },
+          {
+            "location": "platform/kubona/providers/qiskit_provider.py",
+            "line": 515
+          },
+          {
+            "location": "platform/kubona/providers/tket_provider.py",
+            "line": 152
+          },
+          {
+            "location": "platform/docker/Dockerfile.bridge",
+            "line": 17
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 260
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "depends-on-python-openssl-and-peer"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "needs verification in image"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Python 3.11-slim-bookworm links Debian OpenSSL (likely 3.0.x, no ML-KEM); cryptography 50.0.2 provides PQ primitives but httpx TLS uses the linked OpenSSL. Bridge image must be rebuilt on a distro/OpenSSL with ML-KEM (e.g. trixie/OpenSSL 3.5) or use a PQ TLS library. local http:// to Ollama/LM Studio/Stratus is loopback or host-gateway and outside container trust boundary."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-local-http-console",
+      "name": "Console <-> kubonad local HTTP + session cookie",
+      "description": "Browser fetch to http://localhost:8080 / 127.0.0.1 (compose publishes only loopback); httpOnly SameSite=Lax kubona_session cookie (32-byte random token; SHA-256 hash in SQLite); CSRF Origin/Sec-Fetch-Site checks; CORS allowlist; Axis CSP; HSTS only when non-local API URL; browser HTTP is plaintext on loopback. No WebSocket (SSE only) found in code.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "not used on loopback"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/console/src/lib/api.ts",
+            "line": 15
+          },
+          {
+            "location": "platform/console/src/lib/api.ts",
+            "line": 112
+          },
+          {
+            "location": "platform/console/src/lib/api.ts",
+            "line": 125
+          },
+          {
+            "location": "platform/console/src/lib/useSessionStream.ts",
+            "line": 1
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 38
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 143
+          },
+          {
+            "location": "platform/console/next.config.ts",
+            "line": 45
+          },
+          {
+            "location": "platform/console/src/lib/securityHeaders.ts",
+            "line": 9
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 245
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "loopback-plaintext-by-design"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "local-private"
+        },
+        {
+          "name": "kubona:note",
+          "value": "No TLS in supported local compose path; confidentiality relies on host/loopback/SSH tunnel/WireGuard/Tailscale. For remote browser access over HTTPS, TLS is terminated by operator proxy with hybrid-capable stack; browsers already offer X25519MLKEM768. Session cookie/token is opaque-ish random bearer (PQ-safe primitive); CSRF/origin checks present. No WebSocket usage found; SSE fetch over same HTTP path."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-grpc-uds-bridge",
+      "name": "Go <-> Python gRPC bridge over Unix domain socket",
+      "description": "Production transport is UDS-exclusive, grpc.WithTransportCredentials(insecure.NewCredentials()); every RPC carries Bearer KUBONA_BRIDGE_TOKEN and HMAC-SHA256 session assertion over session_id, ceiling, spent, tenant, verified. Dev/CI loopback TCP allowed with token; non-loopback refused without token.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "gRPC/HTTP2 over UDS"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/cmd/kubonad/main.go",
+            "line": 366
+          },
+          {
+            "location": "platform/core/cmd/kubonad/bridge_auth.go",
+            "line": 27
+          },
+          {
+            "location": "platform/bridge/server.py",
+            "line": 222
+          },
+          {
+            "location": "platform/bridge/server.py",
+            "line": 368
+          },
+          {
+            "location": "platform/bridge/server.py",
+            "line": 3238
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 61
+          },
+          {
+            "location": "platform/docker/Dockerfile.bridge",
+            "line": 107
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "no-wire-crypto-uds-boundary"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "deployed-uds"
+        },
+        {
+          "name": "kubona:note",
+          "value": "No TLS between kubonad and bridge; trust is OS filesystem permissions on shared volume + shared bearer + HMAC. That is acceptable local-only if volume access is restricted to UID 1000; no per-tenant channel binding. PQ concern: token/HMAC symmetric are PQ-safe, but a future remote/mTLS bridge needs hybrid TLS."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-mcp-http-gateway",
+      "name": "MCP/HTTP gateway (Python, :8123)",
+      "description": "Starlette/uvicorn serving /rpc (plain bearer or optional hybrid envelope) and /mcp streamable HTTP (bearer + DNS rebinding protection). Production compose command `kubona.run serve-gateway` passes secure_session=None, so hybrid envelope mode is NOT active; HTTP plaintext on 127.0.0.1:8123.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "none (plain HTTP loopback)"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/run.py",
+            "line": 97
+          },
+          {
+            "location": "platform/kubona/mcp/http_gateway.py",
+            "line": 96
+          },
+          {
+            "location": "platform/kubona/mcp/http_gateway.py",
+            "line": 167
+          },
+          {
+            "location": "platform/kubona/mcp/http_gateway.py",
+            "line": 246
+          },
+          {
+            "location": "platform/kubona/console_api.py",
+            "line": 884
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 333
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 370
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "plain-http-loopback; hybrid-demo-not-wired"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "local-private"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Production auth is EdDSA OAuth2 JWT (classical) or static KUBONA_API_TOKEN; no TLS listener in code. Remote exposure requires TLS proxy. The hybrid envelope path works only when constructed with a session in tests."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-openbao-http",
+      "name": "OpenBao/Vault HTTP API (loopback/profile)",
+      "description": "Go vault client/broker and Python OpenBaoSecretSource call BAO_ADDR/KUBONA_OPENBAO_ADDR over http:// by default in compose/docs (loopback 127.0.0.1 or compose network openbao:8200); AppRole login, X-Vault-Token, KV-v2; prod profile docs require mounting cert/key for non-loopback TLS or SSH/WireGuard tunnel.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "optional/operator-configured"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/secrets.py",
+            "line": 94
+          },
+          {
+            "location": "platform/kubona/secrets.py",
+            "line": 120
+          },
+          {
+            "location": "platform/core/pkg/vault/broker.go",
+            "line": 54
+          },
+          {
+            "location": "platform/core/pkg/vault/client.go",
+            "line": 92
+          },
+          {
+            "location": "platform/docker/docker-compose.vault.yml",
+            "line": 1
+          },
+          {
+            "location": "docs/openbao-production.md",
+            "line": 60
+          },
+          {
+            "location": "docs/openbao-production.md",
+            "line": 65
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "loopback-http-default; tls-operator"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "opt-in-profile"
+        },
+        {
+          "name": "kubona:note",
+          "value": "OpenBao stores provider credentials and lease secrets. Dev compose file is DEV ONLY with hardcoded root token. Production profile listener is loopback; non-loopback must terminate TLS."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-ssh-operator-access",
+      "name": "SSH tunnel / operator access (OpenSSH)",
+      "description": "Documented remote-access path: `ssh -L 3000:127.0.0.1:3000 -L 8080:127.0.0.1:8080 user@host`; local environment OpenSSH 10.6p1 defaults to mlkem768x25519-sha256 first. Not part of compose runtime.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "ssh",
+          "version": "OpenSSH 10.x"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 9
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 15
+          },
+          {
+            "location": "docs/local-deployment.md",
+            "line": 1
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "hybrid-by-openssh-default"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "operator-dependency"
+        },
+        {
+          "name": "kubona:note",
+          "value": "OpenSSH 10.0+ defaults to hybrid mlkem768x25519-sha256; verified local `ssh -G` lists mlkem768x25519-sha256 first. Host key signatures remain classical (ssh-ed25519/rsa) until PQ SSH certs mature."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-oauth-jwt-eddsa",
+      "name": "Kubona HTTP bearer JWT (EdDSA)",
+      "description": "Hand-rolled JWT-style token issuer: header {alg:EdDSA,typ:JWT}, payload iss/aud/sub/role/scopes/tenant/iat/nbf/exp; Ed25519 signature; MAX_TTL_S=900; alg/iss/aud checked; issuer key persisted PEM unencrypted at state/signing-key.pem. Used by MCP gateway OAuth2AccessTokenProvider.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "EdDSA JWT profile"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 45
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 73
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 116
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 143
+          },
+          {
+            "location": "platform/kubona/config.py",
+            "line": 84
+          },
+          {
+            "location": "platform/kubona/mcp/http_gateway.py",
+            "line": 44
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "classical-signature"
+        },
+        {
+          "name": "kubona:migrationPriority",
+          "value": "P2"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Self-contained bearer tokens with EdDSA. RFC 9964 (May 2026) registers ML-DSA for JOSE/COSE; composite ML-DSA JOSE draft is -07 (Nov 2026, not RFC). Short-term: move agents to opaque server-side tokens (hashed lookup) or add ML-DSA-65 claim/signature as verifiable migration."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-ucan-grants",
+      "name": "UCAN 1.0 delegation chains + tenant grant signatures",
+      "description": "Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key), attenuated offline up to 90d; separate admin-signed Ed25519 tenant_grants rows (grant|source|target|scopes|expiry) mirrored byte-identically in Go and Python.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "UCAN 1.0"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/grants/grants.go",
+            "line": 14
+          },
+          {
+            "location": "platform/core/pkg/grants/grants.go",
+            "line": 115
+          },
+          {
+            "location": "platform/core/pkg/tenants/grants.go",
+            "line": 185
+          },
+          {
+            "location": "platform/kubona/security/tenant.py",
+            "line": 180
+          },
+          {
+            "location": "platform/core/pkg/api/grants.go",
+            "line": 70
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "classical-signature"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Signatures are Ed25519 only. UCAN envelope encoding is fixed to Ed25519 DID keys; algorithm-agile migration would need a v2 grant proof carrying both algorithms (composite / dual signature) and verifier accepting either during transition."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-standard-webhooks-ed25519",
+      "name": "Atlas Standard Webhooks (v1a Ed25519)",
+      "description": "Public POST /api/observatory/webhooks verifies webhook-id/webhook-timestamp/webhook-signature (v1a, Ed25519) over '{id}.{timestamp}.{raw body}' against cached JWKS (24h cache, HTTPS fetch, refetch once on failure); 300s replay tolerance. Signature IS authentication.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "Standard Webhooks v1a"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/api/observatory_webhooks.go",
+            "line": 45
+          },
+          {
+            "location": "platform/core/pkg/api/observatory_webhooks.go",
+            "line": 94
+          },
+          {
+            "location": "platform/core/pkg/api/observatory_webhooks.go",
+            "line": 122
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 294
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "depends-on-atlas-jwks"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Third-party boundary: Kubona cannot force Atlas to adopt ML-DSA JWKS; keep Ed25519 verification until provider offers composite/PQ, monitor JWKS keys, pin expected alg/kty and record in CBOM."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-proto-x402-payment",
+      "name": "x402 payment receipts (Ed25519)",
+      "description": "Optional A2A/x402 rail: 402 challenge with 5-min TTL; payer signs sha256(challenge payload) with Ed25519; single-use authorize/settle state machine; settlement reference is local simulated hash (not on-chain).",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "x402-style"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/cost/payment.go",
+            "line": 74
+          },
+          {
+            "location": "platform/core/pkg/cost/payment.go",
+            "line": 223
+          },
+          {
+            "location": "platform/core/pkg/cost/payment.go",
+            "line": 233
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 7963
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "classical-signature"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Payer Ed25519 authorization; no PQ signature or hybrid. Off by default in production (KUBONA_A2A_ENABLED)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-tenant-admin-key",
+      "name": "Lab tenant admin Ed25519 keypair",
+      "description": "Per-lab root identity. Public key hex stored in tenants.admin_pubkey_hex; private key minted in browser as non-extractable WebCrypto Ed25519 CryptoKey in IndexedDB (dev/tests: noble memory fallback), exported only for encrypted offline recovery. Signs login challenge, mandates, admin actions, discovery/manuscript signoffs.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ed25519",
+          "format": "browser CryptoKey (non-extractable) / 32-byte public hex",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/console/src/lib/custody.ts",
+            "line": 56
+          },
+          {
+            "location": "platform/console/src/lib/custody.ts",
+            "line": 66
+          },
+          {
+            "location": "platform/console/src/lib/custody.ts",
+            "line": 189
+          },
+          {
+            "location": "platform/core/pkg/tenants/tenants.go",
+            "line": 207
+          },
+          {
+            "location": "platform/core/pkg/tenants/tenants.go",
+            "line": 233
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 285
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Non-extractable browser custody is good classical hygiene; Ed25519 signature is quantum-forgeable. Account recovery envelope uses PBKDF2/AES-GCM (PQ-safe symmetric). Migration: add ML-DSA-65 keypair in custody and hybrid sign/verify; keep Ed25519 until both accepted then retire."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-tenant-member-key",
+      "name": "Lab member Ed25519 identity keys",
+      "description": "Additional member identities per lab (roles owner|admin|reviewer|researcher|viewer) with pubkey_hex in tenant_members; login via same Ed25519 challenge; revoking member invalidates sessions.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ed25519",
+          "format": "hex public key",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/tenants/members.go",
+            "line": 3
+          },
+          {
+            "location": "platform/core/pkg/tenants/members.go",
+            "line": 46
+          },
+          {
+            "location": "platform/core/pkg/tenants/members.go",
+            "line": 99
+          },
+          {
+            "location": "platform/core/pkg/tenants/members.go",
+            "line": 116
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Same Ed25519-only auth as admin; no PQ key field."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-reviewer-key",
+      "name": "Reviewer / server Ed25519 signing seed",
+      "description": "KUBONA_REVIEWER_PRIVKEY_HEX (32-byte seed or 64-byte key, hex) loaded into Server.signerPrivKey and tenantMgr signer; signs mandates, ledger commit events, mission reports, manuscript signoffs, workflow approvals. Dev allows ephemeral generated key unless production/require; KUBONA_ALLOW_EPHEMERAL_SIGNER=1 override.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ed25519",
+          "format": "hex env seed",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 225
+          },
+          {
+            "location": "platform/core/cmd/kubonad/keygen.go",
+            "line": 18
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 433
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 450
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 1938
+          },
+          {
+            "location": "platform/core/pkg/ledger/ledger.go",
+            "line": 1194
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Env-only seed; no KMS/HSM; no key ID/alg field in signed ledger payloads (signature_domain/signer_pubkey only). Ephemeral fallback must be disabled in production. Migration: wrap in signing service/kubona.crypto, add ML-DSA-65 key and dual signatures with algorithm metadata."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-result-signing-key",
+      "name": "Job result signing key (Ed25519)",
+      "description": "KUBONA_RESULT_SIGNING_KEY_HEX, fallback KUBONA_REVIEWER_PRIVKEY_HEX; signs job_settled ledger events and emits result receipt 'algorithm: ed25519'.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ed25519",
+          "format": "hex env seed",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/jobs/jobs.go",
+            "line": 201
+          },
+          {
+            "location": "platform/core/pkg/jobs/jobs.go",
+            "line": 1334
+          },
+          {
+            "location": "platform/core/pkg/jobs/jobs.go",
+            "line": 1343
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Receipts remain hash-chained but signed=false when no key; production should require key and add ML-DSA-65 signature to run manifests."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-oauth-issuer-key",
+      "name": "OAuth2/JWT issuer Ed25519 private key",
+      "description": "Persisted PEM (PKCS8, NoEncryption) at state_root/signing-key.pem, mode inherited from umask; auto-generated once, reused across restarts; issues EdDSA JWTs (max 900s).",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ed25519",
+          "format": "PKCS8 PEM (unencrypted)",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 45
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 55
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 63
+          },
+          {
+            "location": "platform/kubona/config.py",
+            "line": 84
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Unencrypted key file in state root; file perms not explicitly 0600 in code (parent dirs may be umask). Bearer tokens are self-contained EdDSA; opaque random tokens with server-side hash lookup are simpler PQ-safe alternative for agents."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-pqc-recipient-key",
+      "name": "ML-KEM-768 recipient keypair (mandate envelope)",
+      "description": "64-byte ML-KEM-768 seed persisted at KUBONA_PQC_KEY_PATH or <state_dir>/pqc_recipient_key.bin, chmod 0600, generated on first use; fallback to ephemeral keypair with warning on persistence failure. Public key/fingerprint served at GET /api/mandates/pqc-key; private key decrypts POST /api/mandates/pqc-verify envelopes.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ml-kem-768",
+          "format": "raw 64-byte seed (chmod 0600) / ephemeral fallback",
+          "size": 64
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 385
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6817
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6839
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 7570
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc.go",
+            "line": 62
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-resistant"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Hostile/legacy details: key file is raw unencrypted seed; ephemeral fallback silently breaks persisted envelopes across restart; no kid/rotation; envelope mixes ML-KEM-only (not X25519 hybrid) and inner Ed25519 mandate remains classical. Export key into kubona.crypto key registry with kid, alg, encrypted-at-rest seed and rotation."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-api-token",
+      "name": "Static API/console/bridge shared bearer tokens",
+      "description": "KUBONA_API_TOKEN (Go edge + Python _ApiTokenBridgeAuth), KUBONA_CONSOLE_TOKEN (Python console_api; dev-token fallback outside production), KUBONA_BRIDGE_TOKEN (Go<->Python gRPC bearer + HMAC session assertion; compose defaults to KUBONA_API_TOKEN). Constant-time compare; static until operator rotates env.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "state": "active",
+          "format": "env string"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 366
+          },
+          {
+            "location": "platform/core/pkg/api/edge_auth.go",
+            "line": 62
+          },
+          {
+            "location": "platform/kubona/config.py",
+            "line": 63
+          },
+          {
+            "location": "platform/kubona/console_api.py",
+            "line": 48
+          },
+          {
+            "location": "platform/kubona/mcp/http_gateway.py",
+            "line": 44
+          },
+          {
+            "location": "platform/bridge/server.py",
+            "line": 3182
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 67
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-shared-secret-pq-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Symmetric tokens are not broken by Shor, but are long-lived shared secrets with coarse blast radius and no per-agent identity/expiry/revocation. Opaque per-agent tokens with hashed server-side lookup, scopes and TTL is the recommended first auth migration."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-lease-hmac-key",
+      "name": "Vault lease HMAC key",
+      "description": "KUBONA_LEASE_HMAC_KEY (>=32 chars) signs vault lease issuance tuple scope:lease_id:expires_at with HMAC-SHA256; missing/short key refuses lease issuance (503).",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-hmac-sha256",
+          "format": "env string"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6182
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6201
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 6203
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "HMAC-SHA256 is PQ-safe; no rotation/key-id support. Lease secrets themselves live in OpenBao KV-v2 or are refused when durable registry has no broker."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-llm-api-keys",
+      "name": "LLM provider API keys (at rest)",
+      "description": "Saved provider keys in SQLite llm_settings JSON, sealed with AES-256-GCM under KUBONA_SECRET_KEY (32-byte hex/base64) with 'enc:v1:' prefix; plaintext fallback only outside production + warning; kubonad seal-secrets migrates; preflight audits. Env-only keys never enter ledger. Python settings.json stores llm_api_key plaintext locally.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "credential",
+          "state": "active",
+          "algorithmRef": "crypto-alg-aes-256-gcm",
+          "format": "enc:v1:base64(nonce||ciphertext+tag) in SQLite; plaintext in Python settings.json"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/llm/secretbox.go",
+            "line": 20
+          },
+          {
+            "location": "platform/core/pkg/llm/secretbox.go",
+            "line": 47
+          },
+          {
+            "location": "platform/core/pkg/llm/secretbox.go",
+            "line": 81
+          },
+          {
+            "location": "platform/core/pkg/llm/config.go",
+            "line": 765
+          },
+          {
+            "location": "platform/core/pkg/llm/config.go",
+            "line": 826
+          },
+          {
+            "location": "platform/core/cmd/kubonad/seal_secrets.go",
+            "line": 18
+          },
+          {
+            "location": "platform/core/cmd/kubonad/preflight.go",
+            "line": 171
+          },
+          {
+            "location": "platform/kubona/settings.py",
+            "line": 142
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "AES-256-GCM wrapping is PQ-safe for confidentiality, but KUBONA_SECRET_KEY is a static env key with no KMS envelope/rotation. Add kid/alg metadata and key rotation; unify Python settings path so no plaintext llm_api_key remains."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-quantum-provider-creds",
+      "name": "Quantum provider credentials & leases",
+      "description": "IBM/Quantinuum/Rigetti/IonQ/D-Wave tokens via KUBONA_{PROVIDER}_{KEY} env or OpenBao KV-v2 secret/data/quantum/<slug> (AppRole login, X-Vault-Token); vault leases short-lived single-use with optional OpenBao broker; sent to providers over SDK HTTPS.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "credential",
+          "state": "active",
+          "format": "env or OpenBao KV-v2"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/secrets.py",
+            "line": 24
+          },
+          {
+            "location": "platform/kubona/secrets.py",
+            "line": 59
+          },
+          {
+            "location": "platform/kubona/providers/qiskit_provider.py",
+            "line": 582
+          },
+          {
+            "location": "platform/kubona/providers/tket_provider.py",
+            "line": 51
+          },
+          {
+            "location": "platform/kubona/providers/ionq_provider.py",
+            "line": 33
+          },
+          {
+            "location": "platform/kubona/providers/pyquil_provider.py",
+            "line": 41
+          },
+          {
+            "location": "platform/kubona/providers/annealing_provider.py",
+            "line": 38
+          },
+          {
+            "location": "platform/core/pkg/vault/broker.go",
+            "line": 30
+          },
+          {
+            "location": "platform/docker/compose.prod.yml",
+            "line": 75
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "credential-transport-depends-on-provider-tls"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Provider boundary: cannot control IBM/Quantinuum/Rigetti TLS; Python bridge OpenSSL version determines client PQ support. Tokens are long-lived static credentials (IBM token etc.), not short-lived scoped per-job credentials where provider supports it. Minimize metadata sent; lease-based short-lived creds are the right pattern."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-session-cookie-token",
+      "name": "Operator session token (cookie)",
+      "description": "32 random bytes hex; only SHA-256 hash stored in auth_sessions.token_hash; httpOnly SameSite=Lax cookie kubona_session, default TTL 12h (KUBONA_SESSION_TTL), Secure via TLS or KUBONA_COOKIE_SECURE; revoked on logout/admin rotation/member revoke.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "state": "active",
+          "algorithmRef": "crypto-alg-sha256",
+          "format": "hex token in HttpOnly cookie; SHA-256 hash in SQLite",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 38
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 122
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 143
+          },
+          {
+            "location": "platform/core/pkg/api/auth_session.go",
+            "line": 180
+          },
+          {
+            "location": "platform/core/pkg/api/server.go",
+            "line": 816
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Opaque random token + server-side hashed lookup is the recommended PQ-safe auth pattern; keep. Session TTL 12h is long; consider shorter + re-auth for high-value ops."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-recovery-envelope",
+      "name": "Encrypted offline recovery kit",
+      "description": "Browser-downloaded JSON {version, tenant_id, public_key_hex, kdf:'PBKDF2-SHA256', iterations:600000, salt, iv, ciphertext, created_at}; AES-256-GCM AAD 'kubona-recovery-v1|tenant|pubkey'; passphrase >=12 chars.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "seed",
+          "state": "active",
+          "algorithmRef": "crypto-alg-pbkdf2-hmac-sha256",
+          "format": "JSON envelope (encrypted PKCS8 Ed25519 private key)"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 8
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 44
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 45
+          },
+          {
+            "location": "platform/console/src/lib/recovery.ts",
+            "line": 84
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Good algorithm identifiers in envelope (version/kdf/iterations), but recovery only restores Ed25519 key (quantum-vulnerable identity). Long-lived archives should add SLH-DSA signing key recovery in future."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-backup-age-key",
+      "name": "Backup age recipient/identity (X25519)",
+      "description": "age public recipient configured for backup-loop; identity file kept offline (~/.kubona/backup-age.key, 0600) and never mounted in daemon; optional plaintext backup if recipient unset and REQUIRE_ENCRYPTION=0.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-x25519",
+          "format": "age X25519 recipient (age1...) / identity file",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/docker/backup-loop.sh",
+            "line": 14
+          },
+          {
+            "location": "platform/docker/backup-loop.sh",
+            "line": 41
+          },
+          {
+            "location": "platform/core/cmd/kubonad/offhost_drill.go",
+            "line": 31
+          },
+          {
+            "location": "docs/backup-restore.md",
+            "line": 45
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Long-term backup confidentiality is directly exposed to harvest-now-decrypt-later if backup contains sensitive results/manuscripts. Replace recipient wrapping with hybrid X25519+ML-KEM-768 envelope in kubona.crypto; keep age for legacy decrypt."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-material-python-agent-keys",
+      "name": "Python identity registry & spend delegation keys",
+      "description": "IdentityRegistry JSON: Ed25519 pubkeys for users/agents + delegation records; create_identity outputs unencrypted PKCS8 PEM; SpendDelegationManager uses PyNaCl Ed25519 32-byte seed persisted mandates JSON; OAuth signing key separate. Audit negative_results/claims use Ed25519 signatures too.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "state": "active",
+          "algorithmRef": "crypto-alg-ed25519",
+          "format": "PEM/hex/JSON records",
+          "size": 32
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/kubona/identity/registry.py",
+            "line": 50
+          },
+          {
+            "location": "platform/kubona/identity/registry.py",
+            "line": 142
+          },
+          {
+            "location": "platform/kubona/governance/delegation.py",
+            "line": 81
+          },
+          {
+            "location": "platform/kubona/cost/mandate.py",
+            "line": 24
+          },
+          {
+            "location": "platform/kubona/ledger/negative_results.py",
+            "line": 89
+          },
+          {
+            "location": "platform/kubona/qec/claims.py",
+            "line": 46
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-vulnerable"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Agent principal/owner delegation is Ed25519; some private keys stored unencrypted PEM in state/JSON. Agent identities need short-lived scoped credentials; migrate to opaque tokens + ML-DSA hybrid proof for self-contained delegation."
+        }
+      ]
+    }
+  ]
+}

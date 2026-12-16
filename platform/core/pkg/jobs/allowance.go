@@ -9,9 +9,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 	"github.com/mainza-ai/kubona/core/pkg/rates"
@@ -75,6 +77,29 @@ func (r *Runner) planRunAllowance(tenantID, sessionID, jobType string, p *circui
 	if a.TenantID != tenantID || a.SessionID != sessionID {
 		return fmt.Errorf("run allowance %s is scoped to another tenant/session: refused", p.RunAllowanceID)
 	}
+	// B-08: admission is the enforcement point — never trust a stored row
+	// without re-verifying its signature over the canonical scope digest and
+	// binding the signer to a trusted tenant-admin/reviewer key.
+	scopeCanonical, serr := a.Scope().Canonical()
+	if serr != nil {
+		return fmt.Errorf("run allowance scope canonicalization failed: refused")
+	}
+	wantDigest := "sha256:" + hex.EncodeToString(func() []byte { d := sha256.Sum256(scopeCanonical); return d[:] }())
+	if !strings.EqualFold(a.ScopeDigest, wantDigest) {
+		return fmt.Errorf("run allowance %s scope digest does not match its fields: refused", p.RunAllowanceID)
+	}
+	pub, perr := hex.DecodeString(strings.TrimSpace(a.SignerPubkeyHex))
+	sig, sgerr := hex.DecodeString(strings.TrimSpace(a.SignatureHex))
+	if perr != nil || sgerr != nil || len(pub) != 32 || len(sig) != 64 ||
+		kcrypto.VerifyLegacyEd25519(pub, scopeCanonical, sig) != nil {
+		return fmt.Errorf("run allowance %s signature does not verify the canonical scope: refused", p.RunAllowanceID)
+	}
+	if !r.allowanceSignerTrusted(tenantID, a.SignerPubkeyHex) {
+		return fmt.Errorf("run allowance %s signer is not a trusted tenant admin or reviewer key: refused", p.RunAllowanceID)
+	}
+	if strings.TrimSpace(a.Nonce) == "" {
+		return fmt.Errorf("run allowance %s nonce missing: refused", p.RunAllowanceID)
+	}
 	if a.Status != "active" {
 		return fmt.Errorf("run allowance %s is %s: refused", p.RunAllowanceID, a.Status)
 	}
@@ -129,6 +154,43 @@ func containsString(values []string, want string) bool {
 		if strings.EqualFold(strings.TrimSpace(value), want) {
 			return true
 		}
+	}
+	return false
+}
+
+// allowanceSignerTrusted binds the stored signer to the current tenant admin
+// key or an explicitly configured reviewer/trusted key. In production an
+// unbound signer fails closed.
+func (r *Runner) allowanceSignerTrusted(tenantID, signerHex string) bool {
+	signer := strings.ToLower(strings.TrimSpace(signerHex))
+	if signer == "" {
+		return false
+	}
+	trusted := false
+	if r.ledger != nil && r.ledger.DB() != nil {
+		var admin string
+		err := r.ledger.DB().QueryRow(`SELECT COALESCE(admin_pubkey_hex, '') FROM tenants WHERE id = ?`, tenantID).Scan(&admin)
+		if err == nil && strings.TrimSpace(admin) != "" {
+			if strings.EqualFold(strings.TrimSpace(admin), signer) {
+				return true
+			}
+			trusted = true // tenant exists with a different admin key
+		}
+	}
+	for _, envName := range []string{"KUBONA_REVIEWER_PUBKEY_HEX"} {
+		if strings.EqualFold(strings.TrimSpace(os.Getenv(envName)), signer) {
+			return true
+		}
+	}
+	for _, k := range strings.Split(os.Getenv("KUBONA_TRUSTED_PUBKEYS"), ",") {
+		if strings.EqualFold(strings.TrimSpace(k), signer) {
+			return true
+		}
+	}
+	// No tenant admin key exists at all (legacy/dev tenant): allow only
+	// outside production so real deployments require an anchor.
+	if !trusted && os.Getenv("KUBONA_ENV") != "production" {
+		return true
 	}
 	return false
 }

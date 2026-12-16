@@ -44,9 +44,11 @@
 # Complies with the hardened sandbox profile: unprivileged user, read-only
 # root at runtime (caller passes --read-only), no network at runtime.
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ARG TARGETARCH
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
 ARG LEAN_VERSION=4.34.1
 # GitHub release asset digests for lean-4.34.1-linux{,_aarch64}.tar.zst.
 ARG LEAN_LINUX_AMD64_SHA256=47bf4bbd78f70c2e9670598ab7124d92b6efb7330ff33e5fbb4030f6fd72e4e4
@@ -63,6 +65,8 @@ LABEL maintainer="Kubona Systems Maintainer <team@kubona.org>"
 LABEL org.opencontainers.image.title="kubona-lean"
 LABEL org.opencontainers.image.description="Pinned Lean 4.34.1 comparator sandbox for proof verification"
 LABEL org.opencontainers.image.version="${LEAN_VERSION}"
+LABEL org.opencontainers.image.revision="${COMMIT}"
+LABEL org.opencontainers.image.created="${BUILT_AT}"
 LABEL org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
 
 ENV MALLOC_ARENA_MAX=2 \

@@ -3,10 +3,16 @@
 
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
+ARG VERSION=1.2.0
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
 LABEL maintainer="Kubona Systems Maintainer <team@kubona.org>"
 LABEL org.opencontainers.image.title="kubona-quantum-runner"
 LABEL org.opencontainers.image.description="Hardened, unprivileged sandbox runner for autonomous quantum research"
-LABEL org.opencontainers.image.version="1.2.0"
+LABEL org.opencontainers.image.version="${VERSION}"
+LABEL org.opencontainers.image.revision="${COMMIT}"
+LABEL org.opencontainers.image.created="${BUILT_AT}"
+LABEL org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
 
 # Prevent Python from writing .pyc files and enable unbuffered output
 ENV PYTHONDONTWRITEBYTECODE=1 \

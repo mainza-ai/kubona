@@ -1,5 +1,5 @@
-version: '3.8'
-
+# Optional dormant pgvector/Hindsight memory sidecar. Export POSTGRES_PASSWORD
+# before `docker compose up` (no committed default; compose refuses without it).
 services:
   kubona-pgvector:
     image: pgvector/pgvector:pg16
@@ -9,6 +9,8 @@ services:
       POSTGRES_USER: kubona
       # R6: no committed secrets — the operator exports POSTGRES_PASSWORD
       # before `docker compose up`; compose refuses to start without it.
+      # Example: POSTGRES_PASSWORD="$(openssl rand -hex 24)" docker compose \
+      #   -f platform/docker/docker-compose.hindsight.yml up -d
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD before starting the pgvector sidecar}
     ports:
       - "127.0.0.1:5432:5432"

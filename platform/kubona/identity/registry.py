@@ -64,7 +64,11 @@ class IdentityRegistry:
         if self.path.exists():
             data = json.loads(self.path.read_text())
             self._principals = {k: Identity(**v) for k, v in data.get("principals", {}).items()}
-            self._delegations = {k: Delegation(**v) for k, v in data.get("delegations", {}).items()}
+            self._delegations = {}
+            for k, v in data.get("delegations", {}).items():
+                if isinstance(v.get("scopes"), list):
+                    v = {**v, "scopes": tuple(v["scopes"])}
+                self._delegations[k] = Delegation(**v)
 
     def _save(self) -> None:
         data = {
@@ -77,7 +81,15 @@ class IdentityRegistry:
     def register(self, sub: str, kind: str, pubkey_hex: str, owner: str | None = None) -> Identity:
         with exclusive(self.path):
             self._load()
+            existing = self._principals.get(sub)
             p = Identity(sub=sub, kind=kind, pubkey_hex=pubkey_hex, owner=owner)
+            if existing is not None:
+                # Registration is not an unauthenticated overwrite primitive;
+                # identical re-register is idempotent, any change must go
+                # through an explicit key-rotation admin path.
+                if existing == p:
+                    return existing
+                raise ValueError(f"identity {sub!r} already registered with different attributes")
             self._principals[sub] = p
             self._save()
             return p
@@ -93,8 +105,15 @@ class IdentityRegistry:
                  expires_at: float | None = None) -> Delegation:
         with exclusive(self.path):
             self._load()
-            if self.get(owner) is None or self.get(agent) is None:
+            op, ap = self.get(owner), self.get(agent)
+            if op is None or ap is None:
                 raise KeyError("owner and agent must both be registered")
+            if op.kind != "user":
+                raise ValueError("delegation owner must be a user identity")
+            if ap.kind != "agent":
+                raise ValueError("delegation target must be an agent identity")
+            if ap.owner is not None and ap.owner != owner:
+                raise ValueError("agent is owned by another principal: refusing delegation")
             d = Delegation(delegation_id=f"{owner}:{agent}", owner=owner, agent=agent,
                            scopes=scopes, issued_at=time.time(), expires_at=expires_at)
             self._delegations[d.delegation_id] = d
@@ -120,11 +139,15 @@ class IdentityRegistry:
 
     def access(self, agent: str) -> tuple[str, ...] | None:
         """Effective scopes for an agent via a live owner delegation."""
+        # Reload so a revocation written by another process/policy engine is
+        # observed immediately (no stale in-memory authorization cache).
+        if self.path.exists():
+            self._load()
         p = self.get(agent)
         if p is None or p.kind != "agent" or p.owner is None:
             return None
         d = self._delegations.get(f"{p.owner}:{agent}")
-        return d.scopes if d is not None and d.is_live() else None
+        return tuple(d.scopes) if d is not None and d.is_live() else None
 
     def verify_signature(self, sub: str, message: bytes, signature: bytes) -> bool:
         p = self.get(sub)

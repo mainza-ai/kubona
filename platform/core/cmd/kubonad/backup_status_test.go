@@ -98,3 +98,14 @@ func TestBackupStatusEnforcesDeclaredEncryption(t *testing.T) {
 		t.Fatalf("encrypted backup failed under the requirement: exit %d", code)
 	}
 }
+
+func TestBackupStatusPlaintextWaiverAllowsPlaintext(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	touchBackup(t, dir, "kubona.db.backup-"+now.Format("20060102T150405Z"))
+	t.Setenv("KUBONA_BACKUP_REQUIRE_ENCRYPTION", "1")
+	t.Setenv("KUBONA_BACKUP_PLAINTEXT_ACK", "1")
+	if code := runBackupStatus([]string{"--dir", dir}); code != 0 {
+		t.Fatalf("explicit plaintext waiver must allow plaintext backup: exit %d", code)
+	}
+}

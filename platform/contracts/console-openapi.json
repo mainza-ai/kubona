@@ -7514,10 +7514,25 @@
           "single_lab": {
             "type": "boolean"
           },
+          "single_lab_declared": {
+            "type": "boolean"
+          },
+          "single_lab_mismatch": {
+            "type": "boolean"
+          },
           "anonymous_chat": {
             "type": "boolean"
           },
           "llm_local": {
+            "type": "boolean"
+          },
+          "llm_active_provider": {
+            "type": "string"
+          },
+          "llm_active_local": {
+            "type": "boolean"
+          },
+          "cloud_llm_enabled": {
             "type": "boolean"
           },
           "campaign_create": {
@@ -11089,6 +11104,18 @@
                 },
                 "executable_now": {
                   "type": "boolean"
+                },
+                "dispatch_ready": {
+                  "type": "boolean"
+                },
+                "admission_ready": {
+                  "type": "boolean"
+                },
+                "calibration_fresh": {
+                  "type": "boolean"
+                },
+                "integration_status": {
+                  "type": "string"
                 }
               }
             }

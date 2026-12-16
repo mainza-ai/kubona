@@ -72,6 +72,10 @@ stable release lines yet; advisories are patched forward.
   secret scan in `scripts/secret-scan.sh` and enforces DCO sign-off.
 - Credentials live in the environment or the OpenBao sidecar, never in
   the tree (`.env`, `dev-docs/`, `.obsidian/` are gitignored and CI-gated).
+- Cryptographic policy and the current CBOM are tracked at
+  [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md) and
+  `scripts/cbom/kubona-cbom.cdx.json`; CI enforces CBOM freshness, schema
+  validation, and the crypto import lint.
 - `NEXT_PUBLIC_*` values ship in the client JS bundle by construction:
   never put an operator token there in production (the console warns at
   runtime if one is present in a production build).

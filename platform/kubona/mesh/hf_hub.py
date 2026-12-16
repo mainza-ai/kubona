@@ -26,6 +26,9 @@ from typing import Any
 
 import httpx
 
+from kubona.egress import validate_outbound_url
+from kubona.safety import is_airgapped, redact_outbound_text
+
 HF_API_BASE = "https://huggingface.co/api"
 DEFAULT_MODELS_DIR = Path(os.environ.get("KUBONA_MODELS_DIR", Path.home() / ".kubona" / "models"))
 
@@ -177,12 +180,15 @@ class HuggingFaceHubClient:
         sort: str = "downloads",
     ) -> list[HFModelSummary]:
         """Searches Hugging Face for models matching query and filters."""
+        if is_airgapped():
+            raise HFHubError("air-gapped deployment: Hugging Face network egress is refused")
+        validate_outbound_url(f"{HF_API_BASE}/models")
         params: dict[str, Any] = {
             "limit": limit,
             "full": "false",
         }
         if query:
-            params["search"] = query
+            params["search"] = redact_outbound_text(query, max_len=200)
         if library:
             params["filter"] = library
         if pipeline_tag:
@@ -242,7 +248,9 @@ class HuggingFaceHubClient:
 
     async def get_model_details(self, repo_id: str) -> HFModelSummary | None:
         """Fetches detailed file tree and quantizations for a specific repository."""
-        url = f"{HF_API_BASE}/models/{repo_id}"
+        if is_airgapped():
+            raise HFHubError("air-gapped deployment: Hugging Face network egress is refused")
+        url = validate_outbound_url(f"{HF_API_BASE}/models/{repo_id}")
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 resp = await client.get(url)
@@ -347,6 +355,8 @@ class HFDownloadManager:
             raise HFHubError(
                 f"refusing download of {filename!r}: quantization UNKNOWN — "
                 "unlabeled weights are never fetched on a guessed precision")
+        if is_airgapped():
+            raise HFHubError("air-gapped deployment: Hugging Face network egress is refused")
         cap = self.max_bytes if max_bytes is None else max_bytes
         if cap <= 0:
             raise HFHubError(f"max_bytes must be positive, got {cap!r}")

@@ -75,7 +75,9 @@ services:
       - ${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}:${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/livez"]
+      # Capability-aware health (503 without runsc unless runc dev fallback is
+      # explicitly enabled); /livez remains process liveness only.
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/health"]
       interval: 15s
       timeout: 5s
       retries: 3

@@ -2,9 +2,11 @@
 # Scheduled verified local backups for the compose stack.
 #
 # Enabled with:  docker compose ... --profile backup up -d
-# One iteration: kubonad backup (VACUUM INTO + chain verification), optional
-# age encryption, sha256 receipt, then retention. The backup-status healthcheck
-# fails when the newest backup is older than KUBONA_BACKUP_MAX_AGE.
+# One iteration: kubonad backup (VACUUM INTO + chain verification), age
+# encryption (required by default), sha256 receipt, then retention. Plaintext
+# same-host backups refuse unless KUBONA_BACKUP_PLAINTEXT_ACK=1 is set as an
+# explicit residual-risk waiver. The backup-status healthcheck fails when the
+# newest backup is older than KUBONA_BACKUP_MAX_AGE.
 set -eu
 
 DB_PATH="${KUBONA_DB_PATH:-/home/kubona/.kubona/kubona.db}"
@@ -12,7 +14,8 @@ BACKUP_DIR="${KUBONA_BACKUP_DIR:-/backups}"
 INTERVAL="${KUBONA_BACKUP_INTERVAL_SECONDS:-86400}"
 KEEP="${KUBONA_BACKUP_KEEP:-7}"
 RECIPIENT="${KUBONA_BACKUP_AGE_RECIPIENT:-}"
-REQUIRE_ENCRYPTION="${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-0}"
+REQUIRE_ENCRYPTION="${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-1}"
+PLAINTEXT_ACK="${KUBONA_BACKUP_PLAINTEXT_ACK:-0}"
 ALERT_WEBHOOK="${KUBONA_ALERT_WEBHOOK_URL:-}"
 
 notify() {
@@ -28,9 +31,12 @@ if [ -n "$RECIPIENT" ] && ! command -v age >/dev/null 2>&1; then
   echo "backup-loop: KUBONA_BACKUP_AGE_RECIPIENT is set but age is not installed" >&2
   exit 1
 fi
-if [ "$REQUIRE_ENCRYPTION" = "1" ] && [ -z "$RECIPIENT" ]; then
-  echo "backup-loop: encryption is required but KUBONA_BACKUP_AGE_RECIPIENT is empty" >&2
+if [ "$REQUIRE_ENCRYPTION" = "1" ] && [ -z "$RECIPIENT" ] && [ "$PLAINTEXT_ACK" != "1" ]; then
+  echo "backup-loop: encryption is required but KUBONA_BACKUP_AGE_RECIPIENT is empty (set it, or explicitly waive plaintext with KUBONA_BACKUP_PLAINTEXT_ACK=1)" >&2
   exit 1
+fi
+if [ -z "$RECIPIENT" ] && [ "$PLAINTEXT_ACK" = "1" ]; then
+  echo "backup-loop: WARNING plaintext backup acknowledged via KUBONA_BACKUP_PLAINTEXT_ACK=1" >&2
 fi
 
 while :; do

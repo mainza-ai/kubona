@@ -30,7 +30,14 @@ def test_cloud_escalation_when_air_gap_disabled():
         role_hint="lean4_proof_engineer",
         max_tokens=4096,
     )
-    decision = router.route(payload, spend_budget_usd=1.0, has_ed25519_mandate=True)
+    import os
+    from datetime import datetime, timedelta, timezone
+    from kubona.cost.mandate import create_mandate
+    mandate = create_mandate(os.urandom(32), "tenant-test", "job-test", 1.0,
+                             datetime.now(timezone.utc) + timedelta(minutes=5))
+    decision = router.route(payload, spend_budget_usd=1.0, has_ed25519_mandate=True,
+                            spend_mandate=mandate, tenant_id="tenant-test",
+                            job_hash="job-test", requested_cost_usd=0.5)
 
     assert decision.is_local is False
     assert decision.air_gap_enforced is False

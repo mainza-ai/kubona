@@ -17,6 +17,9 @@ from typing import Any
 
 import httpx
 
+from kubona.egress import validate_outbound_url
+from kubona.safety import is_airgapped
+
 from .base import ModelInfo
 
 DEFAULT_PORTS = [11434, 8787, 1234, 8080, 8000, 8899, 8081, 5000, 3000, 9000, 9997]
@@ -29,7 +32,10 @@ PORT_PROVIDERS = {11434: "ollama", 8787: "omlx", 1234: "lmstudio", 8080: "mlx",
 
 def _probe(base_url: str, timeout: float = 2.0) -> dict[str, Any] | None:
     """Probe one endpoint; returns {provider, models} or None if not an LLM server."""
+    if is_airgapped():
+        return None
     try:
+        base_url = validate_outbound_url(base_url)
         with httpx.Client(timeout=timeout) as client:
             # Ollama-family: /api/tags
             try:

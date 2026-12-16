@@ -395,6 +395,8 @@ func main() {
 	jobRunner := jobs.NewRunner(l, bridgeClient, 4)
 	if key, ok := jobs.LoadResultSigningKey(); ok {
 		jobRunner.SetResultSigner(key)
+	} else if os.Getenv("KUBONA_ENV") == "production" {
+		log.Fatalf("production requires a result-signing key: set KUBONA_RESULT_SIGNING_KEY_HEX or KUBONA_REVIEWER_PRIVKEY_HEX")
 	}
 	// 2b. Reconcile terminal Python workflow jobs into the Go book. A crash
 	// between a Python completion and the Go adoption loop must not leave a

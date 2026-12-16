@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -33,7 +34,9 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/autoresearch"
 	"github.com/mainza-ai/kubona/core/pkg/cost"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/disk"
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 	"github.com/mainza-ai/kubona/core/pkg/epistemics"
 	"github.com/mainza-ai/kubona/core/pkg/evals"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
@@ -108,6 +111,7 @@ type Server struct {
 	vaultLeases *vault.VaultClient
 
 	// Post-quantum cryptography keypair & QIR compiler
+	pqcMu       sync.Mutex
 	pqcKeypair  *mandates.RecipientKeypair
 	qirCompiler *qir.Compiler
 
@@ -386,6 +390,9 @@ func NewServer(
 	metaEngine.SetDB(l.DB())
 	pqcKey, err := loadOrCreatePQCKeypair(l)
 	if err != nil {
+		if os.Getenv("KUBONA_ENV") == "production" {
+			log.Fatalf("[Kubona Core] FATAL: PQC recipient keypair unavailable: %v", err)
+		}
 		slog.Warn("[Kubona Core] PQC keypair persistence failed; falling back to ephemeral keypair", "error", err)
 		pqcKey, _ = mandates.GenerateRecipientKeypair()
 	}
@@ -971,6 +978,19 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) PQCKeypair() *mandates.RecipientKeypair {
+	return s.ensurePQCKeypair()
+}
+
+func (s *Server) ensurePQCKeypair() *mandates.RecipientKeypair {
+	s.pqcMu.Lock()
+	defer s.pqcMu.Unlock()
+	if s.pqcKeypair == nil {
+		if os.Getenv("KUBONA_ENV") == "production" {
+			return nil
+		}
+		kp, _ := mandates.GenerateRecipientKeypair()
+		s.pqcKeypair = kp
+	}
 	return s.pqcKeypair
 }
 
@@ -1156,9 +1176,21 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "method_not_allowed", "access is GET-only", nil)
 		return
 	}
+	singleLabDeclaredNow := singleLabDeclared()
 	singleLab := s.singleTenantStore()
+	singleLabMismatch := singleLabDeclaredNow && !singleLab
 	snap := s.llmSettings.GetSnapshot()
 	llmLocal := !s.hasCloudLLMRole(&snap)
+	activeProv, activeProvSet := snap.Providers[snap.ActiveProvider]
+	activeProviderLocal := true
+	if activeProvSet {
+		activeProviderLocal = activeProv.IsLocal
+	}
+	cloudOptIn := strings.TrimSpace(os.Getenv("KUBONA_LLM_CLOUD")) == "1"
+	cloudLLMEnabled := cloudOptIn || !llmLocal
+	if !llmLocal {
+		activeProviderLocal = false
+	}
 	anonymousChat := singleLab && llmLocal
 	mode := "multi_lab"
 	if singleLab {
@@ -1178,13 +1210,18 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request) {
 		role = "local_researcher"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mode":            mode,
-		"role":            role,
-		"single_lab":      singleLab,
-		"anonymous_chat":  anonymousChat,
-		"llm_local":       llmLocal,
-		"campaign_create": singleLab,
-		"auth_required":   !singleLab,
+		"mode":                mode,
+		"role":                role,
+		"single_lab":          singleLab,
+		"single_lab_declared": singleLabDeclaredNow,
+		"single_lab_mismatch": singleLabMismatch,
+		"anonymous_chat":      anonymousChat,
+		"llm_local":           llmLocal,
+		"llm_active_provider": string(snap.ActiveProvider),
+		"llm_active_local":    activeProviderLocal,
+		"cloud_llm_enabled":   cloudLLMEnabled,
+		"campaign_create":     singleLab,
+		"auth_required":       !singleLab,
 	})
 }
 
@@ -1606,6 +1643,20 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			// local Go queue is the actual queue that applies.
 			row["queue_depth"] = row["local_queue_depth"]
 		}
+		// Admission readiness is transport/credential readiness AND (for
+		// hardware) fresh calibration. Keep dispatch_ready as the transport
+		// fact for compatibility; expose admission_ready as the effective
+		// submit gate so stale calibration cannot read as fully ready.
+		admissionReady := qb.DispatchReady
+		if fresh, ok := row["calibration_fresh"].(bool); ok && !fresh {
+			admissionReady = false
+		}
+		if qb.DispatchReady && admissionReady && status == "READY" {
+			// stays READY: transport + calibration both ready
+		} else if qb.DispatchReady && !admissionReady && qb.Provider != "local-simulator" && qb.Provider != "qiskit-aer-simulator" {
+			row["status"] = "CALIBRATION_STALE"
+		}
+		row["admission_ready"] = admissionReady
 		if qb.Provider == "local-simulator" || qb.Provider == "qiskit-aer-simulator" {
 			row["jurisdiction"] = "LOCAL_SOVEREIGN"
 			row["itar_ear"] = "EXEMPT"
@@ -2162,6 +2213,42 @@ func (s *Server) handleMandateVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 // existingMandateReceipt finds a prior receipt for the exact signed mandate.
+// existingPQCReceipt is the replay guard for the PQC mandate rail: the same
+// signed inner mandate can never append twice or double-open obligations.
+func (s *Server) existingPQCReceipt(tenantID, jobHash, signatureHex string) (string, bool, error) {
+	rows, err := s.ledger.DB().Query(
+		`SELECT entry_hash, payload FROM ledger_events WHERE event_type = 'mandate_verified_pqc_mlkem768' AND tenant_id = ? ORDER BY id DESC`,
+		tenantID)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var receipt, payload string
+		if err := rows.Scan(&receipt, &payload); err != nil {
+			return "", false, err
+		}
+		var rec struct {
+			JobHash   string `json:"job_hash"`
+			Signature string `json:"signature_hex"`
+		}
+		if err := json.Unmarshal([]byte(payload), &rec); err != nil {
+			return "", false, fmt.Errorf("PQC mandate receipt payload corrupt: %w", err)
+		}
+		if rec.JobHash == jobHash {
+			if rec.Signature == "" {
+				// Older PQC receipts did not store the inner signature; replay
+				// by job hash/tenant is the safe conservative refusal.
+				return receipt, true, nil
+			}
+			if rec.Signature == signatureHex {
+				return receipt, true, nil
+			}
+		}
+	}
+	return "", false, rows.Err()
+}
+
 func (s *Server) existingMandateReceipt(tenantID, jobHash, signatureHex string) (string, bool, error) {
 	rows, err := s.ledger.DB().Query(
 		`SELECT entry_hash, payload FROM ledger_events WHERE event_type = 'mandate_verified_client' AND tenant_id = ? ORDER BY id DESC`,
@@ -4217,7 +4304,10 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 			s.idemFinishError(w, idem, http.StatusInternalServerError, err.Error())
 			return
 		}
-		s.idemFinishJSON(w, idem, http.StatusCreated, job)
+		// Serve the same normalized jobView contract as GET /api/jobs and
+		// /api/jobs/{id} (lowercase status string + status_code, full params)
+		// instead of the raw storage struct (numeric enum status only).
+		s.idemFinishJSON(w, idem, http.StatusCreated, s.submittedJobView(job))
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
@@ -6037,6 +6127,22 @@ var leaseScopeRe = regexp.MustCompile(`^[A-Za-z0-9:_-]{1,128}$`)
 
 const maxLeaseTTLSeconds = 86400
 
+// leaseSignatureHex is the single-source lease HMAC formula (scope:id:expiry).
+func leaseSignatureHex(scope, leaseID string, expiresUnix int64, key string) string {
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(fmt.Sprintf("%s:%s:%d", scope, leaseID, expiresUnix)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// verifyLeaseSignatureHex checks a presented lease HMAC in constant time.
+func verifyLeaseSignatureHex(scope, leaseID string, expiresUnix int64, key, got string) bool {
+	if len(key) < 32 || got == "" {
+		return false
+	}
+	want := leaseSignatureHex(scope, leaseID, expiresUnix, key)
+	return subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(strings.TrimSpace(got)))) == 1
+}
+
 // leaseEventSession routes the lease_issued event at the bound session when
 // one exists, else the vault-plane stream (lease events are operator-plane,
 // not chat turns).
@@ -6107,9 +6213,7 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 			ttl := int(expires.Sub(created).Seconds())
 			sig := ""
 			if key := os.Getenv("KUBONA_LEASE_HMAC_KEY"); len(key) >= 32 {
-				mac := hmac.New(sha256.New, []byte(key))
-				mac.Write([]byte(fmt.Sprintf("%s:%s:%d", scope, lid, expires.Unix())))
-				sig = hex.EncodeToString(mac.Sum(nil))
+				sig = leaseSignatureHex(scope, lid, expires.Unix(), key)
 			}
 			issued = append(issued, leaseRow{
 				LeaseID: lid, Scope: scope, TTLSeconds: ttl, LeaseSignature: sig,
@@ -6198,9 +6302,7 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	leaseID := issued.LeaseID
-	mac := hmac.New(sha256.New, []byte(leaseKey))
-	mac.Write([]byte(fmt.Sprintf("%s:%s:%d", req.Scope, leaseID, expiresAt.Unix())))
-	leaseSignature := hex.EncodeToString(mac.Sum(nil))
+	leaseSignature := leaseSignatureHex(req.Scope, leaseID, expiresAt.Unix(), leaseKey)
 
 	s.ledger.AppendEvent(leaseEventSession(req.SessionID), "lease_issued", map[string]any{
 		"lease_id":        leaseID,
@@ -6826,7 +6928,22 @@ func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.RecipientKeypair, error
 		return mandates.GenerateRecipientKeypair()
 	}
 	if raw, err := os.ReadFile(path); err == nil {
-		if kp, perr := mandates.ParseRecipientKeypair(raw); perr == nil {
+		if st, serr := os.Stat(path); serr == nil && st.Mode().Perm()&0o077 != 0 {
+			return nil, fmt.Errorf("persisted PQC keypair %s has unsafe permissions %o (want 0600)", path, st.Mode().Perm())
+		}
+		seed := raw
+		if strings.HasPrefix(strings.TrimSpace(string(raw)), "enc:v2:") {
+			plain, oerr := kcrypto.OpenSecretString(strings.TrimSpace(string(raw)), "pqc-recipient-key:v1")
+			if oerr != nil {
+				return nil, fmt.Errorf("persisted PQC keypair at %s cannot be unsealed: %w", path, oerr)
+			}
+			decoded, derr := hex.DecodeString(plain)
+			if derr != nil {
+				return nil, fmt.Errorf("persisted PQC keypair at %s has invalid hex payload", path)
+			}
+			seed = decoded
+		}
+		if kp, perr := mandates.ParseRecipientKeypair(seed); perr == nil {
 			return kp, nil
 		} else {
 			return nil, fmt.Errorf("invalid persisted PQC keypair at %s: %w", path, perr)
@@ -6846,7 +6963,21 @@ func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.RecipientKeypair, error
 		return nil, err
 	}
 	tmpName := tmp.Name()
-	if _, err := tmp.Write(kp.MarshalSeed()); err != nil {
+	seedPayload := kp.MarshalSeed()
+	if os.Getenv("KUBONA_SECRET_KEY") != "" {
+		sealed, serr := kcrypto.SealSecretString(hex.EncodeToString(seedPayload), "pqc-recipient-key:v1")
+		if serr != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+			return nil, serr
+		}
+		seedPayload = []byte(sealed)
+	} else if os.Getenv("KUBONA_ENV") == "production" {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return nil, fmt.Errorf("KUBONA_SECRET_KEY is required in production to seal the PQC recipient key")
+	}
+	if _, err := tmp.Write(seedPayload); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
 		return nil, err
@@ -7568,12 +7699,14 @@ func (s *Server) handleMetasearchApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePQCPublicKey(w http.ResponseWriter, r *http.Request) {
-	if s.pqcKeypair == nil {
-		s.pqcKeypair, _ = mandates.GenerateRecipientKeypair()
+	kp := s.ensurePQCKeypair()
+	if kp == nil {
+		WriteAPIError(w, "server_misconfigured", "PQC recipient key is unavailable (persisted key load failed)", nil)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"fingerprint":           s.pqcKeypair.Fingerprint(),
-		"encapsulation_key_hex": hex.EncodeToString(s.pqcKeypair.EncapsulationKey.Bytes()),
+		"fingerprint":           kp.Fingerprint(),
+		"encapsulation_key_hex": hex.EncodeToString(kp.EncapsulationKey.Bytes()),
 		"algorithm":             "ML-KEM-768",
 		"standard":              "NIST FIPS 203",
 	})
@@ -7591,11 +7724,13 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.pqcKeypair == nil {
-		s.pqcKeypair, _ = mandates.GenerateRecipientKeypair()
+	kp := s.ensurePQCKeypair()
+	if kp == nil {
+		WriteAPIError(w, "server_misconfigured", "PQC recipient key is unavailable (persisted key load failed)", nil)
+		return
 	}
 
-	mandate, err := s.pqcKeypair.DecapsulateAndVerify(&hybrid, "", "", 0)
+	mandate, err := kp.DecapsulateAndVerify(&hybrid, "", "", 0)
 	if err != nil {
 		// W0.12: uniform external refusal (decap/decrypt/hex failures are
 		// indistinguishable outside; detail goes to the server log, not
@@ -7609,11 +7744,23 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Bind the decapsulated mandate to its own fields (no wildcard
-	// expectations) and clamp against the lab tenant ceiling.
+	// expectations) and clamp against the lab tenant ceiling. Callers may
+	// also pin the expected job hash (query or X-Kubona-Expected-Job-Hash).
 	if err := mandate.Verify(mandate.TenantID, mandate.JobHash, mandate.MaxBudgetUSD); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"valid": false,
 			"error": err.Error(),
+		})
+		return
+	}
+	expectedJob := strings.TrimSpace(r.URL.Query().Get("expected_job_hash"))
+	if expectedJob == "" {
+		expectedJob = strings.TrimSpace(r.Header.Get("X-Kubona-Expected-Job-Hash"))
+	}
+	if expectedJob != "" && expectedJob != mandate.JobHash {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"valid": false,
+			"error": "mandate job_hash does not match the expected job",
 		})
 		return
 	}
@@ -7645,10 +7792,26 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if existing, replay, rerr := s.existingPQCReceipt(mandate.TenantID, mandate.JobHash, mandate.SignatureHex); rerr != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": "mandate replay registry unreadable: refusing verification"})
+		return
+	} else if replay {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"valid":                 true,
+			"tenant_id":             mandate.TenantID,
+			"job_hash":              mandate.JobHash,
+			"pqc_verified":          true,
+			"replayed":              true,
+			"receipt":               existing,
+			"recipient_fingerprint": hybrid.RecipientFingerprint,
+		})
+		return
+	}
 	pqcRec, rerr := s.ledger.AppendExternalEvent(mandate.TenantID, "mandate_verified_pqc_mlkem768", map[string]any{
 		"tenant_id":             mandate.TenantID,
 		"job_hash":              mandate.JobHash,
 		"public_key_hex":        mandate.PublicKeyHex,
+		"signature_hex":         mandate.SignatureHex,
 		"recipient_fingerprint": hybrid.RecipientFingerprint,
 		"algorithm":             "ML-KEM-768+AES-GCM+Ed25519",
 		"max_budget_usd":        mandate.MaxBudgetUSD,
@@ -8129,6 +8292,12 @@ func (s *Server) handleHFDownloadAction(w http.ResponseWriter, r *http.Request) 
 			WriteAPIError(w, "runtime_not_configured", "set KUBONA_LOCAL_RUNTIME_URL to an Ollama/llama.cpp runtime before activating a model", nil)
 			return
 		}
+		validatedRuntime, rverr := egress.ValidateURL(runtimeURL)
+		if rverr != nil {
+			WriteAPIError(w, "bad_request", "KUBONA_LOCAL_RUNTIME_URL rejected: "+rverr.Error(), nil)
+			return
+		}
+		runtimeURL = validatedRuntime
 		payload, _ := json.Marshal(map[string]any{
 			"model":     task.TaskID,
 			"modelfile": "FROM " + task.LocalPath,

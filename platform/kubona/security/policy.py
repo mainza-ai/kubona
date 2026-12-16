@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from kubona.mcp.auth import Principal
+from kubona.config import is_production
 from kubona.identity import IdentityRegistry
 
 # -- fine-grained scopes (tool -> required scope) ---------------------------
@@ -132,6 +133,7 @@ class PolicyEngine:
         if required is None:
             return Decision(False, f"no scope mapping for {tool_path}")
         scopes = self.effective_scopes(principal)
-        if "*" in scopes or required in scopes:
+        # Wildcard god-mode is dev-only; production requires explicit scopes.
+        if required in scopes or ("*" in scopes and not is_production()):
             return Decision(True, f"{principal.sub} authorized for {tool_path}")
         return Decision(False, f"{principal.sub} lacks {required!r} for {tool_path}")

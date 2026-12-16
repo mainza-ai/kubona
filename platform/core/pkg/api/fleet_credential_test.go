@@ -145,4 +145,17 @@ func TestFleetCalibrationAgeFromSharedContract(t *testing.T) {
 	if b["fidelity_source"] == nil || b["fidelity_version"] == nil {
 		t.Fatalf("calibration provenance missing: %v", b)
 	}
+	// Admission readiness must account for calibration freshness: a stale
+	// hardware profile cannot read as fully admission-ready even when a
+	// credential is present.
+	if fresh, _ := b["calibration_fresh"].(bool); !fresh {
+		if b["admission_ready"] != false {
+			t.Fatalf("stale hardware must expose admission_ready=false: %v", b)
+		}
+		if b["status"] == "READY" {
+			t.Fatalf("stale hardware must not report READY: %v", b)
+		}
+	} else if b["admission_ready"] != true {
+		t.Fatalf("fresh-ready hardware must expose admission_ready=true: %v", b)
+	}
 }

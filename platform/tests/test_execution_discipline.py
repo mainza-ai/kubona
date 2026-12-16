@@ -249,7 +249,7 @@ def test_gateway_paid_submit_gated_by_approval_packet(monkeypatch):
     from kubona.mcp.approval import APPROVAL_SECRET_ENV, open_state
     from kubona.mcp.servers._mount import build_gateway
 
-    monkeypatch.setenv(APPROVAL_SECRET_ENV, "phase0-test-secret-32-bytes!!")
+    monkeypatch.setenv(APPROVAL_SECRET_ENV, "phase0-test-secret-32-bytes-0123456789")
     monkeypatch.delenv("KUBONA_IBM_QISKIT_TOKEN", raising=False)
     gw = build_gateway()
     # Phase-1 ownership: the explicit session must be owned by the gateway
@@ -266,7 +266,7 @@ def test_gateway_paid_submit_gated_by_approval_packet(monkeypatch):
     first = gw.call("execution", "submit_job", dict(paid_args), token="dev-token")
     assert first["resultType"] == "input_required", first
     assert "requestState" in first
-    state = open_state(first["requestState"], b"phase0-test-secret-32-bytes!!")
+    state = open_state(first["requestState"], b"phase0-test-secret-32-bytes-0123456789")
     assert state["cost_max_usd"] > 0
 
     # Wrong cost ack refuses; the nonce is single-use even on failure, so the
@@ -280,7 +280,7 @@ def test_gateway_paid_submit_gated_by_approval_packet(monkeypatch):
                 request_state=first["requestState"])
     fresh = gw.call("execution", "submit_job", dict(paid_args), token="dev-token")
     assert fresh["resultType"] == "input_required", fresh
-    fresh_state = open_state(fresh["requestState"], b"phase0-test-secret-32-bytes!!")
+    fresh_state = open_state(fresh["requestState"], b"phase0-test-secret-32-bytes-0123456789")
     second = gw.call("execution", "submit_job", dict(paid_args), token="dev-token",
                      approval_response={"action": "accept",
                                         "content": {"decision": "approve_once",

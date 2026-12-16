@@ -1,0 +1,184 @@
+package agents
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
+)
+
+// OpaqueToken is the stored (hashed-only) form of a scoped agent bearer.
+// The plaintext token is returned once at issuance and never persisted.
+type OpaqueToken struct {
+	ID        string     `json:"id"`
+	TokenHash string     `json:"token_hash"`
+	Subject   string     `json:"subject"`
+	TenantID  string     `json:"tenant_id"`
+	Role      string     `json:"role"`
+	Scopes    []string   `json:"scopes"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+}
+
+// OpaqueTokenStore issues/validates/revokes server-side hashed opaque tokens
+// with TTL and explicit scopes (PQC policy: no wildcard god-mode in prod).
+type OpaqueTokenStore struct {
+	mu     sync.Mutex
+	path   string
+	byHash map[string]*OpaqueToken
+	byID   map[string]*OpaqueToken
+}
+
+var tokenScopeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9:._-]{1,63}$`)
+
+// NewOpaqueTokenStore loads an existing store (if path non-empty) or creates
+// an in-memory store. Invalid/corrupt files fail closed.
+func NewOpaqueTokenStore(path string) (*OpaqueTokenStore, error) {
+	s := &OpaqueTokenStore{path: path, byHash: map[string]*OpaqueToken{}, byID: map[string]*OpaqueToken{}}
+	if path == "" {
+		return s, nil
+	}
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if st, serr := os.Stat(path); serr == nil && st.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("opaque token store %s has unsafe permissions %o", path, st.Mode().Perm())
+	}
+	var rows []*OpaqueToken
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, fmt.Errorf("opaque token store corrupt: %w", err)
+	}
+	for _, r := range rows {
+		if r == nil || r.ID == "" || r.TokenHash == "" {
+			continue
+		}
+		s.byHash[r.TokenHash] = r
+		s.byID[r.ID] = r
+	}
+	return s, nil
+}
+
+func (s *OpaqueTokenStore) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	rows := make([]*OpaqueToken, 0, len(s.byID))
+	for _, r := range s.byID {
+		rows = append(rows, r)
+	}
+	raw, err := json.MarshalIndent(rows, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// IssueRequest describes a scoped agent token.
+type IssueRequest struct {
+	Subject  string
+	TenantID string
+	Role     string
+	Scopes   []string
+	TTL      time.Duration
+}
+
+// Issue mints a token, stores only its SHA-256 hash, and returns plaintext
+// once. Wildcard scopes are always refused.
+func (s *OpaqueTokenStore) Issue(req IssueRequest) (string, *OpaqueToken, error) {
+	if strings.TrimSpace(req.Subject) == "" || strings.TrimSpace(req.TenantID) == "" {
+		return "", nil, fmt.Errorf("opaque token requires subject and tenant")
+	}
+	if req.TTL <= 0 || req.TTL > 24*time.Hour {
+		return "", nil, fmt.Errorf("opaque token TTL must be within (0, 24h]")
+	}
+	if len(req.Scopes) == 0 {
+		return "", nil, fmt.Errorf("opaque token requires explicit scopes")
+	}
+	scopes := make([]string, 0, len(req.Scopes))
+	for _, sc := range req.Scopes {
+		sc = strings.TrimSpace(sc)
+		if strings.Contains(sc, "*") || !tokenScopeRe.MatchString(sc) {
+			return "", nil, fmt.Errorf("opaque token scope %q refused (explicit allowlist only)", sc)
+		}
+		scopes = append(scopes, sc)
+	}
+	plain := "kbt_" + base64.RawURLEncoding.EncodeToString(kcrypto.RandomBytes(32))
+	hash := kcrypto.HashSHA256([]byte(plain))
+	now := time.Now().UTC()
+	rec := &OpaqueToken{
+		ID:        "agt_" + kcrypto.HexEncode(kcrypto.RandomBytes(12)),
+		TokenHash: kcrypto.HexEncode(hash[:]), Subject: req.Subject, TenantID: req.TenantID,
+		Role: req.Role, Scopes: scopes, CreatedAt: now, ExpiresAt: now.Add(req.TTL),
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byHash[rec.TokenHash] = rec
+	s.byID[rec.ID] = rec
+	if err := s.saveLocked(); err != nil {
+		delete(s.byHash, rec.TokenHash)
+		delete(s.byID, rec.ID)
+		return "", nil, err
+	}
+	cp := *rec
+	cp.Scopes = append([]string{}, rec.Scopes...)
+	return plain, &cp, nil
+}
+
+// Verify looks up the presented token by hash (the raw token is never stored)
+// and refuses unknown, revoked, or expired tokens.
+func (s *OpaqueTokenStore) Verify(plain string) (*OpaqueToken, error) {
+	if !strings.HasPrefix(plain, "kbt_") || len(plain) < 20 {
+		return nil, fmt.Errorf("invalid opaque token")
+	}
+	h := kcrypto.HashSHA256([]byte(plain))
+	sum := kcrypto.HexEncode(h[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.byHash[sum]
+	if !ok || rec.RevokedAt != nil || !time.Now().UTC().Before(rec.ExpiresAt) {
+		return nil, fmt.Errorf("opaque token unknown, revoked, or expired")
+	}
+	cp := *rec
+	cp.Scopes = append([]string{}, rec.Scopes...)
+	return &cp, nil
+}
+
+// Revoke permanently disables a token by id.
+func (s *OpaqueTokenStore) Revoke(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.byID[id]
+	if !ok {
+		return fmt.Errorf("opaque token %q not found", id)
+	}
+	now := time.Now().UTC()
+	rec.RevokedAt = &now
+	return s.saveLocked()
+}

@@ -17,8 +17,9 @@
 # --tls-cert/--tls-key and a non-loopback bind, or terminate at a proxy.
 #
 # Vault: docker-compose.vault.yml remains DEV ONLY. The production profile is
-# the `openbao` service below (`--profile openbao`) with file storage,
-# init/unseal, AppRole and a loopback listener; see docs/openbao-production.md.
+# the `openbao` service below (`--profile openbao`) with embedded PebbleDB
+# storage, init/unseal, AppRole and a loopback listener; see
+# docs/openbao-production.md.
 # pgvector (dormant by design, Q-34; start docker-compose.hindsight.yml
 # explicitly if a memory experiment needs it).
 #
@@ -53,7 +54,9 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.bridge
       args:
+        VERSION: ${KUBONA_VERSION:-dev}
         COMMIT: ${KUBONA_COMMIT:-unknown}
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
     image: kubona/bridge:prod
     <<: *default-hardening
     environment:
@@ -148,9 +151,9 @@ services:
       KUBONA_BACKUP_MAX_AGE: ${KUBONA_BACKUP_MAX_AGE:-26h}
       KUBONA_ALERT_WEBHOOK_URL: ${KUBONA_ALERT_WEBHOOK_URL:-}
       KUBONA_PREFLIGHT_REQUIRE_BACKUP: ${KUBONA_PREFLIGHT_REQUIRE_BACKUP:-0}
-      KUBONA_BACKUP_REQUIRE_ENCRYPTION: ${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-0}
+      KUBONA_BACKUP_REQUIRE_ENCRYPTION: ${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-1}
       KUBONA_BACKUP_PLAINTEXT_ACK: ${KUBONA_BACKUP_PLAINTEXT_ACK:-0}
-      KUBONA_RATE_CARD_PATH: ${KUBONA_RATE_CARD_PATH:-}
+      KUBONA_RATE_CARD_PATH: ${KUBONA_RATE_CARD_PATH:-/contracts/rate-cards.json}
       KUBONA_RATE_CARD_URL: ${KUBONA_RATE_CARD_URL:-}
       KUBONA_LLM_CLOUD: ${KUBONA_LLM_CLOUD:-}
     volumes:
@@ -241,7 +244,7 @@ services:
       # Runtime vendor rate card (preferred for cloud LLM; production cloud
       # pricing refuses the embedded bootstrap). File paths inside the
       # container need a mount; a URL is fetched by kubonad with HTTPS.
-      KUBONA_RATE_CARD_PATH: ${KUBONA_RATE_CARD_PATH:-}
+      KUBONA_RATE_CARD_PATH: ${KUBONA_RATE_CARD_PATH:-/contracts/rate-cards.json}
       KUBONA_RATE_CARD_URL: ${KUBONA_RATE_CARD_URL:-}
       # Optional Atlas lens (metered separately from QPU/LLM). Keys are
       # operator-supplied; absent means the lens fails closed.
@@ -333,11 +336,13 @@ services:
       retries: 3
       start_period: 15s
 
-  # Verified scheduled backups (enabled by default for local-private recovery).
-  # Set KUBONA_BACKUP_AGE_RECIPIENT (and KUBONA_BACKUP_REQUIRE_ENCRYPTION=1
-  # for a hard requirement). The healthcheck goes unhealthy when the newest
-  # verified backup is older than KUBONA_BACKUP_MAX_AGE.
+  # Verified scheduled backups (opt-in profile: --profile backup).
+  # Encryption is required by default: set KUBONA_BACKUP_AGE_RECIPIENT, or
+  # explicitly acknowledge plaintext same-host backups with
+  # KUBONA_BACKUP_PLAINTEXT_ACK=1. The healthcheck goes unhealthy when the
+  # newest verified backup is older than KUBONA_BACKUP_MAX_AGE.
   backup:
+    profiles: ["backup"]
     image: kubona/kubonad:prod
     build:
       context: ..
@@ -355,7 +360,7 @@ services:
       KUBONA_BACKUP_INTERVAL_SECONDS: ${KUBONA_BACKUP_INTERVAL_SECONDS:-86400}
       KUBONA_BACKUP_KEEP: ${KUBONA_BACKUP_KEEP:-7}
       KUBONA_BACKUP_AGE_RECIPIENT: ${KUBONA_BACKUP_AGE_RECIPIENT:-}
-      KUBONA_BACKUP_REQUIRE_ENCRYPTION: ${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-0}
+      KUBONA_BACKUP_REQUIRE_ENCRYPTION: ${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-1}
       KUBONA_BACKUP_PLAINTEXT_ACK: ${KUBONA_BACKUP_PLAINTEXT_ACK:-0}
       KUBONA_BACKUP_MAX_AGE: ${KUBONA_BACKUP_MAX_AGE:-26h}
       KUBONA_BACKUP_RETRY_SECONDS: ${KUBONA_BACKUP_RETRY_SECONDS:-300}
@@ -390,7 +395,9 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.bridge
       args:
+        VERSION: ${KUBONA_VERSION:-dev}
         COMMIT: ${KUBONA_COMMIT:-unknown}
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
     <<: *default-hardening
     working_dir: /app
     command: ["/app/.venv/bin/python", "-m", "kubona.run", "serve-gateway"]
@@ -439,6 +446,9 @@ services:
       context: ../console
       dockerfile: ../docker/Dockerfile.console
       args:
+        VERSION: ${KUBONA_VERSION:-dev}
+        COMMIT: ${KUBONA_COMMIT:-unknown}
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
         NEXT_PUBLIC_API_URL: ${KUBONA_CONSOLE_API_URL:-http://localhost:8080}
         NEXT_PUBLIC_KUBONA_VERSION: ${KUBONA_VERSION:-dev}
         NEXT_PUBLIC_KUBONA_STRICT_CONTRACTS: ${KUBONA_STRICT_CONTRACTS:-0}
@@ -536,11 +546,45 @@ services:
       - ${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}:${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/livez"]
+      # /health is the capability-aware probe: 503 when the configured
+      # sandbox runtime is unavailable (e.g. runsc absent), 200 only when
+      # execution can actually be brokered. /livez remains process liveness.
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/kubona-sandbox/sandbox.sock", "http://localhost/health"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # Production OpenBao profile (--profile openbao): embedded PebbleDB
+  # storage, AppRole, KV-v2 leases. No dev root token; initialize/unseal per
+  # docs/openbao-production.md. Loopback-only published listener; use a TLS
+  # listener/proxy for non-local access.
+  openbao:
+    profiles: ["openbao"]
+    image: openbao/openbao:2@sha256:6d2b93856e3fcf7b18ad855a0b51eaba474dc8b79cf554379ea32034797d2acf
+    <<: *default-hardening
+    environment:
+      SKIP_CHOWN: "1"
+    command: ["server"]
+    ports:
+      - "127.0.0.1:${KUBONA_OPENBAO_PORT:-8200}:8200"
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./openbao-config:/openbao/config:ro
+      - bao-data:/openbao/file
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
 
 volumes:
   kubona-state:

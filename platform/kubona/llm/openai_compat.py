@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 
+from kubona.egress import validate_outbound_url
+from kubona.safety import is_airgapped, redact_outbound_text
 from .base import AbstractLLM, LLMUnavailable, ModelInfo
 
 
@@ -17,7 +19,7 @@ class OpenAICompatLLM(AbstractLLM):
     def __init__(self, base_url: str, default_model: str | None = None,
                  api_key: str | None = None, provider: str = "openai-compat",
                  timeout: float = 30.0):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_outbound_url(base_url)
         self.default_model = default_model
         self.api_key = api_key
         self.name = provider
@@ -46,6 +48,10 @@ class OpenAICompatLLM(AbstractLLM):
 
     def complete(self, system: str, prompt: str, temperature: float = 0.2,
                  max_tokens: int = 256, json_mode: bool = False) -> str:
+        if is_airgapped():
+            raise LLMUnavailable("air-gapped deployment: LLM network egress is refused")
+        system = redact_outbound_text(system, max_len=4000)
+        prompt = redact_outbound_text(prompt, max_len=4000)
         model = self.default_model
         if model is None:
             models = self.list_models()

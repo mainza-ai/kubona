@@ -4,10 +4,16 @@
 
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
+ARG VERSION=1.0.0
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
 LABEL maintainer="Kubona Systems Maintainer <team@kubona.org>"
 LABEL org.opencontainers.image.title="kubona-qec-runner"
 LABEL org.opencontainers.image.description="Hardened, unprivileged zero-GPL QEC sandbox runner for autonomous discovery"
-LABEL org.opencontainers.image.version="1.0.0"
+LABEL org.opencontainers.image.version="${VERSION}"
+LABEL org.opencontainers.image.revision="${COMMIT}"
+LABEL org.opencontainers.image.created="${BUILT_AT}"
+LABEL org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

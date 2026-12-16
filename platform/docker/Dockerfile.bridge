@@ -11,7 +11,7 @@
 # Build (repo root): docker build -f platform/docker/Dockerfile.bridge -t kubona/bridge:dev platform
 # Run (compose is the supported path): see compose.prod.yml.
 
-FROM rust:1-slim-bookworm AS qirbuild
+FROM rust:1-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS qirbuild
 WORKDIR /qir
 COPY crates/qir-core ./crates/qir-core
 RUN cargo build --release --locked --manifest-path crates/qir-core/Cargo.toml
@@ -98,8 +98,15 @@ RUN chmod 0755 /usr/local/bin/bridge-entrypoint.sh
 
 # Declare COMMIT after all heavy TeX Live / uv / source layers so per-commit
 # metadata updates never bust the 5-minute dependency cache (AUD-03).
+ARG VERSION=dev
 ARG COMMIT=unknown
+ARG BUILT_AT=unknown
 ENV KUBONA_BUILD_COMMIT=${COMMIT}
+LABEL org.opencontainers.image.title="kubona-bridge" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.created="${BUILT_AT}" \
+      org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
 
 USER kubona
 WORKDIR /app/bridge

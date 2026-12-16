@@ -52,9 +52,10 @@ func runBackupStatus(args []string) int {
 	}
 	st := inspectBackups(*dir, *maxAge)
 	requireEncryption := os.Getenv("KUBONA_BACKUP_REQUIRE_ENCRYPTION") == "1"
-	if requireEncryption && st.Fresh && !st.Encrypted {
+	plaintextAck := os.Getenv("KUBONA_BACKUP_PLAINTEXT_ACK") == "1"
+	if requireEncryption && !plaintextAck && st.Fresh && !st.Encrypted {
 		st.Fresh = false
-		st.Error = "newest backup is plaintext but KUBONA_BACKUP_REQUIRE_ENCRYPTION=1"
+		st.Error = "newest backup is plaintext but KUBONA_BACKUP_REQUIRE_ENCRYPTION=1 (set KUBONA_BACKUP_AGE_RECIPIENT, or explicitly waive with KUBONA_BACKUP_PLAINTEXT_ACK=1)"
 	}
 	if *jsonOut {
 		out, _ := json.MarshalIndent(st, "", "  ")

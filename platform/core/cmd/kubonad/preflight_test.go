@@ -156,3 +156,58 @@ func TestPreflightStrictRefusesUnacknowledgedPlaintextBackup(t *testing.T) {
 		t.Fatalf("acknowledged plaintext backup failed strict preflight: exit %d", code)
 	}
 }
+
+func TestCheckSingleLabPostureWarnsOnMultiTenantLedger(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "kubona.db")
+	l, err := ledger.OpenLedger(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.DB().Exec(`INSERT INTO sessions (id, title, tenant_id, created_at, updated_at) VALUES
+		('sess-a', 'A', 'default', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+		('sess-b', 'B', 'lab-b', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`); err != nil {
+		l.Close()
+		t.Fatalf("seed sessions: %v", err)
+	}
+	l.Close()
+	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_SINGLE_LAB", "1")
+	var warned string
+	checkSingleLabPosture(dbPath, func(label, detail string) { warned = label + ": " + detail })
+	if warned == "" || !strings.Contains(warned, "2 tenants") {
+		t.Fatalf("expected multi-tenant posture warning, got %q", warned)
+	}
+	t.Setenv("KUBONA_ENV", "development")
+	warned = ""
+	checkSingleLabPosture(dbPath, func(label, detail string) { warned = label + ": " + detail })
+	if warned != "" {
+		t.Fatalf("non-production should not warn, got %q", warned)
+	}
+}
+
+func TestPreflightRequiresEncryptionUnlessExplicitlyWaived(t *testing.T) {
+	dir := t.TempDir()
+	backups := filepath.Join(dir, "backups")
+	if err := os.Mkdir(backups, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	touchBackup(t, backups, "kubona.db.backup-"+time.Now().UTC().Format("20060102T150405Z"))
+	t.Setenv("KUBONA_BACKUP_REQUIRE_ENCRYPTION", "1")
+	t.Setenv("KUBONA_BACKUP_PLAINTEXT_ACK", "")
+	if code := runPreflight([]string{
+		"--db", filepath.Join(dir, "fresh.db"),
+		"--backup-dir", backups,
+		"--rate-card=false",
+	}); code == 0 {
+		t.Fatal("required-encryption preflight accepted an unwaived plaintext backup")
+	}
+	t.Setenv("KUBONA_BACKUP_PLAINTEXT_ACK", "1")
+	if code := runPreflight([]string{
+		"--db", filepath.Join(dir, "fresh.db"),
+		"--backup-dir", backups,
+		"--rate-card=false",
+	}); code != 0 {
+		t.Fatalf("explicitly waived plaintext backup failed preflight: exit %d", code)
+	}
+}

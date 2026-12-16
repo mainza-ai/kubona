@@ -66,6 +66,8 @@ jobs:
         # generated fresh for the disposable stack and never committed.
         run: |
           echo "KUBONA_REVIEWER_PRIVKEY_HEX=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "KUBONA_RESULT_SIGNING_KEY_HEX=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "KUBONA_SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
       - name: Boot production stack
         run: |
@@ -80,6 +82,11 @@ jobs:
           done
           echo "stack did not become ready" >&2
           exit 1
+
+      - name: Deployment matches checked-out commit and declared posture
+        run: |
+          scripts/deploy-freshness.sh
+          scripts/local-deployment-check.sh --expect-single-lab
 
       - name: Run console E2E
         working-directory: platform/console

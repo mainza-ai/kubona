@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from kubona.egress import require_egress_allowed
+
 LEAN_RELEASE_URL = "https://api.github.com/repos/leanprover/lean4/releases/latest"
 OPENAI_MATH_HEAD_URL = "https://api.github.com/repos/openai/math/commits/main"
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -150,6 +152,7 @@ def local_issues(pins: LeanPins) -> list[str]:
 
 
 def fetch_json(url: str, timeout: float = 15.0) -> dict:
+    url = require_egress_allowed(url)
     request = urllib.request.Request(
         url, headers={"Accept": "application/vnd.github+json",
                       "User-Agent": "kubona-lean-release-check"})

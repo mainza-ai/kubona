@@ -18,6 +18,8 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 import httpx
+from kubona.config import is_production
+from kubona.egress import validate_outbound_url
 
 _PROVIDER_RE = re.compile(r"[^A-Z0-9]+")
 
@@ -77,7 +79,9 @@ class OpenBaoSecretSource(SecretSource):
     def __init__(self, addr: str, role_id: str = "", secret_id: str = "",
                  token: str = "", timeout_s: float = 10.0):
         self._httpx = httpx
-        self.addr = addr.strip().rstrip("/")
+        # OpenBao in the production compose profile is loopback-published and
+        # addressed over the internal compose network as http://openbao:8200.
+        self.addr = validate_outbound_url(addr, allow_service_hosts=("openbao",) if is_production() else ("openbao", "bao"))
         if not role_id and not token:
             raise ValueError(
                 "OpenBao source needs BAO_ROLE_ID + BAO_SECRET_ID (or BAO_TOKEN dev override)"

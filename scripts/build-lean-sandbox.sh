@@ -46,7 +46,11 @@ if [ "$VERSION" != "$DOCKER_PIN" ]; then
 fi
 echo "build-lean-sandbox: pinned Lean v$VERSION (from lean-toolchain)"
 
-docker build -f "$DOCKERFILE" --build-arg "LEAN_VERSION=$VERSION" -t "$IMAGE" "$ROOT"
+COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+docker build -f "$DOCKERFILE" --build-arg "LEAN_VERSION=$VERSION" \
+  --build-arg "COMMIT=$COMMIT" --build-arg "BUILT_AT=$BUILT_AT" \
+  -t "$IMAGE" "$ROOT"
 echo "build-lean-sandbox: built $IMAGE"
 
 # The image must actually contain the pinned compiler and Lake before anyone

@@ -278,6 +278,7 @@ func TestEphemeralSignerProdRefusal(t *testing.T) {
 	// only — prod refuses regardless of the flag. (setupTenantDrill pins
 	// KUBONA_API_TOKEN=test-token; the bearer value is transport only.)
 	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_SECRET_KEY", "abababababababababababababababababababababababababababababababab")
 	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
 	srv, cleanup := setupTenantDrill(t)
 	defer cleanup()

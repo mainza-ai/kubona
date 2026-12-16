@@ -14,6 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
 // Observatory asset + resolve rails (P1).
@@ -116,7 +118,7 @@ func (s *Server) handleObservatoryAsset(w http.ResponseWriter, r *http.Request) 
 	}
 	displayName := strings.TrimSpace(req.DisplayName)
 	if displayName == "" {
-		displayName = fmt.Sprintf("kubona-lens-%s", req.SessionID)
+		displayName = fmt.Sprintf("kubona-lens-%s", uuid.NewString())
 	}
 
 	apiKey := os.Getenv("WLT_API_KEY")
@@ -124,6 +126,14 @@ func (s *Server) handleObservatoryAsset(w http.ResponseWriter, r *http.Request) 
 	if apiKey == "" {
 		WriteAPIError(w, "llm_unavailable", "World Labs Atlas API key (WLT_API_KEY) unconfigured on server", nil)
 		return
+	}
+	if apiBase != "" {
+		validated, verr := egress.ValidateURL(apiBase)
+		if verr != nil {
+			WriteAPIError(w, "bad_request", "WLT_API_BASE_URL rejected: "+verr.Error(), nil)
+			return
+		}
+		apiBase = validated
 	}
 
 	idemKey := "lens-asset-" + uuid.NewString()
@@ -428,7 +438,7 @@ func downloadFile(rawURL, dst string, timeout time.Duration) error {
 	if resp.ContentLength > maxDownloadBytes {
 		return fmt.Errorf("download %d bytes exceeds %d cap: refusing", resp.ContentLength, maxDownloadBytes)
 	}
-	f, err := os.Create(dst)
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}

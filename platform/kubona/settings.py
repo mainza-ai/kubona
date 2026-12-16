@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from kubona.config import atomic_write_text, state_path
+from kubona.crypto import is_sealed_secret, open_secret_string, seal_secret_string
+from kubona.egress import validate_outbound_url
 from kubona.llm.registry import discovery_defaults
 
 #: Secret-bearing settings keys — the SINGLE shared const (W2.17). Every
@@ -66,14 +68,26 @@ class SettingsStore:
             f"settings file {self.path} was corrupt ({reason}): quarantined "
             f"to {backup} — restore or delete it explicitly, refusing silent reset")
 
+    def _seal_secret(self, key: str, value: Any) -> Any:
+        if key in SECRET_KEYS and isinstance(value, str) and value and not is_sealed_secret(value):
+            return seal_secret_string(value, "settings:" + key)
+        return value
+
+    def _unseal_secret(self, key: str, value: Any) -> Any:
+        if key in SECRET_KEYS and is_sealed_secret(value):
+            return open_secret_string(value, "settings:" + key)
+        return value
+
     def get(self, key: str, default: Any = None) -> Any:
-        return self._data.get(key, default)
+        if key not in self._data:
+            return default
+        return self._unseal_secret(key, self._data.get(key))
 
     def set(self, key: str, value: Any) -> None:
         value = _scrub(value, key)
         if key in SECRET_KEYS and not value:
             return  # never blank out a stored secret with an empty value
-        self._data[key] = value
+        self._data[key] = self._seal_secret(key, value)
         self._save()
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -81,7 +95,7 @@ class SettingsStore:
             v = _scrub(v, k)
             if k in SECRET_KEYS and not v:
                 continue  # never blank out a stored secret with an empty value
-            self._data[k] = v
+            self._data[k] = self._seal_secret(k, v)
         self._save()
         return self.public()
 
@@ -130,10 +144,11 @@ class SettingsStore:
                     f"(known: {sorted(MODEL_SOURCES)})")
         if "llm_base_url" in patch:
             base = _scrub(patch["llm_base_url"], "llm_base_url")
-            if not (base.startswith("http://") or base.startswith("https://")):
-                raise ValueError(
-                    f"llm edge refuses malformed base_url {base!r} "
-                    "(must start with http:// or https://)")
+            try:
+                base = validate_outbound_url(base)
+            except ValueError as e:
+                raise ValueError(f"llm edge refuses malformed/unsafe base_url {base!r}: {e}") from e
+            patch["llm_base_url"] = base
         if "llm_model" in patch:
             _scrub(patch["llm_model"], "llm_model")  # refuses blank
         return self.update(patch)

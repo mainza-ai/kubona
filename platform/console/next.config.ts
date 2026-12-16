@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   // (Dockerfile.console copies .next/standalone + .next/static).
   output: 'standalone',
 
+  // Do not advertise the framework in every response header.
+  poweredByHeader: false,
+
   // PERF-11: opt-in React Compiler (annotation mode). The default `infer`
   // mode compiled the whole client surface and added ~94 KiB raw / ~37 KiB
   // gzip to first load, over the budget. Annotation mode only compiles

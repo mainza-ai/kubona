@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // ChainFault is one broken link or signature in the hash chain.
@@ -127,6 +128,24 @@ func mandateSignatureMessage(payload []byte) ([]byte, error) {
 // never holds the ledger lock during the scan (the old code held RLock for
 // the full table, blocking writers for the whole audit).
 func (l *Ledger) VerifyChain(sessionID string) ([]ChainFault, error) {
+	return l.verifyChain(sessionID, nil)
+}
+
+// VerifyChainWithTrust audits the chain and enforces a trust-anchor set: every
+// signed event's embedded signer MUST be one of trustedPubkeys (hex Ed25519
+// public keys). An attacker who rewrites the DB and re-signs the recomputed
+// chain with their own key is rejected. Pass nil only for legacy/dev audits.
+func (l *Ledger) VerifyChainWithTrust(sessionID string, trustedPubkeys []string) ([]ChainFault, error) {
+	anchors := make([]string, 0, len(trustedPubkeys))
+	for _, k := range trustedPubkeys {
+		if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
+			anchors = append(anchors, k)
+		}
+	}
+	return l.verifyChain(sessionID, anchors)
+}
+
+func (l *Ledger) verifyChain(sessionID string, trusted []string) ([]ChainFault, error) {
 	var maxID int64
 	row := l.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM ledger_events`)
 	if err := row.Scan(&maxID); err != nil {
@@ -190,6 +209,9 @@ func (l *Ledger) VerifyChain(sessionID string) ([]ChainFault, error) {
 			case err1 != nil || len(pubBytes) != ed25519.PublicKeySize:
 				faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 					Kind: "signature", Detail: "unparseable signer public key"})
+			case len(trusted) > 0 && !containsSigner(trusted, ev.SignerPubkey):
+				faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
+					Kind: "signature", Detail: "signer is not in the configured trust anchors"})
 			case err2 != nil || len(sigBytes) != ed25519.SignatureSize:
 				faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 					Kind: "signature", Detail: "unparseable signature"})
@@ -219,4 +241,14 @@ func (l *Ledger) VerifyChain(sessionID string) ([]ChainFault, error) {
 		return nil, fmt.Errorf("chain audit iteration failed: %w", err)
 	}
 	return faults, nil
+}
+
+func containsSigner(trusted []string, sender string) bool {
+	want := strings.ToLower(strings.TrimSpace(sender))
+	for _, t := range trusted {
+		if strings.EqualFold(strings.TrimSpace(t), want) {
+			return true
+		}
+	}
+	return false
 }

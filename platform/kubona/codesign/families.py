@@ -17,6 +17,9 @@ from typing import Any, Callable
 
 import httpx
 
+from kubona.egress import require_egress_allowed
+from kubona.safety import is_airgapped, redact_outbound_text
+
 from .frontier import MapElitesFrontier
 
 # Local-first engines (strata, omlx, ollama) are actively supported; only
@@ -212,6 +215,7 @@ class NvidiaProposer:
         if not self.model:
             env_var = "STRATA_MODEL" if provider == "strata" else "NVIDIA_MODEL"
             raise ValueError(f"no model configured: set {env_var} (or pass model= explicitly)")
+        self.base_url = require_egress_allowed(self.base_url)
         if timeout_sec <= 0 or max_retries < 0 or max_tokens <= 0:
             raise ValueError("timeout_sec/max_tokens must be positive and max_retries non-negative: refusing")
         self.timeout_sec = float(timeout_sec)
@@ -227,6 +231,9 @@ class NvidiaProposer:
         """
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be non-blank: refusing")
+        if is_airgapped():
+            raise RuntimeError("air-gapped deployment: proposer network egress is refused")
+        prompt = redact_outbound_text(prompt, max_len=4000)
         endpoint = self.base_url.rstrip("/") + "/chat/completions"
         headers = {"Content-Type": "application/json"}
         if self.api_key:

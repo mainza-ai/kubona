@@ -89,11 +89,17 @@ func (s *Server) renderOpsMetrics(w io.Writer) {
 			fmt.Fprintln(w, "# TYPE kubona_oldest_live_job_age_seconds gauge")
 			fmt.Fprintf(w, "kubona_oldest_live_job_age_seconds %.0f\n", *queue.OldestLiveJobAgeSeconds)
 		}
-		fmt.Fprintln(w, "# HELP kubona_active_loops Autoresearch loops not in a terminal state.")
+		fmt.Fprintln(w, "# HELP kubona_active_loops Autoresearch loops not in a terminal state (includes sleeping).")
 		fmt.Fprintln(w, "# TYPE kubona_active_loops gauge")
 		fmt.Fprintf(w, "kubona_active_loops %d\n", queue.ActiveLoops)
+		fmt.Fprintln(w, "# HELP kubona_running_loops Autoresearch loops in a running/active execution state.")
+		fmt.Fprintln(w, "# TYPE kubona_running_loops gauge")
+		fmt.Fprintf(w, "kubona_running_loops %d\n", queue.RunningLoops)
+		fmt.Fprintln(w, "# HELP kubona_sleeping_loops Autoresearch loops sleeping (non-terminal, awaiting wake).")
+		fmt.Fprintln(w, "# TYPE kubona_sleeping_loops gauge")
+		fmt.Fprintf(w, "kubona_sleeping_loops %d\n", queue.SleepingLoops)
 		if queue.OldestActiveLoopAgeSeconds != nil {
-			fmt.Fprintln(w, "# HELP kubona_oldest_active_loop_age_seconds Age of the oldest active loop.")
+			fmt.Fprintln(w, "# HELP kubona_oldest_active_loop_age_seconds Age of the oldest non-terminal loop.")
 			fmt.Fprintln(w, "# TYPE kubona_oldest_active_loop_age_seconds gauge")
 			fmt.Fprintf(w, "kubona_oldest_active_loop_age_seconds %.0f\n", *queue.OldestActiveLoopAgeSeconds)
 		}

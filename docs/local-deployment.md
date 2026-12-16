@@ -29,7 +29,7 @@ cp .env.example .env
 chmod 600 .env
 # Required for writes:
 #   KUBONA_API_TOKEN=$(openssl rand -hex 32)
-#   KUBONA_SECRET_KEY=$(openssl rand -hex 32)  # seals UI-entered LLM keys at rest
+#   KUBONA_SECRET_KEY=$(openssl rand -hex 32)  # seals UI LLM keys, PQC key seed, secrets at rest
 # Reviewer key (production refuses an ephemeral signer):
 cd platform/core && go run ./cmd/kubonad keygen
 # paste the printed KUBONA_REVIEWER_PRIVKEY_HEX=... into .env
@@ -407,13 +407,26 @@ mounts `../../skills:/app/skills:ro`, and forwards `KUBONA_API_TOKEN` so
   It encrypts the verified backup, decrypts the off-host copy, restores it to
   scratch, and compares row counts. The operator owns the off-host mount and
   key custody.
-- Scheduled encrypted backups (optional profile):
+- Scheduled encrypted backups (opt-in profile; encryption is required by default):
   ```bash
   # add KUBONA_BACKUP_AGE_RECIPIENT=age1... to .env
   docker compose --env-file .env -f platform/docker/compose.prod.yml \
     --profile backup up -d
   ```
-  Check freshness with `kubonad backup-status --dir /backups --max-age 26h`.
+  The backup loop refuses plaintext unless `KUBONA_BACKUP_PLAINTEXT_ACK=1` is
+  explicitly set as a residual-risk waiver. Check freshness with
+  `kubonad backup-status --dir /backups --max-age 26h`.
+- Production secret broker (opt-in profile; never use the dev vault file):
+  ```bash
+  docker compose --env-file .env -f platform/docker/compose.prod.yml \
+    --profile openbao up -d openbao
+  # init/unseal/AppRole bootstrap: docs/openbao-production.md
+  ```
+- If an upgraded volume reports `multi_lab` while the compose default declares
+  `KUBONA_SINGLE_LAB=1`, `scripts/local-deployment-check.sh` fails with an
+  explicit mismatch message. Reset to a fresh volume for the single-lab
+  posture (see above), or pass `--allow-multi-lab` to explicitly accept the
+  inherited multi-tenant state.
 - Existing DB: production refuses to start on FK orphans. Back up, stop the
   daemon, then:
   ```bash
@@ -443,6 +456,11 @@ cd platform
 .venv/bin/python -m kubona.run doctor --env-file ../.env
 # add --strict to exit non-zero on warnings (rate card, FK orphans, reviewer key)
 ```
+
+`kubonad preflight` warns when `KUBONA_SINGLE_LAB=1` is declared (production)
+but the ledger already holds sessions from more than one tenant; `/api/access`
+also exposes `single_lab_declared` and `single_lab_mismatch` and the console
+shows the mismatch banner. No data is deleted automatically.
 
 It checks the state root/ledger, provider inventory, event taxonomy, rate-card
 freshness, FK orphan count on `~/.kubona/kubona.db`, configured backup

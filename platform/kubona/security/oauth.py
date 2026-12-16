@@ -46,19 +46,49 @@ def load_or_seed_signing_key() -> bytes:
     """Reuse a persisted Ed25519 private key (PEM) so issued tokens survive
     restarts (W0.13: single home for the key lifecycle — the issuer used to
     generate an ephemeral key per construction, forking auth on every
-    restart; run.py's copy of this helper now delegates here)."""
+    restart; run.py's copy of this helper now delegates here).
+
+    B-06: the key is created atomically (0600 temp in the 0700 state root +
+    fsync + rename) with no window where a half-written or world-readable key
+    exists. Legacy files with looser permissions are tightened to 0600.
+    """
+    import os
+    import tempfile
     from kubona.config import signing_key_path
 
-    pem = signing_key_path()  # state_path ensures parents
+    pem = signing_key_path()  # state_path ensures parents (0700)
     if pem.exists():
-        return pem.read_bytes()
+        try:
+            mode = pem.stat().st_mode & 0o777
+            if mode & 0o077:
+                os.chmod(pem, 0o600)
+        except OSError as e:
+            raise AuthError(f"OAuth signing key permissions unsafe: {e}") from e
+        data = pem.read_bytes()
+        if not data.strip():
+            raise AuthError("OAuth signing key file is empty: refusing")
+        return data
     key = Ed25519PrivateKey.generate()
     data = key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     )
-    pem.write_bytes(data)
+    fd, tmp = tempfile.mkstemp(dir=str(pem.parent), prefix=pem.name + ".", suffix=".tmp")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, pem)
+        os.chmod(pem, 0o600)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     return data
 
 
@@ -98,6 +128,9 @@ class OAuth2TokenIssuer:
             raise AuthError("token sub is required: refusing to mint anonymous bearers")
         if not scopes:
             raise AuthError("token scopes are required: default-deny, never ('*',)")
+        from kubona.config import is_production
+        if is_production() and any("*" in str(s) for s in scopes):
+            raise AuthError("wildcard token scopes are refused in production: explicit allowlist only")
         clean = []
         for s in scopes:
             if not _scope_ok(s):

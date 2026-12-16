@@ -53,6 +53,15 @@ jobs:
       - name: External benchmark suite (I-06, $0.00 QPU)
         run: |
           KUBONA_STATE_DIR="$PWD/state" .venv/bin/python -m kubona.run bench
+      - name: Provider TLS hybrid capability probe (zero-spend)
+        run: python3 ../scripts/provider-tls-probe.py --out ../provider-tls.json
+      - name: Upload provider TLS probe
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: provider-tls-probe
+          path: provider-tls.json
+          if-no-files-found: ignore
       - name: Upload canary ledger
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

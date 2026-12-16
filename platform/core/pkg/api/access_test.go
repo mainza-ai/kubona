@@ -24,8 +24,13 @@ func TestAccessLocalPrivate(t *testing.T) {
 		Mode           string `json:"mode"`
 		Role           string `json:"role"`
 		SingleLab      bool   `json:"single_lab"`
+		SingleDeclared bool   `json:"single_lab_declared"`
+		SingleMismatch bool   `json:"single_lab_mismatch"`
 		AnonymousChat  bool   `json:"anonymous_chat"`
 		LLMLocal       bool   `json:"llm_local"`
+		CloudLLM       bool   `json:"cloud_llm_enabled"`
+		ActiveProvider string `json:"llm_active_provider"`
+		ActiveLocal    bool   `json:"llm_active_local"`
 		CampaignCreate bool   `json:"campaign_create"`
 		AuthRequired   bool   `json:"auth_required"`
 	}
@@ -35,10 +40,19 @@ func TestAccessLocalPrivate(t *testing.T) {
 	if body.Mode != "local_private" || body.Role != "local_researcher" || !body.SingleLab || !body.AnonymousChat || !body.LLMLocal || !body.CampaignCreate || body.AuthRequired {
 		t.Fatalf("local access posture wrong: %+v", body)
 	}
+	if !body.SingleDeclared || body.SingleMismatch {
+		t.Fatalf("fresh single-lab posture must not mismatch: %+v", body)
+	}
+	if body.ActiveProvider == "" || !body.ActiveLocal || body.CloudLLM {
+		t.Fatalf("default fresh LLM posture must be local: %+v", body)
+	}
 }
 
 func TestAccessMultiLabRefusesAnonymousCampaignCreate(t *testing.T) {
 	t.Setenv("KUBONA_ENV", "production")
+	// Production seals the PQC recipient seed under KUBONA_SECRET_KEY; a
+	// fresh production server refuses to boot without it.
+	t.Setenv("KUBONA_SECRET_KEY", "abababababababababababababababababababababababababababababababab")
 	t.Setenv("KUBONA_SINGLE_LAB", "0")
 	srv, _, cleanup := replanHookTestServer(t, "test_access_multi.db")
 	defer cleanup()
@@ -69,6 +83,38 @@ func TestAccessMultiLabRefusesAnonymousCampaignCreate(t *testing.T) {
 	}
 }
 
+func TestAccessReportsSingleLabDeclaredMismatch(t *testing.T) {
+	srv, _, cleanup := replanHookTestServer(t, "test_access_mismatch.db")
+	defer cleanup()
+	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_SINGLE_LAB", "1")
+	if _, err := srv.sessionMgr.CreateSession("lab-a session", 10, "default"); err != nil {
+		t.Fatalf("create default session: %v", err)
+	}
+	if _, err := srv.tenantMgr.CreateTenant("lab-b", "Lab B"); err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+	if _, err := srv.sessionMgr.CreateSession("lab-b session", 10, "lab-b"); err != nil {
+		t.Fatalf("create second tenant session: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/access", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var body struct {
+		Mode           string `json:"mode"`
+		SingleLab      bool   `json:"single_lab"`
+		SingleDeclared bool   `json:"single_lab_declared"`
+		SingleMismatch bool   `json:"single_lab_mismatch"`
+		AuthRequired   bool   `json:"auth_required"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Mode != "multi_lab" || body.SingleLab || !body.SingleDeclared || !body.SingleMismatch || !body.AuthRequired {
+		t.Fatalf("single-lab mismatch posture wrong: %+v", body)
+	}
+}
+
 func TestAnonymousChatRefusedWhenAnyRoleIsCloud(t *testing.T) {
 	srv, _, cleanup := replanHookTestServer(t, "test_access_cloud.db")
 	defer cleanup()
@@ -95,5 +141,20 @@ func TestAnonymousChatRefusedWhenAnyRoleIsCloud(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("cloud anonymous chat must 401 before session resolution, got %d %s", rec.Code, rec.Body.String())
+	}
+	accessReq := httptest.NewRequest(http.MethodGet, "/api/access", nil)
+	accessRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(accessRec, accessReq)
+	var body struct {
+		LLMLocal       bool   `json:"llm_local"`
+		CloudLLM       bool   `json:"cloud_llm_enabled"`
+		ActiveProvider string `json:"llm_active_provider"`
+		ActiveLocal    bool   `json:"llm_active_local"`
+	}
+	if err := json.Unmarshal(accessRec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.LLMLocal || !body.CloudLLM || body.ActiveProvider == "" || body.ActiveLocal {
+		t.Fatalf("cloud LLM posture must be explicit: %+v", body)
 	}
 }

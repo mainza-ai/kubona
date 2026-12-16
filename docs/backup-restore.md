@@ -36,10 +36,13 @@ in the operator log.
 
 ## Encrypted backups (current posture)
 
-The local stack generates backups with `age` and requires encryption:
-`KUBONA_BACKUP_AGE_RECIPIENT` and `KUBONA_BACKUP_REQUIRE_ENCRYPTION=1` are set
-in `.env`. The matching private key lives **outside the repository and outside
-the backup volume**:
+The local stack generates backups with `age` and requires encryption by
+default (`KUBONA_BACKUP_REQUIRE_ENCRYPTION=1`): set
+`KUBONA_BACKUP_AGE_RECIPIENT` in `.env`. If you deliberately accept plaintext
+same-host backups, set `KUBONA_BACKUP_PLAINTEXT_ACK=1` as an explicit
+residual-risk waiver (preflight and backup-status warn rather than silently
+accepting). The matching private key lives **outside the repository and
+outside the backup volume**:
 
 ```
 ~/.kubona/backup-age.key   (0600)
@@ -129,20 +132,21 @@ directory and escalate.
 
 ## Scheduled backups
 
-`compose.prod.yml` includes an opt-in `backup` profile:
+`compose.prod.yml` includes an opt-in `backup` profile (`profiles: ["backup"]`):
 
 ```bash
 # In .env:
-#   KUBONA_BACKUP_AGE_RECIPIENT=age1...     # recommended
-#   KUBONA_BACKUP_REQUIRE_ENCRYPTION=1      # fail closed if it is missing
+#   KUBONA_BACKUP_AGE_RECIPIENT=age1...     # required unless explicitly waived
+#   KUBONA_BACKUP_REQUIRE_ENCRYPTION=1      # default; fail closed if recipient is missing
 docker compose --env-file .env -f platform/docker/compose.prod.yml \
   --profile backup up -d
 ```
 
-The backup loop runs `kubonad backup`, optionally encrypts with `age`, writes
-a sha256 receipt, and keeps the newest `KUBONA_BACKUP_KEEP` artifacts
-(default 7). `kubonad restore` accepts a plaintext verified backup; decrypt an
-`.age` artifact first:
+The backup loop runs `kubonad backup`, encrypts with `age` (plaintext refuses
+unless `KUBONA_BACKUP_PLAINTEXT_ACK=1` is explicitly set), writes a sha256
+receipt, and keeps the newest `KUBONA_BACKUP_KEEP` artifacts (default 7).
+`kubonad restore` accepts a plaintext verified backup; decrypt an `.age`
+artifact first:
 
 ```bash
 age -d -i /secure/kubona-backup.key \

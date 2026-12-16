@@ -44,6 +44,39 @@ type RunAllowance struct {
 	SignatureHex           string    `json:"signature_hex"`
 }
 
+// AllowanceScope is the single canonical signed scope shared by the mint API
+// and admission re-verification. Field order is part of the wire contract.
+type AllowanceScope struct {
+	TenantID          string   `json:"tenant_id"`
+	SessionID         string   `json:"session_id"`
+	CampaignID        string   `json:"campaign_id"`
+	Backend           string   `json:"backend"`
+	JobTypes          []string `json:"job_types"`
+	MaxPerJobMicroUSD int64    `json:"max_per_job_micro_usd"`
+	MaxTotalMicroUSD  int64    `json:"max_total_micro_usd"`
+	MaxJobs           int      `json:"max_jobs"`
+	ShotsCap          int      `json:"shots_cap"`
+	ExpiresAt         string   `json:"expires_at"`
+	Nonce             string   `json:"nonce"`
+}
+
+func (s AllowanceScope) Canonical() ([]byte, error) { return json.Marshal(s) }
+
+// Scope reconstructs the canonical signed scope from the stored row.
+func (a *RunAllowance) Scope() AllowanceScope {
+	backend := ""
+	if len(a.Backends) > 0 {
+		backend = a.Backends[0]
+	}
+	return AllowanceScope{
+		TenantID: a.TenantID, SessionID: a.SessionID, CampaignID: a.CampaignID,
+		Backend: backend, JobTypes: a.JobTypes,
+		MaxPerJobMicroUSD: a.MaxPerJobMicroUSD, MaxTotalMicroUSD: a.MaxTotalMicroUSD,
+		MaxJobs: a.MaxJobs, ShotsCap: a.ShotsCap,
+		ExpiresAt: a.ExpiresAt.UTC().Format(time.RFC3339), Nonce: a.Nonce,
+	}
+}
+
 // MintRunAllowance stores a verified allowance. Validation of the signature
 // and scope happens in the API layer (it owns the operator keys); this method
 // enforces the store-level invariants.

@@ -22,10 +22,17 @@ file `platform/docker/docker-compose.vault.yml` remains dev-only.
 
 ## Start
 
+The service is the `openbao` profile in `platform/docker/compose.prod.yml`
+(`profiles: ["openbao"]`), pinned by digest and backed by the `bao-data`
+volume mounted at `/openbao/file` (PebbleDB embedded storage; OpenBao 2.7
+removed the legacy file backend). It has no baked dev root token or
+hardcoded token.
+
 ```bash
 export KUBONA_OPENBAO_PORT=8200
 docker compose --env-file .env -f platform/docker/compose.prod.yml \
   --profile openbao up -d openbao
+# The healthcheck reports unhealthy until the instance is initialized and unsealed.
 docker exec -e BAO_ADDR=http://127.0.0.1:8200 kubona-prod-openbao-1 bao operator init
 ```
 
@@ -63,9 +70,13 @@ Then set `KUBONA_OPENBAO_ADDR=http://openbao:8200` (compose network name),
 ## TLS
 
 The published listener is loopback-only (`127.0.0.1:8200`), matching the
-local-first posture. For a non-loopback host, terminate TLS at the listener
-(`tls_disable=false` with cert/key mounted read-only) or front it with a
-WireGuard/SSH tunnel; never publish 8200 on a public interface.
+local-first posture; inside the compose network it listens on `0.0.0.0:8200`
+with `tls_disable=true` (loopback-only published port). For a non-loopback
+host, terminate TLS at the listener (`tls_disable=false` with cert/key mounted
+read-only in a config override) or front it with a WireGuard/SSH tunnel; never
+publish 8200 on a public interface. The default profile keeps
+`disable_mlock=true` because the container runs read-only with `cap_drop: ALL`
+(no `IPC_LOCK`); do not rely on memory locking as a swap mitigation.
 
 ## Backup and rotation
 

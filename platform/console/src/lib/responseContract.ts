@@ -105,15 +105,23 @@ export const RESPONSE_SCHEMAS = {
   fleet: obj({
     backends: arr(any),
   }),
-  access: obj({
-    mode: str,
-    role: str,
-    single_lab: bool,
-    anonymous_chat: bool,
-    llm_local: bool,
-    campaign_create: bool,
-    auth_required: bool,
-  }),
+  access: obj(
+    {
+      mode: str,
+      role: str,
+      single_lab: bool,
+      single_lab_declared: bool,
+      single_lab_mismatch: bool,
+      anonymous_chat: bool,
+      llm_local: bool,
+      llm_active_provider: str,
+      llm_active_local: bool,
+      cloud_llm_enabled: bool,
+      campaign_create: bool,
+      auth_required: bool,
+    },
+    ['mode', 'role', 'single_lab', 'anonymous_chat', 'llm_local', 'campaign_create', 'auth_required'],
+  ),
   capabilities: obj({
     catalog_digest: str,
     harnesses: arr(str),
@@ -847,15 +855,22 @@ export const RESPONSE_SCHEMAS = {
   }),
   'quantum.backends': obj({
     backends: arr(
-      obj({
-        provider: str,
-        display_name: str,
-        modality: str,
-        device: str,
-        credential_state: str,
-        telemetry: str,
-        executable_now: bool,
-      }),
+      obj(
+        {
+          provider: str,
+          display_name: str,
+          modality: str,
+          device: str,
+          credential_state: str,
+          telemetry: str,
+          executable_now: bool,
+          dispatch_ready: bool,
+          admission_ready: bool,
+          calibration_fresh: bool,
+          integration_status: str,
+        },
+        ['provider', 'display_name', 'modality', 'device', 'credential_state', 'telemetry', 'executable_now'],
+      ),
     ),
   }),
   'llm.verify': obj(

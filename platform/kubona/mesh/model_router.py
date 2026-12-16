@@ -104,14 +104,18 @@ class RoutingDecision:
         }
 
 
-def _is_cloud_model(model: str) -> bool:
+def _is_cloud_model(model: str, local_models: list[str] | None = None) -> bool:
     """Mirrors Go's cloudModel (agents/custom.go): prefixed IDs classify
-    by provider prefix, bare IDs by known cloud substrings (no "o1"-style
-    fragments — they over-match). Unknown = cloud (fail-closed direction)."""
+    by provider prefix, discovered local IDs are local, and unknown bare IDs
+    fail closed as cloud (never silently treated as local)."""
+    if local_models and model in local_models:
+        return False
     if "/" in model:
         return model.split("/", 1)[0].lower() not in ("local", "omlx", "ollama", "lmstudio")
     low = model.lower()
-    return any(s in low for s in ("claude", "gpt", "gemini", "deepseek", "nemotron", "opus", "sonnet", "-4o", "qwen-max", "qwen-plus"))
+    if any(s in low for s in ("claude", "gpt", "gemini", "deepseek", "nemotron", "opus", "sonnet", "-4o", "qwen-max", "qwen-plus")):
+        return True
+    return True
 
 
 def _refuse(reason: str, air_gapped: bool = False) -> "RoutingDecision":
@@ -141,6 +145,11 @@ class HybridModelRouter:
         payload: MultimodalPayload,
         spend_budget_usd: float = 0.0,
         has_ed25519_mandate: bool = False,
+        *,
+        spend_mandate: Any | None = None,
+        tenant_id: str = "",
+        job_hash: str = "",
+        requested_cost_usd: float = 0.0,
     ) -> RoutingDecision:
         """Determines the optimal model runtime for the given multimodal payload."""
         required_modalities = {item.modality for item in payload.items}
@@ -181,7 +190,7 @@ class HybridModelRouter:
         # 2. Air-gap enforcement: cloud models refuse outright (never
         # silently downgraded to a local stand-in).
         if self.air_gapped:
-            if _is_cloud_model(model):
+            if _is_cloud_model(model, local_models):
                 return _refuse(
                     f"sovereign air-gap is active: cloud model {model} refused, zero outbound bytes",
                     air_gapped=True,
@@ -197,13 +206,31 @@ class HybridModelRouter:
                 modalities_supported=["text", "image", "molecule_3d", "circuit_qir"],
             )
 
-        # 3. Cloud allowed: explicit cloud models are spend-gated (mandate
-        # or budget); unfunded cloud requests refuse, never downgrade.
-        if _is_cloud_model(model):
-            if not (spend_budget_usd > 0.05 or has_ed25519_mandate):
+        # 3. Cloud allowed: explicit cloud models require a cryptographically
+        # VERIFIED spend mandate (a boolean claim or loose budget is not
+        # authority). Unfunded/unverified cloud requests refuse, never downgrade.
+        if _is_cloud_model(model, local_models):
+            if has_ed25519_mandate and spend_mandate is None:
                 return _refuse(
-                    f"cloud model {model} requested without spend backing: declare a budget or mandate",
+                    f"cloud model {model} requested with an unverified boolean mandate claim: "
+                    "provide the signed spend_mandate envelope",
                 )
+            if spend_mandate is None:
+                return _refuse(
+                    f"cloud model {model} requested without verified spend backing: provide a signed spend mandate",
+                )
+            try:
+                from kubona.cost.mandate import SpendMandate, verify_mandate
+                if isinstance(spend_mandate, dict):
+                    sm = SpendMandate(**spend_mandate)
+                else:
+                    sm = spend_mandate
+                cost = requested_cost_usd if requested_cost_usd > 0 else 0.03
+                ok, reason = verify_mandate(sm, tenant_id, job_hash, cost)
+            except Exception as e:  # noqa: BLE001 - malformed mandate refuses
+                return _refuse(f"cloud model {model} spend mandate invalid: {e}")
+            if not ok:
+                return _refuse(f"cloud model {model} spend mandate refused: {reason}")
             provider = model.split("/")[0] if "/" in model else "cloud_frontier"
             estimated_cost = 0.03 if payload.max_tokens <= 2048 else 0.15
             return RoutingDecision(
@@ -212,7 +239,7 @@ class HybridModelRouter:
                 is_local=False,
                 air_gap_enforced=False,
                 estimated_cost_usd=estimated_cost,
-                explanation="Escalated to frontier cloud model with Ed25519 spend envelope.",
+                explanation="Escalated to frontier cloud model with a verified Ed25519 spend mandate.",
                 modalities_supported=["text", "image", "molecule_3d", "circuit_qir", "audio"],
             )
 

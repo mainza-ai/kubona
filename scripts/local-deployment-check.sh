@@ -4,21 +4,26 @@
 # Exit non-zero on any failure.
 #
 # Usage:
-#   scripts/local-deployment-check.sh [--expect-single-lab]
+#   scripts/local-deployment-check.sh [--expect-single-lab] [--allow-multi-lab]
 #
-# --expect-single-lab fails when the daemon reports multi_lab. The compose
-# stack declares KUBONA_SINGLE_LAB=1, but the daemon only reports local_private
-# while the sessions table holds at most one tenant. E2E labs or a restored
-# multi-lab ledger flip it to multi_lab without any config change, so an
-# operator who wants the declared posture must assert it here.
+# The compose stack declares KUBONA_SINGLE_LAB=1, but the daemon only reports
+# local_private while the sessions table holds at most one tenant. E2E labs or
+# a restored multi-lab ledger flip it to multi_lab without any config change.
+# A declared-single-lab deployment that reports multi_lab fails here (the
+# /api/access response exposes single_lab_mismatch); pass --allow-multi-lab
+# explicitly when an upgraded volume intentionally keeps historical
+# multi-tenant data. --expect-single-lab additionally fails whenever the daemon
+# reports single_lab=false, even when multi-lab mode was declared.
 set -euo pipefail
 
 expect_single_lab=0
+allow_multi_lab=0
 for arg in "$@"; do
   case "$arg" in
     --expect-single-lab) expect_single_lab=1 ;;
+    --allow-multi-lab) allow_multi_lab=1 ;;
     *)
-      echo "usage: $0 [--expect-single-lab]" >&2
+      echo "usage: $0 [--expect-single-lab] [--allow-multi-lab]" >&2
       exit 2
       ;;
   esac
@@ -81,13 +86,22 @@ fi
 if access_json="$(curl -fsS --max-time 5 http://127.0.0.1:8080/api/access 2>/dev/null)"; then
   access_mode="$(printf '%s' "$access_json" | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')"
   access_single="$(printf '%s' "$access_json" | sed -n 's/.*"single_lab":\([a-z]*\).*/\1/p')"
-  echo "OK: access mode=${access_mode:-unknown} single_lab=${access_single:-unknown}"
-  if [ "$expect_single_lab" = 1 ] && [ "$access_single" != "true" ]; then
-    echo "FAIL: --expect-single-lab was requested but the daemon reports" >&2
+  access_declared="$(printf '%s' "$access_json" | sed -n 's/.*"single_lab_declared":\([a-z]*\).*/\1/p')"
+  access_mismatch="$(printf '%s' "$access_json" | sed -n 's/.*"single_lab_mismatch":\([a-z]*\).*/\1/p')"
+  echo "OK: access mode=${access_mode:-unknown} single_lab=${access_single:-unknown} declared=${access_declared:-unknown} mismatch=${access_mismatch:-unknown}"
+  if [ "$access_mismatch" = "true" ] && [ "$allow_multi_lab" != 1 ]; then
+    echo "FAIL: KUBONA_SINGLE_LAB declares single-lab but the daemon reports" >&2
     echo "      mode=${access_mode:-unknown} single_lab=${access_single:-unknown}." >&2
     echo "      singleTenantStore() counts distinct session tenants: E2E labs or a" >&2
     echo "      restored multi-lab ledger keep the stack in multi_lab. Reset to a" >&2
     echo "      fresh volume (docs/local-deployment.md 'Reset a compose ledger')," >&2
+    echo "      never by deleting tenants from a live ledger; or re-run with" >&2
+    echo "      --allow-multi-lab to explicitly accept the inherited multi-lab state." >&2
+    fail=1
+  elif [ "$expect_single_lab" = 1 ] && [ "$access_single" != "true" ]; then
+    echo "FAIL: --expect-single-lab was requested but the daemon reports" >&2
+    echo "      mode=${access_mode:-unknown} single_lab=${access_single:-unknown}." >&2
+    echo "      Reset to a fresh volume (docs/local-deployment.md 'Reset a compose ledger')," >&2
     echo "      never by deleting tenants from a live ledger." >&2
     fail=1
   fi

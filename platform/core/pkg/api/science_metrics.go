@@ -53,12 +53,19 @@ type humanInterventions struct {
 }
 
 type queueHealth struct {
-	JobsByStatus               map[string]int64 `json:"jobs_by_status"`
-	LiveJobs                   int64            `json:"live_jobs"`
-	OldestLiveJobAgeSeconds    *float64         `json:"oldest_live_job_age_seconds,omitempty"`
-	LoopsByStatus              map[string]int64 `json:"loops_by_status"`
-	ActiveLoops                int64            `json:"active_loops"`
-	OldestActiveLoopAgeSeconds *float64         `json:"oldest_active_loop_age_seconds,omitempty"`
+	JobsByStatus            map[string]int64 `json:"jobs_by_status"`
+	LiveJobs                int64            `json:"live_jobs"`
+	OldestLiveJobAgeSeconds *float64         `json:"oldest_live_job_age_seconds,omitempty"`
+	LoopsByStatus           map[string]int64 `json:"loops_by_status"`
+	// ActiveLoops is retained for compatibility and means non-terminal
+	// loops (running + paused + sleeping + other non-terminal states).
+	// RunningLoops + SleepingLoops split out the two operators usually
+	// mean by "active" so a dormant sleeping loop is never mistaken for
+	// live execution.
+	ActiveLoops                int64    `json:"active_loops"`
+	RunningLoops               int64    `json:"running_loops"`
+	SleepingLoops              int64    `json:"sleeping_loops"`
+	OldestActiveLoopAgeSeconds *float64 `json:"oldest_active_loop_age_seconds,omitempty"`
 }
 
 type scienceMetricsReport struct {
@@ -437,6 +444,12 @@ func (s *Server) scienceQueueHealth() (queueHealth, error) {
 	for status, n := range loops {
 		if !terminal[status] {
 			out.ActiveLoops += n
+			switch status {
+			case "running", "rescoped", "diverged", "stalled":
+				out.RunningLoops += n
+			case "sleeping":
+				out.SleepingLoops += n
+			}
 		}
 	}
 	if len(session.TerminalLoopStatuses) > 0 {

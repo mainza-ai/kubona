@@ -44,6 +44,12 @@ def approval_secret_from_env() -> bytes | None:
     raw = os.environ.get(APPROVAL_SECRET_ENV, "")
     if not raw or not raw.strip():
         return None
+    # Reject low-entropy/human-short secrets: approvals protect spend.
+    if len(raw.strip().encode("utf-8")) < 32:
+        raise ValueError(
+            f"{APPROVAL_SECRET_ENV} must be at least 32 bytes of high-entropy secret "
+            "(generate with `openssl rand -base64 32`); refusing to seal approvals"
+        )
     return raw.strip().encode("utf-8")
 
 
@@ -227,9 +233,12 @@ class ApprovalRegistry:
         expired = [n for n, exp in self._consumed.items() if exp <= now]
         for n in expired:
             del self._consumed[n]
-        while len(self._consumed) > MAX_PENDING_NONCES:
-            oldest = min(self._consumed, key=self._consumed.get)
-            del self._consumed[oldest]
+        # Never evict a still-live consumed nonce to make room: eviction is a
+        # replay oracle. Refuse new approvals until the live window drains.
+        if len(self._consumed) >= MAX_PENDING_NONCES:
+            raise ValueError(
+                "approval replay registry at capacity with live nonces: refusing new approvals"
+            )
 
     def consume(self, nonce: str, ttl_s: int = DEFAULT_APPROVAL_TTL_S,
                 now: float | None = None) -> None:

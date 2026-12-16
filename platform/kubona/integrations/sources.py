@@ -8,6 +8,9 @@ still completes with a citation needing confirmation (never a silent fake).
 
 from __future__ import annotations
 
+from kubona.safety import is_airgapped, redact_outbound_text
+
+import threading as _threading
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Callable
@@ -44,8 +47,6 @@ class AbstractSource:
 _ARXIV_MIN_INTERVAL_S = 3.0
 _arxiv_last_call: float = 0.0
 
-import threading as _threading
-
 _arxiv_lock = _threading.Lock()
 
 
@@ -79,13 +80,17 @@ class _HTTPArxivSource(AbstractSource):
     def fetch(self, query: str, _http=None) -> SourceResult:
         out: list[dict[str, str]] = []
         offline = False
+        if is_airgapped():
+            return SourceResult(source=self.name, query=query, items=out,
+                                license=self.license, fetched_at=time.time(), offline=True)
         try:
             import httpx
 
             _respect_arxiv_rate_limit()
             client = _http or httpx.Client(timeout=10)
+            safe_query = redact_outbound_text(query, max_len=400)
             r = client.get("https://export.arxiv.org/api/query",
-                           params={"search_query": f"all:{query}", "max_results": 3})
+                           params={"search_query": f"all:{safe_query}", "max_results": 3})
             r.raise_for_status()
             import xml.etree.ElementTree as ET
 
@@ -108,10 +113,13 @@ class _HTTPOpenAlexSource(AbstractSource):
     def fetch(self, query: str, _http=None) -> SourceResult:
         out: list[dict[str, str]] = []
         offline = False
+        if is_airgapped():
+            return SourceResult(source=self.name, query=query, items=out,
+                                license=self.license, fetched_at=time.time(), offline=True)
         try:
             import httpx
 
-            params: dict[str, Any] = {"search": query, "per-page": 3}
+            params: dict[str, Any] = {"search": redact_outbound_text(query, max_len=400), "per-page": 3}
             contact = _contact_email()
             if contact:
                 params["mailto"] = contact  # polite pool: 10/s vs 1/s anonymous

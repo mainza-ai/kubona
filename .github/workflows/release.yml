@@ -37,6 +37,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       sha: ${{ steps.meta.outputs.sha }}
+      built_at: ${{ steps.meta.outputs.built_at }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -47,6 +48,21 @@ jobs:
           version="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Tag must be cryptographically signed
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          if [ "$(git cat-file -t "refs/tags/${TAG}")" != "tag" ]; then
+            echo "release refused: ${TAG} is a lightweight tag, not a signed annotated tag" >&2
+            exit 1
+          fi
+          git verify-tag "refs/tags/${TAG}"
+          if [ "$(git rev-parse "refs/tags/${TAG}^{commit}")" != "${{ steps.meta.outputs.sha }}" ]; then
+            echo "release refused: tag target does not match checked-out commit" >&2
+            exit 1
+          fi
       - name: Tag commit must be on main
         run: |
           git fetch origin main
@@ -103,6 +119,8 @@ jobs:
             ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}:sha-${{ needs.verify.outputs.sha }}
           build-args: |
             VERSION=${{ needs.verify.outputs.version }}
+            COMMIT=${{ needs.verify.outputs.sha }}
+            BUILT_AT=${{ needs.verify.outputs.built_at }}
             NEXT_PUBLIC_KUBONA_VERSION=${{ needs.verify.outputs.version }}
             NEXT_PUBLIC_API_URL=${{ vars.KUBONA_CONSOLE_API_URL || 'http://localhost:8080' }}
           provenance: true
@@ -126,6 +144,10 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
+      - name: Verify CBOM and policy before publishing provenance
+        run: |
+          python3 scripts/cbom/generate_cbom.py --check
+          test -f docs/crypto/CRYPTO_POLICY.md
       - name: Create release if missing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -138,3 +160,31 @@ jobs:
               --generate-notes \
               --target "${{ needs.verify.outputs.sha }}"
           fi
+      - name: Dual-sign release provenance (ML-DSA-65 + SLH-DSA-SHA2-128s)
+        env:
+          PQC_MLDSA_PRIVATE_KEY: ${{ secrets.PQC_MLDSA_PRIVATE_KEY }}
+          PQC_SLHDSAPRIVATE_KEY: ${{ secrets.PQC_SLHDSAPRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PQC_MLDSA_PRIVATE_KEY" ] || [ -z "$PQC_SLHDSAPRIVATE_KEY" ]; then
+            echo "release refused: PQC_MLDSA_PRIVATE_KEY and PQC_SLHDSAPRIVATE_KEY secrets are required for dual-signing" >&2
+            exit 1
+          fi
+          D="$(mktemp -d)"
+          printf '%s\n' "$PQC_MLDSA_PRIVATE_KEY" > "$D/mldsa.key"
+          printf '%s\n' "$PQC_SLHDSAPRIVATE_KEY" > "$D/slh.key"
+          chmod 0600 "$D/mldsa.key" "$D/slh.key"
+          {
+            echo "release=${{ needs.verify.outputs.version }}"
+            echo "commit=${{ needs.verify.outputs.sha }}"
+            echo "built_at=${{ needs.verify.outputs.built_at }}"
+            echo "images=${IMAGE_PREFIX}/kubonad:${{ needs.verify.outputs.version }},${IMAGE_PREFIX}/console:${{ needs.verify.outputs.version }},${IMAGE_PREFIX}/bridge:${{ needs.verify.outputs.version }}"
+            echo "cbom_sha256=$(sha256sum scripts/cbom/kubona-cbom.cdx.json | awk '{print $1}')"
+          } > "$D/release-manifest.txt"
+          python3 scripts/pqc-sign-release.py sign --input "$D/release-manifest.txt" \
+            --out "$D/release-manifest.sig.json" --mldsa-key "$D/mldsa.key" --slhdsa-key "$D/slh.key" \
+            --kid "release-${{ needs.verify.outputs.version }}"
+          python3 scripts/pqc-sign-release.py verify --bundle "$D/release-manifest.sig.json" --input "$D/release-manifest.txt"
+          gh release upload "${{ needs.verify.outputs.version }}" \
+            "$D/release-manifest.txt" "$D/release-manifest.sig.json" --clobber
+          rm -rf "$D"

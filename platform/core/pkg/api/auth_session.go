@@ -529,17 +529,22 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthWhoami(w http.ResponseWriter, r *http.Request) {
 	singleLab := s.singleTenantStore()
 	if tenant, fp, ok := s.sessionPrincipal(r); ok {
-		canWriteGlobal := tenant == tenants.DefaultTenantID && singleLab
+		// Role-aware capabilities: a viewer/researcher session must never be
+		// told it has admin/operator authority it will be refused on writes.
+		role, _ := s.requestRole(r)
+		isAdmin := role == "owner" || role == "admin"
+		canWriteGlobal := tenant == tenants.DefaultTenantID && singleLab && isAdmin
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
 			"tenant_id":     tenant,
 			"pubkey_fp":     fp,
+			"role":          role,
 			"multi_lab":     !singleLab,
 			"capabilities": map[string]bool{
 				"operator":                    canWriteGlobal,
-				"lab_admin":                   true,
+				"lab_admin":                   isAdmin,
 				"can_write_global_settings":   canWriteGlobal,
-				"can_mutate_session_autonomy": true,
+				"can_mutate_session_autonomy": isAdmin,
 			},
 		})
 		return

@@ -40,6 +40,15 @@ RUN pnpm build
 
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
+LABEL org.opencontainers.image.title="kubona-console" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.created="${BUILT_AT}" \
+      org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
+
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \

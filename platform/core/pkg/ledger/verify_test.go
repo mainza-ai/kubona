@@ -208,3 +208,65 @@ func TestVerifyChainReanchorsOnTruth(t *testing.T) {
 		t.Fatalf("fault order must be hash-then-link, got %+v", faults)
 	}
 }
+
+func TestVerifyChainWithTrustRejectsAttackerSignedRewrite(t *testing.T) {
+	l, _ := openTestLedger(t)
+	_, legit, _ := ed25519.GenerateKey(rand.Reader)
+	_, attacker, _ := ed25519.GenerateKey(rand.Reader)
+	legitPub := legPrivPub(legit)
+	attackerPub := legPrivPub(attacker)
+	if _, err := l.AppendSignedEvent("s1", "chat_cleared", map[string]int{"n": 1}, legit); err != nil {
+		t.Fatal(err)
+	}
+	if faults, err := l.VerifyChainWithTrust("s1", []string{legitPub}); err != nil || len(faults) != 0 {
+		t.Fatalf("trusted chain must verify: %+v %v", faults, err)
+	}
+	// Attacker rewrites the payload and recomputes prev/entry hashes and
+	// re-signs with their own key; embedded-key verification alone would pass.
+	var prevHash, sessID, tenantID, confLabel, ts, eventType string
+	if err := l.DB().QueryRow(`SELECT prev_hash, session_id, tenant_id, conf_label, timestamp, event_type FROM ledger_events WHERE id = 1`).
+		Scan(&prevHash, &sessID, &tenantID, &confLabel, &ts, &eventType); err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	payload := `{"n":999}`
+	digest := ledger.ChainDigestBytesV2(prevHash, sessID, tenantID, confLabel, ts, eventType, []byte(payload))
+	sig := ed25519.Sign(attacker, digest[:])
+	if _, err := l.DB().Exec(`UPDATE ledger_events SET payload = ?, entry_hash = ?, signer_pubkey_hex = ?, signature_hex = ? WHERE id = 1`,
+		payload, ledgerHex(digest[:]), attackerPub, ledgerHex(sig)); err != nil {
+		t.Fatal(err)
+	}
+	faults, err := l.VerifyChainWithTrust("s1", []string{legitPub})
+	if err != nil || len(faults) == 0 {
+		t.Fatalf("attacker-signed rewrite must fault under trust anchors: %+v %v", faults, err)
+	}
+	found := false
+	for _, f := range faults {
+		if f.Kind == "signature" && f.Detail == "signer is not in the configured trust anchors" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected trust-anchor fault, got %+v", faults)
+	}
+}
+
+func legPrivPub(priv ed25519.PrivateKey) string {
+	pub := priv.Public().(ed25519.PublicKey)
+	out := make([]byte, len(pub)*2)
+	const hexdigits = "0123456789abcdef"
+	for i, b := range pub {
+		out[i*2] = hexdigits[b>>4]
+		out[i*2+1] = hexdigits[b&0xf]
+	}
+	return string(out)
+}
+
+func ledgerHex(b []byte) string {
+	out := make([]byte, len(b)*2)
+	const hexdigits = "0123456789abcdef"
+	for i, x := range b {
+		out[i*2] = hexdigits[x>>4]
+		out[i*2+1] = hexdigits[x&0xf]
+	}
+	return string(out)
+}

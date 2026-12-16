@@ -300,6 +300,54 @@ jobs:
   # guard (tests/test_ci_slice_coverage.py) reads every workflow, so moving
   # a slice here cannot make it invisible.
 
+  crypto-cbom:
+    name: Crypto CBOM, policy & facade gates (PQC baseline)
+    runs-on: ubuntu-latest
+    needs: [wiki-lint, secret-scan]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: platform/core/go.sum
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+      - name: CBOM freshness and schema validation
+        run: |
+          python3 scripts/cbom/generate_cbom.py --check
+          uv run --no-project --with jsonschema --with referencing python3 scripts/cbom/validate_cbom.py
+      - name: Crypto policy present and import lint clean
+        run: |
+          test -f docs/crypto/CRYPTO_POLICY.md
+          python3 scripts/crypto-import-lint.py
+      - name: Go crypto facade tests
+        working-directory: platform/core
+        run: go test ./pkg/crypto -count=1
+      - name: Sync locked Python environment
+        working-directory: platform
+        run: uv sync --locked --python 3.11 --extra dev
+      - name: Python crypto facade, vectors and old-format tests
+        working-directory: platform
+        run: KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest -q tests/test_crypto_facade.py tests/test_crypto_audit_agent.py tests/test_hybrid_transport.py
+      - name: TLS hybrid negotiation + dual-sign release script self-check
+        run: |
+          bash scripts/pqc-tls-negotiation-check.sh
+          D="$(mktemp -d)"
+          openssl genpkey -algorithm ML-DSA-65 -out "$D/mldsa.key" 2>/dev/null
+          openssl genpkey -algorithm SLH-DSA-SHA2-128s -out "$D/slh.key" 2>/dev/null
+          printf 'release self-check\n' > "$D/input.txt"
+          python3 scripts/pqc-sign-release.py sign --input "$D/input.txt" --out "$D/bundle.json" \
+            --mldsa-key "$D/mldsa.key" --slhdsa-key "$D/slh.key"
+          python3 scripts/pqc-sign-release.py verify --bundle "$D/bundle.json" --input "$D/input.txt"
+          rm -rf "$D"
+      - name: Dockerfile FROM digest pins
+        run: scripts/check-dockerfile-pins.sh
+
   sandbox-container:
     name: Sandbox container (build + live execution)
     runs-on: ubuntu-latest
@@ -353,16 +401,33 @@ jobs:
     needs: [wiki-lint, secret-scan]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Validate Compose YAML (prod + sandbox)
+      - name: Validate Compose YAML (prod + sandbox + profiles)
         env:
           KUBONA_BRIDGE_TOKEN: ci-bridge-token
-        run: docker compose -f platform/docker/compose.prod.yml -f platform/docker/compose.sandbox.yml config -q
+          POSTGRES_PASSWORD: ci-smoke-password
+        run: |
+          docker compose -f platform/docker/compose.prod.yml -f platform/docker/compose.sandbox.yml config -q
+          docker compose -f platform/docker/compose.prod.yml --profile backup --profile openbao config -q
+          docker compose -f platform/docker/docker-compose.vault.yml config -q
+          docker compose -f platform/docker/docker-compose.hindsight.yml config -q
+      - name: Generate disposable CI signing/sealing keys
+        shell: bash
+        run: |
+          {
+            echo "KUBONA_SECRET_KEY=$(openssl rand -hex 32)"
+            echo "KUBONA_REVIEWER_PRIVKEY_HEX=$(openssl rand -hex 32)"
+            echo "KUBONA_RESULT_SIGNING_KEY_HEX=$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
       - name: Bring up the production stack
         env:
           # The bridge now refuses non-loopback without a token. Keep the
           # API token unset so the abort check below still exercises the
           # fail-closed 503 path.
           KUBONA_BRIDGE_TOKEN: ci-bridge-token
+          KUBONA_COMMIT: ${{ github.sha }}
+          # CI smoke deliberately exercises the explicit plaintext-backup
+          # waiver; production/local deployments use an age recipient.
+          KUBONA_BACKUP_PLAINTEXT_ACK: "1"
         run: docker compose -f platform/docker/compose.prod.yml up --build -d
       - name: Kubonad ready on a fresh state root
         run: |
@@ -370,6 +435,8 @@ jobs:
             curl -sf http://127.0.0.1:8080/api/ready && break || sleep 10
           done
           curl -sf http://127.0.0.1:8080/api/ready
+      - name: Deployment matches checked-out commit
+        run: scripts/deploy-freshness.sh
       - name: Console serves + bridge answers gRPC
         run: |
           # D2: the console boots slower than kubonad becomes ready — the
@@ -385,9 +452,17 @@ jobs:
           done
           curl -sf http://127.0.0.1:8123/health
           docker exec kubona-prod-bridge-1 python -c "import grpc; grpc.channel_ready_future(grpc.insecure_channel('unix:///run/kubona/bridge.sock')).result(timeout=10); print('bridge grpc ok (uds-exclusive, no TCP)')"
+      - name: Container TLS/PQC stack + OCI provenance labels
+        run: |
+          docker exec kubona-prod-bridge-1 python -c "import ssl; v=ssl.OPENSSL_VERSION; print(v); assert tuple(int(x) for x in v.split()[1].split('.')[:2]) >= (3, 5)"
+          docker exec kubona-prod-bridge-1 openssl list -kem-algorithms | grep -q X25519MLKEM768
+          docker exec kubona-prod-bridge-1 openssl list -signature-algorithms | grep -q ML-DSA-65
+          scripts/check-image-labels.sh kubona/kubonad:prod kubona/console:prod kubona/bridge:prod
+          scripts/image-size-report.sh
       - name: Scheduled backup profile produces a verified copy
         env:
           KUBONA_BRIDGE_TOKEN: ci-bridge-token
+          KUBONA_BACKUP_PLAINTEXT_ACK: "1"
         run: |
           docker compose -f platform/docker/compose.prod.yml --profile backup up -d --no-recreate backup
           for i in $(seq 1 30); do

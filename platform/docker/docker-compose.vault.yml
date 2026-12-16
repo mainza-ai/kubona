@@ -1,9 +1,9 @@
 # DEV ONLY (U0): -dev mode + hardcoded root token + ephemeral storage.
 # Nothing in this file is safe for shared or production use: no prod
-# compose may reference it, and promotion needs a real storage backend,
-# init/unseal, and TLS (tracked in remaining-work). Image pinned by
-# digest (measured 2026-10-17); never float back to :latest.
-version: '3.8'
+# compose may reference it. Use the production `openbao` profile in
+# compose.prod.yml (embedded PebbleDB storage, init/unseal, AppRole; see
+# docs/openbao-production.md). Image pinned by digest (measured 2026-10-17);
+# never float back to :latest.
 
 services:
   openbao:

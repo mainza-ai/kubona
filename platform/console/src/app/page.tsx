@@ -1860,6 +1860,31 @@ export default function Home() {
 
       {/* Center stage */}
       <div className="flex-1 flex flex-col min-w-0 relative grid-bg">
+        {access?.single_lab_mismatch && (
+          <div
+            data-testid="single-lab-mismatch-banner"
+            role="alert"
+            className="flex items-center justify-between gap-3 px-4 py-2 bg-warning-wash border-b border-warning-edge text-warning-ink text-label"
+          >
+            <span>
+              Single-lab mode is declared, but this ledger holds multiple labs. Auth is required
+              (multi-lab). Reset to a fresh state volume for local-private mode, or explicitly
+              accept multi-lab deployment.
+            </span>
+          </div>
+        )}
+        {access?.cloud_llm_enabled && (
+          <div
+            data-testid="cloud-llm-posture-banner"
+            role="status"
+            className="flex items-center justify-between gap-3 px-4 py-2 bg-warning-wash border-b border-warning-edge text-warning-ink text-label"
+          >
+            <span>
+              Cloud LLM egress is enabled{access.llm_active_provider ? ` (active provider: ${access.llm_active_provider})` : ''}.
+              Prompts leave this host when cloud providers are used.
+            </span>
+          </div>
+        )}
         {/* U1-a: backend liveness always visible — distinguishes "empty"
             from "backend down" on every surface below. */}
         <BannerStack

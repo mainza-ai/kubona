@@ -15,9 +15,9 @@
 # boot without fidelity-devices.json, and the old core-only context could
 # never contain it.
 
-FROM docker:29-cli AS dockercli
+FROM docker:29-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d AS dockercli
 
-FROM rust:1-slim-bookworm AS qirbuild
+FROM rust:1-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS qirbuild
 WORKDIR /qir
 COPY crates/qir-core ./crates/qir-core
 RUN cargo build --release --locked --manifest-path crates/qir-core/Cargo.toml
@@ -87,7 +87,8 @@ ARG BUILT_AT=unknown
 LABEL org.opencontainers.image.title="kubonad" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}" \
-      org.opencontainers.image.created="${BUILT_AT}"
+      org.opencontainers.image.created="${BUILT_AT}" \
+      org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
 
 USER kubona
 EXPOSE 8080

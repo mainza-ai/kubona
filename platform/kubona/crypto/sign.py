@@ -1,0 +1,111 @@
+"""Dual Ed25519 + ML-DSA-65 signature envelopes (parity with Go facade)."""
+from __future__ import annotations
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey, Ed25519PublicKey,
+)
+from cryptography.hazmat.primitives.asymmetric.mldsa import (
+    MLDSA65PrivateKey, MLDSA65PublicKey,
+)
+
+from .suite import (
+    ALG_ED25519, ALG_MLDSA65, b64, b64d, hash_sha384_domain, hexs,
+)
+
+
+def generate_ed25519() -> tuple[Ed25519PrivateKey, Ed25519PublicKey]:
+    priv = Ed25519PrivateKey.generate()
+    return priv, priv.public_key()
+
+
+def ed25519_from_seed(seed: bytes) -> Ed25519PrivateKey:
+    if len(seed) != 32:
+        raise ValueError("crypto: Ed25519 seed must be 32 bytes")
+    return Ed25519PrivateKey.from_private_bytes(seed)
+
+
+def generate_mldsa65() -> tuple[MLDSA65PrivateKey, MLDSA65PublicKey]:
+    priv = MLDSA65PrivateKey.generate()
+    return priv, priv.public_key()
+
+
+def mldsa65_from_seed(seed: bytes) -> MLDSA65PrivateKey:
+    return MLDSA65PrivateKey.from_seed_bytes(seed)
+
+
+def signature_message(domain: str, payload: bytes) -> bytes:
+    digest = hash_sha384_domain("kubona-signature-v1:" + domain, payload)
+    return domain.encode("utf-8") + b"\x00" + digest
+
+
+def sign_ed25519(priv: Ed25519PrivateKey, msg: bytes) -> bytes:
+    return priv.sign(msg)
+
+
+def sign_dual(domain: str, payload: bytes, kid: str,
+              ed_priv: Ed25519PrivateKey,
+              ml_priv: MLDSA65PrivateKey) -> dict:
+    if not domain:
+        raise ValueError("crypto: signature domain required")
+    msg = signature_message(domain, payload)
+    ed_sig = ed_priv.sign(msg)
+    ml_sig = ml_priv.sign(msg)
+    return {
+        "v": 1,
+        "type": "kubona.signature",
+        "domain": domain,
+        "digest": "sha384:" + hexs(hash_sha384_domain("kubona-payload-v1:" + domain, payload)),
+        "alg": [ALG_ED25519, ALG_MLDSA65],
+        "kid": kid,
+        "sigs": {ALG_ED25519: b64(ed_sig), ALG_MLDSA65: b64(ml_sig)},
+    }
+
+
+def verify_dual(env: dict, payload: bytes,
+                ed_pub: Ed25519PublicKey,
+                ml_pub: MLDSA65PublicKey) -> None:
+    if not isinstance(env, dict) or env.get("v") != 1 or env.get("type") != "kubona.signature":
+        raise ValueError("crypto: unsupported signature envelope")
+    domain = env.get("domain")
+    if not isinstance(domain, str) or not domain:
+        raise ValueError("crypto: signature envelope missing domain")
+    want_digest = "sha384:" + hexs(hash_sha384_domain("kubona-payload-v1:" + domain, payload))
+    if env.get("digest") != want_digest:
+        raise ValueError("crypto: payload digest mismatch")
+    alg = env.get("alg") or []
+    if not isinstance(alg, list) or set(alg) != {ALG_ED25519, ALG_MLDSA65}:
+        raise ValueError("crypto: dual Ed25519+ML-DSA-65 signatures required")
+    if ed_pub is None or ml_pub is None:
+        raise ValueError("crypto: verification keys required")
+    sigs = env.get("sigs") or {}
+    try:
+        ed_sig = b64d(sigs[ALG_ED25519])
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("crypto: missing/invalid Ed25519 signature") from e
+    try:
+        ml_sig = b64d(sigs[ALG_MLDSA65])
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("crypto: missing/invalid ML-DSA-65 signature") from e
+    msg = signature_message(domain, payload)
+    try:
+        ed_pub.verify(ed_sig, msg)
+    except (InvalidSignature, ValueError) as e:
+        raise ValueError("crypto: Ed25519 signature does not verify") from e
+    try:
+        ml_pub.verify(ml_sig, msg)
+    except (InvalidSignature, ValueError) as e:
+        raise ValueError("crypto: ML-DSA-65 signature does not verify") from e
+
+
+def verify_legacy_ed25519(pub: Ed25519PublicKey | bytes, msg: bytes, sig: bytes) -> None:
+    if isinstance(pub, bytes):
+        if len(pub) != 32:
+            raise ValueError("crypto: malformed legacy Ed25519 key")
+        pub = Ed25519PublicKey.from_public_bytes(pub)
+    if len(sig) != 64:
+        raise ValueError("crypto: malformed legacy Ed25519 signature")
+    try:
+        pub.verify(sig, msg)
+    except (InvalidSignature, ValueError) as e:
+        raise ValueError("crypto: legacy Ed25519 signature does not verify") from e

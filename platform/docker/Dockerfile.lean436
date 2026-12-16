@@ -19,9 +19,11 @@
 # version or either digest without updating the corpus/Mathlib pins and
 # platform/tests/test_lean_sandbox_436_pin.py.
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ARG TARGETARCH
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
 ARG LEAN_VERSION=4.36.0
 ARG LEAN_LINUX_AMD64_SHA256=2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
 ARG LEAN_LINUX_ARM64_SHA256=35471998152191ef809418ce5bf61f8fc5f209e5e3be05b48bdc4949fdb3e726
@@ -30,6 +32,8 @@ LABEL maintainer="Kubona Systems Maintainer <team@kubona.org>"
 LABEL org.opencontainers.image.title="kubona-lean"
 LABEL org.opencontainers.image.description="Lean 4.36.0 comparator/proof sandbox (opt-in; default remains 4.34.1)"
 LABEL org.opencontainers.image.version="${LEAN_VERSION}"
+LABEL org.opencontainers.image.revision="${COMMIT}"
+LABEL org.opencontainers.image.created="${BUILT_AT}"
 LABEL org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
 
 ENV MALLOC_ARENA_MAX=2 \

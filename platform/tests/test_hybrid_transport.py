@@ -47,3 +47,16 @@ def test_ciphertext_carries_nonce():
     e1, e2 = session_a.encrypt(b"x"), session_a.encrypt(b"x")
     assert e1 != e2  # fresh nonce per message
     assert e1[:12] != e2[:12]
+
+
+def test_strict_parse_and_production_refusal(monkeypatch):
+    from kubona.security.hybrid_transport import HybridKeyPair, TransportError
+    alice, bob = HybridKeyPair.generate(), HybridKeyPair.generate()
+    pub = bob.public_bytes()
+    with pytest.raises(TransportError):
+        HybridKeyPair.from_public_bytes(pub + b"trailing")
+    with pytest.raises(TransportError):
+        HybridKeyPair.from_public_bytes(b"\x00\x20" + b"\x00" * 10)
+    monkeypatch.setenv("KUBONA_ENV", "production")
+    with pytest.raises(TransportError):
+        handshake_initiator(alice, pub)

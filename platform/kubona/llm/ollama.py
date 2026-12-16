@@ -8,6 +8,8 @@ import httpx
 
 from typing import Any
 
+from kubona.egress import validate_outbound_url
+from kubona.safety import is_airgapped, redact_outbound_text
 from .base import AbstractLLM, LLMUnavailable, ModelInfo
 from .openai_compat import OpenAICompatLLM  # fallback for compatibility
 
@@ -17,7 +19,7 @@ class OllamaLLM(AbstractLLM):
 
     def __init__(self, base_url: str = "http://127.0.0.1:11434", default_model: str | None = None,
                  timeout: float = 60.0):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_outbound_url(base_url)
         self.default_model = default_model
         self._client = httpx.Client(timeout=timeout)
 
@@ -40,6 +42,10 @@ class OllamaLLM(AbstractLLM):
 
     def complete(self, system: str, prompt: str, temperature: float = 0.2,
                  max_tokens: int = 256, json_mode: bool = False) -> str:
+        if is_airgapped():
+            raise LLMUnavailable("air-gapped deployment: LLM network egress is refused")
+        system = redact_outbound_text(system, max_len=4000)
+        prompt = redact_outbound_text(prompt, max_len=4000)
         model = self.default_model
         if model is None:
             models = self.list_models()

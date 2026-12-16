@@ -1077,6 +1077,7 @@ export interface BackendInfo {
   credential_env?: string;
   executable_now?: boolean;
   dispatch_ready?: boolean;
+  admission_ready?: boolean;
 }
 
 // -----------------------------------------------------------------------------

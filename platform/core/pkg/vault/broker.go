@@ -14,10 +14,12 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
 type openBaoBroker struct {
+	mu     sync.Mutex
 	addr   string
 	token  string
 	prefix string // e.g. secret/data/kubona/leases (KV v2)
@@ -58,6 +60,8 @@ func newOpenBaoBrokerFromEnv() *openBaoBroker {
 }
 
 func (b *openBaoBroker) login() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.token != "" || b.roleID == "" || b.secretID == "" {
 		return nil
 	}
@@ -99,6 +103,9 @@ func (b *openBaoBroker) do(method, leaseID string, body any) (int, []byte, error
 	if err := b.login(); err != nil {
 		return 0, nil, err
 	}
+	b.mu.Lock()
+	token := b.token
+	b.mu.Unlock()
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -111,7 +118,7 @@ func (b *openBaoBroker) do(method, leaseID string, body any) (int, []byte, error
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("X-Vault-Token", b.token)
+	req.Header.Set("X-Vault-Token", token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

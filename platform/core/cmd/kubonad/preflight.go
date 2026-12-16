@@ -116,6 +116,7 @@ func runPreflight(args []string) int {
 				report("foreign keys", true, "clean")
 			}
 			auditSecretsAtRest(resolvedDB, report, warn)
+			checkSingleLabPosture(resolvedDB, warn)
 		}
 	}
 
@@ -125,6 +126,7 @@ func runPreflight(args []string) int {
 	}
 	requireBackup := os.Getenv("KUBONA_PREFLIGHT_REQUIRE_BACKUP") == "1"
 	requireEncryption := os.Getenv("KUBONA_BACKUP_REQUIRE_ENCRYPTION") == "1"
+	plaintextAck := os.Getenv("KUBONA_BACKUP_PLAINTEXT_ACK") == "1"
 	if dir == "" {
 		report("backups", !requireBackup, "not configured (optional)")
 	} else if !filepath.IsAbs(dir) {
@@ -133,10 +135,12 @@ func runPreflight(args []string) int {
 		report("backups", !requireBackup, "directory absent (optional)")
 	} else {
 		st := inspectBackups(dir, *maxAge)
-		if st.Fresh && requireEncryption && !st.Encrypted {
-			report("backups", false, "newest backup is plaintext but KUBONA_BACKUP_REQUIRE_ENCRYPTION=1")
-		} else if st.Fresh && !st.Encrypted && *strict && os.Getenv("KUBONA_BACKUP_PLAINTEXT_ACK") != "1" {
+		if st.Fresh && requireEncryption && !plaintextAck && !st.Encrypted {
+			report("backups", false, "newest backup is plaintext but KUBONA_BACKUP_REQUIRE_ENCRYPTION=1 (set KUBONA_BACKUP_AGE_RECIPIENT, or explicitly waive with KUBONA_BACKUP_PLAINTEXT_ACK=1)")
+		} else if st.Fresh && !st.Encrypted && *strict && !plaintextAck {
 			report("backups", false, "newest backup is plaintext: set KUBONA_BACKUP_AGE_RECIPIENT + KUBONA_BACKUP_REQUIRE_ENCRYPTION=1, or acknowledge with KUBONA_BACKUP_PLAINTEXT_ACK=1")
+		} else if st.Fresh && !st.Encrypted && plaintextAck {
+			warn("backups", fmt.Sprintf("newest backup is plaintext (explicitly acknowledged with KUBONA_BACKUP_PLAINTEXT_ACK=1), %s old", time.Duration(st.AgeSeconds)*time.Second))
 		} else if st.Fresh {
 			report("backups", true, fmt.Sprintf("newest %s old", time.Duration(st.AgeSeconds)*time.Second))
 		} else if requireBackup {
@@ -187,6 +191,27 @@ func auditSecretsAtRest(path string, report func(string, bool, string), warn fun
 		report("secrets", true, fmt.Sprintf("%d sealed provider key(s)", posture.Sealed))
 	default:
 		report("secrets", true, "no stored provider keys")
+	}
+}
+
+// checkSingleLabPosture warns when the deployment declares single-lab mode
+// but the existing ledger holds sessions from more than one tenant. The
+// daemon then reports multi_lab (auth required); no data is deleted.
+func checkSingleLabPosture(path string, warn func(string, string)) {
+	if os.Getenv("KUBONA_ENV") != "production" || os.Getenv("KUBONA_SINGLE_LAB") != "1" {
+		return
+	}
+	db, err := sql.Open("sqlite3", fmt.Sprintf("file:%s?mode=ro&_query_only=1&_busy_timeout=5000", path))
+	if err != nil {
+		return
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(DISTINCT tenant_id) FROM sessions`).Scan(&n); err != nil {
+		return // fresh/pre-sessions schema: nothing to warn about
+	}
+	if n > 1 {
+		warn("posture", fmt.Sprintf("KUBONA_SINGLE_LAB=1 is declared but the ledger holds %d tenants; the daemon will operate as multi_lab (auth required). Reset to a fresh state volume for single-lab, or accept multi-lab explicitly with local-deployment-check --allow-multi-lab (no data deleted)", n))
 	}
 }
 

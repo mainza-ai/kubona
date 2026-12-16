@@ -17,6 +17,8 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
 	"github.com/mainza-ai/kubona/core/pkg/version"
+
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
 // JSONRPCRequest represents a JSON-RPC 2.0 payload
@@ -158,7 +160,7 @@ func NewA2AServer(escrowAddr string, pm *cost.PaymentManager, runner *sandbox.Sa
 	card := AgentCard{
 		Name:        "kubona-agent-collective",
 		Version:     version.Version,
-		Description: "Autonomous Quantum-Classical Research Agent Node with Post-Quantum Cryptography",
+		Description: "Autonomous Quantum-Classical Research Agent Node (Ed25519-signed spend mandates; PQ envelope roadmap)",
 		// Capabilities is the closed vocabulary this node serves: every
 		// taskType the executor handles must be advertised here, because
 		// root-task scopes validate against this list (W0.5). An
@@ -714,7 +716,11 @@ func (c *A2AClient) GetAgentCard(ctx context.Context) (*AgentCard, error) {
 		Method:  "a2a.GetAgentCard",
 	})
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.RemoteURL, bytes.NewReader(reqBody))
+	remoteURL, uerr := egress.ValidateURL(c.RemoteURL)
+	if uerr != nil {
+		return nil, fmt.Errorf("A2A remote URL rejected: %w", uerr)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, remoteURL, bytes.NewReader(reqBody))
 	if err != nil {
 		return nil, err
 	}
@@ -774,7 +780,11 @@ func (c *A2AClient) SubmitTaskWithDelegation(ctx context.Context, taskType strin
 		Params:  paramsRaw,
 	})
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.RemoteURL, bytes.NewReader(reqBody))
+	remoteURL, uerr := egress.ValidateURL(c.RemoteURL)
+	if uerr != nil {
+		return nil, fmt.Errorf("A2A remote URL rejected: %w", uerr)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, remoteURL, bytes.NewReader(reqBody))
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 	"github.com/mainza-ai/kubona/core/pkg/secret"
 )
 
@@ -21,6 +22,11 @@ func Notify(ctx context.Context, event, severity, detail string) {
 	if url == "" {
 		return
 	}
+	validated, verr := egress.ValidateURL(url)
+	if verr != nil {
+		return
+	}
+	url = validated
 	safeDetail, _ := secret.RedactPII(detail)
 	body, _ := json.Marshal(map[string]string{
 		"text":     "Kubona alert [" + severity + "] " + event + ": " + safeDetail,
