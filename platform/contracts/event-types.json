@@ -1837,7 +1837,7 @@
       "emitters": [
         "go"
       ],
-      "payload": "x402 local-only settlement receipt (dormant machinery).",
+      "payload": "Server-signed dual-signature x402 settlement receipt (challenge_id, reference, simulated, network, token, amount, payer pubkey, payer_verified, payer_signature_sha256, settlement_receipt_sha256). Payer Ed25519 challenge authorization is verified before signing; legacy external-opaque rows remain readable.",
       "required": []
     },
     "workflow_execution_completed": {
@@ -2097,6 +2097,18 @@
         "go"
       ],
       "payload": "Advisory crypto audit report stored: report_id, report_sha256, findings counts (critical/high/medium/low), coverage_gaps count, signed, signature_verified."
+    },
+    "mandate_verified_pqc_hybrid": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Server-signed hybrid X25519+ML-KEM-768 recipient-envelope PQC spend mandate verification: tenant/job/public key/signature, recipient fingerprint/kid, alg/kid/mldsa_pubkey_hex/dual_signature, budget, expiry."
+    },
+    "experiment_exported": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Portable experiment export emitted (export_version, jobs, payload_sha256, signed, dual_signed; v2 adds encrypted, recipient_kid, envelope_id)."
     }
   },
   "version": 1

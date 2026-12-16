@@ -54,7 +54,7 @@ jobs:
         run: |
           KUBONA_STATE_DIR="$PWD/state" .venv/bin/python -m kubona.run bench
       - name: Provider TLS hybrid capability probe (zero-spend)
-        run: python3 ../scripts/provider-tls-probe.py --out ../provider-tls.json
+        run: python3 ../scripts/provider-tls-probe.py --out ../provider-tls.json --baseline ../platform/contracts/provider-tls-baseline.json --fail-on-regression
       - name: Upload provider TLS probe
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

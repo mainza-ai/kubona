@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/grants"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
@@ -61,6 +62,11 @@ type mandateReceipt struct {
 	// writer cannot forge admission-passing receipts.
 	PublicKeyHex string `json:"public_key_hex"`
 	SignatureHex string `json:"signature_hex"`
+	// Optional dual-signature mandate envelope metadata (new hybrid v2 receipts).
+	Alg            []string                   `json:"alg,omitempty"`
+	Kid            string                     `json:"kid,omitempty"`
+	MLDSAPubkeyHex string                     `json:"mldsa_pubkey_hex,omitempty"`
+	DualSignature  *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 }
 
 // admitJob is the pre-QPU admission gate, enforced inside SubmitJob so every
@@ -353,7 +359,7 @@ func (r *Runner) verifyMandateReceipt(entryHash, tenantID string, costUSD float6
 		return fmt.Errorf("mandate receipt lookup failed: %w", err)
 	}
 	switch eventType {
-	case "mandate_verified_client", "mandate_verified_pqc_mlkem768":
+	case "mandate_verified_client", "mandate_verified_pqc_mlkem768", "mandate_verified_pqc_hybrid":
 		// Admitted kinds below.
 	case "x402_payment_settled":
 		return fmt.Errorf("receipt %q is a payment settlement, not a spend mandate: QPU dispatch refused", entryHash)
@@ -393,6 +399,15 @@ func (r *Runner) verifyMandateReceipt(entryHash, tenantID string, costUSD float6
 			return fmt.Errorf("mandate receipt expired: dispatch refused")
 		default:
 			return fmt.Errorf("mandate receipt signature refused (%v): dispatch refused", verr)
+		}
+	}
+	if rec.DualSignature != nil {
+		dual := &mandates.SpendMandateDual{
+			Mandate: *signed, Alg: rec.Alg, Kid: rec.Kid,
+			MLDSAPubkeyHex: rec.MLDSAPubkeyHex, DualSignature: rec.DualSignature,
+		}
+		if derr := dual.Verify(tenantID, expectedJobHash, costUSD); derr != nil {
+			return fmt.Errorf("mandate receipt dual signature refused (%v): dispatch refused", derr)
 		}
 	}
 	return nil

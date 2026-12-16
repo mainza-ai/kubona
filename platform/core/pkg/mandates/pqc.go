@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 var (
@@ -20,12 +22,23 @@ var (
 	ErrRecipientMismatch      = errors.New("recipient key fingerprint mismatch")
 )
 
-// HybridSpendMandate wraps a signed SpendMandate in an ML-KEM-768 post-quantum envelope
+// HybridSpendMandate wraps a signed SpendMandate. The legacy v0 fields
+// (RecipientFingerprint..EncryptedPayloadHex) use a pure ML-KEM-768 + AES-GCM
+// envelope and remain readable for old clients; new v2 envelopes carry a
+// kcrypto hybrid X25519+ML-KEM-768 Envelope with kid/alg metadata and a
+// dual Ed25519+ML-DSA-65 signed inner mandate.
 type HybridSpendMandate struct {
-	RecipientFingerprint string `json:"recipient_fingerprint"` // SHA-256 hex of recipient encapsulation key
-	EncapsulatedKeyHex   string `json:"encapsulated_key_hex"`  // Hex-encoded ML-KEM-768 ciphertext (1088 bytes)
-	NonceHex             string `json:"nonce_hex"`             // Hex-encoded AES-GCM 12-byte nonce
-	EncryptedPayloadHex  string `json:"encrypted_payload_hex"` // Hex-encoded AES-GCM ciphertext of canonical JSON SpendMandate
+	// Legacy v0 fields (no V field -> V==0).
+	RecipientFingerprint string `json:"recipient_fingerprint,omitempty"` // SHA-256 hex of ML-KEM encapsulation key
+	EncapsulatedKeyHex   string `json:"encapsulated_key_hex,omitempty"`  // Hex-encoded ML-KEM-768 ciphertext (1088 bytes)
+	NonceHex             string `json:"nonce_hex,omitempty"`             // Hex-encoded AES-GCM 12-byte nonce
+	EncryptedPayloadHex  string `json:"encrypted_payload_hex,omitempty"` // Hex-encoded AES-GCM ciphertext of canonical JSON SpendMandate
+	// v2 hybrid envelope fields.
+	V        int               `json:"v,omitempty"`
+	Type     string            `json:"type,omitempty"`
+	Kid      string            `json:"kid,omitempty"`
+	Alg      []string          `json:"alg,omitempty"`
+	Envelope *kcrypto.Envelope `json:"envelope,omitempty"`
 }
 
 // RecipientKeypair holds server-side ML-KEM-768 keys

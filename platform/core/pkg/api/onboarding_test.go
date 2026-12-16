@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
 func TestOnboardingChecklistReflectsRealConfiguration(t *testing.T) {
@@ -119,4 +122,61 @@ func TestOnboardingChecklistRecognizesObservedEncryptedBackupArtifact(t *testing
 			t.Fatalf("backup item should recognize observed .kbenv: %+v", item)
 		}
 	}
+}
+
+func TestPQCKeyStorageMigratesLegacyRawSeedToSealedHybrid(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "pqc-migrate.db")
+	l, err := ledger.OpenLedger(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	keyPath := filepath.Join(dir, "pqc_recipient_key.bin")
+	legacy, err := mandates.GenerateRecipientKeypair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, legacy.MarshalSeed(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_PQC_KEY_PATH", keyPath)
+	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_SECRET_KEY", strings.Repeat("ab", 32))
+	kp, err := loadOrCreatePQCKeypair(l)
+	if err != nil {
+		t.Fatalf("legacy raw seed migration failed: %v", err)
+	}
+	raw, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(string(raw)), "enc:v2:") {
+		t.Fatalf("migrated key file must be sealed enc:v2, got prefix %q", string(raw[:min(12, len(raw))]))
+	}
+	if kp.Kid() == "" || kp.Legacy() == nil {
+		t.Fatalf("hybrid key invalid after migration")
+	}
+	if kp.Legacy().Fingerprint() != legacy.Fingerprint() {
+		t.Fatalf("migration must preserve legacy ML-KEM fingerprint for v0 decryptability")
+	}
+	reloaded, err := loadOrCreatePQCKeypair(l)
+	if err != nil || reloaded.Kid() != kp.Kid() || reloaded.Fingerprint() != kp.Fingerprint() {
+		t.Fatalf("sealed hybrid key must reload identically: %v", err)
+	}
+	// Unsealed raw seed in production with no secret key refuses.
+	if err := os.WriteFile(keyPath, legacy.MarshalSeed(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_SECRET_KEY", "")
+	if _, err := loadOrCreatePQCKeypair(l); err == nil {
+		t.Fatal("production must refuse unsealed legacy PQC key without KUBONA_SECRET_KEY")
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

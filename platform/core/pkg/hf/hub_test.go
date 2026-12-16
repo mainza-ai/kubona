@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -284,5 +285,59 @@ func TestHubClientResumesRetainedPartWithRange(t *testing.T) {
 	}
 	if sawRange == "" {
 		t.Fatal("no Range header reached the hub")
+	}
+}
+
+func TestHubClientExpectedSHA256VerifiedAndMismatchRefused(t *testing.T) {
+	payload := []byte("verified model weight bytes")
+	wantSHA := sha256Hex(payload)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	oldBase := HFResolveBase
+	HFResolveBase = srv.URL
+	defer func() { HFResolveBase = oldBase }()
+	wait := func(client *HubClient, task *HFDownloadTask) *HFDownloadTask {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, err := client.GetDownload(task.TaskID)
+			if err == nil && cur != nil && cur.Status != "downloading" && cur.Status != "pending" {
+				return cur
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("download did not settle: %+v", task)
+		return nil
+	}
+	// Matching pin completes and records the digest.
+	c1 := NewHubClient(t.TempDir())
+	if _, err := c1.StartDownloadWithExpectedSHA256("Qwen/test-tiny", "model.gguf", "not-hex"); err == nil {
+		t.Fatal("malformed expected_sha256 must refuse synchronously")
+	}
+	task, err := c1.StartDownloadWithExpectedSHA256("Qwen/test-tiny", "model.gguf", wantSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled := wait(c1, task)
+	if settled.Status != "completed" || settled.SHA256 != wantSHA || settled.ExpectedSHA256 != wantSHA {
+		t.Fatalf("pinned download should complete with digest: %+v", settled)
+	}
+	// Mismatched pin fails and leaves no weight file/partial.
+	c2 := NewHubClient(t.TempDir())
+	badTask, err := c2.StartDownloadWithExpectedSHA256("Qwen/test-tiny", "model.gguf", strings.Repeat("0", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badSettled := wait(c2, badTask)
+	if badSettled.Status != "failed" || !strings.Contains(badSettled.Error, "sha256 mismatch") {
+		t.Fatalf("mismatch must fail: %+v", badSettled)
+	}
+	if _, err := os.Stat(badSettled.LocalPath); !os.IsNotExist(err) {
+		t.Fatalf("mismatch must not leave weight file behind: %v", err)
+	}
+	if _, err := os.Stat(badSettled.LocalPath + ".part"); !os.IsNotExist(err) {
+		t.Fatalf("mismatch must remove tampered partial bytes: %v", err)
 	}
 }

@@ -592,7 +592,15 @@ docker compose --env-file .env -f platform/docker/compose.prod.yml \
   --profile tls-proxy up -d
 ```
 
-`Caddyfile` forces `protocols tls1.3`; Go's TLS stack offers
-`X25519MLKEM768` by default. Outbound Go/Python clients record the negotiated
-TLS group/version (`egress.RecordTLSConnection`) and log a structured
-downgrade warning when a peer negotiates classical key exchange or pre-TLS 1.3.
+`Caddyfile` forces `protocols tls1.3` and fronts three listeners: kubonad
+(`:8443`), the console/Next server (`:3443`), and the Python MCP gateway
+(`:8444` -> `mcp:8123`, loopback-published as `KUBONA_TLS_PROXY_MCP_PORT`).
+Go's TLS stack offers `X25519MLKEM768` by default. Outbound Go clients record
+the negotiated TLS group/version (`egress.RecordTLSConnection`) and log a
+structured downgrade warning when a peer negotiates classical key exchange or
+pre-TLS 1.3.
+
+The Python gateway and console API can also terminate TLS directly when both
+certificate/key paths are supplied: `KUBONA_GATEWAY_TLS_CERT` +
+`KUBONA_GATEWAY_TLS_KEY`, or `KUBONA_CONSOLE_API_TLS_CERT` +
+`KUBONA_CONSOLE_API_TLS_KEY`. Setting only one of a pair refuses to start.

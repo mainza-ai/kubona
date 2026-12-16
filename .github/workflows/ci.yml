@@ -329,6 +329,9 @@ jobs:
       - name: Go crypto facade tests
         working-directory: platform/core
         run: go test ./pkg/crypto -count=1
+      - name: Go crypto benchmark smoke
+        working-directory: platform/core
+        run: go test ./pkg/crypto -run '^$' -bench 'Benchmark(SealOpenEnvelope|SignVerifyDual|StreamEnvelopeSealOpen)' -benchtime=2x -benchmem
       - name: Sync locked Python environment
         working-directory: platform
         run: uv sync --locked --python 3.11 --extra dev

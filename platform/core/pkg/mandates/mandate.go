@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 var (
@@ -27,6 +30,13 @@ type SpendMandate struct {
 	ExpiryTimestamp time.Time `json:"expiry_timestamp"`
 	PublicKeyHex    string    `json:"public_key_hex"`
 	SignatureHex    string    `json:"signature_hex"`
+	// Optional dual Ed25519+ML-DSA-65 envelope over the same canonical
+	// payload. Legacy mandates without these fields remain valid; new
+	// SignMandate writes include them and Verify enforces them when present.
+	Alg            []string                   `json:"alg,omitempty"`
+	Kid            string                     `json:"kid,omitempty"`
+	MLDSAPubkeyHex string                     `json:"mldsa_pubkey_hex,omitempty"`
+	DualSignature  *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 }
 
 // CanonicalPayload returns the deterministic bytes over which the signature is computed.
@@ -65,7 +75,49 @@ func SignMandate(privKey ed25519.PrivateKey, tenantID, jobHash string, maxBudget
 
 	sig := ed25519.Sign(privKey, m.CanonicalPayload())
 	m.SignatureHex = hex.EncodeToString(sig)
+	// Dual-sign new mandates with a deterministically derived ML-DSA-65 key;
+	// the domain binds the ML-DSA public key so a component swap cannot
+	// reuse the Ed25519 signature.
+	if mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(privKey.Seed()); derr == nil {
+		mlPubHex := hex.EncodeToString(mlPriv.PublicKey().Bytes())
+		kid := "ed25519:" + hex.EncodeToString(pubKey)[:16]
+		if dsig, serr := kcrypto.SignDual(dualMandateDomain(mlPubHex), m.CanonicalPayload(), kid, privKey, mlPriv); serr == nil {
+			m.Alg = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+			m.Kid = kid
+			m.MLDSAPubkeyHex = mlPubHex
+			m.DualSignature = dsig
+		} else {
+			return nil, serr
+		}
+	} else {
+		return nil, derr
+	}
 	return m, nil
+}
+
+// verifyOptionalDualMandate enforces dual metadata whenever any dual field is
+// present (new writes); legacy mandates with none of the fields stay valid.
+func (m *SpendMandate) verifyOptionalDualMandate(pubKeyBytes []byte) error {
+	hasAny := len(m.Alg) > 0 || m.Kid != "" || m.MLDSAPubkeyHex != "" || m.DualSignature != nil
+	if !hasAny {
+		return nil
+	}
+	if len(m.Alg) != 2 || m.Alg[0] != kcrypto.AlgEd25519 || m.Alg[1] != kcrypto.AlgMLDSA65 ||
+		strings.TrimSpace(m.Kid) == "" || strings.TrimSpace(m.MLDSAPubkeyHex) == "" || m.DualSignature == nil {
+		return fmt.Errorf("%w: incomplete dual mandate metadata", ErrInvalidSignature)
+	}
+	mlPub, err := kcrypto.HexDecode(m.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("%w: invalid ML-DSA-65 public key", ErrInvalidSignature)
+	}
+	wantDomain := dualMandateDomain(m.MLDSAPubkeyHex)
+	if m.DualSignature.Domain != wantDomain || m.DualSignature.Kid != m.Kid {
+		return fmt.Errorf("%w: dual mandate domain/kid mismatch", ErrInvalidSignature)
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(m.DualSignature, m.CanonicalPayload(), pubKeyBytes, mlPub); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSignature, err)
+	}
+	return nil
 }
 
 // Verify verifies that the mandate is cryptographically authentic, unexpired, and covers the cost.
@@ -92,6 +144,9 @@ func (m *SpendMandate) Verify(expectedTenantID, expectedJobHash string, requeste
 
 	if !ed25519.Verify(ed25519.PublicKey(pubKeyBytes), m.CanonicalPayload(), sigBytes) {
 		return ErrInvalidSignature
+	}
+	if err := m.verifyOptionalDualMandate(pubKeyBytes); err != nil {
+		return err
 	}
 
 	// Signature first (no mismatch oracle); only then refuse an unbound

@@ -89,23 +89,44 @@ def serve(*, host: str = "127.0.0.1", port: int | None = None) -> None:
     main(host=host, port=port)  # console_api.main() runs uvicorn on host/port
 
 
+def gateway_tls_kwargs() -> dict[str, str]:
+    """TLS listener options for the Python MCP gateway (fail-closed pair).
+
+    Set both KUBONA_GATEWAY_TLS_CERT and KUBONA_GATEWAY_TLS_KEY (PEM paths,
+    0600 key) to serve HTTPS/TLS directly; or keep loopback HTTP behind the
+    compose tls-proxy profile. One set without the other refuses to start.
+    """
+    cert = os.environ.get("KUBONA_GATEWAY_TLS_CERT", "").strip()
+    key = os.environ.get("KUBONA_GATEWAY_TLS_KEY", "").strip()
+    if bool(cert) != bool(key):
+        raise SystemExit(
+            "FAIL-CLOSED: set both KUBONA_GATEWAY_TLS_CERT and KUBONA_GATEWAY_TLS_KEY, or neither"
+        )
+    if cert:
+        return {"ssl_certfile": cert, "ssl_keyfile": key}
+    return {}
+
+
 def serve_gateway(*, host: str | None = None, port: int | None = None) -> None:
     """Boot the HTTP gateway transport (streamable-HTTP MCP surface, G8).
 
     In production this is the network-facing entry point: OAuth2 bearer +
-    (optionally) the X25519+ML-KEM hybrid envelope on /rpc, backed by the
-    production-authorized gateway. Terminate with TLS/KEMTLS at the edge.
+    opaque agent tokens, backed by the production-authorized gateway. TLS is
+    terminated at the edge (compose tls-proxy profile fronts :8123 on TLS1.3)
+    or directly when KUBONA_GATEWAY_TLS_CERT/KEY are configured.
     """
     from uvicorn import Config, Server
 
     from kubona.mcp.http_gateway import make_http_gateway
 
+    tls_kwargs = gateway_tls_kwargs()
     gateway = make_gateway(require_auth=True)
-    app = make_http_gateway(gateway, secure_session=None)  # TLS/KEMTLS terminates the wire
+    app = make_http_gateway(gateway, secure_session=None)  # TLS terminates the wire
     # W2.14: explicit `host=`/`port=` win; otherwise env defaults (never ignored).
     resolved_host = host if host is not None else os.environ.get("KUBONA_GATEWAY_HOST", "127.0.0.1")
     resolved_port = port if port is not None else int(os.environ.get("KUBONA_GATEWAY_PORT", "8123"))
-    Server(Config(app, host=resolved_host, port=resolved_port, log_level="warning")).run()
+    cfg = Config(app, host=resolved_host, port=resolved_port, log_level="warning", **tls_kwargs)
+    Server(cfg).run()
 
 
 def _doctor_providers() -> str:
@@ -670,9 +691,13 @@ def _mandate_check(args: list[str]) -> int:
     from kubona.cost.mandate import SpendMandate, verify_mandate
 
     try:
-        mandate = SpendMandate(**{k: raw[k] for k in
-                                  ("tenant_id", "job_hash", "max_budget_usd",
-                                   "expiry_timestamp", "public_key_hex", "signature_hex")})
+        fields = ("tenant_id", "job_hash", "max_budget_usd",
+                  "expiry_timestamp", "public_key_hex", "signature_hex")
+        mandate = SpendMandate(**{k: raw[k] for k in fields},
+                               alg=tuple(raw.get("alg") or ()),
+                               kid=str(raw.get("kid") or ""),
+                               mldsa_pubkey_hex=str(raw.get("mldsa_pubkey_hex") or ""),
+                               dual_signature=raw.get("dual_signature"))
     except (KeyError, TypeError) as e:
         print(json.dumps({"shape_valid": False, "reason": f"mandate shape: {e}"}))
         return 0

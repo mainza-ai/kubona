@@ -1,0 +1,97 @@
+{
+  "note": "Baseline recorded from docs/crypto/provider-tls-matrix.md (2026-12-16); nightly probe fails on unexpected hybrid->classical regression.",
+  "results": [
+    {
+      "downgrade": false,
+      "host": "api.openai.com",
+      "hybrid": true,
+      "ok": true,
+      "provider": "openai"
+    },
+    {
+      "downgrade": false,
+      "host": "api.anthropic.com",
+      "hybrid": true,
+      "ok": true,
+      "provider": "anthropic"
+    },
+    {
+      "downgrade": false,
+      "host": "generativelanguage.googleapis.com",
+      "hybrid": true,
+      "ok": true,
+      "provider": "google-gemini"
+    },
+    {
+      "downgrade": true,
+      "host": "integrate.api.nvidia.com",
+      "hybrid": false,
+      "ok": true,
+      "provider": "nvidia-nim"
+    },
+    {
+      "downgrade": false,
+      "host": "api.x.ai",
+      "hybrid": true,
+      "ok": true,
+      "provider": "xai"
+    },
+    {
+      "downgrade": false,
+      "host": "api.mistral.ai",
+      "hybrid": true,
+      "ok": true,
+      "provider": "mistral"
+    },
+    {
+      "downgrade": false,
+      "host": "openrouter.ai",
+      "hybrid": true,
+      "ok": true,
+      "provider": "openrouter"
+    },
+    {
+      "downgrade": false,
+      "host": "api.atlas-beta.worldlabs.ai",
+      "hybrid": true,
+      "ok": true,
+      "provider": "worldlabs-atlas"
+    },
+    {
+      "downgrade": false,
+      "host": "zenodo.org",
+      "hybrid": true,
+      "ok": true,
+      "provider": "zenodo"
+    },
+    {
+      "downgrade": false,
+      "host": "huggingface.co",
+      "hybrid": true,
+      "ok": true,
+      "provider": "huggingface"
+    },
+    {
+      "downgrade": true,
+      "host": "api.github.com",
+      "hybrid": false,
+      "ok": true,
+      "provider": "github-api"
+    },
+    {
+      "downgrade": false,
+      "host": "iam.cloud.ibm.com",
+      "hybrid": true,
+      "ok": true,
+      "provider": "ibm-quantum-iam"
+    },
+    {
+      "downgrade": false,
+      "host": "lacuna.tiptreesystems.com",
+      "hybrid": true,
+      "ok": true,
+      "provider": "lacuna"
+    }
+  ],
+  "v": 1
+}

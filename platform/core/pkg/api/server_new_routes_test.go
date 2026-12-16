@@ -389,6 +389,24 @@ func TestPaymentSettleEndpoint(t *testing.T) {
 	if replayW.Header().Get("X-Idempotent-Replay") != "true" {
 		t.Fatal("idempotent replay must carry X-Idempotent-Replay:true")
 	}
+
+	// x402 settlement must be a verifiable, dual-signed server-sealed ledger
+	// event (not an external-opaque proof), and the chain must verify cleanly.
+	row := srv.Ledger().DB().QueryRow(`SELECT signature_domain FROM ledger_events WHERE event_type = 'x402_payment_settled' ORDER BY id DESC LIMIT 1`)
+	var domain string
+	if err := row.Scan(&domain); err != nil {
+		t.Fatalf("settlement ledger row missing: %v", err)
+	}
+	if domain == "external-opaque" || domain != "chain" {
+		t.Fatalf("x402 settlement signature_domain = %q, want chain (verifiable)", domain)
+	}
+	var dualCount int
+	if err := srv.Ledger().DB().QueryRow(`SELECT COUNT(*) FROM ledger_event_signatures s JOIN ledger_events e ON e.id = s.event_id WHERE e.event_type = 'x402_payment_settled'`).Scan(&dualCount); err != nil || dualCount != 1 {
+		t.Fatalf("settlement dual signature row count=%d err=%v", dualCount, err)
+	}
+	if faults, ferr := srv.Ledger().VerifyChain("payment-settlement"); ferr != nil || len(faults) != 0 {
+		t.Fatalf("settlement chain must verify: faults=%v err=%v", faults, ferr)
+	}
 	var replayResp struct {
 		Settled   bool   `json:"settled"`
 		Reference string `json:"reference"`
@@ -3049,5 +3067,127 @@ func TestLLMDiscoverRoute(t *testing.T) {
 	h.ServeHTTP(postW, postReq)
 	if postW.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /api/llm/discover must return 405, got %d", postW.Code)
+	}
+}
+
+func TestPQCHybridV2KeyAndVerifyEndpoint(t *testing.T) {
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	t.Setenv("KUBONA_API_TOKEN", "op-token")
+	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
+
+	// 1. Hybrid recipient public key metadata.
+	keyReq := httptest.NewRequest(http.MethodGet, "/api/mandates/pqc-key", nil)
+	keyW := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(keyW, keyReq)
+	if keyW.Code != http.StatusOK {
+		t.Fatalf("pqc-key = %d: %s", keyW.Code, keyW.Body.String())
+	}
+	var keyResp struct {
+		Kid       string   `json:"kid"`
+		Alg       []string `json:"alg"`
+		X25519    string   `json:"x25519_pk"`
+		MLKEM     string   `json:"mlkem768_pk"`
+		Recipient struct {
+			Kid         string `json:"kid"`
+			X25519      string `json:"x25519_pk"`
+			MLKEM768    string `json:"mlkem768_pk"`
+			Fingerprint string `json:"fingerprint"`
+		} `json:"recipient"`
+	}
+	if err := json.Unmarshal(keyW.Body.Bytes(), &keyResp); err != nil {
+		t.Fatal(err)
+	}
+	if keyResp.Kid == "" || keyResp.X25519 == "" || keyResp.MLKEM == "" || keyResp.Recipient.Kid != keyResp.Kid ||
+		len(keyResp.Alg) != 2 || keyResp.Alg[0] != "X25519" || keyResp.Alg[1] != "ML-KEM-768" {
+		t.Fatalf("hybrid pqc-key response incomplete: %s", keyW.Body.String())
+	}
+
+	// 2. Register tenant admin key and mint dual-signed mandate.
+	_, adminPriv, _ := ed25519.GenerateKey(nil)
+	pubHex := hex.EncodeToString(adminPriv.Public().(ed25519.PublicKey))
+	tenant := "tenant-pqc-v2"
+	jobHash, _ := mandates.ComputeJobHash("vqe_run", map[string]any{"molecule": "H2"})
+	regBody, _ := json.Marshal(map[string]any{"id": tenant})
+	regReq := httptest.NewRequest(http.MethodPost, "/api/tenants", bytes.NewReader(regBody))
+	regW := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(regW, regReq)
+	if regW.Code != http.StatusCreated {
+		t.Fatalf("register tenant: %d %s", regW.Code, regW.Body.String())
+	}
+	if _, err := srv.TenantManager().SetAdminKey(tenant, pubHex, nil); err != nil {
+		t.Fatalf("bootstrap admin: %v", err)
+	}
+	dual, err := mandates.SignMandateDual(adminPriv, tenant, jobHash, 20.0, time.Now().UTC().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := mandates.SealMandateV2(srv.HybridPQCKeypair().Public(), dual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(sealed)
+	post := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/mandates/pqc-verify", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer op-token")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		return w
+	}
+	w := post()
+	if w.Code != http.StatusOK {
+		t.Fatalf("pqc-verify = %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Valid        bool   `json:"valid"`
+		PQCVerified  bool   `json:"pqc_verified"`
+		DualVerified bool   `json:"dual_verified"`
+		Receipt      string `json:"receipt"`
+		RecipientKid string `json:"recipient_kid"`
+		Algorithm    string `json:"algorithm"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Valid || !resp.PQCVerified || !resp.DualVerified || resp.Receipt == "" ||
+		resp.RecipientKid != keyResp.Kid || resp.Algorithm == "" {
+		t.Fatalf("unexpected v2 verify response: %s", w.Body.String())
+	}
+	// Replay is idempotent and appends no second event.
+	w2 := post()
+	var replay struct {
+		Valid    bool `json:"valid"`
+		Replayed bool `json:"replayed"`
+	}
+	_ = json.Unmarshal(w2.Body.Bytes(), &replay)
+	if !replay.Valid || !replay.Replayed {
+		t.Fatalf("v2 replay must be idempotent: %s", w2.Body.String())
+	}
+	var evCount, dualRows int
+	if err := srv.Ledger().DB().QueryRow(`SELECT COUNT(*) FROM ledger_events WHERE event_type = 'mandate_verified_pqc_hybrid'`).Scan(&evCount); err != nil || evCount != 1 {
+		t.Fatalf("hybrid verification event count=%d err=%v", evCount, err)
+	}
+	if err := srv.Ledger().DB().QueryRow(`SELECT COUNT(*) FROM ledger_event_signatures s JOIN ledger_events e ON e.id=s.event_id WHERE e.event_type='mandate_verified_pqc_hybrid'`).Scan(&dualRows); err != nil || dualRows != 1 {
+		t.Fatalf("hybrid verification dual signature rows=%d err=%v", dualRows, err)
+	}
+	if faults, ferr := srv.Ledger().VerifyChain(tenant); ferr != nil || len(faults) != 0 {
+		t.Fatalf("hybrid mandate chain must verify: faults=%v err=%v", faults, ferr)
+	}
+	// Tampered ciphertext refuses without appending.
+	tampered := *sealed
+	envCopy := *sealed.Envelope
+	envCopy.Ciphertext = "AAAA" + envCopy.Ciphertext[4:]
+	tampered.Envelope = &envCopy
+	badBody, _ := json.Marshal(tampered)
+	badReq := httptest.NewRequest(http.MethodPost, "/api/mandates/pqc-verify", bytes.NewReader(badBody))
+	badReq.Header.Set("Authorization", "Bearer op-token")
+	badW := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(badW, badReq)
+	var badResp struct {
+		Valid bool `json:"valid"`
+	}
+	_ = json.Unmarshal(badW.Body.Bytes(), &badResp)
+	if badResp.Valid {
+		t.Fatalf("tampered v2 envelope must refuse: %s", badW.Body.String())
 	}
 }

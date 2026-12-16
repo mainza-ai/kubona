@@ -67,8 +67,22 @@ documented in `docs/local-deployment.md`.
   from a domain-separated ML-DSA key. Every event has a durable Merkle leaf
   (`transparency_leaves`); `kubonad transparency --db PATH [--checkpoint]`
   verifies leaves and signs/stores a dual-signed checkpoint.
+- Go spend mandates now include a dual Ed25519+ML-DSA-65 envelope bound to
+  the ML-DSA public key (legacy Ed25519 mandates remain verifiable); the
+  `/api/mandates/pqc-key` endpoint publishes the X25519+ML-KEM-768 recipient
+  key and `/api/mandates/pqc-verify` accepts v2 hybrid envelopes with
+  dual-signed mandates (legacy v0 ML-KEM envelopes remain readable).
+- Experiment exports are dual-signed; `POST
+  /api/sessions/{id}/experiment-export` with a recipient public key returns a
+  hybrid X25519+ML-KEM-768 encrypted envelope over the signed payload.
+- `x402_payment_settled` ledger events are now server-signed dual-signature
+  events (payer Ed25519 authorization remains verified and tenant-bound).
+- `kubonad keyring init|register|rotate|revoke|active|list --path FILE`
+  manages the versioned public key registry (`kid`, alg list, purpose,
+  status, public keys; sealed private-ref metadata).
 - Machine-readable policy pack: `scripts/crypto-policy-pack.py --check`
-  (tracked `platform/contracts/crypto-policy.v1.json`).
+  (tracked `platform/contracts/crypto-policy.v1.json`). CBOM now tracks 40
+  cryptographic assets including ML-DSA-65, SLH-DSA and HKDF-SHA384.
 
 ## Advisory crypto audit agent (MVP)
 

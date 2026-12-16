@@ -18,3 +18,10 @@
 	}
 	reverse_proxy console:3000
 }
+
+:8444 {
+	tls /certs/fullchain.pem /certs/privkey.pem {
+		protocols tls1.3
+	}
+	reverse_proxy mcp:8123
+}

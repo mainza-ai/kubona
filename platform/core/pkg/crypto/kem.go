@@ -124,3 +124,18 @@ func HybridKEMInfoStream(envelopeID, recipientKid string, ephemeralX, recipientX
 	return "kubona-envelope-stream-v2|" + envelopeID + "|" + recipientKid + "|" +
 		hex.EncodeToString(eph[:]) + "|" + hex.EncodeToString(rx[:]) + "|" + hex.EncodeToString(fp[:])
 }
+
+// DeriveX25519SeedFromMLKEM768Seed deterministically derives the companion
+// X25519 seed for a legacy ML-KEM-only recipient key on migration to the
+// hybrid X25519+ML-KEM-768 recipient format. Domain-separated HKDF-SHA384;
+// the ML-KEM key itself is unchanged so legacy v0 envelopes still decrypt.
+func DeriveX25519SeedFromMLKEM768Seed(mlkemSeed []byte) ([]byte, error) {
+	if len(mlkemSeed) != 64 {
+		return nil, fmt.Errorf("crypto: ML-KEM-768 seed must be 64 bytes")
+	}
+	out, err := hkdf.Key(sha512.New384, mlkemSeed, []byte("kubona-pqc-key-migrate-v2"), "x25519-from-mlkem768", 32)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

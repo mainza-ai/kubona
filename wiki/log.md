@@ -8247,3 +8247,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 ## [2026-12-16] decision | signed Python delegations + crypto audit console/API/onboarding
 - Identity delegations and spend mandates are dual-signed (Ed25519 + derived ML-DSA-65) with tamper rejection and legacy migration; unsigned delegation records never authorize.
 - Added `GET /api/crypto/policy`, bearer `GET/POST /api/crypto/audit/reports` (cross-language dual-signature verification, signed `crypto_audit_report` ledger event), Console crypto posture panel, CLI `--upload-url`, and `GET /api/onboarding/checklist` + first-boot checklist panel.
+
+## [2026-12-16] decision | post-review PQC gap closure pass
+- x402 settlement ledger events are now server-signed dual-signature schema-33 events (no external-opaque); HybridSpendMandate v2 hybrid envelope + dual mandate + sealed hybrid PQC key migration; experiment export dual-signed and optional recipient-encrypted; Go/Python dual spend mandates; keyring CLI; Python gateway/console optional TLS + MCP TLS proxy listener; CBOM refreshed to 40 assets; Python Go-crypto benchmarks; provider TLS baseline regression gate; Go HF expected sha256 enforcement.

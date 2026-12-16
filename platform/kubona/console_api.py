@@ -881,13 +881,27 @@ app = Starlette(
 )
 
 
+def console_tls_kwargs() -> dict[str, str]:
+    """Optional TLS listener for the Python console API (fail-closed pair)."""
+    cert = os.environ.get("KUBONA_CONSOLE_API_TLS_CERT", "").strip()
+    key = os.environ.get("KUBONA_CONSOLE_API_TLS_KEY", "").strip()
+    if bool(cert) != bool(key):
+        raise SystemExit(
+            "FAIL-CLOSED: set both KUBONA_CONSOLE_API_TLS_CERT and KUBONA_CONSOLE_API_TLS_KEY, or neither"
+        )
+    if cert:
+        return {"ssl_certfile": cert, "ssl_keyfile": key}
+    return {}
+
+
 def main(host: str = "127.0.0.1", port: int | None = None) -> None:
     """Run the console API. W2.14: `serve()` threads its args here —
     explicit values win, otherwise the env defaults apply (never ignored)."""
     import uvicorn
 
+    resolved_host = host if host else os.environ.get("KUBONA_CONSOLE_API_HOST", "127.0.0.1")
     resolved_port = port if port is not None else int(os.environ.get("KUBONA_CONSOLE_PORT", "8000"))
-    uvicorn.run(app, host=host, port=resolved_port, log_level="warning")
+    uvicorn.run(app, host=resolved_host, port=resolved_port, log_level="warning", **console_tls_kwargs())
 
 
 if __name__ == "__main__":

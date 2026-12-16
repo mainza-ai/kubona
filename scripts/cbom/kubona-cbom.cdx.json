@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:388e4cb5-713b-5872-aed5-882dcc69970c",
+  "serialNumber": "urn:uuid:f22c3528-5e08-5867-a507-42486105efed",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "40e5a3e4e574",
+      "version": "7602f177a99b",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:40e5a3e4e574867cf58ee1af6d398ba94a481fe7ee82933e5488cb00164939c7"
+        "value": "sha256:7602f177a99b6b674b2d9d0b925956e569e5daf5ee2be745dc994dd815139d97"
       },
       {
         "name": "kubona:method",
@@ -45,7 +45,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-ed25519",
       "name": "Ed25519",
-      "description": "Edwards-curve signature (RFC 8032) used for lab admin/member identities, spend mandates, tenant admin actions, grants, UCAN delegation, ledger commit signatures, x402 payment receipts, webhook verification, manuscript/discovery signoffs.",
+      "description": "Edwards-curve signature (RFC 8032) used for lab admin/member identities, spend mandates (legacy Ed25519 plus dual ML-DSA in Go/Python), tenant admin actions, grants/UCAN, ledger commit signatures (dual-signed schema 33), x402 payment receipts (payer Ed25519), webhook verification, manuscript/discovery signoffs. Many standalone signers still emit Ed25519 only.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -186,7 +186,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Shor breaks Ed25519 signing keys. Signatures need long-term verification; mandates/tokens are short-lived but ledger signatures/archives are long-lived."
+          "value": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports and Python delegations/spend mandates now carry dual Ed25519+ML-DSA-65 signatures; standalone mandates, grants/UCAN, allowances, manuscript/mission/claim signoffs, OAuth JWT, x402 settlement proofs and browser mandate/admin/grant flows remain Ed25519-only (tracked in IMPLEMENTATION-PLAN PQC-EXTRA-02/04)."
         }
       ]
     },
@@ -194,7 +194,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-x25519",
       "name": "X25519",
-      "description": "Classical ECDH key agreement embedded in the Python hybrid transport demo/stand-in and used indirectly by age backup recipients and OpenSSH.",
+      "description": "Classical ECDH key agreement embedded in the pkg/crypto X25519+ML-KEM-768 hybrid envelope/stream backup format, Python hybrid transport demo/stand-in, age backup recipients and OpenSSH.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -222,12 +222,16 @@
             "line": 38
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
-            "line": 103
+            "location": "platform/core/pkg/crypto/kem.go",
+            "line": 16
+          },
+          {
+            "location": "platform/core/pkg/crypto/envelope.go",
+            "line": 62
           },
           {
             "location": "platform/docker/backup-loop.sh",
-            "line": 41
+            "line": 55
           },
           {
             "location": "platform/core/cmd/kubonad/offhost_drill.go",
@@ -250,7 +254,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Only present in Kubona code inside the Python hybrid demo/stand-in (combined with ML-KEM-768) and delegated to age/ssh. Not used as a standalone application primitive."
+          "value": "Used inside the production pkg/crypto X25519+ML-KEM-768 envelope/stream backup formats (RFC 10024 hybrid pattern), Python hybrid transport demo (deprecated non-production stand-in), age/OpenSSH legacy."
         }
       ]
     },
@@ -258,7 +262,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-ml-kem-768",
       "name": "ML-KEM-768",
-      "description": "FIPS 203 module-lattice KEM. Used in Go spend-mandate envelope (ML-KEM-only, called 'HybridSpendMandate') and in Python hybrid transport demo. Go crypto/mlkem is stdlib; Python cryptography 50 provides mlkem.",
+      "description": "FIPS 203 module-lattice KEM. Used in pkg/crypto hybrid X25519+ML-KEM-768 envelope/stream backups and mandates v2, in legacy ML-KEM-only HybridSpendMandate v0 (readable), and in Python hybrid transport demo. Go crypto/mlkem is stdlib; Python cryptography 50 provides mlkem.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -322,15 +326,15 @@
         },
         {
           "name": "kubona:note",
-          "value": "Go mandate envelope is ML-KEM-768 + AES-256-GCM wrapping an Ed25519-signed mandate; it is NOT hybrid X25519+ML-KEM despite the type name. No algorithm identifier/kid/version inside the envelope. Python transport combines X25519+ML-KEM-768 via HKDF-SHA256 but is a tested stand-in, not wired into serve-gateway. Monitor 2026 asymptotic lattice results (no practical impact)."
+          "value": "Legacy v0 HybridSpendMandate remains ML-KEM-768-only + Ed25519 inner; new v2 uses pkg/crypto hybrid X25519+ML-KEM-768 + dual-signed mandate (kid/alg metadata). Python transport combines X25519+ML-KEM-768 via HKDF-SHA384 as deprecated stand-in, not wired into serve-gateway. Monitor 2026 asymptotic lattice results (no practical impact)."
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-hybrid-x25519-mlkem768",
-      "name": "X25519+ML-KEM-768 hybrid (Kubona demo)",
-      "description": "Python handshake: X25519 ECDH + ML-KEM-768, concatenated secrets through HKDF-SHA256 with context 'kubona-hybrid-transport-v1' and sorted-public-key binding; AES-256-GCM per message. Named HYBRID_SUITE='X25519+MLKEM768' (non-standard naming).",
+      "name": "X25519+ML-KEM-768 hybrid envelope (Kubona crypto)",
+      "description": "pkg/crypto hybrid envelope v1/v2-stream + Python demo: X25519 ECDH + ML-KEM-768 combined via HKDF-SHA384 and transcript-bound info; AES-256-GCM payload with header/AAD binding; used by backup `.kbenv`, hybrid mandates v2 and test vectors. Python handshake remains a deprecated non-production stand-in.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -351,24 +355,28 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "platform/core/pkg/crypto/envelope.go",
+            "line": 62
+          },
+          {
+            "location": "platform/core/pkg/crypto/stream_envelope.go",
+            "line": 64
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc_v2.go",
+            "line": 233
+          },
+          {
+            "location": "platform/kubona/crypto/kem.py",
+            "line": 122
+          },
+          {
             "location": "platform/kubona/security/hybrid_transport.py",
             "line": 25
           },
           {
             "location": "platform/kubona/security/hybrid_transport.py",
-            "line": 89
-          },
-          {
-            "location": "platform/kubona/security/hybrid_transport.py",
-            "line": 100
-          },
-          {
-            "location": "platform/kubona/security/hybrid_transport.py",
             "line": 109
-          },
-          {
-            "location": "platform/kubona/security/secure_rpc.py",
-            "line": 35
           },
           {
             "location": "platform/kubona/mcp/http_gateway.py",
@@ -387,11 +395,11 @@
         },
         {
           "name": "kubona:deploymentStatus",
-          "value": "stand-in-not-wired"
+          "value": "at-rest-envelopes-production; python-wire-stand-in"
         },
         {
           "name": "kubona:note",
-          "value": "secure_session is None in serve_gateway; /mcp refuses require_secure paths. Handshake has no built-in peer authentication/transcript/ciphertext binding and no downgrade-negotiation log. Do not treat as production wire protection."
+          "value": "Production pkg/crypto envelope/stream backup encryption is hybrid with kid/alg metadata; Python secure_session is still None in serve_gateway and /mcp is loopback HTTP (deprecated stand-in). Python clients still lack negotiated TLS group telemetry (PQC-EXTRA-06)."
         }
       ]
     },
@@ -399,7 +407,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-aes-256-gcm",
       "name": "AES-256-GCM",
-      "description": "AEAD used to seal LLM provider API keys at rest (enc:v1: prefix, KUBONA_SECRET_KEY), encrypt spend-mandate payloads in the Go ML-KEM envelope, encrypt Python hybrid transport messages, and encrypt the browser recovery kit PKCS#8.",
+      "description": "AEAD used to seal provider keys/PQC seed/secrets at rest (enc:v2 prefix with AAD; legacy enc:v1 readable), encrypt pkg/crypto hybrid envelopes/stream backup chunks and spend-mandate envelopes, encrypt Python hybrid transport messages, and encrypt browser recovery v1/v2 kits.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -467,7 +475,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-hkdf-sha256",
       "name": "HKDF-SHA256",
-      "description": "Key derivation in Python hybrid transport (salt=None, info=context+length-prefixed sorted public keys).",
+      "description": "Key derivation in Python hybrid transport (HKDF-SHA384 transcript binding) and legacy HKDF-SHA256 demo constants; new pkg/crypto envelopes and stream backups use HKDF-SHA384.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -738,7 +746,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-age",
       "name": "age v1 file encryption",
-      "description": "Optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical, not post-quantum). Backup timestamps/sha256 sidecars.",
+      "description": "Legacy/optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical). Preferred `KUBONA_BACKUP_HYBRID_RECIPIENTS` path writes hybrid `.kbenv`; live `.env` still uses age unless migrated.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -797,7 +805,181 @@
         },
         {
           "name": "kubona:note",
-          "value": "Allowed to be plaintext by default in compose unless KUBONA_BACKUP_REQUIRE_ENCRYPTION=1; docs/local stack describes requiring encryption. PQ risk is key-recovery on stored backup ciphertext."
+          "value": "Backup requires encryption by default (recipients or explicit plaintext waiver). Hybrid `.kbenv` is available and verified; live deployment still age until hybrid recipient configured. PQ risk remains for age ciphertext harvest-now-decrypt-later."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-ml-dsa-65",
+      "name": "ML-DSA-65",
+      "description": "FIPS 204 module-lattice signature used in dual Ed25519+ML-DSA-65 envelopes: schema-33 ledger events/checkpoints, job/audit reports, Python delegations and spend mandates, and derived-from-Ed25519-seed transitional keys.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "ML-DSA",
+          "parameterSetIdentifier": "ML-DSA-65",
+          "cryptoFunctions": [
+            "keygen",
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/crypto/sign.go",
+            "line": 56
+          },
+          {
+            "location": "platform/core/pkg/ledger/dual_sign.go",
+            "line": 63
+          },
+          {
+            "location": "platform/core/pkg/mandates/pqc_v2.go",
+            "line": 41
+          },
+          {
+            "location": "platform/kubona/crypto/sign.py",
+            "line": 31
+          },
+          {
+            "location": "platform/kubona/identity/registry.py",
+            "line": 113
+          },
+          {
+            "location": "platform/kubona/governance/delegation.py",
+            "line": 188
+          },
+          {
+            "location": "platform/console/src/lib/crypto/index.ts",
+            "line": 99
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-resistant"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "partial-dual-threshold"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33, checkpoints, job result receipts, audit reports and Python delegation/spend mandates; standalone Go/Python/TS signers in mandates/grants/allowances/manuscripts/missions/claims/OAuth/browser flows still Ed25519-only (PQC-EXTRA-02/04)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-slh-dsa",
+      "name": "SLH-DSA-SHA2-128s",
+      "description": "FIPS 205 hash-based signature used for release manifest archival co-signing alongside ML-DSA-65 via scripts/pqc-sign-release.py and release.yml.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "SLH-DSA",
+          "parameterSetIdentifier": "SLH-DSA-SHA2-128s",
+          "cryptoFunctions": [
+            "keygen",
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 1,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/pqc-sign-release.py",
+            "line": 1
+          },
+          {
+            "location": "scripts/pqc-sign-release.py",
+            "line": 26
+          },
+          {
+            "location": "scripts/pqc-tls-negotiation-check.sh",
+            "line": 16
+          },
+          {
+            "location": ".github/workflows/release.yml",
+            "line": 163
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "quantum-resistant"
+        },
+        {
+          "name": "kubona:deploymentStatus",
+          "value": "release-manifest-only"
+        },
+        {
+          "name": "kubona:note",
+          "value": "No manuscript/RO-Crate archive or Merkle checkpoint SLH-DSA co-sign yet; image cosign remains classical ECDSA (PQC-EXTRA-02)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-alg-hkdf-sha384",
+      "name": "HKDF-SHA384",
+      "description": "Key derivation for pkg/crypto hybrid envelopes/stream backups, ML-DSA-from-Ed25519 key derivation, Rust/Python parity vectors and backup wrapping.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "HKDF",
+          "parameterSetIdentifier": "SHA-384",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3,
+          "executionEnvironment": "software-plain-ram"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "platform/core/pkg/crypto/kem.go",
+            "line": 100
+          },
+          {
+            "location": "platform/core/pkg/crypto/sign.go",
+            "line": 187
+          },
+          {
+            "location": "platform/kubona/crypto/kem.py",
+            "line": 43
+          },
+          {
+            "location": "platform/kubona/crypto/sign.py",
+            "line": 31
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "kubona:quantumStatus",
+          "value": "symmetric-quantum-safe"
+        },
+        {
+          "name": "kubona:note",
+          "value": "Policy-standard KDF for new hybrid envelopes; legacy Python demo HKDF-SHA256 retained for old transcripts."
         }
       ]
     },
@@ -864,7 +1046,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-proto-https-go-outbound",
       "name": "Outbound HTTPS (Go HTTP clients)",
-      "description": "LLM provider calls (OpenAI/Anthropic/Gemini/OpenRouter/xAI/Mistral/Groq/OpenCode/NVIDIA), Atlas lens/webhooks/JWKS/assets, Zenodo, Hugging Face, Lacuna, OpenBao, alerts. Go http.Transport with default TLS config (no TLSClientConfig override); ValidateEndpointURL enforces https for non-local and loopback-only http; same-origin redirects; air-gap/cloud opt-in dial guard.",
+      "description": "LLM provider calls, Atlas lens/webhooks/JWKS/assets, Zenodo, Hugging Face, Lacuna, OpenBao, alerts. Go clients use pkg/egress TLSClientConfig (TLS 1.2 floor, hybrid-capable defaults, downgrade telemetry) and egress.ValidateURL HTTPS/non-loopback-http checks; same-origin redirects; air-gap/cloud opt-in dial guard; optional TLS 1.3 Caddy proxy profile fronts kubonad/console.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -927,7 +1109,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Go 1.27 default TLS offers X25519MLKEM768/SecP256r1MLKEM768/SecP384r1MLKEM1024 to every HTTPS peer, but the peer must select hybrid. Record per-provider negotiated group via CBOM/telemetry. Alerts webhook uses http.DefaultClient and an unvalidated operator URL (http permitted)."
+          "value": "Go 1.27 default TLS offers X25519MLKEM768/SecP256r1MLKEM768/SecP384r1MLKEM1024 to every HTTPS peer; peer must select hybrid. pkg/egress records negotiated group/version and logs downgrade warnings; provider matrix populated nightly (no regression compare/alert yet). Go HF still computes sha256 without expected publisher pin (PQC-EXTRA-08)."
         }
       ]
     },
@@ -1297,7 +1479,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-proto-oauth-jwt-eddsa",
       "name": "Kubona HTTP bearer JWT (EdDSA)",
-      "description": "Hand-rolled JWT-style token issuer: header {alg:EdDSA,typ:JWT}, payload iss/aud/sub/role/scopes/tenant/iat/nbf/exp; Ed25519 signature; MAX_TTL_S=900; alg/iss/aud checked; issuer key persisted PEM unencrypted at state/signing-key.pem. Used by MCP gateway OAuth2AccessTokenProvider.",
+      "description": "Hand-rolled JWT-style token issuer: header {alg:EdDSA,typ:JWT}, payload iss/aud/sub/role/scopes/tenant/iat/nbf/exp; Ed25519 signature; MAX_TTL_S=900; alg/iss/aud checked; issuer PEM sealed enc:v2 (AAD oauth-signing-key:v1, atomic 0600) with legacy plaintext migration. Opaque kbt_ tokens now primary agent rail; used by MCP gateway OAuth2AccessTokenProvider.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1344,7 +1526,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Self-contained bearer tokens with EdDSA. RFC 9964 (May 2026) registers ML-DSA for JOSE/COSE; composite ML-DSA JOSE draft is -07 (Nov 2026, not RFC). Short-term: move agents to opaque server-side tokens (hashed lookup) or add ML-DSA-65 claim/signature as verifiable migration."
+          "value": "EdDSA JWT remains classical; key is sealed enc:v2 but no kid rotation/JWKS or ML-DSA JOSE/COSE migration yet (PQC-EXTRA-09). Agents use opaque kbt_ server-side hashed tokens; static KUBONA_API_TOKEN wildcard remains in gateway/prod gating."
         }
       ]
     },
@@ -1442,7 +1624,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-proto-x402-payment",
       "name": "x402 payment receipts (Ed25519)",
-      "description": "Optional A2A/x402 rail: 402 challenge with 5-min TTL; payer signs sha256(challenge payload) with Ed25519; single-use authorize/settle state machine; settlement reference is local simulated hash (not on-chain).",
+      "description": "Optional A2A/x402 rail: 402 challenge with 5-min TTL; payer signs sha256(challenge payload) with Ed25519; single-use authorize/settle state machine; payer key bound to tenant admin/member in production; settlement reference is local simulated hash and server-seals dual-signed `x402_payment_settled` ledger event.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1477,7 +1659,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Payer Ed25519 authorization; no PQ signature or hybrid. Off by default in production (KUBONA_A2A_ENABLED)."
+          "value": "Payer authorization remains Ed25519 only; ledger settlement proof is now server-signed schema-33 dual signature (no longer external-opaque). Off by default in production (KUBONA_A2A_ENABLED)."
         }
       ]
     },
@@ -1531,7 +1713,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Non-extractable browser custody is good classical hygiene; Ed25519 signature is quantum-forgeable. Account recovery envelope uses PBKDF2/AES-GCM (PQ-safe symmetric). Migration: add ML-DSA-65 keypair in custody and hybrid sign/verify; keep Ed25519 until both accepted then retire."
+          "value": "Browser custody now holds Ed25519 + ML-DSA-65 keys with recovery v2; login/challenge and standalone mandate/admin/grant sign flows still Ed25519-only today (PQC-EXTRA-10). CSP still allows unsafe-inline."
         }
       ]
     },
@@ -1631,7 +1813,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Env-only seed; no KMS/HSM; no key ID/alg field in signed ledger payloads (signature_domain/signer_pubkey only). Ephemeral fallback must be disabled in production. Migration: wrap in signing service/kubona.crypto, add ML-DSA-65 key and dual signatures with algorithm metadata."
+          "value": "Env-only seed unless sealed via KUBONA_SECRET_KEY tooling; schema-33 ledger events signed by this key now include dual Ed25519+ML-DSA-65 metadata; keyring/KMS/rotation CLI and kid in standalone signatures remain open (PQC-EXTRA-03)."
         }
       ]
     },
@@ -1673,7 +1855,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Receipts remain hash-chained but signed=false when no key; production should require key and add ML-DSA-65 signature to run manifests."
+          "value": "Production requires result signer; job result receipts now include algorithm Ed25519+ML-DSA-65 and dual_signature metadata via schema-33 ledger event; standalone run-manifest/export dual-sign progress tracked in PQC-EXTRA-02/04."
         }
       ]
     },
@@ -1719,23 +1901,22 @@
         },
         {
           "name": "kubona:note",
-          "value": "Unencrypted key file in state root; file perms not explicitly 0600 in code (parent dirs may be umask). Bearer tokens are self-contained EdDSA; opaque random tokens with server-side hash lookup are simpler PQ-safe alternative for agents."
+          "value": "PEM sealed enc:v2 with AAD and atomic 0600; legacy plaintext migrated on read. EdDSA JWT remains classical without kid/rotation/JWKS/JOSE migration (PQC-EXTRA-09)."
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto-material-pqc-recipient-key",
-      "name": "ML-KEM-768 recipient keypair (mandate envelope)",
-      "description": "64-byte ML-KEM-768 seed persisted at KUBONA_PQC_KEY_PATH or <state_dir>/pqc_recipient_key.bin, chmod 0600, generated on first use; fallback to ephemeral keypair with warning on persistence failure. Public key/fingerprint served at GET /api/mandates/pqc-key; private key decrypts POST /api/mandates/pqc-verify envelopes.",
+      "name": "Hybrid PQC recipient keypair (spend mandates)",
+      "description": "X25519+ML-KEM-768 hybrid recipient keypair persisted sealed enc:v2 (kid + X25519/ML-KEM seeds) at KUBONA_PQC_KEY_PATH or <state_dir>/pqc_recipient_key.bin chmod 0600; legacy raw/old-sealed ML-KEM seed migrates deterministically to sealed hybrid preserving v0 decryptability. Public data served at GET /api/mandates/pqc-key; POST /api/mandates/pqc-verify accepts v2 hybrid envelope + dual-signed mandate or legacy v0.",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
           "type": "private-key",
           "state": "active",
           "algorithmRef": "crypto-alg-ml-kem-768",
-          "format": "raw 64-byte seed (chmod 0600) / ephemeral fallback",
-          "size": 64
+          "format": "sealed enc:v2 JSON-ish seed payload (kid+X25519/ML-KEM seeds), chmod 0600; legacy raw seed migrated; no ephemeral fallback in production"
         }
       },
       "evidence": {
@@ -1769,7 +1950,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Hostile/legacy details: key file is raw unencrypted seed; ephemeral fallback silently breaks persisted envelopes across restart; no kid/rotation; envelope mixes ML-KEM-only (not X25519 hybrid) and inner Ed25519 mandate remains classical. Export key into kubona.crypto key registry with kid, alg, encrypted-at-rest seed and rotation."
+          "value": "Production refuses unsealed legacy seed and migrates to sealed hybrid enc:v2; new v2 uses pkg/crypto hybrid envelope + dual-signed mandate. Keyring rotation/export CLI still open (PQC-EXTRA-03)."
         }
       ]
     },
@@ -1825,7 +2006,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Symmetric tokens are not broken by Shor, but are long-lived shared secrets with coarse blast radius and no per-agent identity/expiry/revocation. Opaque per-agent tokens with hashed server-side lookup, scopes and TTL is the recommended first auth migration."
+          "value": "Opaque scoped kbt_ tokens with hashed store/TTL/revocation now exist for Go API + Python MCP gateway; static KUBONA_API_TOKEN is still accepted as wildcard operator in production paths (Python gateway/console) and Go APIs, tracked for explicit break-glass gating (PQC-EXTRA-03/1.5)."
         }
       ]
     },
@@ -1874,14 +2055,14 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-material-llm-api-keys",
       "name": "LLM provider API keys (at rest)",
-      "description": "Saved provider keys in SQLite llm_settings JSON, sealed with AES-256-GCM under KUBONA_SECRET_KEY (32-byte hex/base64) with 'enc:v1:' prefix; plaintext fallback only outside production + warning; kubonad seal-secrets migrates; preflight audits. Env-only keys never enter ledger. Python settings.json stores llm_api_key plaintext locally.",
+      "description": "Saved provider keys in SQLite llm_settings JSON sealed enc:v2 (AES-256-GCM with AAD context) under KUBONA_SECRET_KEY; legacy enc:v1 readable/migrated by kubonad seal-secrets; preflight audits. Python settings.json seals llm_api_key enc:v2 via kubona.crypto. Env-only keys never enter ledger.",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
           "type": "credential",
           "state": "active",
           "algorithmRef": "crypto-alg-aes-256-gcm",
-          "format": "enc:v1:base64(nonce||ciphertext+tag) in SQLite; plaintext in Python settings.json"
+          "format": "enc:v2 base64(nonce||ciphertext+tag) with AAD in SQLite and Python settings.json; legacy enc:v1 readable"
         }
       },
       "evidence": {
@@ -1927,7 +2108,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "AES-256-GCM wrapping is PQ-safe for confidentiality, but KUBONA_SECRET_KEY is a static env key with no KMS envelope/rotation. Add kid/alg metadata and key rotation; unify Python settings path so no plaintext llm_api_key remains."
+          "value": "AES-256-GCM enc:v2 wrapping is PQ-safe for confidentiality; KUBONA_SECRET_KEY is still a static env key with no KMS envelope/rotation (PQC-EXTRA-03 keyring)."
         }
       ]
     },
@@ -2086,7 +2267,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Good algorithm identifiers in envelope (version/kdf/iterations), but recovery only restores Ed25519 key (quantum-vulnerable identity). Long-lived archives should add SLH-DSA signing key recovery in future."
+          "value": "v2 recovery envelope seals Ed25519 PKCS#8 + ML-DSA-65 PKCS#8/seed with algorithm metadata/AAD; v1 Ed25519 recovery remains readable. Passkey/WebAuthn evaluation and SLH-DSA archival key recovery remain follow-ups."
         }
       ]
     },
@@ -2132,7 +2313,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Long-term backup confidentiality is directly exposed to harvest-now-decrypt-later if backup contains sensitive results/manuscripts. Replace recipient wrapping with hybrid X25519+ML-KEM-768 envelope in kubona.crypto; keep age for legacy decrypt."
+          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; live deployment still uses age for legacy compatibility until KUBONA_BACKUP_HYBRID_RECIPIENTS migrated."
         }
       ]
     },
@@ -2140,7 +2321,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-material-python-agent-keys",
       "name": "Python identity registry & spend delegation keys",
-      "description": "IdentityRegistry JSON: Ed25519 pubkeys for users/agents + delegation records; create_identity outputs unencrypted PKCS8 PEM; SpendDelegationManager uses PyNaCl Ed25519 32-byte seed persisted mandates JSON; OAuth signing key separate. Audit negative_results/claims use Ed25519 signatures too.",
+      "description": "IdentityRegistry JSON: Ed25519 pubkeys + dual-signed delegation records (Ed25519 + derived ML-DSA-65); legacy unsigned delegations readable but never authorize; SpendDelegationManager dual-signs full mandates (spent/parent bound) and migrates legacy Ed25519; create_identity still returns PKCS8 PEM to caller; OAuth signing key sealed separately.",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
@@ -2186,7 +2367,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Agent principal/owner delegation is Ed25519; some private keys stored unencrypted PEM in state/JSON. Agent identities need short-lived scoped credentials; migrate to opaque tokens + ML-DSA hybrid proof for self-contained delegation."
+          "value": "Delegations and spend mandates are dual-signed with tamper refusal; agent principal table/key registry/rotation and create_identity sealed key-file helper remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."
         }
       ]
     }

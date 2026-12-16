@@ -23,6 +23,10 @@ from typing import Any
 from nacl.exceptions import BadSignatureError
 from nacl.signing import SigningKey, VerifyKey
 
+from kubona.crypto import (
+    derive_mldsa65_from_ed25519_seed, ed25519_from_seed, sign_dual, verify_dual_raw,
+)
+
 
 def _rfc3339(dt: datetime) -> str:
     if dt.tzinfo is None:
@@ -49,6 +53,12 @@ class SpendMandate:
     expiry_timestamp: str  # RFC3339 UTC
     public_key_hex: str
     signature_hex: str
+    # Optional dual Ed25519+ML-DSA-65 envelope fields (new writes; legacy
+    # mandates without them stay valid).
+    alg: tuple[str, ...] = ()
+    kid: str = ""
+    mldsa_pubkey_hex: str = ""
+    dual_signature: dict[str, Any] | None = None
 
     def canonical_payload(self) -> bytes:
         return (
@@ -91,13 +101,23 @@ def create_mandate(
         f"{tenant_id}:{job_hash}:{float(max_budget_usd):.4f}:{expiry_iso}"
     ).encode("utf-8")
     sig = key.sign(payload).signature
+    ed_priv = ed25519_from_seed(bytes(signing_key))
+    ml_priv = derive_mldsa65_from_ed25519_seed(bytes(signing_key))
+    ml_pub_hex = ml_priv.public_key().public_bytes_raw().hex()
+    pub_hex = key.verify_key.encode().hex()
+    kid = "ed25519:" + pub_hex[:16]
+    dual = sign_dual(f"kubona:spend-mandate-v1:{ml_pub_hex}", payload, kid, ed_priv, ml_priv)
     return SpendMandate(
         tenant_id=tenant_id,
         job_hash=job_hash,
         max_budget_usd=float(max_budget_usd),
         expiry_timestamp=expiry_iso,
-        public_key_hex=key.verify_key.encode().hex(),
+        public_key_hex=pub_hex,
         signature_hex=sig.hex(),
+        alg=("Ed25519", "ML-DSA-65"),
+        kid=kid,
+        mldsa_pubkey_hex=ml_pub_hex,
+        dual_signature=dual,
     )
 
 
@@ -127,6 +147,22 @@ def verify_mandate(
         )
     except (BadSignatureError, ValueError) as e:
         return False, f"invalid mandate signature: {e}"
+    has_any_dual = bool(mandate.alg or mandate.kid or mandate.mldsa_pubkey_hex or mandate.dual_signature)
+    if has_any_dual:
+        if tuple(mandate.alg) != ("Ed25519", "ML-DSA-65") or not mandate.kid or not mandate.mldsa_pubkey_hex or not mandate.dual_signature:
+            return False, "incomplete dual mandate metadata"
+        want_domain = f"kubona:spend-mandate-v1:{mandate.mldsa_pubkey_hex.strip().lower()}"
+        env = mandate.dual_signature
+        if not isinstance(env, dict) or env.get("domain") != want_domain or env.get("kid") != mandate.kid:
+            return False, "dual mandate domain/kid mismatch"
+        try:
+            verify_dual_raw(
+                env, mandate.canonical_payload(),
+                bytes.fromhex(mandate.public_key_hex),
+                bytes.fromhex(mandate.mldsa_pubkey_hex),
+            )
+        except (ValueError, KeyError, TypeError) as e:
+            return False, f"invalid dual mandate signature: {e}"
     return True, "mandate valid: bound, unexpired, covering, signed"
 
 

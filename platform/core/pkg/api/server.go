@@ -113,7 +113,7 @@ type Server struct {
 
 	// Post-quantum cryptography keypair & QIR compiler
 	pqcMu       sync.Mutex
-	pqcKeypair  *mandates.RecipientKeypair
+	pqcKeypair  *mandates.HybridRecipientKeypair
 	qirCompiler *qir.Compiler
 
 	// Human-reviewer mandate signing key. In production this MUST be loaded from
@@ -397,7 +397,7 @@ func NewServer(
 			log.Fatalf("[Kubona Core] FATAL: PQC recipient keypair unavailable: %v", err)
 		}
 		slog.Warn("[Kubona Core] PQC keypair persistence failed; falling back to ephemeral keypair", "error", err)
-		pqcKey, _ = mandates.GenerateRecipientKeypair()
+		pqcKey, _ = mandates.GenerateHybridRecipientKeypair()
 	}
 	qirComp := qir.NewCompiler()
 
@@ -1036,18 +1036,32 @@ func (s *Server) registerRoutes() {
 	s.route("/api/tenants/status", s.requireBearer(s.handleTenantStatus))
 }
 
+// PQCKeypair returns the legacy ML-KEM-only view over the persisted hybrid
+// key (shared ML-KEM component, so old v0 envelope callers stay compatible).
 func (s *Server) PQCKeypair() *mandates.RecipientKeypair {
-	return s.ensurePQCKeypair()
+	kp := s.ensureHybridPQCKeypair()
+	if kp == nil {
+		return nil
+	}
+	return kp.Legacy()
+}
+
+func (s *Server) HybridPQCKeypair() *mandates.HybridRecipientKeypair {
+	return s.ensureHybridPQCKeypair()
 }
 
 func (s *Server) ensurePQCKeypair() *mandates.RecipientKeypair {
+	return s.PQCKeypair()
+}
+
+func (s *Server) ensureHybridPQCKeypair() *mandates.HybridRecipientKeypair {
 	s.pqcMu.Lock()
 	defer s.pqcMu.Unlock()
 	if s.pqcKeypair == nil {
 		if os.Getenv("KUBONA_ENV") == "production" {
 			return nil
 		}
-		kp, _ := mandates.GenerateRecipientKeypair()
+		kp, _ := mandates.GenerateHybridRecipientKeypair()
 		s.pqcKeypair = kp
 	}
 	return s.pqcKeypair
@@ -2276,7 +2290,7 @@ func (s *Server) handleMandateVerify(w http.ResponseWriter, r *http.Request) {
 // signed inner mandate can never append twice or double-open obligations.
 func (s *Server) existingPQCReceipt(tenantID, jobHash, signatureHex string) (string, bool, error) {
 	rows, err := s.ledger.DB().Query(
-		`SELECT entry_hash, payload FROM ledger_events WHERE event_type = 'mandate_verified_pqc_mlkem768' AND tenant_id = ? ORDER BY id DESC`,
+		`SELECT entry_hash, payload FROM ledger_events WHERE event_type IN ('mandate_verified_pqc_mlkem768','mandate_verified_pqc_hybrid') AND tenant_id = ? ORDER BY id DESC`,
 		tenantID)
 	if err != nil {
 		return "", false, err
@@ -6975,7 +6989,7 @@ func (s *Server) handleAutoresearchStart(w http.ResponseWriter, r *http.Request)
 	s.idemFinishJSON(w, arIdem, http.StatusCreated, engine.State())
 }
 
-func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.RecipientKeypair, error) {
+func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.HybridRecipientKeypair, error) {
 	path := strings.TrimSpace(os.Getenv("KUBONA_PQC_KEY_PATH"))
 	if path == "" && l != nil {
 		dbPath := strings.TrimSpace(l.DBPath())
@@ -6984,15 +6998,60 @@ func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.RecipientKeypair, error
 		}
 	}
 	if path == "" {
-		return mandates.GenerateRecipientKeypair()
+		return mandates.GenerateHybridRecipientKeypair()
+	}
+	production := os.Getenv("KUBONA_ENV") == "production"
+	secretKey := strings.TrimSpace(os.Getenv("KUBONA_SECRET_KEY"))
+	writeStored := func(kp *mandates.HybridRecipientKeypair, seal bool) error {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		payload := kp.MarshalSeed()
+		if seal {
+			sealed, serr := kcrypto.SealSecretString(hex.EncodeToString(payload), "pqc-recipient-key:v1")
+			if serr != nil {
+				return serr
+			}
+			payload = []byte(sealed)
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(path), ".pqc-key-*")
+		if err != nil {
+			return err
+		}
+		tmpName := tmp.Name()
+		if err := tmp.Chmod(0o600); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+			return err
+		}
+		if _, err := tmp.Write(payload); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+			return err
+		}
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpName)
+			return err
+		}
+		if err := os.Rename(tmpName, path); err != nil {
+			_ = os.Remove(tmpName)
+			return err
+		}
+		return os.Chmod(path, 0o600)
 	}
 	if raw, err := os.ReadFile(path); err == nil {
 		if st, serr := os.Stat(path); serr == nil && st.Mode().Perm()&0o077 != 0 {
 			return nil, fmt.Errorf("persisted PQC keypair %s has unsafe permissions %o (want 0600)", path, st.Mode().Perm())
 		}
-		seed := raw
-		if strings.HasPrefix(strings.TrimSpace(string(raw)), "enc:v2:") {
-			plain, oerr := kcrypto.OpenSecretString(strings.TrimSpace(string(raw)), "pqc-recipient-key:v1")
+		trimmed := strings.TrimSpace(string(raw))
+		var seedPayload []byte
+		wasSealed := false
+		if strings.HasPrefix(trimmed, "enc:v2:") {
+			wasSealed = true
+			if secretKey == "" {
+				return nil, fmt.Errorf("persisted PQC keypair at %s is sealed but KUBONA_SECRET_KEY is unset", path)
+			}
+			plain, oerr := kcrypto.OpenSecretString(trimmed, "pqc-recipient-key:v1")
 			if oerr != nil {
 				return nil, fmt.Errorf("persisted PQC keypair at %s cannot be unsealed: %w", path, oerr)
 			}
@@ -7000,63 +7059,46 @@ func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.RecipientKeypair, error
 			if derr != nil {
 				return nil, fmt.Errorf("persisted PQC keypair at %s has invalid hex payload", path)
 			}
-			seed = decoded
-		}
-		if kp, perr := mandates.ParseRecipientKeypair(seed); perr == nil {
-			return kp, nil
+			seedPayload = decoded
 		} else {
+			if production && secretKey == "" {
+				return nil, fmt.Errorf("unsealed legacy PQC keypair at %s refused in production: set KUBONA_SECRET_KEY for sealed migration", path)
+			}
+			seedPayload = raw
+		}
+		kp, perr := mandates.ParseHybridRecipientKeypair(seedPayload)
+		if perr != nil {
 			return nil, fmt.Errorf("invalid persisted PQC keypair at %s: %w", path, perr)
 		}
+		// Migrate legacy raw / legacy sealed / unsealed-dev formats to the
+		// sealed hybrid v2 format so production state never keeps raw seeds.
+		isHybridFormat := strings.HasPrefix(strings.TrimSpace(string(seedPayload)), mandates.HybridRecipientSeedTag+":")
+		if !isHybridFormat || !wasSealed {
+			if secretKey != "" {
+				if werr := writeStored(kp, true); werr != nil {
+					return nil, fmt.Errorf("persisted PQC keypair migration failed: %w", werr)
+				}
+			} else if production {
+				return nil, fmt.Errorf("persisted PQC keypair at %s requires sealed hybrid migration (set KUBONA_SECRET_KEY)", path)
+			}
+		}
+		return kp, nil
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	kp, err := mandates.GenerateRecipientKeypair()
+	kp, err := mandates.GenerateHybridRecipientKeypair()
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".pqc-key-*")
-	if err != nil {
-		return nil, err
-	}
-	tmpName := tmp.Name()
-	seedPayload := kp.MarshalSeed()
-	if os.Getenv("KUBONA_SECRET_KEY") != "" {
-		sealed, serr := kcrypto.SealSecretString(hex.EncodeToString(seedPayload), "pqc-recipient-key:v1")
-		if serr != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmpName)
-			return nil, serr
-		}
-		seedPayload = []byte(sealed)
-	} else if os.Getenv("KUBONA_ENV") == "production" {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
+	seal := secretKey != ""
+	if !seal && production {
 		return nil, fmt.Errorf("KUBONA_SECRET_KEY is required in production to seal the PQC recipient key")
 	}
-	if _, err := tmp.Write(seedPayload); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
+	if err := writeStored(kp, seal); err != nil {
 		return nil, err
 	}
 	return kp, nil
 }
-
 func (s *Server) rehydrateAutoloops() {
 	if s.ledger == nil || s.harnessReg == nil {
 		return
@@ -7758,16 +7800,28 @@ func (s *Server) handleMetasearchApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePQCPublicKey(w http.ResponseWriter, r *http.Request) {
-	kp := s.ensurePQCKeypair()
+	kp := s.ensureHybridPQCKeypair()
 	if kp == nil {
 		WriteAPIError(w, "server_misconfigured", "PQC recipient key is unavailable (persisted key load failed)", nil)
 		return
 	}
+	pub := kp.Public()
+	legacy := kp.Legacy()
+	if legacy == nil || legacy.EncapsulationKey == nil {
+		WriteAPIError(w, "server_misconfigured", "PQC recipient key has no ML-KEM component", nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"fingerprint":           kp.Fingerprint(),
-		"encapsulation_key_hex": hex.EncodeToString(kp.EncapsulationKey.Bytes()),
-		"algorithm":             "ML-KEM-768",
-		"standard":              "NIST FIPS 203",
+		"fingerprint":           pub.Fingerprint,
+		"kid":                   pub.Kid,
+		"alg":                   []string{"X25519", "ML-KEM-768"},
+		"x25519_pk":             pub.X25519,
+		"mlkem768_pk":           pub.MLKEM768,
+		"recipient":             pub,
+		"encapsulation_key_hex": hex.EncodeToString(legacy.EncapsulationKey.Bytes()),
+		"legacy_fingerprint":    legacy.Fingerprint(),
+		"algorithm":             "X25519+ML-KEM-768",
+		"standard":              "RFC 10024 hybrid TLS suite primitives + NIST FIPS 203 (legacy ML-KEM-768 v0 still accepted)",
 	})
 }
 
@@ -7783,33 +7837,45 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kp := s.ensurePQCKeypair()
+	kp := s.ensureHybridPQCKeypair()
 	if kp == nil {
 		WriteAPIError(w, "server_misconfigured", "PQC recipient key is unavailable (persisted key load failed)", nil)
 		return
 	}
 
-	mandate, err := kp.DecapsulateAndVerify(&hybrid, "", "", 0)
-	if err != nil {
-		// W0.12: uniform external refusal (decap/decrypt/hex failures are
-		// indistinguishable outside; detail goes to the server log, not
-		// the wire — no oracle, still debuggable).
-		slog.Warn("[Kubona Core] PQC mandate rejected", "error", err)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": "hybrid mandate rejected",
-		})
-		return
+	isV2 := hybrid.V == mandates.HybridSpendMandateV2 || hybrid.Type == mandates.HybridSpendMandateType || hybrid.Envelope != nil
+	var mandate *mandates.SpendMandate
+	var dual *mandates.SpendMandateDual
+	recipientFingerprint := ""
+	recipientKid := kp.Kid()
+	algorithm := "ML-KEM-768+AES-GCM+Ed25519"
+	if isV2 {
+		d, err := kp.OpenMandateV2(&hybrid, "", "", 0)
+		if err != nil {
+			slog.Warn("[Kubona Core] hybrid PQC mandate rejected", "error", err)
+			writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": "hybrid mandate rejected"})
+			return
+		}
+		dual = d
+		mandate = &d.Mandate
+		recipientFingerprint = kp.Fingerprint()
+		algorithm = "X25519+ML-KEM-768+HKDF-SHA384+AES-256-GCM+Ed25519+ML-DSA-65"
+	} else {
+		m, err := kp.Legacy().DecapsulateAndVerify(&hybrid, "", "", 0)
+		if err != nil {
+			slog.Warn("[Kubona Core] PQC mandate rejected", "error", err)
+			writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": "hybrid mandate rejected"})
+			return
+		}
+		mandate = m
+		recipientFingerprint = hybrid.RecipientFingerprint
 	}
 
 	// Bind the decapsulated mandate to its own fields (no wildcard
 	// expectations) and clamp against the lab tenant ceiling. Callers may
 	// also pin the expected job hash (query or X-Kubona-Expected-Job-Hash).
 	if err := mandate.Verify(mandate.TenantID, mandate.JobHash, mandate.MaxBudgetUSD); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": err.Error(),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": err.Error()})
 		return
 	}
 	expectedJob := strings.TrimSpace(r.URL.Query().Get("expected_job_hash"))
@@ -7817,37 +7883,20 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 		expectedJob = strings.TrimSpace(r.Header.Get("X-Kubona-Expected-Job-Hash"))
 	}
 	if expectedJob != "" && expectedJob != mandate.JobHash {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": "mandate job_hash does not match the expected job",
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": "mandate job_hash does not match the expected job"})
 		return
 	}
-
-	// AP2 Spend Ceiling Clamping against the lab tenant (see above).
 	if err := s.tenantMgr.CheckSpend(mandate.TenantID, mandate.MaxBudgetUSD); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": err.Error(),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": err.Error()})
 		return
 	}
-
-	// W0.12 key→tenant binding (same rule as the client path): the inner
-	// signature must come from the tenant's current admin key.
 	plab, err := s.tenantMgr.GetTenant(mandate.TenantID)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": err.Error(),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": err.Error()})
 		return
 	}
 	if plab.AdminPubkeyHex == "" || !strings.EqualFold(plab.AdminPubkeyHex, mandate.PublicKeyHex) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": "mandate key is not the tenant admin key: self-signed spend refused",
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": "mandate key is not the tenant admin key: self-signed spend refused"})
 		return
 	}
 
@@ -7856,53 +7905,52 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if replay {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"valid":                 true,
-			"tenant_id":             mandate.TenantID,
-			"job_hash":              mandate.JobHash,
-			"pqc_verified":          true,
-			"replayed":              true,
-			"receipt":               existing,
-			"recipient_fingerprint": hybrid.RecipientFingerprint,
+			"valid": true, "tenant_id": mandate.TenantID, "job_hash": mandate.JobHash,
+			"pqc_verified": true, "replayed": true, "receipt": existing,
+			"recipient_fingerprint": recipientFingerprint, "recipient_kid": recipientKid,
+			"algorithm": algorithm,
 		})
 		return
 	}
-	pqcRec, rerr := s.ledger.AppendExternalEvent(mandate.TenantID, "mandate_verified_pqc_mlkem768", map[string]any{
+
+	payload := map[string]any{
 		"tenant_id":             mandate.TenantID,
 		"job_hash":              mandate.JobHash,
 		"public_key_hex":        mandate.PublicKeyHex,
 		"signature_hex":         mandate.SignatureHex,
-		"recipient_fingerprint": hybrid.RecipientFingerprint,
-		"algorithm":             "ML-KEM-768+AES-GCM+Ed25519",
+		"recipient_fingerprint": recipientFingerprint,
+		"recipient_kid":         recipientKid,
+		"algorithm":             algorithm,
 		"max_budget_usd":        mandate.MaxBudgetUSD,
 		"expiry_timestamp":      mandate.ExpiryTimestamp.UTC().Format(time.RFC3339),
-	}, mandate.PublicKeyHex, mandate.SignatureHex)
+	}
+	var pqcRec *ledger.EventRecord
+	var rerr error
+	if isV2 && dual != nil {
+		payload["alg"] = dual.Alg
+		payload["kid"] = dual.Kid
+		payload["mldsa_pubkey_hex"] = dual.MLDSAPubkeyHex
+		payload["dual_signature"] = dual.DualSignature
+		payload["envelope_id"] = hybrid.Envelope.ID
+		pqcRec, rerr = s.ledger.AppendSignedEvent(mandate.TenantID, "mandate_verified_pqc_hybrid", payload, s.signerPrivKey)
+	} else {
+		pqcRec, rerr = s.ledger.AppendExternalEvent(mandate.TenantID, "mandate_verified_pqc_mlkem768", payload, mandate.PublicKeyHex, mandate.SignatureHex)
+	}
 	if rerr != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": rerr.Error(),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": rerr.Error()})
 		return
 	}
-	// R2b: same obligation seam as the classical path (receipt-scoped).
-	// The PQC path admits admin keys only, so ownership is admin-side.
 	if oerr := s.openMandateObligation(mandate.TenantID, "admin:"+mandate.PublicKeyHex, pqcRec.EntryHash); oerr != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"valid": false,
-			"error": oerr.Error(),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": oerr.Error()})
 		return
 	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
-		"valid":                 true,
-		"tenant_id":             mandate.TenantID,
-		"job_hash":              mandate.JobHash,
-		"pqc_verified":          true,
-		"receipt":               pqcRec.EntryHash,
-		"recipient_fingerprint": hybrid.RecipientFingerprint,
+		"valid": true, "tenant_id": mandate.TenantID, "job_hash": mandate.JobHash,
+		"pqc_verified": true, "dual_verified": isV2, "receipt": pqcRec.EntryHash,
+		"recipient_fingerprint": recipientFingerprint, "recipient_kid": recipientKid,
+		"algorithm": algorithm,
 	})
 }
-
 func (s *Server) handleQIRCompile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -8182,15 +8230,28 @@ func (s *Server) handlePaymentSettle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.ledger.AppendExternalEvent("payment-settlement", "x402_payment_settled", map[string]any{
-		"challenge_id": req.Receipt.ChallengeID,
-		"reference":    settlement.Reference,
-		"simulated":    settlement.Simulated,
-		"network":      settlement.Network,
-		"token":        req.Receipt.Token,
-		"amount":       req.Receipt.Amount,
-		"payer":        req.Receipt.PayerPubHex,
-	}, req.Receipt.PayerPubHex, req.Receipt.Signature)
+	// The payer's Ed25519 challenge authorization was verified by SettlePayment
+	// (and tenant-bound by the payer authorizer). Seal the settlement as a
+	// server-signed, dual-signature ledger event rather than an unverifiable
+	// external-opaque proof; include hashes of the receipt for audit linkage.
+	payerSigDigest := kcrypto.HashSHA256([]byte(req.Receipt.Signature))
+	settleDigest := kcrypto.HashSHA256([]byte(req.Receipt.ChallengeID + "|" + req.Receipt.Token + "|" + req.Receipt.Amount + "|" + req.Receipt.PayerPubHex + "|" + req.Receipt.Signature))
+	settlePayload := map[string]any{
+		"challenge_id":              req.Receipt.ChallengeID,
+		"reference":                 settlement.Reference,
+		"simulated":                 settlement.Simulated,
+		"network":                   settlement.Network,
+		"token":                     req.Receipt.Token,
+		"amount":                    req.Receipt.Amount,
+		"payer":                     req.Receipt.PayerPubHex,
+		"payer_verified":            true,
+		"payer_signature_sha256":    kcrypto.HexEncode(payerSigDigest[:]),
+		"settlement_receipt_sha256": kcrypto.HexEncode(settleDigest[:]),
+	}
+	if _, lerr := s.ledger.AppendSignedEvent("payment-settlement", "x402_payment_settled", settlePayload, s.signerPrivKey); lerr != nil {
+		WriteAPIError(w, "internal", "payment settled locally but ledger settlement receipt failed: "+lerr.Error(), nil)
+		return
+	}
 
 	s.idemFinishJSON(w, idem, http.StatusOK, map[string]any{
 		"settled":   settlement.Settled,
@@ -8264,10 +8325,11 @@ func (s *Server) handleHFDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		RepoID    string `json:"repo_id"`
-		Filename  string `json:"filename"`
-		SizeBytes *int64 `json:"size_bytes"`
-		Confirmed bool   `json:"confirmed"`
+		RepoID         string `json:"repo_id"`
+		Filename       string `json:"filename"`
+		SizeBytes      *int64 `json:"size_bytes"`
+		Confirmed      bool   `json:"confirmed"`
+		ExpectedSHA256 string `json:"expected_sha256"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -8296,7 +8358,7 @@ func (s *Server) handleHFDownload(w http.ResponseWriter, r *http.Request) {
 		s.hfClient = hf.NewHubClientWithDB("", s.ledger.DB())
 	}
 
-	task, err := s.hfClient.StartDownload(req.RepoID, req.Filename)
+	task, err := s.hfClient.StartDownloadWithExpectedSHA256(req.RepoID, req.Filename, req.ExpectedSHA256)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return

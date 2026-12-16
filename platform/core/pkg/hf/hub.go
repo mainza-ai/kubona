@@ -18,6 +18,7 @@ import (
 	"database/sql"
 
 	"github.com/google/uuid"
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 	"github.com/mainza-ai/kubona/core/pkg/version"
 )
 
@@ -75,6 +76,10 @@ type HFDownloadTask struct {
 	SHA256          string  `json:"sha256,omitempty"`
 	StartedAt       int64   `json:"started_at"`
 	CompletedAt     int64   `json:"completed_at,omitempty"`
+	// ExpectedSHA256 pins the publisher/model digest when supplied; a
+	// mismatch fails the download and deletes the partial bytes. Empty is
+	// allowed for legacy callers, but pinned callers always verify.
+	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
 
 	cancelFunc context.CancelFunc `json:"-"`
 }
@@ -587,6 +592,19 @@ func fallbackModel(repoID string) *HFModelSummary {
 // the real bytes from the Hub resolve endpoint. Validation failures are
 // returned synchronously so callers fail closed before any task exists.
 func (c *HubClient) StartDownload(repoID, filename string) (*HFDownloadTask, error) {
+	return c.StartDownloadWithExpectedSHA256(repoID, filename, "")
+}
+
+func (c *HubClient) StartDownloadWithExpectedSHA256(repoID, filename, expectedSHA256 string) (*HFDownloadTask, error) {
+	expectedSHA256 = strings.ToLower(strings.TrimSpace(expectedSHA256))
+	if expectedSHA256 != "" {
+		if len(expectedSHA256) != 64 {
+			return nil, fmt.Errorf("expected_sha256 must be 64 hex characters")
+		}
+		if _, err := hex.DecodeString(expectedSHA256); err != nil {
+			return nil, fmt.Errorf("expected_sha256 must be hex: %w", err)
+		}
+	}
 	if err := validateDownloadTarget(repoID, filename); err != nil {
 		return nil, err
 	}
@@ -614,6 +632,7 @@ func (c *HubClient) StartDownload(repoID, filename string) (*HFDownloadTask, err
 		SpeedMBS:        0.0,
 		LocalPath:       localPath,
 		StartedAt:       time.Now().Unix(),
+		ExpectedSHA256:  expectedSHA256,
 		cancelFunc:      cancel,
 	}
 
@@ -699,6 +718,7 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 		Transport: &http.Transport{
 			ResponseHeaderTimeout: 60 * time.Second,
 			IdleConnTimeout:       90 * time.Second,
+			TLSClientConfig:       egress.TLSClientConfig("huggingface"),
 		},
 	}
 
@@ -838,6 +858,11 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 	}
 
 	sha := hex.EncodeToString(hasher.Sum(nil))
+	if task.ExpectedSHA256 != "" && !strings.EqualFold(sha, task.ExpectedSHA256) {
+		_ = os.Remove(partPath)
+		c.setTerminal(task, "failed", fmt.Sprintf("sha256 mismatch: got %s want %s", sha, task.ExpectedSHA256))
+		return
+	}
 	if err := os.Rename(partPath, task.LocalPath); err != nil {
 		_ = os.Remove(partPath)
 		c.setTerminal(task, "failed", err.Error())

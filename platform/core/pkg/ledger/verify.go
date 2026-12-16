@@ -33,6 +33,7 @@ var CommitEventTypes = map[string]bool{
 	"formal_verification":           true,
 	"mandate_verified_client":       true,
 	"mandate_verified_pqc_mlkem768": true,
+	"mandate_verified_pqc_hybrid":   true,
 	"grant_issued":                  true,
 	"grant_revoked":                 true,
 	"session_deleted":               true,

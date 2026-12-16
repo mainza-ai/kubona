@@ -171,6 +171,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "envelope" {
 		os.Exit(runEnvelope(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "keyring" {
+		os.Exit(runKeyring(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "vacuum" {
 		os.Exit(runVacuum(os.Args[2:]))
 	}
@@ -243,7 +246,7 @@ func main() {
 
 	if flag.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "kubonad: unknown subcommand or unexpected argument %q\n", flag.Arg(0))
-		fmt.Fprintf(os.Stderr, "Known subcommands: keygen, grants, eval-llm, verify-calibration, verify, transparency, agent-token, backup, envelope, backup-prune, backup-status, vacuum, memory-status, memory-feedback, memory-graph, restore, restore-drill, offhost-drill, fk-audit, fk-repair-plan, fk-quarantine, rates-audit, manuscript-export, preflight, seal-secrets, sandboxd, version\n")
+		fmt.Fprintf(os.Stderr, "Known subcommands: keygen, grants, eval-llm, verify-calibration, verify, transparency, agent-token, backup, envelope, keyring, backup-prune, backup-status, vacuum, memory-status, memory-feedback, memory-graph, restore, restore-drill, offhost-drill, fk-audit, fk-repair-plan, fk-quarantine, rates-audit, manuscript-export, preflight, seal-secrets, sandboxd, version\n")
 		os.Exit(2)
 	}
 

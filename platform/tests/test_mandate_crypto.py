@@ -127,3 +127,28 @@ def test_fractional_wire_expiry_refuses():
                         "2030-01-01T00:00:00.123456789Z", pubhex, sig)
     ok, reason = verify_mandate(nano, "lab-a", "job-1", 10.0)
     assert ok is False, reason
+
+
+def test_dual_mandates_and_tamper_refusal():
+    import os
+    from kubona.cost.mandate import SpendMandate, verify_mandate
+    key = os.urandom(32)
+    m = create_mandate(key, "lab-dual", "job-dual", 30.0, _expiry())
+    assert m.alg == ("Ed25519", "ML-DSA-65") and m.kid and m.mldsa_pubkey_hex
+    assert isinstance(m.dual_signature, dict)
+    ok, reason = verify_mandate(m, "lab-dual", "job-dual", 5.0)
+    assert ok, reason
+    # Tampered ML-DSA signature refuses.
+    bad_sig = dict(m.dual_signature)
+    sigs = dict(bad_sig.get("sigs", {}))
+    sigs["ML-DSA-65"] = "AAAA"
+    bad_sig["sigs"] = sigs
+    bad = SpendMandate(**{**m.__dict__, "dual_signature": bad_sig})
+    ok, reason = verify_mandate(bad, "lab-dual", "job-dual", 5.0)
+    assert not ok and "dual" in reason
+    # Swapped ML-DSA public key without re-signing domain refuses.
+    other = create_mandate(os.urandom(32), "lab-dual", "job-dual", 30.0, _expiry())
+    swapped = SpendMandate(**{**m.__dict__, "mldsa_pubkey_hex": other.mldsa_pubkey_hex,
+                             "dual_signature": other.dual_signature})
+    ok, reason = verify_mandate(swapped, "lab-dual", "job-dual", 5.0)
+    assert not ok
