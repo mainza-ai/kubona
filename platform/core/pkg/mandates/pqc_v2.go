@@ -1,7 +1,6 @@
 package mandates
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -38,7 +37,7 @@ func dualMandateDomain(mlPubHex string) string {
 
 // SignMandateDual creates the legacy Ed25519 mandate signature plus a bound
 // Ed25519+ML-DSA-65 dual signature over the same canonical mandate payload.
-func SignMandateDual(privKey ed25519.PrivateKey, tenantID, jobHash string, maxBudgetUSD float64, expiry time.Time) (*SpendMandateDual, error) {
+func SignMandateDual(privKey kcrypto.Ed25519PrivateKey, tenantID, jobHash string, maxBudgetUSD float64, expiry time.Time) (*SpendMandateDual, error) {
 	base, err := SignMandate(privKey, tenantID, jobHash, maxBudgetUSD, expiry)
 	if err != nil {
 		return nil, err
@@ -71,7 +70,7 @@ func (d *SpendMandateDual) Verify(expectedTenantID, expectedJobHash string, requ
 		return fmt.Errorf("dual spend mandate missing kid/mldsa_pubkey_hex/dual_signature")
 	}
 	edPub, err := kcrypto.HexDecode(d.Mandate.PublicKeyHex)
-	if err != nil || len(edPub) != ed25519.PublicKeySize {
+	if err != nil || len(edPub) != kcrypto.Ed25519PublicKeySize {
 		return fmt.Errorf("dual spend mandate invalid Ed25519 public key")
 	}
 	mlPub, err := kcrypto.HexDecode(d.MLDSAPubkeyHex)

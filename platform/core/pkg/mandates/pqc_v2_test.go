@@ -1,14 +1,14 @@
 package mandates
 
 import (
-	"crypto/ed25519"
 	"errors"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 	"time"
 )
 
 func TestDualSpendMandateSignVerifyAndTamper(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(nil)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestDualSpendMandateSignVerifyAndTamper(t *testing.T) {
 		t.Fatal("tampered dual signature must refuse")
 	}
 	// Swap in attacker ML-DSA public key: domain binding must reject.
-	_, attackerPriv, _ := ed25519.GenerateKey(nil)
+	_, attackerPriv, _ := kcrypto.GenerateEd25519Key()
 	attackerDual, _ := SignMandateDual(attackerPriv, "lab-dual", jobHash, 25.0, time.Now().UTC().Add(time.Hour))
 	swap := *dual
 	swap.MLDSAPubkeyHex = attackerDual.MLDSAPubkeyHex
@@ -56,7 +56,7 @@ func TestHybridSpendMandateV2RoundTripAndFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	other, _ := GenerateHybridRecipientKeypair()
-	_, priv, _ := ed25519.GenerateKey(nil)
+	_, priv, _ := kcrypto.GenerateEd25519Key()
 	jobHash, _ := ComputeJobHash("qec", map[string]any{"code": "d5"})
 	dual, err := SignMandateDual(priv, "lab-v2", jobHash, 12.5, time.Now().UTC().Add(time.Hour))
 	if err != nil {
@@ -116,7 +116,7 @@ func TestLegacyMLKEMSeedMigratesToHybridPreservingV0Decrypt(t *testing.T) {
 		t.Fatal("legacy seed migration must be deterministic")
 	}
 	// Old v0 envelope encrypted to the legacy ML-KEM key still decrypts via Legacy().
-	_, priv, _ := ed25519.GenerateKey(nil)
+	_, priv, _ := kcrypto.GenerateEd25519Key()
 	jobHash, _ := ComputeJobHash("legacy", map[string]any{"v": 0})
 	mandate, _ := SignMandate(priv, "lab-legacy", jobHash, 5.0, time.Now().UTC().Add(time.Hour))
 	v0, err := EncapsulateMandate(legacyPair.EncapsulationKey, mandate)
