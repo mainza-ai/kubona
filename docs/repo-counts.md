@@ -9,7 +9,7 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | OpenAPI paths | 231 | generated `platform/contracts/console-openapi.json` |
 | OpenAPI operations | 277 | method+path operations in the generated document |
 | Go packages | 57 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1484 | top-level `func Test...` in `*_test.go` |
+| Go test functions | 1485 | top-level `func Test...` in `*_test.go` |
 | Python test files (tests/) | 256 | `test_*.py` under `platform/tests` |
 | Bridge test files | 10 | `test_*.py` under `platform/bridge` |
 | Console test files | 231 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |

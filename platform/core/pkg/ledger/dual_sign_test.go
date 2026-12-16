@@ -77,3 +77,25 @@ func TestDualSignedEventsAndDurableTransparencyLog(t *testing.T) {
 		t.Fatal("checkpoint must fail after leaf tamper")
 	}
 }
+
+func TestLegacySchema32ChainVerifiesBeforeDualSignatureTableExists(t *testing.T) {
+	l, _ := openTestLedger(t)
+	_, priv, err := kcrypto.GenerateEd25519Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.AppendSignedEvent("legacy-sess", "chat_cleared", map[string]any{"v": 1}, priv); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a schema-32 ledger: no dual-signature table, no durable leaves.
+	if _, err := l.DB().Exec(`DROP TABLE ledger_event_signatures`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.DB().Exec(`DROP TABLE transparency_leaves`); err != nil {
+		t.Fatal(err)
+	}
+	faults, err := l.VerifyChainWithTrust("legacy-sess", []string{legPrivPub(priv)})
+	if err != nil || len(faults) != 0 {
+		t.Fatalf("legacy schema 32 chain must verify: faults=%+v err=%v", faults, err)
+	}
+}

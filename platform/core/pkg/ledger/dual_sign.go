@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 
@@ -18,6 +19,16 @@ type EventDualSignature struct {
 }
 
 func (l *Ledger) loadDualSignatures() (map[int64]*EventDualSignature, error) {
+	// Legacy schema (<=32) databases predate the dual-signature table; they
+	// carry Ed25519-only events and must stay verifiable read-only (e.g. the
+	// preflight gate runs before the daemon migrates the ledger).
+	var tableName string
+	if err := l.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='ledger_event_signatures'`).Scan(&tableName); err != nil {
+		if err == sql.ErrNoRows {
+			return map[int64]*EventDualSignature{}, nil
+		}
+		return nil, err
+	}
 	rows, err := l.db.Query(`SELECT event_id, alg, kid, mldsa_pubkey_hex, mldsa_signature_hex, ed25519_dual_signature_hex FROM ledger_event_signatures`)
 	if err != nil {
 		return nil, err
