@@ -8301,3 +8301,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | dual browser login challenge + HTTP archive sidecars
 - Login challenge supports optional dual Ed25519+ML-DSA-65 verification/emission with legacy Ed25519 fallback; HTTP RO-Crate/deposit ZIP exports include SLH-DSA+ML-DSA archive sidecars when both archival keys are configured, failing closed on partial config.
+
+## [2026-12-16] decision | external transparency witness
+- Added standalone `pkg/witness` service + `kubonad witness serve` and `kubonad transparency --witness-url/--witness-pub` client: verifies self-contained dual checkpoints, enforces append-only consistency/rollback/equivocation against persistent witness state, and issues pinned-verifiable dual-signature receipts.

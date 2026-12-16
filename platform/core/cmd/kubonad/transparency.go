@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/witness"
 )
 
 // kubonad transparency --db PATH [--session ID] [--root] [--checkpoint]
@@ -29,6 +32,9 @@ func runTransparency(args []string) int {
 	anchorCheck := fs.String("anchor-check", "", "verify the durable log against this pinned checkpoint anchor JSON file")
 	slhdsaKey := fs.String("slhdsa-key", "", "SLH-DSA-SHA2-128s private key PEM to attach archival co-signature to a checkpoint")
 	slhdsaPub := fs.String("slhdsa-pub", "", "pinned SLH-DSA-SHA2-128s public key PEM expected on the checkpoint co-signature")
+	witnessURL := fs.String("witness-url", "", "external witness base URL (https or loopback http)")
+	witnessPub := fs.String("witness-pub", "", "pinned witness Ed25519 public key hex (required with --witness-url)")
+	witnessReceiptOut := fs.String("witness-receipt-out", "", "write the verified witness receipt JSON to this path (0600)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -38,7 +44,7 @@ func runTransparency(args []string) int {
 	}
 	var l *ledger.Ledger
 	var err error
-	if *checkpoint || *anchorOut != "" {
+	if *checkpoint || *anchorOut != "" || strings.TrimSpace(*witnessURL) != "" {
 		l, err = ledger.OpenLedger(*dbPath)
 	} else {
 		l, err = ledger.OpenLedgerReadOnly(*dbPath)
@@ -53,7 +59,7 @@ func runTransparency(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: transparency log invalid:", err)
 		return 1
 	}
-	if *rootOnly && !*checkpoint && *inclusionEvent == 0 && *consistencyOld == 0 && *anchorOut == "" && *anchorCheck == "" {
+	if *rootOnly && !*checkpoint && *inclusionEvent == 0 && *consistencyOld == 0 && *anchorOut == "" && *anchorCheck == "" && *witnessURL == "" {
 		fmt.Println(root)
 		return 0
 	}
@@ -115,7 +121,7 @@ func runTransparency(args []string) int {
 		out["consistency_proof"] = proof
 	}
 	var cp *ledger.TransparencyCheckpoint
-	if *checkpoint || *anchorOut != "" {
+	if *checkpoint || *anchorOut != "" || strings.TrimSpace(*witnessURL) != "" {
 		key, ok := jobs.LoadResultSigningKey()
 		if !ok {
 			fmt.Fprintln(os.Stderr, "error: checkpoint requires KUBONA_RESULT_SIGNING_KEY_HEX or KUBONA_REVIEWER_PRIVKEY_HEX")
@@ -152,6 +158,76 @@ func runTransparency(args []string) int {
 			return 1
 		}
 		out["checkpoint"] = cp
+	}
+	if strings.TrimSpace(*witnessURL) != "" {
+		if cp == nil {
+			fmt.Fprintln(os.Stderr, "error: witness submission requires a signed checkpoint")
+			return 1
+		}
+		if strings.TrimSpace(*witnessPub) == "" {
+			fmt.Fprintln(os.Stderr, "error: --witness-pub is required to pin the witness key")
+			return 1
+		}
+		client, cerr := witness.NewClient(*witnessURL, *witnessPub)
+		if cerr != nil {
+			fmt.Fprintln(os.Stderr, "error: witness client:", cerr)
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		prev, serr := client.WitnessState(ctx)
+		if serr != nil {
+			fmt.Fprintln(os.Stderr, "error: witness state:", serr)
+			return 1
+		}
+		var consistency *witness.ConsistencyProof
+		if prev != nil {
+			if cp.Size < prev.Size {
+				fmt.Fprintf(os.Stderr, "error: rollback refused: local checkpoint size %d < witnessed %d\n", cp.Size, prev.Size)
+				return 1
+			}
+			if cp.Size == prev.Size && !strings.EqualFold(cp.Root, prev.Root) {
+				fmt.Fprintln(os.Stderr, "error: equivocation refused: local checkpoint root differs from witness at same size")
+				return 1
+			}
+			if cp.Size > prev.Size {
+				proof, perr := l.TransparencyConsistencyProofFromSize(int(prev.Size), "")
+				if perr != nil {
+					fmt.Fprintln(os.Stderr, "error: consistency proof:", perr)
+					return 1
+				}
+				if !strings.EqualFold(proof.OldRoot, prev.Root) {
+					fmt.Fprintln(os.Stderr, "error: local log history differs from witness anchor at the witnessed size")
+					return 1
+				}
+				consistency = &witness.ConsistencyProof{
+					OldSize: proof.OldSize, OldRoot: proof.OldRoot,
+					NewSize: proof.NewSize, NewRoot: proof.NewRoot, Proof: proof.Proof,
+				}
+			}
+		}
+		receipt, werr := client.SubmitCheckpoint(ctx, cp, consistency)
+		if werr != nil {
+			fmt.Fprintln(os.Stderr, "error: witness submission failed:", werr)
+			return 1
+		}
+		out["witness_receipt"] = receipt
+		if path := strings.TrimSpace(*witnessReceiptOut); path != "" {
+			raw, merr := json.MarshalIndent(receipt, "", "  ")
+			if merr != nil {
+				fmt.Fprintln(os.Stderr, "error: encode witness receipt:", merr)
+				return 1
+			}
+			if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, "error: write witness receipt:", err)
+				return 1
+			}
+			if err := os.Chmod(path, 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, "error: chmod witness receipt:", err)
+				return 1
+			}
+			out["witness_receipt_written"] = path
+		}
 	}
 	if *anchorOut != "" {
 		raw, merr := json.MarshalIndent(cp, "", "  ")

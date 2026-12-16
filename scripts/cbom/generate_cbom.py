@@ -298,7 +298,7 @@ ALGORITHMS = [
         ],
         props={"kubona:quantumStatus": "quantum-resistant",
                "kubona:deploymentStatus": "partial-dual-threshold",
-               "kubona:note": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants and UCAN grant envelopes; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-02/09)."},
+               "kubona:note": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants, UCAN grant envelopes, browser login challenges and external witness receipts; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-09)."},
     ),
     dict(
         ref="crypto-alg-slh-dsa",

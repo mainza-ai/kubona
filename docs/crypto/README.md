@@ -139,6 +139,20 @@ there is no silent fallback to env seeds.
   requires and pins it. Legacy Ed25519+ML-DSA checkpoints without the optional
   SLH-DSA co-signature remain verifiable.
 
+## External transparency witness
+
+`kubonad witness serve --state /abs/witness-state.json [--listen 127.0.0.1:8099] [--keyring FILE]`
+runs an independent witness trust domain. It verifies each submitted
+checkpoint's self-contained dual Ed25519+ML-DSA-65 signature (and optional
+SLH-DSA co-signature), persists the latest observed size/root in a 0600 state
+file, refuses rollback, same-size equivocation, and checkpoint growth without
+a valid Merkle consistency proof, then returns a dual-signed
+`kubona.witness-receipt`. `kubonad transparency --db DB --checkpoint
+--witness-url URL --witness-pub HEX --witness-receipt-out FILE` fetches the
+witness anchor, derives the consistency proof locally when growing, submits
+the checkpoint, and verifies the dual-signed receipt against the pinned
+witness key (wrong/unpinned keys and tampered receipts refuse).
+
 ## Hybrid backups and durable provenance
 
 - `kubonad envelope keygen --kid KID --key-file PRIV --recipients-file PUB`

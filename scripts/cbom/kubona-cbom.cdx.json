@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:51aac5bb-e370-5409-b772-52382aadcbb8",
+  "serialNumber": "urn:uuid:08602cf3-a0b9-5746-ab2f-61e83a5dc621",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "646ab5bd4a2d",
+      "version": "9a0923b50415",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:646ab5bd4a2d10773cb12ddcac44a9ccc0fb62870e046f6e0b04086ac8b50cf8"
+        "value": "sha256:9a0923b50415dcdeadca4b673e0fe8b78eca275553fa6d200351d93efc0749ad"
       },
       {
         "name": "kubona:method",
@@ -873,7 +873,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants and UCAN grant envelopes; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-02/09)."
+          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants, UCAN grant envelopes, browser login challenges and external witness receipts; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-09)."
         }
       ]
     },

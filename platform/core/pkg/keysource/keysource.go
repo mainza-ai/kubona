@@ -24,6 +24,7 @@ const (
 	PurposeOperator = "operator"
 	PurposeLease    = "lease"
 	PurposeImport   = "import"
+	PurposeWitness  = "witness"
 
 	keyRefAADPrefix = "keyring:"
 )

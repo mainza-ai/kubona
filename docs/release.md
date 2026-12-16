@@ -93,6 +93,23 @@ fails closed (`500`) rather than silently returning an unsigned archive.
 Verify the emitted ZIP offline with `kubonad archive-verify --dir <extracted>
 --mldsa-pub ... --slhdsa-pub ...`.
 
+## External witness submission
+
+```bash
+# Independent witness host (separate trust domain):
+kubonad witness serve --state /abs/witness-state.json --listen 127.0.0.1:8099 \
+  --keyring /secure/witness-keyring.json
+# Log host: submit the signed checkpoint and pin the witness public key:
+kubonad transparency --db /abs/kubona.db --checkpoint \
+  --witness-url https://witness.example.internal \
+  --witness-pub HEX_WITNESS_ED25519_PUBKEY \
+  --witness-receipt-out /secure/witness-receipt.json
+```
+
+The witness refuses rollback, same-size equivocation, and growth without a
+valid consistency proof; receipts are dual-signed and verified offline against
+the pinned witness key.
+
 ## Notes
 
 - The release workflow only runs on tags. The regular push/PR gate still

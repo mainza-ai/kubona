@@ -402,6 +402,37 @@ func checkpointPayloadBytes(cp *TransparencyCheckpoint) ([]byte, error) {
 	})
 }
 
+// VerifyStandaloneTransparencyCheckpoint verifies a checkpoint's own dual
+// Ed25519+ML-DSA-65 signature and optional SLH-DSA co-signature without
+// consulting the durable log (witness servers / offline verifiers).
+func VerifyStandaloneTransparencyCheckpoint(cp *TransparencyCheckpoint) error {
+	if cp == nil || cp.Sig == nil {
+		return fmt.Errorf("checkpoint missing signature")
+	}
+	if cp.Size <= 0 || cp.Root == "" {
+		return fmt.Errorf("checkpoint has invalid size/root")
+	}
+	edPub, err := kcrypto.HexDecode(cp.SignerPubkeyHex)
+	if err != nil || len(edPub) != 32 {
+		return fmt.Errorf("invalid checkpoint Ed25519 signer key")
+	}
+	mlPub, err := kcrypto.HexDecode(cp.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("invalid checkpoint ML-DSA-65 key")
+	}
+	msg, err := checkpointPayloadBytes(cp)
+	if err != nil {
+		return err
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(cp.Sig, msg, edPub, mlPub); err != nil {
+		return fmt.Errorf("checkpoint signature invalid: %w", err)
+	}
+	if err := verifySLHDSACosig(msg, cp.Kid, cp.SLHDSACosig); err != nil {
+		return err
+	}
+	return nil
+}
+
 // VerifyTransparencyCheckpoint verifies the checkpoint root against the
 // durable leaves and verifies both signatures using the checkpoint's bound keys.
 func (l *Ledger) VerifyTransparencyCheckpoint(cp *TransparencyCheckpoint) error {

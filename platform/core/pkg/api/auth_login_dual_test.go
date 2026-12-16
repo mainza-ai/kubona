@@ -2,8 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -17,7 +15,7 @@ import (
 func TestAuthLoginDualSignatureAndRetrofit(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +28,7 @@ func TestAuthLoginDualSignatureAndRetrofit(t *testing.T) {
 	mlPubHex := strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
 	kid := "ed25519:" + pubHex[:16]
 	post := func(nonce string, fields map[string]any) *httptest.ResponseRecorder {
-		sig := ed25519.Sign(priv, []byte("kubona-auth/v1 login "+nonce))
+		sig, _ := kcrypto.SignEd25519(priv, []byte("kubona-auth/v1 login "+nonce))
 		body := map[string]any{
 			"tenant_id": "lab-auth", "pubkey_hex": pubHex, "nonce": nonce,
 			"signature_hex": hex.EncodeToString(sig),
