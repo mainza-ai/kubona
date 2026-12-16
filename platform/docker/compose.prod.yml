@@ -368,6 +368,10 @@ services:
       KUBONA_BACKUP_INTERVAL_SECONDS: ${KUBONA_BACKUP_INTERVAL_SECONDS:-86400}
       KUBONA_BACKUP_KEEP: ${KUBONA_BACKUP_KEEP:-7}
       KUBONA_BACKUP_AGE_RECIPIENT: ${KUBONA_BACKUP_AGE_RECIPIENT:-}
+      # Hybrid X25519+ML-KEM-768 envelope recipients (public JSON file path or
+      # inline JSON in the compose env). When set it takes precedence over age.
+      KUBONA_BACKUP_HYBRID_RECIPIENTS: ${KUBONA_BACKUP_HYBRID_RECIPIENTS:-}
+      KUBONA_BACKUP_ENVELOPE_KEY: ${KUBONA_BACKUP_ENVELOPE_KEY:-}
       # Chain verification inside `kubonad backup` needs the same trust
       # anchors as preflight/kubonad (reviewer/result keys + ledger keys).
       KUBONA_REVIEWER_PRIVKEY_HEX: ${KUBONA_REVIEWER_PRIVKEY_HEX:-}

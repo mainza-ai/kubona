@@ -164,6 +164,10 @@ func (l *Ledger) verifyChain(sessionID string, trusted []string) ([]ChainFault, 
 		return nil, fmt.Errorf("chain audit query failed: %w", err)
 	}
 	defer rows.Close()
+	duals, derr := l.loadDualSignatures()
+	if derr != nil {
+		return nil, fmt.Errorf("dual signature audit load failed: %w", derr)
+	}
 
 	expectedPrev := map[string]string{}
 	var faults []ChainFault
@@ -226,6 +230,11 @@ func (l *Ledger) verifyChain(sessionID string, trusted []string) ([]ChainFault, 
 				if !ed25519.Verify(pubBytes, digest[:], sigBytes) {
 					faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 						Kind: "signature", Detail: "signature does not verify"})
+				} else if dual := duals[id]; dual != nil {
+					if verr := verifyEventDualSignature(pubBytes, digest[:], dual); verr != nil {
+						faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
+							Kind: "signature", Detail: "dual signature: " + verr.Error()})
+					}
 				}
 			}
 		} else if CommitEventTypes[ev.EventType] {

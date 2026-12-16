@@ -130,6 +130,32 @@ the daemon lock is held, the paths are relative, or source and target are
 the same. Do not start the daemon on a faulted ledger; keep the preservation
 directory and escalate.
 
+## Hybrid envelope backups (preferred target format)
+
+```bash
+export KUBONA_SECRET_KEY=$(openssl rand -hex 32)   # seals the private recipient key
+kubonad envelope keygen --kid backup-1 \
+  --key-file /secure/backup-1.key.json --recipients-file /secure/backup-1.recipients.json
+# Then set in .env (or mount the public recipients file):
+#   KUBONA_BACKUP_HYBRID_RECIPIENTS=/secure/backup-1.recipients.json
+```
+
+When `KUBONA_BACKUP_HYBRID_RECIPIENTS` is set, `backup-loop.sh` writes
+`*.kbenv` (chunked X25519+ML-KEM-768 hybrid envelope, streaming, bounded
+memory) instead of `.age`; it takes precedence over the legacy age recipient.
+Restore/decrypt with:
+
+```bash
+kubonad envelope decrypt --in /backups/kubona.db.backup-<ts>.kbenv \
+  --out /scratch/kubona.db --key-file /secure/backup-1.key.json
+kubonad backup-status --dir /backups --verify-decrypt \
+  --envelope-key-file /secure/backup-1.key.json
+```
+
+Legacy plaintext/`age` backups remain readable; `backup-status` verifies the
+envelope header, `.sha256` receipt, and (with `--verify-decrypt`) full
+decrypt/authentication.
+
 ## Scheduled backups
 
 `compose.prod.yml` includes an opt-in `backup` profile (`profiles: ["backup"]`):

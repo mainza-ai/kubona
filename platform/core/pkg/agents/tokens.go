@@ -100,6 +100,91 @@ func (s *OpaqueTokenStore) saveLocked() error {
 	return nil
 }
 
+// Refresh reloads the persisted token store so a CLI-issued or revoked token
+// takes effect without restarting the daemon. Missing file clears to empty.
+func (s *OpaqueTokenStore) Refresh() error {
+	if s.path == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(s.path)
+	if os.IsNotExist(err) {
+		s.mu.Lock()
+		s.byHash = map[string]*OpaqueToken{}
+		s.byID = map[string]*OpaqueToken{}
+		s.mu.Unlock()
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if st, serr := os.Stat(s.path); serr == nil && st.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("opaque token store %s has unsafe permissions %o", s.path, st.Mode().Perm())
+	}
+	var rows []*OpaqueToken
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return fmt.Errorf("opaque token store corrupt: %w", err)
+	}
+	byHash := map[string]*OpaqueToken{}
+	byID := map[string]*OpaqueToken{}
+	for _, r := range rows {
+		if r == nil || r.ID == "" || r.TokenHash == "" {
+			continue
+		}
+		byHash[r.TokenHash] = r
+		byID[r.ID] = r
+	}
+	s.mu.Lock()
+	s.byHash = byHash
+	s.byID = byID
+	s.mu.Unlock()
+	return nil
+}
+
+// List returns token metadata (never plaintext or hashes).
+type OpaqueTokenMeta struct {
+	ID        string     `json:"token_id"`
+	Subject   string     `json:"subject"`
+	TenantID  string     `json:"tenant_id"`
+	Role      string     `json:"role"`
+	Scopes    []string   `json:"scopes"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+}
+
+func (s *OpaqueTokenStore) List() []OpaqueTokenMeta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]OpaqueTokenMeta, 0, len(s.byID))
+	for _, r := range s.byID {
+		out = append(out, OpaqueTokenMeta{ID: r.ID, Subject: r.Subject, TenantID: r.TenantID,
+			Role: r.Role, Scopes: append([]string{}, r.Scopes...), CreatedAt: r.CreatedAt,
+			ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt})
+	}
+	return out
+}
+
+// IssueFromStore is the CLI/persistence entrypoint used by `kubonad agent-token`.
+func (s *OpaqueTokenStore) IssuePersisted(req IssueRequest) (string, *OpaqueToken, error) {
+	if err := s.Refresh(); err != nil {
+		return "", nil, err
+	}
+	plain, rec, err := s.Issue(req)
+	if err != nil {
+		return "", nil, err
+	}
+	return plain, rec, nil
+}
+
+// RevokeByID refreshes from disk first so a concurrently issued token is not
+// lost when saving the revocation.
+func (s *OpaqueTokenStore) RevokeByID(id string) error {
+	if err := s.Refresh(); err != nil {
+		return err
+	}
+	return s.Revoke(id)
+}
+
 // IssueRequest describes a scoped agent token.
 type IssueRequest struct {
 	Subject  string

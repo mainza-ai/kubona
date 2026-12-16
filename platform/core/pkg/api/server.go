@@ -176,6 +176,8 @@ type Server struct {
 	// registered but unlisted fails the policy test — the class this kills
 	// is "auth_matrix pins ~10 of ~116 routes while new writers land open".
 	registeredRoutes []string
+	// Opaque scoped agent tokens (hashed server-side store; reloaded on use).
+	agentTokens *agents.OpaqueTokenStore
 }
 
 // SetDiskGuard attaches the S2 disk guard. Nil detaches (tests).
@@ -453,6 +455,59 @@ func NewServer(
 		authSessions:          newAuthSessionStore(l.DB()),
 		mux:                   http.NewServeMux(),
 	}
+	// Opaque scoped agent token store (optional path; reloads on each use).
+	tokenStorePath := strings.TrimSpace(os.Getenv("KUBONA_AGENT_TOKENS_PATH"))
+	if tokenStorePath == "" && l != nil {
+		if p := strings.TrimSpace(l.DBPath()); p != "" && p != ":memory:" && !strings.HasPrefix(p, "file::memory:") {
+			tokenStorePath = filepath.Join(filepath.Dir(p), "agent_tokens.json")
+		}
+	}
+	if tokenStorePath != "" {
+		ts, terr := agents.NewOpaqueTokenStore(tokenStorePath)
+		if terr != nil {
+			if os.Getenv("KUBONA_ENV") == "production" {
+				log.Fatalf("[Kubona Core] FATAL: opaque agent token store unavailable: %v", terr)
+			}
+			slog.Warn("[Kubona Core] opaque agent token store unavailable; tokens disabled", "error", terr)
+		} else {
+			s.agentTokens = ts
+		}
+	} else {
+		s.agentTokens = &agents.OpaqueTokenStore{}
+	}
+	// x402 payer identity binding: in production a payment payer key must
+	// match an active tenant admin or lab member key in the ledger; dev keeps
+	// the documented self-declared fixture path.
+	s.a2aServer.PaymentManager().SetPayerAuthorizer(func(tenantID, payerPubHex string) error {
+		if os.Getenv("KUBONA_ENV") != "production" {
+			return nil
+		}
+		pub := strings.ToLower(strings.TrimSpace(payerPubHex))
+		if pub == "" {
+			return fmt.Errorf("x402 payer public key is required")
+		}
+		if tenantID != "" {
+			var admin string
+			_ = l.DB().QueryRow(`SELECT COALESCE(admin_pubkey_hex, '') FROM tenants WHERE id = ? AND status = 'active'`, tenantID).Scan(&admin)
+			if strings.EqualFold(strings.TrimSpace(admin), pub) {
+				return nil
+			}
+			var n int
+			_ = l.DB().QueryRow(`SELECT COUNT(*) FROM tenant_members WHERE tenant_id = ? AND lower(pubkey_hex) = lower(?) AND status = 'active'`, tenantID, pub).Scan(&n)
+			if n > 0 {
+				return nil
+			}
+			return fmt.Errorf("x402 payer key is not bound to tenant %q", tenantID)
+		}
+		var n int
+		if err := l.DB().QueryRow(`SELECT (SELECT COUNT(*) FROM tenants WHERE lower(admin_pubkey_hex) = lower(?) AND status = 'active') + (SELECT COUNT(*) FROM tenant_members WHERE lower(pubkey_hex) = lower(?) AND status = 'active')`, pub, pub).Scan(&n); err != nil {
+			return fmt.Errorf("x402 payer identity lookup failed: %w", err)
+		}
+		if n == 0 {
+			return fmt.Errorf("x402 payer key is not a registered lab identity")
+		}
+		return nil
+	})
 	// D-01: sign commit-class grant_issued / grant_revoked ledger events.
 	s.tenantMgr.SetSigner(priv)
 

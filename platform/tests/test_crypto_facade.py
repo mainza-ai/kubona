@@ -291,3 +291,22 @@ def test_approval_registry_persists_and_refuses_replay_across_restart(tmp_path):
     reg2.consume("nonce-2", ttl_s=60, now=now)
     data = json.loads(p.read_text())
     assert "nonce-1" not in data and "nonce-2" in data
+
+
+def test_oauth_signing_key_sealed_at_rest(tmp_path, monkeypatch):
+    from kubona.security.oauth import load_or_seed_signing_key
+    monkeypatch.setenv("KUBONA_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("KUBONA_SECRET_KEY", "ab" * 32)
+    data = load_or_seed_signing_key()
+    p = tmp_path / "state" / "signing-key.pem"
+    raw = p.read_text()
+    assert raw.startswith("enc:v2:") and "BEGIN PRIVATE KEY" not in raw
+    assert load_or_seed_signing_key() == data
+    # Legacy plaintext PEM is migrated on read when KUBONA_SECRET_KEY is set.
+    p.write_text(data.decode("ascii"))
+    assert load_or_seed_signing_key() == data
+    assert p.read_text().startswith("enc:v2:")
+    # Wrong/unset key fails closed rather than returning garbage.
+    monkeypatch.setenv("KUBONA_SECRET_KEY", "")
+    with pytest.raises(Exception):
+        load_or_seed_signing_key()

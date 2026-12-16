@@ -287,3 +287,15 @@ func VerifyCheckpoint(cp *Checkpoint, edPub ed25519.PublicKey, mlPub *mldsa.Publ
 
 // TimestampNow returns the RFC3339 UTC timestamp used in checkpoints.
 func TimestampNow() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// MerkleLeaf computes the hex leaf hash for data using the same domain
+// separation as TransparencyLog.Append (shared with the durable ledger log).
+func MerkleLeaf(data []byte) string {
+	leaf := merkleLeaf(data)
+	return hex.EncodeToString(leaf[:])
+}
+
+// MerkleLeafBytes returns the raw leaf hash bytes.
+func MerkleLeafBytes(data []byte) [32]byte {
+	return merkleLeaf(data)
+}

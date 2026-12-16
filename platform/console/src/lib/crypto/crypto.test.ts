@@ -58,3 +58,15 @@ function unb64Local(value: string): Uint8Array {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 }
+
+describe('crypto facade recovery v2 pkcs8 payload', () => {
+  it('round-trips an ML-DSA-65 PKCS#8 private key payload and rejects AAD tamper', async () => {
+    const pkcs8 = new Uint8Array(48).fill(3);
+    const mlPkcs8 = new Uint8Array(96).fill(5);
+    const env = await sealRecoveryV2(pkcs8.buffer, mlPkcs8, 'correct horse battery staple', 'lab-b', 'cd'.repeat(32), 'kid-9');
+    const opened = await openRecoveryV2(env, 'correct horse battery staple');
+    expect(opened.mlDsa65Pkcs8).toBeTruthy();
+    expect(new Uint8Array(opened.mlDsa65Pkcs8!)).toEqual(mlPkcs8);
+    await expect(openRecoveryV2({ ...env, tenant_id: 'lab-c' }, 'correct horse battery staple')).rejects.toThrow(/invalid/);
+  });
+});

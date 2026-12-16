@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-var backupStatusNameRE = regexp.MustCompile(`\.backup-(\d{8}T\d{6}Z)(?:\.age)?$`)
+var backupStatusNameRE = regexp.MustCompile(`\.backup-(\d{8}T\d{6}Z)(?:\.age|\.kbenv)?$`)
 
 type backupStatus struct {
 	Dir         string `json:"dir"`
@@ -22,6 +23,7 @@ type backupStatus struct {
 	AgeSeconds  int64  `json:"age_seconds,omitempty"`
 	MaxAge      string `json:"max_age"`
 	Encrypted   bool   `json:"encrypted"`
+	Format      string `json:"format"`
 	Verified    bool   `json:"integrity_verified"`
 	Fresh       bool   `json:"fresh"`
 	BackupCount int    `json:"backup_count"`
@@ -41,8 +43,9 @@ func runBackupStatus(args []string) int {
 	dir := fs.String("dir", "", "absolute backup directory")
 	maxAge := fs.Duration("max-age", 26*time.Hour, "maximum acceptable age of the newest backup")
 	jsonOut := fs.Bool("json", false, "JSON output")
-	verifyDecrypt := fs.Bool("verify-decrypt", false, "decrypt/authenticate the newest encrypted backup (requires age identity)")
+	verifyDecrypt := fs.Bool("verify-decrypt", false, "decrypt/authenticate the newest encrypted backup")
 	ageIdentity := fs.String("age-identity", "", "age identity file for --verify-decrypt (default KUBONA_BACKUP_AGE_IDENTITY)")
+	envelopeKey := fs.String("envelope-key-file", "", "sealed private key file for hybrid envelope --verify-decrypt (default KUBONA_BACKUP_ENVELOPE_KEY)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -60,7 +63,11 @@ func runBackupStatus(args []string) int {
 		if idPath == "" {
 			idPath = strings.TrimSpace(os.Getenv("KUBONA_BACKUP_AGE_IDENTITY"))
 		}
-		if err := verifyNewestBackup(st, idPath); err != nil {
+		envKey := strings.TrimSpace(*envelopeKey)
+		if envKey == "" {
+			envKey = strings.TrimSpace(os.Getenv("KUBONA_BACKUP_ENVELOPE_KEY"))
+		}
+		if err := verifyNewestBackup(st, idPath, envKey); err != nil {
 			st.Fresh = false
 			st.Verified = false
 			st.Error = "backup decrypt/authentication verification failed: " + err.Error()
@@ -81,8 +88,11 @@ func runBackupStatus(args []string) int {
 		fmt.Fprintln(os.Stderr, "backup-status:", st.Error)
 	} else {
 		enc := "plaintext"
-		if st.Encrypted {
+		switch st.Format {
+		case "age":
 			enc = "age-encrypted"
+		case "hybrid":
+			enc = "hybrid-envelope-encrypted"
 		}
 		fmt.Printf("backup-status: %s\nnewest: %s\nage: %s\nmax-age: %s\nbackups: %d\n", enc, st.Path, time.Duration(st.AgeSeconds)*time.Second, st.MaxAge, st.BackupCount)
 	}
@@ -100,10 +110,10 @@ func inspectBackups(dir string, maxAge time.Duration) backupStatus {
 		return st
 	}
 	type candidate struct {
-		path string
-		name string
-		at   time.Time
-		enc  bool
+		path   string
+		name   string
+		at     time.Time
+		format string
 	}
 	names := make(map[string]bool, len(entries))
 	for _, e := range entries {
@@ -122,18 +132,20 @@ func inspectBackups(dir string, maxAge time.Duration) backupStatus {
 		if err != nil {
 			continue
 		}
-		enc := strings.HasSuffix(entry.Name(), ".age")
-		// During age encryption the plaintext temp and its .age output
-		// briefly coexist; the .age is the authoritative artifact, so do
+		format := ""
+		if strings.HasSuffix(entry.Name(), ".age") {
+			format = "age"
+		} else if strings.HasSuffix(entry.Name(), ".kbenv") {
+			format = "hybrid"
+		}
+		// During encryption the plaintext temp and its encrypted output
+		// briefly coexist; the encrypted artifact is authoritative, so do
 		// not report the in-flight plaintext sibling as a plaintext backup.
-		if !enc && names[entry.Name()+".age"] {
+		if format == "" && (names[entry.Name()+".age"] || names[entry.Name()+".kbenv"]) {
 			continue
 		}
 		found = append(found, candidate{
-			path: filepath.Join(dir, entry.Name()),
-			name: entry.Name(),
-			at:   at,
-			enc:  enc,
+			path: filepath.Join(dir, entry.Name()), name: entry.Name(), at: at, format: format,
 		})
 	}
 	st.BackupCount = len(found)
@@ -147,12 +159,13 @@ func inspectBackups(dir string, maxAge time.Duration) backupStatus {
 	newest := found[0]
 	st.Path = newest.path
 	st.Timestamp = newest.at.UTC().Format(time.RFC3339)
-	st.Encrypted = newest.enc
+	st.Format = newest.format
+	st.Encrypted = newest.format != ""
 	st.AgeSeconds = int64(time.Since(newest.at).Seconds())
 	if st.AgeSeconds < 0 {
 		st.AgeSeconds = 0
 	}
-	if err := verifyBackupIntegrity(newest.path, newest.enc); err != nil {
+	if err := verifyBackupIntegrity(newest.path, newest.format); err != nil {
 		st.Fresh = false
 		st.Error = err.Error()
 		return st
@@ -170,8 +183,9 @@ func inspectBackups(dir string, maxAge time.Duration) backupStatus {
 // .sha256 receipt exists (always written by backup-loop), the file hash.
 // KUBONA_BACKUP_REQUIRE_INTEGRITY=1 makes a missing receipt fatal (production
 // compose default); legacy fixtures without a receipt remain readable in dev.
-func verifyBackupIntegrity(path string, encrypted bool) error {
-	if encrypted {
+func verifyBackupIntegrity(path, format string) error {
+	switch format {
+	case "age":
 		f, err := os.Open(path)
 		if err != nil {
 			return fmt.Errorf("open encrypted backup: %w", err)
@@ -181,6 +195,10 @@ func verifyBackupIntegrity(path string, encrypted bool) error {
 		f.Close()
 		if n == 0 || !strings.HasPrefix(string(hdr[:n]), "age-encryption.org/v1") {
 			return fmt.Errorf("backup %s is not a valid age artifact (bad header)", filepath.Base(path))
+		}
+	case "hybrid":
+		if err := verifyEnvelopeHeader(path); err != nil {
+			return err
 		}
 	}
 	sidecar := path + ".sha256"
@@ -212,23 +230,29 @@ func verifyBackupIntegrity(path string, encrypted bool) error {
 // verifyNewestBackup performs an actual decrypt/authentication verification
 // for --verify-decrypt. Plaintext backups are hash-verified; encrypted ones
 // stream through `age -d` into SHA-256 and must match the receipt.
-func verifyNewestBackup(st backupStatus, identityPath string) error {
+func verifyNewestBackup(st backupStatus, identityPath, envelopeKeyPath string) error {
+	// First verify the encrypted file itself against its receipt/header, then
+	// perform a full streaming decrypt/authentication pass.
+	if err := verifyBackupIntegrity(st.Path, st.Format); err != nil {
+		return err
+	}
 	if !st.Encrypted {
-		return verifyBackupIntegrity(st.Path, false)
+		return nil
+	}
+	if st.Format == "hybrid" {
+		if envelopeKeyPath == "" {
+			return fmt.Errorf("envelope private key required (--envelope-key-file or KUBONA_BACKUP_ENVELOPE_KEY)")
+		}
+		if err := decryptEnvelopeToWriter(st.Path, envelopeKeyPath, io.Discard); err != nil {
+			return err
+		}
+		return nil
 	}
 	if identityPath == "" {
 		return fmt.Errorf("age identity file required (--age-identity or KUBONA_BACKUP_AGE_IDENTITY)")
 	}
 	if _, err := os.Stat(identityPath); err != nil {
 		return fmt.Errorf("age identity unreadable: %w", err)
-	}
-	sidecar, err := os.ReadFile(st.Path + ".sha256")
-	if err != nil {
-		return fmt.Errorf("verify-decrypt requires a sha256 receipt: %w", err)
-	}
-	fields := strings.Fields(string(sidecar))
-	if len(fields) == 0 {
-		return fmt.Errorf("backup sha256 receipt is empty")
 	}
 	cmd := exec.Command("age", "-d", "-i", identityPath, st.Path)
 	out, err := cmd.StdoutPipe()
@@ -238,16 +262,13 @@ func verifyNewestBackup(st backupStatus, identityPath string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start age decrypt: %w", err)
 	}
-	gotHex, copyErr := sha256ReaderHex(out)
+	_, copyErr := io.Copy(io.Discard, out)
 	waitErr := cmd.Wait()
 	if copyErr != nil {
 		return fmt.Errorf("read decrypted backup: %w", copyErr)
 	}
 	if waitErr != nil {
 		return fmt.Errorf("age decrypt failed: %w", waitErr)
-	}
-	if !strings.EqualFold(gotHex, fields[0]) {
-		return fmt.Errorf("decrypted backup hash does not match its receipt")
 	}
 	return nil
 }

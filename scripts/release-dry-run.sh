@@ -21,6 +21,7 @@ python3 scripts/wiki-lint.py --strict
 bash scripts/secret-scan.sh
 python3 scripts/cbom/generate_cbom.py --check
 python3 scripts/crypto-import-lint.py
+python3 scripts/crypto-policy-pack.py --check
 scripts/check-dockerfile-pins.sh
 scripts/pqc-tls-negotiation-check.sh
 POSTGRES_PASSWORD=release-dry-run docker compose -f platform/docker/compose.prod.yml --profile backup --profile openbao config -q

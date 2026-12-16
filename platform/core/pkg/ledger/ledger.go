@@ -19,6 +19,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 
 	"github.com/mainza-ai/kubona/core/pkg/secret"
@@ -46,7 +47,8 @@ type EventRecord struct {
 	// SignatureDomain: "chain" (server signs the chain digest),
 	// "mandate-v1" (external admin mandate over the canonical mandate
 	// message), or "external-opaque" (a proof we cannot reconstruct).
-	SignatureDomain string `json:"signature_domain,omitempty"`
+	SignatureDomain string              `json:"signature_domain,omitempty"`
+	DualSignature   *EventDualSignature `json:"dual_signature,omitempty"`
 }
 
 type Ledger struct {
@@ -112,9 +114,10 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // experiment_plans (P0 trust gates);
 // 25 = preregistrations and alpha_wealth tables for P2 statistical rigor;
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
+// ... 32 = discovery_claims summary; 33 = dual signatures + transparency log.
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 32
+const CurrentSchemaVersion = 33
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -475,6 +478,40 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		signature_domain TEXT NOT NULL DEFAULT 'chain'
 	);
 
+	-- Schema 33: dual signature metadata (Ed25519 + ML-DSA-65) for new signed
+	-- events; legacy events without a row remain Ed25519-only and verify through
+	-- the legacy path. Each event also contributes one durable Merkle leaf.
+	CREATE TABLE IF NOT EXISTS ledger_event_signatures (
+		event_id INTEGER PRIMARY KEY,
+		alg TEXT NOT NULL,
+		kid TEXT NOT NULL,
+		mldsa_pubkey_hex TEXT NOT NULL,
+		mldsa_signature_hex TEXT NOT NULL,
+		ed25519_dual_signature_hex TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		FOREIGN KEY (event_id) REFERENCES ledger_events(id)
+	);
+	CREATE TABLE IF NOT EXISTS transparency_leaves (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_id INTEGER NOT NULL UNIQUE,
+		leaf_hash TEXT NOT NULL,
+		data_hex TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		FOREIGN KEY (event_id) REFERENCES ledger_events(id)
+	);
+	CREATE TABLE IF NOT EXISTS transparency_checkpoints (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		size INTEGER NOT NULL,
+		root TEXT NOT NULL,
+		timestamp TEXT NOT NULL,
+		signer_pubkey_hex TEXT NOT NULL,
+		ml_dsa_pubkey_hex TEXT NOT NULL,
+		alg TEXT NOT NULL,
+		kid TEXT NOT NULL,
+		sig_json TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+
 	-- C10: operator steering for a live run. A steer is an instruction record,
 	-- not an immediate tool call: it is applied at the next step boundary and
 	-- then sealed as a loop_steered event.
@@ -819,6 +856,11 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		db.Close()
 		releaseLock(lockFile)
 		return nil, err
+	}
+	if err := ensureTransparencyLeaves(db); err != nil {
+		db.Close()
+		releaseLock(lockFile)
+		return nil, fmt.Errorf("transparency log backfill: %w", err)
 	}
 	if err := recordSchemaVersion(db); err != nil {
 		db.Close()
@@ -1218,39 +1260,40 @@ func (l *Ledger) AppendSignedEvent(sessionID string, eventType string, payload a
 	entryHashHex := hex.EncodeToString(digest[:])
 
 	var signerPubHex, sigHex string
+	var dual *EventDualSignature
 	if len(privKey) == ed25519.PrivateKeySize {
 		sig := ed25519.Sign(privKey, digest[:])
 		sigHex = hex.EncodeToString(sig)
 		pub := privKey.Public().(ed25519.PublicKey)
 		signerPubHex = hex.EncodeToString(pub)
+		dual, err = buildEventDualSignature(privKey, digest)
+		if err != nil {
+			return nil, fmt.Errorf("build dual signature: %w", err)
+		}
 	}
-
-	query := `INSERT INTO ledger_events (timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, 'chain')`
-	res, err := l.db.Exec(query, ts, sessionID, tenantID, label, eventType, string(data), prevHash, entryHashHex, signerPubHex, sigHex)
+	ev := &EventRecord{
+		Timestamp: ts, SessionID: sessionID, TenantID: tenantID, ConfLabel: label,
+		EventType: eventType, Payload: json.RawMessage(data), PrevHash: prevHash,
+		EntryHash: entryHashHex, SignerPubkey: signerPubHex, Signature: sigHex,
+		HashVersion: 2, SignatureDomain: "chain", DualSignature: dual,
+	}
+	tx, err := l.db.Begin()
 	if err != nil {
+		return nil, fmt.Errorf("begin signed event: %w", err)
+	}
+	id, err := insertLedgerEventLocked(tx, ev, dual)
+	if err != nil {
+		_ = tx.Rollback()
 		return nil, fmt.Errorf("failed to insert signed event: %w", err)
 	}
-
-	id, err := res.LastInsertId()
-	if err != nil {
-		id = 0
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit signed event: %w", err)
 	}
-
-	return &EventRecord{
-		ID:              id,
-		Timestamp:       ts,
-		SessionID:       sessionID,
-		TenantID:        tenantID,
-		ConfLabel:       "tenant/" + tenantID,
-		EventType:       eventType,
-		Payload:         json.RawMessage(data),
-		PrevHash:        prevHash,
-		EntryHash:       entryHashHex,
-		SignerPubkey:    signerPubHex,
-		Signature:       sigHex,
-		HashVersion:     2,
-		SignatureDomain: "chain",
-	}, nil
+	ev.ID = id
+	if dual != nil {
+		dual.EventID = id
+	}
+	return ev, nil
 }
 
 // AppendEventWithTenant writes an unsigned event with an explicit tenant
@@ -1294,23 +1337,38 @@ func (l *Ledger) AppendEventWithTenant(sessionID, tenantID, eventType string, pa
 	digest := chainDigestBytesV2(prevHash, sessionID, tenantID, label, ts, eventType, data)
 	entryHashHex := hex.EncodeToString(digest[:])
 	var signerPubHex, sigHex string
+	var dual *EventDualSignature
 	if len(privKey) == ed25519.PrivateKeySize {
 		sigHex = hex.EncodeToString(ed25519.Sign(privKey, digest[:]))
 		signerPubHex = hex.EncodeToString(privKey.Public().(ed25519.PublicKey))
+		dual, err = buildEventDualSignature(privKey, digest)
+		if err != nil {
+			return nil, fmt.Errorf("build dual signature: %w", err)
+		}
 	}
-	query := `INSERT INTO ledger_events (timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, 'chain')`
-	res, err := l.db.Exec(query, ts, sessionID, tenantID, label, eventType, string(data), prevHash, entryHashHex, signerPubHex, sigHex)
+	ev := &EventRecord{
+		Timestamp: ts, SessionID: sessionID, TenantID: tenantID,
+		ConfLabel: label, EventType: eventType, Payload: json.RawMessage(data),
+		PrevHash: prevHash, EntryHash: entryHashHex, SignerPubkey: signerPubHex,
+		Signature: sigHex, HashVersion: 2, SignatureDomain: "chain", DualSignature: dual,
+	}
+	tx, err := l.db.Begin()
 	if err != nil {
+		return nil, fmt.Errorf("begin tenant event: %w", err)
+	}
+	id, err := insertLedgerEventLocked(tx, ev, dual)
+	if err != nil {
+		_ = tx.Rollback()
 		return nil, fmt.Errorf("failed to insert tenant-scoped event: %w", err)
 	}
-	id, _ := res.LastInsertId()
-	return &EventRecord{
-		ID: id, Timestamp: ts, SessionID: sessionID, TenantID: tenantID,
-		ConfLabel: "tenant/" + tenantID, EventType: eventType,
-		Payload: json.RawMessage(data), PrevHash: prevHash, EntryHash: entryHashHex,
-		SignerPubkey: signerPubHex, Signature: sigHex,
-		HashVersion: 2, SignatureDomain: "chain",
-	}, nil
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit tenant event: %w", err)
+	}
+	ev.ID = id
+	if dual != nil {
+		dual.EventID = id
+	}
+	return ev, nil
 }
 
 // AppendEvent writes an unsigned event with cryptographic hash chaining
@@ -1482,31 +1540,26 @@ func (l *Ledger) AppendExternalEvent(sessionID string, eventType string, payload
 	if strings.HasPrefix(eventType, "mandate_verified") {
 		sigDomain = "mandate-v1"
 	}
-	query := `INSERT INTO ledger_events (timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, ?)`
-	res, err := l.db.Exec(query, ts, sessionID, tenantID, label, eventType, string(data), prevHash, entryHashHex, pubKeyHex, sigHex, sigDomain)
+	ev := &EventRecord{
+		Timestamp: ts, SessionID: sessionID, TenantID: tenantID, ConfLabel: label,
+		EventType: eventType, Payload: json.RawMessage(data), PrevHash: prevHash,
+		EntryHash: entryHashHex, SignerPubkey: pubKeyHex, Signature: sigHex,
+		HashVersion: 2, SignatureDomain: sigDomain,
+	}
+	tx, err := l.db.Begin()
 	if err != nil {
+		return nil, fmt.Errorf("begin external event: %w", err)
+	}
+	id, err := insertLedgerEventLocked(tx, ev, nil)
+	if err != nil {
+		_ = tx.Rollback()
 		return nil, fmt.Errorf("failed to insert external event: %w", err)
 	}
-
-	id, err := res.LastInsertId()
-	if err != nil {
-		id = 0
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit external event: %w", err)
 	}
-
-	return &EventRecord{
-		ID:           id,
-		Timestamp:    ts,
-		SessionID:    sessionID,
-		TenantID:     tenantID,
-		ConfLabel:    "tenant/" + tenantID,
-		EventType:    eventType,
-		Payload:      json.RawMessage(data),
-		PrevHash:     prevHash,
-		EntryHash:    entryHashHex,
-		SignerPubkey: pubKeyHex,
-		Signature:    sigHex,
-		HashVersion:  2, SignatureDomain: sigDomain,
-	}, nil
+	ev.ID = id
+	return ev, nil
 }
 
 // AppendLabeledEvent writes a signed event with an explicit confidentiality
@@ -1544,38 +1597,40 @@ func (l *Ledger) AppendLabeledEvent(sessionID string, eventType string, payload 
 	entryHashHex := hex.EncodeToString(digest[:])
 
 	var signerPubHex, sigHex string
+	var dual *EventDualSignature
 	if len(privKey) == ed25519.PrivateKeySize {
 		sig := ed25519.Sign(privKey, digest[:])
 		sigHex = hex.EncodeToString(sig)
 		pub := privKey.Public().(ed25519.PublicKey)
 		signerPubHex = hex.EncodeToString(pub)
+		dual, err = buildEventDualSignature(privKey, digest)
+		if err != nil {
+			return nil, fmt.Errorf("build dual signature: %w", err)
+		}
 	}
-
-	query := `INSERT INTO ledger_events (timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, 'chain')`
-	res, err := l.db.Exec(query, ts, sessionID, tenantID, label, eventType, string(data), prevHash, entryHashHex, signerPubHex, sigHex)
+	ev := &EventRecord{
+		Timestamp: ts, SessionID: sessionID, TenantID: tenantID, ConfLabel: label,
+		EventType: eventType, Payload: json.RawMessage(data), PrevHash: prevHash,
+		EntryHash: entryHashHex, SignerPubkey: signerPubHex, Signature: sigHex,
+		HashVersion: 2, SignatureDomain: "chain", DualSignature: dual,
+	}
+	tx, err := l.db.Begin()
 	if err != nil {
+		return nil, fmt.Errorf("begin labeled event: %w", err)
+	}
+	id, err := insertLedgerEventLocked(tx, ev, dual)
+	if err != nil {
+		_ = tx.Rollback()
 		return nil, fmt.Errorf("failed to insert labeled event: %w", err)
 	}
-
-	id, err := res.LastInsertId()
-	if err != nil {
-		id = 0
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit labeled event: %w", err)
 	}
-
-	return &EventRecord{
-		ID:           id,
-		Timestamp:    ts,
-		SessionID:    sessionID,
-		TenantID:     tenantID,
-		ConfLabel:    label,
-		EventType:    eventType,
-		Payload:      json.RawMessage(data),
-		PrevHash:     prevHash,
-		EntryHash:    entryHashHex,
-		SignerPubkey: signerPubHex,
-		Signature:    sigHex,
-		HashVersion:  2, SignatureDomain: "chain",
-	}, nil
+	ev.ID = id
+	if dual != nil {
+		dual.EventID = id
+	}
+	return ev, nil
 }
 
 // VerifyEventSignature verifies the cryptographic integrity and RFC 8032 Ed25519 signature of an EventRecord
@@ -1625,7 +1680,21 @@ func (l *Ledger) VerifyEventSignature(event *EventRecord) (bool, error) {
 	case "external-opaque":
 		return false, fmt.Errorf("external-opaque proof is recorded but not verifiable")
 	default:
-		return ed25519.Verify(pubBytes, digest[:], sigBytes), nil
+		if !ed25519.Verify(pubBytes, digest[:], sigBytes) {
+			return false, nil
+		}
+		dual := event.DualSignature
+		if dual == nil && event.ID > 0 && l != nil {
+			if loaded, lerr := l.dualSignatureForEvent(event.ID); lerr == nil {
+				dual = loaded
+			}
+		}
+		if dual != nil {
+			if dverr := verifyEventDualSignature(pubBytes, digest[:], dual); dverr != nil {
+				return false, dverr
+			}
+		}
+		return true, nil
 	}
 }
 
@@ -2526,4 +2595,166 @@ func (l *Ledger) GetLensOperation(operationID string) (sessionID, status, frames
 	err := l.db.QueryRow(`SELECT session_id, status, frames_json FROM lens_operations WHERE operation_id = ?`,
 		strings.TrimSpace(operationID)).Scan(&sessionID, &status, &framesJSON)
 	return sessionID, status, framesJSON, err == nil
+}
+
+// buildEventDualSignature derives an independent ML-DSA-65 signing key from
+// the Ed25519 seed (domain-separated) and signs the dual ledger message with
+// both algorithms. The binding message includes the ML-DSA public key so an
+// attacker cannot swap the PQ component while reusing the Ed25519 signature.
+func buildEventDualSignature(priv ed25519.PrivateKey, digest [32]byte) (*EventDualSignature, error) {
+	if len(priv) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("dual signature requires an Ed25519 private key")
+	}
+	edPub := priv.Public().(ed25519.PublicKey)
+	mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(priv.Seed())
+	if err != nil {
+		return nil, err
+	}
+	mlPub := mlPriv.PublicKey().Bytes()
+	msg := dualLedgerMessage(digest, mlPub)
+	edDual, err := kcrypto.SignEd25519(priv, msg)
+	if err != nil {
+		return nil, err
+	}
+	mlSig, err := kcrypto.SignMLDSA65Deterministic(mlPriv, msg)
+	if err != nil {
+		return nil, err
+	}
+	pubHex := hex.EncodeToString(edPub)
+	kid := "ed25519:" + pubHex[:16]
+	return &EventDualSignature{
+		Alg: "Ed25519+ML-DSA-65", Kid: kid,
+		MLDSAPubkeyHex:    hex.EncodeToString(mlPub),
+		MLDSASignatureHex: hex.EncodeToString(mlSig),
+		Ed25519DualSigHex: hex.EncodeToString(edDual),
+	}, nil
+}
+
+func dualLedgerMessage(digest [32]byte, mldsaPub []byte) []byte {
+	msg := make([]byte, 0, len("kubona-ledger-dual-v1")+1+32+1+len(mldsaPub))
+	msg = append(msg, []byte("kubona-ledger-dual-v1")...)
+	msg = append(msg, 0)
+	msg = append(msg, digest[:]...)
+	msg = append(msg, 0)
+	msg = append(msg, mldsaPub...)
+	return msg
+}
+
+// insertLedgerEventLocked writes one ledger event plus its optional dual
+// signature and durable Merkle leaf inside a transaction.
+func insertLedgerEventLocked(tx *sql.Tx, ev *EventRecord, dual *EventDualSignature) (int64, error) {
+	res, err := tx.Exec(
+		`INSERT INTO ledger_events (timestamp, session_id, tenant_id, conf_label, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ev.Timestamp, ev.SessionID, ev.TenantID, ev.ConfLabel, ev.EventType, string(ev.Payload),
+		ev.PrevHash, ev.EntryHash, ev.SignerPubkey, ev.Signature, ev.HashVersion, ev.SignatureDomain)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if dual != nil {
+		if _, err := tx.Exec(
+			`INSERT INTO ledger_event_signatures (event_id, alg, kid, mldsa_pubkey_hex, mldsa_signature_hex, ed25519_dual_signature_hex, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			id, dual.Alg, dual.Kid, dual.MLDSAPubkeyHex, dual.MLDSASignatureHex, dual.Ed25519DualSigHex, ev.Timestamp); err != nil {
+			return 0, fmt.Errorf("insert dual signature: %w", err)
+		}
+	}
+	leafHash := kcrypto.MerkleLeaf([]byte(ev.EntryHash))
+	if _, err := tx.Exec(
+		`INSERT OR IGNORE INTO transparency_leaves (event_id, leaf_hash, data_hex, created_at) VALUES (?, ?, ?, ?)`,
+		id, leafHash, ev.EntryHash, ev.Timestamp); err != nil {
+		return 0, fmt.Errorf("insert transparency leaf: %w", err)
+	}
+	return id, nil
+}
+
+// ensureTransparencyLeaves backfills Merkle leaves for pre-schema-33 events
+// exactly once (new events insert leaves atomically with the event).
+func ensureTransparencyLeaves(db *sql.DB) error {
+	var missing int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM ledger_events e LEFT JOIN transparency_leaves t ON t.event_id = e.id WHERE t.event_id IS NULL`).Scan(&missing); err != nil {
+		return err
+	}
+	if missing == 0 {
+		return nil
+	}
+	rows, err := db.Query(`SELECT e.id, e.entry_hash, COALESCE(e.timestamp, '') FROM ledger_events e LEFT JOIN transparency_leaves t ON t.event_id = e.id WHERE t.event_id IS NULL ORDER BY e.id`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id      int64
+		hash    string
+		created string
+	}
+	var pending []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.hash, &r.created); err != nil {
+			rows.Close()
+			return err
+		}
+		pending = append(pending, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, r := range pending {
+		leaf := kcrypto.MerkleLeaf([]byte(r.hash))
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO transparency_leaves (event_id, leaf_hash, data_hex, created_at) VALUES (?, ?, ?, ?)`, r.id, leaf, r.hash, r.created); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// SignTransparencyCheckpoint creates and stores a dual-signed checkpoint over
+// the durable transparency log using the supplied Ed25519 authority.
+func (l *Ledger) SignTransparencyCheckpoint(privKey ed25519.PrivateKey) (*TransparencyCheckpoint, error) {
+	if len(privKey) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("transparency checkpoint signer requires an Ed25519 private key")
+	}
+	log, leaves, err := l.transparencyTree("")
+	if err != nil {
+		return nil, err
+	}
+	edPub := privKey.Public().(ed25519.PublicKey)
+	mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(privKey.Seed())
+	if err != nil {
+		return nil, err
+	}
+	mlPubHex := hex.EncodeToString(mlPriv.PublicKey().Bytes())
+	cp := &TransparencyCheckpoint{
+		Size: int64(len(leaves)), Root: log.Root(),
+		Timestamp:       time.Now().UTC().Format(time.RFC3339),
+		SignerPubkeyHex: hex.EncodeToString(edPub), MLDSAPubkeyHex: mlPubHex,
+		Alg: "Ed25519+ML-DSA-65", Kid: "ed25519:" + hex.EncodeToString(edPub)[:16],
+	}
+	msg, err := checkpointPayloadBytes(cp)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := kcrypto.SignDual("kubona.checkpoint.v1", msg, cp.Kid, privKey, mlPriv)
+	if err != nil {
+		return nil, err
+	}
+	cp.Sig = sig
+	rawSig, err := json.Marshal(sig)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := l.db.Exec(`INSERT INTO transparency_checkpoints (size, root, timestamp, signer_pubkey_hex, ml_dsa_pubkey_hex, alg, kid, sig_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cp.Size, cp.Root, cp.Timestamp, cp.SignerPubkeyHex, cp.MLDSAPubkeyHex, cp.Alg, cp.Kid, string(rawSig), cp.Timestamp); err != nil {
+		return nil, err
+	}
+	return cp, nil
 }

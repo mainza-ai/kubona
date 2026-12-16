@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"flag"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -134,3 +135,12 @@ func sha256ReaderHex(r io.Reader) (string, error) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
+
+// hashWriter streams writes into SHA-256 for decrypt-verify without buffering.
+type hashWriter struct {
+	h hash.Hash
+}
+
+func newHashWriter() *hashWriter                  { return &hashWriter{h: sha256.New()} }
+func (w *hashWriter) Write(p []byte) (int, error) { return w.h.Write(p) }
+func (w *hashWriter) Hex() string                 { return hex.EncodeToString(w.h.Sum(nil)) }

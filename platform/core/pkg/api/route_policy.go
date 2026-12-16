@@ -274,3 +274,54 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/tenants/revoke", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/tenants/status", Methods: "POST", Class: RouteAuthBearer},
 }
+
+// routePolicyForRequest resolves the policy row for an incoming request.
+// Exact patterns win; trailing-slash patterns are longest-prefix matches.
+func routePolicyForRequest(method, path string) (RoutePolicy, bool) {
+	var best RoutePolicy
+	bestLen := -1
+	for _, rp := range RoutePolicies {
+		pattern := rp.Pattern
+		match := path == pattern
+		if !match && strings.HasSuffix(pattern, "/") && strings.HasPrefix(path, pattern) {
+			match = true
+		}
+		if !match {
+			continue
+		}
+		methods := false
+		for _, m := range strings.Split(rp.Methods, ",") {
+			if strings.EqualFold(strings.TrimSpace(m), method) {
+				methods = true
+				break
+			}
+		}
+		if !methods {
+			continue
+		}
+		if len(pattern) > bestLen {
+			best, bestLen = rp, len(pattern)
+		}
+	}
+	return best, bestLen >= 0
+}
+
+// requiredOpaqueScope maps a request to the explicit opaque-token scope
+// needed for it. Scoped agent tokens never receive wildcard authority.
+func requiredOpaqueScope(method, path string) (string, bool) {
+	rp, ok := routePolicyForRequest(method, path)
+	if !ok {
+		return "", false
+	}
+	switch rp.Class {
+	case RouteAuthPublicRead, RouteAuthSignature, RouteAuthOpenWrite:
+		return "", true
+	case RouteAuthA2A:
+		return "api:a2a", true
+	default:
+		if method == "GET" || method == "HEAD" {
+			return "api:read", true
+		}
+		return "api:write", true
+	}
+}

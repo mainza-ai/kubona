@@ -66,6 +66,14 @@ func (s *Server) requireOperatorBearer(next http.HandlerFunc) http.HandlerFunc {
 		tenant, _, code := s.checkAuth(r)
 		switch code {
 		case http.StatusOK:
+			if rec, isToken := s.opaqueTokenFromRequest(r); isToken {
+				if !hasTokenScope(rec.Scopes, "operator:admin") {
+					WriteAPIError(w, "forbidden", "operator:admin scope required for global control-plane routes", nil)
+					return
+				}
+				next(w, r)
+				return
+			}
 			if tenant != "" && !(tenant == tenants.DefaultTenantID && s.singleTenantStore()) {
 				WriteAPIError(w, "forbidden", "operator authority required: lab session cannot access global control-plane route", nil)
 				return

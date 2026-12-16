@@ -4,6 +4,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import tarfile
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -147,6 +151,83 @@ def scan_path(path: str | os.PathLike, *, max_files: int = 2000, max_bytes: int 
         "findings": findings,
         "coverage_gaps": coverage_gaps,
     }
+
+
+def scan_archive(archive_path: str | os.PathLike, *, max_files: int = 2000,
+                 max_bytes: int = 1_000_000, max_total_bytes: int = 128 * 1024 * 1024) -> dict[str, Any]:
+    """Safely extract a local zip/tar archive into an isolated temp dir (no
+    network, no symlinks/devices, traversal/size/file-count caps) and scan."""
+    src = Path(archive_path).resolve()
+    if not src.is_file():
+        raise ValueError(f"archive does not exist: {src}")
+    raw_hash = hexs(hash_sha256(src.read_bytes() if src.stat().st_size <= 16 * 1024 * 1024 else b""))
+    tmp = Path(tempfile.mkdtemp(prefix="kubona-crypto-audit-"))
+    try:
+        total = 0
+        members = 0
+        names = {str(src.name)}
+        if zipfile.is_zipfile(src):
+            with zipfile.ZipFile(src) as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    name = info.filename
+                    _validate_member_name(name)
+                    if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                        raise ValueError(f"archive symlink refused: {name!r}")
+                    members += 1
+                    total += info.file_size
+                    if members > max_files:
+                        raise ValueError(f"archive member limit {max_files} exceeded")
+                    if total > max_total_bytes:
+                        raise ValueError(f"archive expanded size limit {max_total_bytes} exceeded")
+                    dest = tmp.joinpath(*Path(name).parts)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(info) as fin, dest.open("wb") as fout:
+                        shutil.copyfileobj(fin, fout)
+                    names.add(name)
+        else:
+            try:
+                tf = tarfile.open(src, mode="r:*")
+            except tarfile.TarError as exc:
+                raise ValueError(f"unsupported archive format: {exc}") from exc
+            with tf:
+                for member in tf.getmembers():
+                    if member.isdir():
+                        continue
+                    if member.issym() or member.islnk() or member.ischr() or member.isblk() or member.isfifo():
+                        raise ValueError(f"archive special member refused: {member.name!r}")
+                    _validate_member_name(member.name)
+                    members += 1
+                    total += member.size
+                    if members > max_files:
+                        raise ValueError(f"archive member limit {max_files} exceeded")
+                    if total > max_total_bytes:
+                        raise ValueError(f"archive expanded size limit {max_total_bytes} exceeded")
+                    dest = tmp.joinpath(*Path(member.name).parts)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    fin = tf.extractfile(member)
+                    if fin is None:
+                        continue
+                    with fin, dest.open("wb") as fout:
+                        shutil.copyfileobj(fin, fout)
+                    names.add(member.name)
+        report = scan_path(tmp, max_files=max_files, max_bytes=max_bytes)
+        report["input"]["archive_path"] = str(archive_path)
+        report["input"]["archive_sha256"] = raw_hash
+        report["input"]["archive_members"] = members
+        report["input"]["archive_expanded_bytes"] = total
+        return report
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _validate_member_name(name: str) -> None:
+    if not name or "\x00" in name or name.startswith("/") or "\\" in name:
+        raise ValueError(f"archive member path refused: {name!r}")
+    parts = Path(name).parts
+    if any(part in ("..", "") for part in parts) or Path(name).is_absolute():
+        raise ValueError(f"archive member traversal refused: {name!r}")
 
 
 def render_markdown(report: dict[str, Any]) -> str:

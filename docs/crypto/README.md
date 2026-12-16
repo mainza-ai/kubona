@@ -31,12 +31,34 @@
 - `platform`: `pytest tests/test_crypto_facade.py tests/test_crypto_audit_agent.py`
 - `scripts/pqc-tls-negotiation-check.sh`
 - `scripts/check-dockerfile-pins.sh` and `scripts/check-image-labels.sh`
-- Python MCP gateway accepts opaque `kbt_` agent tokens from
+- Go `kubonad agent-token issue|verify|revoke|list --store PATH` manages the
+  same hashed token format for the Go API; `KUBONA_AGENT_TOKENS_PATH` reloads
+  on every request and enforces explicit `api:read` / `api:write` /
+  `api:a2a` / `operator:admin` scopes. Python MCP gateway accepts opaque `kbt_` agent tokens from
   `KUBONA_AGENT_TOKENS_PATH` (hashed lookup, TTL, scopes, revocation) alongside
   OAuth tokens; approval replay nonces persist next to the audit log when an
   audit path is configured.
+- Archive ingestion is bounded against traversal, symlinks, file-count and
+  expanded-size bombs (`--archive`), never executing or networking scanned content.
 - `scripts/pqc-sign-release.py` (ML-DSA-65 + SLH-DSA-SHA2-128s release manifest
   co-signatures; release workflow requires the signing secrets)
+
+## Hybrid backups and durable provenance
+
+- `kubonad envelope keygen --kid KID --key-file PRIV --recipients-file PUB`
+  creates a sealed recipient key (`enc:v2`, 0600) and a public recipients JSON.
+- `kubonad envelope encrypt --in PLAIN --out OUT.kbenv --recipients-file PUB`
+  streams X25519+ML-KEM-768/AES-256-GCM chunked envelopes (bounded memory).
+  Set `KUBONA_BACKUP_HYBRID_RECIPIENTS` (file path or inline JSON) on the
+  `backup` service to make hybrid envelopes the default instead of `age`;
+  `KUBONA_BACKUP_ENVELOPE_KEY` enables `backup-status --verify-decrypt`.
+- New signed ledger events carry both legacy Ed25519 digest signatures and a
+  dual Ed25519 + ML-DSA-65 binding row (`ledger_event_signatures`), derived
+  from a domain-separated ML-DSA key. Every event has a durable Merkle leaf
+  (`transparency_leaves`); `kubonad transparency --db PATH [--checkpoint]`
+  verifies leaves and signs/stores a dual-signed checkpoint.
+- Machine-readable policy pack: `scripts/crypto-policy-pack.py --check`
+  (tracked `platform/contracts/crypto-policy.v1.json`).
 
 ## Advisory crypto audit agent (MVP)
 

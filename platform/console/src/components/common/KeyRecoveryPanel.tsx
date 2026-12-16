@@ -3,9 +3,9 @@
 import React, { useState } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { authLogout, registerTenantAdminKey } from '@/lib/api';
-import { createRecoverableSigner, getOrCreateSigner, installRecoveryEnvelope, peekSignerPubkeyHex } from '@/lib/custody';
+import { createRecoverableSigner, createRecoverableSignerV2, getOrCreateSigner, installRecoveryEnvelope, installRecoveryEnvelopeV2, peekSignerPubkeyHex } from '@/lib/custody';
 import { signAdminActionWithSigner } from '@/lib/adminAction';
-import { recoveryFilename, validateRecoveryEnvelope, type RecoveryEnvelope } from '@/lib/recovery';
+import { recoveryFilename, validateRecoveryEnvelope, validateRecoveryEnvelopeV2, type RecoveryEnvelope, type RecoveryEnvelopeV2 } from '@/lib/recovery';
 import type { Lab } from '@/types';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
@@ -36,7 +36,14 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
     setBusy(true);
     try {
       const old = await getOrCreateSigner();
-      const next = await createRecoverableSigner(passphrase, tenant);
+      // Prefer hybrid Ed25519+ML-DSA-65 custody (recovery v2); fall back to
+      // v1 Ed25519 custody only when WebCrypto ML-DSA is unavailable.
+      let next: Awaited<ReturnType<typeof createRecoverableSignerV2>> | Awaited<ReturnType<typeof createRecoverableSigner>>;
+      try {
+        next = await createRecoverableSignerV2(passphrase, tenant);
+      } catch {
+        next = await createRecoverableSigner(passphrase, tenant);
+      }
 
       // Download the kit BEFORE the server change: if the network outcome is
       // ambiguous, the new key is still recoverable offline.
@@ -93,9 +100,11 @@ export function KeyRecoveryPanel({ labs }: { labs: Lab[] }) {
     setNotice(null);
     setBusy(true);
     try {
-      const parsed = JSON.parse(await file.text()) as RecoveryEnvelope;
-      const env = validateRecoveryEnvelope(parsed);
-      const signer = await installRecoveryEnvelope(env, restorePass);
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const version = (parsed as { version?: unknown } | null)?.version;
+      const signer = version === 2
+        ? await installRecoveryEnvelopeV2(validateRecoveryEnvelopeV2(parsed) as RecoveryEnvelopeV2, restorePass)
+        : await installRecoveryEnvelope(validateRecoveryEnvelope(parsed) as RecoveryEnvelope, restorePass);
       setCurrentKey(signer.publicKeyHex);
       setNotice(`Restored key ${signer.publicKeyHex.slice(0, 12)}… Log in again with this browser key.`);
       setRestorePass('');

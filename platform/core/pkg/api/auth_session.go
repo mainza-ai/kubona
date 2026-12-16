@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
 
@@ -329,6 +330,13 @@ func (s *Server) requestRole(r *http.Request) (role string, ok bool) {
 	if hasNoCredentials(r) {
 		return "owner", s.singleTenantStore()
 	}
+	if rec, ok := s.opaqueTokenFromRequest(r); ok {
+		role := strings.TrimSpace(rec.Role)
+		if role == "" {
+			role = "agent"
+		}
+		return role, true
+	}
 	if _, _, code := s.checkAuth(r); code == http.StatusOK {
 		return "owner", true
 	}
@@ -350,10 +358,39 @@ func (s *Server) requireOperatorRole(w http.ResponseWriter, r *http.Request, act
 	return true
 }
 
+// opaqueTokenFromRequest validates a Bearer kbt_ token against the hashed
+// store (reloading from disk so CLI revocation/issuance takes effect).
+func (s *Server) opaqueTokenFromRequest(r *http.Request) (*agents.OpaqueToken, bool) {
+	if s == nil || s.agentTokens == nil || r == nil {
+		return nil, false
+	}
+	auth := r.Header.Get("Authorization")
+	const prefix = "Bearer kbt_"
+	if !strings.HasPrefix(auth, prefix) {
+		return nil, false
+	}
+	if err := s.agentTokens.Refresh(); err != nil {
+		return nil, false
+	}
+	rec, err := s.agentTokens.Verify(strings.TrimPrefix(auth, "Bearer "))
+	if err != nil || rec == nil {
+		return nil, false
+	}
+	return rec, true
+}
+
+func hasTokenScope(scopes []string, want string) bool {
+	for _, sc := range scopes {
+		if sc == want {
+			return true
+		}
+	}
+	return false
+}
+
 // checkAuth is the single auth decision point: session cookie first (with
-// CSRF enforcement on unsafe methods), then the shared bearer (unchanged
-// semantics for machines and CI). Returns the tenant + key fingerprint for
-// audit attribution; bearer callers have neither.
+// CSRF enforcement on unsafe methods), then opaque scoped agent tokens
+// (hashed store), then the shared operator bearer (machines and CI).
 func (s *Server) checkAuth(r *http.Request) (tenantID, fp string, code int) {
 	if s != nil && s.authSessions != nil {
 		if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
@@ -367,6 +404,20 @@ func (s *Server) checkAuth(r *http.Request) (tenantID, fp string, code int) {
 			// through to bearer so one stale cookie never locks out a
 			// valid operator token.
 		}
+	}
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
+		rec, ok := s.opaqueTokenFromRequest(r)
+		if !ok {
+			return "", "", http.StatusUnauthorized
+		}
+		required, known := requiredOpaqueScope(r.Method, r.URL.Path)
+		if !known {
+			return "", "", http.StatusForbidden
+		}
+		if required != "" && !hasTokenScope(rec.Scopes, required) {
+			return "", "", http.StatusForbidden
+		}
+		return rec.TenantID, "agent:" + rec.Subject + ":" + rec.ID, http.StatusOK
 	}
 	want := strings.TrimSpace(os.Getenv("KUBONA_API_TOKEN"))
 	if want == "" {
@@ -548,6 +599,25 @@ func (s *Server) handleAuthWhoami(w http.ResponseWriter, r *http.Request) {
 			},
 		})
 		return
+	}
+	if rec, ok := s.opaqueTokenFromRequest(r); ok {
+		required, known := requiredOpaqueScope(r.Method, r.URL.Path)
+		if known && (required == "" || hasTokenScope(rec.Scopes, required)) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"authenticated": true,
+				"tenant_id":     rec.TenantID,
+				"role":          rec.Role,
+				"agent_id":      rec.Subject,
+				"multi_lab":     !singleLab,
+				"capabilities": map[string]bool{
+					"operator":                    false,
+					"lab_admin":                   false,
+					"can_write_global_settings":   false,
+					"can_mutate_session_autonomy": false,
+				},
+			})
+			return
+		}
 	}
 	if !hasNoCredentials(r) {
 		if tenant, _, code := s.checkAuth(r); code == http.StatusOK && tenant == "" {

@@ -70,10 +70,20 @@ func (s *Server) handleLedgerVerify(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "ledger_verify_failed", err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          len(faults) == 0,
-		"session_id":  sessionID,
-		"fault_count": len(faults),
-		"faults":      faults,
-	})
+	// Durable Merkle transparency root over the events in scope; a leaf
+	// mismatch is verdict-bearing (ok=false) just like a chain fault.
+	transparencyRoot, transparencyLeaves, transparencyErr := s.ledger.VerifyTransparencyLog(sessionID)
+	ok := len(faults) == 0 && transparencyErr == nil
+	resp := map[string]any{
+		"ok":                  ok,
+		"session_id":          sessionID,
+		"fault_count":         len(faults),
+		"faults":              faults,
+		"transparency_leaves": transparencyLeaves,
+		"transparency_root":   transparencyRoot,
+	}
+	if transparencyErr != nil {
+		resp["transparency_error"] = transparencyErr.Error()
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

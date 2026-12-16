@@ -17,19 +17,21 @@ PLATFORM = Path(__file__).resolve().parents[1] / "platform"
 if str(PLATFORM) not in sys.path:
     sys.path.insert(0, str(PLATFORM))
 
-from kubona.crypto_audit import render_markdown, scan_path, sign_report  # noqa: E402
+from kubona.crypto_audit import render_markdown, scan_archive, scan_path, sign_report  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--path", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--path")
+    src.add_argument("--archive")
     ap.add_argument("--out", required=True)
     ap.add_argument("--markdown")
     ap.add_argument("--ed25519-seed-file")
     ap.add_argument("--mldsa-seed-file")
     ap.add_argument("--kid", default="crypto-audit")
     args = ap.parse_args()
-    report = scan_path(args.path)
+    report = scan_archive(args.archive) if args.archive else scan_path(args.path)
     raw = (json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
     Path(args.out).write_bytes(raw)
     if args.markdown:

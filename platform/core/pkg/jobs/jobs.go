@@ -1339,8 +1339,12 @@ func (r *Runner) attachResultReceipt(j *Job) bool {
 	if json.Unmarshal(j.ResultJSON, &obj) != nil || obj == nil {
 		return false
 	}
-	receipt, _ := json.Marshal(map[string]any{
-		"algorithm":         "ed25519",
+	alg := "ed25519"
+	if rec.DualSignature != nil {
+		alg = "ed25519+ml-dsa-65"
+	}
+	receiptMap := map[string]any{
+		"algorithm":         alg,
 		"ledger_entry_hash": rec.EntryHash,
 		"result_sha256":     hex.EncodeToString(resultHash[:]),
 		"signer_pubkey":     rec.SignerPubkey,
@@ -1348,7 +1352,11 @@ func (r *Runner) attachResultReceipt(j *Job) bool {
 		"signed":            rec.Signature != "",
 		"hash_version":      rec.HashVersion,
 		"signature_domain":  rec.SignatureDomain,
-	})
+	}
+	if rec.DualSignature != nil {
+		receiptMap["dual_signature"] = rec.DualSignature
+	}
+	receipt, _ := json.Marshal(receiptMap)
 	obj["result_receipt"] = receipt
 	updated, err := json.Marshal(obj)
 	if err != nil {

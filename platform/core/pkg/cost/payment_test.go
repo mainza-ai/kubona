@@ -274,3 +274,42 @@ func TestPaymentManager_AuthorizeThenSettleOnce(t *testing.T) {
 		t.Fatalf("direct settle must succeed: %v", err)
 	}
 }
+
+func TestPayerAuthorizerBindsX402Identity(t *testing.T) {
+	mgr := NewPaymentManager("0xEscrow")
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPub, otherPriv, _ := ed25519.GenerateKey(nil)
+	mgr.SetPayerAuthorizer(func(tenantID, payer string) error {
+		if tenantID != "lab-a" || !strings.EqualFold(strings.TrimSpace(payer), hex.EncodeToString(pub)) {
+			return fmt.Errorf("unbound payer")
+		}
+		return nil
+	})
+	ch, err := mgr.GenerateChallenge("USDC", "0.05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := sha256.Sum256([]byte(ch.Payload))
+	r := &PaymentReceipt{ChallengeID: ch.ChallengeID, Token: ch.Token, Amount: ch.Amount,
+		PayerPubHex: hex.EncodeToString(pub), Signature: hex.EncodeToString(ed25519.Sign(priv, msg[:]))}
+	ok, err := mgr.VerifyPaymentFor("lab-a", r)
+	if err != nil || !ok {
+		t.Fatalf("bound payer must verify: %v %v", ok, err)
+	}
+	ch2, err := mgr.GenerateChallenge("USDC", "0.05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg2 := sha256.Sum256([]byte(ch2.Payload))
+	forged := &PaymentReceipt{ChallengeID: ch2.ChallengeID, Token: ch2.Token, Amount: ch2.Amount,
+		PayerPubHex: hex.EncodeToString(otherPub), Signature: hex.EncodeToString(ed25519.Sign(otherPriv, msg2[:]))}
+	if ok, err := mgr.VerifyPaymentFor("lab-a", forged); ok || err == nil {
+		t.Fatalf("unbound payer must refuse: ok=%v err=%v", ok, err)
+	}
+	if _, err := mgr.SettlePaymentFor("lab-b", forged, ""); err == nil {
+		t.Fatal("settlement must also enforce payer binding")
+	}
+}

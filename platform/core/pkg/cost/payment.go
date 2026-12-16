@@ -49,11 +49,12 @@ type PaymentReceipt struct {
 // flag, so SettlePayment (which re-verified) always 400'd "already settled"
 // and no real payment could ever settle. The two flags are separate now.
 type PaymentManager struct {
-	mu         sync.RWMutex
-	challenges map[string]*PaymentChallenge
-	authorized map[string]bool
-	settled    map[string]bool
-	recipient  string
+	mu              sync.RWMutex
+	challenges      map[string]*PaymentChallenge
+	authorized      map[string]bool
+	settled         map[string]bool
+	recipient       string
+	payerAuthorizer func(tenantID, payerPubHex string) error
 }
 
 // NewPaymentManager initializes a PaymentManager with a default escrow recipient
@@ -158,7 +159,20 @@ func (m *PaymentManager) FormatWWWAuthenticate(c *PaymentChallenge) string {
 // VerifyPayment validates a signed payment receipt against the open challenge.
 // Success moves the challenge open → authorized (single-use: a second verify
 // refuses, settled or not). Settlement is a separate step — see SettlePayment.
+// SetPayerAuthorizer binds a receipt's payer public key to a trusted ledger
+// identity (tenant admin/member). When set, every verification/settlement
+// checks the binding before authorizing spend.
+func (m *PaymentManager) SetPayerAuthorizer(fn func(tenantID, payerPubHex string) error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.payerAuthorizer = fn
+}
+
 func (m *PaymentManager) VerifyPayment(receipt *PaymentReceipt) (bool, error) {
+	return m.VerifyPaymentFor("", receipt)
+}
+
+func (m *PaymentManager) VerifyPaymentFor(tenantID string, receipt *PaymentReceipt) (bool, error) {
 	if receipt == nil {
 		return false, fmt.Errorf("receipt is nil")
 	}
@@ -185,6 +199,11 @@ func (m *PaymentManager) VerifyPayment(receipt *PaymentReceipt) (bool, error) {
 
 	if err := checkReceiptAgainstChallenge(receipt, challenge); err != nil {
 		return false, err
+	}
+	if m.payerAuthorizer != nil {
+		if err := m.payerAuthorizer(tenantID, receipt.PayerPubHex); err != nil {
+			return false, err
+		}
 	}
 
 	m.authorized[receipt.ChallengeID] = true
@@ -295,6 +314,10 @@ type Settlement struct {
 // either way). A real payment settles exactly once: settling an already
 // settled challenge refuses.
 func (m *PaymentManager) SettlePayment(receipt *PaymentReceipt, network string) (*Settlement, error) {
+	return m.SettlePaymentFor("", receipt, network)
+}
+
+func (m *PaymentManager) SettlePaymentFor(tenantID string, receipt *PaymentReceipt, network string) (*Settlement, error) {
 	if receipt == nil {
 		return nil, fmt.Errorf("payment verification failed: receipt is nil")
 	}
@@ -314,6 +337,11 @@ func (m *PaymentManager) SettlePayment(receipt *PaymentReceipt, network string) 
 	}
 	if err := checkReceiptAgainstChallenge(receipt, challenge); err != nil {
 		return nil, fmt.Errorf("payment verification failed: %w", err)
+	}
+	if m.payerAuthorizer != nil {
+		if err := m.payerAuthorizer(tenantID, receipt.PayerPubHex); err != nil {
+			return nil, fmt.Errorf("payment verification failed: %w", err)
+		}
 	}
 
 	if network == "" {

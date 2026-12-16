@@ -8237,3 +8237,5 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
   [[overview]], [[roadmap]], [[index]] (209 pages, 137 concepts, 75 adopted),
   [[hardware-validation-r2-2026-11-25]], `AGENTS.md`, and generated
   `docs/repo-counts.md`.
+## [2026-12-16] verification | schema 33 dual signatures + Merkle log
+- Added ledger schema 33 (`ledger_event_signatures`, `transparency_leaves`, `transparency_checkpoints`); new signed ledger/job receipt events carry Ed25519 + ML-DSA-65 dual signatures and every event has a durable Merkle leaf + signed checkpoints. Updated architecture/overview/roadmap current-state schema references to 33.

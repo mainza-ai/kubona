@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"crypto/ed25519"
+	"crypto/hkdf"
 	"crypto/mldsa"
 	"crypto/sha512"
 	"encoding/hex"
@@ -22,7 +23,7 @@ type SignatureEnvelope struct {
 
 // SignatureMessage is the exact domain-separated byte string signed by both
 // algorithms: "kubona:" domain || 0x00 || SHA-384(payload).
-func SignatureMessage(domain string, payload []byte) []byte {
+func signatureMessage(domain string, payload []byte) []byte {
 	sum := HashSHA384Domain("kubona-signature-v1:"+domain, payload)
 	msg := make([]byte, 0, len(domain)+1+len(sum))
 	msg = append(msg, []byte(domain)...)
@@ -173,3 +174,64 @@ func Ed25519PublicKeyHex(priv ed25519.PrivateKey) (string, bool) {
 	}
 	return HexEncode(pub), true
 }
+
+// DeriveMLDSA65FromEd25519Seed deterministically derives an independent
+// ML-DSA-65 signing key from an Ed25519 seed with domain separation
+// (HKDF-SHA384, separate purpose). Used for transitional dual-signing of
+// existing Ed25519 authorities without an extra key-management step. Never
+// reuse the derived key for another protocol purpose.
+func DeriveMLDSA65FromEd25519Seed(seed []byte) (*mldsa.PrivateKey, error) {
+	if len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("crypto: Ed25519 seed must be 32 bytes")
+	}
+	mlSeed, err := hkdf.Key(sha512.New384, seed, []byte("kubona-mldsa65-key-v1"), "ledger-dual-signing", 32)
+	if err != nil {
+		return nil, err
+	}
+	return mldsa.NewPrivateKey(mldsa.MLDSA65(), mlSeed)
+}
+
+// SignMLDSA65Deterministic signs msg with ML-DSA-65 deterministic mode.
+func SignMLDSA65Deterministic(priv *mldsa.PrivateKey, msg []byte) ([]byte, error) {
+	if priv == nil {
+		return nil, fmt.Errorf("crypto: ML-DSA-65 private key required")
+	}
+	return priv.SignDeterministic(msg, nil)
+}
+
+// VerifyMLDSA65 verifies an ML-DSA-65 signature against raw public-key bytes.
+func VerifyMLDSA65(pubBytes, msg, sig []byte) error {
+	if len(pubBytes) == 0 || len(sig) == 0 {
+		return fmt.Errorf("crypto: ML-DSA-65 public key and signature required")
+	}
+	pub, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pubBytes)
+	if err != nil {
+		return fmt.Errorf("crypto: invalid ML-DSA-65 public key")
+	}
+	if err := mldsa.Verify(pub, msg, sig, nil); err != nil {
+		return fmt.Errorf("crypto: ML-DSA-65 signature does not verify")
+	}
+	return nil
+}
+
+// SignatureMessage exposes the canonical domain-separated message bytes for
+// callers that need to verify signatures at the facade boundary.
+
+// VerifyDualEnvelopeRaw verifies a dual signature envelope with raw public
+// key bytes (avoids primitive imports outside the facade).
+func VerifyDualEnvelopeRaw(env *SignatureEnvelope, payload, edPubRaw, mlPubRaw []byte) error {
+	if len(edPubRaw) != ed25519.PublicKeySize {
+		return fmt.Errorf("crypto: invalid Ed25519 public key")
+	}
+	if len(mlPubRaw) == 0 {
+		return fmt.Errorf("crypto: ML-DSA-65 public key required")
+	}
+	mlPub, err := mldsa.NewPublicKey(mldsa.MLDSA65(), mlPubRaw)
+	if err != nil {
+		return fmt.Errorf("crypto: invalid ML-DSA-65 public key")
+	}
+	return VerifyDual(env, payload, ed25519.PublicKey(edPubRaw), mlPub)
+}
+
+// SignatureMessage is the canonical domain-separated message bytes.
+func SignatureMessage(domain string, payload []byte) []byte { return signatureMessage(domain, payload) }

@@ -92,3 +92,13 @@ export async function openRecovery(envelope: RecoveryEnvelope, passphrase: strin
 export function recoveryFilename(tenantId: string, publicKeyHex: string): string {
   return `kubona-recovery-${tenantId}-${publicKeyHex.slice(0, 12)}.json`;
 }
+
+// Recovery v2 (hybrid custody): Ed25519 + ML-DSA-65 sealed seed/PKCS#8 with
+// algorithm metadata, PBKDF2-SHA256 600k + AES-256-GCM and versioned AAD.
+// v1 envelopes above remain readable through openRecovery/validateRecoveryEnvelope.
+export {
+  sealRecoveryV2,
+  openRecoveryV2,
+  validateRecoveryEnvelopeV2,
+  type RecoveryEnvelopeV2,
+} from './crypto';

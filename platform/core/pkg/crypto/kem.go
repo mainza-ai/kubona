@@ -114,3 +114,13 @@ func HybridKEMInfo(envelopeID string, recipientKid string, ephemeralX, recipient
 		hex.EncodeToString(rx[:]) + "|" +
 		hex.EncodeToString(fp[:]) + "|" + hex.EncodeToString(ctHash[:])
 }
+
+// HybridKEMInfoStream is the transcript-bound HKDF info for chunked stream
+// envelopes v2 (header can be authenticated without a whole-ciphertext hash).
+func HybridKEMInfoStream(envelopeID, recipientKid string, ephemeralX, recipientX, recipientMLKEM []byte) string {
+	fp := HashSHA256(recipientMLKEM)
+	eph := HashSHA256(ephemeralX)
+	rx := HashSHA256(recipientX)
+	return "kubona-envelope-stream-v2|" + envelopeID + "|" + recipientKid + "|" +
+		hex.EncodeToString(eph[:]) + "|" + hex.EncodeToString(rx[:]) + "|" + hex.EncodeToString(fp[:])
+}

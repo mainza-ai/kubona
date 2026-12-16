@@ -186,7 +186,7 @@ function v2Aad(tenantId: string, publicKeyHex: string, kid: string): Uint8Array 
  * envelopes remain readable through lib/recovery.ts openRecovery. */
 export async function sealRecoveryV2(
   ed25519Pkcs8: ArrayBuffer,
-  mlDsa65Seed: Uint8Array,
+  mlDsa65Private: Uint8Array,
   passphrase: string,
   tenantId: string,
   publicKeyHex: string,
@@ -194,11 +194,16 @@ export async function sealRecoveryV2(
 ): Promise<RecoveryEnvelopeV2> {
   if (passphrase.length < 12) throw new Error('recovery passphrase must be at least 12 characters');
   if (!tenantId || !publicKeyHex || !kid) throw new Error('crypto: recovery metadata required');
-  if (mlDsa65Seed.length !== 32) throw new Error('crypto: ML-DSA-65 seed must be 32 bytes');
-  const plaintext = new TextEncoder().encode(JSON.stringify({
+  if (mlDsa65Private.length === 0) throw new Error('crypto: ML-DSA-65 private key required');
+  const payload: Record<string, string> = {
     ed25519_pkcs8_b64: b64(new Uint8Array(ed25519Pkcs8)),
-    mldsa65_seed_b64: b64(mlDsa65Seed),
-  }));
+  };
+  if (mlDsa65Private.length === 32) {
+    payload.mldsa65_seed_b64 = b64(mlDsa65Private);
+  } else {
+    payload.mldsa65_pkcs8_b64 = b64(mlDsa65Private);
+  }
+  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveRecoveryKey(passphrase, salt, V2_ITERATIONS);
@@ -222,10 +227,24 @@ export async function sealRecoveryV2(
   };
 }
 
+
+/** Validate a v2 hybrid recovery envelope shape before opening it. */
+export function validateRecoveryEnvelopeV2(value: unknown): RecoveryEnvelopeV2 {
+  const v = value as Partial<RecoveryEnvelopeV2> | null;
+  if (!v || v.version !== 2 || !v.tenant_id || !v.public_key_hex || !v.kid
+      || v.kdf !== 'PBKDF2-SHA256' || typeof v.iterations !== 'number' || v.iterations < 100_000
+      || typeof v.salt_b64 !== 'string' || typeof v.iv_b64 !== 'string'
+      || typeof v.ciphertext_b64 !== 'string' || typeof v.created_at !== 'string'
+      || !Array.isArray(v.alg) || !v.alg.includes(ALG_ED25519) || !v.alg.includes(ALG_MLDSA65)) {
+    throw new Error('crypto: invalid recovery v2 envelope');
+  }
+  return v as RecoveryEnvelopeV2;
+}
+
 export async function openRecoveryV2(
   envelope: RecoveryEnvelopeV2,
   passphrase: string,
-): Promise<{ ed25519Pkcs8: ArrayBuffer; mlDsa65Seed: Uint8Array }> {
+): Promise<{ ed25519Pkcs8: ArrayBuffer; mlDsa65Seed?: Uint8Array; mlDsa65Pkcs8?: ArrayBuffer }> {
   if (!envelope || envelope.version !== 2 || envelope.kdf !== 'PBKDF2-SHA256'
       || envelope.iterations < 100_000 || !envelope.tenant_id || !envelope.public_key_hex || !envelope.kid
       || !Array.isArray(envelope.alg) || !envelope.alg.includes(ALG_ED25519) || !envelope.alg.includes(ALG_MLDSA65)) {
@@ -246,7 +265,18 @@ export async function openRecoveryV2(
   } catch {
     throw new Error('crypto: recovery v2 passphrase or envelope is invalid');
   }
-  const parsed = JSON.parse(new TextDecoder().decode(plain)) as { ed25519_pkcs8_b64?: string; mldsa65_seed_b64?: string };
-  if (!parsed.ed25519_pkcs8_b64 || !parsed.mldsa65_seed_b64) throw new Error('crypto: recovery v2 payload incomplete');
-  return { ed25519Pkcs8: unb64(parsed.ed25519_pkcs8_b64).buffer as ArrayBuffer, mlDsa65Seed: unb64(parsed.mldsa65_seed_b64) };
+  const parsed = JSON.parse(new TextDecoder().decode(plain)) as {
+    ed25519_pkcs8_b64?: string;
+    mldsa65_seed_b64?: string;
+    mldsa65_pkcs8_b64?: string;
+  };
+  if (!parsed.ed25519_pkcs8_b64 || (!parsed.mldsa65_seed_b64 && !parsed.mldsa65_pkcs8_b64)) {
+    throw new Error('crypto: recovery v2 payload incomplete');
+  }
+  const out: { ed25519Pkcs8: ArrayBuffer; mlDsa65Seed?: Uint8Array; mlDsa65Pkcs8?: ArrayBuffer } = {
+    ed25519Pkcs8: unb64(parsed.ed25519_pkcs8_b64).buffer as ArrayBuffer,
+  };
+  if (parsed.mldsa65_seed_b64) out.mlDsa65Seed = unb64(parsed.mldsa65_seed_b64);
+  if (parsed.mldsa65_pkcs8_b64) out.mlDsa65Pkcs8 = unb64(parsed.mldsa65_pkcs8_b64).buffer as ArrayBuffer;
+  return out;
 }

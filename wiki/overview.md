@@ -106,7 +106,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > problem across every hardware modality. Current counts live in `docs/repo-counts.md`
 > (197 routes, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 tests, 254
 > Python + 10 bridge test files, 230 console files / 1,290 cases, 36 Rust tests, 8 MCP
-> servers / 64 tools, 209 wiki pages, ledger schema 32). Full record:
+> servers / 64 tools, 209 wiki pages, ledger schema 33). Full record:
 > [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
 
 ## The eighteen sources ingested

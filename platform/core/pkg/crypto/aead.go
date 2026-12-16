@@ -56,3 +56,23 @@ func OpenAEAD(key, nonce, ciphertext, aad []byte) ([]byte, error) {
 	}
 	return plain, nil
 }
+
+// SealAEADWithNonce encrypts with a caller-supplied nonce. Callers MUST use
+// unique nonces per key (stream envelopes use a random prefix + counter).
+func SealAEADWithNonce(key, nonce, plaintext, aad []byte) ([]byte, error) {
+	if len(key) != 32 {
+		return nil, fmt.Errorf("crypto: AES-256-GCM requires a 32-byte key")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	if len(nonce) != gcm.NonceSize() {
+		return nil, fmt.Errorf("crypto: invalid nonce length")
+	}
+	return gcm.Seal(nil, nonce, plaintext, aad), nil
+}

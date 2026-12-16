@@ -325,6 +325,7 @@ jobs:
         run: |
           test -f docs/crypto/CRYPTO_POLICY.md
           python3 scripts/crypto-import-lint.py
+          python3 scripts/crypto-policy-pack.py --check
       - name: Go crypto facade tests
         working-directory: platform/core
         run: go test ./pkg/crypto -count=1

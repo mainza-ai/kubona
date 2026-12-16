@@ -1,0 +1,55 @@
+{
+  "approved": {
+    "aead": [
+      "AES-256-GCM"
+    ],
+    "archival_signatures": [
+      "ML-DSA-65",
+      "SLH-DSA-SHA2-128s",
+      "SLH-DSA-SHA2-256s"
+    ],
+    "envelope_kem": [
+      "X25519+ML-KEM-768"
+    ],
+    "hash": [
+      "SHA-256",
+      "SHA-384",
+      "SHA-512"
+    ],
+    "kdf": [
+      "HKDF-SHA384"
+    ],
+    "signatures": [
+      "Ed25519",
+      "ML-DSA-65"
+    ],
+    "transport": [
+      "TLS1.3",
+      "X25519MLKEM768"
+    ]
+  },
+  "forbidden": [
+    "MD5",
+    "SHA-1",
+    "DES",
+    "3DES",
+    "RC2",
+    "RC4",
+    "Blowfish",
+    "ECB"
+  ],
+  "metadata_required": [
+    "v",
+    "alg",
+    "kid"
+  ],
+  "migration_targets": {
+    "classical_key_exchange_disallowed_after": "2030",
+    "classical_signature_disallowed_after": "2030",
+    "legacy_verify_support_until": "2035"
+  },
+  "policy_path": "docs/crypto/CRYPTO_POLICY.md",
+  "policy_sha256": "sha256:daccb7e4f308e856db4e6efced05e82f9264556cf2688dd5fe43e753a479ae2e",
+  "type": "kubona.crypto-policy-pack",
+  "v": 1
+}

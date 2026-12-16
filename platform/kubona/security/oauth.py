@@ -53,10 +53,10 @@ def load_or_seed_signing_key() -> bytes:
     exists. Legacy files with looser permissions are tightened to 0600.
     """
     import os
-    import tempfile
     from kubona.config import signing_key_path
 
     pem = signing_key_path()  # state_path ensures parents (0700)
+    secret_configured = bool(os.environ.get("KUBONA_SECRET_KEY", "").strip())
     if pem.exists():
         try:
             mode = pem.stat().st_mode & 0o777
@@ -64,9 +64,21 @@ def load_or_seed_signing_key() -> bytes:
                 os.chmod(pem, 0o600)
         except OSError as e:
             raise AuthError(f"OAuth signing key permissions unsafe: {e}") from e
-        data = pem.read_bytes()
-        if not data.strip():
+        raw = pem.read_bytes()
+        if not raw.strip():
             raise AuthError("OAuth signing key file is empty: refusing")
+        text = raw.decode("utf-8", "replace").strip()
+        if text.startswith("enc:v2:"):
+            from kubona.crypto import open_secret_string
+            try:
+                data = open_secret_string(text, "oauth-signing-key:v1").encode("utf-8")
+            except ValueError as e:
+                raise AuthError(f"OAuth signing key cannot be unsealed: {e}") from e
+            return data
+        data = raw
+        if secret_configured:
+            # Migrate legacy plaintext PEM to sealed enc:v2 atomically.
+            _write_key_atomic(pem, _seal_pem(data))
         return data
     key = Ed25519PrivateKey.generate()
     data = key.private_bytes(
@@ -74,6 +86,21 @@ def load_or_seed_signing_key() -> bytes:
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     )
+    _write_key_atomic(pem, _seal_pem(data) if secret_configured else data)
+    return data
+
+
+def _seal_pem(data: bytes) -> bytes:
+    from kubona.crypto import seal_secret_string
+    sealed = seal_secret_string(data.decode("ascii"), "oauth-signing-key:v1")
+    if not sealed.startswith("enc:v2:"):
+        raise AuthError("OAuth signing key sealing failed: refusing to write plaintext PEM")
+    return sealed.encode("ascii")
+
+
+def _write_key_atomic(pem, data: bytes) -> None:
+    import os
+    import tempfile
     fd, tmp = tempfile.mkstemp(dir=str(pem.parent), prefix=pem.name + ".", suffix=".tmp")
     try:
         os.fchmod(fd, 0o600)
@@ -89,7 +116,6 @@ def load_or_seed_signing_key() -> bytes:
         except OSError:
             pass
         raise
-    return data
 
 
 def _b64url_decode(s: str) -> bytes:
