@@ -322,7 +322,10 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     // to server operator-bearer signing if custody is unavailable.
     const expiry = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     let signedExpiry = expiry;
-    let custodySig: { signer_pubkey_hex: string; signature_hex: string } | undefined;
+    let custodySig: {
+      signer_pubkey_hex: string; signature_hex: string;
+      alg?: string[]; kid?: string; mldsa_pubkey_hex?: string; dual_signature?: unknown;
+    } | undefined;
     try {
       const signed = await signManuscriptWithCustody(
         sessionId,
@@ -334,6 +337,12 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       custodySig = {
         signer_pubkey_hex: signed.signer_pubkey_hex,
         signature_hex: signed.signature_hex,
+        ...(signed.alg ? {
+          alg: signed.alg,
+          kid: signed.kid,
+          mldsa_pubkey_hex: signed.mldsa_pubkey_hex,
+          dual_signature: signed.dual_signature,
+        } : {}),
       };
     } catch {
       custodySig = undefined;

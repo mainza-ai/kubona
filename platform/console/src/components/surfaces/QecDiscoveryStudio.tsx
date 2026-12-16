@@ -676,15 +676,14 @@ export function QecDiscoveryStudio({
     setGate7Busy(true);
     setErrorMsg(null);
     try {
-      const { operator_pubkey_hex, operator_signature_hex } = await signDiscoveryClaimWithCustody(
-        cid,
-        artifactSha,
-        gatesDigest,
-      );
+      const {
+        operator_pubkey_hex, operator_signature_hex, alg, kid, mldsa_pubkey_hex, dual_signature,
+      } = await signDiscoveryClaimWithCustody(cid, artifactSha, gatesDigest);
       const res = await signSessionDiscoveryClaim(sessionId, cid, {
         status: 'claimed',
         operator_pubkey_hex,
         operator_signature_hex,
+        ...(alg ? { alg, kid, mldsa_pubkey_hex, dual_signature } : {}),
       });
       if (!res.ok) {
         setErrorMsg(res.error);

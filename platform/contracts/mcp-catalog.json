@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "47dc30b188e9589782bd9e74eb9f51d435e68a706f91c4cabe32722bf692aa62",
+  "digest": "5c2087284a6220e424119a5bc470a4aa699426a18caf6ded77077a3dbea2b770",
   "tools": [
     {
       "name": "compile_circuit",
@@ -1058,6 +1058,52 @@
       ]
     },
     {
+      "name": "explain_finding",
+      "description": "Explain one redacted audit finding with remediation; optional local LLM enrichment is opt-in.",
+      "inputSchema": {
+        "properties": {
+          "finding": {
+            "additionalProperties": true,
+            "title": "Finding",
+            "type": "object"
+          },
+          "include_local_llm": {
+            "default": false,
+            "title": "Include Local Llm",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "finding"
+        ],
+        "title": "explain_findingArguments",
+        "type": "object"
+      },
+      "server": "crypto_audit",
+      "verdict": "keep",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
+      "error_codes": [
+        "bad_request",
+        "internal"
+      ]
+    },
+    {
+      "name": "export_cbom",
+      "description": "Return the tracked CycloneDX CBOM with sha256 digest and component count.",
+      "inputSchema": {
+        "properties": {},
+        "title": "export_cbomArguments",
+        "type": "object"
+      },
+      "server": "crypto_audit",
+      "verdict": "keep",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
+      "error_codes": [
+        "bad_request",
+        "internal"
+      ]
+    },
+    {
       "name": "policy_summary",
       "description": "Return the tracked crypto policy pack digest and approved/forbidden algorithms.",
       "inputSchema": {
@@ -1067,7 +1113,7 @@
       },
       "server": "crypto_audit",
       "verdict": "keep",
-      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
       "error_codes": [
         "bad_request",
         "internal"
@@ -1101,7 +1147,7 @@
       },
       "server": "crypto_audit",
       "verdict": "keep",
-      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
       "error_codes": [
         "bad_request",
         "internal"
@@ -1140,7 +1186,7 @@
       },
       "server": "crypto_audit",
       "verdict": "keep",
-      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
       "error_codes": [
         "bad_request",
         "internal"

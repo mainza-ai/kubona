@@ -97,9 +97,12 @@ documented in `docs/local-deployment.md`.
 - `kubonad keyring init|register|rotate|revoke|active|list --path FILE`
   manages the versioned public key registry (`kid`, alg list, purpose,
   status, public keys; sealed private-ref metadata).
-- Browser tenant-admin actions, run allowances and Go workflow approval tokens
-  now carry optional dual Ed25519+ML-DSA-65 envelopes (domain-bound to the
-  ML-DSA public key); legacy Ed25519-only tokens remain verifiable.
+- Browser tenant-admin actions, run allowances, manuscript signoffs, workflow
+  approval tokens, mission reports, preregistrations, discovery claims and
+  negative-result records now carry optional dual Ed25519+ML-DSA-65 envelopes
+  (domain-bound to the ML-DSA public key); legacy Ed25519-only records remain
+  verifiable. Python outbound clients emit TLS version/cipher/downgrade
+  telemetry through `kubona.tls_telemetry` (group when the runtime exposes it).
 - Static `KUBONA_API_TOKEN` is refused in production unless
   `KUBONA_ALLOW_STATIC_API_TOKEN=1` is set as explicit break-glass; prefer
   session login or opaque `kbt_` agent tokens.

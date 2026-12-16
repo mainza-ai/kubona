@@ -7,7 +7,6 @@ package api
 // point; this file is authority + audit only.
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -236,16 +235,16 @@ func (s *Server) handleRunAllowances(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pub, perr := hex.DecodeString(strings.TrimSpace(req.SignerPubkeyHex))
-		if perr != nil || len(pub) != ed25519.PublicKeySize {
+		if perr != nil || len(pub) != kcrypto.Ed25519PublicKeySize {
 			WriteAPIError(w, "bad_request", "signer_pubkey_hex must be a 32-byte Ed25519 key", nil)
 			return
 		}
 		sig, serr2 := hex.DecodeString(strings.TrimSpace(req.SignatureHex))
-		if serr2 != nil || len(sig) != ed25519.SignatureSize {
+		if serr2 != nil || len(sig) != kcrypto.Ed25519SignatureSize {
 			WriteAPIError(w, "bad_request", "signature_hex must be a 64-byte Ed25519 signature", nil)
 			return
 		}
-		if !ed25519.Verify(ed25519.PublicKey(pub), canonical, sig) {
+		if err := kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pub), canonical, sig); err != nil {
 			WriteAPIError(w, "forbidden", "allowance signature does not verify the canonical scope", nil)
 			return
 		}

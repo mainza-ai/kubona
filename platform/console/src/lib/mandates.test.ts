@@ -264,6 +264,58 @@ describe('mandate validation, session pubkey, and custody signers', () => {
     })).toBe(false);
   });
 
+  it('emits dual Ed25519+ML-DSA-65 discovery claim fields when custody exposes an ML key', async () => {
+    const ops = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
+      publicKeyHex: 'aa'.repeat(32),
+      signature: new Uint8Array(64).fill(7),
+    });
+    const dualSpy = vi.spyOn(custody, 'signDualWithCustody').mockResolvedValue({
+      dual_signature: {
+        v: 1, type: 'kubona.signature', domain: 'kubona:discovery-claim-v1:' + 'cc'.repeat(32),
+        digest: 'sha384:x', alg: ['Ed25519', 'ML-DSA-65'], kid: 'ed25519:' + 'aa'.repeat(8),
+        sigs: { Ed25519: 'AA==', 'ML-DSA-65': 'BB==' },
+      },
+      kid: 'ed25519:' + 'aa'.repeat(8),
+      mlDsaPublicKeyHex: 'CC'.repeat(32),
+    });
+    try {
+      const claim = await signDiscoveryClaimWithCustody('c1', 'sha1', 'gates1');
+      expect(claim.alg).toEqual(['Ed25519', 'ML-DSA-65']);
+      expect(claim.kid).toBe('ed25519:' + 'aa'.repeat(8));
+      expect(claim.mldsa_pubkey_hex).toBe('cc'.repeat(32));
+      expect((claim.dual_signature as Record<string, unknown>).domain).toContain('kubona:discovery-claim-v1:');
+    } finally {
+      ops.mockRestore();
+      dualSpy.mockRestore();
+    }
+  });
+
+  it('emits dual Ed25519+ML-DSA-65 manuscript signoff fields when custody exposes an ML key', async () => {
+    const ops = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
+      publicKeyHex: 'aa'.repeat(32),
+      signature: new Uint8Array(64).fill(7),
+    });
+    const dualSpy = vi.spyOn(custody, 'signDualWithCustody').mockResolvedValue({
+      dual_signature: {
+        v: 1, type: 'kubona.signature', domain: 'kubona:manuscript-signoff-v1:' + 'bb'.repeat(32),
+        digest: 'sha384:x', alg: ['Ed25519', 'ML-DSA-65'], kid: 'ed25519:' + 'aa'.repeat(8),
+        sigs: { Ed25519: 'AA==', 'ML-DSA-65': 'BB==' },
+      },
+      kid: 'ed25519:' + 'aa'.repeat(8),
+      mlDsaPublicKeyHex: 'BB'.repeat(32),
+    });
+    try {
+      const ms = await signManuscriptWithCustody('s1', 'm1', 'hash1', '2030-01-01T00:00:00Z');
+      expect(ms.alg).toEqual(['Ed25519', 'ML-DSA-65']);
+      expect(ms.kid).toBe('ed25519:' + 'aa'.repeat(8));
+      expect(ms.mldsa_pubkey_hex).toBe('bb'.repeat(32));
+      expect((ms.dual_signature as Record<string, unknown>).domain).toContain('kubona:manuscript-signoff-v1:');
+    } finally {
+      ops.mockRestore();
+      dualSpy.mockRestore();
+    }
+  });
+
   it('signs login challenges, spend mandates, discovery claims, and manuscripts via custody', async () => {
     const spy = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
       publicKeyHex: 'aa'.repeat(32),

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/qec"
 )
@@ -969,15 +970,9 @@ func (s *Server) handleDiscoveryClaimsRoute(w http.ResponseWriter, r *http.Reque
 				reason = "missing artifact_sha256 or gates_digest on discovery claim"
 			}
 			if okClaim && c.Status == qec.ClaimClaimed {
-				if err := qec.VerifyDiscoveryClaimSignoff(
-					c.ClaimID,
-					c.ArtifactSHA256,
-					c.GatesDigest,
-					c.OperatorPubkeyHex,
-					c.OperatorSignatureHex,
-				); err != nil {
+				if err := qec.VerifyDiscoveryClaimRecordSignoff(&c); err != nil {
 					okClaim = false
-					reason = "Ed25519 signoff verification failed: " + err.Error()
+					reason = "signoff verification failed: " + err.Error()
 				}
 			}
 			if okClaim && c.GateReportJSON != "" {
@@ -1019,14 +1014,25 @@ func (s *Server) handleDiscoveryClaimsRoute(w http.ResponseWriter, r *http.Reque
 		isSignAlias := strings.HasSuffix(rest, "/sign")
 		claimID := strings.TrimSuffix(strings.TrimSuffix(rest, "/transition"), "/sign")
 		var req struct {
-			Status               string `json:"status"`
-			OperatorPubkeyHex    string `json:"operator_pubkey_hex"`
-			OperatorSignatureHex string `json:"operator_signature_hex"`
-			RetractionReason     string `json:"retraction_reason"`
+			Status               string                     `json:"status"`
+			OperatorPubkeyHex    string                     `json:"operator_pubkey_hex"`
+			OperatorSignatureHex string                     `json:"operator_signature_hex"`
+			Alg                  []string                   `json:"alg,omitempty"`
+			Kid                  string                     `json:"kid,omitempty"`
+			MLDSAPubkeyHex       string                     `json:"mldsa_pubkey_hex,omitempty"`
+			DualSignature        *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
+			RetractionReason     string                     `json:"retraction_reason"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
 			WriteAPIError(w, "bad_request", "invalid transition payload", nil)
 			return
+		}
+		var dualOpt []qec.DiscoveryClaimSignoff
+		if len(req.Alg) > 0 || req.Kid != "" || req.MLDSAPubkeyHex != "" || req.DualSignature != nil {
+			dualOpt = []qec.DiscoveryClaimSignoff{{
+				Alg: req.Alg, Kid: req.Kid, MLDSAPubkeyHex: strings.ToLower(strings.TrimSpace(req.MLDSAPubkeyHex)),
+				DualSignature: req.DualSignature,
+			}}
 		}
 		nextStatus := qec.DiscoveryClaimStatus(strings.TrimSpace(req.Status))
 		if isSignAlias && nextStatus == "" {
@@ -1056,6 +1062,7 @@ func (s *Server) handleDiscoveryClaimsRoute(w http.ResponseWriter, r *http.Reque
 			req.OperatorPubkeyHex,
 			req.OperatorSignatureHex,
 			req.RetractionReason,
+			dualOpt...,
 		)
 		if err != nil {
 			if errors.Is(err, ledger.ErrDiscoveryClaimNotFound) {

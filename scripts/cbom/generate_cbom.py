@@ -317,7 +317,7 @@ ALGORITHMS = [
         ],
         props={"kubona:quantumStatus": "quantum-resistant",
                "kubona:deploymentStatus": "release-manifest-only",
-               "kubona:note": "No manuscript/RO-Crate archive or Merkle checkpoint SLH-DSA co-sign yet; image cosign remains classical ECDSA (PQC-EXTRA-02)."},
+               "kubona:note": "Release manifest ML-DSA-65 + SLH-DSA-SHA2-128s co-sign exists; no manuscript/RO-Crate archive or Merkle checkpoint SLH-DSA co-sign yet; image cosign remains classical ECDSA (PQC-EXTRA-02)."},
     ),
     dict(
         ref="crypto-alg-hkdf-sha384",

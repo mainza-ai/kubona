@@ -93,7 +93,10 @@ CREATE TABLE IF NOT EXISTS manuscript_signoffs (
 	signature_hex TEXT NOT NULL,
 	content_hash TEXT NOT NULL,
 	expiry TEXT NOT NULL,
-	signed_at TEXT NOT NULL
+	signed_at TEXT NOT NULL,
+	kid TEXT NOT NULL DEFAULT '',
+	mldsa_pubkey_hex TEXT NOT NULL DEFAULT '',
+	dual_signature_json TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS manuscript_citations (
@@ -169,13 +172,16 @@ type ManuscriptArtifact struct {
 }
 
 type ManuscriptSignoff struct {
-	SessionID    string
-	TenantID     string
-	SignerPubKey string
-	Signature    string
-	ContentHash  string
-	Expiry       string
-	SignedAt     string
+	SessionID         string
+	TenantID          string
+	SignerPubKey      string
+	Signature         string
+	ContentHash       string
+	Expiry            string
+	SignedAt          string
+	Kid               string
+	MLDSAPubkeyHex    string
+	DualSignatureJSON string
 }
 
 type Manuscript struct {
@@ -695,6 +701,9 @@ func (l *Ledger) SetManuscriptSignoff(sessionID, manuscriptID string, s Manuscri
 	if s.SignerPubKey == "" || s.Signature == "" || s.ContentHash == "" || s.Expiry == "" {
 		return fmt.Errorf("signoff needs signer, signature, content hash, and expiry")
 	}
+	if (s.Kid == "") != (s.MLDSAPubkeyHex == "") || (s.Kid == "") != (s.DualSignatureJSON == "") {
+		return fmt.Errorf("signoff dual metadata must be complete or absent")
+	}
 	var tenant, currentHash string
 	if err := l.DB().QueryRow(`SELECT tenant_id, content_hash FROM manuscripts
 		WHERE session_id = ? AND id = ?`, sessionID, manuscriptID).Scan(&tenant, &currentHash); errors.Is(err, sql.ErrNoRows) {
@@ -713,15 +722,19 @@ func (l *Ledger) SetManuscriptSignoff(sessionID, manuscriptID string, s Manuscri
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`INSERT INTO manuscript_signoffs
 		(manuscript_id, session_id, tenant_id, signer_pubkey_hex, signature_hex,
-		 content_hash, expiry, signed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		 content_hash, expiry, signed_at, kid, mldsa_pubkey_hex, dual_signature_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(manuscript_id) DO UPDATE SET
 			signer_pubkey_hex = excluded.signer_pubkey_hex,
 			signature_hex = excluded.signature_hex,
 			content_hash = excluded.content_hash,
 			expiry = excluded.expiry,
-			signed_at = excluded.signed_at`,
-		manuscriptID, sessionID, tenant, s.SignerPubKey, s.Signature, s.ContentHash, s.Expiry, now); err != nil {
+			signed_at = excluded.signed_at,
+			kid = excluded.kid,
+			mldsa_pubkey_hex = excluded.mldsa_pubkey_hex,
+			dual_signature_json = excluded.dual_signature_json`,
+		manuscriptID, sessionID, tenant, s.SignerPubKey, s.Signature, s.ContentHash, s.Expiry, now,
+		s.Kid, s.MLDSAPubkeyHex, s.DualSignatureJSON); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE manuscripts SET state = CASE WHEN state = 'built' THEN state ELSE ? END,
@@ -735,9 +748,10 @@ func (l *Ledger) SetManuscriptSignoff(sessionID, manuscriptID string, s Manuscri
 func (l *Ledger) GetManuscriptSignoff(manuscriptID string) (*ManuscriptSignoff, error) {
 	var s ManuscriptSignoff
 	err := l.DB().QueryRow(`SELECT session_id, tenant_id, signer_pubkey_hex, signature_hex,
-		content_hash, expiry, signed_at FROM manuscript_signoffs WHERE manuscript_id = ?`,
+		content_hash, expiry, signed_at, kid, mldsa_pubkey_hex, dual_signature_json
+		FROM manuscript_signoffs WHERE manuscript_id = ?`,
 		manuscriptID).Scan(&s.SessionID, &s.TenantID, &s.SignerPubKey, &s.Signature,
-		&s.ContentHash, &s.Expiry, &s.SignedAt)
+		&s.ContentHash, &s.Expiry, &s.SignedAt, &s.Kid, &s.MLDSAPubkeyHex, &s.DualSignatureJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

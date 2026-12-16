@@ -93,6 +93,8 @@ def build_gateway(*, require_auth: bool = True, auth: Any | None = None,
         "scan_repo": crypto_audit.scan_repo,
         "verify_report": crypto_audit.verify_report,
         "policy_summary": crypto_audit.policy_summary,
+        "export_cbom": crypto_audit.export_cbom,
+        "explain_finding": crypto_audit.explain_finding,
     })
     gw.mount("literature", {
         "literature_search": literature.literature_search,

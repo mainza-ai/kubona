@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/prov"
 	"github.com/mainza-ai/kubona/core/pkg/safety"
@@ -949,11 +950,15 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		ContentHash           string `json:"content_hash"`
-		Expiry                string `json:"expiry"`
-		AcknowledgeUnverified bool   `json:"acknowledge_unverified"`
-		SignerPubkeyHex       string `json:"signer_pubkey_hex,omitempty"`
-		SignatureHex          string `json:"signature_hex,omitempty"`
+		ContentHash           string                     `json:"content_hash"`
+		Expiry                string                     `json:"expiry"`
+		AcknowledgeUnverified bool                       `json:"acknowledge_unverified"`
+		SignerPubkeyHex       string                     `json:"signer_pubkey_hex,omitempty"`
+		SignatureHex          string                     `json:"signature_hex,omitempty"`
+		Alg                   []string                   `json:"alg,omitempty"`
+		Kid                   string                     `json:"kid,omitempty"`
+		MLDSAPubkeyHex        string                     `json:"mldsa_pubkey_hex,omitempty"`
+		DualSignature         *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid signoff request: %v", err), nil)
@@ -1021,7 +1026,7 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
 	}
-	var pub, sigHex string
+	var pub, sigHex, kid, mlPubHex, dualJSON string
 	if isOperator && strings.TrimSpace(body.SignatureHex) == "" {
 		// M-P0-5: unify operator and lab-admin signoff payload to one canonical
 		// domain-separated format so external verifiers need no split codepath.
@@ -1029,6 +1034,24 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		sig := ed25519.Sign(s.signerPrivKey, payload)
 		pub = hex.EncodeToString(s.signerPubKey)
 		sigHex = hex.EncodeToString(sig)
+		mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed())
+		if derr != nil {
+			WriteAPIError(w, "internal", "manuscript dual signer derivation failed: "+derr.Error(), nil)
+			return
+		}
+		mlPubHex = strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
+		kid = "ed25519:" + pub[:16]
+		env, derr := kcrypto.SignDual(manuscriptSignoffDualDomain(mlPubHex), payload, kid, s.signerPrivKey, mlPriv)
+		if derr != nil {
+			WriteAPIError(w, "internal", "manuscript operator dual signing failed: "+derr.Error(), nil)
+			return
+		}
+		rawEnv, merr := json.Marshal(env)
+		if merr != nil {
+			WriteAPIError(w, "internal", "manuscript operator dual signature encoding failed", nil)
+			return
+		}
+		dualJSON = string(rawEnv)
 	} else {
 		pubHex := strings.ToLower(strings.TrimSpace(body.SignerPubkeyHex))
 		sigStr := strings.ToLower(strings.TrimSpace(body.SignatureHex))
@@ -1058,14 +1081,45 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 			WriteAPIError(w, "forbidden", "Ed25519 manuscript signoff signature verification failed", nil)
 			return
 		}
+		if body.DualSignature != nil || body.MLDSAPubkeyHex != "" || body.Kid != "" || len(body.Alg) > 0 {
+			if len(body.Alg) != 2 || body.Alg[0] != kcrypto.AlgEd25519 || body.Alg[1] != kcrypto.AlgMLDSA65 ||
+				strings.TrimSpace(body.Kid) == "" || strings.TrimSpace(body.MLDSAPubkeyHex) == "" || body.DualSignature == nil {
+				WriteAPIError(w, "bad_request", "incomplete dual manuscript signoff metadata", nil)
+				return
+			}
+			mlPubHex = strings.ToLower(strings.TrimSpace(body.MLDSAPubkeyHex))
+			mlPub, merr := kcrypto.HexDecode(mlPubHex)
+			if merr != nil || len(mlPub) == 0 {
+				WriteAPIError(w, "bad_request", "invalid ML-DSA-65 public key for manuscript signoff", nil)
+				return
+			}
+			if body.DualSignature.Domain != manuscriptSignoffDualDomain(mlPubHex) || body.DualSignature.Kid != body.Kid {
+				WriteAPIError(w, "forbidden", "manuscript signoff dual signature domain/kid mismatch", nil)
+				return
+			}
+			if derr := kcrypto.VerifyDualEnvelopeRaw(body.DualSignature, canonical, pubBytes, mlPub); derr != nil {
+				WriteAPIError(w, "forbidden", "manuscript signoff dual signature verification failed", nil)
+				return
+			}
+			kid = body.Kid
+			rawEnv, merr := json.Marshal(body.DualSignature)
+			if merr != nil {
+				WriteAPIError(w, "bad_request", "manuscript signoff dual signature encoding failed", nil)
+				return
+			}
+			dualJSON = string(rawEnv)
+		}
 		pub = pubHex
 		sigHex = sigStr
 	}
 	if err := s.ledger.SetManuscriptSignoff(sessionID, id, ledger.ManuscriptSignoff{
-		SignerPubKey: pub,
-		Signature:    sigHex,
-		ContentHash:  ms.ContentHash,
-		Expiry:       expiry,
+		SignerPubKey:      pub,
+		Signature:         sigHex,
+		ContentHash:       ms.ContentHash,
+		Expiry:            expiry,
+		Kid:               kid,
+		MLDSAPubkeyHex:    mlPubHex,
+		DualSignatureJSON: dualJSON,
 	}); err != nil {
 		WriteAPIError(w, "internal", "signoff persistence failed: "+err.Error(), nil)
 		return
@@ -1092,6 +1146,10 @@ func canonicalManuscriptSignoffPayload(sessionID, manuscriptID, contentHash, exp
 	return []byte("kubona:manuscript_signoff:v1:" + sessionID + ":" + manuscriptID + ":" + contentHash + ":" + expiry)
 }
 
+func manuscriptSignoffDualDomain(mlPubHex string) string {
+	return "kubona:manuscript-signoff-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
 func verifyManuscriptSignoffSignature(sessionID string, ms *ledger.Manuscript) bool {
 	if ms == nil || ms.Signoff == nil {
 		return false
@@ -1102,12 +1160,33 @@ func verifyManuscriptSignoffSignature(sessionID string, ms *ledger.Manuscript) b
 		return false
 	}
 	canonical := canonicalManuscriptSignoffPayload(sessionID, ms.ID, ms.Signoff.ContentHash, ms.Signoff.Expiry)
-	if ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) {
-		return true
-	}
-	// Legacy read compatibility for previously stored operator signoffs.
 	legacy := []byte("manuscript-signoff:" + ms.ID + ":" + ms.Signoff.ContentHash + ":" + ms.Signoff.Expiry)
-	return ed25519.Verify(ed25519.PublicKey(pubBytes), legacy, sigBytes)
+	if !ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) &&
+		!ed25519.Verify(ed25519.PublicKey(pubBytes), legacy, sigBytes) {
+		return false
+	}
+	// Optional dual Ed25519+ML-DSA-65 proof: required complete when any
+	// dual field is present; legacy Ed25519-only signoffs remain valid.
+	if ms.Signoff.Kid != "" || ms.Signoff.MLDSAPubkeyHex != "" || ms.Signoff.DualSignatureJSON != "" {
+		if ms.Signoff.Kid == "" || ms.Signoff.MLDSAPubkeyHex == "" || ms.Signoff.DualSignatureJSON == "" {
+			return false
+		}
+		var env kcrypto.SignatureEnvelope
+		if err := json.Unmarshal([]byte(ms.Signoff.DualSignatureJSON), &env); err != nil {
+			return false
+		}
+		if env.Domain != manuscriptSignoffDualDomain(ms.Signoff.MLDSAPubkeyHex) || env.Kid != ms.Signoff.Kid {
+			return false
+		}
+		mlPub, err := kcrypto.HexDecode(ms.Signoff.MLDSAPubkeyHex)
+		if err != nil || len(mlPub) == 0 {
+			return false
+		}
+		if err := kcrypto.VerifyDualEnvelopeRaw(&env, canonical, pubBytes, mlPub); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func inferManuscriptTrack(ms *ledger.Manuscript) string {
@@ -1345,13 +1424,23 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 }
 
 func signoffJSON(s *ledger.ManuscriptSignoff) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"signer_pubkey_hex": s.SignerPubKey,
 		"signature_hex":     s.Signature,
 		"content_hash":      s.ContentHash,
 		"expiry":            s.Expiry,
 		"signed_at":         s.SignedAt,
 	}
+	if s.DualSignatureJSON != "" {
+		out["alg"] = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+		out["kid"] = s.Kid
+		out["mldsa_pubkey_hex"] = s.MLDSAPubkeyHex
+		var env any
+		if err := json.Unmarshal([]byte(s.DualSignatureJSON), &env); err == nil {
+			out["dual_signature"] = env
+		}
+	}
+	return out
 }
 
 // storedManuscriptRequest reconstructs the bridge request from the persisted

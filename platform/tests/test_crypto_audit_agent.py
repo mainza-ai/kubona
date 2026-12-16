@@ -191,3 +191,59 @@ def test_cli_upload_signs_and_posts_to_loopback(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_fixture_corpus_metrics_and_cbom_export():
+    from kubona.crypto_audit import evaluate_fixture_corpus, export_cbom
+    metrics = evaluate_fixture_corpus()
+    assert metrics["ok"] is True
+    assert metrics["cases"] >= 10
+    assert metrics["recall"] == 1.0 and metrics["precision"] == 1.0
+    assert metrics["false_positives"] == 0
+    bom = export_cbom()
+    assert bom["ok"] is True and bom["component_count"] >= 40
+    assert len(bom["cbom_sha256"]) == 64
+    assert bom["bom"]["bomFormat"] == "CycloneDX"
+
+
+def test_explain_finding_deterministic_and_optional_local_llm(monkeypatch, tmp_path):
+    from kubona.crypto_audit import explain_finding
+    finding = {
+        "id": "CA-0001", "rule_id": "CA001", "rule": "tls.verification-disabled",
+        "severity": "critical", "location": {"file": "a.py", "line": 3},
+        "evidence": "verify = [REDACTED]", "remediation": "Re-enable TLS verification.",
+        "policy_ref": "docs/crypto/CRYPTO_POLICY.md",
+    }
+    out = explain_finding(finding)
+    assert out["ok"] is True and out["llm_used"] is False
+    assert out["summary"].startswith("CA001")
+    assert "Re-enable TLS verification" in out["why"]
+    # Explicit opt-in without a configured base URL reports the reason, never invents text.
+    monkeypatch.setenv("KUBONA_CRYPTO_AUDIT_LLM", "1")
+    monkeypatch.delenv("KUBONA_LLM_BASE_URL", raising=False)
+    out2 = explain_finding(finding, include_llm=True)
+    assert out2["ok"] is True and out2["llm_used"] is False and "KUBONA_LLM_BASE_URL" in out2["llm_error"]
+    # Invalid finding refuses cleanly.
+    import pytest
+    with pytest.raises(ValueError):
+        explain_finding({"rule_id": "CA001"})
+
+
+def test_mcp_crypto_audit_export_and_explain_tools():
+    from kubona.mcp.servers import crypto_audit
+    bom = crypto_audit.export_cbom()
+    assert bom["ok"] is True and bom["component_count"] >= 40
+    ex = crypto_audit.explain_finding({"rule_id": "CA001", "rule": "tls.verification-disabled"})
+    assert ex["ok"] is True and ex["advisory_only"] is True
+    assert crypto_audit.explain_finding({"rule_id": "CA001"})["ok"] is False
+
+
+def test_cli_metrics_mode():
+    import subprocess, sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[2] / "scripts" / "crypto-audit-agent.py"
+    proc = subprocess.run([sys.executable, str(script), "--metrics"], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    import json
+    data = json.loads(proc.stdout)
+    assert data["ok"] is True and data["recall"] == 1.0

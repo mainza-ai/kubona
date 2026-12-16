@@ -5167,6 +5167,10 @@ export interface ManuscriptSignoff {
   content_hash: string;
   expiry: string;
   signed_at: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: unknown;
 }
 
 export interface ManuscriptReviewRecord {
@@ -5421,7 +5425,10 @@ export async function signoffManuscript(
   id: string,
   contentHash: string,
   expiry?: string,
-  custodySig?: { signer_pubkey_hex: string; signature_hex: string },
+  custodySig?: {
+    signer_pubkey_hex: string; signature_hex: string;
+    alg?: string[]; kid?: string; mldsa_pubkey_hex?: string; dual_signature?: unknown;
+  },
   options?: { acknowledgeUnverified?: boolean },
 ): Promise<ManuscriptResult<ManuscriptDetail>> {
   try {
@@ -5435,7 +5442,16 @@ export async function signoffManuscript(
           content_hash: contentHash,
           ...(expiry ? { expiry } : {}),
           ...(options?.acknowledgeUnverified ? { acknowledge_unverified: true } : {}),
-          ...(custodySig ? { signer_pubkey_hex: custodySig.signer_pubkey_hex, signature_hex: custodySig.signature_hex } : {}),
+          ...(custodySig ? {
+            signer_pubkey_hex: custodySig.signer_pubkey_hex,
+            signature_hex: custodySig.signature_hex,
+            ...(custodySig.alg ? {
+              alg: custodySig.alg,
+              kid: custodySig.kid,
+              mldsa_pubkey_hex: custodySig.mldsa_pubkey_hex,
+              dual_signature: custodySig.dual_signature,
+            } : {}),
+          } : {}),
         }),
       },
     );
@@ -7238,7 +7254,15 @@ export async function createSessionDiscoveryClaim(
 export async function signSessionDiscoveryClaim(
   sessionId: string,
   claimId: string,
-  body: { status?: string; operator_pubkey_hex?: string; operator_signature_hex?: string },
+  body: {
+    status?: string;
+    operator_pubkey_hex?: string;
+    operator_signature_hex?: string;
+    alg?: string[];
+    kid?: string;
+    mldsa_pubkey_hex?: string;
+    dual_signature?: unknown;
+  },
 ): Promise<{ ok: true; claim: Record<string, unknown> } | { ok: false; error: string }> {
   try {
     const res = await apiFetch(

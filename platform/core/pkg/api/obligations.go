@@ -7,7 +7,6 @@ package api
 // WHO may trigger it, never WHETHER it closes.
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -186,9 +186,9 @@ func (s *Server) handleObligationClose(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.SignatureHex != "" {
-			if pub, err := hex.DecodeString(strings.TrimSpace(ob.Owner)); err == nil && len(pub) == ed25519.PublicKeySize {
-				if sig, err := hex.DecodeString(strings.TrimSpace(req.SignatureHex)); err == nil && len(sig) == ed25519.SignatureSize {
-					authorized = ed25519.Verify(pub, obligationCloseCanonical(id), sig)
+			if pub, err := hex.DecodeString(strings.TrimSpace(ob.Owner)); err == nil && len(pub) == kcrypto.Ed25519PublicKeySize {
+				if sig, err := hex.DecodeString(strings.TrimSpace(req.SignatureHex)); err == nil && len(sig) == kcrypto.Ed25519SignatureSize {
+					authorized = kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pub), obligationCloseCanonical(id), sig) == nil
 				}
 			}
 		}

@@ -10,6 +10,8 @@ import json
 
 from mcp.server.mcpserver import MCPServer
 
+from kubona.crypto_audit import explain_finding as _explain_finding
+from kubona.crypto_audit import export_cbom as _export_cbom
 from kubona.crypto_audit import scan_archive, scan_path
 from kubona.crypto_audit.scanner import POLICY_PATH, _sha256_bytes
 from kubona.crypto import verify_dual_raw
@@ -48,7 +50,7 @@ def scan_repo(path: str, archive: bool = False, max_files: int = 500) -> dict:
 
 def verify_report(report_text: str, signature_text: str,
                   ed25519_pubkey_hex: str, mldsa65_pubkey_hex: str) -> dict:
-    """Verify a dual-signed audit report against raw public keys (hex/base64)."""
+    """Verify a dual-signed report against raw public keys."""
     import base64
     try:
         env = json.loads(signature_text) if isinstance(signature_text, str) else signature_text
@@ -64,7 +66,7 @@ def verify_report(report_text: str, signature_text: str,
 
 
 def policy_summary() -> dict:
-    """Return the tracked crypto policy digest and approved/forbidden sets."""
+    """Return the crypto policy digest and approved/forbidden sets."""
     from pathlib import Path
     pack_path = Path(__file__).resolve().parents[3] / "contracts" / "crypto-policy.v1.json"
     try:
@@ -82,9 +84,29 @@ def policy_summary() -> dict:
     }
 
 
+def export_cbom() -> dict:
+    """Return the tracked CycloneDX CBOM with digest and count."""
+    try:
+        return _export_cbom()
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
+def explain_finding(finding: dict, include_local_llm: bool = False) -> dict:
+    """Explain one finding; optional local-LLM enrichment is opt-in."""
+    try:
+        return _explain_finding(finding, include_llm=include_local_llm)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
 mcp.add_tool(scan_repo, name="scan_repo",
              description="Advisory read-only crypto audit of a local directory or archive (redacted evidence, explicit coverage gaps).")
 mcp.add_tool(verify_report, name="verify_report",
              description="Verify a dual Ed25519+ML-DSA-65 signed crypto audit report.")
 mcp.add_tool(policy_summary, name="policy_summary",
              description="Return the tracked crypto policy pack digest and approved/forbidden algorithms.")
+mcp.add_tool(export_cbom, name="export_cbom",
+             description="Return the tracked CycloneDX CBOM with sha256 digest and component count.")
+mcp.add_tool(explain_finding, name="explain_finding",
+             description="Explain one redacted audit finding with remediation; optional local LLM enrichment is opt-in.")

@@ -21,11 +21,11 @@ Missions are persisted in SQLite (`missions`, `mission_steps`, `mission_events`,
 
 In the Console, **Proofs → Missions** (`MissionControlPanel.tsx`) exposes canonical domain & novelty selectors, live Start / Run Step / Checkpoint / Pause / Resume / Approve / Stop controls, Blame-Before-Repair badges, and ESTRA checkpoint history.
 
-## 2. Read-Only Lacuna Sidecar & `literature` MCP Server (9 Servers / 67 Tools)
+## 2. Read-Only Lacuna Sidecar & `literature` MCP Server (9 Servers / 69 Tools)
 
 - **Default-off sovereign posture (`Q-70`):** Both Go (`POST /api/research/lacuna`) and Python (`kubona/literature/lacuna.py`) refuse outbound Lacuna calls unless `KUBONA_LACUNA_ENABLED=1` **and** `KUBONA_AIR_GAPPED` is off (`0`).
 - **Outbound safety & caching:** Every query passes through PII/secret/path/UUID redaction (`redact_query`), a 24-hour SQLite TTL cache (`literature_cache.db`, supporting offline stale replay), a consecutive-failure circuit breaker (opens after 3 failures for 60s), and quantum-domain reranking (`quantum_domain_rerank`).
-- **MCP surface:** `platform/kubona/mcp/servers/literature.py` mounts 10 `literature:read` tools (`literature_search`, `literature_get_paper`, `literature_get_direction`, `literature_get_direction_papers`, `literature_get_hypothesis`, `literature_get_resource`, `literature_get_author_context`, `literature_search_benchmarks`, `literature_get_benchmark_results`, `literature_get_paper_benchmarks`), bringing Kubona to **9 MCP servers / 67 tools** (`platform/contracts/mcp-catalog.json`).
+- **MCP surface:** `platform/kubona/mcp/servers/literature.py` mounts 10 `literature:read` tools (`literature_search`, `literature_get_paper`, `literature_get_direction`, `literature_get_direction_papers`, `literature_get_hypothesis`, `literature_get_resource`, `literature_get_author_context`, `literature_search_benchmarks`, `literature_get_benchmark_results`, `literature_get_paper_benchmarks`), bringing Kubona to **9 MCP servers / 69 tools** (`platform/contracts/mcp-catalog.json`).
 - **Readiness route:** `GET /api/literature/map/status` reports `lacuna_enabled`, `air_gapped`, `redaction_active`, `cache_ttl_hours`, `quantum_rerank`, and `mcp_literature_tools`.
 
 ## 3. Experiment Atoms & Kubona Alien Sampler

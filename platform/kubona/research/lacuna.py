@@ -40,6 +40,8 @@ class LacunaClient:
         self.allow_network = allow_network
         self.cache_path = Path(cache_path) if cache_path else None
         self._client = httpx.Client(timeout=timeout, transport=transport)
+        from kubona.tls_telemetry import attach_tls_telemetry
+        attach_tls_telemetry(self._client, purpose="research:lacuna")
         self._session_id: str | None = None
         self._initialized = False
         self._cache: dict[str, Any] = {}

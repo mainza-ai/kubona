@@ -82,6 +82,8 @@ TOOL_SCOPES: dict[str, str] = {
     "crypto_audit/scan_repo": "crypto:read",
     "crypto_audit/verify_report": "crypto:read",
     "crypto_audit/policy_summary": "crypto:read",
+    "crypto_audit/export_cbom": "crypto:read",
+    "crypto_audit/explain_finding": "crypto:read",
     "literature/literature_search": "literature:read",
     "literature/literature_get_paper": "literature:read",
     "literature/literature_get_direction": "literature:read",

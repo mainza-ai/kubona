@@ -17,7 +17,6 @@ Ed25519 signing domain (``kubona:discovery_claim:v1``):
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from typing import Any, Sequence
@@ -103,8 +102,9 @@ def canonicalize_circuit_ops(artifact: Sequence[Any]) -> list[list[Any]]:
 
 
 def canonical_circuit_sha256(artifact: Sequence[Any]) -> str:
+    from kubona.crypto import hash_sha256, hexs
     raw = json.dumps(list(artifact), sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    return hexs(hash_sha256(raw))
 
 
 def canonical_normal_form_sha256(artifact: Sequence[Any]) -> str:
@@ -307,9 +307,10 @@ def evaluate_circuit_gates(
     gates["gate6_novel"] = {"passed": True, "code": "ok", "artifact_sha256": digest}
 
     # C7: frozen bundle + Ed25519 operator sign-off (shared Kubona signing domain)
-    gates_digest = hashlib.sha256(
+    from kubona.crypto import hash_sha256, hexs
+    gates_digest = hexs(hash_sha256(
         json.dumps(gates, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    ))
     claim.gates_digest = gates_digest
     signed = verify_discovery_claim_ed25519(
         claim.claim_id,

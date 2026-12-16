@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/autonomy"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/safety"
 	pb "github.com/mainza-ai/kubona/core/proto"
@@ -326,7 +327,8 @@ func verifyMissionReportSignature(m map[string]any) error {
 	stripped := make(map[string]any, len(rep))
 	for k, v := range rep {
 		switch k {
-		case "signed", "signature_hex", "signer_pubkey_hex", "report_sha256", "signature_error", "signature_verified":
+		case "signed", "signature_hex", "signer_pubkey_hex", "report_sha256", "signature_error", "signature_verified",
+			"alg", "kid", "mldsa_pubkey_hex", "dual_signature":
 			continue
 		default:
 			stripped[k] = v
@@ -345,20 +347,74 @@ func verifyMissionReportSignature(m map[string]any) error {
 		}
 		return ed25519.Verify(ed25519.PublicKey(pubBytes), candidate, sigBytes)
 	}
-	if verifyCandidate(material) {
-		return nil
-	}
-	// Legacy fallback for historical reports signed with Go's HTML-escaping json.Marshal.
-	if legacy, lerr := json.Marshal(stripped); lerr == nil && verifyCandidate(legacy) {
-		return nil
-	}
-	if wantHash, _ := rep["report_sha256"].(string); strings.TrimSpace(wantHash) != "" {
-		sum := sha256.Sum256(material)
-		if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(wantHash)) {
-			return errors.New("mission report_sha256 mismatch")
+	edOK := verifyCandidate(material)
+	legacyOK := false
+	if !edOK {
+		// Legacy fallback for historical reports signed with Go's HTML-escaping json.Marshal.
+		if legacy, lerr := json.Marshal(stripped); lerr == nil && verifyCandidate(legacy) {
+			edOK, legacyOK = true, true
 		}
 	}
-	return errors.New("mission report Ed25519 signature verification failed")
+	if !edOK {
+		if wantHash, _ := rep["report_sha256"].(string); strings.TrimSpace(wantHash) != "" {
+			sum := sha256.Sum256(material)
+			if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(wantHash)) {
+				return errors.New("mission report report_sha256 mismatch")
+			}
+		}
+		return errors.New("mission report Ed25519 signature verification failed")
+	}
+	// Optional dual Ed25519+ML-DSA-65 envelope when any dual field is present.
+	_, hasAlg := rep["alg"]
+	_, hasKid := rep["kid"]
+	_, hasML := rep["mldsa_pubkey_hex"]
+	_, hasDual := rep["dual_signature"]
+	if hasAlg || hasKid || hasML || hasDual {
+		if legacyOK {
+			return errors.New("legacy mission report cannot carry dual signature metadata")
+		}
+		var algNames []string
+		switch v := rep["alg"].(type) {
+		case []string:
+			algNames = v
+		case []any:
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					algNames = append(algNames, s)
+				}
+			}
+		}
+		kid, _ := rep["kid"].(string)
+		mlPubHex, _ := rep["mldsa_pubkey_hex"].(string)
+		dualRaw := rep["dual_signature"]
+		if len(algNames) != 2 || algNames[0] != kcrypto.AlgEd25519 || algNames[1] != kcrypto.AlgMLDSA65 ||
+			strings.TrimSpace(kid) == "" || strings.TrimSpace(mlPubHex) == "" || dualRaw == nil {
+			return errors.New("incomplete dual mission report metadata")
+		}
+		rawEnv, err := marshalCanonicalNoHTMLEscape(dualRaw)
+		if err != nil {
+			return errors.New("mission report dual signature malformed")
+		}
+		var env kcrypto.SignatureEnvelope
+		if err := json.Unmarshal(rawEnv, &env); err != nil {
+			return errors.New("mission report dual signature malformed")
+		}
+		if env.Domain != missionReportDualDomain(mlPubHex) || env.Kid != kid {
+			return errors.New("mission report dual signature domain/kid mismatch")
+		}
+		mlPub, err := kcrypto.HexDecode(strings.TrimSpace(mlPubHex))
+		if err != nil || len(mlPub) == 0 {
+			return errors.New("mission report dual signature invalid ML-DSA-65 key")
+		}
+		if err := kcrypto.VerifyDualEnvelopeRaw(&env, material, pubBytes, mlPub); err != nil {
+			return errors.New("mission report dual signature verification failed")
+		}
+	}
+	return nil
+}
+
+func missionReportDualDomain(mlPubHex string) string {
+	return "kubona:mission-report-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
 }
 
 func (s *Server) signMissionReport(rep map[string]any) {
@@ -368,7 +424,8 @@ func (s *Server) signMissionReport(rep map[string]any) {
 	stripped := make(map[string]any, len(rep))
 	for k, v := range rep {
 		switch k {
-		case "signed", "signature_hex", "signer_pubkey_hex", "report_sha256", "signature_error", "signature_verified":
+		case "signed", "signature_hex", "signer_pubkey_hex", "report_sha256", "signature_error", "signature_verified",
+			"alg", "kid", "mldsa_pubkey_hex", "dual_signature":
 			continue
 		default:
 			stripped[k] = v
@@ -385,6 +442,19 @@ func (s *Server) signMissionReport(rep map[string]any) {
 	rep["signer_pubkey_hex"] = hex.EncodeToString(pub)
 	rep["signature_hex"] = hex.EncodeToString(sig)
 	rep["signed"] = true
+	// Dual-sign with a deterministically derived ML-DSA-65 key bound to the
+	// canonical material. Legacy verifiers ignore the extra metadata; Go
+	// verification requires both signatures when any dual field is present.
+	if mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed()); derr == nil {
+		mlPubHex := strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
+		kid := "ed25519:" + hex.EncodeToString(pub)[:16]
+		if env, serr := kcrypto.SignDual(missionReportDualDomain(mlPubHex), material, kid, s.signerPrivKey, mlPriv); serr == nil {
+			rep["alg"] = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+			rep["kid"] = kid
+			rep["mldsa_pubkey_hex"] = mlPubHex
+			rep["dual_signature"] = env
+		}
+	}
 }
 
 func hydrateMissionDoc(row ledger.MissionRow, steps []ledger.MissionStepRow, checkpoints []ledger.MissionCheckpointRow) map[string]any {

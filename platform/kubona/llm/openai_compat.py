@@ -12,6 +12,7 @@ import httpx
 
 from kubona.egress import validate_outbound_url
 from kubona.safety import is_airgapped, scrub_llm_prompts
+from kubona.tls_telemetry import attach_tls_telemetry
 from .base import AbstractLLM, LLMUnavailable, ModelInfo
 
 
@@ -25,6 +26,7 @@ class OpenAICompatLLM(AbstractLLM):
         self.name = provider
         self._timeout = timeout
         self._client = httpx.Client(timeout=timeout)
+        attach_tls_telemetry(self._client, purpose=f"llm:{self.name}")
 
     @property
     def available(self) -> bool:

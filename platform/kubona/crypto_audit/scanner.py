@@ -16,6 +16,7 @@ from kubona.crypto import hash_sha256, hexs
 ROOT = Path(__file__).resolve().parents[3]
 POLICY_PATH = ROOT / "docs" / "crypto" / "CRYPTO_POLICY.md"
 CBOM_PATH = ROOT / "scripts" / "cbom" / "kubona-cbom.cdx.json"
+FIXTURES_PATH = ROOT / "platform" / "contracts" / "crypto-audit-fixtures.json"
 TOOL = {"name": "kubona-crypto-audit", "version": "0.1.0"}
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "target", ".next", "dist", "dev-docs"}
@@ -274,3 +275,141 @@ def sign_report(report_bytes: bytes, ed25519_seed_file: str, mldsa_seed_file: st
     ed_priv = ed25519_from_seed(ed_seed)
     ml_priv = mldsa65_from_seed(ml_seed)
     return sign_dual("kubona:crypto-audit-report:v1", report_bytes, kid, ed_priv, ml_priv)
+
+
+def export_cbom() -> dict[str, Any]:
+    """Return the tracked CycloneDX CBOM plus its digest for advisory consumers."""
+    if not CBOM_PATH.exists():
+        raise ValueError("tracked CBOM is missing")
+    raw = CBOM_PATH.read_bytes()
+    try:
+        bom = json.loads(raw.decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"tracked CBOM is unparseable: {exc}") from exc
+    components = bom.get("components") if isinstance(bom.get("components"), list) else []
+    return {
+        "ok": True,
+        "cbom_sha256": _sha256_bytes(raw),
+        "component_count": len(components),
+        "bom": bom,
+    }
+
+
+def explain_finding(finding: dict[str, Any], *, include_llm: bool = False) -> dict[str, Any]:
+    """Explain one finding deterministically, optionally enriching with a local LLM.
+
+    Only redacted fields already present in the report are sent to a local
+    OpenAI-compatible model when explicitly opted in via
+    KUBONA_CRYPTO_AUDIT_LLM=1. Failures fall back to the deterministic
+    explanation with an explicit llm_error; no invented explanation is emitted.
+    """
+    if not isinstance(finding, dict) or not finding.get("rule_id") or not finding.get("rule"):
+        raise ValueError("finding must include rule_id and rule")
+    rule_id = str(finding["rule_id"])
+    rule = str(finding["rule"])
+    severity = str(finding.get("severity", "info"))
+    remediation = str(finding.get("remediation", ""))
+    location = finding.get("location") if isinstance(finding.get("location"), dict) else {}
+    base = {
+        "ok": True,
+        "advisory_only": True,
+        "finding_id": finding.get("id", ""),
+        "rule_id": rule_id,
+        "rule": rule,
+        "severity": severity,
+        "location": {"file": location.get("file", ""), "line": location.get("line", 0)},
+        "summary": f"{rule_id} ({rule}, {severity}) at {location.get('file', '?')}:{location.get('line', '?')}",
+        "why": remediation,
+        "policy_ref": finding.get("policy_ref", "docs/crypto/CRYPTO_POLICY.md"),
+        "verification": [
+            "confirm the flagged location and surrounding context",
+            "apply the remediation through a vetted facade/configuration",
+            "rerun the deterministic crypto audit and security tests",
+        ],
+        "llm_used": False,
+    }
+    if not include_llm:
+        return base
+    import os
+
+    if os.environ.get("KUBONA_CRYPTO_AUDIT_LLM", "") != "1":
+        base["llm_note"] = "local LLM explainer disabled (set KUBONA_CRYPTO_AUDIT_LLM=1 to opt in)"
+        return base
+    try:
+        from kubona.llm.openai_compat import OpenAICompatLLM
+
+        base_url = os.environ.get("KUBONA_LLM_BASE_URL", "").strip()
+        model = os.environ.get("KUBONA_LLM_MODEL", "").strip() or None
+        if not base_url:
+            raise ValueError("KUBONA_LLM_BASE_URL unset")
+        llm = OpenAICompatLLM(base_url, default_model=model, provider="local-crypto-audit")
+        prompt = (
+            "Explain this redacted crypto audit finding and its remediation in 2-3 sentences. "
+            "Do not invent facts beyond the JSON.\n"
+            + json.dumps({
+                "rule_id": rule_id, "rule": rule, "severity": severity,
+                "remediation": remediation, "policy_ref": base["policy_ref"],
+                "evidence": finding.get("evidence", ""),
+            }, sort_keys=True)
+        )
+        text = llm.complete(
+            "You are a concise cryptographic engineering assistant. Advisory only.",
+            prompt,
+            max_tokens=180,
+            json_mode=False,
+        )
+        base["llm_explanation"] = str(text or "").strip()[:2000]
+        base["llm_used"] = bool(base["llm_explanation"])
+        if not base["llm_explanation"]:
+            base["llm_error"] = "local LLM returned an empty explanation"
+    except Exception as exc:  # noqa: BLE001 - optional enrichment, deterministic result remains
+        base["llm_error"] = str(exc)[:300]
+    return base
+
+
+def evaluate_fixture_corpus(fixtures_path: str | os.PathLike | None = None) -> dict[str, Any]:
+    """Run the tracked fixture corpus and report deterministic scanner metrics."""
+    src = Path(fixtures_path) if fixtures_path is not None else FIXTURES_PATH
+    payload = json.loads(src.read_text())
+    cases = payload.get("cases")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("fixture corpus has no cases")
+    total_expected = 0
+    detected_expected = 0
+    false_positives = 0
+    per_case: list[dict[str, Any]] = []
+    for case in cases:
+        if not isinstance(case, dict) or not case.get("id") or not case.get("filename"):
+            raise ValueError("fixture case requires id and filename")
+        if Path(str(case["filename"])).is_absolute() or ".." in Path(str(case["filename"])).parts:
+            raise ValueError(f"unsafe fixture filename: {case['filename']!r}")
+        expected = set(case.get("expected_rules") or [])
+        with tempfile.TemporaryDirectory(prefix="kubona-audit-fixture-") as td:
+            path = Path(td) / str(case["filename"])
+            path.write_text(str(case.get("content", "")))
+            report = scan_path(td)
+        found = {f["rule"] for f in report["findings"]}
+        hit = expected & found
+        extra = found - expected
+        total_expected += len(expected)
+        detected_expected += len(hit)
+        false_positives += len(extra)
+        per_case.append({
+            "id": case["id"], "expected": sorted(expected), "detected": sorted(found),
+            "missed": sorted(expected - found), "false_positives": sorted(extra),
+        })
+    precision = detected_expected / (detected_expected + false_positives) if (detected_expected + false_positives) else 1.0
+    recall = detected_expected / total_expected if total_expected else 1.0
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    return {
+        "ok": not any(c["missed"] or c["false_positives"] for c in per_case),
+        "corpus": str(src),
+        "cases": len(cases),
+        "expected_findings": total_expected,
+        "detected_expected": detected_expected,
+        "false_positives": false_positives,
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+        "per_case": per_case,
+    }

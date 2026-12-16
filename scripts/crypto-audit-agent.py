@@ -23,7 +23,10 @@ PLATFORM = Path(__file__).resolve().parents[1] / "platform"
 if str(PLATFORM) not in sys.path:
     sys.path.insert(0, str(PLATFORM))
 
-from kubona.crypto_audit import render_markdown, scan_archive, scan_path, sign_report  # noqa: E402
+from kubona.crypto_audit import (
+    evaluate_fixture_corpus, explain_finding, export_cbom, render_markdown,
+    scan_archive, scan_path, sign_report,
+)
 
 
 def main() -> int:
@@ -31,7 +34,8 @@ def main() -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--path")
     src.add_argument("--archive")
-    ap.add_argument("--out", required=True)
+    src.add_argument("--metrics", action="store_true", help="run the tracked fixture corpus and print metrics")
+    ap.add_argument("--out")
     ap.add_argument("--markdown")
     ap.add_argument("--ed25519-seed-file")
     ap.add_argument("--mldsa-seed-file")
@@ -42,6 +46,13 @@ def main() -> int:
     args = ap.parse_args()
     if bool(args.ed25519_seed_file) != bool(args.mldsa_seed_file):
         raise SystemExit("both --ed25519-seed-file and --mldsa-seed-file are required to sign")
+    if args.metrics:
+        from kubona.crypto_audit import evaluate_fixture_corpus
+        metrics = evaluate_fixture_corpus()
+        print(json.dumps(metrics, indent=2, sort_keys=True))
+        return 0 if metrics.get("ok") else 1
+    if not args.out:
+        raise SystemExit("--out is required unless --metrics is used")
     report = scan_archive(args.archive) if args.archive else scan_path(args.path)
     raw = (json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
     Path(args.out).write_bytes(raw)

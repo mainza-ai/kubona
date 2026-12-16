@@ -983,6 +983,10 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE experiment_plans ADD COLUMN risk_categories_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE discovery_claims ADD COLUMN kind TEXT NOT NULL DEFAULT 'qec_code'`,
 		`ALTER TABLE discovery_claims ADD COLUMN summary TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE discovery_claims ADD COLUMN alg_csv TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE discovery_claims ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE discovery_claims ADD COLUMN mldsa_pubkey_hex TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE discovery_claims ADD COLUMN operator_dual_signature_json TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE qec_runs ADD COLUMN circuit_qubits INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE qec_runs ADD COLUMN d_circ INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE qec_runs ADD COLUMN provenance_tier TEXT NOT NULL DEFAULT 'server_measured'`,
@@ -995,6 +999,9 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE run_allowances ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE run_allowances ADD COLUMN mldsa_pubkey_hex TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE run_allowances ADD COLUMN dual_signature_json TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE manuscript_signoffs ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE manuscript_signoffs ADD COLUMN mldsa_pubkey_hex TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE manuscript_signoffs ADD COLUMN dual_signature_json TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range addColumns {
 		if err := execMigration(db, stmt, "duplicate column name"); err != nil {

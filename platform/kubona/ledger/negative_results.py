@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import enum
 import fcntl
-import hashlib
 import json
 import math
 import re
@@ -54,7 +53,8 @@ def normalize_hamiltonian(hamiltonian: str) -> str:
 
 
 def hamiltonian_hash(hamiltonian: str) -> str:
-    return hashlib.sha256(normalize_hamiltonian(hamiltonian).encode("utf-8")).hexdigest()
+    from kubona.crypto import hash_sha256, hexs
+    return hexs(hash_sha256(normalize_hamiltonian(hamiltonian).encode("utf-8")))
 
 
 @dataclass
@@ -212,10 +212,11 @@ class NegativeResultsLedger:
                     "raw_parameters": list(raw_parameters or []),
                     "attributor": attributor.strip(),
                 }
-                content_hash = hashlib.sha256(
+                from kubona.crypto import hash_sha256, hexs
+                content_hash = hexs(hash_sha256(
                     json.dumps(content, sort_keys=True).encode("utf-8")
-                ).hexdigest()
-                record_hash = hashlib.sha256(f"{prev}:{content_hash}".encode("utf-8")).hexdigest()
+                ))
+                record_hash = hexs(hash_sha256(f"{prev}:{content_hash}".encode("utf-8")))
 
                 key = self._check_key(signing_key) if signing_key is not None else self._signing_key
                 mldsa_pub_hex: Optional[str] = None
@@ -331,12 +332,13 @@ class NegativeResultsLedger:
                 "raw_parameters": rec.raw_parameters,
                 "attributor": rec.attributor,
             }
-            content_hash = hashlib.sha256(
+            from kubona.crypto import hash_sha256, hexs
+            content_hash = hexs(hash_sha256(
                 json.dumps(content, sort_keys=True).encode("utf-8")
-            ).hexdigest()
+            ))
             if content_hash != rec.content_hash:
                 return False, f"chain broken at {rec.record_id}: content hash mismatch"
-            if hashlib.sha256(f"{rec.prev_hash}:{content_hash}".encode()).hexdigest() != rec.record_hash:
+            if hexs(hash_sha256(f"{rec.prev_hash}:{content_hash}".encode())) != rec.record_hash:
                 return False, f"chain broken at {rec.record_id}: record hash mismatch"
             if rec.signing_mode == SIGNED_MODE:
                 try:

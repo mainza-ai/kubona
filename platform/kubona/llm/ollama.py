@@ -10,6 +10,7 @@ from typing import Any
 
 from kubona.egress import validate_outbound_url
 from kubona.safety import is_airgapped, scrub_llm_prompts
+from kubona.tls_telemetry import attach_tls_telemetry
 from .base import AbstractLLM, LLMUnavailable, ModelInfo
 from .openai_compat import OpenAICompatLLM  # fallback for compatibility
 
@@ -22,6 +23,7 @@ class OllamaLLM(AbstractLLM):
         self.base_url = validate_outbound_url(base_url)
         self.default_model = default_model
         self._client = httpx.Client(timeout=timeout)
+        attach_tls_telemetry(self._client, purpose="llm:ollama")
 
     @property
     def available(self) -> bool:

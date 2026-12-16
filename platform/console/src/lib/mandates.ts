@@ -1,7 +1,7 @@
 import * as ed from '@noble/ed25519';
 import { sha512, sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { signWithCustody } from './custody';
+import { signDualWithCustody, signWithCustody } from './custody';
 
 // Configure synchronous sha512 for noble-ed25519 v3
 ed.hashes.sha512 = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
@@ -161,13 +161,44 @@ export async function signDiscoveryClaimWithCustody(
   claimId: string,
   artifactSha256: string,
   gatesDigest: string,
-): Promise<{ operator_pubkey_hex: string; operator_signature_hex: string }> {
+): Promise<{
+  operator_pubkey_hex: string;
+  operator_signature_hex: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: unknown;
+}> {
   const msg = new TextEncoder().encode(`kubona:discovery_claim:v1:${claimId}:${artifactSha256}:${gatesDigest}`);
   const { publicKeyHex, signature } = await signWithCustody(msg);
-  return {
+  const base = {
     operator_pubkey_hex: publicKeyHex,
     operator_signature_hex: bytesToHex(signature),
   };
+  let dual: Awaited<ReturnType<typeof signDualWithCustody>> = null;
+  try {
+    dual = await signDualWithCustody(msg, 'kubona:discovery-claim-v1');
+  } catch {
+    dual = null;
+  }
+  if (!dual) return base;
+  return {
+    ...base,
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: dual.kid,
+    mldsa_pubkey_hex: dual.mlDsaPublicKeyHex.toLowerCase(),
+    dual_signature: dual.dual_signature,
+  };
+}
+
+export interface ManuscriptCustodySignature {
+  signer_pubkey_hex: string;
+  signature_hex: string;
+  expiry: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: unknown;
 }
 
 export async function signManuscriptWithCustody(
@@ -175,17 +206,31 @@ export async function signManuscriptWithCustody(
   manuscriptId: string,
   contentHash: string,
   expiry: string,
-): Promise<{ signer_pubkey_hex: string; signature_hex: string; expiry: string }> {
+): Promise<ManuscriptCustodySignature> {
   // Match Go's time.RFC3339 normalization (no fractional seconds) so server verification matches verbatim.
   const normExpiry = expiry.trim().replace(/\.\d+Z$/, 'Z');
   const msg = new TextEncoder().encode(
     `kubona:manuscript_signoff:v1:${sessionId.trim()}:${manuscriptId.trim()}:${contentHash.trim()}:${normExpiry}`,
   );
   const { publicKeyHex, signature } = await signWithCustody(msg);
-  return {
+  const base: ManuscriptCustodySignature = {
     signer_pubkey_hex: publicKeyHex,
     signature_hex: bytesToHex(signature),
     expiry: normExpiry,
+  };
+  let dual: Awaited<ReturnType<typeof signDualWithCustody>> = null;
+  try {
+    dual = await signDualWithCustody(msg, 'kubona:manuscript-signoff-v1');
+  } catch {
+    dual = null;
+  }
+  if (!dual) return base;
+  return {
+    ...base,
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: dual.kid,
+    mldsa_pubkey_hex: dual.mlDsaPublicKeyHex.toLowerCase(),
+    dual_signature: dual.dual_signature,
   };
 }
 
@@ -217,6 +262,10 @@ const MISSION_SIG_META_KEYS = new Set([
   'report_sha256',
   'signature_error',
   'signature_verified',
+  'alg',
+  'kid',
+  'mldsa_pubkey_hex',
+  'dual_signature',
 ]);
 
 function canonicalJsonValue(v: unknown): unknown {

@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "type": "kubona.crypto-audit-fixtures",
+  "description": "Deterministic fixture corpus for advisory crypto audit scanner metrics.",
+  "cases": [
+    {
+      "id": "tls-verify-disabled",
+      "filename": "tls.py",
+      "content": "verify = False\n",
+      "expected_rules": ["tls.verification-disabled"]
+    },
+    {
+      "id": "hardcoded-secret",
+      "filename": "secret.py",
+      "content": "API_KEY = 'sk-live-1234567890abcdef'\n",
+      "expected_rules": ["secret.hardcoded"]
+    },
+    {
+      "id": "classical-signature",
+      "filename": "sign.go",
+      "content": "package app\nimport \"crypto/ed25519\"\n",
+      "expected_rules": ["signature.classical-only"]
+    },
+    {
+      "id": "classical-kem",
+      "filename": "kem.py",
+      "content": "x = X25519PrivateKey.generate()\n",
+      "expected_rules": ["kem.classical-only"]
+    },
+    {
+      "id": "wildcard-scope",
+      "filename": "auth.py",
+      "content": "scopes = ('*',)\n",
+      "expected_rules": ["jwt.wildcard-or-unpinned"]
+    },
+    {
+      "id": "plaintext-http",
+      "filename": "client.py",
+      "content": "url = 'http://example.com/api'\n",
+      "expected_rules": ["transport.plaintext-http"]
+    },
+    {
+      "id": "plaintext-at-rest",
+      "filename": "store.py",
+      "content": "settings.json  llm_api_key plaintext copy\n",
+      "expected_rules": ["secret.plaintext-at-rest"]
+    },
+    {
+      "id": "weak-hash",
+      "filename": "hash.py",
+      "content": "digest = hashlib.md5(data)\n",
+      "expected_rules": ["hash.classical-compat"]
+    },
+    {
+      "id": "ephemeral-fallback",
+      "filename": "keys.go",
+      "content": "// falling back to ephemeral key material\n",
+      "expected_rules": ["pqc.ephemeral-fallback"]
+    },
+    {
+      "id": "plaintext-backup-default",
+      "filename": "compose.yml",
+      "content": "KUBONA_BACKUP_REQUIRE_ENCRYPTION: \"${KUBONA_BACKUP_REQUIRE_ENCRYPTION:-0}\"\n",
+      "expected_rules": ["backup.plaintext-default"]
+    },
+    {
+      "id": "clean-loopback",
+      "filename": "clean.py",
+      "content": "url = 'http://127.0.0.1:8080/api/health'\n",
+      "expected_rules": []
+    }
+  ]
+}

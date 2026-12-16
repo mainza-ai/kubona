@@ -21,7 +21,6 @@ adjacent namespaces.
 
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -132,7 +131,8 @@ def revoke_canonical_payload(grant_id: str, reason: str) -> bytes:
 
 def grant_id_for(canonical: bytes, signature: bytes) -> str:
     """Content-addressed grant id: hex(sha256(canonical || raw signature))."""
-    return hashlib.sha256(canonical + signature).hexdigest()
+    from kubona.crypto import hash_sha256, hexs
+    return hexs(hash_sha256(canonical + signature))
 
 
 def _valid_grant_scope(scope: str) -> None:

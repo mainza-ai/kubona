@@ -1,7 +1,6 @@
 package stats
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,27 +10,37 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 // Preregistration binds a hypothesis and experiment protocol BEFORE execution
 // so post-hoc endpoint switching, noise-model cherry-picking, or threshold
 // relaxation is detected deterministically by ProtocolDiff (P2.1 / P2.2).
 type Preregistration struct {
-	ID              string         `json:"id"`
-	SessionID       string         `json:"session_id"`
-	PlanID          string         `json:"plan_id,omitempty"`
-	HypothesisID    string         `json:"hypothesis_id,omitempty"`
-	PrimaryEndpoint string         `json:"primary_endpoint"`
-	NullHypothesis  string         `json:"null_hypothesis"`
-	AlphaBudget     float64        `json:"alpha_budget"`
-	SampleSizeRule  string         `json:"sample_size_rule"`
-	StopRule        string         `json:"stop_rule"`
-	BaselineSpec    map[string]any `json:"baseline_spec,omitempty"`
-	ProtocolSpec    map[string]any `json:"protocol_spec"`
-	SpecHash        string         `json:"spec_hash"`
-	CommittedAt     string         `json:"committed_at"`
-	SignerPubkeyHex string         `json:"signer_pubkey_hex,omitempty"`
-	SignatureHex    string         `json:"signature_hex,omitempty"`
+	ID              string                     `json:"id"`
+	SessionID       string                     `json:"session_id"`
+	PlanID          string                     `json:"plan_id,omitempty"`
+	HypothesisID    string                     `json:"hypothesis_id,omitempty"`
+	PrimaryEndpoint string                     `json:"primary_endpoint"`
+	NullHypothesis  string                     `json:"null_hypothesis"`
+	AlphaBudget     float64                    `json:"alpha_budget"`
+	SampleSizeRule  string                     `json:"sample_size_rule"`
+	StopRule        string                     `json:"stop_rule"`
+	BaselineSpec    map[string]any             `json:"baseline_spec,omitempty"`
+	ProtocolSpec    map[string]any             `json:"protocol_spec"`
+	SpecHash        string                     `json:"spec_hash"`
+	CommittedAt     string                     `json:"committed_at"`
+	SignerPubkeyHex string                     `json:"signer_pubkey_hex,omitempty"`
+	SignatureHex    string                     `json:"signature_hex,omitempty"`
+	Alg             []string                   `json:"alg,omitempty"`
+	Kid             string                     `json:"kid,omitempty"`
+	MLDSAPubkeyHex  string                     `json:"mldsa_pubkey_hex,omitempty"`
+	DualSignature   *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
+}
+
+func preregDualDomain(mlPubHex string) string {
+	return "kubona:prereg-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
 }
 
 // ProtocolDeviation is one recorded difference between a committed
@@ -94,8 +103,8 @@ func CanonicalSpecHash(p Preregistration) string {
 }
 
 // SignPreregistration seals the preregistration's canonical spec hash and
-// timestamp with Ed25519.
-func SignPreregistration(p *Preregistration, priv ed25519.PrivateKey) error {
+// timestamp with Ed25519 + ML-DSA-65 dual signatures.
+func SignPreregistration(p *Preregistration, priv kcrypto.Ed25519PrivateKey) error {
 	if p == nil {
 		return fmt.Errorf("preregistration is nil")
 	}
@@ -109,27 +118,59 @@ func SignPreregistration(p *Preregistration, priv ed25519.PrivateKey) error {
 		p.CommittedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	p.SpecHash = CanonicalSpecHash(*p)
-	if len(priv) == ed25519.PrivateKeySize {
+	if len(priv) == kcrypto.Ed25519PrivateKeySize {
 		msg := []byte("kubona:prereg:v1:" + p.SessionID + ":" + p.ID + ":" + p.SpecHash + ":" + p.CommittedAt)
-		pub := priv.Public().(ed25519.PublicKey)
-		p.SignerPubkeyHex = hex.EncodeToString(pub)
-		p.SignatureHex = hex.EncodeToString(ed25519.Sign(priv, msg))
+		pub := priv.Public().(kcrypto.Ed25519PublicKey)
+		pubHex := hex.EncodeToString(pub)
+		kid := "ed25519:" + pubHex[:16]
+		sig, _ := kcrypto.SignEd25519(priv, msg)
+		p.SignerPubkeyHex = pubHex
+		p.SignatureHex = hex.EncodeToString(sig)
+		if mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(priv.Seed()); err == nil {
+			mlPubHex := strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
+			if env, err := kcrypto.SignDual(preregDualDomain(mlPubHex), msg, kid, priv, mlPriv); err == nil {
+				p.Alg = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+				p.Kid = kid
+				p.MLDSAPubkeyHex = mlPubHex
+				p.DualSignature = env
+			}
+		}
 	}
 	return nil
 }
 
-// VerifyPreregistrationSignature verifies the Ed25519 seal on a preregistration.
+// VerifyPreregistrationSignature verifies the Ed25519 seal and optional dual
+// Ed25519+ML-DSA-65 envelope on a preregistration. Legacy Ed25519-only rows
+// remain valid; incomplete/tampered dual metadata refuses.
 func VerifyPreregistrationSignature(p Preregistration) bool {
 	if p.SpecHash == "" || p.SpecHash != CanonicalSpecHash(p) {
 		return false
 	}
 	pub, perr := hex.DecodeString(strings.TrimSpace(p.SignerPubkeyHex))
 	sig, serr := hex.DecodeString(strings.TrimSpace(p.SignatureHex))
-	if perr != nil || len(pub) != ed25519.PublicKeySize || serr != nil || len(sig) != ed25519.SignatureSize {
+	if perr != nil || len(pub) != kcrypto.Ed25519PublicKeySize || serr != nil || len(sig) != kcrypto.Ed25519SignatureSize {
 		return false
 	}
 	msg := []byte("kubona:prereg:v1:" + p.SessionID + ":" + p.ID + ":" + p.SpecHash + ":" + p.CommittedAt)
-	return ed25519.Verify(ed25519.PublicKey(pub), msg, sig)
+	if err := kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pub), msg, sig); err != nil {
+		return false
+	}
+	hasAny := len(p.Alg) > 0 || p.Kid != "" || p.MLDSAPubkeyHex != "" || p.DualSignature != nil
+	if !hasAny {
+		return true
+	}
+	if len(p.Alg) != 2 || p.Alg[0] != kcrypto.AlgEd25519 || p.Alg[1] != kcrypto.AlgMLDSA65 ||
+		strings.TrimSpace(p.Kid) == "" || strings.TrimSpace(p.MLDSAPubkeyHex) == "" || p.DualSignature == nil {
+		return false
+	}
+	if p.DualSignature.Domain != preregDualDomain(p.MLDSAPubkeyHex) || p.DualSignature.Kid != p.Kid {
+		return false
+	}
+	mlPub, err := kcrypto.HexDecode(p.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return false
+	}
+	return kcrypto.VerifyDualEnvelopeRaw(p.DualSignature, msg, pub, mlPub) == nil
 }
 
 // DiffProtocol compares a committed Preregistration against an executed run

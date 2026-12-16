@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:cbcfe59b-ecc5-589a-970b-05f8a9b6e95f",
+  "serialNumber": "urn:uuid:fb4facd5-bb2b-52ed-a4b6-64ee16a07294",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "40eb279f657f",
+      "version": "b170a098f276",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:40eb279f657fdec83cb05f01102d26c4c7a5c73a2ed5daa5ce51d6dd934da10c"
+        "value": "sha256:b170a098f2765e9e29b698f14b459c824655dd2edd3621e03c273f8e822a57e2"
       },
       {
         "name": "kubona:method",
@@ -929,7 +929,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "No manuscript/RO-Crate archive or Merkle checkpoint SLH-DSA co-sign yet; image cosign remains classical ECDSA (PQC-EXTRA-02)."
+          "value": "Release manifest ML-DSA-65 + SLH-DSA-SHA2-128s co-sign exists; no manuscript/RO-Crate archive or Merkle checkpoint SLH-DSA co-sign yet; image cosign remains classical ECDSA (PQC-EXTRA-02)."
         }
       ]
     },
