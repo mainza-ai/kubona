@@ -37,13 +37,12 @@ def build_auth():
     unauthorized (the gateway requires a verified token); the dev token is only
     used explicitly outside production.
     """
-    from kubona.crypto import ed25519_private_key_from_pem
     from kubona.security.oauth import OpaqueTokenAuthProvider
     from kubona.security.opaque_tokens import OpaqueTokenStore
 
-    key_pem = _load_or_seed_signing_key()
-    key = ed25519_private_key_from_pem(key_pem)
-    issuer = OAuth2TokenIssuer(signing_key=key)
+    # Default constructor resolves the keyring purpose `oauth` when
+    # KUBONA_KEYRING_PATH is configured, else the sealed legacy PEM.
+    issuer = OAuth2TokenIssuer()
     token_path = (os.environ.get("KUBONA_AGENT_TOKENS_PATH", "").strip()
                   or str(config.state_path("agent_tokens.json")))
     principals_path = (os.environ.get("KUBONA_AGENT_PRINCIPALS_PATH", "").strip()

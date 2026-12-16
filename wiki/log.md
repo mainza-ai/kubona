@@ -8307,3 +8307,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | provider leases, manuscript metadata encryption, MCP image split, facade-only imports
 - Added short-lived QPU provider credential leases (Go issuance, OpenBao single-use broker, bridge consume + fail-closed scope/TTL, status/cancel refresh), sealed manuscript metadata/sensitive text fields with AAD-bound hybrid envelopes (legacy readable), split the MCP gateway into slim `kubona/mcp:prod` (`Dockerfile.mcp`) while budgeting the bridge, and migrated all application/test direct crypto imports to facades (import-lint baseline now 0).
+
+## [2026-12-16] decision | OAuth JWT uses vetted PyJWT JOSE + keyring kid rotation
+- Replaced hand-rolled EdDSA JWT serialization/verification with pinned PyJWT 2.15.1 JOSE adapter; tokens carry `kid`, keyring purpose `oauth` supports active/verify-only rotation and revocation, and legacy kid-less tokens remain readable. RFC 9964 ML-DSA JOSE remains deferred pending a released vetted library (upstream PyJWT/joserfc PRs open; no custom crypto). Added alg-confusion/tamper/rotation tests and refreshed CBOM/docs.

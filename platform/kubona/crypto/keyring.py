@@ -218,31 +218,65 @@ def verify_secrets(path: str | Path, purpose: str, alg: str, *, min_len: int = 3
     return out
 
 
+def _ed25519_seed_from_record(rec: KeyRecord, *, production: bool | None = None) -> bytes:
+    """Resolve one Ed25519 keyring record and cross-check its recorded public key."""
+    secret = _resolve_secret_ref(rec, production=production)
+    if len(secret) < 64:
+        raise ValueError(f"crypto: key {rec.kid} secret shorter than 64 bytes")
+    try:
+        raw = bytes.fromhex(secret)
+    except ValueError as exc:
+        raise ValueError(f"crypto: key {rec.kid} secret is not hex") from exc
+    if len(raw) == 64:
+        raw = raw[:32]
+    if len(raw) != 32:
+        raise ValueError(f"crypto: key {rec.kid} is not a 32-byte Ed25519 seed")
+    want_pub = (rec.public_keys.get(ALG_ED25519) or "").strip().lower()
+    if not want_pub:
+        raise ValueError(f"crypto: key {rec.kid} lacks recorded Ed25519 public key")
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    derived = Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw).hex()
+    if derived != want_pub:
+        raise ValueError(f"crypto: key {rec.kid} private material does not match recorded public key")
+    return raw
+
+
+def resolve_ed25519_keyring(purpose: str, *, production: bool | None = None) -> tuple[str, bytes, dict[str, bytes]]:
+    """Resolve the active Ed25519 key plus every verify-only key for a purpose.
+
+    Used by rotation-aware verifiers (for example the OAuth JWT issuer) that
+    must keep accepting unexpired tokens signed by the previous key while
+    marking that key verify-only. The returned map is kid -> 32-byte seed;
+    revoked/retired keys are excluded. Missing/corrupt keyring material and
+    public-key mismatches fail closed.
+    """
+    path = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
+    if not path:
+        raise ValueError("crypto: KUBONA_KEYRING_PATH is not set")
+    kr = Keyring.load(path)
+    active = kr.active_for(purpose, ALG_ED25519)
+    seeds: dict[str, bytes] = {}
+    records = sorted(
+        (r for r in kr.keys.values()
+         if r.status in ("active", "verify-only") and purpose in r.purpose and ALG_ED25519 in r.alg),
+        key=lambda r: r.kid,
+    )
+    if not any(r.kid == active.kid for r in records):
+        raise ValueError(f"crypto: active key {active.kid!r} missing from [{purpose}] verify set")
+    for rec in records:
+        seeds[rec.kid] = _ed25519_seed_from_record(rec, production=production)
+    return active.kid, seeds[active.kid], seeds
+
+
 def resolve_ed25519_seed(purpose: str, env_var: str, *, production: bool | None = None) -> bytes:
     """Resolve an Ed25519 seed from KUBONA_KEYRING_PATH (purpose-bound) or the
     named env var. Production keyring refs never fall back to env on error."""
     path = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
     if path:
-        kr = Keyring.load(path)
-        rec = kr.active_for(purpose, ALG_ED25519)
-        secret = _resolve_secret_ref(rec, production=production)
-        if len(secret) < 64:
-            raise ValueError(f"crypto: key {rec.kid} secret shorter than 64 bytes")
-        raw = bytes.fromhex(secret)
-        if len(raw) == 64:
-            raw = raw[:32]
-        if len(raw) != 32:
-            raise ValueError(f"crypto: keyring key for {purpose} is not a 32-byte Ed25519 seed")
-        want_pub = (rec.public_keys.get(ALG_ED25519) or "").strip().lower()
-        if not want_pub:
-            raise ValueError(f"crypto: key {rec.kid} lacks recorded Ed25519 public key")
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from cryptography.hazmat.primitives import serialization
-        derived = Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes(
-            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw).hex()
-        if derived != want_pub:
-            raise ValueError(f"crypto: key {rec.kid} private material does not match recorded public key")
-        return raw
+        _, seed, _ = resolve_ed25519_keyring(purpose, production=production)
+        return seed
     raw_hex = os.environ.get(env_var, "").strip()
     if not raw_hex:
         raise ValueError(f"{env_var} is not set: refusing")

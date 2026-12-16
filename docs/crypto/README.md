@@ -135,6 +135,21 @@ approval and mission signing. Corrupt/unreadable keyrings, missing/revoked
 active keys, unsealed production files, or public-key mismatches fail closed;
 there is no silent fallback to env seeds.
 
+### OAuth JWT keyring and JOSE adapter
+
+The Python gateway OAuth JWTs (`platform/kubona/security/oauth.py`) use
+vetted `PyJWT==2.15.1` for JOSE compact serialization and EdDSA/RFC 8037
+signature verification, with `alg` pinned to `EdDSA`, explicit `typ=JWT`,
+`kid` header propagation, strict expiry, 60s `nbf` skew, and application
+checks for issuer/audience/scope/tenant. When `KUBONA_KEYRING_PATH` is set,
+register an Ed25519 key with `--purpose oauth` (for example
+`kubonad keyring add-ed25519 --path KEYRING --kid oauth-2026 --purpose oauth`):
+the active key signs new tokens, `verify-only` rotated keys keep unexpired
+legacy tokens valid, and revoked/unknown `kid`s fail closed. Legacy
+kid-less tokens and the sealed `enc:v2` `signing-key.pem` remain readable;
+ML-DSA JOSE (`RFC 9964`) is not accepted until a vetted released library
+ships (see [`jose-cose-evaluation.md`](jose-cose-evaluation.md)).
+
 ## Archival SLH-DSA co-signatures
 
 - `pkg/archivalsign` wraps the OpenSSL 3.5+ CLI (never custom crypto) for

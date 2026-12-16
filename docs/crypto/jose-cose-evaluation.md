@@ -1,6 +1,6 @@
 # ML-DSA JOSE/COSE evaluation and decision
 
-**Status:** evaluated 2026-12-16; migration **not started** (criteria below).
+**Status:** evaluated 2026-12-16; **EdDSA JWT moved to vetted PyJWT JOSE + keyring kid/rotation**; RFC 9964 ML-DSA migration remains deferred (criteria below).
 
 ## Current state
 
@@ -8,11 +8,17 @@
   hash lookup, TTL, explicit scopes, and immediate revocation. Both Go
   (`pkg/agents/tokens.go` + Go API) and Python (`kubona/security/opaque_tokens.py`
   + MCP gateway) read the same hashed store.
-- The remaining self-contained OAuth2-style JWT is an internal, hand-rolled
-  EdDSA token (`platform/kubona/security/oauth.py`): header `alg=EdDSA`,
-  payload issuer/aud/role/scopes/tenant/iat/nbf/exp, max TTL 900s. Its signing
-  PEM is sealed `enc:v2` with atomic `0600` writes, but it has no `kid`
-  rotation/JWKS distribution and no ML-DSA algorithm.
+- The remaining self-contained OAuth2-style JWT (`platform/kubona/security/oauth.py`)
+  now delegates JOSE compact serialization and EdDSA/RFC 8037 signature
+  verification to the vetted **PyJWT 2.15.1** dependency already present in
+  the locked set (no custom JWT encoder/verifier). Tokens carry
+  `{alg:"EdDSA", typ:"JWT", kid}`; `KUBONA_KEYRING_PATH` purpose `oauth`
+  supplies the active signing key, verify-only rotation keys, revocation, and
+  public-key cross-checks. Legacy kid-less tokens and the sealed `enc:v2`
+  `signing-key.pem` path remain readable; strict expiry, 60s nbf skew,
+  issuer/audience/scope/tenant checks, unknown/revoked kid refusal and
+  alg-confusion/tamper tests are pinned in `platform/tests/test_oauth_jose.py`.
+  No ML-DSA `alg` is accepted yet.
 
 ## RFC 9964 / composite evaluation
 
@@ -35,7 +41,8 @@
    they are symmetric/hash-lookup, PQ-safe against Shor, revocable, and need
    no JOSE algorithm agility.
 2. Keep the internal EdDSA JWT only for the local gateway adapter during the
-   transition, with its sealed key and short TTL.
+   transition, now behind the vetted PyJWT JOSE adapter, keyring `purpose=oauth`
+   kid/rotation, sealed key and short TTL.
 3. Migrate to ML-DSA JOSE/COSE only when all of the following hold:
    - a vetted library in the pinned dependency set supports **RFC 9964
      ML-DSA-65** and (when standardized) composite ML-DSA with interop
@@ -45,7 +52,10 @@
    - dual-verify rollout (legacy EdDSA + ML-DSA) and explicit old-token
      legacy-read tests are in place.
 4. Add interop vectors + negative alg-confusion/tamper tests before any
-   external token is accepted.
+   external ML-DSA token is accepted. As of 2026-12-16 the released
+   `PyJWT 2.15.1` and `joserfc 1.8.0` wheels contain no ML-DSA/AKP support;
+   upstream PRs `jpadilla/pyjwt#1283` and `authlib/joserfc#129` remain open,
+   so EdDSA-only is enforced fail-closed (no custom crypto).
 
 ## References
 
