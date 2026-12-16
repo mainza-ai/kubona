@@ -57,3 +57,8 @@ pqc_recipient_key.bin
 
 # CBOM validator schema cache (downloaded on demand)
 scripts/cbom/.schemas/
+
+# Agent auth runtime state (created beside the active ledger; never commit)
+agent_tokens.json
+agent_principals.json
+agent_token_audit.jsonl

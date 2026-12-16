@@ -37,6 +37,7 @@ func TestOpaqueAgentTokenScopesAndRevocationOnGoAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("KUBONA_AGENT_TOKENS_PATH", storePath)
+	t.Setenv("KUBONA_AGENT_AUDIT_PATH", filepath.Join(dir, "agent_token_audit.jsonl"))
 	srv, _, cleanup := replanHookTestServer(t, "test_agent_tokens.db")
 	defer cleanup()
 	h := srv.Handler()
