@@ -130,6 +130,17 @@ describe('observatory cost honesty (F-14) in a real browser', () => {
     expect(text).not.toContain('Reserved $');
   });
 
+  it('renders the editable Atlas prompt preview when supplied', async () => {
+    installLedgerFetch();
+    const onChange = vi.fn();
+    const screen = await render(
+      <SpatialCanvas3D campaign={campaign} lensPrompt="custom observatory prompt" onLensPromptChange={onChange} />,
+    );
+    const ta = screen.container.querySelector('textarea[aria-label="Atlas lens prompt preview"]') as HTMLTextAreaElement | null;
+    expect(ta).not.toBeNull();
+    expect(ta?.value).toBe('custom observatory prompt');
+  });
+
   it('result card shows the actual reserved amount from dispatch', async () => {
     installLedgerFetch();
     const screen = await render(

@@ -9,6 +9,7 @@ import { admetGeometry, builtinGeometry, builtinKey, bondAngle, parseXyz, projec
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { Button } from '@/components/ui/Button';
 import { Field, TextArea } from '@/components/ui/Forms';
+import { defaultAtlasLensPrompt } from '@/lib/atlasPrompt';
 import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
 import { fmtFixed } from '@/lib/guards';
@@ -237,6 +238,9 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
   const [lensCostUsd, setLensCostUsd] = useState<number | null>(null);
   const [lensHistory, setLensHistory] = useState<LensHistoryOp[]>([]);
   const [lensOpId, setLensOpId] = useState<string | null>(null);
+  // Editable outbound prompt preview; initialized from the same canonical
+  // default the backend uses and reset when the target system changes.
+  const [lensPrompt, setLensPrompt] = useState<string>(() => defaultAtlasLensPrompt(lensTargetSystem));
 
   const handleRequestAtlasLens = useCallback(async (snapshotDataUrl: string | null) => {
     const sid = lensSessionId;
@@ -248,9 +252,11 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
     setLensError(null);
     setLensCostUsd(null);
     try {
+      const prompt = lensPrompt.trim();
       const resp = await requestObservatoryLens({
         sessionId: sid,
         targetSystem: lensTargetSystem,
+        ...(prompt ? { prompt } : {}),
         // Q-37: live terrain snapshot when capturable; otherwise undefined
         // and the backend fail-closes (no stock imagery, ever).
         imageUrl: snapshotDataUrl ?? undefined,
@@ -270,7 +276,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
       setLensError((e as Error).message);
       setIsGeneratingLens(false);
     }
-  }, [lensSessionId, lensTargetSystem]);
+  }, [lensSessionId, lensTargetSystem, lensPrompt]);
 
   // P1: depth-conditioned chisel from an uploaded encoder depth asset.
   // Shares the lens rail (spend, poll, resolve) with the snapshot path.
@@ -287,9 +293,11 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
     setLensError(null);
     setLensCostUsd(null);
     try {
+      const prompt = lensPrompt.trim();
       const resp = await requestObservatoryLens({
         sessionId: sid,
         targetSystem: lensTargetSystem,
+        ...(prompt ? { prompt } : {}),
         taskType: 'atlasChisel',
         depthAssetId,
         camera,
@@ -309,19 +317,20 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
       setLensError((e as Error).message);
       setIsGeneratingLens(false);
     }
-  }, [lensSessionId, lensTargetSystem]);
+  }, [lensSessionId, lensTargetSystem, lensPrompt]);
 
   // P6: per-session reservation ledger (our records, not rated invoices).
   // Session-change resets happen during render (campaign-key guard); the
   // effect body only fetches. Key is normalized to '' so undefined sessions
   // don't retrigger every render.
   const [prevLensSession, setPrevLensSession] = useState<string | null>(null);
-  const lensSessionKey = lensSessionId ?? '';
+  const lensSessionKey = `${lensSessionId ?? ''}|${lensTargetSystem}`;
   if (lensSessionKey !== (prevLensSession ?? '')) {
     setPrevLensSession(lensSessionKey);
     setLensHistory([]);
     setLensPromptUsed(null);
     setLensCostUsd(null);
+    setLensPrompt(defaultAtlasLensPrompt(lensTargetSystem));
   }
   const refreshLensHistory = useCallback(async (sid: string) => {
     try {
@@ -797,6 +806,8 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
             lensPromptUsed={lensPromptUsed}
             lensCostUsd={lensCostUsd}
             lensHistory={lensHistory}
+            lensPrompt={lensPrompt}
+            onLensPromptChange={setLensPrompt}
           />
         </div>
       )}

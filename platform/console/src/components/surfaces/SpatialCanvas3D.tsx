@@ -143,6 +143,8 @@ export interface SpatialCanvas3DProps {
   }>;
   onSelectPoint?: (point: { bondDistance: number; energy: number; label?: string }) => void;
   onRequestAtlasLens?: (snapshotDataUrl: string | null) => void;
+  lensPrompt?: string;
+  onLensPromptChange?: (value: string) => void;
   onRequestDepthChisel?: (
     depthAssetId: string,
     camera: { position: number[]; orientation: number[] },
@@ -165,6 +167,8 @@ export function SpatialCanvas3D({
   lensHistory = [],
   onSelectPoint,
   onRequestAtlasLens,
+  lensPrompt,
+  onLensPromptChange,
   onRequestDepthChisel,
   isGeneratingLens = false,
   lensError = null,
@@ -1958,6 +1962,23 @@ export function SpatialCanvas3D({
               )}
             </button>
           </div>
+
+          {/* Prompt preview/edit: exact text sent to Atlas, checked pre-spend
+              by the server for secret-shaped content. */}
+          {onLensPromptChange && lensPrompt !== undefined && (
+            <label className="text-[12px] font-code text-muted flex flex-col gap-1">
+              <span>Atlas prompt preview (editable)</span>
+              <textarea
+                aria-label="Atlas lens prompt preview"
+                value={lensPrompt}
+                onChange={(e) => onLensPromptChange(e.target.value)}
+                rows={3}
+                maxLength={2000}
+                disabled={airGapped || isGeneratingLens}
+                className="w-72 max-w-full resize-y rounded-control-compact border border-border-strong bg-fill px-2 py-1 text-[12px] text-text disabled:opacity-50"
+              />
+            </label>
+          )}
 
           {/* P1: depth-conditioned chisel from the ledger-grounded terrain. */}
           <button

@@ -8295,3 +8295,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] cleanup | docs index dated records separated
 - `docs/README.md` separates evergreen operator/runtime guides from a labelled dated verification/historical records section; all retained dated links preserved and lint clean.
+
+## [2026-12-16] decision | Atlas prompt preview/edit UX
+- Observatory lens UI now previews the canonical outbound Atlas prompt in an editable textarea per target system and sends edited prompts through the existing server secret-scan/spend rails.
