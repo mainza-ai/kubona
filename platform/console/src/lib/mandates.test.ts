@@ -316,6 +316,32 @@ describe('mandate validation, session pubkey, and custody signers', () => {
     }
   });
 
+  it('emits dual Ed25519+ML-DSA-65 spend mandate fields when custody exposes an ML key', async () => {
+    const ops = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
+      publicKeyHex: 'aa'.repeat(32),
+      signature: new Uint8Array(64).fill(7),
+    });
+    const dualSpy = vi.spyOn(custody, 'signDualWithCustody').mockResolvedValue({
+      dual_signature: {
+        v: 1, type: 'kubona.signature', domain: 'kubona:spend-mandate-v1:' + 'cc'.repeat(32),
+        digest: 'sha384:x', alg: ['Ed25519', 'ML-DSA-65'], kid: 'ed25519:' + 'aa'.repeat(8),
+        sigs: { Ed25519: 'AA==', 'ML-DSA-65': 'BB==' },
+      },
+      kid: 'ed25519:' + 'aa'.repeat(8),
+      mlDsaPublicKeyHex: 'CC'.repeat(32),
+    });
+    try {
+      const mandate = await createSignedSpendMandateWithCustody({ tenantId: 't1', jobHash: 'h1', maxBudgetUsd: 2.5 });
+      expect(mandate.alg).toEqual(['Ed25519', 'ML-DSA-65']);
+      expect(mandate.kid).toBe('ed25519:' + 'aa'.repeat(8));
+      expect(mandate.mldsa_pubkey_hex).toBe('cc'.repeat(32));
+      expect((mandate.dual_signature as Record<string, unknown>).domain).toContain('kubona:spend-mandate-v1:');
+    } finally {
+      ops.mockRestore();
+      dualSpy.mockRestore();
+    }
+  });
+
   it('signs login challenges, spend mandates, discovery claims, and manuscripts via custody', async () => {
     const spy = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
       publicKeyHex: 'aa'.repeat(32),

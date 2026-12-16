@@ -13,6 +13,10 @@ export interface SpendMandate {
   expiry_timestamp: string; // ISO 8601 UTC string (RFC 3339)
   public_key_hex: string;
   signature_hex: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: unknown;
 }
 
 export interface SpendMandateParams {
@@ -114,13 +118,27 @@ export async function createSignedSpendMandateWithCustody(params: SpendMandatePa
   const expiryIso = expiry.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const payloadBytes = computeCanonicalPayload(tenantId, jobHash, maxBudgetUsd, expiryIso);
   const { publicKeyHex, signature } = await signWithCustody(payloadBytes);
-  return {
+  const base: SpendMandate = {
     tenant_id: tenantId,
     job_hash: jobHash,
     max_budget_usd: maxBudgetUsd,
     expiry_timestamp: expiryIso,
     public_key_hex: publicKeyHex,
     signature_hex: bytesToHex(signature),
+  };
+  let dual: Awaited<ReturnType<typeof signDualWithCustody>> = null;
+  try {
+    dual = await signDualWithCustody(payloadBytes, 'kubona:spend-mandate-v1');
+  } catch {
+    dual = null;
+  }
+  if (!dual) return base;
+  return {
+    ...base,
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: dual.kid,
+    mldsa_pubkey_hex: dual.mlDsaPublicKeyHex.toLowerCase(),
+    dual_signature: dual.dual_signature,
   };
 }
 

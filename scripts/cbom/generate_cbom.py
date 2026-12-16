@@ -37,7 +37,7 @@ ALGORITHMS = [
     dict(
         ref="crypto-alg-ed25519",
         name="Ed25519",
-        description="Edwards-curve signature (RFC 8032) used for lab admin/member identities, spend mandates (legacy Ed25519 plus dual ML-DSA in Go/Python), tenant admin actions, grants/UCAN, ledger commit signatures (dual-signed schema 33), x402 payment receipts (payer Ed25519), webhook verification, manuscript/discovery signoffs. Many standalone signers still emit Ed25519 only.",
+        description="Edwards-curve signature (RFC 8032) used for lab admin/member identities, spend mandates (legacy Ed25519 plus dual ML-DSA in Go/Python/browser custody), tenant admin actions, grants/UCAN, ledger commit signatures (dual-signed schema 33), x402 payment receipts (payer Ed25519), webhook verification, manuscript/discovery signoffs. Legacy Ed25519 remains readable; new writes carry dual ML-DSA where supported.",
         alg=dict(primitive="signature", algorithmFamily="EdDSA",
                  parameterSetIdentifier="Ed25519", ellipticCurve="other/Ed25519",
                  cryptoFunctions=["keygen", "sign", "verify"],
@@ -571,7 +571,7 @@ MATERIALS = [
             "platform/core/pkg/api/auth_session.go:285",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Browser custody now holds Ed25519 + ML-DSA-65 keys with recovery v2; login/challenge and standalone mandate/admin/grant sign flows still Ed25519-only today (PQC-EXTRA-10). CSP still allows unsafe-inline."},
+               "kubona:note": "Browser custody holds Ed25519 + ML-DSA-65 keys with recovery v2; mandate/admin action/grant/run-allowance/discovery-claim/manuscript sign flows emit dual signatures when custody has an ML key; login challenge remains Ed25519-only (identity lookup is Ed25519). CSP uses per-request script nonce, self-only style-src, and narrower style-src-attr unsafe-inline for React style attributes (PQC-EXTRA-10)."},
     ),
     dict(
         ref="crypto-material-tenant-member-key",

@@ -13,7 +13,7 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | Python test files (tests/) | 266 | `test_*.py` under `platform/tests` |
 | Bridge test files | 10 | `test_*.py` under `platform/bridge` |
 | Console test files | 234 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 1310 | `it(` / `test(` declarations in console test files |
+| Console test cases | 1311 | `it(` / `test(` declarations in console test files |
 | Rust tests | 36 | `#[test]` attributes under `platform/crates` |
 | MCP servers | 9 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 69 | reviewed `platform/contracts/mcp-catalog.json` |

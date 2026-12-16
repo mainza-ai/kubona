@@ -8289,3 +8289,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | CSP style-src tightened
 - Console CSP `style-src` is now `'self'` only; React inline style attributes are confined to explicit `style-src-attr 'unsafe-inline'`, removing `style-src 'unsafe-inline'` while keeping existing UI rendering.
+
+## [2026-12-16] decision | browser spend-mandate dual signatures + tracker cleanup
+- Browser custody spend mandates now include optional dual Ed25519+ML-DSA-65 metadata; tracker rows LB-P0-06/LB-P1-08/LB-P2-01 closed as DONE with remaining residuals accurately mapped to PQC-EXTRA rows.
