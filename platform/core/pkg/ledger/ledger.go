@@ -65,6 +65,11 @@ type Ledger struct {
 	// cannot reconcile. The lock releases on process exit — no stale
 	// cleanup, no pidfiles. Read-only handles never take it.
 	lockFile *os.File
+	// artifactRecipient optionally seals manuscript artifact blobs at rest
+	// with a hybrid X25519+ML-KEM-768 envelope (schema 34). Nil keeps the
+	// legacy plaintext write path for callers/tests that do not configure a
+	// recipient; reads always accept legacy plaintext rows.
+	artifactRecipient *kcrypto.RecipientKey
 }
 
 func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
@@ -114,10 +119,11 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // experiment_plans (P0 trust gates);
 // 25 = preregistrations and alpha_wealth tables for P2 statistical rigor;
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
-// ... 32 = discovery_claims summary; 33 = dual signatures + transparency log.
+// ... 32 = discovery_claims summary; 33 = dual signatures + transparency log;
+// 34 = manuscript artifact at-rest envelope metadata (encoding/kid/plain_size).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 33
+const CurrentSchemaVersion = 34
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -1002,6 +1008,9 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE manuscript_signoffs ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE manuscript_signoffs ADD COLUMN mldsa_pubkey_hex TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE manuscript_signoffs ADD COLUMN dual_signature_json TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE manuscript_artifacts ADD COLUMN encoding TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE manuscript_artifacts ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE manuscript_artifacts ADD COLUMN plain_size INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, stmt := range addColumns {
 		if err := execMigration(db, stmt, "duplicate column name"); err != nil {

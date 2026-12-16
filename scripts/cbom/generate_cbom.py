@@ -124,7 +124,7 @@ ALGORITHMS = [
     dict(
         ref="crypto-alg-hybrid-x25519-mlkem768",
         name="X25519+ML-KEM-768 hybrid envelope (Kubona crypto)",
-        description="pkg/crypto hybrid envelope v1/v2-stream + Python demo: X25519 ECDH + ML-KEM-768 combined via HKDF-SHA384 and transcript-bound info; AES-256-GCM payload with header/AAD binding; used by backup `.kbenv`, hybrid mandates v2 and test vectors. Python handshake remains a deprecated non-production stand-in.",
+        description="pkg/crypto hybrid envelope v1/v2-stream + Python demo: X25519 ECDH + ML-KEM-768 combined via HKDF-SHA384 and transcript-bound info; AES-256-GCM payload with header/AAD binding; used by backup `.kbenv`, hybrid mandates v2, experiment export recipient encryption, manuscript artifact at-rest encryption and test vectors. Python handshake remains a deprecated non-production stand-in.",
         alg=dict(primitive="combiner", algorithmFamily="ML-KEM",
                  parameterSetIdentifier="X25519MLKEM768",
                  cryptoFunctions=["keygen", "encapsulate", "decapsulate", "keyderive"],
@@ -142,7 +142,7 @@ ALGORITHMS = [
         ],
         props={"kubona:quantumStatus": "hybrid",
                "kubona:deploymentStatus": "at-rest-envelopes-production; python-wire-stand-in",
-               "kubona:note": "Production pkg/crypto envelope/stream backup encryption is hybrid with kid/alg metadata; Python secure_session is still None in serve_gateway and /mcp is loopback HTTP (deprecated stand-in). Python clients still lack negotiated TLS group telemetry (PQC-EXTRA-06)."},
+               "kubona:note": "Production pkg/crypto envelope/stream encryption (backups, export sharing, manuscript artifacts at rest) is hybrid with kid/alg metadata; Python secure_session is still None in serve_gateway and /mcp is loopback HTTP (deprecated stand-in). Python clients still lack negotiated TLS group telemetry (PQC-EXTRA-06)."},
     ),
     dict(
         ref="crypto-alg-aes-256-gcm",
@@ -760,7 +760,7 @@ MATERIALS = [
             "docs/backup-restore.md:45",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; live deployment still uses age for legacy compatibility until KUBONA_BACKUP_HYBRID_RECIPIENTS migrated."},
+               "kubona:note": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys and manuscript artifacts are encrypted at rest with hybrid envelopes; live backup deployment still uses age for legacy compatibility until KUBONA_BACKUP_HYBRID_RECIPIENTS migrated."},
     ),
     dict(
         ref="crypto-material-python-agent-keys",

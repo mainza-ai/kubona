@@ -43,8 +43,8 @@ arrives, place it here first and it will find its page.
 | [[roadmap]] | Phases 0–6 read as **acceptance criteria**, not progress: gates, dependencies, team loading. |
 | [[implementation-gaps]] | Prototype gap register: what the scaffold does vs. what production requires. Code facts only. |
 | [[production-completion-and-live-audit-2026-12-13]] | 2026-12-13 close-out: Wave J closed all 13 partial items, Wave K records five open live-audit follow-ups, schema 32, and the authenticated 22-surface browser sweep (71/71 functional E2E, zero live errors). |
-| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-13: `193` routes / `221` OpenAPI paths / 264 operations, schema **33**, 9 MCP servers / 67 tools; the Mermaid diagram below is the dated 2026-11-29 view. Refresh after any service/port/store change. |
-| [[audit-topology-map]] | Deployment topology: current 2026-12-13 correction (193 routes / 221 paths / schema 33 / 9 MCP servers) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
+| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-13: `193` routes / `221` OpenAPI paths / 264 operations, schema **34**, 9 MCP servers / 67 tools; the Mermaid diagram below is the dated 2026-11-29 view. Refresh after any service/port/store change. |
+| [[audit-topology-map]] | Deployment topology: current 2026-12-13 correction (193 routes / 221 paths / schema 34 / 9 MCP servers) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
 | [[cloudroom-adoption-plan]] | Ordered implementation plan for Cloudroom-mined patterns (S1–S8, all landed 2026-10-17). |
 | [[rea-adoption-plan]] | Updated Kubona × REA improvement report + production plan (R0–R6, all landed 2026-10-17). |
 | [[rea-conflicts-and-remediation]] | Conflicts vs the REA plan (C1–C6) with remediation decisions and landed slices (2026-10-17). |

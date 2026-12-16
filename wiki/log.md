@@ -8268,3 +8268,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | obligation close dual signatures
 - `POST /api/obligations/{id}` owner-key path accepts optional dual Ed25519+ML-DSA-65 proof over obligation-close canonical bytes while preserving legacy Ed25519 verification.
+
+## [2026-12-16] decision | schema 34 manuscript artifact at-rest hybrid encryption
+- Manuscript artifact blobs are now sealed at rest with the persisted hybrid X25519+ML-KEM-768 recipient (`manuscript_artifacts.encoding/kid/plain_size`); legacy plaintext rows remain readable and `kubonad manuscript-export` decrypts using the same recipient key.

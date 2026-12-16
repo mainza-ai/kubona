@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:6b178271-c583-555c-b527-9bd419cbc2b0",
+  "serialNumber": "urn:uuid:3b0cbbef-8c4d-537b-b87f-5a4cd0b99b24",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "467623584722",
+      "version": "7d4a468653f2",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:4676235847229cba2d0ffe7acea83b2f2ab136d03e997bf4bc592678241730fc"
+        "value": "sha256:7d4a468653f23c789d1d0cd7a516c5ff88f11f37b94b581a5796da2311b8d539"
       },
       {
         "name": "kubona:method",
@@ -334,7 +334,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-hybrid-x25519-mlkem768",
       "name": "X25519+ML-KEM-768 hybrid envelope (Kubona crypto)",
-      "description": "pkg/crypto hybrid envelope v1/v2-stream + Python demo: X25519 ECDH + ML-KEM-768 combined via HKDF-SHA384 and transcript-bound info; AES-256-GCM payload with header/AAD binding; used by backup `.kbenv`, hybrid mandates v2 and test vectors. Python handshake remains a deprecated non-production stand-in.",
+      "description": "pkg/crypto hybrid envelope v1/v2-stream + Python demo: X25519 ECDH + ML-KEM-768 combined via HKDF-SHA384 and transcript-bound info; AES-256-GCM payload with header/AAD binding; used by backup `.kbenv`, hybrid mandates v2, experiment export recipient encryption, manuscript artifact at-rest encryption and test vectors. Python handshake remains a deprecated non-production stand-in.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -399,7 +399,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Production pkg/crypto envelope/stream backup encryption is hybrid with kid/alg metadata; Python secure_session is still None in serve_gateway and /mcp is loopback HTTP (deprecated stand-in). Python clients still lack negotiated TLS group telemetry (PQC-EXTRA-06)."
+          "value": "Production pkg/crypto envelope/stream encryption (backups, export sharing, manuscript artifacts at rest) is hybrid with kid/alg metadata; Python secure_session is still None in serve_gateway and /mcp is loopback HTTP (deprecated stand-in). Python clients still lack negotiated TLS group telemetry (PQC-EXTRA-06)."
         }
       ]
     },
@@ -2313,7 +2313,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; live deployment still uses age for legacy compatibility until KUBONA_BACKUP_HYBRID_RECIPIENTS migrated."
+          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys and manuscript artifacts are encrypted at rest with hybrid envelopes; live backup deployment still uses age for legacy compatibility until KUBONA_BACKUP_HYBRID_RECIPIENTS migrated."
         }
       ]
     },

@@ -399,6 +399,9 @@ func NewServer(
 		slog.Warn("[Kubona Core] PQC keypair persistence failed; falling back to ephemeral keypair", "error", err)
 		pqcKey, _ = mandates.GenerateHybridRecipientKeypair()
 	}
+	if pqcKey != nil && pqcKey.Key != nil {
+		l.SetManuscriptArtifactRecipient(pqcKey.Key)
+	}
 	qirComp := qir.NewCompiler()
 
 	fg := fidelity.NewFidelityGate()
@@ -6997,107 +7000,9 @@ func loadOrCreatePQCKeypair(l *ledger.Ledger) (*mandates.HybridRecipientKeypair,
 			path = filepath.Join(filepath.Dir(dbPath), "pqc_recipient_key.bin")
 		}
 	}
-	if path == "" {
-		return mandates.GenerateHybridRecipientKeypair()
-	}
 	production := os.Getenv("KUBONA_ENV") == "production"
 	secretKey := strings.TrimSpace(os.Getenv("KUBONA_SECRET_KEY"))
-	writeStored := func(kp *mandates.HybridRecipientKeypair, seal bool) error {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		payload := kp.MarshalSeed()
-		if seal {
-			sealed, serr := kcrypto.SealSecretString(hex.EncodeToString(payload), "pqc-recipient-key:v1")
-			if serr != nil {
-				return serr
-			}
-			payload = []byte(sealed)
-		}
-		tmp, err := os.CreateTemp(filepath.Dir(path), ".pqc-key-*")
-		if err != nil {
-			return err
-		}
-		tmpName := tmp.Name()
-		if err := tmp.Chmod(0o600); err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmpName)
-			return err
-		}
-		if _, err := tmp.Write(payload); err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmpName)
-			return err
-		}
-		if err := tmp.Close(); err != nil {
-			_ = os.Remove(tmpName)
-			return err
-		}
-		if err := os.Rename(tmpName, path); err != nil {
-			_ = os.Remove(tmpName)
-			return err
-		}
-		return os.Chmod(path, 0o600)
-	}
-	if raw, err := os.ReadFile(path); err == nil {
-		if st, serr := os.Stat(path); serr == nil && st.Mode().Perm()&0o077 != 0 {
-			return nil, fmt.Errorf("persisted PQC keypair %s has unsafe permissions %o (want 0600)", path, st.Mode().Perm())
-		}
-		trimmed := strings.TrimSpace(string(raw))
-		var seedPayload []byte
-		wasSealed := false
-		if strings.HasPrefix(trimmed, "enc:v2:") {
-			wasSealed = true
-			if secretKey == "" {
-				return nil, fmt.Errorf("persisted PQC keypair at %s is sealed but KUBONA_SECRET_KEY is unset", path)
-			}
-			plain, oerr := kcrypto.OpenSecretString(trimmed, "pqc-recipient-key:v1")
-			if oerr != nil {
-				return nil, fmt.Errorf("persisted PQC keypair at %s cannot be unsealed: %w", path, oerr)
-			}
-			decoded, derr := hex.DecodeString(plain)
-			if derr != nil {
-				return nil, fmt.Errorf("persisted PQC keypair at %s has invalid hex payload", path)
-			}
-			seedPayload = decoded
-		} else {
-			if production && secretKey == "" {
-				return nil, fmt.Errorf("unsealed legacy PQC keypair at %s refused in production: set KUBONA_SECRET_KEY for sealed migration", path)
-			}
-			seedPayload = raw
-		}
-		kp, perr := mandates.ParseHybridRecipientKeypair(seedPayload)
-		if perr != nil {
-			return nil, fmt.Errorf("invalid persisted PQC keypair at %s: %w", path, perr)
-		}
-		// Migrate legacy raw / legacy sealed / unsealed-dev formats to the
-		// sealed hybrid v2 format so production state never keeps raw seeds.
-		isHybridFormat := strings.HasPrefix(strings.TrimSpace(string(seedPayload)), mandates.HybridRecipientSeedTag+":")
-		if !isHybridFormat || !wasSealed {
-			if secretKey != "" {
-				if werr := writeStored(kp, true); werr != nil {
-					return nil, fmt.Errorf("persisted PQC keypair migration failed: %w", werr)
-				}
-			} else if production {
-				return nil, fmt.Errorf("persisted PQC keypair at %s requires sealed hybrid migration (set KUBONA_SECRET_KEY)", path)
-			}
-		}
-		return kp, nil
-	} else if !os.IsNotExist(err) {
-		return nil, err
-	}
-	kp, err := mandates.GenerateHybridRecipientKeypair()
-	if err != nil {
-		return nil, err
-	}
-	seal := secretKey != ""
-	if !seal && production {
-		return nil, fmt.Errorf("KUBONA_SECRET_KEY is required in production to seal the PQC recipient key")
-	}
-	if err := writeStored(kp, seal); err != nil {
-		return nil, err
-	}
-	return kp, nil
+	return mandates.LoadOrCreateHybridRecipientKeypair(path, production, secretKey)
 }
 func (s *Server) rehydrateAutoloops() {
 	if s.ledger == nil || s.harnessReg == nil {

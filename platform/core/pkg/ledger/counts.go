@@ -41,6 +41,6 @@ func (l *Ledger) countBy(query string) (map[string]int64, error) {
 
 func (l *Ledger) ManuscriptArtifactBytes() (int64, error) {
 	var n int64
-	err := l.DB().QueryRow(`SELECT COALESCE(SUM(LENGTH(content)), 0) FROM manuscript_artifacts`).Scan(&n)
+	err := l.DB().QueryRow(`SELECT COALESCE(SUM(CASE WHEN encoding = '' THEN LENGTH(content) ELSE plain_size END), 0) FROM manuscript_artifacts`).Scan(&n)
 	return n, err
 }

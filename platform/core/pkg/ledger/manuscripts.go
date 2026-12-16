@@ -14,11 +14,39 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
+
+// ArtifactEncodingHybridEnvelopeV1 marks a manuscript artifact whose stored
+// content BLOB is a JSON kcrypto.Envelope sealed to the configured recipient
+// key. Legacy plaintext rows carry an empty encoding and remain readable.
+const ArtifactEncodingHybridEnvelopeV1 = "kubona.envelope.v1"
+
+// SetManuscriptArtifactRecipient configures the hybrid recipient key used to
+// encrypt newly written manuscript artifacts at rest. A nil key disables
+// encryption for new writes (legacy/development); reads of encrypted rows
+// still require the matching key.
+func (l *Ledger) SetManuscriptArtifactRecipient(key *kcrypto.RecipientKey) {
+	if l == nil {
+		return
+	}
+	l.artifactRecipient = key
+}
+
+func manuscriptArtifactAAD(manuscriptID, name, sha string) map[string]string {
+	return map[string]string{
+		"purpose":       "manuscript-artifact",
+		"manuscript_id": manuscriptID,
+		"name":          name,
+		"sha256":        sha,
+	}
+}
 
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -82,6 +110,9 @@ CREATE TABLE IF NOT EXISTS manuscript_artifacts (
 	sha256 TEXT NOT NULL,
 	content BLOB NOT NULL,
 	created_at TEXT NOT NULL,
+	encoding TEXT NOT NULL DEFAULT '',
+	kid TEXT NOT NULL DEFAULT '',
+	plain_size INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (manuscript_id, name)
 );
 
@@ -624,9 +655,27 @@ func (l *Ledger) ReplaceManuscriptArtifacts(sessionID, id, buildHash string, art
 	now := nowUTC()
 	for name, content := range artifacts {
 		sum := sha256Hex(content)
+		stored := content
+		encoding := ""
+		kid := ""
+		if l.artifactRecipient != nil {
+			env, err := kcrypto.SealEnvelope(content, manuscriptArtifactAAD(id, name, sum),
+				[]kcrypto.RecipientPublic{l.artifactRecipient.Public()})
+			if err != nil {
+				return fmt.Errorf("seal manuscript artifact %q: %w", name, err)
+			}
+			raw, err := json.Marshal(env)
+			if err != nil {
+				return fmt.Errorf("encode manuscript artifact envelope %q: %w", name, err)
+			}
+			stored = raw
+			encoding = ArtifactEncodingHybridEnvelopeV1
+			kid = l.artifactRecipient.Kid
+		}
 		if _, err := tx.Exec(`INSERT INTO manuscript_artifacts
-			(manuscript_id, name, sha256, content, created_at) VALUES (?, ?, ?, ?, ?)`,
-			id, name, sum, content, now); err != nil {
+			(manuscript_id, name, sha256, content, created_at, encoding, kid, plain_size)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, name, sum, stored, now, encoding, kid, len(content)); err != nil {
 			return err
 		}
 	}
@@ -634,7 +683,8 @@ func (l *Ledger) ReplaceManuscriptArtifacts(sessionID, id, buildHash string, art
 }
 
 func (l *Ledger) ListManuscriptArtifacts(manuscriptID string) ([]ManuscriptArtifact, error) {
-	rows, err := l.DB().Query(`SELECT name, sha256, LENGTH(content), created_at
+	rows, err := l.DB().Query(`SELECT name, sha256,
+		CASE WHEN encoding = '' THEN LENGTH(content) ELSE plain_size END, created_at
 		FROM manuscript_artifacts WHERE manuscript_id = ? ORDER BY name`, manuscriptID)
 	if err != nil {
 		return nil, err
@@ -653,7 +703,9 @@ func (l *Ledger) ListManuscriptArtifacts(manuscriptID string) ([]ManuscriptArtif
 
 // GetManuscriptArtifact returns one artifact's bytes and recorded hash. The
 // session/manuscript pair is checked so a caller cannot read another lab's
-// artifact by guessing a name.
+// artifact by guessing a name. Legacy plaintext rows pass through; hybrid
+// envelope rows decrypt against the configured recipient and fail closed on
+// missing/wrong key, AAD mismatch, tamper, or unknown encoding.
 func (l *Ledger) GetManuscriptArtifact(sessionID, manuscriptID, name string) ([]byte, string, error) {
 	var exists int
 	if err := l.DB().QueryRow(`SELECT COUNT(*) FROM manuscripts WHERE session_id = ? AND id = ?`,
@@ -664,19 +716,48 @@ func (l *Ledger) GetManuscriptArtifact(sessionID, manuscriptID, name string) ([]
 		return nil, "", ErrManuscriptNotFound
 	}
 	var content []byte
-	var sum string
-	err := l.DB().QueryRow(`SELECT content, sha256 FROM manuscript_artifacts
-		WHERE manuscript_id = ? AND name = ?`, manuscriptID, name).Scan(&content, &sum)
+	var sum, encoding, kid string
+	err := l.DB().QueryRow(`SELECT content, sha256, encoding, kid FROM manuscript_artifacts
+		WHERE manuscript_id = ? AND name = ?`, manuscriptID, name).Scan(&content, &sum, &encoding, &kid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", ErrManuscriptNotFound
 	}
 	if err != nil {
 		return nil, "", err
 	}
-	if sha256Hex(content) != sum {
+	plain := content
+	switch encoding {
+	case "":
+		// Legacy plaintext row.
+	case ArtifactEncodingHybridEnvelopeV1:
+		if l.artifactRecipient == nil {
+			return nil, "", fmt.Errorf("artifact %q is hybrid-encrypted but no recipient key is configured", name)
+		}
+		if kid != "" && kid != l.artifactRecipient.Kid {
+			return nil, "", fmt.Errorf("artifact %q encrypted for kid %q, recipient is %q", name, kid, l.artifactRecipient.Kid)
+		}
+		var env kcrypto.Envelope
+		if uerr := json.Unmarshal(content, &env); uerr != nil {
+			return nil, "", fmt.Errorf("artifact %q envelope malformed: %w", name, uerr)
+		}
+		wantAAD := manuscriptArtifactAAD(manuscriptID, name, sum)
+		for k, v := range wantAAD {
+			if env.AAD == nil || env.AAD[k] != v {
+				return nil, "", fmt.Errorf("artifact %q envelope AAD mismatch on %s", name, k)
+			}
+		}
+		opened, oerr := kcrypto.OpenEnvelope(&env, l.artifactRecipient)
+		if oerr != nil {
+			return nil, "", fmt.Errorf("artifact %q could not be decrypted: %w", name, oerr)
+		}
+		plain = opened
+	default:
+		return nil, "", fmt.Errorf("artifact %q uses unsupported encoding %q", name, encoding)
+	}
+	if sha256Hex(plain) != sum {
 		return nil, "", fmt.Errorf("artifact %q failed its recorded hash", name)
 	}
-	return content, sum, nil
+	return plain, sum, nil
 }
 
 // SetManuscriptSignoff records a verified signoff. The API verifies the
@@ -997,7 +1078,7 @@ func (l *Ledger) DeleteManuscript(sessionID, id string) error {
 
 func (l *Ledger) ManuscriptArtifactBytesForSession(sessionID string) (int64, error) {
 	var n int64
-	err := l.DB().QueryRow(`SELECT COALESCE(SUM(LENGTH(content)), 0)
+	err := l.DB().QueryRow(`SELECT COALESCE(SUM(CASE WHEN a.encoding = '' THEN LENGTH(a.content) ELSE a.plain_size END), 0)
 		FROM manuscript_artifacts a JOIN manuscripts m ON m.id = a.manuscript_id
 		WHERE m.session_id = ?`, sessionID).Scan(&n)
 	return n, err
@@ -1005,7 +1086,7 @@ func (l *Ledger) ManuscriptArtifactBytesForSession(sessionID string) (int64, err
 
 func (l *Ledger) ManuscriptArtifactBytesForManuscript(manuscriptID string) (int64, error) {
 	var n int64
-	err := l.DB().QueryRow(`SELECT COALESCE(SUM(LENGTH(content)), 0)
+	err := l.DB().QueryRow(`SELECT COALESCE(SUM(CASE WHEN encoding = '' THEN LENGTH(content) ELSE plain_size END), 0)
 		FROM manuscript_artifacts WHERE manuscript_id = ?`, manuscriptID).Scan(&n)
 	return n, err
 }

@@ -63,6 +63,20 @@ exchange (`TLS_X25519`/P-256) or pre-TLS 1.3. An optional `tls-proxy` compose
 profile (digest-pinned Caddy, TLS 1.3 only, loopback ports, operator certs) is
 documented in `docs/local-deployment.md`.
 
+## At-rest manuscript artifacts
+
+Manuscript artifact blobs are sealed at rest with the operator's persistent
+hybrid X25519+ML-KEM-768 recipient key (`KUBONA_PQC_KEY_PATH`, default
+`pqc_recipient_key.bin` beside the ledger; migrated to sealed `enc:v2` in
+production). The schema-34 `manuscript_artifacts` row records
+`encoding=kubona.envelope.v1`, `kid`, and `plain_size`; AAD binds
+`purpose=manuscript-artifact`, manuscript id, artifact name, and plaintext
+SHA-256. Reads transparently decrypt with the matching recipient and refuse
+missing/wrong keys, AAD or ciphertext tamper, unknown encodings, and hash
+mismatch. Legacy plaintext rows remain readable. `kubonad manuscript-export`
+loads the same key (`--pqc-key-path` or `KUBONA_PQC_KEY_PATH`) to decrypt
+artifacts before writing verified evidence.
+
 ## Hybrid backups and durable provenance
 
 - `kubonad envelope keygen --kid KID --key-file PRIV --recipients-file PUB`

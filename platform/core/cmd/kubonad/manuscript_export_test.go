@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
 func TestManuscriptExportWritesVerifiableEvidence(t *testing.T) {
@@ -149,5 +150,59 @@ func TestManuscriptExportWritesVerifiableEvidence(t *testing.T) {
 		if !types[want] {
 			t.Fatalf("credit type %q missing: %+v", want, types)
 		}
+	}
+}
+
+func TestManuscriptExportDecryptsHybridEncryptedArtifacts(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "export-enc.db")
+	keyPath := filepath.Join(dir, "pqc_recipient_key.bin")
+	kp, err := mandates.LoadOrCreateHybridRecipientKeypair(keyPath, false, "")
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	l, err := ledger.OpenLedger(dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	l.SetManuscriptArtifactRecipient(kp.Key)
+	ms := &ledger.Manuscript{ID: "ms-enc", SessionID: "s1", TenantID: "default", Title: "Enc", ContentHash: "h1"}
+	if err := l.CreateManuscript(ms); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	want := []byte("%PDF-1.4 encrypted-at-rest evidence")
+	if err := l.ReplaceManuscriptArtifacts("s1", "ms-enc", "build1", map[string][]byte{"main.pdf": want}); err != nil {
+		t.Fatalf("artifacts: %v", err)
+	}
+	var raw []byte
+	if err := l.DB().QueryRow(`SELECT content FROM manuscript_artifacts WHERE manuscript_id = ? AND name = ?`,
+		"ms-enc", "main.pdf").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "encrypted-at-rest evidence") {
+		t.Fatal("artifact stored as plaintext at rest")
+	}
+	l.Close()
+
+	out := filepath.Join(dir, "out")
+	t.Setenv("KUBONA_PQC_KEY_PATH", keyPath)
+	if code := runManuscriptExport([]string{"--db", dbPath, "--session", "s1", "--out", out}); code != 0 {
+		t.Fatalf("export exit %d", code)
+	}
+	got, err := os.ReadFile(filepath.Join(out, "ms-enc", "artifacts", "main.pdf"))
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("exported artifact = %q (%v)", got, err)
+	}
+	// Without any recipient key, exporting an encrypted artifact must refuse
+	// rather than write an empty or silently skipped artifact.
+	if err := os.Rename(keyPath, keyPath+".off"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_PQC_KEY_PATH", "")
+	if code := runManuscriptExport([]string{"--db", dbPath, "--session", "s1", "--out", filepath.Join(dir, "out2")}); code == 0 {
+		t.Fatal("export without recipient key must fail on encrypted artifacts")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out2", "ms-enc", "artifacts", "main.pdf")); err == nil {
+		t.Fatal("failed export must not leave an artifact file")
 	}
 }

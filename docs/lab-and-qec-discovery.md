@@ -15,7 +15,7 @@ the QEM evidence is in [`error-mitigation.md`](error-mitigation.md).
 | **M3** | `lab_claims`, `lab_disputes` | Bitemporal scientific claims and disputes with deterministic write-time contradiction classification, status-filtered retrieval (no superseded/retracted leakage), and feedback-gated Hindsight lesson promotion/retirement. |
 | **M4** | `lab_tasks`, `lab_board` (ledger events) | Durable leased multi-agent task queue, typed schema-validated Blackboard envelopes, a bounded coordinator cycle with blinded first-pass review and Scribe digest, and W3C `traceparent` propagation into the bridge. |
 
-The current ledger schema is **32** (the M1–M4 tables below were introduced at schema 22; schema 33 adds the claim summary). Ledger migration is fail-closed: a binary
+The current ledger schema is **34** (the M1–M4 tables below were introduced at schema 22; schema 33 added dual signatures and the claim summary; schema 34 adds manuscript-artifact at-rest envelope metadata). Ledger migration is fail-closed: a binary
 refuses to open a database from a newer schema.
 
 ## QEC run store (M1)

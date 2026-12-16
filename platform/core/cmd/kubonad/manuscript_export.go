@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
+	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/prov"
 	"github.com/mainza-ai/kubona/core/pkg/verify"
 )
@@ -31,6 +32,7 @@ func runManuscriptExport(args []string) int {
 	sessionID := fs.String("session", "", "session id to export")
 	outDir := fs.String("out", "", "output directory (absolute)")
 	onlyID := fs.String("id", "", "export one manuscript id (optional)")
+	pqcKeyPath := fs.String("pqc-key-path", "", "hybrid recipient key file for encrypted artifacts (default KUBONA_PQC_KEY_PATH or adjacent pqc_recipient_key.bin)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -52,6 +54,32 @@ func runManuscriptExport(args []string) int {
 		return 1
 	}
 	defer l.Close()
+	keyPath := strings.TrimSpace(*pqcKeyPath)
+	if keyPath == "" {
+		keyPath = strings.TrimSpace(os.Getenv("KUBONA_PQC_KEY_PATH"))
+	}
+	explicitKey := keyPath != ""
+	if keyPath == "" {
+		keyPath = filepath.Join(filepath.Dir(*dbPath), "pqc_recipient_key.bin")
+	}
+	if explicitKey {
+		if _, statErr := os.Stat(keyPath); statErr != nil {
+			fmt.Fprintln(os.Stderr, "error: PQC recipient key file:", statErr)
+			return 1
+		}
+	}
+	if _, statErr := os.Stat(keyPath); statErr == nil {
+		kp, kerr := mandates.LoadHybridRecipientKeypair(keyPath, os.Getenv("KUBONA_ENV") == "production",
+			strings.TrimSpace(os.Getenv("KUBONA_SECRET_KEY")))
+		if kerr != nil {
+			fmt.Fprintln(os.Stderr, "error: load PQC recipient key:", kerr)
+			return 1
+		}
+		l.SetManuscriptArtifactRecipient(kp.Key)
+	} else if !os.IsNotExist(statErr) {
+		fmt.Fprintln(os.Stderr, "error: inspect PQC recipient key:", statErr)
+		return 1
+	}
 
 	ids := []string{}
 	if *onlyID != "" {

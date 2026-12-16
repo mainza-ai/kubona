@@ -12,7 +12,7 @@ sources: [source-frontier-repo-audit-2026]
 > **Current snapshot (2026-12-13, `dca1bda2`).** `mainza-ai/kubona` @
 > `dca1bda2`: **193** HTTP route patterns, **221** OpenAPI paths / **264**
 > operations, **55** Go packages, **8** MCP servers / **64** tools, ledger
-> schema **33** (claim summary; mission/QEC/lab tables from schemas 22–23
+> schema **34** (manuscript artifact at-rest envelopes; mission/QEC/lab tables from schemas 22–23
 > remain), **227** console test files / **1,267** cases. The background lab
 > worker (`/api/ops/lab-worker`) is a new daemon consumer; its queue currently
 > exposes the K-06/K-07 gaps. The Mermaid/ASCII diagram below is the
@@ -161,7 +161,7 @@ flowchart TB
     end
 
     subgraph EDGE["kubonad edge :8080"]
-        API["pkg/api<br/>193 routes (docs/repo-counts.md, 2026-12-13)<br/>bearer + session edge auth, ledger schema 33<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
+        API["pkg/api<br/>193 routes (docs/repo-counts.md, 2026-12-13)<br/>bearer + session edge auth, ledger schema 34<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
         RPC["POST /api/a2a/v1<br/>JSON-RPC: card, status, 402-gated submit<br/>self-signed delegation refused"]
         EV["events/stream SSE<br/>canvas layout persist"]
     end
@@ -209,7 +209,7 @@ flowchart TB
     end
 
     subgraph TRUST["Trust — Go core"]
-        LEDGER["Ledger (schema 33)<br/>SQLite single-writer flock, sealed events<br/>qec_runs · lab_claims/disputes · lab_tasks/Blackboard<br/>per-tenant shards, union reads, replay manifest"]
+        LEDGER["Ledger (schema 34)<br/>SQLite single-writer flock, sealed events<br/>qec_runs · lab_claims/disputes · lab_tasks/Blackboard<br/>per-tenant shards, union reads, replay manifest"]
         TENANT["Tenants = labs<br/>suspend freeze, verifyAdmin choke<br/>reviewer key COMMISSIONED"]
         GRANTS["Grants + mandates<br/>tenant-grants HTTP lifecycle<br/>Go registry = single source of truth"]
         OBL["Obligations queue<br/>open list + close, owner/key auth<br/>bearer never sufficient"]

@@ -11,7 +11,7 @@ a reproducible CI pipeline. See `../wiki/roadmap.md` for the phase plan and
 > **Status (2026-12-13):** generated counts live in `../docs/repo-counts.md`
 > (193 Go route patterns, 55 Go packages, 1,445 Go test functions, 252 Python
 > test files + 10 bridge, 227 console test files / 1,267 cases, 36 Rust tests,
-> 9 MCP servers / 67 tools, ledger schema 33). The 170-item
+> 9 MCP servers / 67 tools, ledger schema 34). The 170-item
 > production-completion program is 165 `[x]` / 5 `[ ]` (Wave K), and the
 > authenticated live browser audit passed 71/71 functional E2E and 22/22
 > surfaces with zero live errors. Hosted CI is authoritative for the pushed
