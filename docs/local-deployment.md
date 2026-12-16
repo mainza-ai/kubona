@@ -125,6 +125,9 @@ docker info --format '{{json .Runtimes}}' | grep runsc
 docker build -f platform/docker/Dockerfile.quantum-runner \
   -t kubona-quantum-runner:1.2.0 platform
 sudo install -d -m 0700 /var/lib/kubona/sandbox
+# Automated host smoke (real sandboxd /health + /v1/run under runsc):
+(cd platform/core && CGO_ENABLED=1 go build -tags sqlite_fts5 -o /tmp/kubonad ./cmd/kubonad)
+KUBONAD_BIN=/tmp/kubonad bash scripts/gvisor-host-smoke.sh
 ```
 
 Run the opt-in profile with a host-visible scratch path (the Docker daemon
