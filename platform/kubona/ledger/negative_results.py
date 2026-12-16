@@ -27,6 +27,11 @@ from typing import Any, List, Optional
 
 UNSIGNED_MODE = "tamper-evident, unsigned"
 SIGNED_MODE = "ed25519-signed"
+DUAL_DOMAIN_PREFIX = "kubona:negative-result-v1:"
+
+
+def dual_domain(mldsa_pubkey_hex: str) -> str:
+    return DUAL_DOMAIN_PREFIX + mldsa_pubkey_hex.strip().lower()
 
 
 class FailureMode(str, enum.Enum):
@@ -76,6 +81,8 @@ class NegativeResultRecord:
     cost_usd: float
     falsification_notes: str
     raw_parameters: List[float] = field(default_factory=list)
+    mldsa_pubkey_hex: Optional[str] = None
+    dual_signature: Optional[dict[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -211,12 +218,28 @@ class NegativeResultsLedger:
                 record_hash = hashlib.sha256(f"{prev}:{content_hash}".encode("utf-8")).hexdigest()
 
                 key = self._check_key(signing_key) if signing_key is not None else self._signing_key
+                mldsa_pub_hex: Optional[str] = None
+                dual_sig: Optional[dict[str, Any]] = None
                 if key is not None:
+                    from kubona.crypto import (
+                        derive_mldsa65_from_ed25519_seed,
+                        ed25519_from_seed,
+                        hexs,
+                        sign_dual,
+                    )
                     from nacl.signing import SigningKey
 
                     sk = SigningKey(key)
                     sig = sk.sign(record_hash.encode("utf-8")).signature.hex()
                     mode, pub = SIGNED_MODE, sk.verify_key.encode().hex()
+                    ed_priv = ed25519_from_seed(key)
+                    ml_priv = derive_mldsa65_from_ed25519_seed(key)
+                    mldsa_pub_hex = hexs(ml_priv.public_key().public_bytes_raw())
+                    kid = "ed25519:" + pub[:16]
+                    dual_sig = sign_dual(
+                        dual_domain(mldsa_pub_hex), record_hash.encode("utf-8"),
+                        kid, ed_priv, ml_priv,
+                    )
                 else:
                     sig, mode, pub = None, UNSIGNED_MODE, None
 
@@ -243,6 +266,8 @@ class NegativeResultsLedger:
                     cost_usd=float(cost_usd),
                     falsification_notes=falsification_notes,
                     raw_parameters=list(raw_parameters or []),
+                    mldsa_pubkey_hex=mldsa_pub_hex,
+                    dual_signature=dual_sig,
                 )
                 with open(self.ledger_path, "a", encoding="utf-8") as f:
                     f.write(json.dumps(rec.to_dict(), sort_keys=True) + "\n")
@@ -315,11 +340,27 @@ class NegativeResultsLedger:
                 return False, f"chain broken at {rec.record_id}: record hash mismatch"
             if rec.signing_mode == SIGNED_MODE:
                 try:
+                    from kubona.crypto import verify_dual_raw, verify_legacy_ed25519, unhex
                     from nacl.signing import VerifyKey
 
-                    VerifyKey(bytes.fromhex(rec.signer_pubkey_hex or "")).verify(
-                        bytes.fromhex(rec.signature_hex or "") + rec.record_hash.encode()
+                    verify_legacy_ed25519(
+                        bytes.fromhex(rec.signer_pubkey_hex or ""),
+                        rec.record_hash.encode("utf-8"),
+                        bytes.fromhex(rec.signature_hex or ""),
                     )
+                    # Legacy Ed25519-signed records have no dual fields and
+                    # remain verifiable; new records require both signatures.
+                    if rec.mldsa_pubkey_hex is not None or rec.dual_signature is not None:
+                        if not rec.mldsa_pubkey_hex or not isinstance(rec.dual_signature, dict):
+                            return False, f"chain broken at {rec.record_id}: incomplete dual signature"
+                        if rec.dual_signature.get("domain") != dual_domain(rec.mldsa_pubkey_hex):
+                            return False, f"chain broken at {rec.record_id}: dual signature domain mismatch"
+                        verify_dual_raw(
+                            rec.dual_signature,
+                            rec.record_hash.encode("utf-8"),
+                            unhex(rec.signer_pubkey_hex or ""),
+                            unhex(rec.mldsa_pubkey_hex),
+                        )
                 except Exception as e:
                     return False, f"chain broken at {rec.record_id}: bad signature ({e})"
             prev = rec.record_hash

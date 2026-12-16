@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:21672f7e-b662-598a-8f75-4659a4f6d415",
+  "serialNumber": "urn:uuid:cbcfe59b-ecc5-589a-970b-05f8a9b6e95f",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "d6b0e6e7e31d",
+      "version": "40eb279f657f",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:d6b0e6e7e31d07dffc76a12e07e8cb57382a2443823efabc147cafaa3d45aed9"
+        "value": "sha256:40eb279f657fdec83cb05f01102d26c4c7a5c73a2ed5daa5ce51d6dd934da10c"
       },
       {
         "name": "kubona:method",
@@ -2367,7 +2367,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."
+          "value": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09); signed negative-result records now carry optional dual Ed25519+ML-DSA-65 signatures with legacy readability."
         }
       ]
     }

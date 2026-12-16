@@ -777,7 +777,7 @@ MATERIALS = [
             "platform/kubona/qec/claims.py:46",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."},
+               "kubona:note": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09); signed negative-result records now carry optional dual Ed25519+ML-DSA-65 signatures with legacy readability."},
     ),
 ]
 
