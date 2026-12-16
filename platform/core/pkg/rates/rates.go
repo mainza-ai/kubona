@@ -10,12 +10,12 @@ package rates
 
 import (
 	"context"
-	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"io"
 	"log/slog"
 	"net/http"
@@ -123,7 +123,7 @@ func init() {
 }
 
 func digest(data []byte) string {
-	sum := sha256.Sum256(data)
+	sum := kcrypto.HashSHA256(data)
 	return hex.EncodeToString(sum[:])
 }
 

@@ -4,9 +4,8 @@ package api
 // tears a citation mark. No model judge is involved.
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 	"testing"
 )
@@ -104,7 +103,7 @@ func TestCheckCitationsHexIDsUnicodeMinusAndTableRow(t *testing.T) {
 }
 
 func TestMissionReportSignatureWithHTMLCharsMatchesUnescapedJSON(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("ed25519.GenerateKey: %v", err)
 	}

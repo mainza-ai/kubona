@@ -1,9 +1,6 @@
 package llm
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -12,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 // Secrets at rest: provider API keys are the only sensitive fields in the
@@ -62,19 +61,11 @@ func sealSecret(plain string) (string, error) {
 		}
 		return plain, nil
 	}
-	block, err := aes.NewCipher(key)
+	nonce, ciphertext, err := kcrypto.SealAEAD(key, []byte(plain), []byte(llmSecretAAD))
 	if err != nil {
 		return "", err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	out := gcm.Seal(nonce, nonce, []byte(plain), []byte(llmSecretAAD))
+	out := append(append([]byte(nil), nonce...), ciphertext...)
 	return sealedPrefix + base64.RawStdEncoding.EncodeToString(out), nil
 }
 
@@ -101,19 +92,11 @@ func openSecret(stored string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid sealed secret encoding: %w", err)
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	if len(raw) < gcm.NonceSize() {
+	const nonceSize = 12
+	if len(raw) < nonceSize {
 		return "", errors.New("sealed secret is truncated")
 	}
-	nonce, ciphertext := raw[:gcm.NonceSize()], raw[gcm.NonceSize():]
-	plain, err := gcm.Open(nil, nonce, ciphertext, aad)
+	plain, err := kcrypto.OpenAEAD(key, raw[:nonceSize], raw[nonceSize:], aad)
 	if err != nil {
 		return "", fmt.Errorf("sealed secret authentication failed: %w", err)
 	}

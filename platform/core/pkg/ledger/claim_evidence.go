@@ -5,9 +5,9 @@ package ledger
 // read, so a verdict can never carry more authority than its links.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 	"time"
 )
@@ -35,7 +35,7 @@ type ClaimEvidence struct {
 // ResultDigest is the canonical digest for a measured result blob. One helper
 // so every producer hashes the same bytes the same way.
 func ResultDigest(result []byte) string {
-	sum := sha256.Sum256(result)
+	sum := kcrypto.HashSHA256(result)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

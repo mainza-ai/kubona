@@ -1,12 +1,12 @@
 package ledger
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 	"time"
 )
@@ -156,7 +156,7 @@ func (l *Ledger) PostBlackboardMessage(env BlackboardEnvelope) (*BlackboardEnvel
 		env.CreatedAt = now
 	}
 	if env.MessageID == "" {
-		h := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", env.SessionID, env.Type, env.Author, env.TargetID, now)))
+		h := kcrypto.HashSHA256([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", env.SessionID, env.Type, env.Author, env.TargetID, now)))
 		env.MessageID = "bb_" + hex.EncodeToString(h[:])[:16]
 	}
 	if env.Body == nil {
@@ -247,7 +247,7 @@ func (l *Ledger) EnqueueLabTask(task LabTask) (*LabTask, error) {
 	}
 	now := formatSortableUTC(time.Now())
 	if task.TaskID == "" {
-		h := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s", task.CampaignID, task.SessionID, task.TaskType, now)))
+		h := kcrypto.HashSHA256([]byte(fmt.Sprintf("%s|%s|%s|%s", task.CampaignID, task.SessionID, task.TaskType, now)))
 		task.TaskID = "task_" + hex.EncodeToString(h[:])[:16]
 	}
 	if task.Payload == nil {

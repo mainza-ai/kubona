@@ -1,13 +1,13 @@
 package jobs
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
@@ -156,7 +156,7 @@ func TestForgedMandateReceiptRefusesAdmission(t *testing.T) {
 	defer cleanup()
 
 	binding := mandates.CanonicalJobBinding("circuit_run", "sess-1", "OPENQASM 2.0;\nqreg q[1];\n")
-	_, priv, err := ed25519.GenerateKey(nil)
+	_, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}

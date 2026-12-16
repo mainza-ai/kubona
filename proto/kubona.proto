@@ -384,6 +384,10 @@ message QuantumSubmitRequest {
   bool session_verified = 12;
   double session_budget_ceiling_usd = 13;
   double session_spent_usd = 14;
+  // Short-lived single-use provider-credential lease issued by Go Core for
+  // this hardware dispatch. The bridge consumes it from the OpenBao broker
+  // (never persisted; fail-closed when the lease is absent/invalid).
+  string provider_lease_id = 15;
 }
 
 message QuantumSubmitResponse {
@@ -403,6 +407,8 @@ message QuantumJobStatusRequest {
   string job_id = 1;
   string caller_session_id = 2;
   string caller_tenant_id = 3;
+  // Fresh short-lived provider lease for any vendor status poll.
+  string provider_lease_id = 4;
 }
 
 message QuantumJobStatusResponse {
@@ -420,6 +426,8 @@ message QuantumCancelRequest {
   string reason = 2;
   string caller_session_id = 3;
   string caller_tenant_id = 4;
+  // Fresh short-lived provider lease for vendor recall.
+  string provider_lease_id = 5;
 }
 
 message QuantumCancelResponse {

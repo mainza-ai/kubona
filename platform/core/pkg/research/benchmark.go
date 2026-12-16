@@ -1,10 +1,10 @@
 package research
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"math/rand"
 	"sort"
 	"strings"
@@ -36,7 +36,7 @@ func GenerateBenchmark(seed int64, n int, templates []string, createdAt time.Tim
 	for i := 0; i < n; i++ {
 		tpl := templates[rng.Intn(len(templates))]
 		params := fmt.Sprintf("seed=%d;i=%d;draw=%d", seed, i, rng.Int63())
-		h := sha256.Sum256([]byte(tpl + "\x00" + params))
+		h := kcrypto.HashSHA256([]byte(tpl + "\x00" + params))
 		out = append(out, BenchmarkInstance{
 			ID:         hex.EncodeToString(h[:8]),
 			Prompt:     strings.ReplaceAll(tpl, "{{draw}}", fmt.Sprintf("%d", rng.Intn(1000))),

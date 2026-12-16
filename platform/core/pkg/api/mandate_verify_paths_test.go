@@ -7,7 +7,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
@@ -51,7 +51,7 @@ func TestMandateVerifyTwoPaths(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201 for /api/tenants, got %d", w.Code)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	if _, err := srv.TenantManager().SetAdminKey("tenant-verify-paths", hex.EncodeToString(adminPub), nil); err != nil {
 		t.Fatalf("admin bootstrap: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestMandateVerifyTwoPaths(t *testing.T) {
 	}
 
 	// 2. Attacker path: valid signature, unattributed key — must refuse.
-	_, attackerPriv, _ := ed25519.GenerateKey(nil)
+	_, attackerPriv, _ := kcrypto.GenerateEd25519Key()
 	attackerMandate, err := mandates.SignMandate(attackerPriv, "tenant-verify-paths", "job-paths", 10.0, expiry)
 	if err != nil {
 		t.Fatalf("sign attacker mandate: %v", err)
@@ -79,7 +79,7 @@ func TestMandateVerifyTwoPaths(t *testing.T) {
 	}
 
 	// 3. Rotation invalidates the old admin key on the admin path.
-	rotPub, rotPriv, _ := ed25519.GenerateKey(nil)
+	rotPub, rotPriv, _ := kcrypto.GenerateEd25519Key()
 	rotPubHex := hex.EncodeToString(rotPub)
 	rotParams := map[string]string{"new_admin_pubkey_hex": rotPubHex}
 	rotHash, err := tenants.ParamsHashOf(rotParams)
@@ -90,7 +90,7 @@ func TestMandateVerifyTwoPaths(t *testing.T) {
 		TenantID: "tenant-verify-paths", Action: "set_admin_key", ParamsHash: rotHash,
 		Expiry: time.Now().UTC().Add(time.Hour), PubkeyHex: hex.EncodeToString(adminPub),
 	}
-	rotSig := ed25519.Sign(adminPriv, rotAct.CanonicalPayload())
+	rotSig := kcrypto.Ed25519Sign(adminPriv, rotAct.CanonicalPayload())
 	rotAct.SignatureHex = hex.EncodeToString(rotSig)
 	if _, err := srv.TenantManager().SetAdminKey("tenant-verify-paths", rotPubHex, rotAct); err != nil {
 		t.Fatalf("admin rotation: %v", err)

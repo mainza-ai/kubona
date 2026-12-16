@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:08602cf3-a0b9-5746-ab2f-61e83a5dc621",
+  "serialNumber": "urn:uuid:188e0c97-eff7-5531-8747-f5d8b27b9506",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "9a0923b50415",
+      "version": "5afe0ca9f74b",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:9a0923b50415dcdeadca4b673e0fe8b78eca275553fa6d200351d93efc0749ad"
+        "value": "sha256:5afe0ca9f74b76e99cbdcc92dcfc72c8efa0b449eb6b861ab22c9d1e0239a89f"
       },
       {
         "name": "kubona:method",
@@ -138,7 +138,7 @@
             "line": 165
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 29
           },
           {
@@ -214,11 +214,11 @@
       "evidence": {
         "occurrences": [
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 21
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 38
           },
           {
@@ -306,11 +306,11 @@
             "line": 7570
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 21
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 38
           }
         ]
@@ -371,11 +371,11 @@
             "line": 122
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 25
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 109
           },
           {
@@ -443,11 +443,11 @@
             "line": 89
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 23
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 81
           },
           {
@@ -493,19 +493,19 @@
       "evidence": {
         "occurrences": [
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 24
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 89
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 95
           },
           {
-            "location": "platform/kubona/security/hybrid_transport.py",
+            "location": "platform/kubona/crypto/hybrid_transport.py",
             "line": 96
           }
         ]
@@ -2192,7 +2192,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Provider boundary: cannot control IBM/Quantinuum/Rigetti TLS; Python bridge OpenSSL version determines client PQ support. Tokens are long-lived static credentials (IBM token etc.), not short-lived scoped per-job credentials where provider supports it. Minimize metadata sent; lease-based short-lived creds are the right pattern."
+          "value": "Provider boundary: cannot control IBM/Quantinuum/Rigetti TLS; Python bridge OpenSSL version determines client PQ support. Hardware QPU dispatch/poll/cancel mint single-use short-lived provider leases bound to tenant/session/provider, stored only in the OpenBao KV-v2 broker and consumed read+delete by the bridge (fail-closed on missing/wrong-scope lease; no env fallback while a lease is active). Minimize metadata sent; no provider keys in job results."
         }
       ]
     },
@@ -2333,7 +2333,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys and manuscript artifacts are encrypted at rest with hybrid envelopes; live backup deployment still uses age for legacy compatibility until KUBONA_BACKUP_HYBRID_RECIPIENTS migrated."
+          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; manuscript artifacts and sensitive manuscript metadata/text fields are encrypted at rest with AAD-bound hybrid envelopes (legacy plaintext readable); backup-loop hybrid precedence verified (existing live age volume is readable until operator sets KUBONA_BACKUP_HYBRID_RECIPIENTS)."
         }
       ]
     },

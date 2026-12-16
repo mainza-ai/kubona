@@ -5,6 +5,8 @@ Qiskit/Aer are NOT hard dependencies — import only when this plugin is used.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 import logging
 import math
@@ -199,8 +201,7 @@ def _snapshot_from_properties(props: Any, backend_name: str) -> dict[str, Any] |
             if "T" in snap["calibrated_at"] and not snap["calibrated_at"].endswith(("Z", "+00:00")) and "+" not in snap["calibrated_at"][10:]:
                 snap["calibrated_at"] += "+00:00"
             snap["version"] = "live-" + snap["calibrated_at"]
-            import hashlib as _hashlib
-            _dig = _hashlib.sha256(f"{backend_name}|{snap['version']}|{snap['calibrated_at']}".encode("utf-8")).hexdigest()[:12]
+            _dig = hash_sha256_hex(f"{backend_name}|{snap['version']}|{snap['calibrated_at']}".encode("utf-8"))[:12]
             snap["snapshot_id"] = f"cal_{_dig}"
             snap["backend"] = backend_name
     if oneq:

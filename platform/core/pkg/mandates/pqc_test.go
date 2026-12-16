@@ -1,9 +1,9 @@
 package mandates
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 	"time"
 )
@@ -16,7 +16,7 @@ func TestHybridSpendMandateEndToEnd(t *testing.T) {
 	}
 
 	// 2. Client generates Ed25519 identity keypair
-	_, clientPriv, err := ed25519.GenerateKey(nil)
+	_, clientPriv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("failed to generate client Ed25519 keypair: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestHybridSpendMandateEndToEnd(t *testing.T) {
 
 func TestHybridSpendMandateTampering(t *testing.T) {
 	serverPQC, _ := GenerateRecipientKeypair()
-	_, clientPriv, _ := ed25519.GenerateKey(nil)
+	_, clientPriv, _ := kcrypto.GenerateEd25519Key()
 	jobHash, _ := ComputeJobHash("test_job", map[string]any{"shots": 1000})
 	mandate, _ := SignMandate(clientPriv, "tenant-beta", jobHash, 10.0, time.Now().UTC().Add(5*time.Minute))
 
@@ -97,7 +97,7 @@ func TestHybridSpendMandateTampering(t *testing.T) {
 func TestHybridSpendMandateRecipientMismatch(t *testing.T) {
 	serverA, _ := GenerateRecipientKeypair()
 	serverB, _ := GenerateRecipientKeypair()
-	_, clientPriv, _ := ed25519.GenerateKey(nil)
+	_, clientPriv, _ := kcrypto.GenerateEd25519Key()
 
 	mandate, _ := SignMandate(clientPriv, "tenant-gamma", "hash123", 10.0, time.Now().UTC().Add(5*time.Minute))
 	hybrid, _ := EncapsulateMandate(serverA.EncapsulationKey, mandate)
@@ -141,7 +141,7 @@ func TestMLKEMCiphertextAndNonceShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, clientPriv, _ := ed25519.GenerateKey(nil)
+	_, clientPriv, _ := kcrypto.GenerateEd25519Key()
 	jobHash, _ := ComputeJobHash("job", map[string]any{"a": 1})
 	mandate, _ := SignMandate(clientPriv, "t", jobHash, 5.0, time.Now().UTC().Add(time.Minute))
 
@@ -178,7 +178,7 @@ func TestMLKEMCiphertextAndNonceShape(t *testing.T) {
 func TestMLKEMWrongKeyDecapsulationFails(t *testing.T) {
 	a, _ := GenerateRecipientKeypair()
 	b, _ := GenerateRecipientKeypair()
-	_, clientPriv, _ := ed25519.GenerateKey(nil)
+	_, clientPriv, _ := kcrypto.GenerateEd25519Key()
 	jobHash, _ := ComputeJobHash("job", map[string]any{"a": 1})
 	mandate, _ := SignMandate(clientPriv, "t", jobHash, 5.0, time.Now().UTC().Add(time.Minute))
 

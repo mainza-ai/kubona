@@ -7,8 +7,9 @@ and first-class negative certificates.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 import uuid
@@ -85,7 +86,7 @@ class ComputationalHypothesis:
             "description": self.description,
         }
         encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
-        return hashlib.sha256(encoded).hexdigest()
+        return hash_sha256_hex(encoded)
 
     def to_dict(self) -> Dict[str, Any]:
         return {

@@ -9,8 +9,9 @@ Non-negotiable rules:
 """
 
 from __future__ import annotations
+from kubona.crypto import new_sha256
 
-import hashlib
+
 import time
 from typing import Any
 
@@ -215,7 +216,7 @@ def prove_distance_milp(
     kind = "proved" if all_optimal else "upper_bound"
 
     # Hash the verified witnesses into the certificate so Gate 1 can audit them
-    h_obj = hashlib.sha256()
+    h_obj = new_sha256()
     if wx is not None:
         h_obj.update(b"X:" + np.asarray(wx, dtype=np.uint8).tobytes())
     if wz is not None:

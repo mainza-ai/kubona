@@ -3,7 +3,6 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -403,7 +403,7 @@ func TestWorkflowCrossTenantAuthorization(t *testing.T) {
 	if code, _, _ := idemPost(t, h, "/api/tenants", map[string]any{"id": "lab-b", "display_name": "Lab B"}); code != http.StatusCreated {
 		t.Fatalf("create tenant B: %d", code)
 	}
-	bPub, bPriv, _ := ed25519.GenerateKey(nil)
+	bPub, bPriv, _ := kcrypto.GenerateEd25519Key()
 	bHex := hex.EncodeToString(bPub)
 	boot, _ := json.Marshal(map[string]any{"tenant_id": "lab-b", "new_admin_pubkey_hex": bHex})
 	bReq := httptest.NewRequest(http.MethodPost, "/api/tenants/admin-key", bytes.NewReader(boot))

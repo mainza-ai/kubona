@@ -7,11 +7,13 @@ get_result, run_zne_job (first mitigation), session_status, close_session.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import math
 import uuid
+from contextvars import ContextVar
 from typing import Any
+
+from kubona.crypto import hash_sha256_hex
 
 from mcp.server.mcpserver import MCPServer
 
@@ -60,6 +62,8 @@ _TWO_QUBIT_GATES = TWO_Q_GATES
 # rule trusted the string, so any misconfigured provider bypassed export
 # control. When adding a simulator provider, list it here AND in the
 # modality set above (two lists, one documented update).
+_CALL_PROVIDER_LEASE: ContextVar[str] = ContextVar("kubona_call_provider_lease", default="")
+
 _LOCAL_ONLY_PROVIDERS = frozenset({"local-simulator", "qiskit-aer-simulator"})
 
 # Implicit sessions are capped here (W0.16): a caller-supplied ceiling on an
@@ -120,8 +124,8 @@ def _fidelity_gate(capability, circuit) -> dict:
             verdict["rejection_reason"] = (
                 f"fidelity gate recommends {v.recommended_action}: resubmit explicitly "
                 "with mitigation — never applied silently")
-    verdict["fidelity_receipt"] = hashlib.sha256(
-        json.dumps(verdict, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    verdict["fidelity_receipt"] = hash_sha256_hex(
+        json.dumps(verdict, sort_keys=True, default=str).encode())[:16]
     return verdict
 
 
@@ -374,9 +378,9 @@ def _submit_packet_builder(*, tool: str, principal, args: dict) -> dict | None:
             if backend != "leap":
                 return None  # tool refuses the backend precisely
             estimate = capability.cost_estimate(n_samples)
-            program_hash = hashlib.sha256(
+            program_hash = hash_sha256_hex(
                 json.dumps(a.get("qubo_matrix", ""), sort_keys=True, default=str).encode()
-            ).hexdigest()[:16]
+            )[:16]
             qubits = 0
             shots = n_samples
         else:
@@ -553,9 +557,9 @@ def submit_qubo_job(qubo_matrix: list[list[float]] | str, n_samples: int = 64,
             "provider": provider,
             "backend": "local",
         }
-        fidelity["fidelity_receipt"] = hashlib.sha256(
+        fidelity["fidelity_receipt"] = hash_sha256_hex(
             json.dumps(fidelity, sort_keys=True, default=str).encode()
-        ).hexdigest()[:16]
+        )[:16]
     else:
         try:
             estimate = capability.cost_estimate(n_samples)
@@ -577,7 +581,7 @@ def submit_qubo_job(qubo_matrix: list[list[float]] | str, n_samples: int = 64,
 
     exec_plugin = get_provider(provider)
     qubo_canonical = json.dumps([[float(v) for v in row] for row in Q.tolist()], separators=(",", ":"))
-    qubo_hash = hashlib.sha256(qubo_canonical.encode()).hexdigest()[:16]
+    qubo_hash = hash_sha256_hex(qubo_canonical.encode())[:16]
 
     if estimate_only:
         return {"ok": True, "estimate_only": True, "session_id": session_id,
@@ -717,6 +721,7 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
     sessions (owner=sub, tenant in meta); an explicit session_id the caller
     does not own refuses with the unknown-session envelope (no oracle).
     """
+    provider_lease_id = _CALL_PROVIDER_LEASE.get()
     capability = load_provider(provider)
     if getattr(capability.modality, "value", str(capability.modality)) == "annealing":
         stripped = (circuit_qasm or "").strip()
@@ -820,7 +825,9 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
     exec_plugin = get_provider(provider)  # ProviderError if data-only
     if provider == "ibm-qiskit":
         try:
-            plan = exec_plugin.vendor_plan()
+            from kubona.secrets import provider_lease
+            with provider_lease(provider, provider_lease_id or ""):
+                plan = exec_plugin.vendor_plan()
         except Exception:
             plan = None
         if plan and plan.get("free"):
@@ -916,6 +923,7 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
         circuit_hash=circuit_hash, circuit_qasm=circuit_qasm,
         shots=shots, seed=seed, estimate=pf["estimate"],
         reserved_usd=0.0 if spend_prepaid else cost,
+        provider_lease_id=provider_lease_id or "",
     )
     job_id = job.job_id
     if not created:
@@ -945,6 +953,8 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
 
     pinned: dict[str, str | None] = {"id": None}
 
+    job_lease_id = str((getattr(job, "meta", None) or {}).get("provider_lease_id") or provider_lease_id or "")
+
     def _run() -> dict[str, Any]:
         # Pin the vendor job id into job meta the moment hardware accepts
         # the submission (before results arrive) so later recall knows
@@ -957,17 +967,20 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
         # immediately once the vendor accepts the submission; status is then
         # polled via poll_hardware_job on get_job_status / get_result.
         import inspect
+        from kubona.secrets import provider_lease
+
         try:
-            try:
-                sig = inspect.signature(exec_plugin.submit)
-                if "wait_for_result" in sig.parameters:
-                    return exec_plugin.submit(
-                        circuit, shots, seed=seed, on_hardware_job=_pin,
-                        wait_for_result=bool(wait),
-                    )
-            except (TypeError, ValueError):
-                pass
-            return exec_plugin.submit(circuit, shots, seed=seed, on_hardware_job=_pin)
+            with provider_lease(provider, job_lease_id):
+                try:
+                    sig = inspect.signature(exec_plugin.submit)
+                    if "wait_for_result" in sig.parameters:
+                        return exec_plugin.submit(
+                            circuit, shots, seed=seed, on_hardware_job=_pin,
+                            wait_for_result=bool(wait),
+                        )
+                except (TypeError, ValueError):
+                    pass
+                return exec_plugin.submit(circuit, shots, seed=seed, on_hardware_job=_pin)
         except Exception as e:
             # Pre-vendor refusal (missing credential/SDK, routing, provider
             # error) never bought QPU time: return the reservation. Once a
@@ -1028,6 +1041,16 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
     if wait_note is not None:
         out["note"] = wait_note
     return out
+
+
+def submit_job_with_provider_lease(*args, provider_lease_id: str = "", **kwargs) -> dict:
+    """Internal bridge entry: bind a short-lived provider lease to submit_job
+    without adding a lease-id parameter to the MCP-exposed tool schema."""
+    token = _CALL_PROVIDER_LEASE.set(provider_lease_id or "")
+    try:
+        return submit_job(*args, **kwargs)
+    finally:
+        _CALL_PROVIDER_LEASE.reset(token)
 
 
 def _refresh_deferred_hardware_job(job):

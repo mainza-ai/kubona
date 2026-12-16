@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/verify"
@@ -41,7 +41,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 				}
 			}
 			if qasm, ok := params["qasm"].(string); ok && strings.TrimSpace(qasm) != "" {
-				sum := sha256.Sum256([]byte(qasm))
+				sum := kcrypto.HashSHA256([]byte(qasm))
 				row["circuit_sha256"] = hex.EncodeToString(sum[:])
 				row["qasm_bytes"] = len(qasm)
 				lines, twoQ := summarizeQASMLines(qasm)
@@ -53,7 +53,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 				}
 			}
 			if fq, ok := params["fidelity_qasm"].(string); ok && strings.TrimSpace(fq) != "" {
-				sum := sha256.Sum256([]byte(fq))
+				sum := kcrypto.HashSHA256([]byte(fq))
 				row["fidelity_circuit_sha256"] = hex.EncodeToString(sum[:])
 			}
 			if theta, ok := params["theta"].([]any); ok && len(theta) > 0 {
@@ -74,7 +74,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 					if strings.TrimSpace(q) == "" {
 						continue
 					}
-					sum := sha256.Sum256([]byte(q))
+					sum := kcrypto.HashSHA256([]byte(q))
 					shas = append(shas, hex.EncodeToString(sum[:]))
 				}
 				if len(shas) > 0 {
@@ -93,7 +93,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 			if _, hasSHA := row["circuit_sha256"]; !hasSHA {
 				for _, qk := range []string{"ansatz_qasm", "circuit_qasm", "qasm", "transpiled_qasm"} {
 					if qasm, ok := res[qk].(string); ok && strings.TrimSpace(qasm) != "" {
-						sum := sha256.Sum256([]byte(qasm))
+						sum := kcrypto.HashSHA256([]byte(qasm))
 						row["circuit_sha256"] = hex.EncodeToString(sum[:])
 						row["qasm_bytes"] = len(qasm)
 						lines, twoQ := summarizeQASMLines(qasm)
@@ -149,7 +149,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 			countsByTerm, _ := res["counts_by_term"].(map[string]any)
 			if len(countsMap) > 0 {
 				rawCounts, _ := json.Marshal(countsMap)
-				sum := sha256.Sum256(rawCounts)
+				sum := kcrypto.HashSHA256(rawCounts)
 				row["counts_sha256"] = hex.EncodeToString(sum[:])
 				row["counts_unique_bitstrings"] = len(countsMap)
 				row["top_k_counts"] = topKCounts(countsMap, 8)
@@ -169,7 +169,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 				// must not be reported as `counts_unique_bitstrings` or fed to
 				// topKCounts (which would silently return an empty list).
 				rawCounts, _ := json.Marshal(countsByTerm)
-				sum := sha256.Sum256(rawCounts)
+				sum := kcrypto.HashSHA256(rawCounts)
 				row["counts_sha256"] = hex.EncodeToString(sum[:])
 				row["counts_terms"] = len(countsByTerm)
 				row["counts_status"] = "retained"
@@ -839,7 +839,7 @@ func (s *Server) attachSupplementArtifacts(sessionID string, ms *ledger.Manuscri
 
 	artIndex := make(map[string]string, len(artifacts))
 	for name, data := range artifacts {
-		sum := sha256.Sum256(data)
+		sum := kcrypto.HashSHA256(data)
 		artIndex[name] = hex.EncodeToString(sum[:])
 	}
 	// Count the bibliography entries actually emitted into main.bbl. The
@@ -1115,7 +1115,7 @@ func countsArtifactMeta(stagedPath string, artifacts map[string][]byte) (string,
 	if !ok || len(raw) == 0 {
 		return encoding, ""
 	}
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	return encoding, hex.EncodeToString(sum[:])
 }
 

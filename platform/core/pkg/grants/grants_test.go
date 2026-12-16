@@ -1,19 +1,18 @@
 package grants
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	_ "github.com/mattn/go-sqlite3"
 )
 
 func testKeys(t *testing.T) (privHex, pubHex, didStr string) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}

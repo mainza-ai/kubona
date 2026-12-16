@@ -1,8 +1,6 @@
 package tenants
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -47,7 +45,7 @@ const DefaultTenantID = "default"
 // key (first 64 bits of its SHA-256). Stable per key, compact in ledger
 // payloads and audit trails; not a secret (public keys are public).
 func Fingerprint(pubkeyHex string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(pubkeyHex))))
+	sum := kcrypto.HashSHA256([]byte(strings.ToLower(strings.TrimSpace(pubkeyHex))))
 	return hex.EncodeToString(sum[:])[:16]
 }
 
@@ -99,13 +97,13 @@ func ParamsHashOf(params any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(data)
+	sum := kcrypto.HashSHA256(data)
 	return hex.EncodeToString(sum[:]), nil
 }
 
 type Manager struct {
 	ledger *ledger.Ledger
-	signer ed25519.PrivateKey
+	signer kcrypto.Ed25519PrivateKey
 }
 
 func NewManager(l *ledger.Ledger) *Manager {
@@ -114,8 +112,8 @@ func NewManager(l *ledger.Ledger) *Manager {
 
 // SetSigner configures the Ed25519 signing key used for commit-class ledger
 // events emitted by the tenant manager (grant_issued, grant_revoked — D-01).
-func (m *Manager) SetSigner(priv ed25519.PrivateKey) {
-	if len(priv) == ed25519.PrivateKeySize {
+func (m *Manager) SetSigner(priv kcrypto.Ed25519PrivateKey) {
+	if len(priv) == kcrypto.Ed25519PrivateKeySize {
 		m.signer = priv
 	}
 }
@@ -202,14 +200,14 @@ func (m *Manager) verifyAdmin(action *AdminAction) (*Tenant, error) {
 		return nil, ErrActionExpired
 	}
 	pubBytes, err := hex.DecodeString(action.PubkeyHex)
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+	if err != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize {
 		return nil, fmt.Errorf("invalid admin public key")
 	}
 	sigBytes, err := hex.DecodeString(action.SignatureHex)
-	if err != nil || len(sigBytes) != ed25519.SignatureSize {
+	if err != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 		return nil, fmt.Errorf("invalid admin signature format")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), action.CanonicalPayload(), sigBytes) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubBytes), action.CanonicalPayload(), sigBytes) {
 		return nil, fmt.Errorf("admin signature verification failed")
 	}
 	if err := verifyAdminDual(action, pubBytes); err != nil {
@@ -238,7 +236,7 @@ func (m *Manager) recordAdminActionReplay(action *AdminAction) error {
 	)`)
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	_, _ = db.Exec(`DELETE FROM admin_action_replays WHERE expires_at < ?`, nowStr)
-	sum := sha256.Sum256([]byte(strings.Join([]string{
+	sum := kcrypto.HashSHA256([]byte(strings.Join([]string{
 		action.TenantID, action.Action, action.ParamsHash,
 		action.Expiry.UTC().Format(time.RFC3339), strings.ToLower(strings.TrimSpace(action.SignatureHex)),
 	}, "|")))
@@ -272,8 +270,8 @@ func (m *Manager) SetAdminKey(tenantID, newPubkeyHex string, action *AdminAction
 	}
 	newPubkeyHex = strings.TrimSpace(newPubkeyHex)
 	rawPub, err := hex.DecodeString(newPubkeyHex)
-	if err != nil || len(rawPub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("invalid pubkey hex: expected %d-byte Ed25519 public key", ed25519.PublicKeySize)
+	if err != nil || len(rawPub) != kcrypto.Ed25519PublicKeySize {
+		return nil, fmt.Errorf("invalid pubkey hex: expected %d-byte Ed25519 public key", kcrypto.Ed25519PublicKeySize)
 	}
 	if t.AdminPubkeyHex == "" {
 		// Bootstrap: atomic first-write-wins, sealed in the ledger.

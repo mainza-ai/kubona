@@ -2,9 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -15,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -343,12 +341,12 @@ func TestWave0MissionIsolationAndSignatureVerification(t *testing.T) {
 	}
 
 	// Client-supplied report (even with a valid Ed25519 signature) must be rejected with 400 (P0.1/P0.2).
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	t.Setenv("KUBONA_REVIEWER_PUBKEY_HEX", hex.EncodeToString(pub))
 	bodyMap := map[string]any{"summary": "verified run", "steps_completed": 2}
 	material, _ := json.Marshal(bodyMap)
-	sum := sha256.Sum256(material)
-	sig := ed25519.Sign(priv, material)
+	sum := kcrypto.HashSHA256(material)
+	sig := kcrypto.Ed25519Sign(priv, material)
 	bodyMap["report_sha256"] = hex.EncodeToString(sum[:])
 	bodyMap["signed"] = true
 	bodyMap["signature_hex"] = hex.EncodeToString(sig)

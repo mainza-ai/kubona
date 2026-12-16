@@ -98,6 +98,21 @@ mismatch. Legacy plaintext rows remain readable. `kubonad manuscript-export`
 loads the same key (`--pqc-key-path` or `KUBONA_PQC_KEY_PATH`) to decrypt
 artifacts before writing verified evidence.
 
+## Manuscript metadata and sensitive text at rest
+
+The same persistent hybrid recipient key seals sensitive manuscript text
+fields at rest: manuscript title/abstract/review/campaign/evidence/authors/
+figures/verification metadata, section titles and LaTeX, citation text,
+review records (reviewer/recommendation/evidence), and annotation author/
+anchor/body. Stored TEXT values carry the `kubona.envelope.v1:` prefix
+followed by the JSON hybrid envelope; AAD binds
+`purpose=manuscript-field`, manuscript id, and the exact field path (for
+example `section:<slug>:latex`, `review:<id>:reviewer`). Legacy plaintext
+fields remain readable, while missing/wrong keys, AAD/ciphertext tamper and
+malformed envelopes fail closed. Listing/detail/export transparently decrypt,
+and verification outcome metrics use the ledger's decrypted report reader
+instead of scanning raw SQLite text.
+
 ## Keyring live signing keys and rotation
 
 `kubonad keyring add-ed25519 --path KEYRING --kid KID --purpose reviewer --owner OPS [--rotate-old OLD] [--from-env VAR]`
@@ -153,6 +168,25 @@ witness anchor, derives the consistency proof locally when growing, submits
 the checkpoint, and verifies the dual-signed receipt against the pinned
 witness key (wrong/unpinned keys and tampered receipts refuse).
 
+## Short-lived QPU provider credential leases
+
+For hardware QPU dispatch, Go Core (`POST /api/quantum/jobs`, status polls and
+cancel) mints a single-use short-lived lease bound to tenant, session and
+`provider:<provider>` when the provider credential is present in
+`KUBONA_IBM_QISKIT_TOKEN`/`KUBONA_QUANTINUUM_API_KEY`/`KUBONA_RIGETTI_QCS_TOKEN`/
+`KUBONA_IONQ_API_KEY`/`KUBONA_DWAVE_ANNEALING_LEAP_TOKEN` and the OpenBao
+KV-v2 lease broker (`KUBONA_OPENBAO_*`) is configured. The secret is stored
+only in OpenBao; the bridge receives the lease id (never persisted in job
+results), consumes it read+delete, caches the short-lived value in process
+memory only for the lease TTL/cache window, and fails closed instead of
+falling back to static env credentials if consumption fails or the lease
+scope/provider mismatches. Set `KUBONA_PROVIDER_LEASE_TTL_SECONDS`
+(default 120, 10–600s), `KUBONA_PROVIDER_LEASE_CACHE_SECONDS` (bridge,
+default 120), and `KUBONA_REQUIRE_PROVIDER_LEASES=1` to refuse hardware
+dispatch when no broker is configured. Refused/replayed/dry-run requests
+release the lease; status/cancel leases are released after the synchronous
+RPC; unconsumed leases expire at TTL.
+
 ## Hybrid backups and durable provenance
 
 - `kubonad envelope keygen --kid KID --key-file PRIV --recipients-file PUB`
@@ -193,7 +227,7 @@ witness key (wrong/unpinned keys and tampered receipts refuse).
   optional dual Ed25519+ML-DSA-65 envelopes
   (domain-bound to the ML-DSA public key); legacy Ed25519-only records remain
   verifiable. Python outbound clients emit TLS version/cipher/downgrade
-  telemetry through `kubona.tls_telemetry` (group when the runtime exposes it).
+  telemetry through `kubona.tls_telemetry` (version/cipher/downgrade always; negotiated group via `get_negotiated_group()` or Python 3.15 `group()` when the runtime exposes it; Python 3.11 stdlib has no getter).
 - Static `KUBONA_API_TOKEN` is refused in production unless
   `KUBONA_ALLOW_STATIC_API_TOKEN=1` is set as explicit break-glass; prefer
   session login or opaque `kbt_` agent tokens.

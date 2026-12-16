@@ -1,9 +1,9 @@
 package research
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,7 +121,7 @@ func VerifyManifest(m ReproductionManifest, root string) (ReproductionReport, er
 		if err != nil {
 			return ReproductionReport{}, err
 		}
-		sum := sha256.Sum256(data)
+		sum := kcrypto.HashSHA256(data)
 		if hex.EncodeToString(sum[:]) != want {
 			rep.Match = false
 			rep.Mismatched = append(rep.Mismatched, rel)

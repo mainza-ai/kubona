@@ -19,8 +19,9 @@ checked-in vectors in platform/contracts/evidence-vectors.json pin both):
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 from typing import Any
@@ -73,7 +74,7 @@ def build(
         "raw_result": raw_result,
         "tenant_id": tenant_id,
     }
-    digest = hashlib.sha256(canonical_bytes(body)).hexdigest()
+    digest = hash_sha256_hex(canonical_bytes(body))
     return {"evidence_id": f"ev_{digest}", **body}
 
 

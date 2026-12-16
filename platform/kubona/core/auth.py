@@ -5,10 +5,10 @@ Decouples identity and authentication types from the MCP namespace.
 
 from __future__ import annotations
 
-import hmac
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from kubona.crypto import hmac_compare
 from kubona.config import is_production
 
 
@@ -68,7 +68,7 @@ class DevAuthProvider(AuthProvider):
     def verify(self, token: str) -> Principal:
         if is_production():
             raise AuthError("dev auth is disabled in production: wire the OAuth2 issuer")
-        if not hmac.compare_digest(token or "", self._token):
+        if not hmac_compare(token or "", self._token):
             raise AuthError("invalid or missing token (dev auth: use 'dev-token')")
         return Principal(sub=self._sub, role=self._role, scopes=self._scopes,
                          tenant=self._tenant)

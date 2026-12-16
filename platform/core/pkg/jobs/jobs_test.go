@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -13,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/qir"
@@ -146,7 +145,7 @@ func pollJob(t *testing.T, r *Runner, id string) *Job {
 // refusals below exercise the crypto-bound fields, not bare strings.
 func seedSignedMandateReceipt(t *testing.T, l *ledger.Ledger, sessionID, entryHash, tenantID, jobHash string, budget float64) {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(nil)
+	_, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
@@ -453,7 +452,7 @@ func TestAdmissionQPUNeedsMandateReceipt(t *testing.T) {
 func TestHardwareExperimentRequiresParentMandateAndSettlesOnce(t *testing.T) {
 	r, cleanup := setupRunner(t, &fakeBridge{})
 	defer cleanup()
-	_, signer, _ := ed25519.GenerateKey(nil)
+	_, signer, _ := kcrypto.GenerateEd25519Key()
 	r.SetResultSigner(signer)
 
 	p := HardwareExperimentParams{
@@ -1503,14 +1502,14 @@ func TestExperimentResultVersionGate(t *testing.T) {
 }
 
 func TestLoadResultSigningKeyPrefersConfiguredKey(t *testing.T) {
-	_, key, _ := ed25519.GenerateKey(nil)
+	_, key, _ := kcrypto.GenerateEd25519Key()
 	t.Setenv("KUBONA_RESULT_SIGNING_KEY_HEX", hex.EncodeToString(key))
 	t.Setenv("KUBONA_REVIEWER_PRIVKEY_HEX", "")
 	got, ok := LoadResultSigningKey()
-	if !ok || len(got) != ed25519.PrivateKeySize {
+	if !ok || len(got) != kcrypto.Ed25519PrivateKeySize {
 		t.Fatal("configured result signing key was not loaded")
 	}
-	if string(got.Public().(ed25519.PublicKey)) != string(key.Public().(ed25519.PublicKey)) {
+	if string(got.Public().(kcrypto.Ed25519PublicKey)) != string(key.Public().(kcrypto.Ed25519PublicKey)) {
 		t.Fatal("loaded signing key does not match configured key")
 	}
 	t.Setenv("KUBONA_RESULT_SIGNING_KEY_HEX", "not-hex")
@@ -1569,7 +1568,7 @@ func TestHardwareExperimentH2OAndSpinExactValidation(t *testing.T) {
 func TestHardwareJobCanDrawParentRunAllowance(t *testing.T) {
 	r, cleanup := setupRunner(t, &fakeBridge{})
 	defer cleanup()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1582,7 +1581,7 @@ func TestHardwareJobCanDrawParentRunAllowance(t *testing.T) {
 	}
 	canonical, _ := scope.Canonical()
 	digest, _ := ledger.CanonicalHash(scope)
-	sig := ed25519.Sign(priv, canonical)
+	sig := kcrypto.Ed25519Sign(priv, canonical)
 	a, err := r.ledger.MintRunAllowance(ledger.RunAllowance{
 		ID: "ra-hw-1", TenantID: "default", SessionID: "sess-1", Nonce: "n",
 		SignerPubkeyHex: hex.EncodeToString(pub), SignatureHex: hex.EncodeToString(sig),
@@ -1638,7 +1637,7 @@ func TestPesStreamForwardsProgressEvents(t *testing.T) {
 func TestAdmissionRejectsTamperedRunAllowance(t *testing.T) {
 	r, cleanup := setupRunner(t, &fakeBridge{})
 	defer cleanup()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1651,7 +1650,7 @@ func TestAdmissionRejectsTamperedRunAllowance(t *testing.T) {
 	}
 	canonical, _ := scope.Canonical()
 	digest, _ := ledger.CanonicalHash(scope)
-	sig := ed25519.Sign(priv, canonical)
+	sig := kcrypto.Ed25519Sign(priv, canonical)
 	a, err := r.ledger.MintRunAllowance(ledger.RunAllowance{
 		ID: "ra-tamper-1", TenantID: "default", SessionID: "sess-1", Nonce: "n-tamper",
 		SignerPubkeyHex: hex.EncodeToString(pub), SignatureHex: hex.EncodeToString(sig),

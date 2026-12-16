@@ -1,18 +1,17 @@
 package mandates_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"math"
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
 func TestSpendMandateVerification(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("failed to generate keypair: %v", err)
 	}
@@ -65,8 +64,8 @@ func TestCrossLanguageMandateVector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode seed: %v", err)
 	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	pub := priv.Public().(ed25519.PublicKey)
+	priv := kcrypto.NewEd25519PrivateKeyFromSeed(seed)
+	pub := priv.Public().(kcrypto.Ed25519PublicKey)
 	if hex.EncodeToString(pub) != "c99aff667c7578056bd7d4590df92bf2ae108a6a7f33dd52384a83bf325f0269" {
 		t.Fatalf("key derivation mismatch: noble pubkey != Go pubkey: %x", pub)
 	}
@@ -112,7 +111,7 @@ func TestCanonicalJobBindingVector(t *testing.T) {
 }
 
 func TestVerifyRefusesSignedUnboundMandate(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, priv, _ := kcrypto.GenerateEd25519Key()
 	m, err := mandates.SignMandate(priv, "", "job", 1, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +136,7 @@ func TestVerifyRefusesSignedUnboundMandate(t *testing.T) {
 // "signature forged or corrupt" because the mint signed truncated time
 // but shipped nanos.
 func TestSignMandateTruncatesFractionalExpiry(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}

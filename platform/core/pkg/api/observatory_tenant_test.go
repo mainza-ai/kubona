@@ -11,8 +11,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -23,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -52,7 +51,7 @@ func setupObservatoryDrill(t *testing.T) (*api.Server, *ledger.Ledger, *session.
 }
 
 // mockAtlas serves the webhook JWKS and one operation. Returns its base URL.
-func mockAtlas(t *testing.T, pub ed25519.PublicKey, opID string) *httptest.Server {
+func mockAtlas(t *testing.T, pub kcrypto.Ed25519PublicKey, opID string) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/jwks.json", func(w http.ResponseWriter, r *http.Request) {
@@ -74,11 +73,11 @@ func mockAtlas(t *testing.T, pub ed25519.PublicKey, opID string) *httptest.Serve
 	return ts
 }
 
-func deliverAtlasEvent(t *testing.T, h http.Handler, priv ed25519.PrivateKey, id string, body []byte) map[string]any {
+func deliverAtlasEvent(t *testing.T, h http.Handler, priv kcrypto.Ed25519PrivateKey, id string, body []byte) map[string]any {
 	t.Helper()
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
 	signed := fmt.Sprintf("%s.%s.", id, ts)
-	sig := ed25519.Sign(priv, append([]byte(signed), body...))
+	sig := kcrypto.Ed25519Sign(priv, append([]byte(signed), body...))
 	req := httptest.NewRequest(http.MethodPost, "/api/observatory/webhooks", bytes.NewReader(body))
 	req.Header.Set("webhook-id", id)
 	req.Header.Set("webhook-timestamp", ts)
@@ -96,7 +95,7 @@ func deliverAtlasEvent(t *testing.T, h http.Handler, priv ed25519.PrivateKey, id
 func TestObservatoryFailureRefundsOnce(t *testing.T) {
 	srv, l, sm, cleanup := setupObservatoryDrill(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	mockAtlas(t, pub, a03FailOpID)
 	drillTenant(t, srv, "lab-a")
 	_ = drillLogin(t, srv, "lab-a")
@@ -148,7 +147,7 @@ func TestObservatoryFailureRefundsOnce(t *testing.T) {
 func TestObservatoryStatusTenantBound(t *testing.T) {
 	srv, l, _, cleanup := setupObservatoryDrill(t)
 	defer cleanup()
-	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	pub, _, _ := kcrypto.GenerateEd25519Key()
 	mockAtlas(t, pub, a03StatusOpID)
 	drillTenant(t, srv, "lab-a")
 	drillTenant(t, srv, "lab-b")

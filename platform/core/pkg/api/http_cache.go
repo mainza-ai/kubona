@@ -1,9 +1,9 @@
 package api
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"net/http"
 )
 
@@ -16,7 +16,7 @@ func writeJSONCached(w http.ResponseWriter, r *http.Request, status int, data an
 		WriteAPIError(w, "internal", err.Error(), nil)
 		return
 	}
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, max-age=30")

@@ -1,11 +1,10 @@
 package ledger
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"strings"
 )
@@ -48,7 +47,7 @@ var CommitEventTypes = map[string]bool{
 // sha256 second preimage (infeasible), and session/event-type fields come
 // from constrained vocabularies in practice.
 func chainDigestBytes(prevHash, sessionID, eventType, payload string) [32]byte {
-	return sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s", prevHash, sessionID, eventType, payload)))
+	return kcrypto.HashSHA256([]byte(fmt.Sprintf("%s|%s|%s|%s", prevHash, sessionID, eventType, payload)))
 }
 
 // ChainDigest is the exported, single-source v1 digest used by import
@@ -92,8 +91,8 @@ func canonicalPayload(payload []byte) []byte {
 // canonical-payload hash. A DB writer can no longer relabel or move an event
 // without breaking the chain.
 func chainDigestBytesV2(prevHash, sessionID, tenantID, confLabel, timestamp, eventType string, payload []byte) [32]byte {
-	inner := sha256.Sum256(canonicalPayload(payload))
-	return sha256.Sum256([]byte(fmt.Sprintf("kubona-ledger-v2|%s|%s|%s|%s|%s|%s|%x",
+	inner := kcrypto.HashSHA256(canonicalPayload(payload))
+	return kcrypto.HashSHA256([]byte(fmt.Sprintf("kubona-ledger-v2|%s|%s|%s|%s|%s|%s|%x",
 		prevHash, sessionID, tenantID, confLabel, timestamp, eventType, inner[:])))
 }
 
@@ -212,23 +211,23 @@ func (l *Ledger) verifyChain(sessionID string, trusted []string) ([]ChainFault, 
 			pubBytes, err1 := hex.DecodeString(ev.SignerPubkey)
 			sigBytes, err2 := hex.DecodeString(ev.Signature)
 			switch {
-			case err1 != nil || len(pubBytes) != ed25519.PublicKeySize:
+			case err1 != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize:
 				faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 					Kind: "signature", Detail: "unparseable signer public key"})
 			case len(trusted) > 0 && !containsSigner(trusted, ev.SignerPubkey):
 				faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 					Kind: "signature", Detail: "signer is not in the configured trust anchors"})
-			case err2 != nil || len(sigBytes) != ed25519.SignatureSize:
+			case err2 != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize:
 				faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 					Kind: "signature", Detail: "unparseable signature"})
 			case ev.SignatureDomain == "mandate-v1":
 				msg, merr := mandateSignatureMessage([]byte(ev.Payload))
-				if merr != nil || !ed25519.Verify(pubBytes, msg, sigBytes) {
+				if merr != nil || !kcrypto.Ed25519Verify(pubBytes, msg, sigBytes) {
 					faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 						Kind: "signature", Detail: "external mandate signature does not verify"})
 				}
 			default:
-				if !ed25519.Verify(pubBytes, digest[:], sigBytes) {
+				if !kcrypto.Ed25519Verify(pubBytes, digest[:], sigBytes) {
 					faults = append(faults, ChainFault{EventID: id, Session: ev.SessionID,
 						Kind: "signature", Detail: "signature does not verify"})
 				} else if dual := duals[id]; dual != nil {
@@ -288,14 +287,14 @@ func (l *Ledger) ConfiguredTrustAnchors() []string {
 			continue
 		}
 		switch len(raw) {
-		case ed25519.SeedSize:
-			priv := ed25519.NewKeyFromSeed(raw)
-			if pub, ok := priv.Public().(ed25519.PublicKey); ok {
+		case kcrypto.Ed25519SeedSize:
+			priv := kcrypto.NewEd25519PrivateKeyFromSeed(raw)
+			if pub, ok := priv.Public().(kcrypto.Ed25519PublicKey); ok {
 				add(hex.EncodeToString(pub))
 			}
-		case ed25519.PrivateKeySize:
-			priv := ed25519.PrivateKey(raw)
-			if pub, ok := priv.Public().(ed25519.PublicKey); ok {
+		case kcrypto.Ed25519PrivateKeySize:
+			priv := kcrypto.Ed25519PrivateKey(raw)
+			if pub, ok := priv.Public().(kcrypto.Ed25519PublicKey); ok {
 				add(hex.EncodeToString(pub))
 			}
 		}

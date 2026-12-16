@@ -6,10 +6,9 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -34,7 +33,7 @@ func doRaw(t *testing.T, h http.Handler, method, path, token string, body any) *
 	return w
 }
 
-func loginMember(t *testing.T, srv interface{ Handler() http.Handler }, tenant, pubHex string, priv ed25519.PrivateKey) (*http.Cookie, map[string]any) {
+func loginMember(t *testing.T, srv interface{ Handler() http.Handler }, tenant, pubHex string, priv kcrypto.Ed25519PrivateKey) (*http.Cookie, map[string]any) {
 	t.Helper()
 	h := srv.Handler()
 	ch := doRaw(t, h, http.MethodPost, "/api/auth/challenge", "", nil)
@@ -47,7 +46,7 @@ func loginMember(t *testing.T, srv interface{ Handler() http.Handler }, tenant, 
 	msg := "kubona-auth/v1 login " + chal.Nonce
 	res := doRaw(t, h, http.MethodPost, "/api/auth/login", "", map[string]any{
 		"tenant_id": tenant, "pubkey_hex": pubHex, "nonce": chal.Nonce,
-		"signature_hex": hex.EncodeToString(ed25519.Sign(priv, []byte(msg))),
+		"signature_hex": hex.EncodeToString(kcrypto.Ed25519Sign(priv, []byte(msg))),
 	})
 	if res.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", res.Code, res.Body.String())
@@ -84,8 +83,8 @@ func TestLabMembersRolesAndRevocation(t *testing.T) {
 	defer cleanup()
 	sid := createSession(t, srv, "default")
 
-	viewerPub, viewerPriv, _ := ed25519.GenerateKey(rand.Reader)
-	resPub, resPriv, _ := ed25519.GenerateKey(rand.Reader)
+	viewerPub, viewerPriv, _ := kcrypto.GenerateEd25519Key()
+	resPub, resPriv, _ := kcrypto.GenerateEd25519Key()
 	viewerHex := hex.EncodeToString(viewerPub)
 	resHex := hex.EncodeToString(resPub)
 

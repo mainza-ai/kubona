@@ -2,7 +2,6 @@ package hf
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	"database/sql"
 
 	"github.com/google/uuid"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/egress"
 	"github.com/mainza-ai/kubona/core/pkg/version"
 )
@@ -227,7 +227,7 @@ func (c *HubClient) scanLocalModelsLocked() {
 		if repoID == "." {
 			repoID = "local"
 		}
-		sum := sha256.Sum256([]byte(relSlash))
+		sum := kcrypto.HashSHA256([]byte(relSlash))
 		taskID := "disk-" + hex.EncodeToString(sum[:4])
 		c.tasks[taskID] = &HFDownloadTask{
 			TaskID:          taskID,
@@ -761,7 +761,7 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 
 	// Stream to the stable temp path and rename only on verified complete EOF,
 	// so concurrent or truncated downloads never corrupt the final weight file.
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	if resumed {
 		existing, rerr := os.Open(partPath)
 		if rerr != nil {

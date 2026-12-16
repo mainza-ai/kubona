@@ -1,8 +1,11 @@
-import * as ed from '@noble/ed25519';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { signDualWithCustody, signWithCustody, type CustodySigner } from './custody';
-import type { SignatureEnvelope } from './crypto';
+import {
+  bytesToHex,
+  ed25519Sign,
+  sha256Bytes,
+  utf8ToBytes,
+  type SignatureEnvelope,
+} from './crypto';
 
 // Tenant-admin mutation envelope (U1-b), mirroring Go byte-for-byte:
 //   tenants.AdminAction{tenant_id, action, params_hash, expiry,
@@ -48,7 +51,7 @@ export function canonicalAdminParams(params: AdminParams): string {
 }
 
 export function adminParamsHash(params: AdminParams): string {
-  return bytesToHex(sha256(utf8ToBytes(canonicalAdminParams(params))));
+  return bytesToHex(sha256Bytes(utf8ToBytes(canonicalAdminParams(params))));
 }
 
 export function adminExpiryIso(ttlSeconds = 300): string {
@@ -145,7 +148,7 @@ export function signAdminAction(input: SignAdminActionInput): AdminAction {
   const paramsHash = adminParamsHash(input.params);
   const expiry = adminExpiryIso(input.ttlSeconds);
   const payload = adminPayload(tenantId, input.action, paramsHash, expiry);
-  const sig = ed.sign(utf8ToBytes(payload), input.keyPair.secretKey);
+  const sig = ed25519Sign(utf8ToBytes(payload), input.keyPair.secretKey);
   return {
     tenant_id: tenantId,
     action: input.action,

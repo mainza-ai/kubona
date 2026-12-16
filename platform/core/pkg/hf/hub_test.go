@@ -2,9 +2,9 @@ package hf
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -231,7 +231,7 @@ func TestHubClientRejectsTraversal(t *testing.T) {
 }
 
 func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
+	sum := kcrypto.HashSHA256(b)
 	return hex.EncodeToString(sum[:])
 }
 

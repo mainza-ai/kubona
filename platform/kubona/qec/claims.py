@@ -16,8 +16,12 @@ Lifecycle: candidate -> verified -> claimed -> retracted.
 """
 
 from __future__ import annotations
+from kubona.crypto import (
+    ed25519_from_seed, ed25519_public_bytes, hash_sha256_hex, sign_ed25519,
+    verify_legacy_ed25519,
+)
 
-import hashlib
+
 import json
 import os
 from dataclasses import dataclass, field
@@ -47,15 +51,12 @@ def sign_discovery_claim_ed25519(
 
     Returns ``(pubkey_hex, signature_hex)``.
     """
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
     priv_bytes = bytes.fromhex(privkey_hex.strip())
     if len(priv_bytes) != 32:
         raise ValueError(f"Ed25519 private key must be 32 bytes, got {len(priv_bytes)}")
-    sk = Ed25519PrivateKey.from_private_bytes(priv_bytes)
-    pk_hex = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-    sig_hex = sk.sign(canonical_claim_sign_message(claim_id, artifact_sha256, gates_digest)).hex()
+    sk = ed25519_from_seed(priv_bytes)
+    pk_hex = ed25519_public_bytes(sk).hex()
+    sig_hex = sign_ed25519(sk, canonical_claim_sign_message(claim_id, artifact_sha256, gates_digest)).hex()
     return pk_hex, sig_hex
 
 
@@ -67,15 +68,12 @@ def verify_discovery_claim_ed25519(
     signature_hex: str,
 ) -> bool:
     """Verify an Ed25519 Gate-7 operator sign-off signature. Fail-closed."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
     try:
         pk_bytes = bytes.fromhex(str(pubkey_hex or "").strip())
         sig_bytes = bytes.fromhex(str(signature_hex or "").strip())
         if len(pk_bytes) != 32 or len(sig_bytes) != 64:
             return False
-        pk = Ed25519PublicKey.from_public_bytes(pk_bytes)
-        pk.verify(sig_bytes, canonical_claim_sign_message(claim_id, artifact_sha256, gates_digest))
+        verify_legacy_ed25519(pk_bytes, canonical_claim_sign_message(claim_id, artifact_sha256, gates_digest), sig_bytes)
         return True
     except Exception:
         return False
@@ -147,7 +145,7 @@ class DiscoveryClaim:
             "tool_versions": dict(sorted(self.tool_versions.items())),
         }
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-        self.artifact_sha256 = hashlib.sha256(raw).hexdigest()
+        self.artifact_sha256 = hash_sha256_hex(raw)
         return self.artifact_sha256
 
 
@@ -507,9 +505,9 @@ def evaluate_seven_gates(
     #   status="claimed", external publication/deposit unlocked. Self-carried
     #   untrusted keys are rejected fail-closed.
     digest = claim.freeze_artifact_sha256()
-    gates_digest = hashlib.sha256(
+    gates_digest = hash_sha256_hex(
         json.dumps(gates, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    )
     claim.gates_digest = gates_digest
     trusted_keys = _resolve_trusted_pubkeys(trusted_pubkeys_hex)
     claimed_pk = str(claim.operator_pubkey_hex or "").strip().lower()

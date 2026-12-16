@@ -8,7 +8,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
@@ -198,7 +198,7 @@ func (z *ZenodoClient) upload(recordID, name string, content []byte) error {
 }
 
 func ContentHash(files map[string][]byte) string {
-	h := sha256.New()
+	h := kcrypto.NewSHA256()
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
@@ -263,6 +263,6 @@ func BuildArxivBundle(files map[string][]byte) ([]byte, string, error) {
 	if err := gz.Close(); err != nil {
 		return nil, "", err
 	}
-	sum := sha256.Sum256(buf.Bytes())
+	sum := kcrypto.HashSHA256(buf.Bytes())
 	return buf.Bytes(), hex.EncodeToString(sum[:]), nil
 }

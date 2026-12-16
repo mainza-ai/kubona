@@ -8,8 +8,9 @@ Implements P4.2 research targets grounded in:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 import random
@@ -55,7 +56,7 @@ class DecoderGenome:
 
     def genome_id(self) -> str:
         payload = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+        return hash_sha256_hex(payload.encode("utf-8"))[:16]
 
     def mutate(self, rng: random.Random) -> DecoderGenome:
         """Return a valid single-field or dual-field neighbor in the decoder DSL."""

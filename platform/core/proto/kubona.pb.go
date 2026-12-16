@@ -2567,8 +2567,12 @@ type QuantumSubmitRequest struct {
 	SessionVerified         bool    `protobuf:"varint,12,opt,name=session_verified,json=sessionVerified,proto3" json:"session_verified,omitempty"`
 	SessionBudgetCeilingUsd float64 `protobuf:"fixed64,13,opt,name=session_budget_ceiling_usd,json=sessionBudgetCeilingUsd,proto3" json:"session_budget_ceiling_usd,omitempty"`
 	SessionSpentUsd         float64 `protobuf:"fixed64,14,opt,name=session_spent_usd,json=sessionSpentUsd,proto3" json:"session_spent_usd,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Short-lived single-use provider-credential lease issued by Go Core for
+	// this hardware dispatch. The bridge consumes it from the OpenBao broker
+	// (never persisted; fail-closed when the lease is absent/invalid).
+	ProviderLeaseId string `protobuf:"bytes,15,opt,name=provider_lease_id,json=providerLeaseId,proto3" json:"provider_lease_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *QuantumSubmitRequest) Reset() {
@@ -2699,6 +2703,13 @@ func (x *QuantumSubmitRequest) GetSessionSpentUsd() float64 {
 	return 0
 }
 
+func (x *QuantumSubmitRequest) GetProviderLeaseId() string {
+	if x != nil {
+		return x.ProviderLeaseId
+	}
+	return ""
+}
+
 type QuantumSubmitResponse struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Ok           bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
@@ -2806,6 +2817,8 @@ type QuantumJobStatusRequest struct {
 	JobId           string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	CallerSessionId string                 `protobuf:"bytes,2,opt,name=caller_session_id,json=callerSessionId,proto3" json:"caller_session_id,omitempty"`
 	CallerTenantId  string                 `protobuf:"bytes,3,opt,name=caller_tenant_id,json=callerTenantId,proto3" json:"caller_tenant_id,omitempty"`
+	// Fresh short-lived provider lease for any vendor status poll.
+	ProviderLeaseId string `protobuf:"bytes,4,opt,name=provider_lease_id,json=providerLeaseId,proto3" json:"provider_lease_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2857,6 +2870,13 @@ func (x *QuantumJobStatusRequest) GetCallerSessionId() string {
 func (x *QuantumJobStatusRequest) GetCallerTenantId() string {
 	if x != nil {
 		return x.CallerTenantId
+	}
+	return ""
+}
+
+func (x *QuantumJobStatusRequest) GetProviderLeaseId() string {
+	if x != nil {
+		return x.ProviderLeaseId
 	}
 	return ""
 }
@@ -2959,6 +2979,8 @@ type QuantumCancelRequest struct {
 	Reason          string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	CallerSessionId string                 `protobuf:"bytes,3,opt,name=caller_session_id,json=callerSessionId,proto3" json:"caller_session_id,omitempty"`
 	CallerTenantId  string                 `protobuf:"bytes,4,opt,name=caller_tenant_id,json=callerTenantId,proto3" json:"caller_tenant_id,omitempty"`
+	// Fresh short-lived provider lease for vendor recall.
+	ProviderLeaseId string `protobuf:"bytes,5,opt,name=provider_lease_id,json=providerLeaseId,proto3" json:"provider_lease_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -3017,6 +3039,13 @@ func (x *QuantumCancelRequest) GetCallerSessionId() string {
 func (x *QuantumCancelRequest) GetCallerTenantId() string {
 	if x != nil {
 		return x.CallerTenantId
+	}
+	return ""
+}
+
+func (x *QuantumCancelRequest) GetProviderLeaseId() string {
+	if x != nil {
+		return x.ProviderLeaseId
 	}
 	return ""
 }
@@ -4074,7 +4103,7 @@ const file_kubona_proto_rawDesc = "" +
 	"error_code\x18\x02 \x01(\tR\terrorCode\x12#\n" +
 	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\x12#\n" +
 	"\rresponse_json\x18\x04 \x01(\tR\fresponseJson\x128\n" +
-	"\tartifacts\x18\x05 \x03(\v2\x1a.kubona.ManuscriptArtifactR\tartifacts\"\xa2\x04\n" +
+	"\tartifacts\x18\x05 \x03(\v2\x1a.kubona.ManuscriptArtifactR\tartifacts\"\xce\x04\n" +
 	"\x14QuantumSubmitRequest\x12\x12\n" +
 	"\x04qasm\x18\x01 \x01(\tR\x04qasm\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x14\n" +
@@ -4091,7 +4120,8 @@ const file_kubona_proto_rawDesc = "" +
 	"\x0erequire_review\x18\v \x01(\bR\rrequireReview\x12)\n" +
 	"\x10session_verified\x18\f \x01(\bR\x0fsessionVerified\x12;\n" +
 	"\x1asession_budget_ceiling_usd\x18\r \x01(\x01R\x17sessionBudgetCeilingUsd\x12*\n" +
-	"\x11session_spent_usd\x18\x0e \x01(\x01R\x0fsessionSpentUsd\"\x91\x02\n" +
+	"\x11session_spent_usd\x18\x0e \x01(\x01R\x0fsessionSpentUsd\x12*\n" +
+	"\x11provider_lease_id\x18\x0f \x01(\tR\x0fproviderLeaseId\"\x91\x02\n" +
 	"\x15QuantumSubmitResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x15\n" +
@@ -4101,11 +4131,12 @@ const file_kubona_proto_rawDesc = "" +
 	"\x06queued\x18\x06 \x01(\bR\x06queued\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\a \x01(\tR\tsessionId\x12+\n" +
-	"\x11idempotent_replay\x18\b \x01(\bR\x10idempotentReplay\"\x86\x01\n" +
+	"\x11idempotent_replay\x18\b \x01(\bR\x10idempotentReplay\"\xb2\x01\n" +
 	"\x17QuantumJobStatusRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12*\n" +
 	"\x11caller_session_id\x18\x02 \x01(\tR\x0fcallerSessionId\x12(\n" +
-	"\x10caller_tenant_id\x18\x03 \x01(\tR\x0ecallerTenantId\"\xe3\x01\n" +
+	"\x10caller_tenant_id\x18\x03 \x01(\tR\x0ecallerTenantId\x12*\n" +
+	"\x11provider_lease_id\x18\x04 \x01(\tR\x0fproviderLeaseId\"\xe3\x01\n" +
 	"\x18QuantumJobStatusResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x15\n" +
@@ -4115,12 +4146,13 @@ const file_kubona_proto_rawDesc = "" +
 	"resultJson\x12#\n" +
 	"\restimate_json\x18\x06 \x01(\tR\festimateJson\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\a \x01(\tR\tsessionId\"\x9b\x01\n" +
+	"session_id\x18\a \x01(\tR\tsessionId\"\xc7\x01\n" +
 	"\x14QuantumCancelRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12*\n" +
 	"\x11caller_session_id\x18\x03 \x01(\tR\x0fcallerSessionId\x12(\n" +
-	"\x10caller_tenant_id\x18\x04 \x01(\tR\x0ecallerTenantId\"\xd5\x01\n" +
+	"\x10caller_tenant_id\x18\x04 \x01(\tR\x0ecallerTenantId\x12*\n" +
+	"\x11provider_lease_id\x18\x05 \x01(\tR\x0fproviderLeaseId\"\xd5\x01\n" +
 	"\x15QuantumCancelResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\x12\x15\n" +

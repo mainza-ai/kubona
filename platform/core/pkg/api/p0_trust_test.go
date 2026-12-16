@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -229,9 +229,9 @@ func TestP0TrustUnifiedPublicationGateCoversAllArchives(t *testing.T) {
 	}
 
 	// 2. Attach valid Ed25519 signoff + ACCEPT review, BUT blocking verification-v1 -> formal track MUST still fail closed!
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	exp := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-	sig := ed25519.Sign(priv, canonicalManuscriptSignoffPayload(sid, ms.ID, ms.ContentHash, exp))
+	sig := kcrypto.Ed25519Sign(priv, canonicalManuscriptSignoffPayload(sid, ms.ID, ms.ContentHash, exp))
 	_ = srv.ledger.SetManuscriptSignoff(sid, ms.ID, ledger.ManuscriptSignoff{
 		SignerPubKey: hex.EncodeToString(pub), Signature: hex.EncodeToString(sig),
 		ContentHash: ms.ContentHash, Expiry: exp,
@@ -269,7 +269,7 @@ func TestP0TrustUnifiedPublicationGateCoversAllArchives(t *testing.T) {
 	}
 	_ = srv.ledger.CreateManuscript(badMS)
 	_ = srv.ledger.ReplaceManuscriptArtifacts(sid, badMS.ID, "build_du", arts)
-	sigDU := ed25519.Sign(priv, canonicalManuscriptSignoffPayload(sid, badMS.ID, badMS.ContentHash, exp))
+	sigDU := kcrypto.Ed25519Sign(priv, canonicalManuscriptSignoffPayload(sid, badMS.ID, badMS.ContentHash, exp))
 	_ = srv.ledger.SetManuscriptSignoff(sid, badMS.ID, ledger.ManuscriptSignoff{
 		SignerPubKey: hex.EncodeToString(pub), Signature: hex.EncodeToString(sigDU),
 		ContentHash: badMS.ContentHash, Expiry: exp,

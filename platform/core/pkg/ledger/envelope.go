@@ -2,10 +2,10 @@ package ledger
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 )
 
@@ -89,7 +89,7 @@ func BuildEnvelope(normalized, raw, profile map[string]any, tenant string, manda
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(sealed)
+	sum := kcrypto.HashSHA256(sealed)
 	return &Envelope{
 		EvidenceID:       "ev_" + hex.EncodeToString(sum[:]),
 		NormalizedResult: normalized,

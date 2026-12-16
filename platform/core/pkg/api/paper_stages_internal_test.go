@@ -6,7 +6,6 @@ package api
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -210,7 +210,7 @@ func TestPaperMissionStagesExecuteRealRails(t *testing.T) {
 
 	// signoff — the server's Ed25519 key signs the revised content hash.
 	expiry := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-	sig := ed25519.Sign(srv.signerPrivKey, canonicalManuscriptSignoffPayload(sid, ms.ID, "hash-revised", expiry))
+	sig := kcrypto.Ed25519Sign(srv.signerPrivKey, canonicalManuscriptSignoffPayload(sid, ms.ID, "hash-revised", expiry))
 	if err := l.SetManuscriptSignoff(sid, ms.ID, ledger.ManuscriptSignoff{
 		SessionID: sid, TenantID: "default",
 		SignerPubKey: hex.EncodeToString(srv.signerPubKey),

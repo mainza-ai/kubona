@@ -2,12 +2,12 @@ package ledger
 
 import (
 	"bufio"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"math"
 	"os"
 	"sort"
@@ -328,7 +328,7 @@ func ComputeExperimentKey(
 		strconv.Itoa(rounds),
 		b,
 	}, "|")
-	sum := sha256.Sum256([]byte("kubona:expkey:v1|" + payload))
+	sum := kcrypto.HashSHA256([]byte("kubona:expkey:v1|" + payload))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -943,7 +943,7 @@ func verifyPythonRecordContentHash(rec pythonLedgerRecord) bool {
 		if rec.Label != "" {
 			input = body + "\nlabel:" + rec.Label
 		}
-		sum := sha256.Sum256([]byte(input))
+		sum := kcrypto.HashSHA256([]byte(input))
 		if hex.EncodeToString(sum[:]) == rec.ContentHash {
 			return true
 		}
@@ -963,7 +963,7 @@ func (l *Ledger) IngestPythonSpool(sessionID, runID, spoolPath string) (*SpoolIn
 	if err != nil {
 		return nil, fmt.Errorf("read python spool %q: %w", spoolPath, err)
 	}
-	fileSum := sha256.Sum256(rawBytes)
+	fileSum := kcrypto.HashSHA256(rawBytes)
 	spoolSHA := hex.EncodeToString(fileSum[:])
 
 	prev := strings.Repeat("0", 64)
@@ -986,7 +986,7 @@ func (l *Ledger) IngestPythonSpool(sessionID, runID, spoolPath string) (*SpoolIn
 		if !verifyPythonRecordContentHash(rec) {
 			return nil, fmt.Errorf("spool content tampered at record %q (line %d): content_hash mismatch", rec.RecordID, count+1)
 		}
-		recSum := sha256.Sum256([]byte(rec.PrevHash + ":" + rec.ContentHash))
+		recSum := kcrypto.HashSHA256([]byte(rec.PrevHash + ":" + rec.ContentHash))
 		if hex.EncodeToString(recSum[:]) != rec.RecordHash {
 			return nil, fmt.Errorf("spool record_hash mismatch at record %q (line %d)", rec.RecordID, count+1)
 		}

@@ -10,7 +10,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -20,6 +19,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -94,7 +94,7 @@ func TestToolCatalogMatchesCheckedIn(t *testing.T) {
 		t.Fatalf("tool catalog drift: live registry digests %s, checked-in %s — regen with -update after intentional tool changes", digest, checked.Digest)
 	}
 	liveTools, _ := json.Marshal(checked.Tools)
-	sum := sha256.Sum256(liveTools)
+	sum := kcrypto.HashSHA256(liveTools)
 	if hex.EncodeToString(sum[:]) != checked.Digest {
 		t.Fatal("checked-in digest does not match checked-in tools (hand-edit detected: regen, never hand-edit)")
 	}

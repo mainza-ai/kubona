@@ -1,11 +1,11 @@
 package ledger
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"testing"
@@ -201,9 +201,9 @@ func TestIngestPythonSpoolVerifiesHashChainAndRejectsTampering(t *testing.T) {
 	// Build a 2-record Python-format hash-chained JSONL spool
 	makeRec := func(id, prev, kind, label string, payload map[string]any) (string, string) {
 		spaced, _ := pythonSpacedJSON(payload)
-		cSum := sha256.Sum256([]byte(spaced + "\nlabel:" + label))
+		cSum := kcrypto.HashSHA256([]byte(spaced + "\nlabel:" + label))
 		cHex := hex.EncodeToString(cSum[:])
-		rSum := sha256.Sum256([]byte(prev + ":" + cHex))
+		rSum := kcrypto.HashSHA256([]byte(prev + ":" + cHex))
 		rHex := hex.EncodeToString(rSum[:])
 		line, _ := json.Marshal(map[string]any{
 			"record_id": id, "prev_hash": prev, "content_hash": cHex, "record_hash": rHex,

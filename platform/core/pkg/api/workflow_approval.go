@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -39,7 +37,7 @@ type workflowApproveRequest struct {
 }
 
 func workflowSHA256(raw []byte) string {
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -52,7 +50,7 @@ func (s *Server) signWorkflowApproval(sessionID, workflowHash, approvedBy string
 	if signerErr != nil {
 		return "", p, signerErr
 	}
-	if len(signerPriv) != ed25519.PrivateKeySize || (!signerConfigured && !ephemeralAllowed()) {
+	if len(signerPriv) != kcrypto.Ed25519PrivateKeySize || (!signerConfigured && !ephemeralAllowed()) {
 		return "", p, fmt.Errorf("reviewer signing key is not configured")
 	}
 	mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(signerPriv.Seed())
@@ -68,7 +66,7 @@ func (s *Server) signWorkflowApproval(sessionID, workflowHash, approvedBy string
 	if err != nil {
 		return "", p, err
 	}
-	sig := ed25519.Sign(signerPriv, raw)
+	sig := kcrypto.Ed25519Sign(signerPriv, raw)
 	dual, err := kcrypto.SignDual("kubona:workflow-approval-v1:"+mlPubHex, raw, kid, signerPriv, mlPriv)
 	if err != nil {
 		return "", p, err
@@ -94,7 +92,7 @@ func (s *Server) verifyWorkflowApproval(token, sessionID, workflowHash string) (
 		return p, fmt.Errorf("malformed workflow approval payload")
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || len(sig) != ed25519.SignatureSize {
+	if err != nil || len(sig) != kcrypto.Ed25519SignatureSize {
 		return p, fmt.Errorf("malformed workflow approval signature")
 	}
 	verifyKeys := s.reviewerVerifyKeys()
@@ -103,7 +101,7 @@ func (s *Server) verifyWorkflowApproval(token, sessionID, workflowHash string) (
 	}
 	validSig := false
 	for _, pub := range verifyKeys {
-		if ed25519.Verify(pub, raw, sig) {
+		if kcrypto.Ed25519Verify(pub, raw, sig) {
 			validSig = true
 			break
 		}

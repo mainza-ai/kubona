@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -116,7 +116,7 @@ func missionSpecForStep(domain string, payload map[string]any) map[string]any {
 // uniquely bound to (sessionID, missionID, stepIndex) so omitted seeds never
 // collapse onto a hardcoded constant (AUD-11).
 func deriveDeterministicSeed(sessionID, missionID string, stepIndex int) int {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("kubona-seed|%s|%s|%d", sessionID, missionID, stepIndex)))
+	sum := kcrypto.HashSHA256([]byte(fmt.Sprintf("kubona-seed|%s|%s|%d", sessionID, missionID, stepIndex)))
 	v := int(binary.BigEndian.Uint32(sum[:4]) & 0x7fffffff)
 	if v == 0 {
 		return 1
@@ -138,7 +138,7 @@ func canonicalMissionSpecKey(spec map[string]any) string {
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -529,7 +529,7 @@ func missionResultEvidence(domain, jobType, jobID, status string, result map[str
 		}
 	}
 	if raw, err := json.Marshal(result); err == nil {
-		sum := sha256.Sum256(raw)
+		sum := kcrypto.HashSHA256(raw)
 		ev["result_sha256"] = hex.EncodeToString(sum[:])
 	}
 	return ev

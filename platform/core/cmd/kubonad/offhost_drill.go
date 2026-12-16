@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"flag"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"io"
 	"os"
 	"os/exec"
@@ -149,7 +149,7 @@ func sha256File(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
+	h := kcrypto.NewSHA256()
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
 	}

@@ -1,20 +1,19 @@
 package api_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/qec"
 )
 
 func TestDiscoveryClaimsHTTPFlowAndEd25519Signoff(t *testing.T) {
 	// Commission a real tenant admin Ed25519 keypair for the default tenant
-	adminPub, adminPriv, err := ed25519.GenerateKey(rand.Reader)
+	adminPub, adminPriv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen admin: %v", err)
 	}
@@ -245,7 +244,7 @@ func TestDiscoveryClaimsHTTPFlowAndEd25519Signoff(t *testing.T) {
 	}
 
 	// N1: Fresh untrusted Ed25519 keypair signing the real digests MUST be refused (403)
-	_, freshPriv, _ := ed25519.GenerateKey(rand.Reader)
+	_, freshPriv, _ := kcrypto.GenerateEd25519Key()
 	freshPubHex, freshSigHex, _ := qec.SignDiscoveryClaim(created.Claim.ClaimID, created.Claim.ArtifactSHA256, created.Claim.GatesDigest, freshPriv)
 	wUntrusted := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sidA+"/discovery-claims/dc_http_1/transition", "", map[string]any{
 		"status":                 "claimed",

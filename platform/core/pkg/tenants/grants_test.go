@@ -10,9 +10,9 @@ package tenants
 //	refuses | revoked-grant reuse refuses | wildcard scope refuses at ISSUE.
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 	"time"
 )
@@ -31,13 +31,13 @@ const (
 	vectorRevoke  = "a414c227aa1fbea0aa19d4f0aff92c56c5d53a4304ff6293982f422880850c179f207481834f5c8a5ebca424ac634edf4bc613d9c326218cfb9d72926d6d3906"
 )
 
-func vectorPriv(t *testing.T) ed25519.PrivateKey {
+func vectorPriv(t *testing.T) kcrypto.Ed25519PrivateKey {
 	t.Helper()
 	seed, err := hex.DecodeString(vectorSeedHex)
 	if err != nil {
 		t.Fatalf("vector seed: %v", err)
 	}
-	return ed25519.NewKeyFromSeed(seed)
+	return kcrypto.NewEd25519PrivateKeyFromSeed(seed)
 }
 
 func TestGrantVectorCanonicalPayload(t *testing.T) {
@@ -58,7 +58,7 @@ func TestGrantVectorCanonicalPayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("vector pub: %v", err)
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pub), []byte(got), sig) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pub), []byte(got), sig) {
 		t.Fatal("fixed vector signature must verify (cross-language contract)")
 	}
 	if id := GrantIDFor([]byte(got), sig); id != vectorID {
@@ -66,7 +66,7 @@ func TestGrantVectorCanonicalPayload(t *testing.T) {
 	}
 	// The revoke payload for the vector grant verifies too.
 	rsig, _ := hex.DecodeString(vectorRevoke)
-	if !ed25519.Verify(ed25519.PublicKey(pub), RevokeCanonicalPayload(vectorID, "drill"), rsig) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pub), RevokeCanonicalPayload(vectorID, "drill"), rsig) {
 		t.Fatal("fixed revoke signature must verify (cross-language contract)")
 	}
 }
@@ -84,7 +84,7 @@ func payloadHas(raw json.RawMessage, field, value string) bool {
 }
 
 // setupGrantLabs registers source + target labs with bootstrapped admins.
-func setupGrantLabs(t *testing.T) (*Manager, func(), ed25519.PrivateKey, string) {
+func setupGrantLabs(t *testing.T) (*Manager, func(), kcrypto.Ed25519PrivateKey, string) {
 	t.Helper()
 	m, cleanup := setupManager(t)
 	for _, lab := range []string{"lab-owner", "lab-guest"} {
@@ -92,21 +92,21 @@ func setupGrantLabs(t *testing.T) (*Manager, func(), ed25519.PrivateKey, string)
 			t.Fatalf("create %s: %v", lab, err)
 		}
 	}
-	ownerPub, ownerPriv, _ := ed25519.GenerateKey(nil)
+	ownerPub, ownerPriv, _ := kcrypto.GenerateEd25519Key()
 	if _, err := m.SetAdminKey("lab-owner", pubHex(ownerPub), nil); err != nil {
 		t.Fatalf("bootstrap owner: %v", err)
 	}
-	guestPub, _, _ := ed25519.GenerateKey(nil)
+	guestPub, _, _ := kcrypto.GenerateEd25519Key()
 	if _, err := m.SetAdminKey("lab-guest", pubHex(guestPub), nil); err != nil {
 		t.Fatalf("bootstrap guest: %v", err)
 	}
 	return m, cleanup, ownerPriv, pubHex(ownerPub)
 }
 
-func issueFor(t *testing.T, m *Manager, priv ed25519.PrivateKey, pubHexStr, source, target string, scopes []string, expiry time.Time) *Grant {
+func issueFor(t *testing.T, m *Manager, priv kcrypto.Ed25519PrivateKey, pubHexStr, source, target string, scopes []string, expiry time.Time) *Grant {
 	t.Helper()
 	canonical := GrantCanonicalPayload(source, target, scopes, expiry)
-	sig := ed25519.Sign(priv, canonical)
+	sig := kcrypto.Ed25519Sign(priv, canonical)
 	g, err := m.IssueGrant(source, target, scopes, expiry, pubHexStr, hex.EncodeToString(sig))
 	if err != nil {
 		t.Fatalf("issue %s -> %s %v: %v", source, target, scopes, err)
@@ -144,7 +144,7 @@ func TestGrantIssueUseMatrix(t *testing.T) {
 		t.Fatal("reversed direction must refuse")
 	}
 	// Revoke -> reuse refuses (immediately, next check).
-	revSig := ed25519.Sign(ownerPriv, RevokeCanonicalPayload(g.GrantID, "drill"))
+	revSig := kcrypto.Ed25519Sign(ownerPriv, RevokeCanonicalPayload(g.GrantID, "drill"))
 	if err := m.RevokeGrant("lab-owner", g.GrantID, "drill", ownerPubHex, hex.EncodeToString(revSig)); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestGrantExpiryEnforced(t *testing.T) {
 
 	// Issuing an already-expired grant refuses at issue time.
 	canonical := GrantCanonicalPayload("lab-owner", "lab-guest", []string{ReadScope}, time.Now().UTC().Add(-time.Minute))
-	sig := ed25519.Sign(ownerPriv, canonical)
+	sig := kcrypto.Ed25519Sign(ownerPriv, canonical)
 	if _, err := m.IssueGrant("lab-owner", "lab-guest", []string{ReadScope}, time.Now().UTC().Add(-time.Minute), ownerPubHex, hex.EncodeToString(sig)); err == nil {
 		t.Fatal("already-expired grant must refuse at issue")
 	}
@@ -201,10 +201,10 @@ func TestGrantForeignGrantorForgery(t *testing.T) {
 	// verifies against the ATTACKER key, but the source admin key is someone
 	// else's: issue refuses (ErrNotAdmin), and even a planted row would fail
 	// the live check (signature re-verified against the current admin key).
-	evilPub, evilPriv, _ := ed25519.GenerateKey(nil)
+	evilPub, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	expiry := time.Now().UTC().Add(time.Hour)
 	canonical := GrantCanonicalPayload("lab-owner", "lab-guest", []string{ReadScope}, expiry)
-	sig := ed25519.Sign(evilPriv, canonical)
+	sig := kcrypto.Ed25519Sign(evilPriv, canonical)
 	if _, err := m.IssueGrant("lab-owner", "lab-guest", []string{ReadScope}, expiry, pubHex(evilPub), hex.EncodeToString(sig)); err == nil {
 		t.Fatal("foreign-grantor forgery must refuse at issue")
 	} else if err != ErrNotAdmin && err != ErrGrantSignature {
@@ -237,20 +237,20 @@ func TestGrantWildcardScopeRefusedAtIssue(t *testing.T) {
 
 	for _, scopes := range [][]string{{"*"}, {ReadScope, "*"}, {"read:*"}, {"*write"}} {
 		canonical := GrantCanonicalPayload("lab-owner", "lab-guest", scopes, expiry)
-		sig := ed25519.Sign(ownerPriv, canonical)
+		sig := kcrypto.Ed25519Sign(ownerPriv, canonical)
 		if _, err := m.IssueGrant("lab-owner", "lab-guest", scopes, expiry, ownerPubHex, hex.EncodeToString(sig)); err == nil {
 			t.Fatalf("wildcard scopes %v must refuse at issue", scopes)
 		}
 	}
 	// Empty scope list refuses too (an empty allowlist authorizes nothing-checkable).
 	canonical := GrantCanonicalPayload("lab-owner", "lab-guest", nil, expiry)
-	sig := ed25519.Sign(ownerPriv, canonical)
+	sig := kcrypto.Ed25519Sign(ownerPriv, canonical)
 	if _, err := m.IssueGrant("lab-owner", "lab-guest", nil, expiry, ownerPubHex, hex.EncodeToString(sig)); err == nil {
 		t.Fatal("empty scope list must refuse at issue")
 	}
 	// Grants to ghost tenants refuse (no grants into the void).
 	canonical = GrantCanonicalPayload("lab-owner", "lab-ghost", []string{ReadScope}, expiry)
-	sig = ed25519.Sign(ownerPriv, canonical)
+	sig = kcrypto.Ed25519Sign(ownerPriv, canonical)
 	if _, err := m.IssueGrant("lab-owner", "lab-ghost", []string{ReadScope}, expiry, ownerPubHex, hex.EncodeToString(sig)); err == nil {
 		t.Fatal("grant to unknown tenant must refuse")
 	}
@@ -267,14 +267,14 @@ func TestGrantRevokeAuthorization(t *testing.T) {
 		t.Fatalf("guest: %v", err)
 	}
 	_ = guest
-	evilPub, evilPriv, _ := ed25519.GenerateKey(nil)
+	evilPub, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	_ = evilPub
-	revSig := ed25519.Sign(evilPriv, RevokeCanonicalPayload(g.GrantID, "spoof"))
+	revSig := kcrypto.Ed25519Sign(evilPriv, RevokeCanonicalPayload(g.GrantID, "spoof"))
 	if err := m.RevokeGrant("lab-owner", g.GrantID, "spoof", pubHex(evilPub), hex.EncodeToString(revSig)); err == nil {
 		t.Fatal("foreign revocation must refuse")
 	}
 	// Revoking an unknown grant refuses (no silent success).
-	revSig = ed25519.Sign(ownerPriv, RevokeCanonicalPayload("no-such-grant", "x"))
+	revSig = kcrypto.Ed25519Sign(ownerPriv, RevokeCanonicalPayload("no-such-grant", "x"))
 	if err := m.RevokeGrant("lab-owner", "no-such-grant", "x", ownerPubHex, hex.EncodeToString(revSig)); err == nil {
 		t.Fatal("revoking an unknown grant must refuse")
 	}
@@ -322,7 +322,7 @@ func TestGrantIssueSealedInLedger(t *testing.T) {
 	if !foundIssue {
 		t.Fatal("issue must seal grant_issued (kind tenant_read) in the ledger")
 	}
-	revSig := ed25519.Sign(ownerPriv, RevokeCanonicalPayload(g.GrantID, "done"))
+	revSig := kcrypto.Ed25519Sign(ownerPriv, RevokeCanonicalPayload(g.GrantID, "done"))
 	if err := m.RevokeGrant("lab-owner", g.GrantID, "done", ownerPubHex, hex.EncodeToString(revSig)); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
@@ -347,19 +347,19 @@ func TestGrantIssueRevokeSignedPassesVerifyChain(t *testing.T) {
 	m, cleanup, ownerPriv, ownerPubHex := setupGrantLabs(t)
 	defer cleanup()
 
-	_, srvPriv, err := ed25519.GenerateKey(nil)
+	_, srvPriv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
 	m.SetSigner(srvPriv)
 
 	expiry := time.Now().UTC().Add(time.Hour)
-	issueSig := ed25519.Sign(ownerPriv, GrantCanonicalPayload("lab-owner", "lab-guest", []string{ReadScope}, expiry))
+	issueSig := kcrypto.Ed25519Sign(ownerPriv, GrantCanonicalPayload("lab-owner", "lab-guest", []string{ReadScope}, expiry))
 	g, err := m.IssueGrant("lab-owner", "lab-guest", []string{ReadScope}, expiry, ownerPubHex, hex.EncodeToString(issueSig))
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	revSig := ed25519.Sign(ownerPriv, RevokeCanonicalPayload(g.GrantID, "audit-done"))
+	revSig := kcrypto.Ed25519Sign(ownerPriv, RevokeCanonicalPayload(g.GrantID, "audit-done"))
 	if err := m.RevokeGrant("lab-owner", g.GrantID, "audit-done", ownerPubHex, hex.EncodeToString(revSig)); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}

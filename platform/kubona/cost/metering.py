@@ -7,8 +7,9 @@ x402 rail activates here. The ledger doubles as the payment-proof ledger.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import time
 import uuid
 from dataclasses import dataclass
@@ -98,7 +99,7 @@ class LibraryMeter:
         if amount > 0 and not quote.required:
             raise MeteringError(
                 f"entry {entry_id} is priced at ${amount} but the payment rail is free: refusing")
-        proof_hash = hashlib.sha256((payment_proof or "").encode()).hexdigest()
+        proof_hash = hash_sha256_hex((payment_proof or "").encode())
         # Persistent single-use (W0.12): the ledger is the payment-proof
         # record — a proof that already bought this entry buys nothing again,
         # across restarts (the rail's in-memory set covers the live process).

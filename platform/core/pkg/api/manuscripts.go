@@ -19,8 +19,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -1036,7 +1034,7 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		// M-P0-5: unify operator and lab-admin signoff payload to one canonical
 		// domain-separated format so external verifiers need no split codepath.
 		payload := canonicalManuscriptSignoffPayload(sessionID, id, ms.ContentHash, expiry)
-		sig := ed25519.Sign(signerPriv, payload)
+		sig := kcrypto.Ed25519Sign(signerPriv, payload)
 		pub = hex.EncodeToString(signerPub)
 		sigHex = hex.EncodeToString(sig)
 		mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(signerPriv.Seed())
@@ -1077,12 +1075,12 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		}
 		pubBytes, perr := hex.DecodeString(pubHex)
 		sigBytes, serr := hex.DecodeString(sigStr)
-		if perr != nil || len(pubBytes) != ed25519.PublicKeySize || serr != nil || len(sigBytes) != ed25519.SignatureSize {
+		if perr != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize || serr != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 			WriteAPIError(w, "bad_request", "invalid Ed25519 signer_pubkey_hex or signature_hex length", nil)
 			return
 		}
 		canonical := canonicalManuscriptSignoffPayload(sessionID, id, ms.ContentHash, expiry)
-		if !ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) {
+		if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubBytes), canonical, sigBytes) {
 			WriteAPIError(w, "forbidden", "Ed25519 manuscript signoff signature verification failed", nil)
 			return
 		}
@@ -1161,13 +1159,13 @@ func verifyManuscriptSignoffSignature(sessionID string, ms *ledger.Manuscript) b
 	}
 	pubBytes, perr := hex.DecodeString(strings.TrimSpace(ms.Signoff.SignerPubKey))
 	sigBytes, serr := hex.DecodeString(strings.TrimSpace(ms.Signoff.Signature))
-	if perr != nil || len(pubBytes) != ed25519.PublicKeySize || serr != nil || len(sigBytes) != ed25519.SignatureSize {
+	if perr != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize || serr != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 		return false
 	}
 	canonical := canonicalManuscriptSignoffPayload(sessionID, ms.ID, ms.Signoff.ContentHash, ms.Signoff.Expiry)
 	legacy := []byte("manuscript-signoff:" + ms.ID + ":" + ms.Signoff.ContentHash + ":" + ms.Signoff.Expiry)
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) &&
-		!ed25519.Verify(ed25519.PublicKey(pubBytes), legacy, sigBytes) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubBytes), canonical, sigBytes) &&
+		!kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubBytes), legacy, sigBytes) {
 		return false
 	}
 	// Optional dual Ed25519+ML-DSA-65 proof: required complete when any
@@ -1600,7 +1598,7 @@ func (s *Server) callManuscriptBridge(ctx context.Context, req manuscriptRequest
 		if a.Name == "" || len(a.Content) == 0 {
 			continue
 		}
-		sum := sha256.Sum256(a.Content)
+		sum := kcrypto.HashSHA256(a.Content)
 		if a.Sha256 != "" && a.Sha256 != hex.EncodeToString(sum[:]) {
 			return nil, nil, fmt.Errorf("artifact %q failed the bridge hash", a.Name)
 		}
@@ -1687,12 +1685,12 @@ func manuscriptContentHash(title, abstract string, sections []manuscriptBridgeSe
 		name, _ := f["name"].(string)
 		fmt.Fprintf(&b, "figure:%d\n%s\n%s\n", i, name, figureSHA[name])
 	}
-	sum := sha256.Sum256([]byte(b.String()))
+	sum := kcrypto.HashSHA256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }
 
 func newManuscriptID() string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))
+	sum := kcrypto.HashSHA256([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))
 	return "ms_" + hex.EncodeToString(sum[:8])
 }
 
@@ -2523,7 +2521,7 @@ func verifyBridgeFigureHashes(figures []map[string]any, hashes map[string]string
 				break
 			}
 		}
-		sum := sha256.Sum256(raw)
+		sum := kcrypto.HashSHA256(raw)
 		if len(raw) == 0 || expected != hex.EncodeToString(sum[:]) {
 			return fmt.Errorf("bridge figure hash does not match the submitted bytes")
 		}

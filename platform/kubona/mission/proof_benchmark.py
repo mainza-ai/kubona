@@ -1,8 +1,9 @@
 """Proof benchmark: kernel-checked success and false-proof refusal."""
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -50,7 +51,7 @@ def run_proof_benchmark(
     `prove` returns {"ok": bool, "source": str, "error": str}. The benchmark
     never accepts prose or a `sorry` as proof.
     """
-    digest = hashlib.sha256(json.dumps([t.__dict__ for t in tasks], sort_keys=True).encode()).hexdigest()
+    digest = hash_sha256_hex(json.dumps([t.__dict__ for t in tasks], sort_keys=True).encode())
     proved = refused = false_proofs = 0
     for t in tasks:
         t.validate()

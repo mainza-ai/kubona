@@ -169,14 +169,37 @@ func (v *VaultClient) RevokedCount() int {
 	return len(v.revoked)
 }
 
-// IssueLease creates a single-use credential lease with strict TTL
+// BrokerConfigured reports whether an OpenBao KV-v2 broker is configured to
+// store single-use lease secrets. The durable registry never stores secret
+// material, so callers that must hand a secret to a consumer require this.
+func (v *VaultClient) BrokerConfigured() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.broker != nil
+}
+
+// IssueLease creates a single-use credential lease with strict TTL.
 func (v *VaultClient) IssueLease(scope, tenantID, secretValue string, ttl time.Duration) (*SecretLease, error) {
-	lease, err := v.IssueLeaseFor(scope, tenantID, "", ttl)
+	return v.IssueLeaseForWithSecret(scope, tenantID, "", secretValue, ttl)
+}
+
+// IssueLeaseForWithSecret creates a tenant/session-bound single-use lease and
+// stores its secret in the OpenBao broker (or the dev memory registry when no
+// DB is configured). A durable registry without a broker refuses a non-empty
+// secret up front instead of minting a lease nobody can consume.
+func (v *VaultClient) IssueLeaseForWithSecret(scope, tenantID, sessionID, secretValue string, ttl time.Duration) (*SecretLease, error) {
+	if strings.TrimSpace(secretValue) != "" && v.db != nil && v.broker == nil {
+		return nil, ErrSecretBrokerUnavailable
+	}
+	lease, err := v.IssueLeaseFor(scope, tenantID, sessionID, ttl)
 	if err != nil {
 		return nil, err
 	}
-	if v.broker != nil && secretValue != "" {
+	if v.broker != nil && strings.TrimSpace(secretValue) != "" {
 		if err := v.broker.put(lease.LeaseID, secretValue); err != nil {
+			// The lease row exists but has no usable secret: revoke it so it
+			// cannot be consumed as an empty credential later.
+			_ = v.RevokeLease(lease.LeaseID)
 			return nil, fmt.Errorf("store lease secret in openbao: %w", err)
 		}
 	}

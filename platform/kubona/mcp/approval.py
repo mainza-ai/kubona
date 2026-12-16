@@ -16,16 +16,16 @@ payment credentials (URL mode would, but approvals need no secrets).
 from __future__ import annotations
 
 import contextvars
-import hashlib
-import hmac
 import json
 import os
-import secrets
 import time
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+
+from kubona.config import atomic_write_text  # noqa: F401 - ensures shared helper import
+from kubona.crypto import hash_sha256_hex, hmac_compare, hmac_sha256_hex, token_hex
 
 
 APPROVAL_METHOD = "elicitation/create"
@@ -127,7 +127,7 @@ def build_packet(*, agent_id: str, server: str, tool: str, backend: str,
     if cost_max_usd <= 0:
         raise ValueError("cost_max_usd must be positive: approvals never authorize unbounded spend")
     return ApprovalPacket(
-        packet_id=f"appr-{secrets.token_hex(8)}",
+        packet_id=f"appr-{token_hex(8)}",
         agent_id=agent_id, server=server, tool=tool, backend=backend,
         program_hash=program_hash, qubits=qubits, shots=shots,
         cost_max_usd=round(float(cost_max_usd), 6),
@@ -135,7 +135,7 @@ def build_packet(*, agent_id: str, server: str, tool: str, backend: str,
         cost_basis=cost_basis, blast_radius=blast_radius,
         reversibility=reversibility, evidence=evidence or {},
         alternatives=alternatives or {},
-        expires_at=time.time() + ttl_s, nonce=secrets.token_hex(16),
+        expires_at=time.time() + ttl_s, nonce=token_hex(16),
         requestor=requestor,
         args=args or {},
     )
@@ -182,7 +182,7 @@ def elicitation_form(packet: ApprovalPacket) -> dict[str, Any]:
 
 
 def _canonical_state(packet: ApprovalPacket, sub: str) -> bytes:
-    args_digest = hashlib.sha256(json.dumps(packet.args, sort_keys=True).encode()).hexdigest()
+    args_digest = hash_sha256_hex(json.dumps(packet.args, sort_keys=True).encode())
     return json.dumps({
         "args_digest": args_digest,
         "cost_max_usd": packet.cost_max_usd,
@@ -198,7 +198,7 @@ def _canonical_state(packet: ApprovalPacket, sub: str) -> bytes:
 def seal_state(packet: ApprovalPacket, sub: str, secret: bytes) -> str:
     """Opaque requestState: HMAC-bound, echoed verbatim, never parsed by clients."""
     body = _canonical_state(packet, sub)
-    sig = hmac.new(secret, body, hashlib.sha256).hexdigest()
+    sig = hmac_sha256_hex(secret, body)
     return sig + "." + body.decode()
 
 
@@ -209,8 +209,8 @@ def open_state(state: str, secret: bytes, now: float | None = None) -> dict[str,
         sig, body = state.split(".", 1)
     except ValueError:
         raise ValueError("malformed request state")
-    expect = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expect, sig):
+    expect = hmac_sha256_hex(secret, body.encode())
+    if not hmac_compare(expect, sig):
         raise ValueError("request state signature mismatch")
     try:
         data = json.loads(body)
@@ -241,7 +241,6 @@ class ApprovalRegistry:
     def _load(self) -> None:
         if self._path is None or not self._path.exists():
             return
-        from kubona.config import atomic_write_text  # noqa: F401 - ensures shared helper import
         raw = json.loads(self._path.read_text())
         if not isinstance(raw, dict):
             raise ValueError("approval replay store corrupt: expected object")

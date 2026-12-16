@@ -4,8 +4,9 @@
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import random
 import time
@@ -140,7 +141,7 @@ def run_campaign_a_catalog_benchmark(
         "rows": rows,
     }
     raw = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
-    report["artifact_sha256"] = hashlib.sha256(raw).hexdigest()
+    report["artifact_sha256"] = hash_sha256_hex(raw)
     return report
 
 

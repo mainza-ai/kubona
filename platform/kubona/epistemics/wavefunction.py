@@ -15,8 +15,9 @@ uncertain probes or hypotheses.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 import uuid
@@ -39,7 +40,7 @@ class CredibilityPolicy:
 
     def digest(self) -> str:
         s = f"{self.policy_id}:{self.collapse_threshold}:{self.min_diversity}:{self.min_evidence_count}:{self.min_engagement}:{self.amplitude_floor}"
-        return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
+        return hash_sha256_hex(s.encode("utf-8"))[:16]
 
 
 DEFAULT_POLICY = CredibilityPolicy()
@@ -223,7 +224,7 @@ class ClaimCredibilityWavefunction:
                     "backend": "qiskit-statevector",
                     "shots": None,
                     "qubits": 2,
-                    "state_hash": hashlib.sha256(str(state_vec).encode()).hexdigest()[:16],
+                    "state_hash": hash_sha256_hex(str(state_vec).encode())[:16],
                     "fallback_reason": None,
                 }
             except Exception as exc:

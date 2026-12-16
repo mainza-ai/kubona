@@ -8304,3 +8304,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | external transparency witness
 - Added standalone `pkg/witness` service + `kubonad witness serve` and `kubonad transparency --witness-url/--witness-pub` client: verifies self-contained dual checkpoints, enforces append-only consistency/rollback/equivocation against persistent witness state, and issues pinned-verifiable dual-signature receipts.
+
+## [2026-12-16] decision | provider leases, manuscript metadata encryption, MCP image split, facade-only imports
+- Added short-lived QPU provider credential leases (Go issuance, OpenBao single-use broker, bridge consume + fail-closed scope/TTL, status/cancel refresh), sealed manuscript metadata/sensitive text fields with AAD-bound hybrid envelopes (legacy readable), split the MCP gateway into slim `kubona/mcp:prod` (`Dockerfile.mcp`) while budgeting the bridge, and migrated all application/test direct crypto imports to facades (import-lint baseline now 0).

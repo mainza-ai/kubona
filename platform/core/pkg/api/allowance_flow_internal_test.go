@@ -5,8 +5,6 @@ package api
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -15,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 )
@@ -38,7 +37,7 @@ func TestRunAllowanceMintDrawTaintRevoke(t *testing.T) {
 	t.Setenv("KUBONA_API_TOKEN", "test-token")
 	h := srv.Handler()
 
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +62,7 @@ func TestRunAllowanceMintDrawTaintRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig := ed25519.Sign(priv, canonical)
+	sig := kcrypto.Ed25519Sign(priv, canonical)
 	mintBody := map[string]any{
 		"session_id": sess.ID, "backend": "ibm_fez", "job_types": []string{"circuit_run"},
 		"max_per_job_usd": 1.0, "max_total_usd": 3.0, "max_jobs": 2,
@@ -153,7 +152,7 @@ func TestRunAllowanceMintDrawTaintRevoke(t *testing.T) {
 
 func mintAllowanceForTest(t *testing.T, srv *Server, h http.Handler, sessionID, nonce string) string {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +176,7 @@ func mintAllowanceForTest(t *testing.T, srv *Server, h http.Handler, sessionID, 
 		"max_per_job_usd": 1.0, "max_total_usd": 3.0, "max_jobs": 2,
 		"shots_cap": 1024, "expires_at": expires, "nonce": nonce,
 		"signer_pubkey_hex": hex.EncodeToString(pub),
-		"signature_hex":     hex.EncodeToString(ed25519.Sign(priv, canonical)),
+		"signature_hex":     hex.EncodeToString(kcrypto.Ed25519Sign(priv, canonical)),
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("mint: %d %s", code, body)

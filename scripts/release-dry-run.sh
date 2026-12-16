@@ -40,11 +40,11 @@ KUBONA_BUILT_AT="${KUBONA_BUILT_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" \
   docker compose -f platform/docker/compose.prod.yml build
 
 echo "== images (no push/sign) =="
-for img in kubona/kubonad:prod kubona/console:prod kubona/bridge:prod; do
+for img in kubona/kubonad:prod kubona/console:prod kubona/bridge:prod kubona/mcp:prod; do
   docker image inspect "$img" --format '{{.RepoTags}} {{.Id}} {{.Created}}'
 done
 if [ "${SKIP_IMAGE_LABEL_CHECK:-0}" != "1" ]; then
-  scripts/check-image-labels.sh kubona/kubonad:prod kubona/console:prod kubona/bridge:prod
+  scripts/check-image-labels.sh kubona/kubonad:prod kubona/console:prod kubona/bridge:prod kubona/mcp:prod
 fi
 
 echo "release dry-run: ok — nothing tagged, pushed, or signed"

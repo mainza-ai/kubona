@@ -17,9 +17,9 @@ package prov
 // are part of the contract, not caveats hidden in prose.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"sort"
 	"strings"
 )
@@ -578,7 +578,7 @@ func slug(s string) string {
 	}
 	out := strings.Trim(b.String(), "-")
 	if out == "" {
-		sum := sha256.Sum256([]byte(strings.TrimSpace(s)))
+		sum := kcrypto.HashSHA256([]byte(strings.TrimSpace(s)))
 		return "author-" + hex.EncodeToString(sum[:6])
 	}
 	return out

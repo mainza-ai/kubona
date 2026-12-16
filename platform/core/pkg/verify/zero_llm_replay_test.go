@@ -1,14 +1,12 @@
 package verify
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/stats"
 )
@@ -19,16 +17,16 @@ func TestZeroLLMReplayVerifier(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "manuscript.md"), msContent, 0o600); err != nil {
 		t.Fatalf("write manuscript: %v", err)
 	}
-	msSum := sha256.Sum256(msContent)
+	msSum := kcrypto.HashSHA256(msContent)
 	msHex := hex.EncodeToString(msSum[:])
 
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
 	pubHex := hex.EncodeToString(pub)
 	payload := "kubona:manuscript_signoff:v1:ms_1:lab_1:" + msHex
-	sigHex := hex.EncodeToString(ed25519.Sign(priv, []byte(payload)))
+	sigHex := hex.EncodeToString(kcrypto.Ed25519Sign(priv, []byte(payload)))
 
 	prereg := stats.Preregistration{
 		ID: "pr_1", SessionID: "s1", PrimaryEndpoint: "ler", NullHypothesis: "H0",

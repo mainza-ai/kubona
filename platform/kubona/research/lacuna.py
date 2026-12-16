@@ -6,8 +6,9 @@ air-gap refusal, and source receipts.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,7 @@ class LacunaClient:
             k: (redact_outbound_text(v) if isinstance(v, str) else v)
             for k, v in raw_args.items()
         }
-        key = hashlib.sha256((tool + "\x00" + json.dumps(safe_args, sort_keys=True)).encode()).hexdigest()
+        key = hash_sha256_hex((tool + "\x00" + json.dumps(safe_args, sort_keys=True)).encode())
         if use_cache and key in self._cache:
             return self._cache[key]
         self.initialize()

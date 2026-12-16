@@ -5,8 +5,9 @@ and before persisting outbound query strings into local caches or logs.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import re
 
 _OUTBOUND_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -60,5 +61,5 @@ def redact_outbound_text(text: str, *, max_len: int = 400) -> str:
 def query_log_digest(text: str) -> str:
     """Return a non-sensitive length + SHA-256 prefix for structured logging."""
     raw = str(text or "")
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    digest = hash_sha256_hex(raw.encode("utf-8"))[:12]
     return f"len={len(raw)} sha256={digest}"

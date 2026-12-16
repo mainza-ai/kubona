@@ -10,8 +10,9 @@ Wires the federated servers behind one entry point with:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import logging
 import os
@@ -256,7 +257,7 @@ class KubonaGateway:
         if state["server"] != server or state["tool"] != tool:
             raise AuthError("approval target mismatch: refused")
         if state.get("args_digest"):
-            current_digest = hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()
+            current_digest = hash_sha256_hex(json.dumps(args, sort_keys=True).encode())
             if current_digest != state["args_digest"]:
                 raise AuthError("approval args mismatch: arguments altered between request and resolution: refused")
         try:

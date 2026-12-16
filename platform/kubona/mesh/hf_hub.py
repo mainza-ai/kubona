@@ -13,9 +13,10 @@ Invariants:
 """
 
 from __future__ import annotations
+from kubona.crypto import new_sha256
+
 
 import asyncio
-import hashlib
 import os
 import re
 import time
@@ -407,7 +408,7 @@ class HFDownloadManager:
                                expected_sha256: str, cap_bytes: int) -> None:
         url = f"https://huggingface.co/{task.repo_id}/resolve/main/{task.filename}"
         task.status = "downloading"
-        hasher = hashlib.sha256()
+        hasher = new_sha256()
 
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0), follow_redirects=True) as client:

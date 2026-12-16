@@ -463,7 +463,8 @@ jobs:
           docker exec kubona-prod-bridge-1 python -c "import ssl; v=ssl.OPENSSL_VERSION; print(v); assert tuple(int(x) for x in v.split()[1].split('.')[:2]) >= (3, 5)"
           docker exec kubona-prod-bridge-1 openssl list -kem-algorithms | grep -q X25519MLKEM768
           docker exec kubona-prod-bridge-1 openssl list -signature-algorithms | grep -q ML-DSA-65
-          scripts/check-image-labels.sh kubona/kubonad:prod kubona/console:prod kubona/bridge:prod
+          docker exec kubona-prod-mcp-1 /app/.venv/bin/python -c "import qiskit, qiskit_aer; print('mcp qiskit', qiskit.__version__, 'aer', qiskit_aer.__version__)"
+          scripts/check-image-labels.sh kubona/kubonad:prod kubona/console:prod kubona/bridge:prod kubona/mcp:prod
           scripts/image-size-report.sh
       - name: Scheduled backup profile produces a verified copy
         env:
@@ -946,6 +947,13 @@ jobs:
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: kubona/console:prod
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: kubona/mcp:prod
           format: table
           severity: CRITICAL
           exit-code: "1"

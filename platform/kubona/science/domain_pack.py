@@ -6,8 +6,9 @@ so new scientific domains (chemistry, materials, optimization) can be plugged in
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import importlib
 import json
 import os
@@ -85,7 +86,7 @@ class DomainPackManifest(BaseModel):
         return json.dumps(d, sort_keys=True).encode()
 
     def content_hash(self) -> str:
-        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+        return hash_sha256_hex(self.canonical_bytes())
 
     def verify_signature(self) -> None:
         """Verify owner attestation. Unsigned packs load (author is a claim);
@@ -95,9 +96,12 @@ class DomainPackManifest(BaseModel):
         if not self.owner_pubkey_hex:
             raise PackError("signed pack without owner pubkey: refusing")
         try:
-            from nacl.signing import VerifyKey
-            vk = VerifyKey(bytes.fromhex(self.owner_pubkey_hex))
-            vk.verify(self.canonical_bytes(), bytes.fromhex(self.signature_hex))
+            from kubona.crypto import verify_legacy_ed25519
+            verify_legacy_ed25519(
+                bytes.fromhex(self.owner_pubkey_hex),
+                self.canonical_bytes(),
+                bytes.fromhex(self.signature_hex),
+            )
         except Exception as e:
             raise PackError(f"pack signature invalid for {self.name}: {e}")
 

@@ -3,9 +3,6 @@ package api_test
 import (
 	"bufio"
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,6 +15,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/api"
 	"github.com/mainza-ai/kubona/core/pkg/cost"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -98,12 +96,12 @@ func TestA2A_PaymentRequiredAndSettlement(t *testing.T) {
 	challenge := challengeBody.Challenge
 
 	// 3. Client signs the challenge payload with Ed25519 keypair
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("failed to generate ed25519 keypair: %v", err)
 	}
-	msgHash := sha256.Sum256([]byte(challenge.Payload))
-	sig := ed25519.Sign(priv, msgHash[:])
+	msgHash := kcrypto.HashSHA256([]byte(challenge.Payload))
+	sig := kcrypto.Ed25519Sign(priv, msgHash[:])
 
 	// 4. Submit task WITH valid signed x402 Authorization header
 	client := &http.Client{}

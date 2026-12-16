@@ -15,9 +15,10 @@ Implements:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 import ast
-import hashlib
 import itertools
 import json
 import math
@@ -92,7 +93,7 @@ def run_generator_program_sandboxed(
     ``(Hx, Hz, generator_program_hash)`` after strict parent-side CSS validation.
     """
     validate_generator_ast(source_code)
-    prog_hash = hashlib.sha256(source_code.encode("utf-8")).hexdigest()
+    prog_hash = hash_sha256_hex(source_code.encode("utf-8"))
 
     repo_platform_dir = str(Path(__file__).resolve().parents[2])
     runner = (
@@ -358,7 +359,7 @@ class OpenEvolveQecSearch:
             reason = f"sandbox_rejected: {exc}"
             self._record_failure(reason)
             return EvolvedQecProgram(
-                program_hash=hashlib.sha256(source_code.encode()).hexdigest(),
+                program_hash=hash_sha256_hex(source_code.encode()),
                 family="generator_program",
                 source_code=source_code,
                 valid=False,
@@ -413,7 +414,7 @@ class OpenEvolveQecSearch:
             )
             if cand.valid:
                 hx, hz = build_bb_code(self.ell, self.m, cand.a_terms, cand.b_terms)
-                phash = hashlib.sha256(f"bb:{self.ell}:{self.m}:{cand.a_terms}:{cand.b_terms}".encode()).hexdigest()
+                phash = hash_sha256_hex(f"bb:{self.ell}:{self.m}:{cand.a_terms}:{cand.b_terms}".encode())
                 rec = self.evaluate_matrices(
                     hx,
                     hz,

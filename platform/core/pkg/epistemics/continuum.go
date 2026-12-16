@@ -1,10 +1,10 @@
 package epistemics
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,7 +80,7 @@ func (h *ComputationalHypothesis) ContentHash() string {
 		strconv.FormatFloat(h.SpendBudgetUSD, 'g', -1, 64),
 		strconv.FormatFloat(h.ExpectedEntropyGain, 'g', -1, 64),
 	}, ":")
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	hasher.Write([]byte(raw))
 	return hex.EncodeToString(hasher.Sum(nil))
 }
@@ -119,7 +119,7 @@ type NegativeCertificate struct {
 
 func (nc *NegativeCertificate) Hash() string {
 	raw := fmt.Sprintf("%s:%s:%s:%s", nc.FailureType, nc.HypothesisHash, nc.TargetSystem, nc.PrunedSubspace)
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	hasher.Write([]byte(raw))
 	return hex.EncodeToString(hasher.Sum(nil))
 }

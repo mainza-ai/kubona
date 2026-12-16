@@ -1,14 +1,13 @@
 package verify
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/stats"
 )
@@ -75,7 +74,7 @@ func VerifyArtifactBundleOffline(
 			rep.Failures = append(rep.Failures, fmt.Sprintf("missing artifact %q: %v", rel, err))
 			continue
 		}
-		sum := sha256.Sum256(raw)
+		sum := kcrypto.HashSHA256(raw)
 		actual := hex.EncodeToString(sum[:])
 		if !strings.EqualFold(actual, strings.TrimSpace(expectedHex)) {
 			rep.Failures = append(rep.Failures, fmt.Sprintf("digest mismatch for %q: expected %s got %s", rel, expectedHex, actual))
@@ -91,9 +90,9 @@ func VerifyArtifactBundleOffline(
 	} else {
 		pkBytes, err1 := hex.DecodeString(pkHex)
 		sigBytes, err2 := hex.DecodeString(strings.TrimSpace(manifest.SignoffSignatureHex))
-		if err1 != nil || len(pkBytes) != ed25519.PublicKeySize || err2 != nil || len(sigBytes) != ed25519.SignatureSize {
+		if err1 != nil || len(pkBytes) != kcrypto.Ed25519PublicKeySize || err2 != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 			rep.Failures = append(rep.Failures, "invalid Ed25519 signoff key or signature encoding")
-		} else if !ed25519.Verify(ed25519.PublicKey(pkBytes), []byte(manifest.SignoffPayload), sigBytes) {
+		} else if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pkBytes), []byte(manifest.SignoffPayload), sigBytes) {
 			rep.Failures = append(rep.Failures, "Ed25519 manuscript signoff signature verification failed")
 		} else if !strings.Contains(manifest.SignoffPayload, manifest.ManuscriptSHA256) {
 			rep.Failures = append(rep.Failures, "signoff payload does not bind manuscript_sha256")

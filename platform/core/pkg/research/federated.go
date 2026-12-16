@@ -1,9 +1,9 @@
 package research
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 // SiloClaim is a tenant-scoped claim commitment. Raw text is optional and
@@ -39,7 +39,7 @@ func (f *FederatedIndex) AddClaim(c SiloClaim) (SiloClaim, error) {
 		return SiloClaim{}, errors.New("federated: tenant and claim_id are required")
 	}
 	if c.Hash == "" {
-		h := sha256.Sum256([]byte(c.Tenant + "\x00" + c.ClaimID + "\x00" + c.Text))
+		h := kcrypto.HashSHA256([]byte(c.Tenant + "\x00" + c.ClaimID + "\x00" + c.Text))
 		c.Hash = hex.EncodeToString(h[:])
 	}
 	f.claims = append(f.claims, c)

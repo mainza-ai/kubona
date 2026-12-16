@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -20,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mainza-ai/kubona/core/pkg/alerts"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/disk"
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
@@ -140,10 +139,10 @@ type Runner struct {
 	// resultSigner signs the result-receipt ledger event. Nil still produces
 	// a hash-chained receipt but marks it signed=false; production should
 	// commission KUBONA_RESULT_SIGNING_KEY_HEX (or the reviewer key).
-	resultSigner ed25519.PrivateKey
+	resultSigner kcrypto.Ed25519PrivateKey
 	// resultSignerResolver, when set, resolves the live signing key per
 	// result receipt (keyring rotation); falls back to resultSigner.
-	resultSignerResolver func() (ed25519.PrivateKey, bool)
+	resultSignerResolver func() (kcrypto.Ed25519PrivateKey, bool)
 	// compiler analyzes circuits pre-dispatch (see SubmitJob). Nil means
 	// no analysis runs and compile columns stay empty — the honest
 	// "unanalyzed" state, never a silent skip. Wired by the daemon; tests
@@ -196,16 +195,16 @@ func (r *Runner) getCompiler() *qir.Compiler {
 // Nil clears it. Safe to call before or after Start.
 // SetResultSigner installs the Ed25519 key used for the per-result receipt
 // ledger event. It does not affect admission or job execution.
-func (r *Runner) SetResultSigner(key ed25519.PrivateKey) {
+func (r *Runner) SetResultSigner(key kcrypto.Ed25519PrivateKey) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.resultSigner = append(ed25519.PrivateKey(nil), key...)
+	r.resultSigner = append(kcrypto.Ed25519PrivateKey(nil), key...)
 }
 
 // SetResultSignerResolver installs a live key resolver consulted for each
 // result receipt so keyring rotation takes effect without a restart. A nil
 // resolver restores the static SetResultSigner behavior.
-func (r *Runner) SetResultSignerResolver(fn func() (ed25519.PrivateKey, bool)) {
+func (r *Runner) SetResultSignerResolver(fn func() (kcrypto.Ed25519PrivateKey, bool)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.resultSignerResolver = fn
@@ -215,7 +214,7 @@ func (r *Runner) SetResultSignerResolver(fn func() (ed25519.PrivateKey, bool)) {
 // variable wins; the reviewer key is a documented fallback so one commissioned
 // local deployment does not need a second key. Invalid/absent keys return
 // false (receipts remain hash-chained but signed=false).
-func LoadResultSigningKey() (ed25519.PrivateKey, bool) {
+func LoadResultSigningKey() (kcrypto.Ed25519PrivateKey, bool) {
 	if strings.TrimSpace(os.Getenv("KUBONA_KEYRING_PATH")) != "" {
 		_, _, priv, err := keysource.ActiveEd25519Any(strings.TrimSpace(os.Getenv("KUBONA_KEYRING_PATH")),
 			[]string{keysource.PurposeResult, keysource.PurposeReviewer}, keysource.Options{})
@@ -235,11 +234,11 @@ func LoadResultSigningKey() (ed25519.PrivateKey, bool) {
 			continue
 		}
 		switch len(raw) {
-		case ed25519.PrivateKeySize:
-			key := ed25519.PrivateKey(append([]byte(nil), raw...))
+		case kcrypto.Ed25519PrivateKeySize:
+			key := kcrypto.Ed25519PrivateKey(append([]byte(nil), raw...))
 			return key, true
-		case ed25519.SeedSize:
-			return ed25519.NewKeyFromSeed(raw), true
+		case kcrypto.Ed25519SeedSize:
+			return kcrypto.NewEd25519PrivateKeyFromSeed(raw), true
 		}
 	}
 	return nil, false
@@ -1349,7 +1348,7 @@ func (r *Runner) attachResultReceipt(j *Job) bool {
 	if len(j.ResultJSON) == 0 {
 		return false
 	}
-	resultHash := sha256.Sum256(j.ResultJSON)
+	resultHash := kcrypto.HashSHA256(j.ResultJSON)
 	r.mu.Lock()
 	signer := r.resultSigner
 	resolver := r.resultSignerResolver

@@ -19,8 +19,9 @@ one ledger record per task carrying image digest + content hashes.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import shutil
 import subprocess
 import tempfile
@@ -79,7 +80,7 @@ def sandbox_docker_cmd(cfg: PyexecSandboxConfig, task_dir: Path) -> list[str]:
 
 
 def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hash_sha256_hex(text.encode())
 
 
 def _static_check(solution: str, tests: str,

@@ -16,8 +16,9 @@ Invariants:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import os
 import re
@@ -153,7 +154,7 @@ class LacunaCache:
     @staticmethod
     def make_key(tool: str, args: dict[str, Any]) -> str:
         canon = json.dumps({"tool": tool, "args": args}, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+        return hash_sha256_hex(canon.encode("utf-8"))
 
     def get(self, key: str, *, allow_stale: bool = False) -> Any | None:
         now = time.time()

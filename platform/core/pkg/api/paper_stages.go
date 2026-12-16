@@ -9,7 +9,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/literature"
 )
@@ -441,7 +441,7 @@ func stringList(v any) []string {
 }
 
 func paperDigest(s string) string {
-	sum := sha256.Sum256([]byte(s))
+	sum := kcrypto.HashSHA256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
 

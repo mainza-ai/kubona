@@ -6,8 +6,9 @@ standard Lean axiom whitelist (propext, Quot.sound, Classical.choice).
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from typing import Any, Sequence
 
@@ -45,7 +46,7 @@ def build_qec_formal_attestation(
         f"theorem {theorem_name}_d_pos : {d} > 0 := by decide\n"
         f"end Kubona.QEC\n"
     )
-    stub_sha256 = hashlib.sha256(lean_stub.encode()).hexdigest()
+    stub_sha256 = hash_sha256_hex(lean_stub.encode())
     payload = {
         "schema_version": "qec-formal-attestation-v1",
         "claim_id": claim.claim_id,
@@ -62,9 +63,9 @@ def build_qec_formal_attestation(
         "drat_sha256": drat_sha256,
         "lean_source": lean_stub,
     }
-    payload["bundle_sha256"] = hashlib.sha256(
+    payload["bundle_sha256"] = hash_sha256_hex(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    )
     return payload
 
 
@@ -234,8 +235,8 @@ def export_drat_distance_certificate(
         "dimacs_z_vars": nvars_z,
         "dimacs_z_clauses": nclauses_z,
     }
-    cnf_sha256 = hashlib.sha256(dimacs_x.encode("utf-8")).hexdigest()
-    cnf_z_sha256 = hashlib.sha256(dimacs_z.encode("utf-8")).hexdigest()
+    cnf_sha256 = hash_sha256_hex(dimacs_x.encode("utf-8"))
+    cnf_z_sha256 = hash_sha256_hex(dimacs_z.encode("utf-8"))
     return {
         "schema": "kubona-drat-certificate-bundle-v2",
         "claim_id": claim_id,
@@ -295,7 +296,7 @@ def run_distance_certificate(
                 "ok": False,
                 "status": "solver_refused",
                 "error": f"solver exit {proof_run.returncode}: {(proof_run.stderr or proof_run.stdout)[-400:]}",
-                "cnf_sha256": hashlib.sha256(cnf.encode()).hexdigest(),
+                "cnf_sha256": hash_sha256_hex(cnf.encode()),
             }
         check = subprocess.run(
             [checker, str(cnf_path), str(proof_path)],
@@ -314,9 +315,9 @@ def run_distance_certificate(
             "status": "verified_unsat",
             "solver": Path(solver).name,
             "checker": Path(checker).name,
-            "cnf_sha256": hashlib.sha256(cnf.encode()).hexdigest(),
-            "proof_sha256": hashlib.sha256(proof_path.read_bytes()).hexdigest() if proof_path.exists() else None,
-            "trimmed_proof_sha256": hashlib.sha256(trimmed_path.read_bytes()).hexdigest() if trimmed_path.exists() else None,
+            "cnf_sha256": hash_sha256_hex(cnf.encode()),
+            "proof_sha256": hash_sha256_hex(proof_path.read_bytes()) if proof_path.exists() else None,
+            "trimmed_proof_sha256": hash_sha256_hex(trimmed_path.read_bytes()) if trimmed_path.exists() else None,
             "solver_output": (proof_run.stdout or "")[-400:],
         }
     except subprocess.TimeoutExpired:
@@ -360,7 +361,7 @@ def export_gf2_orthogonality_lean(hx: Any, hz: Any, *, claim_id: str = "") -> di
         "schema": "kubona-qec-gf2-lean-v1",
         "claim_id": claim_id,
         "lean_source": source,
-        "lean_sha256": hashlib.sha256(source.encode()).hexdigest(),
+        "lean_sha256": hash_sha256_hex(source.encode()),
         "proof": "native_decide",
         "property": "Hx * Hz^T = 0 over GF(2)",
     }

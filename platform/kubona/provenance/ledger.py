@@ -6,9 +6,10 @@ chained so any tampering breaks the chain. Agents query it as an MCP resource
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 import fcntl
-import hashlib
 import json
 import os
 import tempfile
@@ -88,14 +89,14 @@ def _content_hash(payload: dict[str, Any], label: str = "") -> str:
     # valid for every existing file); labeled rows bind payload+label so a
     # forged label breaks validation exactly like forged content.
     if label:
-        return hashlib.sha256(
+        return hash_sha256_hex(
             (json.dumps(payload, sort_keys=True) + "\nlabel:" + label).encode()
-        ).hexdigest()
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        )
+    return hash_sha256_hex(json.dumps(payload, sort_keys=True).encode())
 
 
 def _record_hash(prev: str, content: str) -> str:
-    return hashlib.sha256(f"{prev}:{content}".encode()).hexdigest()
+    return hash_sha256_hex(f"{prev}:{content}".encode())
 
 
 def _contract_path() -> Path:

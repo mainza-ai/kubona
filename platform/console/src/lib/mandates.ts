@@ -1,10 +1,12 @@
-import * as ed from '@noble/ed25519';
-import { sha512, sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import { signDualWithCustody, signWithCustody } from './custody';
-
-// Configure synchronous sha512 for noble-ed25519 v3
-ed.hashes.sha512 = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
+import {
+  bytesToHex,
+  ed25519Keygen,
+  ed25519Sign,
+  ed25519Verify,
+  hexToBytes,
+  sha256Bytes,
+} from './crypto';
 
 export interface SpendMandate {
   tenant_id: string;
@@ -72,13 +74,13 @@ export function signLoginChallenge(
   keyPair: { secretKey: Uint8Array; publicKey: Uint8Array }
 ): { pubkey_hex: string; signature_hex: string } {
   const encoder = new TextEncoder();
-  const sig = ed.sign(encoder.encode(`kubona-auth/v1 login ${nonce}`), keyPair.secretKey);
+  const sig = ed25519Sign(encoder.encode(`kubona-auth/v1 login ${nonce}`), keyPair.secretKey);
   return { pubkey_hex: bytesToHex(keyPair.publicKey), signature_hex: bytesToHex(sig) };
 }
 
 export function getOrCreateSessionKeyPair(): { secretKey: Uint8Array; publicKey: Uint8Array } {
   if (!sessionKeyPair) {
-    sessionKeyPair = ed.keygen();
+    sessionKeyPair = ed25519Keygen();
   }
   return sessionKeyPair;
 }
@@ -116,7 +118,7 @@ export function computeCanonicalPayload(
  * admission and refuses a receipt bound to any other program.
  */
 export function canonicalJobBinding(sessionId: string, qasm: string, jobType = 'circuit_run'): string {
-  return bytesToHex(sha256(new TextEncoder().encode(`kubona-job-v1\n${jobType}\n${sessionId}\n${qasm}`)));
+  return bytesToHex(sha256Bytes(new TextEncoder().encode(`kubona-job-v1\n${jobType}\n${sessionId}\n${qasm}`)));
 }
 
 /**
@@ -181,7 +183,7 @@ export function createSignedSpendMandate(params: SpendMandateParams): SpendManda
   const keyPair = getOrCreateSessionKeyPair();
   const payloadBytes = computeCanonicalPayload(tenantId, jobHash, maxBudgetUsd, expiryIso);
 
-  const sigBytes = ed.sign(payloadBytes, keyPair.secretKey);
+  const sigBytes = ed25519Sign(payloadBytes, keyPair.secretKey);
 
   return {
     tenant_id: tenantId,
@@ -281,9 +283,9 @@ export function verifySpendMandateLocally(mandate: SpendMandate): boolean {
       mandate.max_budget_usd,
       mandate.expiry_timestamp
     );
-    const pubKeyBytes = ed.etc.hexToBytes(mandate.public_key_hex);
-    const sigBytes = ed.etc.hexToBytes(mandate.signature_hex);
-    return ed.verify(sigBytes, payloadBytes, pubKeyBytes);
+    const pubKeyBytes = hexToBytes(mandate.public_key_hex);
+    const sigBytes = hexToBytes(mandate.signature_hex);
+    return ed25519Verify(sigBytes, payloadBytes, pubKeyBytes);
   } catch {
     return false;
   }
@@ -353,8 +355,8 @@ export function verifyMissionReportLocally(
       stripped[k] = canonicalJsonValue(report[k]);
     }
     const rawJson = JSON.stringify(stripped);
-    const pubKeyBytes = ed.etc.hexToBytes(pubHex);
-    const sigBytes = ed.etc.hexToBytes(sigHex);
+    const pubKeyBytes = hexToBytes(pubHex);
+    const sigBytes = hexToBytes(sigHex);
     const encoder = new TextEncoder();
     const candidates = [rawJson];
     // Back-compat: historical Go json.Marshal HTML-escaped <, >, & before signing.
@@ -369,10 +371,10 @@ export function verifyMissionReportLocally(
     let lastHash = '';
     for (const candidate of candidates) {
       const material = encoder.encode(candidate);
-      const computedHash = bytesToHex(sha256(material));
+      const computedHash = bytesToHex(sha256Bytes(material));
       lastHash = computedHash;
       if (wantHash && computedHash !== wantHash) continue;
-      if (ed.verify(sigBytes, material, pubKeyBytes)) {
+      if (ed25519Verify(sigBytes, material, pubKeyBytes)) {
         return { status: 'verified', pubkeyHex: pubHex, sha256: computedHash, keyPinned: Boolean(pinned) };
       }
     }

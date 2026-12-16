@@ -5,7 +5,6 @@ package jobs
 // calibration, and the structured taint flag before the atomic draw.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -41,7 +40,7 @@ func (r *Runner) calibrationBasisDigest(backend string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("no calibration profile for %q", backend)
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{
+	sum := kcrypto.HashSHA256([]byte(strings.Join([]string{
 		profile.Name, profile.Source, profile.Version, profile.CalibratedAt,
 	}, "|")))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
@@ -84,7 +83,7 @@ func (r *Runner) planRunAllowance(tenantID, sessionID, jobType string, p *circui
 	if serr != nil {
 		return fmt.Errorf("run allowance scope canonicalization failed: refused")
 	}
-	wantDigest := "sha256:" + hex.EncodeToString(func() []byte { d := sha256.Sum256(scopeCanonical); return d[:] }())
+	wantDigest := "sha256:" + hex.EncodeToString(func() []byte { d := kcrypto.HashSHA256(scopeCanonical); return d[:] }())
 	if !strings.EqualFold(a.ScopeDigest, wantDigest) {
 		return fmt.Errorf("run allowance %s scope digest does not match its fields: refused", p.RunAllowanceID)
 	}

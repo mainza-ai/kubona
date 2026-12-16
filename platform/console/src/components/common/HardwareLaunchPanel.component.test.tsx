@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import React from 'react';
-import * as ed from '@noble/ed25519';
-import { sha512 } from '@noble/hashes/sha2.js';
-import { hexToBytes } from '@noble/hashes/utils.js';
 import { HardwareLaunchPanel } from './HardwareLaunchPanel';
 import { computeCanonicalPayload } from '@/lib/mandates';
-
-// Same hash wiring lib/mandates.ts installs; the real custody signer runs in-browser.
-ed.hashes.sha512 = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
+import { ed25519Verify, hexToBytes } from '../../lib/crypto';
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
 
@@ -52,7 +47,7 @@ function assertSignedMandate(body: Record<string, unknown>, jobHash: string) {
   expect(String(body.public_key_hex)).toHaveLength(64);
   expect(String(body.signature_hex)).toHaveLength(128);
   const canonical = computeCanonicalPayload('lab', jobHash, 1, String(body.expiry_timestamp));
-  expect(ed.verify(hexToBytes(String(body.signature_hex)), canonical, hexToBytes(String(body.public_key_hex)))).toBe(true);
+  expect(ed25519Verify(hexToBytes(String(body.signature_hex)), canonical, hexToBytes(String(body.public_key_hex)))).toBe(true);
 }
 
 function job(id: string, jobType: string, hardwareJobId: string) {

@@ -16,10 +16,10 @@ Tr = 1 + (n-1)*p, then hid it with clip+renormalize.)
 from __future__ import annotations
 
 import math
-import secrets
 
 import numpy as np
 
+from kubona.crypto import randbits
 from kubona.circuits import Circuit
 from kubona.circuits.model import SUPPORTED_GATES, SUPPORTED_GATES_1Q, SUPPORTED_GATES_2Q
 from kubona.providers.local_simulator import (_H, _I, _S, _SDG, _T, _TDG, _X, _Y, _Z,
@@ -126,7 +126,7 @@ class NoiseAwareSimulator:
             raise ValueError("noise-aware backend is small-qubit (n <= 8)")
         # Seed: generated + echoed. An unseeded run is reproducible ONLY
         # because the used seed is returned — never a silent default.
-        used_seed = int(seed) if seed is not None else secrets.randbits(63)
+        used_seed = int(seed) if seed is not None else randbits(63)
         dim = 1 << n
         rho = np.zeros((dim, dim), complex)
         rho[0, 0] = 1.0

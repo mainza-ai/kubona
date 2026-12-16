@@ -4,12 +4,12 @@ package session
 // or money trails silently (G6: previously orphaned 5 of 8 tables).
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -354,12 +354,12 @@ func TestReconcileSkipsAllTerminalLoopStatuses(t *testing.T) {
 	}
 }
 
-func testDeleteSigner() ed25519.PrivateKey {
-	seed := make([]byte, ed25519.SeedSize)
+func testDeleteSigner() kcrypto.Ed25519PrivateKey {
+	seed := make([]byte, kcrypto.Ed25519SeedSize)
 	for i := range seed {
 		seed[i] = byte(i + 1)
 	}
-	return ed25519.NewKeyFromSeed(seed)
+	return kcrypto.NewEd25519PrivateKeyFromSeed(seed)
 }
 
 func TestManifestKeyRotation(t *testing.T) {

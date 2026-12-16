@@ -13,9 +13,6 @@ package session
 // ever written to a disk path).
 
 import (
-	"crypto/ed25519"
-	"crypto/hmac"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -278,7 +275,7 @@ func manifestSignature(man *SessionManifest, key string) string {
 	for _, name := range names {
 		fmt.Fprintf(&b, "%s=%s\n", name, man.Digests[name])
 	}
-	mac := hmac.New(sha256.New, []byte(key))
+	mac := kcrypto.NewHMACSHA256([]byte(key))
 	mac.Write([]byte(b.String()))
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -520,10 +517,10 @@ func (m *Manager) ImportSession(man *SessionManifest) (*ImportResult, error) {
 			if !ok {
 				return nil, fmt.Errorf("manifest key_id %q is not configured: refusing (rotated-out or foreign key)", man.KeyID)
 			}
-			verified = hmac.Equal([]byte(manifestSignature(man, key)), []byte(man.Signature))
+			verified = kcrypto.HMACEqual([]byte(manifestSignature(man, key)), []byte(man.Signature))
 		} else {
 			for _, key := range keys {
-				if hmac.Equal([]byte(manifestSignature(man, key)), []byte(man.Signature)) {
+				if kcrypto.HMACEqual([]byte(manifestSignature(man, key)), []byte(man.Signature)) {
 					verified = true
 					break
 				}
@@ -796,10 +793,10 @@ func (m *Manager) ImportSession(man *SessionManifest) (*ImportResult, error) {
 		if sdom == "chain" && e.Signature != "" {
 			pub, perr := hex.DecodeString(e.SignerPubkey)
 			sig, serr := hex.DecodeString(e.Signature)
-			if perr != nil || serr != nil || len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
+			if perr != nil || serr != nil || len(pub) != kcrypto.Ed25519PublicKeySize || len(sig) != kcrypto.Ed25519SignatureSize {
 				return nil, fmt.Errorf("import event %d has malformed chain signature", e.ID)
 			}
-			if !ed25519.Verify(ed25519.PublicKey(pub), digest[:], sig) {
+			if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pub), digest[:], sig) {
 				return nil, fmt.Errorf("import event %d chain signature invalid", e.ID)
 			}
 		}

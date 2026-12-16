@@ -2,10 +2,10 @@ package tools
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"sort"
 	"sync"
 )
@@ -79,7 +79,7 @@ func CatalogJSON(snaps []Snapshot) ([]byte, string) {
 	if err != nil {
 		return nil, ""
 	}
-	sum := sha256.Sum256(body)
+	sum := kcrypto.HashSHA256(body)
 	return body, hex.EncodeToString(sum[:])
 }
 

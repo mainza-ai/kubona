@@ -1,4 +1,4 @@
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { bytesToHex } from './crypto';
 import { signDualWithCustody, signWithCustody } from './custody';
 
 // Canonical bytes mirror platform/core/pkg/tenants/grants.go exactly.

@@ -3,7 +3,6 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
@@ -82,7 +82,7 @@ func optOutAirGap(t *testing.T, srv *api.Server) {
 // testAdminEnvelope binds mandate-sign parameters under a tenant admin key,
 // mirroring exactly what handleMandateSign hashes (effective values,
 // JSON number semantics: float64 budget, int64 ttl).
-func testAdminEnvelope(t *testing.T, tenantID, pubHex string, priv ed25519.PrivateKey, jobHash string, budget float64, ttl int64) *tenants.AdminAction {
+func testAdminEnvelope(t *testing.T, tenantID, pubHex string, priv kcrypto.Ed25519PrivateKey, jobHash string, budget float64, ttl int64) *tenants.AdminAction {
 	t.Helper()
 	params := map[string]any{"job_hash": jobHash, "max_budget_usd": budget, "ttl_seconds": ttl}
 	hash, err := tenants.ParamsHashOf(params)
@@ -93,7 +93,7 @@ func testAdminEnvelope(t *testing.T, tenantID, pubHex string, priv ed25519.Priva
 		TenantID: tenantID, Action: "mandate_sign", ParamsHash: hash,
 		Expiry: time.Now().UTC().Add(time.Hour), PubkeyHex: pubHex,
 	}
-	sig := ed25519.Sign(priv, act.CanonicalPayload())
+	sig := kcrypto.Ed25519Sign(priv, act.CanonicalPayload())
 	act.SignatureHex = hex.EncodeToString(sig)
 	return act
 }
@@ -214,7 +214,7 @@ func TestAPIRoutes(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201 for /api/tenants, got %d", w.Code)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminPubHex := hex.EncodeToString(adminPub)
 	if _, err := srv.TenantManager().SetAdminKey("tenant-lab-alpha", adminPubHex, nil); err != nil {
 		t.Fatalf("admin bootstrap: %v", err)

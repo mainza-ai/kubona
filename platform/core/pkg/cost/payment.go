@@ -1,11 +1,10 @@
 package cost
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"math/big"
 	"strings"
 	"sync"
@@ -237,19 +236,19 @@ func checkReceiptAgainstChallenge(receipt *PaymentReceipt, challenge *PaymentCha
 
 	// Verify public key format
 	pubBytes, err := hex.DecodeString(receipt.PayerPubHex)
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+	if err != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize {
 		return fmt.Errorf("invalid ed25519 payer public key: %v", err)
 	}
 
 	// Verify signature format
 	sigBytes, err := hex.DecodeString(receipt.Signature)
-	if err != nil || len(sigBytes) != ed25519.SignatureSize {
+	if err != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 		return fmt.Errorf("invalid ed25519 signature format: %v", err)
 	}
 
 	// Message is hash of challenge payload
-	msgHash := sha256.Sum256([]byte(challenge.Payload))
-	if !ed25519.Verify(pubBytes, msgHash[:], sigBytes) {
+	msgHash := kcrypto.HashSHA256([]byte(challenge.Payload))
+	if !kcrypto.Ed25519Verify(pubBytes, msgHash[:], sigBytes) {
 		return fmt.Errorf("cryptographic signature verification failed for x402 payment")
 	}
 	return nil
@@ -349,7 +348,7 @@ func (m *PaymentManager) SettlePaymentFor(tenantID string, receipt *PaymentRecei
 	}
 
 	txData := fmt.Sprintf("%s:%s:%s:%s:%s:%d", network, receipt.ChallengeID, receipt.Token, receipt.Amount, receipt.PayerPubHex, receipt.Timestamp)
-	txHash := sha256.Sum256([]byte(txData))
+	txHash := kcrypto.HashSHA256([]byte(txData))
 	ref := "local:" + hex.EncodeToString(txHash[:])
 
 	m.authorized[receipt.ChallengeID] = true

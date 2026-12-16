@@ -31,10 +31,10 @@ package session
 
 import (
 	"bufio"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -205,7 +205,7 @@ func replayPythonRecords(tenantID string, recs []PythonRecord) (int, error) {
 			continue
 		}
 		rec.PrevHash = tail
-		sum := sha256.Sum256([]byte(tail + ":" + rec.ContentHash))
+		sum := kcrypto.HashSHA256([]byte(tail + ":" + rec.ContentHash))
 		rec.RecordHash = hex.EncodeToString(sum[:])
 		line, err := json.Marshal(rec)
 		if err != nil {

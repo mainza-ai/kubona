@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -11,18 +10,19 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
 
 // signTestAdmin holds a generated tenant-admin key for envelope tests.
 type signTestAdmin struct {
-	priv ed25519.PrivateKey
+	priv kcrypto.Ed25519PrivateKey
 	pub  string
 }
 
 func newSignTestAdmin(t *testing.T) *signTestAdmin {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func mandateSignBody(t *testing.T, tenantID, jobHash string, budget float64, ttl
 			TenantID: tenantID, Action: actionName, ParamsHash: hash,
 			Expiry: expiry, PubkeyHex: admin.pub,
 		}
-		sig := ed25519.Sign(admin.priv, act.CanonicalPayload())
+		sig := kcrypto.Ed25519Sign(admin.priv, act.CanonicalPayload())
 		act.SignatureHex = hex.EncodeToString(sig)
 		envelope = act
 	}

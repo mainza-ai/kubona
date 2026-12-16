@@ -12,8 +12,9 @@ than reported as a discovered law.
 """
 
 from __future__ import annotations
+from kubona.crypto import new_sha256
 
-import hashlib
+
 import json
 import math
 import urllib.parse
@@ -183,7 +184,7 @@ def _format_recurrence(coeffs: list[Fraction], order: int) -> str:
 
 
 def _candidate_id(kind: str, law: str, values: list[Fraction]) -> str:
-    digest = hashlib.sha256()
+    digest = new_sha256()
     digest.update(kind.encode())
     digest.update(b"\0")
     digest.update(law.encode())

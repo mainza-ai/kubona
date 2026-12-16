@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { bytesToHex, ed25519GetPublicKey, ed25519Sign, ed25519Verify, hexToBytes, sha256Bytes } from './crypto';
 import {
   computeCanonicalPayload,
   canonicalJobBinding,
@@ -16,7 +15,6 @@ import {
   type SpendMandate,
 } from './mandates';
 import * as custody from './custody';
-import * as ed from '@noble/ed25519';
 
 // Cross-language fixture: produced once with @noble/ed25519 over the exact
 // canonical string below. The mirror test in Go (mandates package,
@@ -95,34 +93,34 @@ describe('canonical job binding v1 (must match Go CanonicalJobBinding)', () => {
 
 describe('signLoginChallenge (A4 Ed25519 login challenge)', () => {
   it('signs kubona-auth/v1 login <nonce> deterministically with Ed25519', () => {
-    const secretKey = ed.etc.hexToBytes('01'.repeat(32));
-    const publicKey = ed.getPublicKey(secretKey);
+    const secretKey = hexToBytes('01'.repeat(32));
+    const publicKey = ed25519GetPublicKey(secretKey);
     const nonce = 'deadbeef0123456789abcdef01234567';
     const { pubkey_hex, signature_hex } = signLoginChallenge(nonce, { secretKey, publicKey });
-    expect(pubkey_hex).toBe(ed.etc.bytesToHex(publicKey));
+    expect(pubkey_hex).toBe(bytesToHex(publicKey));
     const msg = new TextEncoder().encode(`kubona-auth/v1 login ${nonce}`);
     expect(
-      ed.verify(ed.etc.hexToBytes(signature_hex), msg, publicKey)
+      ed25519Verify(hexToBytes(signature_hex), msg, publicKey)
     ).toBe(true);
     // Domain separation: does not verify under a different nonce or prefix
     const wrongMsg = new TextEncoder().encode(`kubona-tenant-admin/v1 ${nonce}`);
     expect(
-      ed.verify(ed.etc.hexToBytes(signature_hex), wrongMsg, publicKey)
+      ed25519Verify(hexToBytes(signature_hex), wrongMsg, publicKey)
     ).toBe(false);
   });
 });
 
 describe('verifyMissionReportLocally (P0.3 cryptographic mission report verification)', () => {
-  const secretKey = ed.etc.hexToBytes('22'.repeat(32));
-  const publicKey = ed.getPublicKey(secretKey);
-  const pubHex = ed.etc.bytesToHex(publicKey);
+  const secretKey = hexToBytes('22'.repeat(32));
+  const publicKey = ed25519GetPublicKey(secretKey);
+  const pubHex = bytesToHex(publicKey);
 
   function signReport(payload: Record<string, unknown>): Record<string, unknown> {
     const canonical = JSON.stringify(
       Object.fromEntries(Object.keys(payload).sort().map((k) => [k, payload[k]])),
     );
     const bytes = new TextEncoder().encode(canonical);
-    const sigHex = ed.etc.bytesToHex(ed.sign(bytes, secretKey));
+    const sigHex = bytesToHex(ed25519Sign(bytes, secretKey));
     return {
       ...payload,
       signed: true,
@@ -175,7 +173,7 @@ describe('verifyMissionReportLocally (P0.3 cryptographic mission report verifica
       mission_id: 'mis_wrong_key',
       status: 'aborted',
     });
-    const otherPubHex = ed.etc.bytesToHex(ed.getPublicKey(ed.etc.hexToBytes('33'.repeat(32))));
+    const otherPubHex = bytesToHex(ed25519GetPublicKey(hexToBytes('33'.repeat(32))));
     const res = verifyMissionReportLocally(rep, otherPubHex);
     expect(res.status).toBe('invalid');
   });
@@ -208,8 +206,8 @@ describe('verifyMissionReportLocally (P0.3 cryptographic mission report verifica
       .replace(/>/g, '\\u003e')
       .replace(/&/g, '\\u0026');
     const escapedBytes = new TextEncoder().encode(escapedJson);
-    const escapedHash = bytesToHex(sha256(escapedBytes));
-    const escapedSig = ed.etc.bytesToHex(ed.sign(escapedBytes, secretKey));
+    const escapedHash = bytesToHex(sha256Bytes(escapedBytes));
+    const escapedSig = bytesToHex(ed25519Sign(escapedBytes, secretKey));
 
     const verifiedEscaped = verifyMissionReportLocally({
       ...payload,

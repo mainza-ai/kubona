@@ -38,8 +38,6 @@ package tenants
 // fresh bytes, e.g. a new expiry.
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -162,7 +160,7 @@ func RevokeCanonicalPayload(grantID, reason string) []byte {
 // GrantIDFor derives the content-addressed grant id from the canonical
 // payload and the raw grantor signature.
 func GrantIDFor(canonical []byte, sig []byte) string {
-	sum := sha256.Sum256(append(append([]byte(nil), canonical...), sig...))
+	sum := kcrypto.HashSHA256(append(append([]byte(nil), canonical...), sig...))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -272,11 +270,11 @@ func (m *Manager) verifyGrantSignature(sourceTenant string, canonical []byte, gr
 		return ErrNotAdmin
 	}
 	pubBytes, err := hex.DecodeString(grantorPubkeyHex)
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+	if err != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize {
 		return fmt.Errorf("invalid grantor public key")
 	}
 	sigBytes, err := hex.DecodeString(sigHex)
-	if err != nil || len(sigBytes) != ed25519.SignatureSize {
+	if err != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 		return fmt.Errorf("invalid grant signature format")
 	}
 	if err := kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pubBytes), canonical, sigBytes); err != nil {

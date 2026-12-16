@@ -14,8 +14,9 @@ Rules (fail-closed, TQI-model):
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha1_hex
 
-import hashlib
+
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -44,7 +45,7 @@ def deterministic_id(kind: str, name: str) -> str:
     SHA-1 here is content addressing, not a security boundary (no secrets,
     no integrity promises); usedforsecurity=False documents that intent.
     """
-    digest = hashlib.sha1(f"{kind}:{_normalize(name)}".encode(), usedforsecurity=False).hexdigest()[:16]
+    digest = hash_sha1_hex(f"{kind}:{_normalize(name)}".encode())[:16]
     return f"{kind}-{digest}"
 
 

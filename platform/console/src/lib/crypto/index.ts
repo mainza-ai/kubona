@@ -4,6 +4,14 @@
 // node:crypto directly (enforced by scripts/crypto-import-lint.py). Metadata
 // and canonical bytes mirror Go pkg/crypto and Python kubona.crypto.
 
+import * as ed from '@noble/ed25519';
+import { sha256 as nobleSha256, sha512 as nobleSha512 } from '@noble/hashes/sha2.js';
+import {
+  bytesToHex as nobleBytesToHex,
+  hexToBytes as nobleHexToBytes,
+  utf8ToBytes as nobleUtf8ToBytes,
+} from '@noble/hashes/utils.js';
+
 export const ALG_ED25519 = 'Ed25519' as const;
 export const ALG_MLDSA65 = 'ML-DSA-65' as const;
 export const ALG_SLHDSA128S = 'SLH-DSA-SHA2-128s' as const;
@@ -279,4 +287,50 @@ export async function openRecoveryV2(
   if (parsed.mldsa65_seed_b64) out.mlDsa65Seed = unb64(parsed.mldsa65_seed_b64);
   if (parsed.mldsa65_pkcs8_b64) out.mlDsa65Pkcs8 = unb64(parsed.mldsa65_pkcs8_b64).buffer as ArrayBuffer;
   return out;
+}
+
+
+// Synchronous Ed25519 + hashing helpers for explicit-keypair / legacy
+// libraries. They live inside the facade so application and test code never
+// imports @noble primitives directly (scripts/crypto-import-lint.py).
+ed.hashes.sha512 = (...m: Uint8Array[]) => nobleSha512(concat(...m));
+
+export function bytesToHex(bytes: Uint8Array): string {
+  return nobleBytesToHex(bytes);
+}
+
+export function hexToBytes(value: string): Uint8Array {
+  return nobleHexToBytes(value);
+}
+
+export function utf8ToBytes(value: string): Uint8Array {
+  return nobleUtf8ToBytes(value);
+}
+
+export function sha256Bytes(data: Uint8Array): Uint8Array {
+  return nobleSha256(data);
+}
+
+export function sha512Bytes(data: Uint8Array): Uint8Array {
+  return nobleSha512(data);
+}
+
+export function concatBytes(...parts: Uint8Array[]): Uint8Array {
+  return concat(...parts);
+}
+
+export function ed25519Keygen(): { secretKey: Uint8Array; publicKey: Uint8Array } {
+  return ed.keygen();
+}
+
+export function ed25519GetPublicKey(secretKey: Uint8Array): Uint8Array {
+  return ed.getPublicKey(secretKey);
+}
+
+export function ed25519Sign(message: Uint8Array, secretKey: Uint8Array): Uint8Array {
+  return ed.sign(message, secretKey);
+}
+
+export function ed25519Verify(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+  return ed.verify(signature, message, publicKey);
 }

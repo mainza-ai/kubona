@@ -1,13 +1,12 @@
 package qec
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 )
 
 func TestDiscoveryClaimLifecycleTransitions(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}

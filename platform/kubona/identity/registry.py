@@ -19,16 +19,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey, Ed25519PublicKey,
-)
-
 from kubona.config import state_path
 from kubona.crypto import (
-    SEALED_V2_PREFIX, derive_mldsa65_from_ed25519_seed, open_secret_string,
-    seal_secret_string, sign_dual, verify_dual_raw,
+    SEALED_V2_PREFIX, Ed25519PrivateKey, Ed25519PublicKey, derive_mldsa65_from_ed25519_seed,
+    ed25519_private_key_from_pem, ed25519_private_key_to_pem, ed25519_public_bytes,
+    ed25519_public_key_from_raw, generate_ed25519, open_secret_string, seal_secret_string,
+    sign_dual, verify_dual_raw, verify_legacy_ed25519,
 )
 from kubona.jsonstore import atomic_write_json, exclusive
 
@@ -156,16 +152,11 @@ class IdentityRegistry:
         if raw_key.startswith(SEALED_V2_PREFIX.encode("ascii")):
             raw_key = open_secret_string(raw_key.decode("utf-8"), IDENTITY_KEY_AAD).encode("utf-8")
         try:
-            priv = serialization.load_pem_private_key(raw_key, password=None)
-        except Exception as e:  # noqa: BLE001 - typed refusal
-            raise ValueError(f"owner signing key is not a valid PEM private key: {e}") from e
-        if not isinstance(priv, Ed25519PrivateKey):
-            raise ValueError("owner signing key must be an Ed25519 private key")
-        seed = priv.private_bytes(
-            serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
-            serialization.NoEncryption())
-        pub_hex = priv.public_key().public_bytes(
-            serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+            priv = ed25519_private_key_from_pem(raw_key)
+        except ValueError as e:
+            raise ValueError(f"owner signing key is not a valid Ed25519 PEM private key: {e}") from e
+        seed = priv.private_bytes_raw()
+        pub_hex = ed25519_public_bytes(priv).hex()
         with exclusive(self.path):
             self._load()
             op, ap = self.get(owner), self.get(agent)
@@ -187,8 +178,7 @@ class IdentityRegistry:
                 delegation_id=f"{owner}:{agent}", owner=owner, agent=agent,
                 scopes=clean_scopes, issued_at=issued_at, expires_at=expires_at)
             ml_priv = derive_mldsa65_from_ed25519_seed(seed, "identity-delegation-v1")
-            ml_pub_hex = ml_priv.public_key().public_bytes(
-                serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+            ml_pub_hex = ml_priv.public_key().public_bytes_raw().hex()
             prefix = kid or ("ed25519:" + pub_hex[:16])
             sig = sign_dual(DELEGATION_DOMAIN, delegation_payload(base), prefix, priv, ml_priv)
             d = Delegation(**{**asdict(base), "alg": DELEGATION_ALG, "kid": prefix,
@@ -257,10 +247,9 @@ class IdentityRegistry:
         if p is None:
             return False
         try:
-            pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(p.pubkey_hex))
-            pub.verify(signature, message)
+            verify_legacy_ed25519(ed25519_public_key_from_raw(bytes.fromhex(p.pubkey_hex)), message, signature)
             return True
-        except (InvalidSignature, ValueError):
+        except ValueError:
             return False
 
 
@@ -271,13 +260,8 @@ def create_identity() -> tuple[str, str]:
     should use ``create_identity_sealed()`` which returns an ``enc:v2:``
     sealed string instead of plaintext PKCS#8 PEM.
     """
-    priv = Ed25519PrivateKey.generate()
-    pub_hex = priv.public_key().public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
-    pem = priv.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption()).decode()
-    return pub_hex, pem
+    priv, pub = generate_ed25519()
+    return ed25519_public_bytes(pub).hex(), ed25519_private_key_to_pem(priv)
 
 
 def seal_identity_pem(pem: str) -> str:

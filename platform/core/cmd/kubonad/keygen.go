@@ -15,18 +15,18 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"flag"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 func generateKeySeed() ([]byte, error) {
-	seed := make([]byte, ed25519.SeedSize)
+	seed := make([]byte, kcrypto.Ed25519SeedSize)
 	if _, err := rand.Read(seed); err != nil {
 		return nil, err
 	}
@@ -73,8 +73,8 @@ func runKeygen(args []string) int {
 			fmt.Fprintf(os.Stderr, "key generation failed: %v\n", err)
 			return 1
 		}
-		priv := ed25519.NewKeyFromSeed(seed)
-		pub := priv.Public().(ed25519.PublicKey)
+		priv := kcrypto.NewEd25519PrivateKeyFromSeed(seed)
+		pub := priv.Public().(kcrypto.Ed25519PublicKey)
 		if err := sealEd25519KeyFile(*sealedOut, strings.TrimSpace(*kid), seed); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			return 1
@@ -92,8 +92,8 @@ func runKeygen(args []string) int {
 			fmt.Fprintf(os.Stderr, "key generation failed: %v\n", err)
 			return 1
 		}
-		priv := ed25519.NewKeyFromSeed(seed)
-		pub := priv.Public().(ed25519.PublicKey)
+		priv := kcrypto.NewEd25519PrivateKeyFromSeed(seed)
+		pub := priv.Public().(kcrypto.Ed25519PublicKey)
 		env := "KUBONA_REVIEWER_PRIVKEY_HEX"
 		if k == "operator" {
 			env = "KUBONA_OPERATOR_PRIVKEY_HEX"

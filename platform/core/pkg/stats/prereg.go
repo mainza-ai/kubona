@@ -1,7 +1,6 @@
 package stats
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -98,7 +97,7 @@ func CanonicalSpecHash(p Preregistration) string {
 		"protocol_spec":    p.ProtocolSpec,
 	}
 	raw, _ := json.Marshal(material)
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	return hex.EncodeToString(sum[:])
 }
 

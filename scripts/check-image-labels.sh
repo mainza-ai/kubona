@@ -3,11 +3,11 @@
 # revision, created, source). Fails closed on missing/empty/unknown revision.
 #
 # Usage: scripts/check-image-labels.sh [image ...]
-# Default images: prod kubonad/console/bridge.
+# Default images: prod kubonad/console/bridge/mcp.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
-  set -- kubona/kubonad:prod kubona/console:prod kubona/bridge:prod
+  set -- kubona/kubonad:prod kubona/console:prod kubona/bridge:prod kubona/mcp:prod
 fi
 
 fail=0

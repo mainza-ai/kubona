@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -291,7 +290,7 @@ func canonicalizeKickmixJSON(raw string) (string, bool) {
 		out[i] = []any{op.Gate, qOut, cOut}
 	}
 	b, _ := json.Marshal(out)
-	sum := sha256.Sum256(b)
+	sum := kcrypto.HashSHA256(b)
 	return hex.EncodeToString(sum[:]), true
 }
 
@@ -307,7 +306,7 @@ func knownPublishedCircuits() []knownCircuitEntry {
 		if h, ok := canonicalizeKickmixJSON(entries[i].CanonJSON); ok {
 			entries[i].ArtifactID = h
 		} else {
-			sum := sha256.Sum256([]byte(entries[i].CanonJSON))
+			sum := kcrypto.HashSHA256([]byte(entries[i].CanonJSON))
 			entries[i].ArtifactID = hex.EncodeToString(sum[:])
 		}
 	}
@@ -476,11 +475,11 @@ func (s *Server) deriveServerSideCircuitClaim(
 		"artifact_sha256": evalRun.ArtifactSHA256,
 	}
 	artBytes, _ := json.Marshal(artPayload)
-	artSum := sha256.Sum256(artBytes)
+	artSum := kcrypto.HashSHA256(artBytes)
 	artHex := hex.EncodeToString(artSum[:])
 
 	gatesBytes, _ := json.Marshal(gatesObj)
-	gatesSum := sha256.Sum256(gatesBytes)
+	gatesSum := kcrypto.HashSHA256(gatesBytes)
 	gatesHex := hex.EncodeToString(gatesSum[:])
 
 	tier := "T3_SAMPLED"
@@ -840,11 +839,11 @@ func (s *Server) deriveServerSideDiscoveryClaim(
 		"canonical_hash":               canonicalHash,
 	}
 	artBytes, _ := json.Marshal(artifactPayload)
-	artSum := sha256.Sum256(artBytes)
+	artSum := kcrypto.HashSHA256(artBytes)
 	artHex := hex.EncodeToString(artSum[:])
 
 	gatesBytes, _ := json.Marshal(gatesObj)
-	gatesSum := sha256.Sum256(gatesBytes)
+	gatesSum := kcrypto.HashSHA256(gatesBytes)
 	gatesHex := hex.EncodeToString(gatesSum[:])
 
 	tier := "T3_SAMPLED"

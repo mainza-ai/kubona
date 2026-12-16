@@ -1,7 +1,6 @@
 package session
 
 import (
-	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
@@ -666,7 +666,7 @@ func (m *Manager) SetMessageCitations(messageID string, citations *json.RawMessa
 	return err
 }
 
-func (m *Manager) DeleteSession(id string, signer ed25519.PrivateKey) error {
+func (m *Manager) DeleteSession(id string, signer kcrypto.Ed25519PrivateKey) error {
 	// I4 fail-closed cascade (S5): refuse while live work or money trails
 	// exist; else delete ALL session rows (previously only chat +
 	// campaign_states + sessions, orphaning jobs/loops/events/claims/

@@ -1,13 +1,13 @@
 package core_test
 
 import (
-	"crypto/ed25519"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/autoresearch"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/epistemics"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -51,7 +51,7 @@ func TestEndToEndScientificCampaign(t *testing.T) {
 	}
 
 	// 5. AP2 Spend Mandate Signing by Human Reviewer
-	_, privKey, _ := ed25519.GenerateKey(nil)
+	_, privKey, _ := kcrypto.GenerateEd25519Key()
 	mandate, err := mandates.SignMandate(privKey, sess.ID, "job-vqe-001", 15.0, time.Now().UTC().Add(1*time.Hour))
 	if err != nil {
 		t.Fatalf("failed to sign mandate: %v", err)

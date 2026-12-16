@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
@@ -166,10 +166,10 @@ func verifyAtlasWebhookSignature(jwksDoc map[string]any, headers http.Header, ra
 			}
 			xStr, _ := km["x"].(string)
 			pub, err := base64.RawURLEncoding.DecodeString(xStr)
-			if err != nil || len(pub) != ed25519.PublicKeySize {
+			if err != nil || len(pub) != kcrypto.Ed25519PublicKeySize {
 				continue
 			}
-			if ed25519.Verify(ed25519.PublicKey(pub), signedBytes, sig) {
+			if kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pub), signedBytes, sig) {
 				return nil
 			}
 		}

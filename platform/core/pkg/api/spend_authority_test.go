@@ -2,11 +2,10 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -81,10 +80,10 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 		t.Helper()
 		srv, cleanup := setupTestServer(t)
 		defer cleanup()
-		pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+		pub, priv, _ := kcrypto.GenerateEd25519Key()
 		authTestSetup(t, srv, hex.EncodeToString(pub))
 		nonce, _ := authChallenge(t, srv)
-		sig := ed25519.Sign(priv, []byte("kubona-auth/v1 login "+nonce))
+		sig := kcrypto.Ed25519Sign(priv, []byte("kubona-auth/v1 login "+nonce))
 		raw, _ := json.Marshal(map[string]any{
 			"tenant_id": "lab-auth", "pubkey_hex": hex.EncodeToString(pub),
 			"nonce": nonce, "signature_hex": hex.EncodeToString(sig),

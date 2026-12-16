@@ -8,8 +8,9 @@ Enforces three Kubona ML invariants:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -145,7 +146,7 @@ def build_experiment_dataset(
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    digest = hashlib.sha256(canon).hexdigest()
+    digest = hash_sha256_hex(canon)
 
     return DatasetManifest(
         dataset_id=f"ds_{digest[:12]}",

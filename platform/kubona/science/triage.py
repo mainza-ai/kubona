@@ -10,6 +10,8 @@ or federated QPUs (Quantum Krylov Subspace Diagonalization).
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 from dataclasses import dataclass
 from enum import Enum
@@ -22,7 +24,6 @@ class TriageTarget(str, Enum):
     FEDERATED_QUANTUM_QPU = "FEDERATED_QUANTUM_QPU"
 
 
-import hashlib
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,6 @@ class QuantumTriageEngine:
 
         # Cryptographic receipt hash for x402 resource accounting
         receipt_raw = f"{system.molecule_id}:{target}:{family_id}:{algo}:{credits:.2f}"
-        res["receipt_hash"] = hashlib.sha256(receipt_raw.encode("utf-8")).hexdigest()
+        res["receipt_hash"] = hash_sha256_hex(receipt_raw.encode("utf-8"))
         return res
 

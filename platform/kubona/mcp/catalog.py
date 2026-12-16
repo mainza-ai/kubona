@@ -13,10 +13,11 @@ Regen after intentional tool changes (never hand-edit surface fields):
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 import asyncio
 import csv
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -92,7 +93,7 @@ def canonical_bytes(entries: list[dict]) -> bytes:
 
 
 def digest(entries: list[dict]) -> str:
-    return hashlib.sha256(canonical_bytes(entries)).hexdigest()
+    return hash_sha256_hex(canonical_bytes(entries))
 
 
 def build_catalog() -> dict:

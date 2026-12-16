@@ -415,10 +415,10 @@ services:
   # (`kubona.run serve-gateway`) but nothing ran it; stdio-only meant a
   # shared-session transport was not actually available. Local-only bind.
   mcp:
-    image: kubona/bridge:prod
+    image: kubona/mcp:prod
     build:
       context: ..
-      dockerfile: docker/Dockerfile.bridge
+      dockerfile: docker/Dockerfile.mcp
       args:
         VERSION: ${KUBONA_VERSION:-dev}
         COMMIT: ${KUBONA_COMMIT:-unknown}

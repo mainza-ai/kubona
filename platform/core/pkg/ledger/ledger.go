@@ -1,8 +1,6 @@
 package ledger
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -1258,7 +1256,7 @@ func (l *Ledger) resolveTenantLocked(sessionID string) string {
 }
 
 // AppendSignedEvent writes a cryptographic, RFC 8032 Ed25519-signed event record into SQLite WAL
-func (l *Ledger) AppendSignedEvent(sessionID string, eventType string, payload any, privKey ed25519.PrivateKey) (*EventRecord, error) {
+func (l *Ledger) AppendSignedEvent(sessionID string, eventType string, payload any, privKey kcrypto.Ed25519PrivateKey) (*EventRecord, error) {
 	// S6 closed taxonomy: unregistered types refuse here, so a typo'd
 	// type can never silently fork the audit trail. Register new types
 	// in events.go (KnownEventTypes) with their payload contract.
@@ -1286,10 +1284,10 @@ func (l *Ledger) AppendSignedEvent(sessionID string, eventType string, payload a
 
 	var signerPubHex, sigHex string
 	var dual *EventDualSignature
-	if len(privKey) == ed25519.PrivateKeySize {
-		sig := ed25519.Sign(privKey, digest[:])
+	if len(privKey) == kcrypto.Ed25519PrivateKeySize {
+		sig := kcrypto.Ed25519Sign(privKey, digest[:])
 		sigHex = hex.EncodeToString(sig)
-		pub := privKey.Public().(ed25519.PublicKey)
+		pub := privKey.Public().(kcrypto.Ed25519PublicKey)
 		signerPubHex = hex.EncodeToString(pub)
 		dual, err = buildEventDualSignature(privKey, digest)
 		if err != nil {
@@ -1339,7 +1337,7 @@ func screenPayload(data []byte) ([]byte, error) {
 	return []byte(clean), nil
 }
 
-func (l *Ledger) AppendEventWithTenant(sessionID, tenantID, eventType string, payload any, privKey ed25519.PrivateKey) (*EventRecord, error) {
+func (l *Ledger) AppendEventWithTenant(sessionID, tenantID, eventType string, payload any, privKey kcrypto.Ed25519PrivateKey) (*EventRecord, error) {
 	if !IsKnownEventType(eventType) {
 		return nil, fmt.Errorf("unregistered event_type %q: add it to KnownEventTypes (pkg/ledger/events.go) with its payload contract", eventType)
 	}
@@ -1363,9 +1361,9 @@ func (l *Ledger) AppendEventWithTenant(sessionID, tenantID, eventType string, pa
 	entryHashHex := hex.EncodeToString(digest[:])
 	var signerPubHex, sigHex string
 	var dual *EventDualSignature
-	if len(privKey) == ed25519.PrivateKeySize {
-		sigHex = hex.EncodeToString(ed25519.Sign(privKey, digest[:]))
-		signerPubHex = hex.EncodeToString(privKey.Public().(ed25519.PublicKey))
+	if len(privKey) == kcrypto.Ed25519PrivateKeySize {
+		sigHex = hex.EncodeToString(kcrypto.Ed25519Sign(privKey, digest[:]))
+		signerPubHex = hex.EncodeToString(privKey.Public().(kcrypto.Ed25519PublicKey))
 		dual, err = buildEventDualSignature(privKey, digest)
 		if err != nil {
 			return nil, fmt.Errorf("build dual signature: %w", err)
@@ -1411,7 +1409,7 @@ func CanonicalHash(v any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("content not hashable: %w", err)
 	}
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }
 
@@ -1592,7 +1590,7 @@ func (l *Ledger) AppendExternalEvent(sessionID string, eventType string, payload
 // accepted: cross-tenant labels are refused (no grant model to honor them
 // yet), as are empty and deny-all labels. Derived records should compute
 // their label with ifc.JoinLabels over their inputs.
-func (l *Ledger) AppendLabeledEvent(sessionID string, eventType string, payload any, privKey ed25519.PrivateKey, label string) (*EventRecord, error) {
+func (l *Ledger) AppendLabeledEvent(sessionID string, eventType string, payload any, privKey kcrypto.Ed25519PrivateKey, label string) (*EventRecord, error) {
 	if !IsKnownEventType(eventType) {
 		return nil, fmt.Errorf("unregistered event_type %q: add it to KnownEventTypes (pkg/ledger/events.go) with its payload contract", eventType)
 	}
@@ -1623,10 +1621,10 @@ func (l *Ledger) AppendLabeledEvent(sessionID string, eventType string, payload 
 
 	var signerPubHex, sigHex string
 	var dual *EventDualSignature
-	if len(privKey) == ed25519.PrivateKeySize {
-		sig := ed25519.Sign(privKey, digest[:])
+	if len(privKey) == kcrypto.Ed25519PrivateKeySize {
+		sig := kcrypto.Ed25519Sign(privKey, digest[:])
 		sigHex = hex.EncodeToString(sig)
-		pub := privKey.Public().(ed25519.PublicKey)
+		pub := privKey.Public().(kcrypto.Ed25519PublicKey)
 		signerPubHex = hex.EncodeToString(pub)
 		dual, err = buildEventDualSignature(privKey, digest)
 		if err != nil {
@@ -1671,16 +1669,16 @@ func (l *Ledger) VerifyEventSignature(event *EventRecord) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("invalid public key: %w", err)
 	}
-	if len(pubBytes) != ed25519.PublicKeySize {
-		return false, fmt.Errorf("invalid public key: %d bytes (want %d)", len(pubBytes), ed25519.PublicKeySize)
+	if len(pubBytes) != kcrypto.Ed25519PublicKeySize {
+		return false, fmt.Errorf("invalid public key: %d bytes (want %d)", len(pubBytes), kcrypto.Ed25519PublicKeySize)
 	}
 
 	sigBytes, err := hex.DecodeString(event.Signature)
 	if err != nil {
 		return false, fmt.Errorf("invalid signature size: %w", err)
 	}
-	if len(sigBytes) != ed25519.SignatureSize {
-		return false, fmt.Errorf("invalid signature size: %d bytes (want %d)", len(sigBytes), ed25519.SignatureSize)
+	if len(sigBytes) != kcrypto.Ed25519SignatureSize {
+		return false, fmt.Errorf("invalid signature size: %d bytes (want %d)", len(sigBytes), kcrypto.Ed25519SignatureSize)
 	}
 
 	var digest [32]byte
@@ -1701,11 +1699,11 @@ func (l *Ledger) VerifyEventSignature(event *EventRecord) (bool, error) {
 		if merr != nil {
 			return false, merr
 		}
-		return ed25519.Verify(pubBytes, msg, sigBytes), nil
+		return kcrypto.Ed25519Verify(pubBytes, msg, sigBytes), nil
 	case "external-opaque":
 		return false, fmt.Errorf("external-opaque proof is recorded but not verifiable")
 	default:
-		if !ed25519.Verify(pubBytes, digest[:], sigBytes) {
+		if !kcrypto.Ed25519Verify(pubBytes, digest[:], sigBytes) {
 			return false, nil
 		}
 		dual := event.DualSignature
@@ -2290,7 +2288,7 @@ func (l *Ledger) mintClaimRecord(sessionID, turnKind, statement string, alpha, b
 		return nil, err
 	}
 	seq++
-	sum := sha256.Sum256([]byte(sessionID))
+	sum := kcrypto.HashSHA256([]byte(sessionID))
 	id := fmt.Sprintf("clm-%s-%04d", hex.EncodeToString(sum[:4]), seq)
 	now := time.Now().UTC().Format(time.RFC3339)
 	if _, err := l.db.Exec(
@@ -2326,7 +2324,7 @@ func (l *Ledger) MintClaimReview(sessionID, claimID, decision, reason, reviewer,
 
 // MintClaimReviewSigned records a review decision and seals the commit-class
 // peer_review event with privKey when provided.
-func (l *Ledger) MintClaimReviewSigned(sessionID, claimID, decision, reason, reviewer, evidenceJSON string, privKey ed25519.PrivateKey) (*ClaimReview, error) {
+func (l *Ledger) MintClaimReviewSigned(sessionID, claimID, decision, reason, reviewer, evidenceJSON string, privKey kcrypto.Ed25519PrivateKey) (*ClaimReview, error) {
 	decision = strings.ToLower(strings.TrimSpace(decision))
 	switch decision {
 	case "accepted", "contested", "reopened":
@@ -2369,7 +2367,7 @@ func (l *Ledger) MintClaimReviewSigned(sessionID, claimID, decision, reason, rev
 		return nil, err
 	}
 	seq++
-	sum := sha256.Sum256([]byte(sessionID))
+	sum := kcrypto.HashSHA256([]byte(sessionID))
 	id := fmt.Sprintf("rev-%s-%04d", hex.EncodeToString(sum[:4]), seq)
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := l.db.Exec(`INSERT INTO claim_reviews (id, session_id, claim_id, decision, reason, reviewer, evidence_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -2383,7 +2381,7 @@ func (l *Ledger) MintClaimReviewSigned(sessionID, claimID, decision, reason, rev
 		"review_id": id, "claim_id": claimID, "decision": decision,
 		"reason": reason, "reviewer": reviewer,
 	}
-	if len(privKey) == ed25519.PrivateKeySize {
+	if len(privKey) == kcrypto.Ed25519PrivateKeySize {
 		_, _ = l.AppendSignedEvent(sessionID, "peer_review", payload, privKey)
 	} else {
 		_, _ = l.AppendEventWithSpool(sessionID, "peer_review", payload)
@@ -2626,11 +2624,11 @@ func (l *Ledger) GetLensOperation(operationID string) (sessionID, status, frames
 // the Ed25519 seed (domain-separated) and signs the dual ledger message with
 // both algorithms. The binding message includes the ML-DSA public key so an
 // attacker cannot swap the PQ component while reusing the Ed25519 signature.
-func buildEventDualSignature(priv ed25519.PrivateKey, digest [32]byte) (*EventDualSignature, error) {
-	if len(priv) != ed25519.PrivateKeySize {
+func buildEventDualSignature(priv kcrypto.Ed25519PrivateKey, digest [32]byte) (*EventDualSignature, error) {
+	if len(priv) != kcrypto.Ed25519PrivateKeySize {
 		return nil, fmt.Errorf("dual signature requires an Ed25519 private key")
 	}
-	edPub := priv.Public().(ed25519.PublicKey)
+	edPub := priv.Public().(kcrypto.Ed25519PublicKey)
 	mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(priv.Seed())
 	if err != nil {
 		return nil, err
@@ -2744,15 +2742,15 @@ func ensureTransparencyLeaves(db *sql.DB) error {
 
 // SignTransparencyCheckpoint creates and stores a dual-signed checkpoint over
 // the durable transparency log using the supplied Ed25519 authority.
-func (l *Ledger) SignTransparencyCheckpoint(privKey ed25519.PrivateKey) (*TransparencyCheckpoint, error) {
-	if len(privKey) != ed25519.PrivateKeySize {
+func (l *Ledger) SignTransparencyCheckpoint(privKey kcrypto.Ed25519PrivateKey) (*TransparencyCheckpoint, error) {
+	if len(privKey) != kcrypto.Ed25519PrivateKeySize {
 		return nil, fmt.Errorf("transparency checkpoint signer requires an Ed25519 private key")
 	}
 	log, leaves, err := l.transparencyTree("")
 	if err != nil {
 		return nil, err
 	}
-	edPub := privKey.Public().(ed25519.PublicKey)
+	edPub := privKey.Public().(kcrypto.Ed25519PublicKey)
 	mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(privKey.Seed())
 	if err != nil {
 		return nil, err

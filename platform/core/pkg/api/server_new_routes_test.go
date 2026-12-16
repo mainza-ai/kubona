@@ -2,8 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -19,6 +17,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/api"
 	"github.com/mainza-ai/kubona/core/pkg/cost"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/grants"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -82,8 +81,8 @@ func TestPQCKeyAndVerifyEndpoints(t *testing.T) {
 	}
 
 	// 2. Encapsulate a test mandate
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	tenant := "tenant-pqc-1"
 	jobHash := "job-hash-1"
 	budget := 15.00
@@ -150,7 +149,7 @@ func TestPQCKeyAndVerifyEndpoints(t *testing.T) {
 
 	// W0.12: a mandate signed by a FOREIGN key for the same tenant refuses
 	// (self-signed spend) even though the crypto is valid.
-	_, evilPriv, _ := ed25519.GenerateKey(nil)
+	_, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	evil, err := mandates.SignMandate(evilPriv, tenant, jobHash, budget, expiry)
 	if err != nil {
 		t.Fatalf("sign evil mandate: %v", err)
@@ -329,9 +328,9 @@ func TestPaymentSettleEndpoint(t *testing.T) {
 		t.Fatalf("challenge: %v", err)
 	}
 
-	pub, priv, _ := ed25519.GenerateKey(nil)
-	msgHash := sha256.Sum256([]byte(ch.Payload))
-	sig := ed25519.Sign(priv, msgHash[:])
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
+	msgHash := kcrypto.HashSHA256([]byte(ch.Payload))
+	sig := kcrypto.Ed25519Sign(priv, msgHash[:])
 	receipt := cost.PaymentReceipt{
 		ChallengeID: ch.ChallengeID,
 		Token:       ch.Token,
@@ -748,10 +747,10 @@ func TestSupervisorAbortSettlesJobsFailed(t *testing.T) {
 
 func edSignForTest(t *testing.T, priv []byte, msg []byte) []byte {
 	t.Helper()
-	if len(priv) != ed25519.PrivateKeySize {
+	if len(priv) != kcrypto.Ed25519PrivateKeySize {
 		t.Fatalf("bad privkey size %d", len(priv))
 	}
-	return ed25519.Sign(ed25519.PrivateKey(priv), msg)
+	return kcrypto.Ed25519Sign(kcrypto.Ed25519PrivateKey(priv), msg)
 }
 
 func signTenantAction(t *testing.T, priv []byte, pubHex, tenantID, action string, params any) tenants.AdminAction {
@@ -801,8 +800,8 @@ func TestTenantRoutesLifecycle(t *testing.T) {
 	}
 
 	// Bootstrap admin key (first write, no envelope).
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	adminBody, _ := json.Marshal(map[string]any{"tenant_id": "lab-route", "new_admin_pubkey_hex": pubHex})
 	req = httptest.NewRequest(http.MethodPost, "/api/tenants/admin-key", bytes.NewReader(adminBody))
 	req.Header.Set("Authorization", "Bearer op-token")
@@ -870,8 +869,8 @@ func TestMandateClampedToTenantCeiling(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", w.Code)
 	}
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	adminBody, _ := json.Marshal(map[string]any{"tenant_id": "lab-cap", "new_admin_pubkey_hex": pubHex})
 	req = httptest.NewRequest(http.MethodPost, "/api/tenants/admin-key", bytes.NewReader(adminBody))
 	req.Header.Set("Authorization", "Bearer op-token")
@@ -928,8 +927,8 @@ func TestL0TenantRefusesDispatch(t *testing.T) {
 	t.Setenv("KUBONA_API_TOKEN", "op-token")
 
 	// Bootstrap default-tenant admin, then revoke the lab to L0.
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	adminBody, _ := json.Marshal(map[string]any{"tenant_id": "default", "new_admin_pubkey_hex": pubHex})
 	req := httptest.NewRequest(http.MethodPost, "/api/tenants/admin-key", bytes.NewReader(adminBody))
 	req.Header.Set("Authorization", "Bearer op-token")
@@ -1094,10 +1093,10 @@ func TestCrossTenantGrantFlow(t *testing.T) {
 	}
 
 	// Two labs with bootstrapped admins.
-	_, privA, _ := ed25519.GenerateKey(nil)
-	pubAHex := hex.EncodeToString(privA.Public().(ed25519.PublicKey))
-	_, privB, _ := ed25519.GenerateKey(nil)
-	pubBHex := hex.EncodeToString(privB.Public().(ed25519.PublicKey))
+	_, privA, _ := kcrypto.GenerateEd25519Key()
+	pubAHex := hex.EncodeToString(privA.Public().(kcrypto.Ed25519PublicKey))
+	_, privB, _ := kcrypto.GenerateEd25519Key()
+	pubBHex := hex.EncodeToString(privB.Public().(kcrypto.Ed25519PublicKey))
 	for _, lab := range []string{"lab-grantor", "lab-grantee"} {
 		if code, _ := post("/api/tenants", map[string]any{"id": lab}); code != http.StatusCreated {
 			t.Fatalf("register %s: %d", lab, code)
@@ -1201,10 +1200,10 @@ func TestGrantLeafRevokeSurgical(t *testing.T) {
 		_ = json.NewDecoder(w.Body).Decode(&out)
 		return w.Code, out
 	}
-	_, privA, _ := ed25519.GenerateKey(nil)
-	pubAHex := hex.EncodeToString(privA.Public().(ed25519.PublicKey))
-	_, privB, _ := ed25519.GenerateKey(nil)
-	pubBHex := hex.EncodeToString(privB.Public().(ed25519.PublicKey))
+	_, privA, _ := kcrypto.GenerateEd25519Key()
+	pubAHex := hex.EncodeToString(privA.Public().(kcrypto.Ed25519PublicKey))
+	_, privB, _ := kcrypto.GenerateEd25519Key()
+	pubBHex := hex.EncodeToString(privB.Public().(kcrypto.Ed25519PublicKey))
 	for _, lab := range []string{"lab-leaf-grantor", "lab-leaf-grantee"} {
 		if code, _ := post("/api/tenants", map[string]any{"id": lab}); code != http.StatusCreated {
 			t.Fatalf("register %s: %d", lab, code)
@@ -1222,8 +1221,8 @@ func TestGrantLeafRevokeSurgical(t *testing.T) {
 	if err != nil {
 		t.Fatalf("did: %v", err)
 	}
-	_, agentPriv, _ := ed25519.GenerateKey(nil)
-	didAg, err := grants.DIDForAdminPubkey(hex.EncodeToString(agentPriv.Public().(ed25519.PublicKey)))
+	_, agentPriv, _ := kcrypto.GenerateEd25519Key()
+	didAg, err := grants.DIDForAdminPubkey(hex.EncodeToString(agentPriv.Public().(kcrypto.Ed25519PublicKey)))
 	if err != nil {
 		t.Fatalf("did: %v", err)
 	}
@@ -1944,8 +1943,8 @@ func TestTenantSuspendLifecycle(t *testing.T) {
 	if code, _ := call(http.MethodPost, "/api/tenants", "", map[string]any{"id": "lab-susp"}); code != http.StatusCreated {
 		t.Fatalf("register: %d", code)
 	}
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	setKey := func() (int, string) {
 		return call(http.MethodPost, "/api/tenants/admin-key", "op-token", map[string]any{
 			"tenant_id": "lab-susp", "new_admin_pubkey_hex": pubHex})
@@ -1966,8 +1965,8 @@ func TestTenantSuspendLifecycle(t *testing.T) {
 	if code, body := suspend("frozen", "op-token", priv, pubHex); code != http.StatusForbidden {
 		t.Errorf("unknown status must 403, got %d %s", code, body)
 	}
-	_, priv2, _ := ed25519.GenerateKey(nil)
-	pub2 := hex.EncodeToString(priv2.Public().(ed25519.PublicKey))
+	_, priv2, _ := kcrypto.GenerateEd25519Key()
+	pub2 := hex.EncodeToString(priv2.Public().(kcrypto.Ed25519PublicKey))
 	if code, body := suspend("suspended", "op-token", priv2, pub2); code != http.StatusForbidden {
 		t.Errorf("foreign admin must 403, got %d %s", code, body)
 	}
@@ -2098,8 +2097,8 @@ func TestTenantSuspendedRecoveryPaths(t *testing.T) {
 	if code, _ := call(http.MethodPost, "/api/tenants", map[string]any{"id": "lab-rec"}); code != http.StatusCreated {
 		t.Fatalf("register: %d", code)
 	}
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	signed := func(action string, params any) tenants.AdminAction {
 		return signTenantAction(t, priv, pubHex, "lab-rec", action, params)
 	}
@@ -2113,8 +2112,8 @@ func TestTenantSuspendedRecoveryPaths(t *testing.T) {
 		t.Fatalf("suspend: %d", code)
 	}
 	// Key rotation works while suspended (post-compromise recovery).
-	_, priv2, _ := ed25519.GenerateKey(nil)
-	pub2 := hex.EncodeToString(priv2.Public().(ed25519.PublicKey))
+	_, priv2, _ := kcrypto.GenerateEd25519Key()
+	pub2 := hex.EncodeToString(priv2.Public().(kcrypto.Ed25519PublicKey))
 	rotAct := signed("set_admin_key", map[string]string{"new_admin_pubkey_hex": pub2})
 	if code, body := call(http.MethodPost, "/api/tenants/admin-key", map[string]any{
 		"tenant_id": "lab-rec", "new_admin_pubkey_hex": pub2, "action": rotAct}); code != http.StatusOK {
@@ -3104,8 +3103,8 @@ func TestPQCHybridV2KeyAndVerifyEndpoint(t *testing.T) {
 	}
 
 	// 2. Register tenant admin key and mint dual-signed mandate.
-	_, adminPriv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(adminPriv.Public().(ed25519.PublicKey))
+	_, adminPriv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(adminPriv.Public().(kcrypto.Ed25519PublicKey))
 	tenant := "tenant-pqc-v2"
 	jobHash, _ := mandates.ComputeJobHash("vqe_run", map[string]any{"molecule": "H2"})
 	regBody, _ := json.Marshal(map[string]any{"id": tenant})

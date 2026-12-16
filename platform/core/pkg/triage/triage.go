@@ -14,10 +14,10 @@ package triage
 // for the day a caller exists; until then it is specified output.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"time"
 )
 
@@ -134,7 +134,7 @@ func (e *QuantumTriageEngine) Evaluate(system MolecularSystemSpec) (*TriageDecis
 		decision.AlgorithmRecommendation,
 		decision.EstimatedCredits,
 	)
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	hasher.Write([]byte(raw))
 	decision.ReceiptHash = hex.EncodeToString(hasher.Sum(nil))
 

@@ -11,8 +11,9 @@ while the docstring claimed operator signing (W0.9) — that fiction is gone.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import math
 import os
 import time
@@ -20,11 +21,9 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from nacl.exceptions import BadSignatureError
-from nacl.signing import SigningKey, VerifyKey
-
 from kubona.crypto import (
-    derive_mldsa65_from_ed25519_seed, ed25519_from_seed, sign_dual, verify_dual_raw,
+    derive_mldsa65_from_ed25519_seed, ed25519_from_seed, ed25519_public_bytes,
+    sign_dual, sign_ed25519, verify_dual_raw, verify_legacy_ed25519,
 )
 
 
@@ -42,7 +41,7 @@ def canonical_job_binding(job_type: str, session_id: str, qasm: str) -> str:
     """Canonical v1 job binding (W0.4): identical string to Go's
     mandates.CanonicalJobBinding and console canonicalJobBinding — pinned by
     the fixed vector test on all three sides."""
-    return hashlib.sha256(f"kubona-job-v1\n{job_type}\n{session_id}\n{qasm}".encode("utf-8")).hexdigest()
+    return hash_sha256_hex(f"kubona-job-v1\n{job_type}\n{session_id}\n{qasm}".encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -96,15 +95,14 @@ def create_mandate(
     expiry_iso = _rfc3339(expiry)
     if _parse_rfc3339(expiry_iso) <= datetime.now(timezone.utc):
         raise ValueError("mandate expiry must be in the future")
-    key = SigningKey(bytes(signing_key))
     payload = (
         f"{tenant_id}:{job_hash}:{float(max_budget_usd):.4f}:{expiry_iso}"
     ).encode("utf-8")
-    sig = key.sign(payload).signature
     ed_priv = ed25519_from_seed(bytes(signing_key))
+    sig = sign_ed25519(ed_priv, payload)
     ml_priv = derive_mldsa65_from_ed25519_seed(bytes(signing_key))
     ml_pub_hex = ml_priv.public_key().public_bytes_raw().hex()
-    pub_hex = key.verify_key.encode().hex()
+    pub_hex = ed25519_public_bytes(ed_priv).hex()
     kid = "ed25519:" + pub_hex[:16]
     dual = sign_dual(f"kubona:spend-mandate-v1:{ml_pub_hex}", payload, kid, ed_priv, ml_priv)
     return SpendMandate(
@@ -142,10 +140,12 @@ def verify_mandate(
             f"cost {requested_cost_usd} exceeds mandate budget {mandate.max_budget_usd}"
         )
     try:
-        VerifyKey(bytes.fromhex(mandate.public_key_hex)).verify(
-            bytes.fromhex(mandate.signature_hex) + mandate.canonical_payload()
+        verify_legacy_ed25519(
+            bytes.fromhex(mandate.public_key_hex),
+            mandate.canonical_payload(),
+            bytes.fromhex(mandate.signature_hex),
         )
-    except (BadSignatureError, ValueError) as e:
+    except ValueError as e:
         return False, f"invalid mandate signature: {e}"
     has_any_dual = bool(mandate.alg or mandate.kid or mandate.mldsa_pubkey_hex or mandate.dual_signature)
     if has_any_dual:

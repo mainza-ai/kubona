@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"flag"
@@ -15,6 +14,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -120,7 +120,7 @@ func fileSHA256(path string) (string, int64, error) {
 		return "", 0, err
 	}
 	defer f.Close()
-	h := sha256.New()
+	h := kcrypto.NewSHA256()
 	n, err := io.Copy(h, f)
 	if err != nil {
 		return "", 0, err
@@ -129,7 +129,7 @@ func fileSHA256(path string) (string, int64, error) {
 }
 
 func sha256ReaderHex(r io.Reader) (string, error) {
-	h := sha256.New()
+	h := kcrypto.NewSHA256()
 	if _, err := io.Copy(h, r); err != nil {
 		return "", err
 	}
@@ -141,6 +141,6 @@ type hashWriter struct {
 	h hash.Hash
 }
 
-func newHashWriter() *hashWriter                  { return &hashWriter{h: sha256.New()} }
+func newHashWriter() *hashWriter                  { return &hashWriter{h: kcrypto.NewSHA256()} }
 func (w *hashWriter) Write(p []byte) (int, error) { return w.h.Write(p) }
 func (w *hashWriter) Hex() string                 { return hex.EncodeToString(w.h.Sum(nil)) }

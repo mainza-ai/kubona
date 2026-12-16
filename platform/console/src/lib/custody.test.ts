@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import * as ed from '@noble/ed25519';
-import { sha512 } from '@noble/hashes/sha2.js';
 import { getOrCreateSigner, signWithCustody } from './custody';
-
-ed.hashes.sha512 = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
+import { ed25519Verify, hexToBytes } from './crypto';
 
 describe('custody', () => {
   it('mints a signer and verifies its signatures', async () => {
@@ -11,7 +8,7 @@ describe('custody', () => {
     expect(signer.publicKeyHex).toMatch(/^[0-9a-f]{64}$/);
     const msg = new TextEncoder().encode('kubona-custody-test');
     const sig = await signer.sign(msg);
-    expect(ed.verify(sig, msg, ed.etc.hexToBytes(signer.publicKeyHex))).toBe(true);
+    expect(ed25519Verify(sig, msg, hexToBytes(signer.publicKeyHex))).toBe(true);
     expect(signer.backend).toBe('webcrypto');
   });
 

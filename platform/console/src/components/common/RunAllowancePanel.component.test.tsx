@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import React from 'react';
-import * as ed from '@noble/ed25519';
-import { sha512 } from '@noble/hashes/sha2.js';
-import { hexToBytes } from '@noble/hashes/utils.js';
 import { RunAllowancePanel } from './RunAllowancePanel';
 import { canonicalAllowanceScope } from '@/lib/runAllowance';
-
-// Same hash wiring lib/custody.ts installs; the real signer runs in-browser.
-ed.hashes.sha512 = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
+import { ed25519Verify, hexToBytes } from '../../lib/crypto';
 
 const allowance = {
   id: 'ra-12345678',
@@ -118,7 +113,7 @@ describe('RunAllowancePanel in a real browser (C11)', () => {
     expect(String(minted.signer_pubkey_hex)).toHaveLength(64);
     expect(String(minted.signature_hex)).toHaveLength(128);
     expect(
-      ed.verify(
+      ed25519Verify(
         hexToBytes(String(minted.signature_hex)),
         new TextEncoder().encode(canonical),
         hexToBytes(String(minted.signer_pubkey_hex)),

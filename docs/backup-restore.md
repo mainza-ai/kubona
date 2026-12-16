@@ -152,6 +152,12 @@ kubonad backup-status --dir /backups --verify-decrypt \
   --envelope-key-file /secure/backup-1.key.json
 ```
 
+Migrating an existing live backup loop: generate the hybrid key/recipients
+off-host, set `KUBONA_BACKUP_HYBRID_RECIPIENTS` (and
+`KUBONA_BACKUP_ENVELOPE_KEY` for decrypt verification) on the `backup`
+service, keep the existing `kubona-backups` volume, and restart the backup
+profile. New backups are `.kbenv`; old `.age` files stay readable/restorable.
+
 Legacy plaintext/`age` backups remain readable; `backup-status` verifies the
 envelope header, `.sha256` receipt, and (with `--verify-decrypt`) full
 decrypt/authentication.

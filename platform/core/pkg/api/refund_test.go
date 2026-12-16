@@ -5,7 +5,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -13,10 +12,11 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
 
-func refundAction(t *testing.T, tenantID, pubHex string, priv ed25519.PrivateKey, amount float64, reason string) *tenants.AdminAction {
+func refundAction(t *testing.T, tenantID, pubHex string, priv kcrypto.Ed25519PrivateKey, amount float64, reason string) *tenants.AdminAction {
 	t.Helper()
 	params := map[string]any{"tenant_id": tenantID, "amount_usd": amount, "reason": reason}
 	hash, err := tenants.ParamsHashOf(params)
@@ -27,7 +27,7 @@ func refundAction(t *testing.T, tenantID, pubHex string, priv ed25519.PrivateKey
 		TenantID: tenantID, Action: "refund_spend", ParamsHash: hash,
 		Expiry: time.Now().UTC().Add(time.Hour), PubkeyHex: pubHex,
 	}
-	sig := ed25519.Sign(priv, act.CanonicalPayload())
+	sig := kcrypto.Ed25519Sign(priv, act.CanonicalPayload())
 	act.SignatureHex = hex.EncodeToString(sig)
 	return act
 }
@@ -56,7 +56,7 @@ func TestTenantRefundRoute(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("tenant create: %d", code)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminHex := hex.EncodeToString(adminPub)
 	if _, err := srv.TenantManager().SetAdminKey("lab-cash", adminHex, nil); err != nil {
 		t.Fatalf("bootstrap: %v", err)
@@ -105,7 +105,7 @@ func TestTenantRefundRoute(t *testing.T) {
 	}
 }
 
-func refundSessionAction(t *testing.T, tenantID, sessionID, pubHex string, priv ed25519.PrivateKey, amount float64, reason string) *tenants.AdminAction {
+func refundSessionAction(t *testing.T, tenantID, sessionID, pubHex string, priv kcrypto.Ed25519PrivateKey, amount float64, reason string) *tenants.AdminAction {
 	t.Helper()
 	params := map[string]any{"tenant_id": tenantID, "session_id": sessionID, "amount_usd": amount, "reason": reason}
 	hash, err := tenants.ParamsHashOf(params)
@@ -116,7 +116,7 @@ func refundSessionAction(t *testing.T, tenantID, sessionID, pubHex string, priv 
 		TenantID: tenantID, Action: "session_refund_spend", ParamsHash: hash,
 		Expiry: time.Now().UTC().Add(time.Hour), PubkeyHex: pubHex,
 	}
-	sig := ed25519.Sign(priv, act.CanonicalPayload())
+	sig := kcrypto.Ed25519Sign(priv, act.CanonicalPayload())
 	act.SignatureHex = hex.EncodeToString(sig)
 	return act
 }
@@ -144,7 +144,7 @@ func TestSessionRefundRoute(t *testing.T) {
 	if code, _, _ := idemPost(t, h, "/api/tenants", map[string]any{"id": "lab-sess", "display_name": "Sess"}); code != http.StatusCreated {
 		t.Fatalf("tenant create: %d", code)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminHex := hex.EncodeToString(adminPub)
 	if _, err := srv.TenantManager().SetAdminKey("lab-sess", adminHex, nil); err != nil {
 		t.Fatalf("bootstrap: %v", err)
@@ -201,7 +201,7 @@ func TestSessionRefundRoute(t *testing.T) {
 	// but was not signed by the tenant admin. This was the pre-fix P0: the
 	// route bound parameters but never verified the signature.
 	forged := refundSessionAction(t, "lab-sess", sess.ID, adminHex, adminPriv, 15.0, "vendor error, job never ran")
-	forged.SignatureHex = hex.EncodeToString(make([]byte, ed25519.SignatureSize))
+	forged.SignatureHex = hex.EncodeToString(make([]byte, kcrypto.Ed25519SignatureSize))
 	forgedBody := map[string]any{
 		"session_id": sess.ID, "amount_usd": 15.0, "reason": "vendor error, job never ran",
 		"action": forged,

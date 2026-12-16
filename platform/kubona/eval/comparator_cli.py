@@ -10,9 +10,10 @@ must never become a kernel-proof claim.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -82,7 +83,7 @@ def build_attestation(
         "kind": "formal_verification",
         "session_id": session_id,
         "challenge": challenge,
-        "proof_hash": hashlib.sha256(material.encode("utf-8")).hexdigest(),
+        "proof_hash": hash_sha256_hex(material.encode("utf-8")),
         "verdict": "live_kernel_proven",
         "sorry_ax_count": 0,
         "axioms_clean": True,
@@ -99,17 +100,16 @@ def build_attestation(
 
 
 def sign_attestation(payload: Dict[str, Any], privkey_hex: str) -> Dict[str, Any]:
-    from nacl.signing import SigningKey
-
+    from kubona.crypto import ed25519_from_seed, ed25519_public_bytes, sign_ed25519
     try:
-        key = SigningKey(bytes.fromhex(privkey_hex))
+        key = ed25519_from_seed(bytes.fromhex(privkey_hex))
     except Exception as exc:  # noqa: BLE001 - refuse malformed key material
         raise AttestationError(f"invalid comparator private key: {exc}") from exc
-    signature = key.sign(canonical_json(payload)).signature
+    signature = sign_ed25519(key, canonical_json(payload))
     return {
         "payload": payload,
         "signature_hex": signature.hex(),
-        "pubkey_hex": key.verify_key.encode().hex(),
+        "pubkey_hex": ed25519_public_bytes(key).hex(),
     }
 
 
@@ -127,7 +127,7 @@ def _challenge_digest(lean_dir: Optional[Path], challenge: str) -> str:
     for name in (f"{challenge}.lean", f"{challenge}.json"):
         path = lean_dir / "ComparatorChallenges" / name
         if path.is_file():
-            return hashlib.sha256(path.read_bytes()).hexdigest()
+            return hash_sha256_hex(path.read_bytes())
     return ""
 
 

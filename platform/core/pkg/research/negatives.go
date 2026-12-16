@@ -1,11 +1,11 @@
 package research
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"sync"
@@ -91,7 +91,7 @@ func (r *NegativeRegistry) Add(item NegativeResult) (NegativeResult, error) {
 		item.CreatedAt = time.Now().UTC()
 	}
 	if item.ID == "" {
-		h := sha256.Sum256([]byte(string(item.Cause) + "\x00" + item.SessionID + "\x00" + item.JobID + "\x00" + item.Summary))
+		h := kcrypto.HashSHA256([]byte(string(item.Cause) + "\x00" + item.SessionID + "\x00" + item.JobID + "\x00" + item.Summary))
 		item.ID = hex.EncodeToString(h[:8])
 	}
 	r.mu.Lock()

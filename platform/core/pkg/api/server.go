@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/ed25519"
-	"crypto/hmac"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
@@ -122,8 +119,8 @@ type Server struct {
 	// reports whether the key came from the environment. An ephemeral dev key is
 	// generated otherwise and handleMandateSign refuses to use it unless
 	// KUBONA_ALLOW_EPHEMERAL_SIGNER=1 (tests / local dev only).
-	signerPubKey          ed25519.PublicKey
-	signerPrivKey         ed25519.PrivateKey
+	signerPubKey          kcrypto.Ed25519PublicKey
+	signerPrivKey         kcrypto.Ed25519PrivateKey
 	reviewerKeyConfigured bool
 
 	// Edge rate limiters (B0-2): per-server instances so tests stay
@@ -236,7 +233,7 @@ func (s *Server) refuseIfDiskBlocked(w http.ResponseWriter) bool {
 // variable is absent or malformed an ephemeral key is generated for local
 // development and configured=false, in which case handleMandateSign refuses to
 // sign unless KUBONA_ALLOW_EPHEMERAL_SIGNER=1.
-func loadReviewerKey() (ed25519.PublicKey, ed25519.PrivateKey, bool, error) {
+func loadReviewerKey() (kcrypto.Ed25519PublicKey, kcrypto.Ed25519PrivateKey, bool, error) {
 	if path := keyringPathFromEnv(); path != "" {
 		_, pub, priv, err := keysource.ActiveEd25519(path, keysource.PurposeReviewer, keysource.Options{})
 		if err != nil {
@@ -248,18 +245,18 @@ func loadReviewerKey() (ed25519.PublicKey, ed25519.PrivateKey, bool, error) {
 		raw, err := hex.DecodeString(hexKey)
 		if err == nil {
 			switch len(raw) {
-			case ed25519.PrivateKeySize:
-				priv := ed25519.PrivateKey(append([]byte(nil), raw...))
-				if pub, ok := priv.Public().(ed25519.PublicKey); ok {
+			case kcrypto.Ed25519PrivateKeySize:
+				priv := kcrypto.Ed25519PrivateKey(append([]byte(nil), raw...))
+				if pub, ok := priv.Public().(kcrypto.Ed25519PublicKey); ok {
 					return pub, priv, true, nil
 				}
-			case ed25519.SeedSize:
-				priv := ed25519.NewKeyFromSeed(raw)
-				return priv.Public().(ed25519.PublicKey), priv, true, nil
+			case kcrypto.Ed25519SeedSize:
+				priv := kcrypto.NewEd25519PrivateKeyFromSeed(raw)
+				return priv.Public().(kcrypto.Ed25519PublicKey), priv, true, nil
 			}
 		}
 	}
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	return pub, priv, false, nil
 }
 
@@ -334,7 +331,7 @@ func NewServer(
 			log.Fatalf("[Kubona Core] FATAL: reviewer signing key resolution failed: %v", keyErr)
 		}
 		slog.Warn("[Kubona Core] reviewer key resolution failed; falling back to ephemeral dev signer", "error", keyErr)
-		pub, priv, _ = ed25519.GenerateKey(nil)
+		pub, priv, _ = kcrypto.GenerateEd25519Key()
 		configured = false
 	}
 
@@ -602,7 +599,7 @@ func NewServer(
 	// Ledger-bound A2A execution: delegated tasks run on the jobs runner (one
 	// budget rail), never on invented results.
 	s.a2aServer.SetTaskExecutor(&bridgeTaskExecutor{runner: jr, sessions: sm, ledger: l, harness: s.harnessReg, sandbox: sbRunner, qir: qirComp, signer: s.signerPrivKey,
-		signerFn: func() (ed25519.PrivateKey, bool) { return s.currentResultSigner() }})
+		signerFn: func() (kcrypto.Ed25519PrivateKey, bool) { return s.currentResultSigner() }})
 	s.a2aServer.SetCustomAgents(s.customAgents)
 	// Live tenant autonomy at A2A dispatch (same rule as HTTP dispatch).
 	s.a2aServer.SetAutonomyChecker(func(tenantID string) (string, error) {
@@ -662,7 +659,7 @@ func NewServer(
 		slog.Info("[Missions] reconciled orphan running steps on startup", "count", reconciled)
 	}
 	if jr != nil {
-		jr.SetResultSignerResolver(func() (ed25519.PrivateKey, bool) { return s.currentResultSigner() })
+		jr.SetResultSignerResolver(func() (kcrypto.Ed25519PrivateKey, bool) { return s.currentResultSigner() })
 	}
 	return s
 }
@@ -6262,7 +6259,7 @@ const maxLeaseTTLSeconds = 86400
 
 // leaseSignatureHex is the single-source lease HMAC formula (scope:id:expiry).
 func leaseSignatureHex(scope, leaseID string, expiresUnix int64, key string) string {
-	mac := hmac.New(sha256.New, []byte(key))
+	mac := kcrypto.NewHMACSHA256([]byte(key))
 	mac.Write([]byte(fmt.Sprintf("%s:%s:%d", scope, leaseID, expiresUnix)))
 	return hex.EncodeToString(mac.Sum(nil))
 }

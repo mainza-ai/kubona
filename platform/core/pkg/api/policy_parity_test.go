@@ -3,7 +3,6 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/grants"
 	"github.com/mainza-ai/kubona/core/pkg/tools"
 )
@@ -133,10 +133,10 @@ func TestPolicyParityTable(t *testing.T) {
 	var grantChain []string
 	setupGrant := func(t *testing.T) {
 		t.Helper()
-		_, privA, _ := ed25519.GenerateKey(nil)
-		pubAHex := hex.EncodeToString(privA.Public().(ed25519.PublicKey))
-		_, privB, _ := ed25519.GenerateKey(nil)
-		pubBHex := hex.EncodeToString(privB.Public().(ed25519.PublicKey))
+		_, privA, _ := kcrypto.GenerateEd25519Key()
+		pubAHex := hex.EncodeToString(privA.Public().(kcrypto.Ed25519PublicKey))
+		_, privB, _ := kcrypto.GenerateEd25519Key()
+		pubBHex := hex.EncodeToString(privB.Public().(kcrypto.Ed25519PublicKey))
 		for _, lab := range []string{"parity-grantor", "parity-grantee"} {
 			if code, _ := post("/api/tenants", map[string]any{"id": lab}); code != http.StatusCreated {
 				t.Fatalf("register %s: %d", lab, code)
@@ -250,8 +250,8 @@ func TestPolicyParityTable(t *testing.T) {
 // dispatches in it: autonomy must refuse before admission runs.
 func l0ParityVerdict(t *testing.T, post func(string, any) (int, map[string]any), h http.Handler) string {
 	t.Helper()
-	_, priv, _ := ed25519.GenerateKey(nil)
-	pubHex := hex.EncodeToString(priv.Public().(ed25519.PublicKey))
+	_, priv, _ := kcrypto.GenerateEd25519Key()
+	pubHex := hex.EncodeToString(priv.Public().(kcrypto.Ed25519PublicKey))
 	if code, _ := post("/api/tenants", map[string]any{"id": "parity-l0"}); code != http.StatusCreated {
 		t.Fatalf("register parity-l0: %d", code)
 	}

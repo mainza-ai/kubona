@@ -7,8 +7,9 @@ hardware result separates from the classical baseline. Otherwise the verdict is
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import os
 import shlex
@@ -67,7 +68,7 @@ class Certificate:
 
     def seal(self) -> "Certificate":
         body = json.dumps(asdict(self), sort_keys=True, separators=(",", ":")).encode()
-        self.certificate_sha256 = hashlib.sha256(body).hexdigest()
+        self.certificate_sha256 = hash_sha256_hex(body)
         return self
 
 

@@ -11,7 +11,6 @@ package ledger
 // and tenant explicitly on every read/write.
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -28,15 +27,97 @@ import (
 // key. Legacy plaintext rows carry an empty encoding and remain readable.
 const ArtifactEncodingHybridEnvelopeV1 = "kubona.envelope.v1"
 
+// ManuscriptTextFieldEnvelopePrefix marks a sensitive manuscript text field
+// (metadata, prose, review note, annotation, citation text) whose stored TEXT
+// value is "kubona.envelope.v1:<json kcrypto.Envelope>". Legacy plaintext
+// fields have no prefix and remain readable; an encryption-configured ledger
+// seals all new sensitive text writes. The prefix + envelope carry the
+// versioned kid/alg metadata without changing the table column layout.
+const ManuscriptTextFieldEnvelopePrefix = "kubona.envelope.v1:"
+
 // SetManuscriptArtifactRecipient configures the hybrid recipient key used to
-// encrypt newly written manuscript artifacts at rest. A nil key disables
-// encryption for new writes (legacy/development); reads of encrypted rows
-// still require the matching key.
+// encrypt newly written manuscript artifacts and sensitive manuscript text
+// fields at rest. A nil key disables encryption for new writes
+// (legacy/development); reads of encrypted rows still require the matching key.
 func (l *Ledger) SetManuscriptArtifactRecipient(key *kcrypto.RecipientKey) {
 	if l == nil {
 		return
 	}
 	l.artifactRecipient = key
+}
+
+func manuscriptTextFieldAAD(manuscriptID, field string) map[string]string {
+	return map[string]string{
+		"purpose":       "manuscript-field",
+		"manuscript_id": manuscriptID,
+		"field":         field,
+	}
+}
+
+// sealManuscriptTextField encrypts one sensitive text field when a recipient
+// key is configured. Empty values and blank JSON containers stay clear because
+// they carry no content; anything non-empty is sealed.
+func (l *Ledger) sealManuscriptTextField(manuscriptID, field, value string) (string, error) {
+	if l.artifactRecipient == nil || value == "" {
+		return value, nil
+	}
+	env, err := kcrypto.SealEnvelope([]byte(value), manuscriptTextFieldAAD(manuscriptID, field),
+		[]kcrypto.RecipientPublic{l.artifactRecipient.Public()})
+	if err != nil {
+		return "", fmt.Errorf("seal manuscript field %q: %w", field, err)
+	}
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return "", fmt.Errorf("encode manuscript field envelope %q: %w", field, err)
+	}
+	return ManuscriptTextFieldEnvelopePrefix + string(raw), nil
+}
+
+// openManuscriptTextField decrypts one sensitive text field. Legacy plaintext
+// passes through unchanged; encrypted values fail closed on missing/wrong key,
+// unknown envelope, tamper, or AAD mismatch.
+func (l *Ledger) openManuscriptTextField(manuscriptID, field, stored string) (string, error) {
+	if !strings.HasPrefix(stored, ManuscriptTextFieldEnvelopePrefix) {
+		return stored, nil
+	}
+	if l.artifactRecipient == nil {
+		return "", fmt.Errorf("manuscript field %q is hybrid-encrypted but no recipient key is configured", field)
+	}
+	var env kcrypto.Envelope
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(stored, ManuscriptTextFieldEnvelopePrefix)), &env); err != nil {
+		return "", fmt.Errorf("manuscript field %q envelope malformed: %w", field, err)
+	}
+	if env.Kid != "" && env.Kid != l.artifactRecipient.Kid {
+		return "", fmt.Errorf("manuscript field %q encrypted for kid %q, recipient is %q", field, env.Kid, l.artifactRecipient.Kid)
+	}
+	wantAAD := manuscriptTextFieldAAD(manuscriptID, field)
+	for k, v := range wantAAD {
+		if env.AAD == nil || env.AAD[k] != v {
+			return "", fmt.Errorf("manuscript field %q envelope AAD mismatch on %s", field, k)
+		}
+	}
+	plain, err := kcrypto.OpenEnvelope(&env, l.artifactRecipient)
+	if err != nil {
+		return "", fmt.Errorf("manuscript field %q could not be decrypted: %w", field, err)
+	}
+	return string(plain), nil
+}
+
+func (l *Ledger) sealManuscriptField(manuscriptID, field, value string) (string, error) {
+	return l.sealManuscriptTextField(manuscriptID, field, value)
+}
+
+func (l *Ledger) openManuscriptField(manuscriptID, field, value string) (string, error) {
+	return l.openManuscriptTextField(manuscriptID, field, value)
+}
+
+func manuscriptDocumentType(evidenceJSON string) string {
+	var ev map[string]any
+	if json.Unmarshal([]byte(evidenceJSON), &ev) != nil {
+		return ""
+	}
+	dt, _ := ev["_document_type"].(string)
+	return dt
 }
 
 func manuscriptArtifactAAD(manuscriptID, name, sha string) map[string]string {
@@ -49,7 +130,7 @@ func manuscriptArtifactAAD(manuscriptID, name, sha string) map[string]string {
 }
 
 func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
+	sum := kcrypto.HashSHA256(data)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -275,14 +356,50 @@ func (l *Ledger) CreateManuscript(m *Manuscript) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	title, err := l.sealManuscriptField(m.ID, "title", m.Title)
+	if err != nil {
+		return err
+	}
+	abstract, err := l.sealManuscriptField(m.ID, "abstract", m.Abstract)
+	if err != nil {
+		return err
+	}
+	reviewJSON, err := l.sealManuscriptField(m.ID, "review_json", m.ReviewJSON)
+	if err != nil {
+		return err
+	}
+	campaignJSON, err := l.sealManuscriptField(m.ID, "campaign_json", m.CampaignJSON)
+	if err != nil {
+		return err
+	}
+	evidenceJSON, err := l.sealManuscriptField(m.ID, "evidence_json", m.EvidenceJSON)
+	if err != nil {
+		return err
+	}
+	authorsJSON, err := l.sealManuscriptField(m.ID, "authors_json", m.AuthorsJSON)
+	if err != nil {
+		return err
+	}
+	figuresJSON, err := l.sealManuscriptField(m.ID, "figures_json", m.FiguresJSON)
+	if err != nil {
+		return err
+	}
+	figureSHAJSON, err := l.sealManuscriptField(m.ID, "figure_sha_json", m.FigureSHAJSON)
+	if err != nil {
+		return err
+	}
+	verificationJSON, err := l.sealManuscriptField(m.ID, "verification_json", m.VerificationJSON)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT INTO manuscripts
 		(id, session_id, tenant_id, title, abstract, state, request_id, content_hash, build_hash,
 		 review_json, campaign_json, evidence_json, authors_json, figures_json,
 		 figure_sha_json, verification_json, source_date_epoch, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.SessionID, m.TenantID, m.Title, m.Abstract, m.State, m.RequestID, m.ContentHash,
-		m.BuildHash, m.ReviewJSON, m.CampaignJSON, m.EvidenceJSON, m.AuthorsJSON,
-		m.FiguresJSON, m.FigureSHAJSON, m.VerificationJSON, m.SourceDateEpoch,
+		m.ID, m.SessionID, m.TenantID, title, abstract, m.State, m.RequestID, m.ContentHash,
+		m.BuildHash, reviewJSON, campaignJSON, evidenceJSON, authorsJSON,
+		figuresJSON, figureSHAJSON, verificationJSON, m.SourceDateEpoch,
 		m.CreatedAt, m.UpdatedAt); err != nil {
 		return fmt.Errorf("insert manuscript: %w", err)
 	}
@@ -291,17 +408,37 @@ func (l *Ledger) CreateManuscript(m *Manuscript) error {
 		if pos == 0 {
 			pos = i
 		}
+		secTitle, err := l.sealManuscriptField(m.ID, "section:"+sec.Slug+":title", sec.Title)
+		if err != nil {
+			return err
+		}
+		secLatex, err := l.sealManuscriptField(m.ID, "section:"+sec.Slug+":latex", sec.LaTeX)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`INSERT INTO manuscript_sections
 			(manuscript_id, slug, title, latex, position) VALUES (?, ?, ?, ?, ?)`,
-			m.ID, sec.Slug, sec.Title, sec.LaTeX, pos); err != nil {
+			m.ID, sec.Slug, secTitle, secLatex, pos); err != nil {
 			return fmt.Errorf("insert section: %w", err)
 		}
 	}
 	for _, c := range m.Citations {
+		cTitle, err := l.sealManuscriptField(m.ID, "citation:"+c.Key+":title", c.Title)
+		if err != nil {
+			return err
+		}
+		cAuthors, err := l.sealManuscriptField(m.ID, "citation:"+c.Key+":authors", c.Authors)
+		if err != nil {
+			return err
+		}
+		cDOI, err := l.sealManuscriptField(m.ID, "citation:"+c.Key+":doi", c.DOI)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`INSERT INTO manuscript_citations
 			(manuscript_id, cite_key, title, authors, year, doi, claim_id, source_id, verified)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			m.ID, c.Key, c.Title, c.Authors, c.Year, c.DOI, c.ClaimID, c.SourceID, boolInt(c.Verified)); err != nil {
+			m.ID, c.Key, cTitle, cAuthors, c.Year, cDOI, c.ClaimID, c.SourceID, boolInt(c.Verified)); err != nil {
 			return fmt.Errorf("insert citation: %w", err)
 		}
 	}
@@ -309,7 +446,7 @@ func (l *Ledger) CreateManuscript(m *Manuscript) error {
 }
 
 func (l *Ledger) ListManuscripts(sessionID string) ([]ManuscriptSummary, error) {
-	rows, err := l.DB().Query(`SELECT id, title, CASE WHEN json_valid(evidence_json) THEN COALESCE(json_extract(evidence_json, '$._document_type'), '') ELSE '' END, state, content_hash, build_hash, created_at, updated_at
+	rows, err := l.DB().Query(`SELECT id, title, evidence_json, state, content_hash, build_hash, created_at, updated_at
 		FROM manuscripts WHERE session_id = ? ORDER BY created_at DESC, id`, sessionID)
 	if err != nil {
 		return nil, err
@@ -318,10 +455,21 @@ func (l *Ledger) ListManuscripts(sessionID string) ([]ManuscriptSummary, error) 
 	out := []ManuscriptSummary{}
 	for rows.Next() {
 		var s ManuscriptSummary
-		if err := rows.Scan(&s.ID, &s.Title, &s.DocumentType, &s.State, &s.ContentHash, &s.BuildHash,
+		var evidenceJSON string
+		if err := rows.Scan(&s.ID, &s.Title, &evidenceJSON, &s.State, &s.ContentHash, &s.BuildHash,
 			&s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
+		title, err := l.openManuscriptField(s.ID, "title", s.Title)
+		if err != nil {
+			return nil, err
+		}
+		evidence, err := l.openManuscriptField(s.ID, "evidence_json", evidenceJSON)
+		if err != nil {
+			return nil, err
+		}
+		s.Title = title
+		s.DocumentType = manuscriptDocumentType(evidence)
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -342,6 +490,21 @@ func (l *Ledger) GetManuscript(sessionID, id string) (*Manuscript, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	for _, f := range []struct {
+		field string
+		ptr   *string
+	}{
+		{"title", &m.Title}, {"abstract", &m.Abstract}, {"review_json", &m.ReviewJSON},
+		{"campaign_json", &m.CampaignJSON}, {"evidence_json", &m.EvidenceJSON},
+		{"authors_json", &m.AuthorsJSON}, {"figures_json", &m.FiguresJSON},
+		{"figure_sha_json", &m.FigureSHAJSON}, {"verification_json", &m.VerificationJSON},
+	} {
+		plain, err := l.openManuscriptField(m.ID, f.field, *f.ptr)
+		if err != nil {
+			return nil, err
+		}
+		*f.ptr = plain
 	}
 	sections, err := l.manuscriptSections(id)
 	if err != nil {
@@ -379,6 +542,12 @@ func (l *Ledger) manuscriptSections(id string) ([]ManuscriptSection, error) {
 		if err := rows.Scan(&s.Slug, &s.Title, &s.LaTeX, &s.Position); err != nil {
 			return nil, err
 		}
+		if s.Title, err = l.openManuscriptField(id, "section:"+s.Slug+":title", s.Title); err != nil {
+			return nil, err
+		}
+		if s.LaTeX, err = l.openManuscriptField(id, "section:"+s.Slug+":latex", s.LaTeX); err != nil {
+			return nil, err
+		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -397,6 +566,15 @@ func (l *Ledger) manuscriptCitations(id string) ([]ManuscriptCitation, error) {
 		var verified int
 		if err := rows.Scan(&c.Key, &c.Title, &c.Authors, &c.Year, &c.DOI,
 			&c.ClaimID, &c.SourceID, &verified); err != nil {
+			return nil, err
+		}
+		if c.Title, err = l.openManuscriptField(id, "citation:"+c.Key+":title", c.Title); err != nil {
+			return nil, err
+		}
+		if c.Authors, err = l.openManuscriptField(id, "citation:"+c.Key+":authors", c.Authors); err != nil {
+			return nil, err
+		}
+		if c.DOI, err = l.openManuscriptField(id, "citation:"+c.Key+":doi", c.DOI); err != nil {
 			return nil, err
 		}
 		c.Verified = verified != 0
@@ -459,6 +637,38 @@ func (l *Ledger) UpdateManuscriptDraft(m *Manuscript) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	title, err := l.sealManuscriptField(m.ID, "title", m.Title)
+	if err != nil {
+		return err
+	}
+	abstract, err := l.sealManuscriptField(m.ID, "abstract", m.Abstract)
+	if err != nil {
+		return err
+	}
+	reviewJSON, err := l.sealManuscriptField(m.ID, "review_json", m.ReviewJSON)
+	if err != nil {
+		return err
+	}
+	campaignJSON, err := l.sealManuscriptField(m.ID, "campaign_json", m.CampaignJSON)
+	if err != nil {
+		return err
+	}
+	evidenceJSON, err := l.sealManuscriptField(m.ID, "evidence_json", m.EvidenceJSON)
+	if err != nil {
+		return err
+	}
+	authorsJSON, err := l.sealManuscriptField(m.ID, "authors_json", m.AuthorsJSON)
+	if err != nil {
+		return err
+	}
+	figuresJSON, err := l.sealManuscriptField(m.ID, "figures_json", m.FiguresJSON)
+	if err != nil {
+		return err
+	}
+	figureSHAJSON, err := l.sealManuscriptField(m.ID, "figure_sha_json", m.FigureSHAJSON)
+	if err != nil {
+		return err
+	}
 	// A content change invalidates any stored verification report: it was
 	// bound to the old content hash, so it is cleared rather than left to be
 	// mistaken for the current draft's report.
@@ -466,8 +676,8 @@ func (l *Ledger) UpdateManuscriptDraft(m *Manuscript) error {
 		review_json = ?, campaign_json = ?, evidence_json = ?, authors_json = ?,
 		figures_json = ?, figure_sha_json = ?, verification_json = '', updated_at = ?
 		WHERE session_id = ? AND id = ?`,
-		m.Title, m.Abstract, m.ContentHash, m.ReviewJSON, m.CampaignJSON, m.EvidenceJSON,
-		m.AuthorsJSON, m.FiguresJSON, m.FigureSHAJSON, nowUTC(), m.SessionID, m.ID); err != nil {
+		title, abstract, m.ContentHash, reviewJSON, campaignJSON, evidenceJSON,
+		authorsJSON, figuresJSON, figureSHAJSON, nowUTC(), m.SessionID, m.ID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM manuscript_sections WHERE manuscript_id = ?`, m.ID); err != nil {
@@ -478,9 +688,17 @@ func (l *Ledger) UpdateManuscriptDraft(m *Manuscript) error {
 		if pos == 0 {
 			pos = i
 		}
+		secTitle, err := l.sealManuscriptField(m.ID, "section:"+sec.Slug+":title", sec.Title)
+		if err != nil {
+			return err
+		}
+		secLatex, err := l.sealManuscriptField(m.ID, "section:"+sec.Slug+":latex", sec.LaTeX)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`INSERT INTO manuscript_sections
 			(manuscript_id, slug, title, latex, position) VALUES (?, ?, ?, ?, ?)`,
-			m.ID, sec.Slug, sec.Title, sec.LaTeX, pos); err != nil {
+			m.ID, sec.Slug, secTitle, secLatex, pos); err != nil {
 			return err
 		}
 	}
@@ -488,10 +706,22 @@ func (l *Ledger) UpdateManuscriptDraft(m *Manuscript) error {
 		return err
 	}
 	for _, c := range m.Citations {
+		cTitle, err := l.sealManuscriptField(m.ID, "citation:"+c.Key+":title", c.Title)
+		if err != nil {
+			return err
+		}
+		cAuthors, err := l.sealManuscriptField(m.ID, "citation:"+c.Key+":authors", c.Authors)
+		if err != nil {
+			return err
+		}
+		cDOI, err := l.sealManuscriptField(m.ID, "citation:"+c.Key+":doi", c.DOI)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`INSERT INTO manuscript_citations
 			(manuscript_id, cite_key, title, authors, year, doi, claim_id, source_id, verified)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			m.ID, c.Key, c.Title, c.Authors, c.Year, c.DOI, c.ClaimID, c.SourceID, boolInt(c.Verified)); err != nil {
+			m.ID, c.Key, cTitle, cAuthors, c.Year, cDOI, c.ClaimID, c.SourceID, boolInt(c.Verified)); err != nil {
 			return err
 		}
 	}
@@ -527,10 +757,14 @@ func (l *Ledger) ResetManuscriptToDraft(sessionID, id string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`UPDATE manuscripts SET state = ?, review_json = '{}',
+	reviewJSON, err := l.sealManuscriptField(id, "review_json", "{}")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE manuscripts SET state = ?, review_json = ?,
 		verification_json = '', build_hash = '', updated_at = ?
 		WHERE session_id = ? AND id = ?`,
-		ManuscriptStateDraft, nowUTC(), sessionID, id); err != nil {
+		ManuscriptStateDraft, reviewJSON, nowUTC(), sessionID, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM manuscript_signoffs WHERE manuscript_id = ?`, id); err != nil {
@@ -554,8 +788,12 @@ func (l *Ledger) SetManuscriptReviewState(sessionID, id, reviewJSON string) erro
 	if state == ManuscriptStateDraft {
 		next = ManuscriptStateReviewed
 	}
-	_, err := l.DB().Exec(`UPDATE manuscripts SET review_json = ?, state = ?, updated_at = ?
-		WHERE session_id = ? AND id = ?`, reviewJSON, next, nowUTC(), sessionID, id)
+	sealed, err := l.sealManuscriptField(id, "review_json", reviewJSON)
+	if err != nil {
+		return err
+	}
+	_, err = l.DB().Exec(`UPDATE manuscripts SET review_json = ?, state = ?, updated_at = ?
+		WHERE session_id = ? AND id = ?`, sealed, next, nowUTC(), sessionID, id)
 	return err
 }
 
@@ -587,12 +825,24 @@ func (l *Ledger) AddManuscriptReview(sessionID, manuscriptID string, r Manuscrip
 	} else if err != nil {
 		return err
 	}
-	_, err := l.DB().Exec(`INSERT INTO manuscript_reviews
+	reviewer, err := l.sealManuscriptField(manuscriptID, "review:"+r.ID+":reviewer", r.Reviewer)
+	if err != nil {
+		return err
+	}
+	recommendation, err := l.sealManuscriptField(manuscriptID, "review:"+r.ID+":recommendation", r.Recommendation)
+	if err != nil {
+		return err
+	}
+	evidenceJSON, err := l.sealManuscriptField(manuscriptID, "review:"+r.ID+":evidence_json", r.EvidenceJSON)
+	if err != nil {
+		return err
+	}
+	_, err = l.DB().Exec(`INSERT INTO manuscript_reviews
 		(id, manuscript_id, session_id, tenant_id, reviewer, recommendation, acceptable,
 		 mean_score, hygiene, evidence_json, content_hash, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, manuscriptID, sessionID, tenant, r.Reviewer, r.Recommendation,
-		boolInt(r.Acceptable), r.MeanScore, r.Hygiene, r.EvidenceJSON, r.ContentHash, nowUTC())
+		r.ID, manuscriptID, sessionID, tenant, reviewer, recommendation,
+		boolInt(r.Acceptable), r.MeanScore, r.Hygiene, evidenceJSON, r.ContentHash, nowUTC())
 	if err != nil {
 		return fmt.Errorf("insert manuscript review: %w", err)
 	}
@@ -613,6 +863,15 @@ func (l *Ledger) ListManuscriptReviews(manuscriptID string) ([]ManuscriptReviewR
 		var acceptable int
 		if err := rows.Scan(&r.ID, &r.Reviewer, &r.Recommendation, &acceptable, &r.MeanScore,
 			&r.Hygiene, &r.EvidenceJSON, &r.ContentHash, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		if r.Reviewer, err = l.openManuscriptField(manuscriptID, "review:"+r.ID+":reviewer", r.Reviewer); err != nil {
+			return nil, err
+		}
+		if r.Recommendation, err = l.openManuscriptField(manuscriptID, "review:"+r.ID+":recommendation", r.Recommendation); err != nil {
+			return nil, err
+		}
+		if r.EvidenceJSON, err = l.openManuscriptField(manuscriptID, "review:"+r.ID+":evidence_json", r.EvidenceJSON); err != nil {
 			return nil, err
 		}
 		r.Acceptable = acceptable != 0
@@ -767,8 +1026,12 @@ func (l *Ledger) GetManuscriptArtifact(sessionID, manuscriptID, name string) ([]
 // current content. Callers must bind the report to the content hash they
 // verified; a later content change clears it.
 func (l *Ledger) SetManuscriptVerification(sessionID, id, reportJSON string) error {
+	sealed, err := l.sealManuscriptField(id, "verification_json", reportJSON)
+	if err != nil {
+		return err
+	}
 	res, err := l.DB().Exec(`UPDATE manuscripts SET verification_json = ?, updated_at = ?
-		WHERE session_id = ? AND id = ?`, reportJSON, nowUTC(), sessionID, id)
+		WHERE session_id = ? AND id = ?`, sealed, nowUTC(), sessionID, id)
 	if err != nil {
 		return err
 	}
@@ -776,6 +1039,30 @@ func (l *Ledger) SetManuscriptVerification(sessionID, id, reportJSON string) err
 		return ErrManuscriptNotFound
 	}
 	return nil
+}
+
+// ListManuscriptVerificationReports returns decrypted verification report JSON
+// for all manuscripts that carry one. Legacy plaintext reports pass through;
+// encrypted reports require the configured recipient key (fail closed).
+func (l *Ledger) ListManuscriptVerificationReports() ([]string, error) {
+	rows, err := l.DB().Query(`SELECT id, verification_json FROM manuscripts WHERE verification_json <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		plain, err := l.openManuscriptField(id, "verification_json", raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, plain)
+	}
+	return out, rows.Err()
 }
 
 func (l *Ledger) SetManuscriptSignoff(sessionID, manuscriptID string, s ManuscriptSignoff) error {
@@ -904,11 +1191,23 @@ func (l *Ledger) AddManuscriptAnnotation(sessionID, manuscriptID string, a Manus
 		return err
 	}
 	now := nowUTC()
+	author, err := l.sealManuscriptField(manuscriptID, "annotation:"+a.ID+":author", a.Author)
+	if err != nil {
+		return err
+	}
+	anchor, err := l.sealManuscriptField(manuscriptID, "annotation:"+a.ID+":anchor", a.Anchor)
+	if err != nil {
+		return err
+	}
+	body, err := l.sealManuscriptField(manuscriptID, "annotation:"+a.ID+":body", a.Body)
+	if err != nil {
+		return err
+	}
 	_, err = l.DB().Exec(`INSERT INTO manuscript_annotations
 		(id, manuscript_id, session_id, tenant_id, author, anchor, body, status,
 		 content_hash, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, manuscriptID, sessionID, tenant, a.Author, a.Anchor, a.Body, a.Status,
+		a.ID, manuscriptID, sessionID, tenant, author, anchor, body, a.Status,
 		contentHash, now, now)
 	if err != nil {
 		return fmt.Errorf("insert manuscript annotation: %w", err)
@@ -932,6 +1231,15 @@ func (l *Ledger) ListManuscriptAnnotations(sessionID, manuscriptID string) ([]Ma
 		var a ManuscriptAnnotation
 		if err := rows.Scan(&a.ID, &a.ManuscriptID, &a.Author, &a.Anchor, &a.Body,
 			&a.Status, &a.ContentHash, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if a.Author, err = l.openManuscriptField(manuscriptID, "annotation:"+a.ID+":author", a.Author); err != nil {
+			return nil, err
+		}
+		if a.Anchor, err = l.openManuscriptField(manuscriptID, "annotation:"+a.ID+":anchor", a.Anchor); err != nil {
+			return nil, err
+		}
+		if a.Body, err = l.openManuscriptField(manuscriptID, "annotation:"+a.ID+":body", a.Body); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -1019,7 +1327,7 @@ func (l *Ledger) ListManuscriptsPage(sessionID string, limit, offset int) ([]Man
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := l.DB().Query(`SELECT id, title, CASE WHEN json_valid(evidence_json) THEN COALESCE(json_extract(evidence_json, '$._document_type'), '') ELSE '' END, state, content_hash, build_hash, created_at, updated_at
+	rows, err := l.DB().Query(`SELECT id, title, evidence_json, state, content_hash, build_hash, created_at, updated_at
 		FROM manuscripts WHERE session_id = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?`,
 		sessionID, limit+1, offset)
 	if err != nil {
@@ -1029,10 +1337,21 @@ func (l *Ledger) ListManuscriptsPage(sessionID string, limit, offset int) ([]Man
 	out := []ManuscriptSummary{}
 	for rows.Next() {
 		var s ManuscriptSummary
-		if err := rows.Scan(&s.ID, &s.Title, &s.DocumentType, &s.State, &s.ContentHash, &s.BuildHash,
+		var evidenceJSON string
+		if err := rows.Scan(&s.ID, &s.Title, &evidenceJSON, &s.State, &s.ContentHash, &s.BuildHash,
 			&s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, false, err
 		}
+		title, err := l.openManuscriptField(s.ID, "title", s.Title)
+		if err != nil {
+			return nil, false, err
+		}
+		evidence, err := l.openManuscriptField(s.ID, "evidence_json", evidenceJSON)
+		if err != nil {
+			return nil, false, err
+		}
+		s.Title = title
+		s.DocumentType = manuscriptDocumentType(evidence)
 		out = append(out, s)
 	}
 	if err := rows.Err(); err != nil {

@@ -13,7 +13,6 @@ incremental Go migration. Do not re-add a route Go already serves.
 
 from __future__ import annotations
 
-import hmac
 import math
 import os
 import json
@@ -27,6 +26,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from kubona import config
+from kubona.crypto import hmac_compare, randbits
 from kubona.cost.governance import CostGovernanceService
 from kubona.providers import list_providers
 from kubona.session import SessionStore
@@ -53,7 +53,7 @@ def _authed(request: Request) -> bool:
         return False
     token = request.headers["authorization"][len("Bearer "):]
     # constant-time compare against the configured operator token
-    if hmac.compare_digest(token, current):
+    if hmac_compare(token, current):
         return True
     return False
 
@@ -505,8 +505,7 @@ async def science_shadows(request: Request) -> JSONResponse:
         if not isinstance(observables, list) or len(observables) > 64 or any(
                 not isinstance(o, str) or len(o) > 32 for o in observables):
             raise ValueError("observables must be a list of at most 64 short strings: refusing")
-        import secrets as _secrets
-        shadow_seed = _as_int(body.get("seed", _secrets.randbits(63)), "seed", 0, None)
+        shadow_seed = _as_int(body.get("seed", randbits(63)), "seed", 0, None)
     except ValueError as e:
         return _bad_input(str(e)[:280])
 

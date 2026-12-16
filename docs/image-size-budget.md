@@ -7,12 +7,13 @@ Measured on the prod Compose images (Docker 29.x, `linux/arm64`, 2026-12-16):
 | `kubona/kubonad:prod` | 296 MB | ≤ 512 MB | Go orchestrator + Rust QIR compiler + OpenSSL/age tooling |
 | `kubona/console:prod` | 450 MB | ≤ 750 MB | Next.js standalone runtime + Node |
 | `kubona/bridge:prod` | 4.27 GB | ≤ 5 GiB | Qiskit/Aer, PySCF, Stim, RDKit, PennyLane, quimb, pinned `uv.lock` compute stack, plus TeX Live for reproducible manuscript builds |
+| `kubona/mcp:prod` | 2.02 GB | ≤ 2.5 GiB | Slim gateway (`Dockerfile.mcp`): pinned base deps + Qiskit/Aer/Runtime execution extra, no chemistry/QEC extras or TeX Live; keeps the in-process execution tools working while dropping ~2.25 GB versus the bridge image |
 
-Decision (LB-P1-06): the bridge image size is **measured and budgeted**, not
-silently growing. The MCP gateway (`kubona/mcp-*.yaml` compose service) reuses
-the bridge image because it shares the same locked Python environment and tools;
-splitting it into a separate slim image is a follow-up optimization that needs
-its own dependency audit and smoke gate. `scripts/image-size-report.sh` prints
-current sizes and fails when a budget is exceeded; CI `docker-smoke` runs it
-after building the production images. Quantization/imagery: `qec-worker` and
-runner images are separate and smaller (1–2 GB).
+Decision (LB-P1-06 / LB-P4-02): the bridge and MCP images are **split and
+measured/budgeted**. The MCP gateway previously reused the full compute+TeX
+bridge image; it now builds from `Dockerfile.mcp` with the exact same `uv.lock`
+and Qiskit extras required by the in-process execution server, while chemistry,
+QEC and TeX remain in the bridge image where those workflows execute. Both
+budgets are enforced by `scripts/image-size-report.sh`; CI `docker-smoke`
+builds all prod images, checks OCI labels, and runs the report. Quantization/
+imagery: `qec-worker` and runner images are separate and smaller (1–2 GB).

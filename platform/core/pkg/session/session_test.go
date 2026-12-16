@@ -1,12 +1,12 @@
 package session_test
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"math"
 	"os"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
 )
@@ -352,12 +352,12 @@ func TestRewriteUserMessageBranches(t *testing.T) {
 	}
 }
 
-func testDeleteSigner() ed25519.PrivateKey {
-	seed := make([]byte, ed25519.SeedSize)
+func testDeleteSigner() kcrypto.Ed25519PrivateKey {
+	seed := make([]byte, kcrypto.Ed25519SeedSize)
 	for i := range seed {
 		seed[i] = byte(i + 1)
 	}
-	return ed25519.NewKeyFromSeed(seed)
+	return kcrypto.NewEd25519PrivateKeyFromSeed(seed)
 }
 
 func TestSessionSpendMicroArithmeticIsExact(t *testing.T) {

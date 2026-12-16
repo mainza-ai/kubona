@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/rates"
 	pb "github.com/mainza-ai/kubona/core/proto"
@@ -20,7 +20,7 @@ import (
 // from the session and source job when the caller omits Seed (IBM-18),
 // avoiding silent reuse of a constant seed across independent runs.
 func derivedHardwareSeed(sessionID, sourceJobID string) int {
-	h := sha256.Sum256([]byte(strings.TrimSpace(sessionID) + ":" + strings.TrimSpace(sourceJobID)))
+	h := kcrypto.HashSHA256([]byte(strings.TrimSpace(sessionID) + ":" + strings.TrimSpace(sourceJobID)))
 	v := int(binary.BigEndian.Uint32(h[:4]) & 0x7fffffff)
 	if v == 0 {
 		return 1

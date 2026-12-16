@@ -1,10 +1,14 @@
-import * as ed from '@noble/ed25519';
-import { sha512 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import { openRecovery, sealRecovery, type RecoveryEnvelope } from './recovery';
-import { openRecoveryV2, sealRecoveryV2, signDual, type RecoveryEnvelopeV2, type SignatureEnvelope } from './crypto';
-
-ed.hashes.sha512 = (...m: Uint8Array[]) => sha512(ed.etc.concatBytes(...m));
+import {
+  bytesToHex,
+  ed25519Keygen,
+  ed25519Sign,
+  openRecoveryV2,
+  sealRecoveryV2,
+  signDual,
+  type RecoveryEnvelopeV2,
+  type SignatureEnvelope,
+} from './crypto';
 
 /**
  * Browser key custody (Q-56 C5).
@@ -176,13 +180,13 @@ function memorySkinner(): CustodySigner {
   if (isProduction()) {
     throw new Error('refused: non-extractable WebCrypto Ed25519 custody is unavailable in production');
   }
-  const kp = ed.keygen();
+  const kp = ed25519Keygen();
   return {
     publicKeyHex: bytesToHex(kp.publicKey),
     backend: 'noble-memory',
     durable: false,
     async sign(bytes: Uint8Array): Promise<Uint8Array> {
-      return ed.sign(bytes, kp.secretKey);
+      return ed25519Sign(bytes, kp.secretKey);
     },
   };
 }

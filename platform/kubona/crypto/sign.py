@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.hazmat.primitives.asymmetric.mldsa import (
     MLDSA65PrivateKey, MLDSA65PublicKey,
 )
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from .suite import (
@@ -19,6 +19,46 @@ from .suite import (
 def generate_ed25519() -> tuple[Ed25519PrivateKey, Ed25519PublicKey]:
     priv = Ed25519PrivateKey.generate()
     return priv, priv.public_key()
+
+
+def ed25519_private_key_from_pem(pem: str | bytes) -> Ed25519PrivateKey:
+    raw = pem.encode("utf-8") if isinstance(pem, str) else bytes(pem)
+    try:
+        key = serialization.load_pem_private_key(raw, password=None)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"not a valid PEM private key: {e}") from e
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("PEM private key is not Ed25519")
+    return key
+
+
+def ed25519_private_key_to_pem(priv: Ed25519PrivateKey) -> str:
+    return priv.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("ascii")
+
+
+def ed25519_public_key_to_pem(pub: Ed25519PublicKey) -> str:
+    return pub.public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+
+
+def ed25519_public_key_from_raw(raw: bytes) -> Ed25519PublicKey:
+    if len(raw) != 32:
+        raise ValueError("crypto: invalid Ed25519 public key length")
+    try:
+        return Ed25519PublicKey.from_public_bytes(bytes(raw))
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("crypto: invalid Ed25519 public key") from e
+
+
+def ed25519_public_bytes(key: Ed25519PrivateKey | Ed25519PublicKey) -> bytes:
+    pub = key.public_key() if isinstance(key, Ed25519PrivateKey) else key
+    return pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
 def ed25519_from_seed(seed: bytes) -> Ed25519PrivateKey:

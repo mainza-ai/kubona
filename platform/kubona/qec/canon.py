@@ -6,8 +6,9 @@ and GPLv3 ``pynauty``.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 from typing import Any, Sequence, Tuple
@@ -57,7 +58,7 @@ def canonical_fingerprint(hx: np.ndarray, hz: np.ndarray) -> str:
         for idx in g.node_indices():
             nbrs = sorted(colors[nb] for nb in g.neighbors(idx))
             sig = f"{colors[idx]}:{','.join(nbrs)}"
-            new_colors[idx] = hashlib.sha256(sig.encode()).hexdigest()[:12]
+            new_colors[idx] = hash_sha256_hex(sig.encode())[:12]
         colors = new_colors
 
     wl_hist = sorted(colors.values())
@@ -74,7 +75,7 @@ def canonical_fingerprint(hx: np.ndarray, hz: np.ndarray) -> str:
         "wl2": wl_hist,
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(raw).hexdigest()
+    return hash_sha256_hex(raw)
 
 
 def are_tanner_isomorphic(
@@ -174,7 +175,7 @@ def bb_canonical_polynomials(
         "m": best[1],
         "a_terms": best[2],
         "b_terms": best[3],
-        "bb_canon_hash": hashlib.sha256(raw).hexdigest(),
+        "bb_canon_hash": hash_sha256_hex(raw),
     }
 
 
@@ -206,9 +207,9 @@ def symplectic_canonical_fingerprint(hx_full: np.ndarray, hz_full: np.ndarray) -
         new_colors = {}
         for idx in g.node_indices():
             nbrs = sorted(f"{colors[nb]}:{g.get_edge_data(idx, nb)}" for nb in g.neighbors(idx))
-            new_colors[idx] = hashlib.sha256(f"{colors[idx]}|{','.join(nbrs)}".encode()).hexdigest()[:12]
+            new_colors[idx] = hash_sha256_hex(f"{colors[idx]}|{','.join(nbrs)}".encode())[:12]
         colors = new_colors
 
     weights = sorted(int(w) for w in np.sum((Hx | Hz), axis=1))
     payload = {"n": n, "k": k, "weights": weights, "wl2": sorted(colors.values())}
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hash_sha256_hex(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())

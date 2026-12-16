@@ -49,3 +49,20 @@ func Ed25519PublicKeyFromPrivate(priv ed25519.PrivateKey) (ed25519.PublicKey, er
 	}
 	return pub, nil
 }
+
+// NewEd25519PrivateKeyFromSeed mirrors crypto/ed25519.NewKeyFromSeed panic
+// semantics for legacy call sites while keeping application code on the facade.
+func NewEd25519PrivateKeyFromSeed(seed []byte) ed25519.PrivateKey {
+	return ed25519.NewKeyFromSeed(seed)
+}
+
+// Ed25519Sign signs msg with Ed25519 using stdlib panic-on-bad-key semantics
+// for call sites that previously used crypto/ed25519.Sign directly.
+func Ed25519Sign(priv ed25519.PrivateKey, msg []byte) []byte {
+	return ed25519.Sign(priv, msg)
+}
+
+// Ed25519Verify reports whether sig is a valid Ed25519 signature over msg.
+func Ed25519Verify(pub ed25519.PublicKey, msg, sig []byte) bool {
+	return ed25519.Verify(pub, msg, sig)
+}

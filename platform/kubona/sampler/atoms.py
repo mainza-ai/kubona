@@ -19,8 +19,9 @@ different ``tenant_id`` values raises ``TenantIsolationError`` immediately.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -73,7 +74,7 @@ def _norm_label(raw: str) -> str:
 
 
 def _make_atom_id(tenant_id: str, atom_type: str, label: str) -> str:
-    dig = hashlib.sha256(f"{tenant_id}|{atom_type}|{label}".encode("utf-8")).hexdigest()[:12]
+    dig = hash_sha256_hex(f"{tenant_id}|{atom_type}|{label}".encode("utf-8"))[:12]
     return f"atm_{atom_type[:3]}_{dig}"
 
 

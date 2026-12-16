@@ -1,8 +1,9 @@
 """External benchmark gate: versioned tasks, integrity, cost, and scoring."""
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,7 +67,7 @@ def run_gate(
     """
     if not (0 <= min_accuracy <= 1):
         raise ValueError("min_accuracy must be in [0,1]")
-    digest = hashlib.sha256(json.dumps([t.__dict__ for t in tasks], sort_keys=True).encode()).hexdigest()
+    digest = hash_sha256_hex(json.dumps([t.__dict__ for t in tasks], sort_keys=True).encode())
     correct = 0
     integrity_failures = 0
     cost = 0.0

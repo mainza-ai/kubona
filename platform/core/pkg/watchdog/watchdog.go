@@ -1,11 +1,11 @@
 package watchdog
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"sync"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
 	"github.com/mainza-ai/kubona/core/pkg/supervisor"
@@ -51,7 +51,7 @@ func (w *TaskWatchdog) ComputeStopFingerprint(sessionID string) (string, error) 
 		loopArgs = append(loopArgs, st)
 	}
 
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	count := 0
 	writeRows := func(query string, args []any) error {
 		rows, err := w.ledger.DB().Query(query, args...)

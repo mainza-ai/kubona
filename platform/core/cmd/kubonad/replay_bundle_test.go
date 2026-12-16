@@ -4,11 +4,9 @@ package main
 // bundle with zero LLM/QPU work and rejects a tampered file.
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,8 +18,8 @@ func TestReplayBundleOfflineCLI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "artifact.txt"), content, 0o600); err != nil {
 		t.Fatalf("write artifact: %v", err)
 	}
-	sum := sha256.Sum256(content)
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	sum := kcrypto.HashSHA256(content)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
@@ -32,7 +30,7 @@ func TestReplayBundleOfflineCLI(t *testing.T) {
 		"manuscript_sha256":     hex.EncodeToString(sum[:]),
 		"signoff_payload":       payload,
 		"signoff_pubkey_hex":    pubHex,
-		"signoff_signature_hex": hex.EncodeToString(ed25519.Sign(priv, []byte(payload))),
+		"signoff_signature_hex": hex.EncodeToString(kcrypto.Ed25519Sign(priv, []byte(payload))),
 		"files":                 map[string]string{"artifact.txt": hex.EncodeToString(sum[:])},
 	}
 	raw, _ := json.Marshal(manifest)

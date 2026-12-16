@@ -4,8 +4,6 @@ package api_test
 // gate is non-compensatory, and a high-value/low-validity manuscript is blocked.
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -13,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -93,7 +92,7 @@ func TestManuscriptPaperenaVenueAndRebuttalRoutes(t *testing.T) {
 	}
 
 	// Sign the manuscript so the refusal is the Paperena axis, not signoff order.
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
@@ -101,7 +100,7 @@ func TestManuscriptPaperenaVenueAndRebuttalRoutes(t *testing.T) {
 	payload := "kubona:manuscript_signoff:v1:" + sid + ":ms_p6:hash_p6:" + expiry
 	if err := srv.Ledger().SetManuscriptSignoff(sid, "ms_p6", ledger.ManuscriptSignoff{
 		SessionID: sid, TenantID: "default", SignerPubKey: hex.EncodeToString(pub),
-		Signature:   hex.EncodeToString(ed25519.Sign(priv, []byte(payload))),
+		Signature:   hex.EncodeToString(kcrypto.Ed25519Sign(priv, []byte(payload))),
 		ContentHash: "hash_p6", Expiry: expiry, SignedAt: time.Now().UTC().Format(time.RFC3339),
 	}); err != nil {
 		t.Fatalf("signoff: %v", err)

@@ -1,12 +1,12 @@
 package ledger
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"math"
 	"sort"
 	"strings"
@@ -203,7 +203,7 @@ func computeLineageHash(evidenceRunIDs []string, fallbackAuthor string) string {
 	if basis == "" {
 		basis = "author:" + strings.TrimSpace(fallbackAuthor)
 	}
-	sum := sha256.Sum256([]byte(basis))
+	sum := kcrypto.HashSHA256([]byte(basis))
 	return hex.EncodeToString(sum[:])[:16]
 }
 
@@ -372,7 +372,7 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 		claim.Version = 1
 	}
 	if claim.ClaimID == "" {
-		h := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", claim.SessionID, claim.Subject, claim.Predicate, claim.LineageHash, now)))
+		h := kcrypto.HashSHA256([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", claim.SessionID, claim.Subject, claim.Predicate, claim.LineageHash, now)))
 		claim.ClaimID = "claim_" + hex.EncodeToString(h[:])[:16]
 	}
 
@@ -494,7 +494,7 @@ func (l *Ledger) ClassifyAndRecordClaim(claim LabClaim) (*ClaimIngestionResult, 
 			"disputed_lineage_independent": disputedPairIndependent,
 			"disputed_pair":                []string{contradictTarget.ClaimID, claim.ClaimID},
 		}
-		dh := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s", contradictTarget.ClaimID, claim.ClaimID, now)))
+		dh := kcrypto.HashSHA256([]byte(fmt.Sprintf("%s|%s|%s", contradictTarget.ClaimID, claim.ClaimID, now)))
 		disp := LabDispute{
 			DisputeID:          "disp_" + hex.EncodeToString(dh[:])[:16],
 			SessionID:          claim.SessionID,

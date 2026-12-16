@@ -22,12 +22,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from nacl.exceptions import BadSignatureError
-from nacl.signing import SigningKey
-
 from kubona.config import atomic_write_text, state_path
 from kubona.crypto import (
-    derive_mldsa65_from_ed25519_seed, ed25519_from_seed, sign_dual, verify_dual_raw,
+    derive_mldsa65_from_ed25519_seed, ed25519_from_seed, ed25519_public_bytes,
+    sign_dual, sign_ed25519, verify_dual_raw, verify_legacy_ed25519,
 )
 
 
@@ -94,11 +92,11 @@ class SpendDelegationManager:
                 "unsigned delegation never mints"
             )
         self._seed = bytes(signing_key)
-        self._key = SigningKey(self._seed)
         self._ed_priv = ed25519_from_seed(self._seed)
+        self._pub_hex = ed25519_public_bytes(self._ed_priv).hex()
         self._ml_priv = derive_mldsa65_from_ed25519_seed(self._seed, "spend-delegation-v1")
         self._ml_pub_hex = self._ml_priv.public_key().public_bytes_raw().hex()
-        self._kid = "ed25519:" + self._key.verify_key.encode().hex()[:16]
+        self._kid = "ed25519:" + self._pub_hex[:16]
         self._domain = "kubona:spend-mandate:v1"
         self._mandates: Dict[str, SpendMandate] = {}
         self._revoked: set[str] = set()
@@ -160,13 +158,13 @@ class SpendDelegationManager:
 
     @property
     def public_key_hex(self) -> str:
-        return self._key.verify_key.encode().hex()
+        return self._pub_hex
 
     def _verify_with_manager_key(self, signature_hex: str, payload: bytes) -> bool:
         try:
-            self._key.verify_key.verify(bytes.fromhex(signature_hex) + payload)
+            verify_legacy_ed25519(bytes.fromhex(self._pub_hex), payload, bytes.fromhex(signature_hex))
             return True
-        except (BadSignatureError, ValueError):
+        except ValueError:
             return False
 
     def _legacy_payload(self, mid: str, tenant_id: str, agent_id: str, ceiling: float, exp: str) -> bytes:
@@ -178,7 +176,7 @@ class SpendDelegationManager:
                 f"{parent or ''}:{exp}").encode("utf-8")
 
     def _sign(self, payload: bytes) -> str:
-        return self._key.sign(payload).signature.hex()
+        return sign_ed25519(self._ed_priv, payload).hex()
 
     def _mandate_payload(self, m: SpendMandate) -> bytes:
         return self._payload(
@@ -208,7 +206,7 @@ class SpendDelegationManager:
         try:
             verify_dual_raw(
                 env, self._mandate_payload(m),
-                self._key.verify_key.encode(),
+                bytes.fromhex(self._pub_hex),
                 bytes.fromhex(m.mldsa_pubkey_hex))
             return True
         except (ValueError, KeyError, TypeError):

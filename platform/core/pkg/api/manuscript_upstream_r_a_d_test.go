@@ -3,12 +3,12 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/verify"
 )
 
@@ -64,13 +64,13 @@ func TestExtractUsedQubitCalibrationSlicesPerQubitMap(t *testing.T) {
 	}
 	// C-C: countsArtifactMeta distinguishes plain vs gzip encoding and hashes the staged bytes
 	encSmall, shaSmall := countsArtifactMeta(pSmall, arts)
-	wantSmall := sha256.Sum256(arts[pSmall])
+	wantSmall := kcrypto.HashSHA256(arts[pSmall])
 	if encSmall != "json" || shaSmall != hex.EncodeToString(wantSmall[:]) {
 		t.Fatalf("C-C violated for plain json: enc=%q sha=%q", encSmall, shaSmall)
 	}
 	encBig, shaBig := countsArtifactMeta(pBig, arts)
-	wantBig := sha256.Sum256(arts[pBig])
-	plainSum := sha256.Sum256(plain)
+	wantBig := kcrypto.HashSHA256(arts[pBig])
+	plainSum := kcrypto.HashSHA256(plain)
 	if encBig != "gzip" || shaBig != hex.EncodeToString(wantBig[:]) || shaBig == hex.EncodeToString(plainSum[:]) {
 		t.Fatalf("C-C violated for gzip json: enc=%q sha=%q", encBig, shaBig)
 	}

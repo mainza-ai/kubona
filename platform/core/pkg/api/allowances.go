@@ -7,7 +7,6 @@ package api
 // point; this file is authority + audit only.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -359,7 +358,7 @@ func (s *Server) suspendActiveAllowances(reason string) {
 }
 
 func sha256Bytes(raw []byte) []byte {
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	return sum[:]
 }
 

@@ -1,11 +1,10 @@
 package cost
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 	"testing"
 	"time"
@@ -32,13 +31,13 @@ func TestPaymentManager_Lifecycle(t *testing.T) {
 	}
 
 	// 2. Client signs the challenge payload with Ed25519
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("failed to generate ed25519 keys: %v", err)
 	}
 
-	msgHash := sha256.Sum256([]byte(c.Payload))
-	sig := ed25519.Sign(priv, msgHash[:])
+	msgHash := kcrypto.HashSHA256([]byte(c.Payload))
+	sig := kcrypto.Ed25519Sign(priv, msgHash[:])
 
 	receipt := &PaymentReceipt{
 		ChallengeID: c.ChallengeID,
@@ -80,8 +79,8 @@ func TestPaymentManager_TamperedSignature(t *testing.T) {
 		t.Fatalf("challenge: %v", err)
 	}
 
-	pub, _, _ := ed25519.GenerateKey(rand.Reader)
-	fakeSig := make([]byte, ed25519.SignatureSize)
+	pub, _, _ := kcrypto.GenerateEd25519Key()
+	fakeSig := make([]byte, kcrypto.Ed25519SignatureSize)
 	_, _ = rand.Read(fakeSig)
 
 	receipt := &PaymentReceipt{
@@ -113,9 +112,9 @@ func TestPaymentManager_ReceiptMustMatchChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("challenge: %v", err)
 	}
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	msgHash := sha256.Sum256([]byte(c.Payload))
-	sig := ed25519.Sign(priv, msgHash[:])
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
+	msgHash := kcrypto.HashSHA256([]byte(c.Payload))
+	sig := kcrypto.Ed25519Sign(priv, msgHash[:])
 	mk := func(token, amount string) *PaymentReceipt {
 		return &PaymentReceipt{
 			ChallengeID: c.ChallengeID,
@@ -179,9 +178,9 @@ func TestPaymentManager_RebootRefusesOldReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("challenge: %v", err)
 	}
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	msgHash := sha256.Sum256([]byte(c.Payload))
-	sig := ed25519.Sign(priv, msgHash[:])
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
+	msgHash := kcrypto.HashSHA256([]byte(c.Payload))
+	sig := kcrypto.Ed25519Sign(priv, msgHash[:])
 	receipt := &PaymentReceipt{
 		ChallengeID: c.ChallengeID,
 		Token:       "USDC",
@@ -218,9 +217,9 @@ func TestPaymentManager_AuthorizeThenSettleOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("challenge: %v", err)
 	}
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	msgHash := sha256.Sum256([]byte(c.Payload))
-	sig := ed25519.Sign(priv, msgHash[:])
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
+	msgHash := kcrypto.HashSHA256([]byte(c.Payload))
+	sig := kcrypto.Ed25519Sign(priv, msgHash[:])
 	receipt := &PaymentReceipt{
 		ChallengeID: c.ChallengeID,
 		Token:       "USDC",
@@ -259,9 +258,9 @@ func TestPaymentManager_AuthorizeThenSettleOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("challenge: %v", err)
 	}
-	pub2, priv2, _ := ed25519.GenerateKey(rand.Reader)
-	h2 := sha256.Sum256([]byte(c2.Payload))
-	sig2 := ed25519.Sign(priv2, h2[:])
+	pub2, priv2, _ := kcrypto.GenerateEd25519Key()
+	h2 := kcrypto.HashSHA256([]byte(c2.Payload))
+	sig2 := kcrypto.Ed25519Sign(priv2, h2[:])
 	direct := &PaymentReceipt{
 		ChallengeID: c2.ChallengeID,
 		Token:       "USDC",
@@ -277,11 +276,11 @@ func TestPaymentManager_AuthorizeThenSettleOnce(t *testing.T) {
 
 func TestPayerAuthorizerBindsX402Identity(t *testing.T) {
 	mgr := NewPaymentManager("0xEscrow")
-	pub, priv, err := ed25519.GenerateKey(nil)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherPub, otherPriv, _ := ed25519.GenerateKey(nil)
+	otherPub, otherPriv, _ := kcrypto.GenerateEd25519Key()
 	mgr.SetPayerAuthorizer(func(tenantID, payer string) error {
 		if tenantID != "lab-a" || !strings.EqualFold(strings.TrimSpace(payer), hex.EncodeToString(pub)) {
 			return fmt.Errorf("unbound payer")
@@ -292,9 +291,9 @@ func TestPayerAuthorizerBindsX402Identity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg := sha256.Sum256([]byte(ch.Payload))
+	msg := kcrypto.HashSHA256([]byte(ch.Payload))
 	r := &PaymentReceipt{ChallengeID: ch.ChallengeID, Token: ch.Token, Amount: ch.Amount,
-		PayerPubHex: hex.EncodeToString(pub), Signature: hex.EncodeToString(ed25519.Sign(priv, msg[:]))}
+		PayerPubHex: hex.EncodeToString(pub), Signature: hex.EncodeToString(kcrypto.Ed25519Sign(priv, msg[:]))}
 	ok, err := mgr.VerifyPaymentFor("lab-a", r)
 	if err != nil || !ok {
 		t.Fatalf("bound payer must verify: %v %v", ok, err)
@@ -303,9 +302,9 @@ func TestPayerAuthorizerBindsX402Identity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg2 := sha256.Sum256([]byte(ch2.Payload))
+	msg2 := kcrypto.HashSHA256([]byte(ch2.Payload))
 	forged := &PaymentReceipt{ChallengeID: ch2.ChallengeID, Token: ch2.Token, Amount: ch2.Amount,
-		PayerPubHex: hex.EncodeToString(otherPub), Signature: hex.EncodeToString(ed25519.Sign(otherPriv, msg2[:]))}
+		PayerPubHex: hex.EncodeToString(otherPub), Signature: hex.EncodeToString(kcrypto.Ed25519Sign(otherPriv, msg2[:]))}
 	if ok, err := mgr.VerifyPaymentFor("lab-a", forged); ok || err == nil {
 		t.Fatalf("unbound payer must refuse: ok=%v err=%v", ok, err)
 	}

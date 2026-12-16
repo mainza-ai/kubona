@@ -2,11 +2,10 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -438,7 +437,7 @@ func TestObservatoryWebhookEndToEnd(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +473,7 @@ func TestObservatoryWebhookEndToEnd(t *testing.T) {
 		var sig string
 		ts := fmt.Sprintf("%d", time.Now().Unix())
 		if sign {
-			sig = "v1a," + base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(idem+"."+ts+"."+body)))
+			sig = "v1a," + base64.StdEncoding.EncodeToString(kcrypto.Ed25519Sign(priv, []byte(idem+"."+ts+"."+body)))
 		} else {
 			sig = "v1a," + base64.StdEncoding.EncodeToString([]byte("bogus-signature-payload-0000000000"))
 		}
@@ -549,8 +548,8 @@ func TestObservatoryWebhookKeyRotation(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	pub1, priv1, _ := ed25519.GenerateKey(rand.Reader)
-	pub2, priv2, _ := ed25519.GenerateKey(rand.Reader)
+	pub1, priv1, _ := kcrypto.GenerateEd25519Key()
+	pub2, priv2, _ := kcrypto.GenerateEd25519Key()
 	cur := pub1
 	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(fmt.Sprintf(`{"keys":[{"kty":"OKP","crv":"Ed25519","x":%q}]}`, base64.RawURLEncoding.EncodeToString(cur))))
@@ -579,9 +578,9 @@ func TestObservatoryWebhookKeyRotation(t *testing.T) {
 		t.Fatalf("dispatch failed: %d", rec.Code)
 	}
 
-	deliver := func(body, idem string, priv ed25519.PrivateKey) *httptest.ResponseRecorder {
+	deliver := func(body, idem string, priv kcrypto.Ed25519PrivateKey) *httptest.ResponseRecorder {
 		ts := fmt.Sprintf("%d", time.Now().Unix())
-		sig := "v1a," + base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(idem+"."+ts+"."+body)))
+		sig := "v1a," + base64.StdEncoding.EncodeToString(kcrypto.Ed25519Sign(priv, []byte(idem+"."+ts+"."+body)))
 		req := httptest.NewRequest(http.MethodPost, "/api/observatory/webhooks", bytes.NewReader([]byte(body)))
 		req.Header.Set("webhook-id", idem)
 		req.Header.Set("webhook-timestamp", ts)

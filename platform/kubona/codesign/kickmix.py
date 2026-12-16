@@ -21,8 +21,9 @@ Statistics: k passes -> eps <= 1-delta^{1/k}; bounded-failure P_{k,b}.
 """
 
 from __future__ import annotations
+from kubona.crypto import new_sha256
 
-import hashlib
+
 import math
 import random
 from array import array
@@ -268,7 +269,7 @@ class Builder:
 
     def ops_digest(self) -> str:
         """Stable full-sequence digest for equality proofs without a 30 GiB list."""
-        h = hashlib.sha256()
+        h = new_sha256()
         h.update(self._opcodes)
         for col in (self._q1, self._q2, self._q3):
             h.update(col.tobytes())

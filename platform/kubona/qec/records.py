@@ -5,8 +5,9 @@ All hashes match Go ``core/pkg/ledger/qec_runs.go`` byte-for-byte.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 import os
@@ -61,7 +62,7 @@ def compute_experiment_key(
         b,
     ]
     payload = "kubona:expkey:v1|" + "|".join(parts)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return hash_sha256_hex(payload.encode("utf-8"))
 
 
 def current_git_sha(repo_root: str | Path | None = None) -> tuple[str, str]:
@@ -74,7 +75,7 @@ def current_git_sha(repo_root: str | Path | None = None) -> tuple[str, str]:
         diff = subprocess.check_output(
             ["git", "diff", "HEAD"], cwd=cwd, stderr=subprocess.DEVNULL
         )
-        dirty_hash = hashlib.sha256(diff).hexdigest() if diff else ""
+        dirty_hash = hash_sha256_hex(diff) if diff else ""
         return sha, dirty_hash
     except Exception:
         return "unknown", ""
@@ -104,7 +105,7 @@ class RunManifest:
         return json.dumps(asdict(self), sort_keys=True, separators=(",", ":")).encode("utf-8")
 
     def manifest_sha256(self) -> str:
-        return hashlib.sha256(self.to_canonical_bytes()).hexdigest()
+        return hash_sha256_hex(self.to_canonical_bytes())
 
 
 class ArtifactStore:
@@ -118,7 +119,7 @@ class ArtifactStore:
         self.manifests_dir.mkdir(parents=True, exist_ok=True)
 
     def put_bytes(self, data: bytes) -> str:
-        digest = hashlib.sha256(data).hexdigest()
+        digest = hash_sha256_hex(data)
         target = self.blobs_dir / digest
         if not target.exists():
             fd, tmp = tempfile.mkstemp(prefix=f".{digest[:12]}.", dir=str(self.blobs_dir))
@@ -148,7 +149,7 @@ class ArtifactStore:
         if not path.is_file():
             raise FileNotFoundError(f"artifact blob {digest} not found in {self.blobs_dir}")
         data = path.read_bytes()
-        actual = hashlib.sha256(data).hexdigest()
+        actual = hash_sha256_hex(data)
         if actual != digest:
             raise ValueError(f"artifact corruption detected for {digest}: actual sha256={actual}")
         return data

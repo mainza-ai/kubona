@@ -3,7 +3,6 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
@@ -187,7 +187,7 @@ func TestQuantumJobsUnifiedSpendBookAndRefundIntegration(t *testing.T) {
 	if code, _, _ := idemPost(t, h, "/api/tenants", map[string]any{"id": "lab-qpu", "display_name": "QPU Lab"}); code != http.StatusCreated {
 		t.Fatalf("create tenant: %d", code)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminHex := hex.EncodeToString(adminPub)
 	if _, err := srv.TenantManager().SetAdminKey("lab-qpu", adminHex, nil); err != nil {
 		t.Fatalf("set admin key: %v", err)

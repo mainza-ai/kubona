@@ -11,7 +11,6 @@ package api
 // proposal_stale instead of dispatching against a stale plan.
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -53,7 +53,7 @@ func unmintable(format string, args ...any) error {
 }
 
 func proposalDigest(body []byte) string {
-	sum := sha256.Sum256(body)
+	sum := kcrypto.HashSHA256(body)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
@@ -102,7 +102,7 @@ func (s *Server) calibrationBasis(backend string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("no calibration profile for %q: cannot bind a priced plan to a device", backend)
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{
+	sum := kcrypto.HashSHA256([]byte(strings.Join([]string{
 		profile.Name, profile.Source, profile.Version, profile.CalibratedAt,
 	}, "|")))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil

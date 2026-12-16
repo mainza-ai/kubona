@@ -6,8 +6,9 @@ an agent.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import sys
 from datetime import datetime, timezone
@@ -152,8 +153,8 @@ def attest_capacity(provider_name: str, canary_ok: bool) -> dict[str, Any]:
         snapshot["calibration_rejection"] = snapshot["calibration"].get("mismatches")
     # Seal EVERY field, including calibration, so the hash cannot bless a
     # snapshot whose calibration was swapped after sealing.
-    snapshot["snapshot_hash"] = hashlib.sha256(
-        json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+    snapshot["snapshot_hash"] = hash_sha256_hex(
+        json.dumps(snapshot, sort_keys=True).encode())
     return snapshot
 
 

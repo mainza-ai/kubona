@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import hmac
 import json
 import os
 import time
@@ -30,6 +29,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from kubona.crypto import hmac_compare
 from kubona.mcp.auth import AuthError, Principal
 from kubona.mcp.gateway import KubonaGateway
 from kubona.mcp.unified import CURRENT_BEARER_TOKEN, PROFILES, build_unified_mcp_server
@@ -63,7 +63,7 @@ class _ApiTokenBridgeAuth:
             return self._inner.verify(token)
         except Exception:
             if (self._api_token and token and static_api_token_allowed()
-                    and hmac.compare_digest(token, self._api_token)):
+                    and hmac_compare(token, self._api_token)):
                 from kubona.security.policy import OPERATOR_SCOPES
                 return Principal(
                     sub="kubona-api-operator",

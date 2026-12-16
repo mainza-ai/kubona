@@ -13,10 +13,16 @@ import json
 import time
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-
+from kubona.crypto import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+    ed25519_private_key_from_pem,
+    ed25519_private_key_to_pem,
+    ed25519_public_key_to_pem,
+    generate_ed25519,
+    sign_ed25519,
+    verify_legacy_ed25519,
+)
 from kubona.mcp.auth import AuthError, AuthProvider, Principal
 from kubona.session import strict_tenant_slug
 
@@ -80,12 +86,8 @@ def load_or_seed_signing_key() -> bytes:
             # Migrate legacy plaintext PEM to sealed enc:v2 atomically.
             _write_key_atomic(pem, _seal_pem(data))
         return data
-    key = Ed25519PrivateKey.generate()
-    data = key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
+    key, _ = generate_ed25519()
+    data = ed25519_private_key_to_pem(key).encode("ascii")
     _write_key_atomic(pem, _seal_pem(data) if secret_configured else data)
     return data
 
@@ -132,15 +134,14 @@ class OAuth2TokenIssuer:
         self.audience = audience  # tokens are bound to this audience; verified on decode
         self.ttl_s = min(int(ttl_s), MAX_TTL_S)
         if signing_key is None:
-            from cryptography.hazmat.primitives.serialization import load_pem_private_key
-            signing_key = load_pem_private_key(load_or_seed_signing_key(), password=None)
-            if not isinstance(signing_key, Ed25519PrivateKey):
-                raise AuthError("persisted signing key is not Ed25519: refusing")
+            try:
+                signing_key = ed25519_private_key_from_pem(load_or_seed_signing_key())
+            except ValueError as e:
+                raise AuthError(f"persisted signing key is not Ed25519: refusing ({e})") from e
         self._key = signing_key
 
     def public_pem(self) -> bytes:
-        return self._key.public_key().public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        return ed25519_public_key_to_pem(self._key.public_key()).encode("ascii")
 
     def issue(self, sub: str, role: str = "user", scopes: tuple[str, ...] = (),
               ttl_s: int | None = None, tenant: str = "default") -> str:
@@ -177,7 +178,7 @@ class OAuth2TokenIssuer:
         h = _b64url(json.dumps(header, separators=(",", ":")).encode())
         p = _b64url(json.dumps(payload, separators=(",", ":")).encode())
         signing_input = f"{h}.{p}".encode()
-        sig = self._key.sign(signing_input)
+        sig = sign_ed25519(self._key, signing_input)
         return f"{h}.{p}.{_b64url(sig)}"
 
     def decode(self, token: str) -> Principal:
@@ -185,9 +186,8 @@ class OAuth2TokenIssuer:
             h, p, s = token.split(".")
             header = json.loads(_b64url_decode(h))
             payload = json.loads(_b64url_decode(p))
-            key = self._key.public_key()
-            key.verify(_b64url_decode(s), f"{h}.{p}".encode())
-        except (ValueError, KeyError, json.JSONDecodeError, InvalidSignature) as e:
+            verify_legacy_ed25519(self._key.public_key(), f"{h}.{p}".encode(), _b64url_decode(s))
+        except (ValueError, KeyError, json.JSONDecodeError) as e:
             raise AuthError("invalid or tampered token") from e
         # W0.13: the header is enforced, not decorative — alg confusion
         # (e.g. a re-signed 'none' header over a valid body) refuses.

@@ -37,12 +37,12 @@ def build_auth():
     unauthorized (the gateway requires a verified token); the dev token is only
     used explicitly outside production.
     """
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    from kubona.crypto import ed25519_private_key_from_pem
     from kubona.security.oauth import OpaqueTokenAuthProvider
     from kubona.security.opaque_tokens import OpaqueTokenStore
 
     key_pem = _load_or_seed_signing_key()
-    key = load_pem_private_key(key_pem, password=None)
+    key = ed25519_private_key_from_pem(key_pem)
     issuer = OAuth2TokenIssuer(signing_key=key)
     token_path = (os.environ.get("KUBONA_AGENT_TOKENS_PATH", "").strip()
                   or str(config.state_path("agent_tokens.json")))
@@ -461,13 +461,13 @@ def serve_platform(
     bridge_addr: str = "",
 ) -> int:
     """Supervise the full local platform stack: Python gRPC bridge + Go kubonad."""
-    import secrets
     import shutil
     import signal
     import subprocess
     import time
 
     from kubona import config
+    from kubona.crypto import token_hex
     from kubona.logging import setup_logging
     setup_logging(log_dir=None)
 
@@ -485,7 +485,7 @@ def serve_platform(
         pass
     default_sock = str(run_dir / "bridge.sock")
     bridge_sock = bridge_addr or os.environ.get("KUBONA_BRIDGE_SOCKET") or default_sock
-    bridge_token = os.environ.get("KUBONA_BRIDGE_TOKEN") or secrets.token_hex(32)
+    bridge_token = os.environ.get("KUBONA_BRIDGE_TOKEN") or token_hex(32)
 
     bridge_env = os.environ.copy()
     bridge_env["KUBONA_BRIDGE_SOCKET"] = bridge_sock

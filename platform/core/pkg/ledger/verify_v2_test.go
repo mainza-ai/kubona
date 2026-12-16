@@ -1,12 +1,12 @@
 package ledger
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
@@ -61,7 +61,7 @@ func TestV1ChainStillVerifies(t *testing.T) {
 func TestExternalMandateSignatureDomainVerifies(t *testing.T) {
 	l, cleanup := openVerifyLedger(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	expiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	m, err := mandates.SignMandate(priv, "lab-a", "job-1", 1.25, expiry)
 	if err != nil {

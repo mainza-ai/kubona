@@ -10,8 +10,9 @@ from this module so the sets cannot rot apart.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 import re
@@ -164,7 +165,7 @@ def canonical_hash(circuit: Circuit) -> str:
     Full 64-hex SHA-256 digest. The old code truncated to 16 hex chars
     (64 bits) — a collision-prone ledger key presented as a content address.
     """
-    return hashlib.sha256(circuit.canonical_repr().encode()).hexdigest()
+    return hash_sha256_hex(circuit.canonical_repr().encode())
 
 
 def to_qasm(circuit: Circuit) -> str:

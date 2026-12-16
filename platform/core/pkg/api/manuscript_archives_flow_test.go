@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -16,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -87,12 +87,12 @@ func archiveFixture(t *testing.T) (*Server, string, string) {
 	if err := l.SetManuscriptVerification("sess-archive", "ms_cur", `{"summary":{"status":"verified","blocking":0}}`); err != nil {
 		t.Fatalf("set verification: %v", err)
 	}
-	pub, priv, err := ed25519.GenerateKey(nil)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
 	expiry := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-	sig := ed25519.Sign(priv, canonicalManuscriptSignoffPayload("sess-archive", "ms_cur", "hash-cur", expiry))
+	sig := kcrypto.Ed25519Sign(priv, canonicalManuscriptSignoffPayload("sess-archive", "ms_cur", "hash-cur", expiry))
 	if err := l.SetManuscriptSignoff("sess-archive", "ms_cur", ledger.ManuscriptSignoff{
 		SignerPubKey: hex.EncodeToString(pub),
 		Signature:    hex.EncodeToString(sig),

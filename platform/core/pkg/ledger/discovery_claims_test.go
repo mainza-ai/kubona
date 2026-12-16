@@ -1,12 +1,11 @@
 package ledger_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"path/filepath"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/qec"
 )
@@ -19,7 +18,7 @@ func TestDiscoveryClaimsSchema17PersistenceAndEd25519Signoff(t *testing.T) {
 	}
 	defer l.Close()
 
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}

@@ -9,7 +9,6 @@ package api
 // shape needs its own approval. A denial is durable and visible.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/autonomy"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -53,7 +53,7 @@ func toolCallDigest(name, argsJSON string) (hash, preview string, truncated bool
 			canonical = string(compact)
 		}
 	}
-	sum := sha256.Sum256([]byte(name + "\x00" + canonical))
+	sum := kcrypto.HashSHA256([]byte(name + "\x00" + canonical))
 	preview = canonical
 	if len(preview) > toolApprovalPreviewRunes {
 		preview = preview[:toolApprovalPreviewRunes] + "…(truncated)"

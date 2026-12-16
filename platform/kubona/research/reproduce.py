@@ -6,8 +6,9 @@ and a hard timeout. It returns the actual exit code and bounded output.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import os
 import subprocess
 import time
@@ -39,7 +40,7 @@ def verify_manifest(manifest: dict[str, Any], root: str | Path) -> dict[str, Any
         if not resolved.is_file():
             missing.append(rel)
             continue
-        if hashlib.sha256(resolved.read_bytes()).hexdigest() != want:
+        if hash_sha256_hex(resolved.read_bytes()) != want:
             mismatched.append(rel)
     return {"match": not missing and not mismatched, "missing": missing, "mismatched": mismatched}
 

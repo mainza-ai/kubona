@@ -1,8 +1,8 @@
 package stats
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 )
 
@@ -53,6 +53,6 @@ func ComputeStructuralHash(kind string, tokens []string) string {
 			norm = append(norm, s)
 		}
 	}
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(kind)) + "|" + strings.Join(norm, "|")))
+	sum := kcrypto.HashSHA256([]byte(strings.ToLower(strings.TrimSpace(kind)) + "|" + strings.Join(norm, "|")))
 	return hex.EncodeToString(sum[:])
 }

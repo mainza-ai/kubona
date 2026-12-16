@@ -1,9 +1,9 @@
 package research
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"math"
 	"os"
 	"path/filepath"
@@ -120,7 +120,7 @@ func TestReproductionVerifiesHashesAndRefusesExecutionWithoutSandbox(t *testing.
 	if err := os.WriteFile(filepath.Join(dir, "artifact.txt"), []byte("real"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte("real"))
+	sum := kcrypto.HashSHA256([]byte("real"))
 	manifest := ReproductionManifest{Files: map[string]string{"artifact.txt": hex.EncodeToString(sum[:])}, Command: []string{"python", "run.py"}}
 	rep, err := Reproduce(manifest, dir, nil)
 	if err != nil {
@@ -366,7 +366,7 @@ func TestReproduceChecksExpectedOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte("x"))
+	sum := kcrypto.HashSHA256([]byte("x"))
 	m := ReproductionManifest{Files: map[string]string{"a": hex.EncodeToString(sum[:])},
 		Command: []string{"cat", "a"}, Image: "img", ExpectStdout: "expected"}
 	rep, err := Reproduce(m, dir, fakeReproExecutor{out: "wrong"})

@@ -3,9 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -312,11 +310,11 @@ func verifyMissionReportSignature(m map[string]any) error {
 	sigHex, _ := rep["signature_hex"].(string)
 	pubHex, _ := rep["signer_pubkey_hex"].(string)
 	sigBytes, err := hex.DecodeString(strings.TrimSpace(sigHex))
-	if err != nil || len(sigBytes) != ed25519.SignatureSize {
+	if err != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 		return errors.New("forged or malformed mission report signature_hex")
 	}
 	pubBytes, err := hex.DecodeString(strings.TrimSpace(pubHex))
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+	if err != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize {
 		return errors.New("forged or malformed mission report signer_pubkey_hex")
 	}
 	if configuredPub := strings.TrimSpace(os.Getenv("KUBONA_REVIEWER_PUBKEY_HEX")); configuredPub != "" {
@@ -340,12 +338,12 @@ func verifyMissionReportSignature(m map[string]any) error {
 	}
 	verifyCandidate := func(candidate []byte) bool {
 		if wantHash, _ := rep["report_sha256"].(string); strings.TrimSpace(wantHash) != "" {
-			sum := sha256.Sum256(candidate)
+			sum := kcrypto.HashSHA256(candidate)
 			if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(wantHash)) {
 				return false
 			}
 		}
-		return ed25519.Verify(ed25519.PublicKey(pubBytes), candidate, sigBytes)
+		return kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubBytes), candidate, sigBytes)
 	}
 	edOK := verifyCandidate(material)
 	legacyOK := false
@@ -357,7 +355,7 @@ func verifyMissionReportSignature(m map[string]any) error {
 	}
 	if !edOK {
 		if wantHash, _ := rep["report_sha256"].(string); strings.TrimSpace(wantHash) != "" {
-			sum := sha256.Sum256(material)
+			sum := kcrypto.HashSHA256(material)
 			if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(wantHash)) {
 				return errors.New("mission report report_sha256 mismatch")
 			}
@@ -436,8 +434,8 @@ func (s *Server) signMissionReport(rep map[string]any) {
 	if err != nil {
 		return
 	}
-	sum := sha256.Sum256(material)
-	sig := ed25519.Sign(signerPriv, material)
+	sum := kcrypto.HashSHA256(material)
+	sig := kcrypto.Ed25519Sign(signerPriv, material)
 	pub := signerPub
 	rep["report_sha256"] = hex.EncodeToString(sum[:])
 	rep["signer_pubkey_hex"] = hex.EncodeToString(pub)
@@ -2295,7 +2293,7 @@ func (s *Server) buildServerMissionReport(
 			jobIDs = append(jobIDs, strings.TrimSpace(st.JobID))
 		}
 		if len(st.Evidence) > 0 {
-			sum := sha256.Sum256(st.Evidence)
+			sum := kcrypto.HashSHA256(st.Evidence)
 			stepDigests = append(stepDigests, hex.EncodeToString(sum[:]))
 		}
 	}

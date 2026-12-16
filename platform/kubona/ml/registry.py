@@ -1,8 +1,9 @@
 """Content-Addressed Model Registry with Model Cards, Eval-Gated Promotion & Rollback (R2)."""
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -67,7 +68,7 @@ class ModelRegistry:
         notes: str = "",
     ) -> ModelCard:
         blob = json.dumps(weights, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        art_sha = hashlib.sha256(blob).hexdigest()
+        art_sha = hash_sha256_hex(blob)
         model_id = f"mdl_{task[:8]}_{art_sha[:12]}"
         art_path = self.root / f"{model_id}.json"
         art_path.write_bytes(blob)
@@ -99,7 +100,7 @@ class ModelRegistry:
             raise KeyError(f"unknown model_id {model_id!r}")
         art_path = self.root / f"{model_id}.json"
         blob = art_path.read_bytes()
-        if hashlib.sha256(blob).hexdigest() != meta["artifact_sha256"]:
+        if hash_sha256_hex(blob) != meta["artifact_sha256"]:
             raise ValueError(f"artifact SHA-256 tamper detected for {model_id!r}")
         return json.loads(blob.decode("utf-8"))
 

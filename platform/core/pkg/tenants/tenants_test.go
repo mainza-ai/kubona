@@ -1,7 +1,6 @@
 package tenants
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"math"
@@ -55,7 +54,7 @@ func TestTenantLifecycle(t *testing.T) {
 	}
 
 	// Bootstrap admin key (first write wins).
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminHex := pubHex(adminPub)
 	lab, err = m.SetAdminKey("lab-acme", adminHex, nil)
 	if err != nil {
@@ -66,7 +65,7 @@ func TestTenantLifecycle(t *testing.T) {
 	}
 
 	// Second bootstrap without signature must refuse (rotation needs admin).
-	otherPub, _, _ := ed25519.GenerateKey(nil)
+	otherPub, _, _ := kcrypto.GenerateEd25519Key()
 	if _, err := m.SetAdminKey("lab-acme", pubHex(otherPub), nil); err != ErrAdminKeySet {
 		t.Fatalf("expected ErrAdminKeySet, got %v", err)
 	}
@@ -89,7 +88,7 @@ func TestTenantLifecycle(t *testing.T) {
 	}
 
 	// Wrong key must refuse.
-	evilPub, evilPriv, _ := ed25519.GenerateKey(nil)
+	evilPub, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	_ = evilPub
 	forged := signed(t, evilPriv, pubHex(evilPub), "lab-acme", "grant_autonomy", map[string]string{"level": LevelL3}, 5*time.Minute)
 	if _, err := m.GrantAutonomy(forged, LevelL3); err != ErrNotAdmin {
@@ -123,7 +122,7 @@ func TestTenantCeilingChange(t *testing.T) {
 	if _, err := m.CreateTenant("lab-beta", "Beta"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	if _, err := m.SetAdminKey("lab-beta", pubHex(pub), nil); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
@@ -159,11 +158,11 @@ func TestTenantCeilingChange(t *testing.T) {
 	}
 }
 
-func pubHex(pub ed25519.PublicKey) string {
+func pubHex(pub kcrypto.Ed25519PublicKey) string {
 	return hex.EncodeToString(pub)
 }
 
-func signed(t *testing.T, priv ed25519.PrivateKey, pubHexStr, tenantID, action string, params any, ttl time.Duration) *AdminAction {
+func signed(t *testing.T, priv kcrypto.Ed25519PrivateKey, pubHexStr, tenantID, action string, params any, ttl time.Duration) *AdminAction {
 	t.Helper()
 	hash, err := ParamsHashOf(params)
 	if err != nil {
@@ -176,7 +175,7 @@ func signed(t *testing.T, priv ed25519.PrivateKey, pubHexStr, tenantID, action s
 		Expiry:     time.Now().UTC().Add(ttl),
 		PubkeyHex:  pubHexStr,
 	}
-	sig := ed25519.Sign(priv, a.CanonicalPayload())
+	sig := kcrypto.Ed25519Sign(priv, a.CanonicalPayload())
 	a.SignatureHex = hex.EncodeToString(sig)
 	return a
 }

@@ -7,7 +7,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
@@ -41,7 +41,7 @@ func setupMandateServer(t *testing.T) (http.Handler, *ledger.Ledger, func()) {
 	return srv.Handler(), l, func() { l.Close() }
 }
 
-func verifyMandate(t *testing.T, h http.Handler, tenantID, pubHex string, priv ed25519.PrivateKey) map[string]any {
+func verifyMandate(t *testing.T, h http.Handler, tenantID, pubHex string, priv kcrypto.Ed25519PrivateKey) map[string]any {
 	t.Helper()
 	// Client-signed under the tenant admin key (admin path — the
 	// obligation owner is the admin, not the reviewer).
@@ -75,7 +75,7 @@ func TestVerifyOpensMandateObligation(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("tenant create: %d", code)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminHex := hex.EncodeToString(adminPub)
 	mgr := tenants.NewManager(l)
 	if _, err := mgr.SetAdminKey("lab-r2b", adminHex, nil); err != nil {

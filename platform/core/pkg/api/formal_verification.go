@@ -14,11 +14,11 @@ package api
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"net/http"
 	"os"
 	"strings"
@@ -124,12 +124,12 @@ func (s *Server) handleFormalVerification(w http.ResponseWriter, r *http.Request
 		return
 	}
 	pub, err := hex.DecodeString(pubHex)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
+	if err != nil || len(pub) != kcrypto.Ed25519PublicKeySize {
 		WriteAPIError(w, "bad_request", "attestation public key is malformed", nil)
 		return
 	}
 	sig, err := hex.DecodeString(strings.TrimSpace(body.SignatureHex))
-	if err != nil || len(sig) != ed25519.SignatureSize {
+	if err != nil || len(sig) != kcrypto.Ed25519SignatureSize {
 		WriteAPIError(w, "bad_request", "attestation signature is malformed", nil)
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Server) handleFormalVerification(w http.ResponseWriter, r *http.Request
 		WriteAPIError(w, "bad_request", "attestation payload is not canonicalizable", nil)
 		return
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pub), canonical, sig) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pub), canonical, sig) {
 		WriteAPIError(w, "unauthorized", "attestation signature does not verify", nil)
 		return
 	}

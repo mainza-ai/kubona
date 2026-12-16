@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/ed25519"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 )
 
@@ -10,15 +10,15 @@ func TestGenerateKeySeedIsUsable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(seed) != ed25519.SeedSize {
-		t.Fatalf("seed must be %d bytes, got %d", ed25519.SeedSize, len(seed))
+	if len(seed) != kcrypto.Ed25519SeedSize {
+		t.Fatalf("seed must be %d bytes, got %d", kcrypto.Ed25519SeedSize, len(seed))
 	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	if len(priv) != ed25519.PrivateKeySize {
-		t.Fatalf("private key must be %d bytes, got %d", ed25519.PrivateKeySize, len(priv))
+	priv := kcrypto.NewEd25519PrivateKeyFromSeed(seed)
+	if len(priv) != kcrypto.Ed25519PrivateKeySize {
+		t.Fatalf("private key must be %d bytes, got %d", kcrypto.Ed25519PrivateKeySize, len(priv))
 	}
-	pub, ok := priv.Public().(ed25519.PublicKey)
-	if !ok || len(pub) != ed25519.PublicKeySize {
+	pub, ok := priv.Public().(kcrypto.Ed25519PublicKey)
+	if !ok || len(pub) != kcrypto.Ed25519PublicKeySize {
 		t.Fatal("public key derivation failed")
 	}
 }

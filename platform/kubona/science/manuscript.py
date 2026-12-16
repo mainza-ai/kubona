@@ -6,6 +6,8 @@ Lean 4 formal proofs into citable, reproducible arXiv-style papers.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex, new_sha256
+
 
 import json
 import re
@@ -217,16 +219,16 @@ class ManuscriptSignoff:
             except Exception:
                 return False
 
-            from nacl.signing import VerifyKey
-            vk = VerifyKey(bytes.fromhex(self.signer_pubkey_hex))
+            from kubona.crypto import verify_legacy_ed25519
+            pub_raw = bytes.fromhex(self.signer_pubkey_hex)
             sig_bytes = bytes.fromhex(self.signature_hex)
             if session_id:
                 try:
-                    vk.verify(self.canonical_payload(expiry, session_id=session_id), sig_bytes)
+                    verify_legacy_ed25519(pub_raw, self.canonical_payload(expiry, session_id=session_id), sig_bytes)
                     return True
                 except Exception:
                     pass
-            vk.verify(self.canonical_payload(expiry), sig_bytes)
+            verify_legacy_ed25519(pub_raw, self.canonical_payload(expiry), sig_bytes)
             return True
         except Exception:
             return False
@@ -570,12 +572,11 @@ class ScientificManuscript:
     def content_hash(self) -> str:
         """Canonical SHA-256 manifest hash covering main.tex, every section,
         references.bib, and every binary figure artifact."""
-        import hashlib
-        h = hashlib.sha256()
+        h = new_sha256()
         def _feed(name: str, data: bytes) -> None:
             h.update(name.encode("utf-8"))
             h.update(b"\x00")
-            h.update(hashlib.sha256(data).hexdigest().encode("ascii"))
+            h.update(hash_sha256_hex(data).encode("ascii"))
             h.update(b"\n")
         _feed("main.tex", self.compile_latex().encode("utf-8"))
         _feed("references.bib", self.compile_bibtex().encode("utf-8"))

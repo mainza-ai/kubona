@@ -2,8 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -55,9 +54,9 @@ func authChallenge(t *testing.T, srv *api.Server) (nonce, message string) {
 	return out.Nonce, out.Message
 }
 
-func authLogin(t *testing.T, srv *api.Server, tenant, pubHex string, priv ed25519.PrivateKey, nonce string) (*httptest.ResponseRecorder, string) {
+func authLogin(t *testing.T, srv *api.Server, tenant, pubHex string, priv kcrypto.Ed25519PrivateKey, nonce string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
-	sig := ed25519.Sign(priv, []byte("kubona-auth/v1 login "+nonce))
+	sig := kcrypto.Ed25519Sign(priv, []byte("kubona-auth/v1 login "+nonce))
 	body, _ := json.Marshal(map[string]any{
 		"tenant_id": tenant, "pubkey_hex": pubHex, "nonce": nonce,
 		"signature_hex": hex.EncodeToString(sig),
@@ -77,7 +76,7 @@ func authLogin(t *testing.T, srv *api.Server, tenant, pubHex string, priv ed2551
 func TestAuthLoginFlow(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	authTestSetup(t, srv, pubHex)
 
@@ -141,16 +140,16 @@ func TestAuthLoginFlow(t *testing.T) {
 func TestAuthLoginRefusals(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	authTestSetup(t, srv, pubHex)
-	evilPub, evilPriv, _ := ed25519.GenerateKey(rand.Reader)
+	evilPub, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	evilHex := hex.EncodeToString(evilPub)
 
-	login := func(tenant, key string, signer ed25519.PrivateKey, nonce string, sigOverride string) int {
+	login := func(tenant, key string, signer kcrypto.Ed25519PrivateKey, nonce string, sigOverride string) int {
 		sig := sigOverride
 		if sig == "" {
-			sig = hex.EncodeToString(ed25519.Sign(signer, []byte("kubona-auth/v1 login "+nonce)))
+			sig = hex.EncodeToString(kcrypto.Ed25519Sign(signer, []byte("kubona-auth/v1 login "+nonce)))
 		}
 		body, _ := json.Marshal(map[string]any{
 			"tenant_id": tenant, "pubkey_hex": key, "nonce": nonce, "signature_hex": sig,
@@ -173,7 +172,7 @@ func TestAuthLoginRefusals(t *testing.T) {
 	}
 	// Tampered signature refuses.
 	nonce, _ = authChallenge(t, srv)
-	sig := ed25519.Sign(priv, []byte("kubona-auth/v1 login "+nonce))
+	sig := kcrypto.Ed25519Sign(priv, []byte("kubona-auth/v1 login "+nonce))
 	sig[0] ^= 0xff
 	if code := login("lab-auth", pubHex, priv, nonce, hex.EncodeToString(sig)); code != http.StatusUnauthorized {
 		t.Fatalf("tampered signature must 401, got %d", code)
@@ -196,7 +195,7 @@ func TestAuthLoginRefusals(t *testing.T) {
 func TestAuthSessionsListAndRevoke(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	authTestSetup(t, srv, hex.EncodeToString(pub))
 
 	var cookies []string
@@ -259,7 +258,7 @@ func TestAuthSessionsListAndRevoke(t *testing.T) {
 func TestAuthCSRFOriginRejected(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	authTestSetup(t, srv, hex.EncodeToString(pub))
 	nonce, _ := authChallenge(t, srv)
 	_, cookie := authLogin(t, srv, "lab-auth", hex.EncodeToString(pub), priv, nonce)
@@ -328,7 +327,7 @@ func TestAuthBearerStillWorks(t *testing.T) {
 	}
 	// Sessions work even when no bearer token is configured at all.
 	// Bootstrap first (needs the bearer), then drop the token.
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	authTestSetup(t, srv, hex.EncodeToString(pub))
 	t.Setenv("KUBONA_API_TOKEN", "")
 	nonce, _ := authChallenge(t, srv)
@@ -354,7 +353,7 @@ func TestAuthBearerStillWorks(t *testing.T) {
 func TestAuthLifecycleSealedInLedger(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	authTestSetup(t, srv, pubHex)
 
@@ -364,7 +363,7 @@ func TestAuthLifecycleSealedInLedger(t *testing.T) {
 		t.Fatalf("login: got %d", w.Code)
 	}
 	// One refusal for the trail (wrong key).
-	evilPub, evilPriv, _ := ed25519.GenerateKey(rand.Reader)
+	evilPub, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	nonce2, _ := authChallenge(t, srv)
 	authLogin(t, srv, "lab-auth", hex.EncodeToString(evilPub), evilPriv, nonce2)
 	// One revocation.
@@ -410,7 +409,7 @@ func TestAuthLifecycleSealedInLedger(t *testing.T) {
 func TestSessionAdminAuthorizesWritesWithoutEnvelope(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	authTestSetup(t, srv, pubHex)
 	nonce, _ := authChallenge(t, srv)

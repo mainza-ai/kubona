@@ -5,18 +5,18 @@ package tenants
 // attempts refuse with their own audit rows.
 
 import (
-	"crypto/ed25519"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 	"time"
 )
 
-func setupRefundLab(t *testing.T) (*Manager, func(), ed25519.PrivateKey, string) {
+func setupRefundLab(t *testing.T) (*Manager, func(), kcrypto.Ed25519PrivateKey, string) {
 	t.Helper()
 	m, cleanup := setupManager(t)
 	if _, err := m.CreateTenant("lab-refund", "Refund Lab"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	adminPub, adminPriv, _ := ed25519.GenerateKey(nil)
+	adminPub, adminPriv, _ := kcrypto.GenerateEd25519Key()
 	adminHex := pubHex(adminPub)
 	if _, err := m.SetAdminKey("lab-refund", adminHex, nil); err != nil {
 		t.Fatalf("bootstrap: %v", err)
@@ -28,7 +28,7 @@ func setupRefundLab(t *testing.T) (*Manager, func(), ed25519.PrivateKey, string)
 	return m, cleanup, adminPriv, adminHex
 }
 
-func refundEnvelope(t *testing.T, priv ed25519.PrivateKey, pubHexStr, tenant string, amount float64, reason string) *AdminAction {
+func refundEnvelope(t *testing.T, priv kcrypto.Ed25519PrivateKey, pubHexStr, tenant string, amount float64, reason string) *AdminAction {
 	t.Helper()
 	return signed(t, priv, pubHexStr, tenant, "refund_spend",
 		map[string]any{"tenant_id": tenant, "amount_usd": amount, "reason": reason}, time.Hour)
@@ -84,7 +84,7 @@ func TestRefundSpendRefusals(t *testing.T) {
 		t.Fatal("cross-tenant refund must refuse")
 	}
 	// Wrong key refuses.
-	_, evilPriv, _ := ed25519.GenerateKey(nil)
+	_, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	evil := signed(t, evilPriv, pubHexStr, "lab-refund", "refund_spend",
 		map[string]any{"tenant_id": "lab-refund", "amount_usd": 5.0, "reason": "x"}, time.Hour)
 	if _, err := m.RefundSpend(evil, "lab-refund", 5.0, "x"); err == nil {

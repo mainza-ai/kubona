@@ -7,8 +7,9 @@ deterministic ScriptedLLM when no local model is present).
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import re
 import uuid
@@ -103,7 +104,7 @@ class LLMAgentLoop:
 
     @staticmethod
     def _result_hash(result: dict[str, Any]) -> str:
-        return hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()
+        return hash_sha256_hex(json.dumps(result, sort_keys=True, default=str).encode())
 
     def run(self, task: str, available_tools: list[str] | None = None) -> dict[str, Any]:
         transcript: list[dict[str, Any]] = []

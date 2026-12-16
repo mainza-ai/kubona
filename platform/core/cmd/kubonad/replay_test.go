@@ -1,9 +1,9 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,14 +19,14 @@ func TestVerifyArtifactManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(runDir, "counts.csv"), payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fsum := sha256.Sum256(payload)
+	fsum := kcrypto.HashSHA256(payload)
 	mfBytes, _ := json.Marshal(runManifestFile{
 		Files: map[string]string{"counts.csv": hex.EncodeToString(fsum[:])},
 	})
 	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), mfBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	msum := sha256.Sum256(mfBytes)
+	msum := kcrypto.HashSHA256(mfBytes)
 	wantHash := hex.EncodeToString(msum[:])
 
 	// Empty hash means no manifest recorded (legacy compatible).

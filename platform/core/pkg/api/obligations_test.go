@@ -8,7 +8,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -231,7 +231,7 @@ func TestObligationCloseByOwnerKey(t *testing.T) {
 	drillTenant(t, srv, "lab-a")
 
 	// Key-owned obligation (admin pubkey owner, e.g. mandate obligations).
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	ob, err := srv.Ledger().OpenObligation("mandate", "receipt-1", []string{"settlement"}, []string{"ledger-receipt"}, nil)
 	if err != nil {
@@ -247,13 +247,13 @@ func TestObligationCloseByOwnerKey(t *testing.T) {
 	}
 
 	// Wrong key refuses.
-	_, evilPriv, _ := ed25519.GenerateKey(rand.Reader)
-	evilSig := hex.EncodeToString(ed25519.Sign(evilPriv, []byte("obligation-close\n"+ob.ID)))
+	_, evilPriv, _ := kcrypto.GenerateEd25519Key()
+	evilSig := hex.EncodeToString(kcrypto.Ed25519Sign(evilPriv, []byte("obligation-close\n"+ob.ID)))
 	if code, _ := queueClose(t, srv, ob.ID, "", "test-token", evilSig); code != http.StatusForbidden {
 		t.Fatalf("wrong-key close must 403, got %d", code)
 	}
 	// Owner key signature closes (bearer transport, signature authority).
-	sig := hex.EncodeToString(ed25519.Sign(priv, []byte("obligation-close\n"+ob.ID)))
+	sig := hex.EncodeToString(kcrypto.Ed25519Sign(priv, []byte("obligation-close\n"+ob.ID)))
 	if code, out := queueClose(t, srv, ob.ID, "", "test-token", sig); code != http.StatusOK || out["closed"] != true {
 		t.Fatalf("owner-key close must 200-closed, got %d: %v", code, out)
 	}

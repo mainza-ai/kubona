@@ -12,8 +12,9 @@ Verifies:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import os
 import shutil
@@ -758,10 +759,10 @@ class ComparatorChallengeRegistry:
                     "comparator": "lake",
                     "stage": "kernel_replay",
                     "trust_boundary": "export_replay_no_bwrap",
-                    "challenge_export_sha256": hashlib.sha256(
-                        Path(challenge_export).read_bytes()).hexdigest(),
-                    "solution_export_sha256": hashlib.sha256(
-                        Path(solution_export).read_bytes()).hexdigest(),
+                    "challenge_export_sha256": hash_sha256_hex(
+                        Path(challenge_export).read_bytes()),
+                    "solution_export_sha256": hash_sha256_hex(
+                        Path(solution_export).read_bytes()),
                     "sandbox_caps": {
                         "memory": cfg.memory, "memory_swap": cfg.memory_swap,
                         "cpus": cfg.cpus, "pids_limit": cfg.pids_limit,

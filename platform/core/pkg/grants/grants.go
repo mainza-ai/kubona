@@ -2,7 +2,6 @@ package grants
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -73,16 +72,16 @@ func ucanGrantDualDomain(mlPubHex string) string {
 	return GrantEnvelopeDualDomain + strings.ToLower(strings.TrimSpace(mlPubHex))
 }
 
-func parseEd25519Private(privHex string) (ed25519.PrivateKey, error) {
+func parseEd25519Private(privHex string) (kcrypto.Ed25519PrivateKey, error) {
 	raw, err := hex.DecodeString(strings.TrimSpace(privHex))
 	if err != nil {
 		return nil, fmt.Errorf("invalid private key hex: %w", err)
 	}
 	switch len(raw) {
-	case ed25519.PrivateKeySize:
-		return ed25519.PrivateKey(append([]byte(nil), raw...)), nil
-	case ed25519.SeedSize:
-		return ed25519.NewKeyFromSeed(raw), nil
+	case kcrypto.Ed25519PrivateKeySize:
+		return kcrypto.Ed25519PrivateKey(append([]byte(nil), raw...)), nil
+	case kcrypto.Ed25519SeedSize:
+		return kcrypto.NewEd25519PrivateKeyFromSeed(raw), nil
 	default:
 		return nil, fmt.Errorf("private key must be 32-byte seed or 64-byte hex")
 	}
@@ -97,7 +96,7 @@ func wrapGrantEnvelope(sealed []byte, privHex string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("derive ML-DSA-65 signer: %w", err)
 	}
-	edPubHex := hex.EncodeToString(edPriv.Public().(ed25519.PublicKey))
+	edPubHex := hex.EncodeToString(edPriv.Public().(kcrypto.Ed25519PublicKey))
 	mlPubHex := strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
 	kid := "ed25519:" + edPubHex[:16]
 	domain := ucanGrantDualDomain(mlPubHex)
@@ -164,7 +163,7 @@ func verifyGrantEnvelope(env *GrantEnvelope, sealed []byte, issuerDID string) er
 	edPubHex := strings.ToLower(strings.TrimSpace(env.Ed25519PubkeyHex))
 	mlPubHex := strings.ToLower(strings.TrimSpace(env.MLDSAPubkeyHex))
 	edPub, err := hex.DecodeString(edPubHex)
-	if err != nil || len(edPub) != ed25519.PublicKeySize {
+	if err != nil || len(edPub) != kcrypto.Ed25519PublicKeySize {
 		return fmt.Errorf("grant envelope invalid Ed25519 public key")
 	}
 	derivedDID, err := DIDForAdminPubkey(edPubHex)
@@ -203,7 +202,7 @@ func DIDForPrivkey(privHex string) (string, error) {
 // did:key DID. No new PKI: mandate keys ARE grant keys.
 func DIDForAdminPubkey(pubHex string) (string, error) {
 	raw, err := hex.DecodeString(strings.TrimSpace(pubHex))
-	if err != nil || len(raw) != ed25519.PublicKeySize {
+	if err != nil || len(raw) != kcrypto.Ed25519PublicKeySize {
 		return "", fmt.Errorf("invalid admin public key")
 	}
 	pub, err := dided25519.PublicKeyFromBytes(raw)

@@ -3,8 +3,6 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -124,7 +123,7 @@ func (f *fakeManuscriptBridge) compose(in *pb.ManuscriptRequest) (*pb.Manuscript
 }
 
 func sha256HexTest(b []byte) string {
-	sum := sha256.Sum256(b)
+	sum := kcrypto.HashSHA256(b)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -363,7 +362,7 @@ func TestManuscriptBuildSignoffAndDeposit(t *testing.T) {
 	pub, _ := hex.DecodeString(sig.SignerPubKey)
 	signature, _ := hex.DecodeString(sig.Signature)
 	payload := []byte("kubona:manuscript_signoff:v1:" + sid + ":" + ms.ID + ":" + ms.ContentHash + ":" + sig.Expiry)
-	if !ed25519.Verify(pub, payload, signature) {
+	if !kcrypto.Ed25519Verify(pub, payload, signature) {
 		t.Fatal("signoff signature does not verify over the canonical v1 payload")
 	}
 
@@ -917,7 +916,7 @@ func TestFormalVerificationRequiresKeyAndSignature(t *testing.T) {
 		t.Fatalf("unconfigured = %d %s", w.Code, w.Body.String())
 	}
 
-	pub, priv, err := ed25519.GenerateKey(nil)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -926,7 +925,7 @@ func TestFormalVerificationRequiresKeyAndSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig := ed25519.Sign(priv, canonical)
+	sig := kcrypto.Ed25519Sign(priv, canonical)
 
 	w = doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/formal-verifications", "", map[string]any{
 		"payload": payload, "signature_hex": hex.EncodeToString(sig), "pubkey_hex": hex.EncodeToString(pub),

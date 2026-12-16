@@ -1,8 +1,6 @@
 package mandates
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -62,8 +60,8 @@ func (m *SpendMandate) CanonicalPayload() []byte {
 // console verify the verbatim wire timestamp). Canonical form has
 // whole-second expiry, enforced at the mint — never at verification
 // (non-canonical wire input fails closed there).
-func SignMandate(privKey ed25519.PrivateKey, tenantID, jobHash string, maxBudgetUSD float64, expiry time.Time) (*SpendMandate, error) {
-	pubKey := privKey.Public().(ed25519.PublicKey)
+func SignMandate(privKey kcrypto.Ed25519PrivateKey, tenantID, jobHash string, maxBudgetUSD float64, expiry time.Time) (*SpendMandate, error) {
+	pubKey := privKey.Public().(kcrypto.Ed25519PublicKey)
 
 	m := &SpendMandate{
 		TenantID:        tenantID,
@@ -73,7 +71,7 @@ func SignMandate(privKey ed25519.PrivateKey, tenantID, jobHash string, maxBudget
 		PublicKeyHex:    hex.EncodeToString(pubKey),
 	}
 
-	sig := ed25519.Sign(privKey, m.CanonicalPayload())
+	sig := kcrypto.Ed25519Sign(privKey, m.CanonicalPayload())
 	m.SignatureHex = hex.EncodeToString(sig)
 	// Dual-sign new mandates with a deterministically derived ML-DSA-65 key;
 	// the domain binds the ML-DSA public key so a component swap cannot
@@ -130,19 +128,19 @@ func (m *SpendMandate) Verify(expectedTenantID, expectedJobHash string, requeste
 	if err != nil {
 		return fmt.Errorf("invalid public key: %w", err)
 	}
-	if len(pubKeyBytes) != ed25519.PublicKeySize {
-		return fmt.Errorf("invalid public key: %d bytes (want %d)", len(pubKeyBytes), ed25519.PublicKeySize)
+	if len(pubKeyBytes) != kcrypto.Ed25519PublicKeySize {
+		return fmt.Errorf("invalid public key: %d bytes (want %d)", len(pubKeyBytes), kcrypto.Ed25519PublicKeySize)
 	}
 
 	sigBytes, err := hex.DecodeString(m.SignatureHex)
 	if err != nil {
 		return fmt.Errorf("invalid signature format: %w", err)
 	}
-	if len(sigBytes) != ed25519.SignatureSize {
-		return fmt.Errorf("invalid signature format: %d bytes (want %d)", len(sigBytes), ed25519.SignatureSize)
+	if len(sigBytes) != kcrypto.Ed25519SignatureSize {
+		return fmt.Errorf("invalid signature format: %d bytes (want %d)", len(sigBytes), kcrypto.Ed25519SignatureSize)
 	}
 
-	if !ed25519.Verify(ed25519.PublicKey(pubKeyBytes), m.CanonicalPayload(), sigBytes) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubKeyBytes), m.CanonicalPayload(), sigBytes) {
 		return ErrInvalidSignature
 	}
 	if err := m.verifyOptionalDualMandate(pubKeyBytes); err != nil {
@@ -188,7 +186,7 @@ func (m *SpendMandate) Verify(expectedTenantID, expectedJobHash string, requeste
 // program cannot ride another — previously ANY covering mandate admitted
 // ANY circuit.
 func CanonicalJobBinding(jobType, sessionID, qasm string) string {
-	sum := sha256.Sum256([]byte("kubona-job-v1\n" + jobType + "\n" + sessionID + "\n" + qasm))
+	sum := kcrypto.HashSHA256([]byte("kubona-job-v1\n" + jobType + "\n" + sessionID + "\n" + qasm))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -198,7 +196,7 @@ func ComputeJobHash(jobType string, params any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal job params: %w", err)
 	}
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	hasher.Write([]byte(jobType))
 	hasher.Write([]byte(":"))
 	hasher.Write(data)

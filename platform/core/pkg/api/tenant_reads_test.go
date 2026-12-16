@@ -7,8 +7,6 @@ package api_test
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -18,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/session"
@@ -57,7 +56,7 @@ func drillTenant(t *testing.T, srv *api.Server, id string) {
 // the session cookie bound to that lab.
 func drillLogin(t *testing.T, srv *api.Server, tenant string) string {
 	t.Helper()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	boot, _ := json.Marshal(map[string]any{"tenant_id": tenant, "new_admin_pubkey_hex": pubHex})
 	req := httptest.NewRequest(http.MethodPost, "/api/tenants/admin-key", bytes.NewReader(boot))
@@ -460,10 +459,10 @@ func TestMutationsBoundToTenant(t *testing.T) {
 // grantDrillLab creates a tenant and bootstraps its admin via the manager
 // (so the test holds the private key for grant issuance), then completes
 // the cookie login flow for that lab.
-func grantDrillLab(t *testing.T, srv *api.Server, tenant string) (ed25519.PrivateKey, string, string) {
+func grantDrillLab(t *testing.T, srv *api.Server, tenant string) (kcrypto.Ed25519PrivateKey, string, string) {
 	t.Helper()
 	drillTenant(t, srv, tenant)
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	pubHex := hex.EncodeToString(pub)
 	if _, err := srv.TenantManager().SetAdminKey(tenant, pubHex, nil); err != nil {
 		t.Fatalf("bootstrap %s: %v", tenant, err)
@@ -476,10 +475,10 @@ func grantDrillLab(t *testing.T, srv *api.Server, tenant string) (ed25519.Privat
 	return priv, pubHex, cookie
 }
 
-func grantDrillIssue(t *testing.T, srv *api.Server, priv ed25519.PrivateKey, pubHex, source, target string, scopes []string, expiry time.Time) *tenants.Grant {
+func grantDrillIssue(t *testing.T, srv *api.Server, priv kcrypto.Ed25519PrivateKey, pubHex, source, target string, scopes []string, expiry time.Time) *tenants.Grant {
 	t.Helper()
 	canonical := tenants.GrantCanonicalPayload(source, target, scopes, expiry)
-	sig := ed25519.Sign(priv, canonical)
+	sig := kcrypto.Ed25519Sign(priv, canonical)
 	g, err := srv.TenantManager().IssueGrant(source, target, scopes, expiry, pubHex, hex.EncodeToString(sig))
 	if err != nil {
 		t.Fatalf("issue %s -> %s: %v", source, target, err)
@@ -539,9 +538,9 @@ func TestTenantReadsHonorGrants(t *testing.T) {
 	}
 }
 
-func grantDrillRevoke(t *testing.T, srv *api.Server, priv ed25519.PrivateKey, pubHex, source, grantID, reason string) {
+func grantDrillRevoke(t *testing.T, srv *api.Server, priv kcrypto.Ed25519PrivateKey, pubHex, source, grantID, reason string) {
 	t.Helper()
-	sig := ed25519.Sign(priv, tenants.RevokeCanonicalPayload(grantID, reason))
+	sig := kcrypto.Ed25519Sign(priv, tenants.RevokeCanonicalPayload(grantID, reason))
 	if err := srv.TenantManager().RevokeGrant(source, grantID, reason, pubHex, hex.EncodeToString(sig)); err != nil {
 		t.Fatalf("revoke %s: %v", grantID, err)
 	}
@@ -571,13 +570,13 @@ func TestTenantGrantHTTPLifecycle(t *testing.T) {
 	}
 
 	expiry := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
-	sign := func(source, target string, scopes []string, exp string, priv ed25519.PrivateKey) string {
+	sign := func(source, target string, scopes []string, exp string, priv kcrypto.Ed25519PrivateKey) string {
 		t.Helper()
 		e, err := time.Parse(time.RFC3339, exp)
 		if err != nil {
 			t.Fatalf("bad expiry: %v", err)
 		}
-		return hex.EncodeToString(ed25519.Sign(priv, tenants.GrantCanonicalPayload(source, target, scopes, e)))
+		return hex.EncodeToString(kcrypto.Ed25519Sign(priv, tenants.GrantCanonicalPayload(source, target, scopes, e)))
 	}
 
 	// Anonymous: transport gate refuses before crypto is even read.
@@ -586,7 +585,7 @@ func TestTenantGrantHTTPLifecycle(t *testing.T) {
 	}
 
 	// Self-signed foreign grantor: valid signature, wrong key for lab-b.
-	evilPub, evilPriv, _ := ed25519.GenerateKey(rand.Reader)
+	evilPub, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	if code, _ := post("/api/tenant-grants/issue", map[string]any{
 		"source_tenant": "lab-b", "target_tenant": "lab-a",
 		"scopes": []string{"read"}, "expiry": expiry,
@@ -638,7 +637,7 @@ func TestTenantGrantHTTPLifecycle(t *testing.T) {
 	}
 
 	// Revoke over HTTP: next read refuses immediately.
-	revSig := hex.EncodeToString(ed25519.Sign(privB, tenants.RevokeCanonicalPayload(issued.GrantID, "http drill done")))
+	revSig := hex.EncodeToString(kcrypto.Ed25519Sign(privB, tenants.RevokeCanonicalPayload(issued.GrantID, "http drill done")))
 	if code, body := post("/api/tenant-grants/revoke", map[string]any{
 		"source_tenant": "lab-b", "grant_id": issued.GrantID,
 		"reason":             "http drill done",

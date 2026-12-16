@@ -1,6 +1,8 @@
 """Bounded mission controller and domain adapters."""
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 import json
 import os
@@ -462,26 +464,25 @@ def _success(mission: Mission) -> tuple[bool, str]:
 
 def _sign_report(report: dict) -> None:
     """Sign the report with the configured reviewer key, or mark it unsigned."""
-    import hashlib
     material = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
-    report["report_sha256"] = hashlib.sha256(material).hexdigest()
+    report["report_sha256"] = hash_sha256_hex(material)
     keyring = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
     priv = os.environ.get("KUBONA_REVIEWER_PRIVKEY_HEX", "").strip()
     if not keyring and not priv:
         report["signed"] = False
         return
     try:
-        from nacl.signing import SigningKey
+        from kubona.crypto import ed25519_from_seed, ed25519_public_bytes, sign_ed25519
         if keyring:
             from kubona.crypto.keyring import resolve_ed25519_seed
             seed = resolve_ed25519_seed("reviewer", "KUBONA_REVIEWER_PRIVKEY_HEX")
         else:
             seed = bytes.fromhex(priv)
-        key = SigningKey(seed)
-        sig = key.sign(material).signature
+        key = ed25519_from_seed(seed)
+        sig = sign_ed25519(key, material)
         report["signed"] = True
         report["signature_hex"] = sig.hex()
-        report["signer_pubkey_hex"] = key.verify_key.encode().hex()
+        report["signer_pubkey_hex"] = ed25519_public_bytes(key).hex()
     except Exception as e:  # malformed key refuses to claim a signature
         report["signed"] = False
         report["signature_error"] = str(e)[:200]

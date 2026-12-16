@@ -8,8 +8,9 @@ Implements the 4-tier storage hierarchy:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import time
 from dataclasses import dataclass, field
@@ -88,7 +89,7 @@ class TieredStorageManager:
     def put_tier0(self, key: str, data: Any) -> str:
         """Stores high-throughput intermediate state in Tier 0."""
         serialized = json.dumps(data, default=str, sort_keys=True).encode("utf-8")
-        h = hashlib.sha256(serialized).hexdigest()
+        h = hash_sha256_hex(serialized)
         record = StorageTierRecord(
             tier=0,
             key=key,
@@ -141,7 +142,7 @@ class TieredStorageManager:
                 "truncate a hash-chained ledger — export or raise the bound"
             )
         encoded = json.dumps(block, sort_keys=True).encode("utf-8")
-        block_hash = hashlib.sha256(encoded).hexdigest()
+        block_hash = hash_sha256_hex(encoded)
         block["block_hash"] = block_hash
 
         self._tier1_ledger.append(block)
@@ -228,7 +229,7 @@ class TieredStorageManager:
                             reasoning_trace_summary: str) -> str:
         """Content identity for dedup (W2.8): same domain + heuristic + summary
         hash is the same strategy, regardless of strategy_id."""
-        h = hashlib.sha256(reasoning_trace_summary.encode("utf-8")).hexdigest()[:16]
+        h = hash_sha256_hex(reasoning_trace_summary.encode("utf-8"))[:16]
         return f"{domain.lower()}|{heuristic_name}|{h}"
 
     def record_strategy(

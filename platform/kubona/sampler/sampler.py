@@ -9,8 +9,9 @@ comparison evaluation harnesses.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import itertools
 from dataclasses import dataclass
 from typing import Any
@@ -73,7 +74,7 @@ def _decode_triple_to_hypothesis(
 ) -> AlienProposal:
     by_type = {a.atom_type: a.label for a in triple}
     labels_key = "|".join(sorted(f"{a.atom_type}:{a.label}" for a in triple))
-    pid = "alp_" + hashlib.sha256(f"{tenant_id}|{labels_key}".encode("utf-8")).hexdigest()[:12]
+    pid = "alp_" + hash_sha256_hex(f"{tenant_id}|{labels_key}".encode("utf-8"))[:12]
 
     # Build an executable Kubona spec_patch matching the triple's domain
     if "qec_code" in by_type or "decoder" in by_type:

@@ -12,8 +12,9 @@ harness definitions). Everything else refuses at propose time (fail-closed).
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import time
 from dataclasses import asdict, dataclass, field
@@ -91,10 +92,12 @@ class MetaScope:
         if time.time() > exp:
             raise ScopeError("widening envelope expired: refused")
         try:
-            from nacl.signing import VerifyKey
-            vk = VerifyKey(bytes.fromhex(authorizer_pubkey_hex))
-            vk.verify(self.canonical_payload(self.version, kind, exp),
-                      bytes.fromhex(signature_hex))
+            from kubona.crypto import verify_legacy_ed25519
+            verify_legacy_ed25519(
+                bytes.fromhex(authorizer_pubkey_hex),
+                self.canonical_payload(self.version, kind, exp),
+                bytes.fromhex(signature_hex),
+            )
         except Exception as e:
             raise ScopeError(f"widening signature invalid: {e}")
         entry = {"version": self.version + 1, "kind": kind,
@@ -107,7 +110,7 @@ class MetaScope:
 
     def digest(self) -> str:
         s = f"{SCOPE_VERSION}:{self.version}:{sorted(self.mutable)}:{sorted(self.trust_roots)}"
-        return hashlib.sha256(s.encode()).hexdigest()[:16]
+        return hash_sha256_hex(s.encode())[:16]
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

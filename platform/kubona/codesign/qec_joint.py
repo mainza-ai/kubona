@@ -8,8 +8,9 @@ claim bundling. Fail-closed: never fabricates fault-tolerance verdicts.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 from typing import Any
 
@@ -363,6 +364,6 @@ def build_joint_qec_codesign_claim(
         },
         "ready_for_signoff": ready,
     }
-    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    digest = hash_sha256_hex(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
     payload["bundle_sha256"] = digest
     return payload

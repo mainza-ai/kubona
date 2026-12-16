@@ -6,8 +6,8 @@ package knowledge
 // lexical and documented as such.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"sort"
 	"strings"
 )
@@ -74,7 +74,7 @@ func Fingerprint(s string) string {
 	if HasNegation(s) {
 		pol = "neg:"
 	}
-	sum := sha256.Sum256([]byte(pol + Normalize(s)))
+	sum := kcrypto.HashSHA256([]byte(pol + Normalize(s)))
 	return hex.EncodeToString(sum[:])
 }
 

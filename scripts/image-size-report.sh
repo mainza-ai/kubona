@@ -7,6 +7,7 @@ declare -a SPECS=(
   "kubona/kubonad:prod:536870912"
   "kubona/console:prod:786432000"
   "kubona/bridge:prod:5368709120"
+  "kubona/mcp:prod:2684354560"
 )
 fail=0
 printf '%-28s %12s %12s\n' IMAGE SIZE_BYTES BUDGET_BYTES

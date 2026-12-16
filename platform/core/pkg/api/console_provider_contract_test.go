@@ -3,8 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/autoresearch"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/hf"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -151,7 +150,7 @@ func mustJSON(t *testing.T, value any) string {
 	return string(raw)
 }
 
-func signAdminAction(t *testing.T, priv ed25519.PrivateKey, pubHex, tenantID, action string, params any) tenants.AdminAction {
+func signAdminAction(t *testing.T, priv kcrypto.Ed25519PrivateKey, pubHex, tenantID, action string, params any) tenants.AdminAction {
 	t.Helper()
 	hash, err := tenants.ParamsHashOf(params)
 	if err != nil {
@@ -161,7 +160,7 @@ func signAdminAction(t *testing.T, priv ed25519.PrivateKey, pubHex, tenantID, ac
 		TenantID: tenantID, Action: action, ParamsHash: hash,
 		Expiry: time.Now().UTC().Add(time.Hour), PubkeyHex: pubHex,
 	}
-	sig := ed25519.Sign(priv, a.CanonicalPayload())
+	sig := kcrypto.Ed25519Sign(priv, a.CanonicalPayload())
 	a.SignatureHex = hex.EncodeToString(sig)
 	return a
 }
@@ -227,7 +226,7 @@ func TestConsoleProviderContracts(t *testing.T) {
 func TestConsoleAuthAndTenantContracts(t *testing.T) {
 	srv, _, _, cleanup := newProviderContractServer(t)
 	defer cleanup()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("ed25519: %v", err)
 	}
@@ -253,7 +252,7 @@ func TestConsoleAuthAndTenantContracts(t *testing.T) {
 	if err := json.Unmarshal(cw.Body.Bytes(), &ch); err != nil || ch.Nonce == "" {
 		t.Fatalf("challenge decode: %v %s", err, cw.Body.String())
 	}
-	sig := ed25519.Sign(priv, []byte("kubona-auth/v1 login "+ch.Nonce))
+	sig := kcrypto.Ed25519Sign(priv, []byte("kubona-auth/v1 login "+ch.Nonce))
 	loginBody, _ := json.Marshal(map[string]string{
 		"tenant_id": "contract-auth", "pubkey_hex": pubHex,
 		"nonce": ch.Nonce, "signature_hex": hex.EncodeToString(sig),
@@ -300,7 +299,7 @@ func TestConsoleAuthAndTenantContracts(t *testing.T) {
 	if _, err := srv.ledger.DB().Exec(`UPDATE tenants SET spent_micro_usd = 2000000 WHERE id = 'contract-auth'`); err != nil {
 		t.Fatalf("seed spend: %v", err)
 	}
-	newPub, _, err := ed25519.GenerateKey(rand.Reader)
+	newPub, _, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("new ed25519: %v", err)
 	}
@@ -331,7 +330,7 @@ func TestConsoleAuthAndTenantContracts(t *testing.T) {
 	}
 	expiry := time.Now().UTC().Add(time.Hour)
 	grantCanonical := tenants.GrantCanonicalPayload("contract-auth", "contract-target", []string{"read"}, expiry)
-	grantSig := ed25519.Sign(priv, grantCanonical)
+	grantSig := kcrypto.Ed25519Sign(priv, grantCanonical)
 	grantBody := mustJSON(t, map[string]any{
 		"source_tenant": "contract-auth", "target_tenant": "contract-target",
 		"scopes": []string{"read"}, "expiry": expiry.Format(time.RFC3339),
@@ -359,7 +358,7 @@ func TestConsoleAuthAndTenantContracts(t *testing.T) {
 		t.Fatalf("tenant.grant contract: %v", err)
 	}
 
-	revokeGrantSig := ed25519.Sign(priv, tenants.RevokeCanonicalPayload(grantDoc.GrantID, "contract revoke"))
+	revokeGrantSig := kcrypto.Ed25519Sign(priv, tenants.RevokeCanonicalPayload(grantDoc.GrantID, "contract revoke"))
 	revokeGrantBody := mustJSON(t, map[string]any{
 		"source_tenant": "contract-auth", "grant_id": grantDoc.GrantID, "reason": "contract revoke",
 		"grantor_pubkey_hex": pubHex, "signature_hex": hex.EncodeToString(revokeGrantSig),
@@ -391,7 +390,7 @@ func TestConsoleAuthAndTenantContracts(t *testing.T) {
 		{"/api/tenants/status", `{"tenant_id":"contract-auth","status":"suspended"}`, "/api/tenants/status"},
 		{"/api/tenants/status", `{"tenant_id":"contract-auth","status":"active"}`, "/api/tenants/status"},
 		{"/api/sessions/refund", `{"session_id":"` + refundSessionID + `","amount_usd":1,"reason":"contract session refund"}`, "/api/sessions/refund"},
-		{"/api/obligations/" + obligationID, `{"signature_hex":"` + hex.EncodeToString(ed25519.Sign(priv, obligationCloseCanonical(obligationID))) + `"}`, "/api/obligations/{id}"},
+		{"/api/obligations/" + obligationID, `{"signature_hex":"` + hex.EncodeToString(kcrypto.Ed25519Sign(priv, obligationCloseCanonical(obligationID))) + `"}`, "/api/obligations/{id}"},
 		{"/api/mandates/sign", `{"tenant_id":"contract-auth","job_hash":"contract-job","max_budget_usd":1,"ttl_seconds":60,"admin_action":` + mustJSON(t, signAdminAction(t, priv, pubHex, "contract-auth", "mandate_sign", map[string]any{"job_hash": "contract-job", "max_budget_usd": 1.0, "ttl_seconds": int64(60)})) + `}`, "/api/mandates/sign"},
 		{"/api/tenants/revoke", `{"tenant_id":"contract-auth","reason":"contract revoke"}`, "/api/tenants/revoke"},
 	}

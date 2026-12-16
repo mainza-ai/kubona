@@ -225,15 +225,15 @@ class NegativeResultsLedger:
                     from kubona.crypto import (
                         derive_mldsa65_from_ed25519_seed,
                         ed25519_from_seed,
+                        ed25519_public_bytes,
                         hexs,
                         sign_dual,
+                        sign_ed25519,
                     )
-                    from nacl.signing import SigningKey
 
-                    sk = SigningKey(key)
-                    sig = sk.sign(record_hash.encode("utf-8")).signature.hex()
-                    mode, pub = SIGNED_MODE, sk.verify_key.encode().hex()
                     ed_priv = ed25519_from_seed(key)
+                    sig = sign_ed25519(ed_priv, record_hash.encode("utf-8")).hex()
+                    mode, pub = SIGNED_MODE, ed25519_public_bytes(ed_priv).hex()
                     ml_priv = derive_mldsa65_from_ed25519_seed(key)
                     mldsa_pub_hex = hexs(ml_priv.public_key().public_bytes_raw())
                     kid = "ed25519:" + pub[:16]
@@ -343,7 +343,6 @@ class NegativeResultsLedger:
             if rec.signing_mode == SIGNED_MODE:
                 try:
                     from kubona.crypto import verify_dual_raw, verify_legacy_ed25519, unhex
-                    from nacl.signing import VerifyKey
 
                     verify_legacy_ed25519(
                         bytes.fromhex(rec.signer_pubkey_hex or ""),

@@ -10,7 +10,6 @@ package main
 // and never mutates the database.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -21,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/archivalsign"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/prov"
@@ -253,7 +253,7 @@ func exportManuscript(l *ledger.Ledger, sessionID, id, outDir string) error {
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(raw)
+		sum := kcrypto.HashSHA256(raw)
 		written[rel] = hex.EncodeToString(sum[:])
 	}
 	return writeROCrate(dir, ms, written, prov.ProvOGraph(bundle))

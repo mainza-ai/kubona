@@ -6,7 +6,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/stats"
@@ -48,7 +48,7 @@ func labCanonicalSpec(domain string, spec map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(strings.ToLower(domain) + "|" + string(raw)))
+	sum := kcrypto.HashSHA256([]byte(strings.ToLower(domain) + "|" + string(raw)))
 	return hex.EncodeToString(sum[:]), nil
 }
 

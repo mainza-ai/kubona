@@ -214,6 +214,11 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 	if bridge == nil {
 		return
 	}
+	leaseID, leaseErr := s.issueProviderLease(provider, tenantID, req.SessionID)
+	if leaseErr != nil {
+		WriteAPIError(w, "provider_lease_unavailable", leaseErr.Error(), nil)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), quantumJobTimeout)
 	defer cancel()
 	resp, err := bridge.QuantumSubmit(ctx, &pb.QuantumSubmitRequest{
@@ -231,10 +236,16 @@ func (s *Server) handleQuantumJobs(w http.ResponseWriter, r *http.Request) {
 		SessionVerified:         sessionVerified,
 		SessionBudgetCeilingUsd: sessionCeilingUSD,
 		SessionSpentUsd:         sessionSpentUSD,
+		ProviderLeaseId:         leaseID,
 	})
 	if err != nil {
 		writeBridgeUnavailable(w, "quantum_submit", "QuantumSubmit RPC failed: "+err.Error())
 		return
+	}
+	// A refused/replayed/dry-run call did not leave a worker consuming the
+	// lease; clean it up (best-effort, it also expires at TTL).
+	if leaseID != "" && (!resp.Ok || resp.IdempotentReplay || req.DryRun) {
+		s.releaseProviderLease(leaseID)
 	}
 	if !resp.Ok {
 		lowerErr := strings.ToLower(resp.ErrorMessage)
@@ -384,10 +395,21 @@ func (s *Server) handleQuantumJobStatus(w http.ResponseWriter, r *http.Request, 
 	if !s.authorizeSessionRead(w, r, sess) {
 		return
 	}
+	provider := ""
+	if job, jerr := s.jobRunner.GetJob(jobID); jerr == nil && job != nil {
+		provider = jobProvider(job.ParamsJSON)
+	}
+	leaseID, leaseErr := s.issueProviderLease(provider, sess.TenantID, sid)
+	if leaseErr != nil {
+		WriteAPIError(w, "provider_lease_unavailable", leaseErr.Error(), nil)
+		return
+	}
+	defer s.releaseProviderLease(leaseID)
 	resp, err := bridge.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{
 		JobId:           jobID,
 		CallerSessionId: sid,
 		CallerTenantId:  sess.TenantID,
+		ProviderLeaseId: leaseID,
 	})
 	if err != nil {
 		writeBridgeUnavailable(w, "quantum_job_status", "QuantumJobStatus RPC failed: "+err.Error())
@@ -433,11 +455,22 @@ func (s *Server) handleQuantumJobCancel(w http.ResponseWriter, r *http.Request, 
 		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
+	provider := ""
+	if job, jerr := s.jobRunner.GetJob(jobID); jerr == nil && job != nil {
+		provider = jobProvider(job.ParamsJSON)
+	}
+	leaseID, leaseErr := s.issueProviderLease(provider, sess.TenantID, sid)
+	if leaseErr != nil {
+		WriteAPIError(w, "provider_lease_unavailable", leaseErr.Error(), nil)
+		return
+	}
+	defer s.releaseProviderLease(leaseID)
 	resp, err := bridge.QuantumCancel(ctx, &pb.QuantumCancelRequest{
 		JobId:           jobID,
 		Reason:          req.Reason,
 		CallerSessionId: sid,
 		CallerTenantId:  sess.TenantID,
+		ProviderLeaseId: leaseID,
 	})
 	if err != nil {
 		writeBridgeUnavailable(w, "quantum_cancel", "QuantumCancel RPC failed: "+err.Error())
@@ -460,10 +493,15 @@ func (s *Server) handleQuantumJobCancel(w http.ResponseWriter, r *http.Request, 
 	// unverified vendor work on a fallback path.
 	resultJSON := fmt.Sprintf(`{"cancelled":true,"hardware_job_id":%q,"provider_recall_attempted":%t,"provider_recall_status":%q}`,
 		resp.JobId, resp.ProviderRecallAttempted, resp.ProviderRecallStatus)
+	statusLease, statusLeaseErr := s.issueProviderLease(provider, sess.TenantID, sid)
+	if statusLeaseErr == nil {
+		defer s.releaseProviderLease(statusLease)
+	}
 	if st, serr := bridge.QuantumJobStatus(ctx, &pb.QuantumJobStatusRequest{
 		JobId:           resp.JobId,
 		CallerSessionId: sid,
 		CallerTenantId:  sess.TenantID,
+		ProviderLeaseId: statusLease,
 	}); serr == nil && st != nil && st.Ok && st.Status != "" {
 		status = st.Status
 		if st.ResultJson != "" {

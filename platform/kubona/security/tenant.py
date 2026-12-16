@@ -177,8 +177,7 @@ def _check_ed25519_pubkey(pubkey_hex: str) -> bytes:
 
 
 def _verify_sig(pubkey_hex: str, signature_hex: str, canonical: bytes) -> None:
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from kubona.crypto import verify_legacy_ed25519
     raw = _check_ed25519_pubkey(pubkey_hex)
     try:
         sig = bytes.fromhex(signature_hex.strip())
@@ -187,8 +186,8 @@ def _verify_sig(pubkey_hex: str, signature_hex: str, canonical: bytes) -> None:
     if len(sig) != 64:
         raise CrossTenantRefusal("invalid grant signature length: refusing")
     try:
-        Ed25519PublicKey.from_public_bytes(raw).verify(sig, canonical)
-    except InvalidSignature as e:
+        verify_legacy_ed25519(raw, canonical, sig)
+    except ValueError as e:
         raise CrossTenantRefusal("grant signature verification failed: refusing") from e
 
 

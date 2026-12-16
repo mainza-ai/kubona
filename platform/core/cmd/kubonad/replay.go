@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -10,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/verify"
 )
@@ -46,7 +46,7 @@ func verifyArtifactManifest(artifactsDir, runID, wantManifestHash string) (bool,
 	if len(raw) == 0 {
 		return false, "manifest_not_found"
 	}
-	sum := sha256.Sum256(raw)
+	sum := kcrypto.HashSHA256(raw)
 	if hex.EncodeToString(sum[:]) != want {
 		return false, "manifest_hash_mismatch"
 	}
@@ -65,7 +65,7 @@ func verifyArtifactManifest(artifactsDir, runID, wantManifestHash string) (bool,
 		if err != nil {
 			return false, "artifact_missing:" + rel
 		}
-		fsum := sha256.Sum256(b)
+		fsum := kcrypto.HashSHA256(b)
 		if !strings.EqualFold(hex.EncodeToString(fsum[:]), strings.TrimSpace(expectedHash)) {
 			return false, "artifact_hash_mismatch:" + rel
 		}

@@ -1,7 +1,6 @@
 package ledger_test
 
 import (
-	"crypto/ed25519"
 	"database/sql"
 	"encoding/hex"
 	"os"
@@ -9,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -60,7 +60,7 @@ func TestSignedLedgerEventsAndTamperDetection(t *testing.T) {
 	defer l.Close()
 
 	// Generate genuine Ed25519 keypair for test agent
-	pubKey, privKey, err := ed25519.GenerateKey(nil)
+	pubKey, privKey, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestSignedLedgerEventsAndTamperDetection(t *testing.T) {
 	}
 
 	// 4. Tampering test: signature forged with another key
-	_, otherPrivKey, _ := ed25519.GenerateKey(nil)
+	_, otherPrivKey, _ := kcrypto.GenerateEd25519Key()
 	evForged, err := l.AppendSignedEvent(sessionID, "tenant_spend_reserved", map[string]any{"amount": 1000}, otherPrivKey)
 	if err != nil {
 		t.Fatalf("failed to append forged event: %v", err)

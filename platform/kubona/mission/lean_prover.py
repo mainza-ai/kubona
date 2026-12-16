@@ -16,8 +16,9 @@ remains strictly Dockerless.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import os
 import re
@@ -322,7 +323,7 @@ def export_comparator_bundle(
     """Build a paranoid comparator export envelope with zero-sorry axiom check."""
     clean = _strip_lean_comments(source)
     forbidden_found = [tok for tok in _FORBIDDEN_PROOF_AXIOMS if re.search(rf"\b{tok}\b", clean)]
-    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    digest = hash_sha256_hex(source.encode("utf-8"))
     return {
         "schema_version": 1,
         "theorem_name": theorem_name,
@@ -456,7 +457,7 @@ class LeanProverService:
             audit_lines.append(f"#print axioms _root_.{thm}")
         combined_source = source.rstrip() + "\n" + "\n".join(audit_lines) + "\n"
 
-        cid = f"kubona-lean-{hashlib.sha256(f'{time.time_ns()}:{len(source)}'.encode()).hexdigest()[:12]}"
+        cid = f"kubona-lean-{hash_sha256_hex(f'{time.time_ns()}:{len(source)}'.encode())[:12]}"
         with tempfile.TemporaryDirectory(prefix="kubona-lean436-") as td:
             src_path = Path(td) / "Main.lean"
             src_path.write_text(combined_source, encoding="utf-8")

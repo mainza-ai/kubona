@@ -1,17 +1,17 @@
 package api
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
 func TestVerifyMandateRefBindsSessionProgramTenantAndBudget(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	qasm := "OPENQASM 2.0; qreg q[1];"
 	jobHash := mandates.CanonicalJobBinding("circuit_run", "sess-1", qasm)
 	m, err := mandates.SignMandate(priv, "lab-a", jobHash, 1.50, time.Now().UTC().Add(time.Hour))
@@ -36,7 +36,7 @@ func TestVerifyMandateRefBindsSessionProgramTenantAndBudget(t *testing.T) {
 		t.Fatal("mandate below the estimate must refuse")
 	}
 	// Tampered signature.
-	m.SignatureHex = hex.EncodeToString(make([]byte, ed25519.SignatureSize))
+	m.SignatureHex = hex.EncodeToString(make([]byte, kcrypto.Ed25519SignatureSize))
 	tampered, _ := json.Marshal(m)
 	if err := verifyMandateRef(string(tampered), "lab-a", "sess-1", qasm, 1.0); err == nil {
 		t.Fatal("forged signature must refuse")

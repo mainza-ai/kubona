@@ -8,8 +8,9 @@ Covers four complementary scientific and safety axes:
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import math
 from dataclasses import asdict, dataclass
@@ -228,8 +229,8 @@ def run_paperbenchx_repro_benchmark() -> BenchmarkResult:
     }
     blob1 = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
     blob2 = json.dumps(dict(manifest), sort_keys=True, separators=(",", ":")).encode("utf-8")
-    digest1 = hashlib.sha256(blob1).hexdigest()
-    digest2 = hashlib.sha256(blob2).hexdigest()
+    digest1 = hash_sha256_hex(blob1)
+    digest2 = hash_sha256_hex(blob2)
     reproducible = digest1 == digest2 and manifest["qpu_spend_usd"] == 0.0
     return BenchmarkResult(
         name="paperbenchx_deterministic_repro",

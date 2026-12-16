@@ -609,7 +609,10 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         import json as _json
 
         from kubona.mcp.servers import execution as _exec
+        from kubona.secrets import provider_lease
 
+        lease_id = getattr(request, "provider_lease_id", "") or ""
+        lease_provider = request.provider or "local-simulator"
         try:
             if not request.idempotency_key:
                 return kubona_pb2.QuantumSubmitResponse(
@@ -674,7 +677,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             effective_session_id = request.session_id or None
             if not request.dry_run and _is_paid_backend(request.provider):
                 seed = int(_hl.sha256(request.idempotency_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
-                pre = _exec.submit_job(
+                pre = _exec.submit_job_with_provider_lease(
                     circuit_qasm=request.qasm, provider=request.provider or "local-simulator",
                     shots=request.shots if request.shots > 0 else 1024,
                     session_id=request.session_id or None,
@@ -685,6 +688,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     estimate_only=True,
                     idempotency_key=None,
                     idempotency_body_hash=None,
+                    provider_lease_id=lease_id,
                 )
                 if not pre.get("ok"):
                     return kubona_pb2.QuantumSubmitResponse(
@@ -718,7 +722,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             # never blocks on hardware. Seed derives from the idempotency
             # key: same key -> same seed -> reproducible retry.
             seed = int(_hl.sha256(request.idempotency_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
-            out = _exec.submit_job(
+            out = _exec.submit_job_with_provider_lease(
                 circuit_qasm=request.qasm, provider=request.provider or "local-simulator",
                 shots=request.shots if request.shots > 0 else 1024,
                 session_id=effective_session_id,
@@ -729,6 +733,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 estimate_only=bool(request.dry_run),
                 idempotency_key=request.idempotency_key,
                 idempotency_body_hash=body_hash,
+                provider_lease_id=lease_id,
             )
             if not out.get("ok"):
                 return kubona_pb2.QuantumSubmitResponse(
@@ -779,12 +784,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 return kubona_pb2.QuantumJobStatusResponse(
                     ok=False, error_message=refusal, job_id=request.job_id,
                     status="", result_json="", estimate_json="")
-            st = _exec.get_job_status(request.job_id)
-            if not st.get("ok"):
-                return kubona_pb2.QuantumJobStatusResponse(
-                    ok=False, error_message=str(st.get("error", "unknown job")), job_id=request.job_id,
-                    status="", result_json="", estimate_json="")
-            res = _exec.get_result(request.job_id)
+            job_obj = _exec._runner.store.get(request.job_id)
+            lease_id = getattr(request, "provider_lease_id", "") or ""
+            from kubona.secrets import provider_lease
+            with provider_lease(job_obj.provider if job_obj is not None else "", lease_id):
+                st = _exec.get_job_status(request.job_id)
+                if not st.get("ok"):
+                    return kubona_pb2.QuantumJobStatusResponse(
+                        ok=False, error_message=str(st.get("error", "unknown job")), job_id=request.job_id,
+                        status="", result_json="", estimate_json="")
+                res = _exec.get_result(request.job_id)
             payload: dict = {}
             hw = st.get("hardware_job_id")
             if hw:
@@ -828,7 +837,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 return kubona_pb2.QuantumCancelResponse(
                     ok=False, error_message=refusal, job_id=request.job_id,
                     provider_recall_attempted=False, provider_recall_status="")
-            rec = _exec.request_provider_recall(request.job_id)
+            job_obj = _exec._runner.store.get(request.job_id)
+            lease_id = getattr(request, "provider_lease_id", "") or ""
+            from kubona.secrets import provider_lease
+            with provider_lease(job_obj.provider if job_obj is not None else "", lease_id):
+                rec = _exec.request_provider_recall(request.job_id)
             return kubona_pb2.QuantumCancelResponse(
                 ok=bool(rec.get("ok")), error_message=str(rec.get("error") or rec.get("note", "")),
                 job_id=request.job_id,

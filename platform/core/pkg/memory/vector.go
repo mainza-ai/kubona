@@ -3,10 +3,10 @@ package memory
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"math"
 	"net/http"
 	"os"
@@ -170,7 +170,7 @@ func GenerateSemanticEmbedding(text string) []float32 {
 	words := strings.Fields(clean)
 	// Word-level hash features
 	for _, w := range words {
-		h := sha256.Sum256([]byte(w))
+		h := kcrypto.HashSHA256([]byte(w))
 		for i := 0; i < 8; i++ {
 			idx := int(binary.BigEndian.Uint16(h[i*2:i*2+2])) % EmbeddingDimensions
 			sign := float32(1.0)
@@ -186,7 +186,7 @@ func GenerateSemanticEmbedding(text string) []float32 {
 	if len(chars) >= 3 {
 		for i := 0; i <= len(chars)-3; i++ {
 			gram := string(chars[i : i+3])
-			h := sha256.Sum256([]byte("tri:" + gram))
+			h := kcrypto.HashSHA256([]byte("tri:" + gram))
 			idx := int(binary.BigEndian.Uint16(h[0:2])) % EmbeddingDimensions
 			sign := float32(1.0)
 			if h[4]%2 == 0 {

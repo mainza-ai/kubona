@@ -1,21 +1,19 @@
 package api_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/qec"
 )
 
 func TestCodesignRunsDurabilityAndCircuitClaimLifecycle(t *testing.T) {
-	adminPub, adminPriv, err := ed25519.GenerateKey(rand.Reader)
+	adminPub, adminPriv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
@@ -27,7 +25,7 @@ func TestCodesignRunsDurabilityAndCircuitClaimLifecycle(t *testing.T) {
 	sidA := createSession(t, srv, "default")
 	sidB := createSession(t, srv, "default")
 
-	knownCCXSum := sha256.Sum256([]byte(`[["ccx",[0,1,2],[]]]`))
+	knownCCXSum := kcrypto.HashSHA256([]byte(`[["ccx",[0,1,2],[]]]`))
 	knownCCXHash := hex.EncodeToString(knownCCXSum[:])
 
 	// Seed durable codesign_runs in session A: novel candidate, heavier baseline, distinct-seed repro + held-out, non-exhaustive, known textbook CCX, tampered TQ

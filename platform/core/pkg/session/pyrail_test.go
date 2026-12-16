@@ -6,10 +6,10 @@ package session
 // bytes and replays them verbatim.
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,7 +115,7 @@ func checkChain(t *testing.T, path string, wantLines int) []PythonRecord {
 		if rec.PrevHash != prev {
 			t.Fatalf("line %d prev linkage broken", i)
 		}
-		sum := sha256.Sum256([]byte(rec.PrevHash + ":" + rec.ContentHash))
+		sum := kcrypto.HashSHA256([]byte(rec.PrevHash + ":" + rec.ContentHash))
 		if hex.EncodeToString(sum[:]) != rec.RecordHash {
 			t.Fatalf("line %d record_hash formula wrong", i)
 		}

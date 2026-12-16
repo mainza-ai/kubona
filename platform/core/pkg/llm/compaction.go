@@ -1,10 +1,10 @@
 package llm
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"regexp"
 	"sort"
 	"strings"
@@ -306,7 +306,7 @@ func extractRunIDs(msgs []ChatMessage) []string {
 }
 
 func maskToolObservation(m ChatMessage) ChatMessage {
-	sum := sha256.Sum256([]byte(m.Content))
+	sum := kcrypto.HashSHA256([]byte(m.Content))
 	digest := hex.EncodeToString(sum[:])[:12]
 	preview := strings.TrimSpace(m.Content)
 	if r := []rune(preview); len(r) > 120 {
@@ -455,7 +455,7 @@ func CompactHistoryStaged(msgs []ChatMessage, opts CompactionOptions) ([]ChatMes
 		}
 	}
 
-	cpHash := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d|%s", opts.SessionID, stage, len(omitted), time.Now().UTC().Format(time.RFC3339Nano))))
+	cpHash := kcrypto.HashSHA256([]byte(fmt.Sprintf("%s|%d|%d|%s", opts.SessionID, stage, len(omitted), time.Now().UTC().Format(time.RFC3339Nano))))
 	cp := CompactionCheckpoint{
 		CheckpointID:        "ckpt_" + hex.EncodeToString(cpHash[:])[:16],
 		SessionID:           opts.SessionID,

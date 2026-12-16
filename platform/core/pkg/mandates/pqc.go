@@ -1,16 +1,10 @@
 package mandates
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/mlkem"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
@@ -43,13 +37,13 @@ type HybridSpendMandate struct {
 
 // RecipientKeypair holds server-side ML-KEM-768 keys
 type RecipientKeypair struct {
-	DecapsulationKey *mlkem.DecapsulationKey768
-	EncapsulationKey *mlkem.EncapsulationKey768
+	DecapsulationKey *kcrypto.MLKEM768DecapsulationKey
+	EncapsulationKey *kcrypto.MLKEM768EncapsulationKey
 }
 
 // GenerateRecipientKeypair generates a new ML-KEM-768 keypair
 func GenerateRecipientKeypair() (*RecipientKeypair, error) {
-	dk, err := mlkem.GenerateKey768()
+	dk, err := kcrypto.GenerateMLKEM768Key()
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate ML-KEM-768 keypair: %w", err)
 	}
@@ -60,8 +54,8 @@ func GenerateRecipientKeypair() (*RecipientKeypair, error) {
 }
 
 // ParseEncapsulationKey parses a 1184-byte ML-KEM-768 public key
-func ParseEncapsulationKey(keyBytes []byte) (*mlkem.EncapsulationKey768, error) {
-	return mlkem.NewEncapsulationKey768(keyBytes)
+func ParseEncapsulationKey(keyBytes []byte) (*kcrypto.MLKEM768EncapsulationKey, error) {
+	return kcrypto.NewMLKEM768EncapsulationKey(keyBytes)
 }
 
 // MarshalSeed returns the 64-byte ML-KEM-768 private seed for persistence.
@@ -74,7 +68,7 @@ func (rk *RecipientKeypair) MarshalSeed() []byte {
 
 // ParseRecipientKeypair reconstructs a RecipientKeypair from a 64-byte ML-KEM-768 seed.
 func ParseRecipientKeypair(seed []byte) (*RecipientKeypair, error) {
-	dk, err := mlkem.NewDecapsulationKey768(seed)
+	dk, err := kcrypto.NewMLKEM768DecapsulationKey(seed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse ML-KEM-768 seed: %w", err)
 	}
@@ -86,12 +80,11 @@ func ParseRecipientKeypair(seed []byte) (*RecipientKeypair, error) {
 
 // Fingerprint returns the SHA-256 hex fingerprint of the public encapsulation key
 func (rk *RecipientKeypair) Fingerprint() string {
-	sum := sha256.Sum256(rk.EncapsulationKey.Bytes())
-	return hex.EncodeToString(sum[:])
+	return kcrypto.SHA256Hex(rk.EncapsulationKey.Bytes())
 }
 
 // EncapsulateMandate encrypts a SpendMandate using recipient's ML-KEM-768 encapsulation key
-func EncapsulateMandate(ek *mlkem.EncapsulationKey768, mandate *SpendMandate) (*HybridSpendMandate, error) {
+func EncapsulateMandate(ek *kcrypto.MLKEM768EncapsulationKey, mandate *SpendMandate) (*HybridSpendMandate, error) {
 	mandateBytes, err := json.Marshal(mandate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal mandate: %w", err)
@@ -100,26 +93,13 @@ func EncapsulateMandate(ek *mlkem.EncapsulationKey768, mandate *SpendMandate) (*
 	// 1. ML-KEM-768 encapsulation produces 32-byte shared key and 1088-byte ciphertext
 	sharedKey, ciphertext := ek.Encapsulate()
 
-	// 2. Encrypt mandate payload using AES-256-GCM with sharedKey
-	block, err := aes.NewCipher(sharedKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize AES cipher: %w", err)
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize GCM cipher: %w", err)
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, fmt.Errorf("failed to generate nonce: %w", err)
-	}
-
+	// 2. Encrypt mandate payload using AES-256-GCM with sharedKey.
 	// W0.12: recipient fingerprint as associated data (context binding).
-	sum := sha256.Sum256(ek.Bytes())
-	encryptedPayload := gcm.Seal(nil, nonce, mandateBytes, sum[:])
-
+	sum := kcrypto.HashSHA256(ek.Bytes())
+	nonce, encryptedPayload, err := kcrypto.SealAEAD(sharedKey, mandateBytes, sum[:])
+	if err != nil {
+		return nil, fmt.Errorf("failed to encrypt mandate payload: %w", err)
+	}
 	return &HybridSpendMandate{
 		RecipientFingerprint: hex.EncodeToString(sum[:]),
 		EncapsulatedKeyHex:   hex.EncodeToString(ciphertext),
@@ -163,17 +143,7 @@ func (rk *RecipientKeypair) DecapsulateAndVerify(hybrid *HybridSpendMandate, exp
 		return nil, fmt.Errorf("invalid encrypted payload hex: %w", err)
 	}
 
-	block, err := aes.NewCipher(sharedKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize AES cipher: %w", err)
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize GCM cipher: %w", err)
-	}
-
-	plaintext, err := gcm.Open(nil, nonce, encryptedPayload, fpBytes)
+	plaintext, err := kcrypto.OpenAEAD(sharedKey, nonce, encryptedPayload, fpBytes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDecryptionFailed, err)
 	}

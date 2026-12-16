@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/tracing"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -22,7 +21,7 @@ func sessionAssertionPayload(sessionID string, ceiling, spent float64, tenant st
 }
 
 func sessionAssertionMAC(token, sessionID string, ceiling, spent float64, tenant string) string {
-	mac := hmac.New(sha256.New, []byte(token))
+	mac := kcrypto.NewHMACSHA256([]byte(token))
 	mac.Write([]byte(sessionAssertionPayload(sessionID, ceiling, spent, tenant, true)))
 	return hex.EncodeToString(mac.Sum(nil))
 }

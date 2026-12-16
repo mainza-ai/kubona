@@ -1,13 +1,13 @@
 package stats
 
 import (
-	"crypto/ed25519"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"testing"
 	"time"
 )
 
 func TestPreregistrationSignAndProtocolDiff(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(nil)
+	_, priv, err := kcrypto.GenerateEd25519Key()
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}

@@ -6,11 +6,11 @@ package ledger
 // scored against the registered acceptance metric.
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"strings"
 )
 
@@ -139,7 +139,7 @@ func (l *Ledger) CreatePlan(sessionID, tenantID string, p *ExperimentPlan) error
 		return err
 	}
 	now := nowUTC()
-	specDigest := sha256.Sum256([]byte(canonicalJSONString(p.SpecJSON)))
+	specDigest := kcrypto.HashSHA256([]byte(canonicalJSONString(p.SpecJSON)))
 	p.SpecSHA256 = hex.EncodeToString(specDigest[:])
 	_, err = l.DB().Exec(`INSERT INTO experiment_plans
 		(id, session_id, tenant_id, hypothesis_id, statement, method, observable,
@@ -289,7 +289,7 @@ func (l *Ledger) UpdatePlanReview(sessionID string, p *ExperimentPlan) error {
 	if err != nil {
 		return err
 	}
-	specDigest := sha256.Sum256([]byte(canonicalJSONString(p.SpecJSON)))
+	specDigest := kcrypto.HashSHA256([]byte(canonicalJSONString(p.SpecJSON)))
 	p.SpecSHA256 = hex.EncodeToString(specDigest[:])
 	res, err := l.DB().Exec(`UPDATE experiment_plans SET statement = ?, method = ?,
 		observable = ?, acceptance_metric = ?, tolerance = ?, stop_rule = ?,

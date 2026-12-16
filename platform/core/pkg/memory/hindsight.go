@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ifc"
 )
 
@@ -104,7 +104,7 @@ type cachedEmbedding struct {
 // call happens WITHOUT the store lock: one slow endpoint must not freeze
 // every tenant's recall/retain.
 func (s *HindsightStore) embedFor(text string) ([]float32, string) {
-	key := sha256.Sum256([]byte(text))
+	key := kcrypto.HashSHA256([]byte(text))
 	s.cacheMu.Lock()
 	if cached, ok := s.embedCache[key]; ok {
 		s.cacheMu.Unlock()

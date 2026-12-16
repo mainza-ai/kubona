@@ -14,8 +14,9 @@ guidance. Unknown gate arity / out-of-range qubit indices refuse fail-closed.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import re
 
 from .model import Circuit, Gate, GATE_ARITY
@@ -37,7 +38,7 @@ def _derive_name(source: str, explicit: str | None, qreg_names: list[str]) -> st
         return explicit
     if qreg_names:
         return qreg_names[0]
-    digest = hashlib.sha256(source.encode()).hexdigest()[:8]
+    digest = hash_sha256_hex(source.encode())[:8]
     return f"qasm-{digest}"
 
 

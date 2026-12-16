@@ -1,9 +1,7 @@
 package api
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
@@ -148,7 +146,7 @@ func (st *AuthSessionStore) createSession(tenantID, fp string, roles ...string) 
 		return "", time.Time{}, fmt.Errorf("cannot mint session: %w", err)
 	}
 	token = hex.EncodeToString(b[:])
-	sum := sha256.Sum256([]byte(token))
+	sum := kcrypto.HashSHA256([]byte(token))
 	expires = time.Now().UTC().Add(st.sessionTTL)
 	id := hex.EncodeToString(sum[:])[:16]
 	_, err = st.db.Exec(
@@ -173,7 +171,7 @@ func (st *AuthSessionStore) validateTokenFull(token string) (tenantID, fp, role 
 	if token == "" || st.db == nil {
 		return "", "", "", false
 	}
-	sum := sha256.Sum256([]byte(token))
+	sum := kcrypto.HashSHA256([]byte(token))
 	var tid, f, exp, adminPub, storedRole string
 	err := st.db.QueryRow(
 		`SELECT a.tenant_id, a.pubkey_fp, a.expires_at, COALESCE(t.admin_pubkey_hex, ''), COALESCE(a.role, 'owner')
@@ -207,7 +205,7 @@ func (st *AuthSessionStore) revokeToken(token string) {
 	if token == "" || st.db == nil {
 		return
 	}
-	sum := sha256.Sum256([]byte(token))
+	sum := kcrypto.HashSHA256([]byte(token))
 	_, _ = st.db.Exec(`UPDATE auth_sessions SET revoked = 1 WHERE token_hash = ?`, hex.EncodeToString(sum[:]))
 }
 
@@ -283,15 +281,15 @@ func loginChallengeDualDomain(mlPubHex string) string {
 // from mismatched (both are just "bad signature").
 func verifyLoginSignature(pubkeyHex, nonce, sigHex string, alg []string, kid, mlPubHex string, dual *kcrypto.SignatureEnvelope) error {
 	pubBytes, err := hex.DecodeString(strings.TrimSpace(pubkeyHex))
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+	if err != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize {
 		return fmt.Errorf("bad signature")
 	}
 	sigBytes, err := hex.DecodeString(strings.TrimSpace(sigHex))
-	if err != nil || len(sigBytes) != ed25519.SignatureSize {
+	if err != nil || len(sigBytes) != kcrypto.Ed25519SignatureSize {
 		return fmt.Errorf("bad signature")
 	}
 	msg := []byte(loginChallengeMessage(nonce))
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), msg, sigBytes) {
+	if !kcrypto.Ed25519Verify(kcrypto.Ed25519PublicKey(pubBytes), msg, sigBytes) {
 		return fmt.Errorf("bad signature")
 	}
 	hasDual := len(alg) > 0 || strings.TrimSpace(kid) != "" || strings.TrimSpace(mlPubHex) != "" || dual != nil

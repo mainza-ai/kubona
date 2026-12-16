@@ -1,11 +1,11 @@
 package agents
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"math"
 	"strconv"
@@ -1839,7 +1839,7 @@ func trimMeasurementLines(state *CampaignState) {
 func provenanceHash(sessionID, mol string, bondDist, fciVal float64, qasmCode string) string {
 	// W1.14: full-precision floats — the old %.5f aliased distinct
 	// (bond, energy) pairs to one provenance hash.
-	hasher := sha256.New()
+	hasher := kcrypto.NewSHA256()
 	hasher.Write([]byte(strings.Join([]string{
 		sessionID, mol,
 		strconv.FormatFloat(bondDist, 'g', -1, 64),

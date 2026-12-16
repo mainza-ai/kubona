@@ -1,10 +1,12 @@
 """Outbound TLS telemetry for Python HTTP clients.
 
 Python's stdlib ``ssl`` exposes the negotiated TLS version and cipher after the
-handshake (``SSLObject.version()`` / ``cipher()``) but does not expose
-OpenSSL's negotiated group name in Python 3.11. This module records the
-observable fields as structured JSON logs and flags pre-TLS-1.3 downgrades;
-when a future Python exposes ``get_negotiated_group()`` it is recorded too.
+handshake (``SSLObject.version()`` / ``cipher()``). Python 3.15 adds
+``SSLSocket.group()`` (and some builds expose ``get_negotiated_group()``);
+older runtimes such as the pinned Python 3.11 image do not expose the
+negotiated group at all. This module records every observable field as
+structured JSON logs, flags pre-TLS-1.3 downgrades, and honestly reports
+``tls_group_available: false`` when the runtime has no getter.
 """
 from __future__ import annotations
 
@@ -33,6 +35,8 @@ def inspect_ssl_object(ssl_obj: Any) -> dict[str, Any] | None:
     group: str | None = None
     group_available = False
     get_group = getattr(ssl_obj, "get_negotiated_group", None)
+    if not callable(get_group):
+        get_group = getattr(ssl_obj, "group", None)
     if callable(get_group):
         group_available = True
         try:

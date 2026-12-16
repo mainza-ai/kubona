@@ -6,6 +6,8 @@ matching Bravyi et al. (Nature 2024) and qiskit-community/qcode-discovery
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
+
 
 from dataclasses import dataclass
 from typing import Any, Sequence, Tuple
@@ -134,11 +136,10 @@ def build_pbb_code(
         raise ValueError("PBB stabilizer matrix violates symplectic commutation")
     H_symp = np.hstack([Hx_full, Hz_full]).astype(np.uint8)
     k = int(n - gf2_rank(H_symp))
-    import hashlib
-    symp_hash = hashlib.sha256(
+    symp_hash = hash_sha256_hex(
         np.ascontiguousarray(H_symp, dtype=np.uint8).tobytes()
         + f"|n={n}|k={k}|css={int(is_css)}".encode("utf-8")
-    ).hexdigest()
+    )
     return {
         "Hx_full": Hx_full,
         "Hz_full": Hz_full,

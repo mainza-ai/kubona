@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -82,7 +80,7 @@ func (s *Server) handleExperimentExport(w http.ResponseWriter, r *http.Request, 
 			ResultVersion string `json:"result_version"`
 		}
 		_ = json.Unmarshal(job.ResultJSON, &head)
-		hash := sha256.Sum256(job.ResultJSON)
+		hash := kcrypto.HashSHA256(job.ResultJSON)
 		exportJobs = append(exportJobs, experimentExportJob{
 			JobID: job.ID, JobType: job.JobType, Status: job.Status.String(),
 			ResultVersion: head.ResultVersion,
@@ -103,7 +101,7 @@ func (s *Server) handleExperimentExport(w http.ResponseWriter, r *http.Request, 
 		WriteAPIError(w, "internal_error", "export payload could not be encoded", nil)
 		return
 	}
-	digest := sha256.Sum256(payloadBytes)
+	digest := kcrypto.HashSHA256(payloadBytes)
 	var dualEnv *kcrypto.SignatureEnvelope
 	envelope := map[string]any{
 		"algorithm":      "Ed25519+ML-DSA-65",
@@ -116,8 +114,8 @@ func (s *Server) handleExperimentExport(w http.ResponseWriter, r *http.Request, 
 		"note":           "no signing key configured; payload SHA-256 is still recorded",
 	}
 	exportPub, exportPriv, exportConfigured, exportErr := s.currentReviewerSigner()
-	if exportErr == nil && len(exportPriv) == ed25519.PrivateKeySize && (exportConfigured || ephemeralAllowed()) {
-		sig := ed25519.Sign(exportPriv, payloadBytes)
+	if exportErr == nil && len(exportPriv) == kcrypto.Ed25519PrivateKeySize && (exportConfigured || ephemeralAllowed()) {
+		sig := kcrypto.Ed25519Sign(exportPriv, payloadBytes)
 		pub := exportPub
 		envelope["signed"] = true
 		envelope["signature"] = hex.EncodeToString(sig)

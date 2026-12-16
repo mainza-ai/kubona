@@ -820,3 +820,44 @@ def test_dev_loopback_tcp_logs_mode(monkeypatch, caplog):
             [r.message for r in caplog.records]
     finally:
         server.stop(0)
+
+
+def test_quantum_submit_carries_provider_lease_into_worker_context(isolated_rail, monkeypatch):
+    """A Go-issued provider lease id is persisted on the job and bound to the
+    provider worker execution context, so SecretStore consumes the lease
+    instead of falling back to static env credentials."""
+    sessions, runner = isolated_rail
+    lease_id = "lease_provider:local-simulator_abc123"
+    seen = {}
+
+    class _FakeProvider:
+        def submit(self, circuit, shots, seed=None, on_hardware_job=None, wait_for_result=True):
+            from kubona.secrets import _ACTIVE_PROVIDER_LEASE
+            seen["active"] = _ACTIVE_PROVIDER_LEASE.get()
+            return {"counts": {"0": shots}, "shots": shots, "seed": seed,
+                    "backend": "fake-local", "hardware": False}
+
+    monkeypatch.setattr(ex, "get_provider", lambda name: _FakeProvider())
+    svc = bridge_server.QuantumBridgeServicer()
+    resp = svc.QuantumSubmit(
+        _req(qasm=BELL_QASM, provider="local-simulator", shots=16,
+             session_id="", tenant_id="", idempotency_key="lease-idem-1",
+             dry_run=False, mandate_ref_json="",
+             provider_lease_id=lease_id), None)
+    assert resp.ok is True, resp.error_message
+    job = runner.store.get(resp.job_id)
+    assert job is not None
+    assert job.meta.get("provider_lease_id") == lease_id
+    done = runner.wait(resp.job_id, timeout_s=5.0)
+    assert done.status == "completed"
+    assert seen.get("active") == ("local-simulator", lease_id)
+
+
+def test_passive_status_and_cancel_requests_roundtrip_provider_lease():
+    from proto import kubona_pb2
+    st = kubona_pb2.QuantumJobStatusRequest(job_id="j1", provider_lease_id="lease_provider:ibm-qiskit_x")
+    assert kubona_pb2.QuantumJobStatusRequest.FromString(st.SerializeToString()).provider_lease_id == "lease_provider:ibm-qiskit_x"
+    ca = kubona_pb2.QuantumCancelRequest(job_id="j1", provider_lease_id="lease_provider:ibm-qiskit_y")
+    assert kubona_pb2.QuantumCancelRequest.FromString(ca.SerializeToString()).provider_lease_id == "lease_provider:ibm-qiskit_y"
+    sub = kubona_pb2.QuantumSubmitRequest(idempotency_key="i1", provider_lease_id="lease_provider:ibm-qiskit_z")
+    assert kubona_pb2.QuantumSubmitRequest.FromString(sub.SerializeToString()).provider_lease_id == "lease_provider:ibm-qiskit_z"

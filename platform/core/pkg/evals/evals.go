@@ -5,12 +5,12 @@
 package evals
 
 import (
-	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"io"
 	"math"
 	"os"
@@ -193,7 +193,7 @@ func (s *Set) computeHash() string {
 		Labels   []string  `json:"labels"`
 		Fixtures []Fixture `json:"fixtures"`
 	}{s.Version, s.Role, s.Labels, s.Fixtures})
-	sum := sha256.Sum256(body)
+	sum := kcrypto.HashSHA256(body)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -367,7 +367,7 @@ func DefaultDir() string {
 
 func (s Store) path(role, provider, model string) string {
 	key := role + "\x00" + provider + "\x00" + model
-	sum := sha256.Sum256([]byte(key))
+	sum := kcrypto.HashSHA256([]byte(key))
 	name := sanitize(role) + "__" + sanitize(provider) + "__" + sanitize(model) + "__" + hex.EncodeToString(sum[:4]) + ".json"
 	return filepath.Join(s.Dir, name)
 }
@@ -494,7 +494,7 @@ func (s *Set) SortedLabels() []string {
 
 func fixturePin(fixture Fixture) string {
 	material := fixture.ID + "\n" + fixture.Prompt + "\n" + fixture.Label + "\n" + fixture.Trust
-	sum := sha256.Sum256([]byte(material))
+	sum := kcrypto.HashSHA256([]byte(material))
 	return hex.EncodeToString(sum[:])
 }
 

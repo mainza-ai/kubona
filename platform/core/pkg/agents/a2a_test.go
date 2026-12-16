@@ -2,13 +2,13 @@ package agents
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/cost"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
 )
@@ -210,7 +210,7 @@ func TestA2AServer_SubMandateCapEnforced(t *testing.T) {
 	server := NewA2AServer("0x123", nil, nil)
 	server.SetTaskExecutor(&fakeExecutor{result: map[string]any{"ok": true}})
 
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	_ = pub
 	parent, err := mandates.SignMandate(priv, "tenant-a", "jobhash-parent", 50.0, time.Now().UTC().Add(time.Hour))
 	if err != nil {
@@ -261,7 +261,7 @@ func TestA2AServer_SubMandateCapEnforced(t *testing.T) {
 
 	// Valid signature, unattributed key (self-signed for a victim tenant):
 	// refused at the key→tenant binding even though crypto passes.
-	_, evilPriv, _ := ed25519.GenerateKey(nil)
+	_, evilPriv, _ := kcrypto.GenerateEd25519Key()
 	evil, err := mandates.SignMandate(evilPriv, "tenant-a", "jobhash-parent", 50.0, time.Now().UTC().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("sign evil parent: %v", err)
@@ -452,7 +452,7 @@ func TestA2AW05DelegationRail(t *testing.T) {
 	server := NewA2AServer("0x123", nil, nil)
 	server.SetTaskExecutor(&fakeExecutor{result: map[string]any{"ok": true}})
 
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	_ = pub
 	signParent := func(tenant, jobHash string, budget float64) *mandates.SpendMandate {
 		m, err := mandates.SignMandate(priv, tenant, jobHash, budget, time.Now().UTC().Add(time.Hour))

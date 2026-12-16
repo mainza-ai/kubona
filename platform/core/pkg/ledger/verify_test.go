@@ -1,11 +1,10 @@
 package ledger_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"os"
 	"testing"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -28,7 +27,7 @@ func openTestLedger(t *testing.T) (*ledger.Ledger, string) {
 
 func TestVerifyChainClean(t *testing.T) {
 	l, _ := openTestLedger(t)
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := kcrypto.GenerateEd25519Key()
 	_ = pub
 	if err := l.AppendEvent("s1", "chat_message_appended", map[string]int{"n": 1}); err != nil {
 		t.Fatal(err)
@@ -110,7 +109,7 @@ func TestVerifyChainDetectsBrokenLink(t *testing.T) {
 
 func TestVerifyChainDetectsBadSignature(t *testing.T) {
 	l, _ := openTestLedger(t)
-	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, priv, _ := kcrypto.GenerateEd25519Key()
 	if _, err := l.AppendSignedEvent("s1", "chat_cleared", "signed", priv); err != nil {
 		t.Fatal(err)
 	}
@@ -211,8 +210,8 @@ func TestVerifyChainReanchorsOnTruth(t *testing.T) {
 
 func TestVerifyChainWithTrustRejectsAttackerSignedRewrite(t *testing.T) {
 	l, _ := openTestLedger(t)
-	_, legit, _ := ed25519.GenerateKey(rand.Reader)
-	_, attacker, _ := ed25519.GenerateKey(rand.Reader)
+	_, legit, _ := kcrypto.GenerateEd25519Key()
+	_, attacker, _ := kcrypto.GenerateEd25519Key()
 	legitPub := legPrivPub(legit)
 	attackerPub := legPrivPub(attacker)
 	if _, err := l.AppendSignedEvent("s1", "chat_cleared", map[string]int{"n": 1}, legit); err != nil {
@@ -230,7 +229,7 @@ func TestVerifyChainWithTrustRejectsAttackerSignedRewrite(t *testing.T) {
 	}
 	payload := `{"n":999}`
 	digest := ledger.ChainDigestBytesV2(prevHash, sessID, tenantID, confLabel, ts, eventType, []byte(payload))
-	sig := ed25519.Sign(attacker, digest[:])
+	sig := kcrypto.Ed25519Sign(attacker, digest[:])
 	if _, err := l.DB().Exec(`UPDATE ledger_events SET payload = ?, entry_hash = ?, signer_pubkey_hex = ?, signature_hex = ? WHERE id = 1`,
 		payload, ledgerHex(digest[:]), attackerPub, ledgerHex(sig)); err != nil {
 		t.Fatal(err)
@@ -250,8 +249,8 @@ func TestVerifyChainWithTrustRejectsAttackerSignedRewrite(t *testing.T) {
 	}
 }
 
-func legPrivPub(priv ed25519.PrivateKey) string {
-	pub := priv.Public().(ed25519.PublicKey)
+func legPrivPub(priv kcrypto.Ed25519PrivateKey) string {
+	pub := priv.Public().(kcrypto.Ed25519PublicKey)
 	out := make([]byte, len(pub)*2)
 	const hexdigits = "0123456789abcdef"
 	for i, b := range pub {

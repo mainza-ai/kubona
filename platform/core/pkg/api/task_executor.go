@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	"github.com/mainza-ai/kubona/core/pkg/autoresearch"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/qir"
@@ -32,10 +32,10 @@ type bridgeTaskExecutor struct {
 	// signer signs delegation receipts (W0.18): sealReceipt with a nil key
 	// recorded hash-chained-but-unsigned rows, rewrite-forgeable under the
 	// ledger verifier's unsigned-event gap. Wired from the server key.
-	signer ed25519.PrivateKey
+	signer kcrypto.Ed25519PrivateKey
 	// signerFn, when set, resolves the live signing key per event (keyring
 	// rotation). Falls back to signer for tests/static configuration.
-	signerFn func() (ed25519.PrivateKey, bool)
+	signerFn func() (kcrypto.Ed25519PrivateKey, bool)
 }
 
 // a2aMaxWait bounds the ledger-job poll (W2.20): without it a Background

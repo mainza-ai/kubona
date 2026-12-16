@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/autoresearch"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/qir"
@@ -92,7 +92,7 @@ func TestExecuteTaskBudgetBinding(t *testing.T) {
 	t.Cleanup(func() { l.Close() })
 	sm := session.NewManager(l)
 	jr := jobs.NewRunner(l, nil, 1)
-	_, priv, _ := ed25519.GenerateKey(nil)
+	_, priv, _ := kcrypto.GenerateEd25519Key()
 	ex := &bridgeTaskExecutor{runner: jr, sessions: sm, ledger: l,
 		harness: autoresearch.NewHarnessRegistry(), qir: qir.NewCompiler(), signer: priv}
 	if _, err := sm.EnsureSessionWithID("sess-x", "x", 100.0, "default"); err != nil {

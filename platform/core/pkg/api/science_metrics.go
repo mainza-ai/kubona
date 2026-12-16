@@ -166,17 +166,12 @@ func (s *Server) scienceStageOutcomes() ([]stageOutcome, error) {
 }
 
 func (s *Server) verificationOutcomes() (map[string]int64, error) {
-	rows, err := s.ledger.DB().Query(`SELECT verification_json FROM manuscripts WHERE verification_json <> ''`)
+	reports, err := s.ledger.ListManuscriptVerificationReports()
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]int64{}
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
+	for _, raw := range reports {
 		var report struct {
 			Summary struct {
 				Status string `json:"status"`
@@ -186,7 +181,7 @@ func (s *Server) verificationOutcomes() (map[string]int64, error) {
 			out[report.Summary.Status]++
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Server) scienceCostPerAcceptedClaim() (costPerAcceptedClaim, error) {

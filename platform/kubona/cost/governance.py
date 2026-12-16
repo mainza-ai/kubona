@@ -12,8 +12,9 @@ remains the immutable system of record; this store is the live control state.
 """
 
 from __future__ import annotations
+from kubona.crypto import hash_sha256_hex
 
-import hashlib
+
 import json
 import os
 import tempfile
@@ -179,7 +180,7 @@ class CostGovernanceService:
             a.note = note
             a.reviewed_at = time.time()
             a.mandate_token = m.signature_hex
-            a.mandate_digest = hashlib.sha256(m.canonical_payload()).hexdigest()
+            a.mandate_digest = hash_sha256_hex(m.canonical_payload())
             a.mandate_tenant_id = tenant_id
             a.mandate_job_hash = job_hash
             a.mandate_signature_hex = m.signature_hex
