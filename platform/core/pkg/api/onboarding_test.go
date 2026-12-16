@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +78,45 @@ func TestOnboardingChecklistReflectsRealConfiguration(t *testing.T) {
 	}
 	if out["launch_ready"] != true {
 		t.Fatalf("warnings only should be launch_ready: %v", out)
+	}
+}
+
+func TestOnboardingChecklistRecognizesObservedEncryptedBackupArtifact(t *testing.T) {
+	srv, _, cleanup := replanHookTestServer(t, filepath.Join(t.TempDir(), "onboarding-artifact.db"))
+	defer cleanup()
+	backupDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(backupDir, "kubona.db.backup-20261216T000000Z.kbenv"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_SINGLE_LAB", "1")
+	t.Setenv("KUBONA_API_TOKEN", "tok")
+	t.Setenv("KUBONA_SECRET_KEY", "ab")
+	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
+	t.Setenv("KUBONA_BACKUP_AGE_RECIPIENT", "")
+	t.Setenv("KUBONA_BACKUP_HYBRID_RECIPIENTS", "")
+	t.Setenv("KUBONA_BACKUP_DIR", backupDir)
+	req := httptest.NewRequest(http.MethodGet, "/api/onboarding/checklist", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("checklist = %d: %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		LaunchReady bool `json:"launch_ready"`
+		Items       []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Detail string `json:"detail"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if !out.LaunchReady {
+		t.Fatalf("observed encrypted backup + configured keys must be launch_ready: %s", w.Body.String())
+	}
+	for _, item := range out.Items {
+		if item.ID == "backup" && (item.Status != "ok" || !strings.Contains(item.Detail, ".kbenv")) {
+			t.Fatalf("backup item should recognize observed .kbenv: %+v", item)
+		}
 	}
 }

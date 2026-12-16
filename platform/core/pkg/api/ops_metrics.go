@@ -179,9 +179,20 @@ func boolGauge(v bool) int {
 // Sidecars are excluded. Missing/unreadable directory reports ok=false so the
 // scrape omits the gauges instead of claiming a fresh backup.
 func backupDirStatus(dir string) (count int, ageSeconds float64, ok bool) {
+	count, ageSeconds, ok, _ = backupDirNewest(dir)
+	return count, ageSeconds, ok
+}
+
+// backupDirNewest finds the newest backup artifact (plaintext, .age, or
+// .kbenv) and returns its name so callers can report encrypted vs plaintext
+// from observed artifacts rather than only daemon-visible env vars.
+func backupDirNewest(dir string) (count int, ageSeconds float64, ok bool, newestName string) {
+	if strings.TrimSpace(dir) == "" {
+		return 0, 0, false, ""
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, false, ""
 	}
 	var newest time.Time
 	for _, entry := range entries {
@@ -199,10 +210,11 @@ func backupDirStatus(dir string) (count int, ageSeconds float64, ok bool) {
 		count++
 		if info.ModTime().After(newest) {
 			newest = info.ModTime()
+			newestName = name
 		}
 	}
 	if count == 0 {
-		return 0, 0, false
+		return 0, 0, false, ""
 	}
-	return count, time.Since(newest).Seconds(), true
+	return count, time.Since(newest).Seconds(), true, newestName
 }

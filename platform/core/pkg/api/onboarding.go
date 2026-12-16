@@ -78,8 +78,22 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 	hybrid := envSet("KUBONA_BACKUP_HYBRID_RECIPIENTS")
 	age := envSet("KUBONA_BACKUP_AGE_RECIPIENT")
 	plaintextAck := os.Getenv("KUBONA_BACKUP_PLAINTEXT_ACK") == "1"
-	backupCount, backupAge, backupOK := backupDirStatus(strings.TrimSpace(os.Getenv("KUBONA_BACKUP_DIR")))
+	backupCount, backupAge, backupOK, newestBackup := backupDirNewest(strings.TrimSpace(os.Getenv("KUBONA_BACKUP_DIR")))
+	encryptedArtifact := backupOK && (strings.HasSuffix(newestBackup, ".age") || strings.HasSuffix(newestBackup, ".kbenv"))
+	backupAgeText := "Newest artifact is " + time.Duration(backupAge*float64(time.Second)).Round(time.Second).String() + " old (" + strconv.Itoa(backupCount) + " artifact(s))."
 	switch {
+	case backupOK && encryptedArtifact:
+		format := "hybrid envelope (.kbenv)"
+		if strings.HasSuffix(newestBackup, ".age") {
+			format = "age (.age, legacy-readable)"
+		}
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "ok",
+			Detail: format + " artifact verified present: " + newestBackup + ". " + backupAgeText})
+	case backupOK && !encryptedArtifact:
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "warn",
+			Detail:      "Plaintext backup artifact present: " + newestBackup + ". " + backupAgeText,
+			Remediation: "Configure KUBONA_BACKUP_HYBRID_RECIPIENTS (preferred) or KUBONA_BACKUP_AGE_RECIPIENT and keep the explicit plaintext waiver only if intentional.",
+			Docs:        "docs/backup-restore.md"})
 	case hybrid:
 		detail := "Hybrid X25519+ML-KEM-768 backup recipient configured."
 		if backupOK {
