@@ -1,0 +1,70 @@
+{
+  "report": {
+    "report_version": 1,
+    "advisory_only": true,
+    "tool": {
+      "name": "kubona-crypto-audit",
+      "version": "0.1.0",
+      "policy_sha256": "abc123",
+      "cbom_sha256": "def456"
+    },
+    "input": {
+      "path": "/tmp/python-fixture",
+      "file_count": 1,
+      "content_sha256": "aa"
+    },
+    "summary": {
+      "critical": 0,
+      "high": 1,
+      "medium": 0,
+      "low": 0,
+      "info": 0,
+      "findings_total": 1,
+      "coverage_gaps": 0,
+      "scanned_files": 1
+    },
+    "cbom_diff": {
+      "discovered_algorithms": [
+        "Ed25519"
+      ],
+      "unregistered_in_cbom": []
+    },
+    "findings": [
+      {
+        "id": "CA-0001",
+        "rule_id": "CA003",
+        "rule": "signature.classical-only",
+        "severity": "high",
+        "location": {
+          "file": "app.py",
+          "line": 3
+        },
+        "evidence": "Ed25519PrivateKey",
+        "confidence": 0.9,
+        "remediation": "Dual-sign with Ed25519 + ML-DSA-65",
+        "policy_ref": "docs/crypto/CRYPTO_POLICY.md"
+      }
+    ],
+    "coverage_gaps": []
+  },
+  "report_canonical": "{\"advisory_only\":true,\"cbom_diff\":{\"discovered_algorithms\":[\"Ed25519\"],\"unregistered_in_cbom\":[]},\"coverage_gaps\":[],\"findings\":[{\"confidence\":0.9,\"evidence\":\"Ed25519PrivateKey\",\"id\":\"CA-0001\",\"location\":{\"file\":\"app.py\",\"line\":3},\"policy_ref\":\"docs/crypto/CRYPTO_POLICY.md\",\"remediation\":\"Dual-sign with Ed25519 + ML-DSA-65\",\"rule\":\"signature.classical-only\",\"rule_id\":\"CA003\",\"severity\":\"high\"}],\"input\":{\"content_sha256\":\"aa\",\"file_count\":1,\"path\":\"/tmp/python-fixture\"},\"report_version\":1,\"summary\":{\"coverage_gaps\":0,\"critical\":0,\"findings_total\":1,\"high\":1,\"info\":0,\"low\":0,\"medium\":0,\"scanned_files\":1},\"tool\":{\"cbom_sha256\":\"def456\",\"name\":\"kubona-crypto-audit\",\"policy_sha256\":\"abc123\",\"version\":\"0.1.0\"}}\n",
+  "signature": {
+    "v": 1,
+    "type": "kubona.signature",
+    "domain": "kubona:crypto-audit-report:v1",
+    "digest": "sha384:be41cd0ac2ec7d7de2b001933ec5e3d3ddbc61367f6e657253fe8d783dfac77bcb5ee4b89de9cf9c34e0f83da0b9dec0",
+    "alg": [
+      "Ed25519",
+      "ML-DSA-65"
+    ],
+    "kid": "python-cross-lang",
+    "sigs": {
+      "Ed25519": "H+04dg/EpkBvjSkFoJJe5XJZJ4qvzST0fbQAHMimROKlEwL4cebXbFue7a/8QeGauZroimZfJ3KDunm8qdqiAg==",
+      "ML-DSA-65": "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"
+    }
+  },
+  "signer": {
+    "ed25519_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+    "mldsa65_pubkey_hex": "10d9590958e058a8f015bcfc4e6c6d5b990f5f16048719976354156e9b46e02efa84332b74ad696a600b9b48e716a8a6df36f9cbf21428ef03cd366043ba03cc8aac6e13b3ebe16a7e22f2b0c8de0c6b2c4448f3fbc33aebc0cd9baec0751c66bb5323ec3274208f256d0becb682d1fcf2fe9d4963aa1f0cb2c6b21a544c7161b11455a44f7a1832b082919f6b3007447c1baf2b57a60662282192da2aacb0f39e0daeb28f7f6ba26aba42729b090b1c0c3259756bda2755d96749b766978b86e0867e793c6908b2d804efe9a2c36670554ebd8166505afe21b925c9646c4fc64272e5346e6748555886996725090b59732075a09d773d4dcbd8d6f17f26612f77bd21eb331c01fba8fc92a60a0e7782f042e0312846755cc0c59ac3985a95cbc7aa8922758401a1750b7a733cbae2b7530c35a573e237c0cb6bc0a28f793fae1a94aa6acb172ee6be59d6b6bc018cb5efd728f5535123ba40bb230213038cc1ca7377ca8ac30fc76a1fe6bc650ef873814433e2d0dc822686639c87f9f79dc8c2b54b1609dbc3799ab95bda41d249287ff1630627514dec17c48b4d32b47ec07b20685cc9a8c79bd73a5ab51965cccc35f675f73be324e1790dc9a2ce87c7f2ea6a75d96607fb521ff8df34cc0e0016bb2a1323b32c3b48b381c9b9cd0a8c3d84b5855174ef6598fdc0ec8fb2ca903468c56c9c3b1a888d32679d15cb6b2935f9435dcfd6306c5c1d3ee9cd3c58b4ee8ba2870b322d9cd3e6e16d22bb132ee28938ee118462a1611999ecb44b862442a492c80dad2b986433598b7529abac216abb5856074ea942356646a7c61e8d1d01cd28b02f9081347289e4c46c43a1e2fb56e816dfb70f6a7dff79e6dfe731761b2bc2c86e2b78efd7977b62b607d2b5e6d23a79eb964f0071aa10045e13674afd0ed27dcf5a0aeec42dde8e53251c77c18e8464a3bab95aabdb7efb25856063a54553a1688ef3138cf969490c0f39a4bbfcf4c99471f671b6f4d15b421c86fe74464f8b19ac40663d28dc4182606febdce23597b37aff2e032d28633b42172d964a2abbc82b7628ebec853b9c720706fd6dfa86962420f7dc6587f8e4f6df835ab70c95eb9f2fd76a4ea781345737d0d2812663d1ff9a5b273c253604587c46d0d3784b60c97d7db9d09ba2fd0a4fccc3b0d1276ca263a1e34dba2d637f9536d8b48c36fd1dc5695d39eaa8d2ef984fe68c422baf3e7ec9c6d4c8c16e58768bcb2d74fc02bae842bb4cfdf01c14fb1d52a4eb459435a32b8c673329634e793efeb5116b9081ddc827cb1a067d43d049f88cedf32bd4cd565eb53b32833212da6bbec5b23b183244294b416e69255b081a38ee81bec46a4fb8ce4b36cef91f0743d0d4e2934811cd8ce3d2a37e132e4aaaaf68aa2663642f5ef1f17c175f0b481bbded7ea1624189294f95b60951c174720029a7176d164a4500b3722c201a4cf85e9d155d7a95ef6d0d9a333cd0288b05bdf2326f4afa4c02f5ec193bd2f75fd7363d6f9c78b875b25a7dbe82065c73c43a523fd124f2c9043244cee68f93be7586dd1399c484c1c41ec5f2c2335920d31a4a037e7de74fcfbcb96a38e0186b57533124407840dff45923abc86810d50e8899bcbb7e5d99b45ea8ce9e5a2e3321d6114d5a1135f40a379079c645be51ab19f69df784020c9149ef3714cb474fccf10a0b28c52f74efc8bec3d7be070b414ddefa8738ecb146c40820c94985ff481c32c2d856eb2be8c9d5bcf74f678137170e4849a8027e15f79cdd989ffb034bfe6ced349a9a4e653e3b656f5e240352342046e18da159df09d90ec4500c931aeeb2ce6f7de57d5f5c2e8412b3365e4dfa60b7412c73b5c9f7fa5418c416960c4c8a95a9fdfbea0980589e04604be9b59ad1e0830fb0c6c6559ad5d38cff66ee9ac1785308ddd61b540914fa674708da31dffd24ce510844bc680836f89f3b39e8a48ec53ac42682704b0c81f1bb9d95b8cded6a74b6b60c94566082e66187820ffc7b9c56760aa8152ee9c78884971bac3d3f2de476276f479c4a660489fce2dd95ac5e018482ca995e861ff53b9e2956735ffdb8886bbfe8a80f2149016c8ca908c7b096aabe88be3113d073f0ecfd757a4571cd022e2b7bc857ff186899ee0fadd9a4a6b070cf2cfee332ed2f9b36b2d27c4706aac9764476f2ba58535e7e3a99a82c18e35297978e0f8c1de2ea076960246d57d6159f22f03da208398b2a2b4438a0dfac5aa6ea5c7578c0763fb637d5a8479437323d239a45d0d6bad59cbce142263f6e827f4636e949386928fe7636ccc1ac448d19a0e3c4379a16228eee49aede288c1902583a4d7371e39daea5870f4f1b0c850e993417455a93dd75746566889ded857bac18a810b1f4b783ed085ee4eabcba7f8b79e17cb2d4988e39f8fc0de78a0ce0f98c0724854195a337c7522f2b8683a1a884fb74f3053c5e86170d1e3298766219d2f1ade4287903f4238d95224fdc53b9e7979e2e32b0355deca43c0a56d1044958794524c48555adb9ca9fd5034ab609a5fac11a55579dfa4946c5a3824e45083b5110fbeeb8eacb17e15e2cb137f333b001e52840388acdff3ad2b772a000906ed42fd2dfd16101d13a6ed66cb347715a7b06d02eaff2807c8582e3d34fe40c25fa5be893ecfddccddeb458f769ec740b20b5cf65a27c94a7374b9be579c1237e53e4bb39df071b8f368714df669a9bf427f989e90bcc7489040d7a074f98f81bdeaeb12ab2"
+  }
+}

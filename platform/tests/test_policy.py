@@ -11,11 +11,11 @@ from kubona.security.policy import AGENT_RESEARCHER_SCOPES, PolicyEngine
 def _isolated_gw(tmp_path, sub: str, owner: str, scopes):
     """Gateway with an isolated identity registry + agent auth for `sub`."""
     reg = IdentityRegistry(path=str(tmp_path / f"identity-{sub}.json"))
-    pub_user, _ = create_identity()
+    pub_user, pem_user = create_identity()
     pub_agent, _ = create_identity()
     reg.register(owner, "user", pub_user)
     reg.register(sub, "agent", pub_agent, owner=owner)
-    reg.delegate(owner, sub, scopes=scopes)
+    reg.delegate(owner, sub, scopes=scopes, owner_private_key_pem=pem_user)
     gw = build_gateway()
     gw.policy = PolicyEngine(reg)
     gw.auth = _AgentAuth(sub)
@@ -43,11 +43,12 @@ def test_agent_scoped_to_submit_not_approve(tmp_path):
 
 def test_revocation_takes_effect_immediately(tmp_path):
     reg = IdentityRegistry(path=str(tmp_path / "identity-revoke.json"))
-    pub_user, _ = create_identity()
+    pub_user, pem_user = create_identity()
     pub_agent, _ = create_identity()
     reg.register("u", "user", pub_user)
     reg.register("agent-1", "agent", pub_agent, owner="u")
-    reg.delegate("u", "agent-1", scopes=("execution:submit", "execution:read"))
+    reg.delegate("u", "agent-1", scopes=("execution:submit", "execution:read"),
+                 owner_private_key_pem=pem_user)
 
     gw = build_gateway()
     gw.policy = PolicyEngine(reg)

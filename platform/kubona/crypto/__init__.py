@@ -20,7 +20,7 @@ from .kem import (
 from .sign import (
     generate_ed25519, ed25519_from_seed, generate_mldsa65, mldsa65_from_seed,
     signature_message, sign_dual, verify_dual, verify_dual_raw, verify_legacy_ed25519,
-    sign_ed25519,
+    sign_ed25519, derive_mldsa65_from_ed25519_seed,
 )
 from .merkle import (
     TransparencyLog, Checkpoint, verify_inclusion, verify_consistency,
@@ -43,7 +43,7 @@ __all__ = [
     "envelope_signing_bytes",
     "generate_ed25519", "ed25519_from_seed", "generate_mldsa65", "mldsa65_from_seed",
     "signature_message", "sign_dual", "verify_dual", "verify_dual_raw", "verify_legacy_ed25519",
-    "sign_ed25519", "TransparencyLog", "Checkpoint",
+    "sign_ed25519", "derive_mldsa65_from_ed25519_seed", "TransparencyLog", "Checkpoint",
     "verify_inclusion", "verify_consistency", "verify_checkpoint",
     "Keyring", "KeyRecord",
     "SEALED_V2_PREFIX", "seal_secret_string", "open_secret_string", "is_sealed_secret",

@@ -5,15 +5,15 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 
 | Metric | Value | Source |
 |---|---:|---|
-| HTTP route patterns (Go API) | 197 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
-| OpenAPI paths | 231 | generated `platform/contracts/console-openapi.json` |
-| OpenAPI operations | 277 | method+path operations in the generated document |
+| HTTP route patterns (Go API) | 200 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
+| OpenAPI paths | 234 | generated `platform/contracts/console-openapi.json` |
+| OpenAPI operations | 280 | method+path operations in the generated document |
 | Go packages | 57 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1485 | top-level `func Test...` in `*_test.go` |
+| Go test functions | 1488 | top-level `func Test...` in `*_test.go` |
 | Python test files (tests/) | 256 | `test_*.py` under `platform/tests` |
 | Bridge test files | 10 | `test_*.py` under `platform/bridge` |
-| Console test files | 231 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 1293 | `it(` / `test(` declarations in console test files |
+| Console test files | 234 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
+| Console test cases | 1303 | `it(` / `test(` declarations in console test files |
 | Rust tests | 36 | `#[test]` attributes under `platform/crates` |
 | MCP servers | 9 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 67 | reviewed `platform/contracts/mcp-catalog.json` |

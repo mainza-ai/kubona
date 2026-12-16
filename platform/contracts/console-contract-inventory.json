@@ -53,6 +53,8 @@
     "codesign.verified",
     "context.restart_drill",
     "cost.summary",
+    "crypto.audit.reports",
+    "crypto.posture",
     "discovery",
     "discovery.plan",
     "discovery.run",
@@ -163,6 +165,7 @@
     "obligations.close",
     "obligations.open",
     "observations.detail",
+    "onboarding.checklist",
     "ops.lab_worker",
     "ops.science",
     "plans.create",
@@ -301,6 +304,8 @@
     "codesign.verified",
     "context.restart_drill",
     "cost.summary",
+    "crypto.audit.reports",
+    "crypto.posture",
     "discovery",
     "discovery.plan",
     "discovery.run",
@@ -411,6 +416,7 @@
     "obligations.close",
     "obligations.open",
     "observations.detail",
+    "onboarding.checklist",
     "ops.lab_worker",
     "ops.science",
     "plans.create",
@@ -936,6 +942,18 @@
       "contract": "cost.summary"
     },
     {
+      "function": "fetchCryptoAuditReports",
+      "path": "/api/crypto/audit/reports",
+      "method": "GET",
+      "contract": "crypto.audit.reports"
+    },
+    {
+      "function": "fetchCryptoPolicyPosture",
+      "path": "/api/crypto/policy",
+      "method": "GET",
+      "contract": "crypto.posture"
+    },
+    {
       "function": "fetchCustomAgents",
       "path": "/api/agents/custom",
       "method": "GET",
@@ -1186,6 +1204,12 @@
       "path": "/api/observatory/lens",
       "method": "GET",
       "contract": "lens.status"
+    },
+    {
+      "function": "fetchOnboardingChecklist",
+      "path": "/api/onboarding/checklist",
+      "method": "GET",
+      "contract": "onboarding.checklist"
     },
     {
       "function": "fetchOpenObligations",

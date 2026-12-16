@@ -1473,6 +1473,65 @@ export type VaultLeasesList = {
   "leases": unknown[];
 };
 
+export type OnboardingChecklist = {
+  "ok": boolean;
+  "launch_ready": boolean;
+  "items": {
+  "id": string;
+  "label": string;
+  "status": string;
+  "detail": string;
+  "remediation": string;
+  "docs": string;
+}[];
+  "counts": {
+  "ok": number;
+  "warn": number;
+  "action_required": number;
+};
+  "lab_mode": {
+  "single_lab_declared": boolean;
+  "single_lab_effective": boolean;
+};
+};
+
+export type CryptoPosture = {
+  "ok": boolean;
+  "policy": {
+  "v": number;
+  "type": string;
+  "policy_path": string;
+  "policy_sha256": string;
+  "approved": Record<string, unknown>;
+  "forbidden": string[];
+  "metadata_required": string[];
+  "migration_targets": Record<string, unknown>;
+};
+  "cbom": {
+  "available": boolean;
+  "error": string;
+  "bom_format": string;
+  "spec_version": string;
+  "serial_number": string;
+  "component_count": number;
+  "quantum_status": Record<string, unknown>;
+  "asset_types": Record<string, unknown>;
+  "assets": {
+  "name": string;
+  "ref": string;
+  "asset_type": string;
+  "primitive": string;
+  "quantum_status": string;
+}[];
+};
+};
+
+export type CryptoAuditReports = {
+  "ok": boolean;
+  "reports": unknown[];
+  "latest"?: unknown;
+};
+
 export type OpsScience = Record<string, unknown>;
 
 export type TenantsAgenticDefault = {
@@ -1825,6 +1884,8 @@ export type ApiOperationResponse = {
   fetchCodesignRuns: CodesignRuns;
   fetchCodesignVerified: CodesignVerified;
   fetchCostSummary: CostSummary;
+  fetchCryptoAuditReports: CryptoAuditReports;
+  fetchCryptoPolicyPosture: CryptoPosture;
   fetchCustomAgents: AgentsCustom;
   fetchEpistemics: Epistemics;
   fetchEventsResult: EventsList;
@@ -1867,6 +1928,7 @@ export type ApiOperationResponse = {
   fetchNotificationPreferences: NotificationsPreferences;
   fetchNotifications: NotificationsList;
   fetchObservatoryLensStatus: LensStatus;
+  fetchOnboardingChecklist: OnboardingChecklist;
   fetchOpenObligations: ObligationsOpen;
   fetchPlans: PlansList;
   fetchPredictionHistory: VaultHistory;
@@ -2108,6 +2170,8 @@ export const API_OPERATIONS = {
   fetchCodesignRuns: { method: "get", path: "/api/codesign/runs", response: "codesign.runs" },
   fetchCodesignVerified: { method: "get", path: "/api/codesign/verified", response: "codesign.verified" },
   fetchCostSummary: { method: "get", path: "/api/cost/summary", response: "cost.summary" },
+  fetchCryptoAuditReports: { method: "get", path: "/api/crypto/audit/reports", response: "crypto.audit.reports" },
+  fetchCryptoPolicyPosture: { method: "get", path: "/api/crypto/policy", response: "crypto.posture" },
   fetchCustomAgents: { method: "get", path: "/api/agents/custom", response: "agents.custom" },
   fetchEpistemics: { method: "get", path: "/api/epistemics", response: "epistemics" },
   fetchEventsResult: { method: "get", path: "/api/events", response: "events.list" },
@@ -2150,6 +2214,7 @@ export const API_OPERATIONS = {
   fetchNotificationPreferences: { method: "get", path: "/api/notifications/preferences", response: "notifications.preferences" },
   fetchNotifications: { method: "get", path: "/api/notifications", response: "notifications.list" },
   fetchObservatoryLensStatus: { method: "get", path: "/api/observatory/lens", response: "lens.status" },
+  fetchOnboardingChecklist: { method: "get", path: "/api/onboarding/checklist", response: "onboarding.checklist" },
   fetchOpenObligations: { method: "get", path: "/api/obligations/open", response: "obligations.open" },
   fetchPlans: { method: "get", path: "/api/sessions/{sessionId}/plans", response: "plans.list" },
   fetchPredictionHistory: { method: "get", path: "/api/vault/predictions/history", response: "vault.history" },

@@ -67,6 +67,7 @@ import (
 type Server struct {
 	httpMetrics   *httpMetrics
 	ledger        *ledger.Ledger
+	cryptoAuditMu sync.Mutex
 	labWorkerMu   sync.RWMutex
 	labWorker     *labworker.Worker
 	sessionMgr    *session.Manager
@@ -801,6 +802,9 @@ func (s *Server) registerRoutes() {
 	s.route("/api/fleet/calibration/refresh", s.requireBearer(s.handleCalibrationRefresh))
 	s.route("/api/radar", s.handleRadar)
 	s.route("/api/ledger/verify", s.requireBearer(s.handleLedgerVerify))
+	s.route("/api/onboarding/checklist", s.handleOnboardingChecklist)
+	s.route("/api/crypto/policy", s.handleCryptoPolicy)
+	s.route("/api/crypto/audit/reports", s.requireBearer(s.handleCryptoAuditReports))
 	s.route("/api/mandates/sign", s.requireBearer(s.handleMandateSign))
 	// Mandate verification is bearer-gated (2026-10-26 audit): the handler
 	// appends a ledger event + obligation, so the old "no state change"

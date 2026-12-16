@@ -8,6 +8,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.hazmat.primitives.asymmetric.mldsa import (
     MLDSA65PrivateKey, MLDSA65PublicKey,
 )
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from .suite import (
     ALG_ED25519, ALG_MLDSA65, b64, b64d, hash_sha384_domain, hexs,
@@ -32,6 +34,24 @@ def generate_mldsa65() -> tuple[MLDSA65PrivateKey, MLDSA65PublicKey]:
 
 def mldsa65_from_seed(seed: bytes) -> MLDSA65PrivateKey:
     return MLDSA65PrivateKey.from_seed_bytes(seed)
+
+
+def derive_mldsa65_from_ed25519_seed(seed: bytes, info: str = "ledger-dual-signing") -> MLDSA65PrivateKey:
+    """Deterministically derive an independent ML-DSA-65 key from an Ed25519
+    seed using HKDF-SHA384 with domain separation (matches Go facade derivation
+    when ``info == "ledger-dual-signing"``). The derived key is protocol-scoped
+    and never reused for a different purpose unless ``info`` says so."""
+    if len(seed) != 32:
+        raise ValueError("crypto: Ed25519 seed must be 32 bytes")
+    if not isinstance(info, str) or not info or len(info.encode("utf-8")) > 64:
+        raise ValueError("crypto: derivation info must be a non-empty <=64-byte label")
+    ml_seed = HKDF(
+        algorithm=hashes.SHA384(),
+        length=32,
+        salt=b"kubona-mldsa65-key-v1",
+        info=info.encode("utf-8"),
+    ).derive(seed)
+    return mldsa65_from_seed(ml_seed)
 
 
 def signature_message(domain: str, payload: bytes) -> bytes:

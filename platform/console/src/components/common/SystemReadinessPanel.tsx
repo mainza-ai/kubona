@@ -14,6 +14,8 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
+import { CryptoAuditPanel } from '@/components/common/CryptoAuditPanel';
+import { OnboardingChecklistPanel } from '@/components/common/OnboardingChecklistPanel';
 
 export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null }) {
   const [caps, setCaps] = useState<CapabilitiesPayload | null>(null);
@@ -229,6 +231,8 @@ export function SystemReadinessPanel({ sessionId }: { sessionId?: string | null 
       </div>
 
       {error && <p role="alert" className="text-[12px] text-danger-ink">{error}</p>}
+      <OnboardingChecklistPanel />
+      <CryptoAuditPanel />
       <ConfirmDialog
         open={confirmDrill}
         title="Run the 10-checkpoint restart drill?"

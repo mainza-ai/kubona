@@ -8243,3 +8243,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 ## [2026-12-16] decision | crypto audit MCP surface + TLS downgrade telemetry + TLS proxy
 - Added read-only advisory `crypto_audit` MCP server (3 tools; catalog now 9 servers / 67 tools, policy scoped `crypto:read`).
 - Added Go outbound TLS downgrade telemetry (`pkg/egress`) wired into alerts/publish/OpenBao/LLM/Atlas clients and optional digest-pinned `tls-proxy` compose profile (Caddy TLS 1.3).
+
+## [2026-12-16] decision | signed Python delegations + crypto audit console/API/onboarding
+- Identity delegations and spend mandates are dual-signed (Ed25519 + derived ML-DSA-65) with tamper rejection and legacy migration; unsigned delegation records never authorize.
+- Added `GET /api/crypto/policy`, bearer `GET/POST /api/crypto/audit/reports` (cross-language dual-signature verification, signed `crypto_audit_report` ledger event), Console crypto posture panel, CLI `--upload-url`, and `GET /api/onboarding/checklist` + first-boot checklist panel.

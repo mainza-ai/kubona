@@ -113,3 +113,81 @@ def test_mcp_crypto_audit_tools_advisory_and_verified(tmp_path):
                                      ml_pub.public_bytes_raw().hex())
     assert bad["ok"] is False and bad["verified"] is False
     assert crypto_audit.scan_repo("")["ok"] is False
+
+
+def test_cli_upload_signs_and_posts_to_loopback(tmp_path):
+    import http.server
+    import os
+    import subprocess
+    import sys
+    import threading
+    from pathlib import Path
+    from kubona.crypto import verify_dual_raw
+
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / "app.py").write_text("verify = False\n")
+    ed_priv, _ = generate_ed25519()
+    ml_priv, _ = generate_mldsa65()
+    (tmp_path / "ed.seed").write_bytes(ed_priv.private_bytes_raw())
+    (tmp_path / "ml.seed").write_bytes(ml_priv.private_bytes_raw())
+    captured = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            captured["path"] = self.path
+            captured["auth"] = self.headers.get("Authorization")
+            captured["body"] = json.loads(self.rfile.read(length).decode("utf-8"))
+            self.send_response(201)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "ok": True, "ledger_event": 7,
+                "report": {"report_id": "car_test", "signature_verified": True,
+                           "ledger_event_id": 7},
+            }).encode())
+
+        def log_message(self, *args):
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        script = Path(__file__).resolve().parents[2] / "scripts" / "crypto-audit-agent.py"
+        out_file = tmp_path / "report.json"
+        env = dict(os.environ)
+        env["KUBONA_API_TOKEN"] = "cli-upload-token"
+        proc = subprocess.run(
+            [sys.executable, str(script), "--path", str(tmp_path / "repo"),
+             "--out", str(out_file), "--ed25519-seed-file", str(tmp_path / "ed.seed"),
+             "--mldsa-seed-file", str(tmp_path / "ml.seed"), "--kid", "cli-auditor",
+             "--upload-url", f"http://127.0.0.1:{server.server_port}/api/crypto/audit/reports"],
+            capture_output=True, text=True, env=env, timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "uploaded report_id=car_test signature_verified=True" in proc.stdout
+        assert "cli-upload-token" not in proc.stdout
+        assert captured["path"] == "/api/crypto/audit/reports"
+        assert captured["auth"] == "Bearer cli-upload-token"
+        body = captured["body"]
+        canonical = body["report_canonical"].encode("utf-8")
+        assert canonical.endswith(b"\n")
+        assert json.loads(canonical) == body["report"]
+        verify_dual_raw(
+            body["signature"], canonical,
+            bytes.fromhex(body["signer"]["ed25519_pubkey_hex"]),
+            bytes.fromhex(body["signer"]["mldsa65_pubkey_hex"]),
+        )
+        # Plaintext upload to a non-loopback host is refused before any socket opens.
+        refused = subprocess.run(
+            [sys.executable, str(script), "--path", str(tmp_path / "repo"),
+             "--out", str(tmp_path / "r2.json"),
+             "--upload-url", "http://example.com/api/crypto/audit/reports"],
+            capture_output=True, text=True, env=env, timeout=60,
+        )
+        assert refused.returncode != 0
+        assert "plaintext http only for loopback" in refused.stderr
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -69,7 +69,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > ⚑ Update (2026-12-13): the **170-item production-completion program** is
 > closed or explicitly deferred. Wave J closed all **13 partial items** with
 > code and acceptance tests (M3 CDR/ISA, durable lab worker, claim summary
-> schema **32**, gate pickers, multi-output truth tables, settled-job evidence,
+> schema **33**, gate pickers, multi-output truth tables, settled-job evidence,
 > measured EIG, shared DAG/QEC specs/Lab Knowledge writes, multi-atom geometry
 > and QEC LER terrain, tribunal rounds, circuit preview/server defaults, catalog
 > confirmation, fleet N/A cards). A first authenticated live browser audit on
@@ -82,7 +82,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > **193** routes, **221** OpenAPI paths / **264** operations, **55** Go packages
 > / **1,445** Go tests, **252** Python test files, **227** console test files /
 > **1,267** cases, **36** Rust tests, **8** MCP servers / **64** tools, **208**
-> wiki pages; ledger schema **32**. Full record:
+> wiki pages; ledger schema **33**. Full record:
 > [[production-completion-and-live-audit-2026-12-13]].
 >
 > ⚑ Update (2026-12-14, `151f6710`): two major verification and hardening milestones

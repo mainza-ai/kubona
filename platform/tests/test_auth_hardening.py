@@ -51,17 +51,16 @@ def test_dev_auth_refuses_in_production(monkeypatch):
 
 
 def test_revoked_agent_denied_despite_token_scopes(tmp_path):
-    from kubona.identity import IdentityRegistry
+    from kubona.identity import IdentityRegistry, create_identity
     from kubona.security.policy import PolicyEngine
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives import serialization as ser
 
-    k = lambda: Ed25519PrivateKey.generate().public_key().public_bytes(
-        ser.Encoding.Raw, ser.PublicFormat.Raw).hex()
+    pub_user, pem_user = create_identity()
+    pub_agent, _ = create_identity()
     reg = IdentityRegistry(path=str(tmp_path / "id.json"))
-    reg.register("user-1", "user", k())
-    reg.register("agent-1", "agent", k(), owner="user-1")
-    reg.delegate("user-1", "agent-1", scopes=("execution:submit",))
+    reg.register("user-1", "user", pub_user)
+    reg.register("agent-1", "agent", pub_agent, owner="user-1")
+    reg.delegate("user-1", "agent-1", scopes=("execution:submit",),
+                 owner_private_key_pem=pem_user)
     engine = PolicyEngine(reg)
     agent = Principal(sub="agent-1", role="agent", scopes=("execution:submit",))
     assert engine.decide(agent, "execution/submit_job").allowed is True

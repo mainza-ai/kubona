@@ -76,4 +76,13 @@ documented in `docs/local-deployment.md`.
 runs a deterministic, read-only scanner, diffs discovered algorithms against
 the tracked CBOM, redacts secret-shaped evidence, and can dual-sign the report
 (Ed25519 + ML-DSA-65) from 32-byte seed files. It is advisory only: it never
-edits or executes the scanned tree and makes no network requests.
+edits or executes the scanned tree and makes no network requests. Pass
+`--upload-url` (loopback HTTP or HTTPS; requires `$KUBONA_API_TOKEN`) to post
+the report to `POST /api/crypto/audit/reports` for server-side signature
+verification, ledger sealing (`crypto_audit_report`), and Console display
+(Settings → Readiness → Crypto policy & advisory audit posture). See
+[`crypto-audit-agent.md`](crypto-audit-agent.md).
+- Identity delegations and spend mandates are dual-signed (Ed25519 + derived
+  ML-DSA-65) and verified on every load/use; legacy Ed25519-only spend mandates
+  are upgraded on read, and unsigned/legacy identity delegations remain
+  readable but never authorize access until re-delegated with the owner key.

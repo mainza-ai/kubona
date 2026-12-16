@@ -23,9 +23,12 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from nacl.exceptions import BadSignatureError
-from nacl.signing import SigningKey, VerifyKey
+from nacl.signing import SigningKey
 
 from kubona.config import atomic_write_text, state_path
+from kubona.crypto import (
+    derive_mldsa65_from_ed25519_seed, ed25519_from_seed, sign_dual, verify_dual_raw,
+)
 
 
 class DelegationError(ValueError):
@@ -65,6 +68,10 @@ class SpendMandate:
     expires_at: str  # RFC3339 UTC
     public_key_hex: str
     signature: str
+    alg: str = ""
+    kid: str = ""
+    mldsa_pubkey_hex: str = ""
+    dual_signature: Optional[dict] = None
 
     def remaining(self) -> float:
         return max(0.0, self.budget_ceiling_usd - self.spent_usd)
@@ -86,7 +93,13 @@ class SpendDelegationManager:
                 "SpendDelegationManager requires a 32-byte Ed25519 signing key: "
                 "unsigned delegation never mints"
             )
-        self._key = SigningKey(bytes(signing_key))
+        self._seed = bytes(signing_key)
+        self._key = SigningKey(self._seed)
+        self._ed_priv = ed25519_from_seed(self._seed)
+        self._ml_priv = derive_mldsa65_from_ed25519_seed(self._seed, "spend-delegation-v1")
+        self._ml_pub_hex = self._ml_priv.public_key().public_bytes_raw().hex()
+        self._kid = "ed25519:" + self._key.verify_key.encode().hex()[:16]
+        self._domain = "kubona:spend-mandate:v1"
         self._mandates: Dict[str, SpendMandate] = {}
         self._revoked: set[str] = set()
         self._lock = threading.Lock()
@@ -114,29 +127,26 @@ class SpendDelegationManager:
             # self-declared public key is not a trust anchor).
             if m.public_key_hex.lower() != self.public_key_hex.lower():
                 continue
-            ok_full = self._verify_with_manager_key(
-                m.signature, self._payload(
-                    m.mandate_id, m.tenant_id, m.agent_id,
-                    m.budget_ceiling_usd, m.spent_usd,
-                    m.parent_mandate_id, m.expires_at
-                )
-            )
-            if not ok_full:
-                # Legacy payload (no spent/parent fields): migrate by
-                # re-signing the current full row under this manager key.
-                if not self._verify_with_manager_key(
-                    m.signature, self._legacy_payload(
+            full_payload = self._payload(
+                m.mandate_id, m.tenant_id, m.agent_id,
+                m.budget_ceiling_usd, m.spent_usd,
+                m.parent_mandate_id, m.expires_at)
+            if self._verify_dual(m):
+                self._mandates[m.mandate_id] = m
+                continue
+            # Migration path for pre-dual rows: a valid legacy Ed25519
+            # signature over either the full or original short payload is
+            # upgraded to a dual-signed row under this manager's key.
+            if not self._verify_with_manager_key(m.signature, full_payload) and not (
+                self._verify_with_manager_key(
+                    m.signature,
+                    self._legacy_payload(
                         m.mandate_id, m.tenant_id, m.agent_id,
-                        m.budget_ceiling_usd, m.expires_at
-                    )
-                ):
-                    continue
-                m.signature = self._sign(self._payload(
-                    m.mandate_id, m.tenant_id, m.agent_id,
-                    m.budget_ceiling_usd, m.spent_usd,
-                    m.parent_mandate_id, m.expires_at
-                ))
-                migrated = True
+                        m.budget_ceiling_usd, m.expires_at))
+            ):
+                continue
+            self._apply_signature(m)
+            migrated = True
             self._mandates[m.mandate_id] = m
         if migrated:
             self._save()
@@ -170,6 +180,40 @@ class SpendDelegationManager:
     def _sign(self, payload: bytes) -> str:
         return self._key.sign(payload).signature.hex()
 
+    def _mandate_payload(self, m: SpendMandate) -> bytes:
+        return self._payload(
+            m.mandate_id, m.tenant_id, m.agent_id,
+            m.budget_ceiling_usd, m.spent_usd,
+            m.parent_mandate_id, m.expires_at)
+
+    def _apply_signature(self, m: SpendMandate) -> None:
+        """Sign every authority field with Ed25519+ML-DSA-65 dual envelope
+        plus preserve the legacy Ed25519 signature field."""
+        payload = self._mandate_payload(m)
+        m.signature = self._sign(payload)
+        m.alg = "Ed25519+ML-DSA-65"
+        m.kid = self._kid
+        m.mldsa_pubkey_hex = self._ml_pub_hex
+        m.dual_signature = sign_dual(
+            self._domain, payload, self._kid, self._ed_priv, self._ml_priv)
+
+    def _verify_dual(self, m: SpendMandate) -> bool:
+        if m.alg != "Ed25519+ML-DSA-65" or m.kid != self._kid:
+            return False
+        if m.mldsa_pubkey_hex.lower() != self._ml_pub_hex.lower():
+            return False
+        env = m.dual_signature
+        if not isinstance(env, dict):
+            return False
+        try:
+            verify_dual_raw(
+                env, self._mandate_payload(m),
+                self._key.verify_key.encode(),
+                bytes.fromhex(m.mldsa_pubkey_hex))
+            return True
+        except (ValueError, KeyError, TypeError):
+            return False
+
     def verify(self, mandate_id: str) -> SpendMandate:
         """Re-verify signature + expiry + revocation. Anything unverifiable
         raises: readers never trust a stored row on faith."""
@@ -182,13 +226,8 @@ class SpendDelegationManager:
             raise DelegationError(f"mandate {mandate_id} expired at {m.expires_at}")
         if m.public_key_hex.lower() != self.public_key_hex.lower():
             raise DelegationError(f"mandate {mandate_id} signer is not this manager's key")
-        if not self._verify_with_manager_key(
-            m.signature,
-            self._payload(m.mandate_id, m.tenant_id, m.agent_id,
-                          m.budget_ceiling_usd, m.spent_usd,
-                          m.parent_mandate_id, m.expires_at),
-        ):
-            raise DelegationError(f"mandate {mandate_id} signature invalid")
+        if not self._verify_dual(m):
+            raise DelegationError(f"mandate {mandate_id} dual signature invalid")
         return m
 
     def create_root_mandate(
@@ -202,7 +241,6 @@ class SpendDelegationManager:
         _check_ttl(ttl_seconds)
         mid = f"mandate-{uuid.uuid4().hex[:12]}"
         exp = _rfc3339_now_plus(ttl_seconds)
-        sig = self._sign(self._payload(mid, tenant_id, agent_id, ceiling, 0.0, None, exp))
         m = SpendMandate(
             mandate_id=mid,
             tenant_id=tenant_id,
@@ -212,8 +250,9 @@ class SpendDelegationManager:
             parent_mandate_id=None,
             expires_at=exp,
             public_key_hex=self.public_key_hex,
-            signature=sig,
+            signature="",
         )
+        self._apply_signature(m)
         with self._lock:
             self._mandates[mid] = m
             self._save()
@@ -247,7 +286,6 @@ class SpendDelegationManager:
             parent_exp = datetime.fromisoformat(parent.expires_at.replace("Z", "+00:00"))
             child_exp_dt = datetime.fromtimestamp(time.time() + ttl_seconds, tz=timezone.utc)
             exp = min(parent_exp, child_exp_dt).strftime("%Y-%m-%dT%H:%M:%SZ")
-            sig = self._sign(self._payload(cid, parent.tenant_id, child_agent_id, child_ceiling, 0.0, parent_mandate_id, exp))
             child = SpendMandate(
                 mandate_id=cid,
                 tenant_id=parent.tenant_id,
@@ -257,8 +295,9 @@ class SpendDelegationManager:
                 parent_mandate_id=parent_mandate_id,
                 expires_at=exp,
                 public_key_hex=self.public_key_hex,
-                signature=sig,
+                signature="",
             )
+            self._apply_signature(child)
             self._mandates[cid] = child
             self._save()
             return child
@@ -293,10 +332,7 @@ class SpendDelegationManager:
             # Re-sign every touched row so spent_usd is cryptographically
             # bound (tampering spent/parent in the JSON now breaks verify).
             for row in touched:
-                row.signature = self._sign(self._payload(
-                    row.mandate_id, row.tenant_id, row.agent_id,
-                    row.budget_ceiling_usd, row.spent_usd,
-                    row.parent_mandate_id, row.expires_at))
+                self._apply_signature(row)
             self._save()
             return m.spent_usd
 

@@ -2637,6 +2637,46 @@
         }
       }
     },
+    "/api/crypto/audit/reports": {
+      "get": {
+        "operationId": "fetchCryptoAuditReports",
+        "tags": [
+          "crypto"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: crypto.audit.reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crypto.audit.reports"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crypto/policy": {
+      "get": {
+        "operationId": "fetchCryptoPolicyPosture",
+        "tags": [
+          "crypto"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: crypto.posture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crypto.posture"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/epistemics": {
       "get": {
         "operationId": "fetchEpistemics",
@@ -3558,6 +3598,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/lens.request"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/onboarding/checklist": {
+      "get": {
+        "operationId": "fetchOnboardingChecklist",
+        "tags": [
+          "onboarding"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: onboarding.checklist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/onboarding.checklist"
                 }
               }
             }
@@ -11876,6 +11936,245 @@
             "type": "array",
             "items": {}
           }
+        }
+      },
+      "onboarding.checklist": {
+        "type": "object",
+        "required": [
+          "ok",
+          "launch_ready",
+          "items",
+          "counts",
+          "lab_mode"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "launch_ready": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "label",
+                "status",
+                "detail",
+                "remediation",
+                "docs"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "remediation": {
+                  "type": "string"
+                },
+                "docs": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "counts": {
+            "type": "object",
+            "required": [
+              "ok",
+              "warn",
+              "action_required"
+            ],
+            "properties": {
+              "ok": {
+                "type": "number"
+              },
+              "warn": {
+                "type": "number"
+              },
+              "action_required": {
+                "type": "number"
+              }
+            }
+          },
+          "lab_mode": {
+            "type": "object",
+            "required": [
+              "single_lab_declared",
+              "single_lab_effective"
+            ],
+            "properties": {
+              "single_lab_declared": {
+                "type": "boolean"
+              },
+              "single_lab_effective": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "crypto.posture": {
+        "type": "object",
+        "required": [
+          "ok",
+          "policy",
+          "cbom"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "policy": {
+            "type": "object",
+            "required": [
+              "v",
+              "type",
+              "policy_path",
+              "policy_sha256",
+              "approved",
+              "forbidden",
+              "metadata_required",
+              "migration_targets"
+            ],
+            "properties": {
+              "v": {
+                "type": "number"
+              },
+              "type": {
+                "type": "string"
+              },
+              "policy_path": {
+                "type": "string"
+              },
+              "policy_sha256": {
+                "type": "string"
+              },
+              "approved": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "forbidden": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "metadata_required": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "migration_targets": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              }
+            }
+          },
+          "cbom": {
+            "type": "object",
+            "required": [
+              "available",
+              "error",
+              "bom_format",
+              "spec_version",
+              "serial_number",
+              "component_count",
+              "quantum_status",
+              "asset_types",
+              "assets"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": "string"
+              },
+              "bom_format": {
+                "type": "string"
+              },
+              "spec_version": {
+                "type": "string"
+              },
+              "serial_number": {
+                "type": "string"
+              },
+              "component_count": {
+                "type": "number"
+              },
+              "quantum_status": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "asset_types": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "assets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "ref",
+                    "asset_type",
+                    "primitive",
+                    "quantum_status"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "asset_type": {
+                      "type": "string"
+                    },
+                    "primitive": {
+                      "type": "string"
+                    },
+                    "quantum_status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "crypto.audit.reports": {
+        "type": "object",
+        "required": [
+          "ok",
+          "reports"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "reports": {
+            "type": "array",
+            "items": {}
+          },
+          "latest": {}
         }
       },
       "ops.science": {

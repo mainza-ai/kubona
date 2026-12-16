@@ -29,6 +29,7 @@ released, and verified — not the history of how it got there.
 | [`backup-restore.md`](backup-restore.md) | Ledger backup, verification, restore drills, scheduled `backup` profile, encryption posture/waiver |
 | [`crypto/CRYPTO_POLICY.md`](crypto/CRYPTO_POLICY.md) | Adopted cryptographic policy: facades, hybrid TLS/envelopes, dual signatures, key custody, deprecation schedule |
 | [`crypto/README.md`](crypto/README.md) | Crypto facade overview, CBOM/TLS/vector gates, advisory crypto audit agent, provider TLS matrix |
+| [`crypto/crypto-audit-agent.md`](crypto/crypto-audit-agent.md) | Advisory crypto audit agent: scanner/CLI/MCP/API/console panel, signed-report upload, safety limits |
 | [`image-size-budget.md`](image-size-budget.md) | Measured prod image sizes and hard size budgets (bridge compute stack, kubonad, console) |
 | [`openbao-production.md`](openbao-production.md) | Opt-in production OpenBao profile (`--profile openbao`): embedded PebbleDB storage, init/unseal, AppRole, KV-v2 leases, loopback/TLS posture |
 | [`release.md`](release.md) | Signed-tag release flow (tag signature verified), GHCR images, OCI labels, cosign/SBOM verification, dry run |
@@ -46,7 +47,7 @@ released, and verified — not the history of how it got there.
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
 | [`ibm-hardware-readiness.md`](ibm-hardware-readiness.md) | IBM Heron hardware rail (`IBM-01`–`IBM-20`): zero-spend live status & ISA preflight, deferred polling, `qec_hardware`, PAYG/Open billing & quota guards, `FakeMarrakesh` CI |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
-| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **32**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
+| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **33**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 | [`workbench-mission-control-audit-2026-12-03.md`](workbench-mission-control-audit-2026-12-03.md) | Workbench card-vs-run counts, Mission Control experiment ImportError, deterministic PDF.js preview, latent ML/Lacuna imports, oMLX `oQ8` default; G-01…G-14 implementation plan |
 | [`kubona-ultimate-enhancement-plan-2026-12-04.md`](kubona-ultimate-enhancement-plan-2026-12-04.md) | Fresh full-core audit at `c3a95a84` + Althea synthesis: verified trust-signal defects, stage map, P0–P7 plan, statistical/novelty/closed-loop plan, visual UI/UX redesign, external benchmarks |
 | [`kubona-ultimate-plan-checklist-2026-12-04.md`](kubona-ultimate-plan-checklist-2026-12-04.md) | Checkbox execution board for P0–P7 with acceptance tests and operator decisions |

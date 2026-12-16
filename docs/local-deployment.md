@@ -42,6 +42,14 @@ curl -fsS http://127.0.0.1:8080/api/health
 open http://localhost:3000   # macOS; xdg-open on Linux
 ```
 
+Open **Settings → Readiness** in the console for the **First-boot go-live
+checklist** (also `GET /api/onboarding/checklist`): it reports live status for
+the API token, secret sealing key, reviewer key, runtime rate card, encrypted
+backup recipient/freshness, optional OpenBao broker, optional sandbox sidecar,
+and single/multi-lab posture. It never returns secret values. The same panel
+hosts the **Crypto policy & advisory audit posture** view (tracked policy pack,
+CBOM breakdown, latest uploaded audit findings, signed-report status).
+
 `docker compose --env-file .env` is deliberate: the compose file lives under
 `platform/docker/`, so Compose's automatic `.env` lookup is not the repo root.
 
@@ -167,8 +175,11 @@ scripts/reset-compose-state.sh --yes           # archive + reset
 It takes a verified SQLite backup, copies the whole state volume to a new
 archive volume, then removes only `kubona.db{,-wal,-shm}` and restarts. It
 preserves the backup volume, `pqc_recipient_key.bin`, contracts, models, and
-evals. **The DB holds sessions, labs, sealed provider keys, claims, and
-campaigns**; export the publication evidence first
+evals. **Demo/inherited data:** an upgraded volume may contain demonstration or
+multi-lab sessions. The Reset path below archives the whole state volume and
+starts from a clean ledger without deleting the archive; export publication
+evidence first if needed. **The DB holds sessions, labs, sealed provider keys,
+claims, and campaigns**; export the publication evidence first
 (`kubonad manuscript-export`) and re-enter sealed keys after the reset.
 
 The manual equivalent follows.
@@ -522,6 +533,15 @@ restore a backup over a running daemon.
       `mode:"local_private"` / `single_lab:true`. A `multi_lab` report on a
       declared single-lab host means the ledger is not fresh (see "Reset a
       compose ledger").
+- [ ] **First-boot checklist:** `GET /api/onboarding/checklist` reports
+      `launch_ready:true` (no `action_required` items) and Console Settings →
+      Readiness shows the live checklist. Warnings are explicit (for example
+      optional OpenBao/sandbox not enabled, or an ephemeral dev signer).
+- [ ] **Demo/inherited-data warning:** if the live ledger contains multi-lab or
+      demonstration sessions, do not present it as a fresh lab. Archive it via
+      `scripts/reset-compose-state.sh --yes` (verified backup + whole-volume
+      archive + new clean ledger) or explicitly accept multi-lab with
+      `--allow-multi-lab`; never delete tenants from a live ledger by hand.
 - [ ] Console loads at `http://localhost:3000` (same host as the API so the session cookie stays same-site).
 - [ ] `ss`/`lsof` shows loopback only for 8080/3000.
 - [ ] A request from another host fails.

@@ -307,6 +307,8 @@ services:
       # and an in-daemon preflight sees the same backups the preflight
       # container does (it previously reported a false "no backup files").
       KUBONA_BACKUP_DIR: /backups
+      # Tracked CBOM for the crypto posture panel / advisory audit API.
+      KUBONA_CBOM_PATH: ${KUBONA_CBOM_PATH:-/contracts/kubona-cbom.cdx.json}
       # Operator-run Lean comparator public key. Unset = attestation refused
       # (no kernel proof can be recorded). The private key never enters a
       # container: it lives with the CLI on the operator host.
@@ -324,6 +326,7 @@ services:
       - kubona-state:/home/kubona/.kubona
       - kubona-backups:/backups:ro
       - bridge-sock:/run/kubona
+      - ../../scripts/cbom/kubona-cbom.cdx.json:/contracts/kubona-cbom.cdx.json:ro
     tmpfs:
       - /tmp
     depends_on:

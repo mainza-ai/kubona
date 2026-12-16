@@ -2091,6 +2091,12 @@
         "tenant_id",
         "member_id"
       ]
+    },
+    "crypto_audit_report": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Advisory crypto audit report stored: report_id, report_sha256, findings counts (critical/high/medium/low), coverage_gaps count, signed, signature_verified."
     }
   },
   "version": 1

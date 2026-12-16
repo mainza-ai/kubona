@@ -62,6 +62,7 @@ var KnownEventTypes = map[string]bool{
 	"context_checkpoint_saved":          true,
 	"task_created":                      true,
 	"task_status_changed":               true,
+	"crypto_audit_report":               true,
 	"custom_agent_deleted":              true,
 	"custom_agent_registered":           true,
 	"discovery_pipeline_evaluated":      true,

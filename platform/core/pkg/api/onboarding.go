@@ -1,0 +1,186 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/rates"
+	"github.com/mainza-ai/kubona/core/pkg/sandbox"
+)
+
+// Onboarding / go-live checklist: read-only operational status derived from
+// real process configuration and probes (never secret values). The console
+// renders this as the first-boot operator checklist; `local-deployment-check.sh`
+// remains the shell acceptance gate.
+
+type onboardingItem struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Status      string `json:"status"` // ok | warn | action_required
+	Detail      string `json:"detail"`
+	Remediation string `json:"remediation,omitempty"`
+	Docs        string `json:"docs,omitempty"`
+}
+
+func envSet(name string) bool { return strings.TrimSpace(os.Getenv(name)) != "" }
+
+func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
+	var items []onboardingItem
+	add := func(it onboardingItem) { items = append(items, it) }
+
+	if envSet("KUBONA_API_TOKEN") {
+		add(onboardingItem{ID: "api_token", Label: "Operator API token", Status: "ok",
+			Detail: "KUBONA_API_TOKEN is configured; bearer-gated writes are available."})
+	} else {
+		add(onboardingItem{ID: "api_token", Label: "Operator API token", Status: "action_required",
+			Detail:      "KUBONA_API_TOKEN is unset; bearer-gated writes answer 503 by design.",
+			Remediation: "Generate with `openssl rand -hex 32` and set KUBONA_API_TOKEN in .env.",
+			Docs:        "docs/local-deployment.md#2-first-boot"})
+	}
+	if envSet("KUBONA_SECRET_KEY") {
+		add(onboardingItem{ID: "secret_key", Label: "Secret sealing key", Status: "ok",
+			Detail: "KUBONA_SECRET_KEY is configured; provider keys/PQC seeds seal with enc:v2."})
+	} else {
+		add(onboardingItem{ID: "secret_key", Label: "Secret sealing key", Status: "action_required",
+			Detail:      "KUBONA_SECRET_KEY is unset; production stored provider-key writes and PQC seed sealing refuse.",
+			Remediation: "Generate with `openssl rand -hex 32` and set KUBONA_SECRET_KEY in .env.",
+			Docs:        "docs/local-deployment.md#2-first-boot"})
+	}
+	if s != nil && s.reviewerKeyConfigured {
+		add(onboardingItem{ID: "reviewer_key", Label: "Reviewer signing key", Status: "ok",
+			Detail: "KUBONA_REVIEWER_PRIVKEY_HEX is configured; ledger/mandate event signing uses the operator key."})
+	} else if os.Getenv("KUBONA_ALLOW_EPHEMERAL_SIGNER") == "1" {
+		add(onboardingItem{ID: "reviewer_key", Label: "Reviewer signing key", Status: "warn",
+			Detail:      "Ephemeral dev signer is active (KUBONA_ALLOW_EPHEMERAL_SIGNER=1); signatures do not survive restart.",
+			Remediation: "Generate a persistent reviewer key with `kubonad keygen` and set KUBONA_REVIEWER_PRIVKEY_HEX.",
+			Docs:        "docs/local-deployment.md#2-first-boot"})
+	} else {
+		add(onboardingItem{ID: "reviewer_key", Label: "Reviewer signing key", Status: "action_required",
+			Detail:      "No configured reviewer key; production signing rails refuse an ephemeral signer.",
+			Remediation: "Run `kubonad keygen` and set KUBONA_REVIEWER_PRIVKEY_HEX in .env.",
+			Docs:        "docs/local-deployment.md#2-first-boot"})
+	}
+
+	if err := rates.Validate(time.Now()); err != nil {
+		add(onboardingItem{ID: "rate_card", Label: "Runtime rate card", Status: "action_required",
+			Detail:      "Rate card invalid/stale: " + err.Error(),
+			Remediation: "Update the runtime card via KUBONA_RATE_CARD_PATH/KUBONA_RATE_CARD_URL (see docs/rate-cards.md).",
+			Docs:        "docs/rate-cards.md"})
+	} else {
+		add(onboardingItem{ID: "rate_card", Label: "Runtime rate card", Status: "ok",
+			Detail: "Active card is valid; source=" + rates.Source() + "."})
+	}
+
+	hybrid := envSet("KUBONA_BACKUP_HYBRID_RECIPIENTS")
+	age := envSet("KUBONA_BACKUP_AGE_RECIPIENT")
+	plaintextAck := os.Getenv("KUBONA_BACKUP_PLAINTEXT_ACK") == "1"
+	backupCount, backupAge, backupOK := backupDirStatus(strings.TrimSpace(os.Getenv("KUBONA_BACKUP_DIR")))
+	switch {
+	case hybrid:
+		detail := "Hybrid X25519+ML-KEM-768 backup recipient configured."
+		if backupOK {
+			detail += " Newest artifact is " + time.Duration(backupAge*float64(time.Second)).Round(time.Second).String() + " old (" + strconv.Itoa(backupCount) + " artifact(s))."
+		} else {
+			detail += " No backup artifact visible in KUBONA_BACKUP_DIR yet (backup profile may still be starting)."
+		}
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "ok", Detail: detail})
+	case age:
+		detail := "Legacy age recipient configured (readable target format; hybrid envelope preferred)."
+		if backupOK {
+			detail += " Newest artifact is " + time.Duration(backupAge*float64(time.Second)).Round(time.Second).String() + " old (" + strconv.Itoa(backupCount) + " artifact(s))."
+		}
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "ok", Detail: detail})
+	case plaintextAck:
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "warn",
+			Detail:      "Plaintext same-host backup waiver is active (KUBONA_BACKUP_PLAINTEXT_ACK=1).",
+			Remediation: "Configure KUBONA_BACKUP_HYBRID_RECIPIENTS (preferred) or KUBONA_BACKUP_AGE_RECIPIENT and remove the waiver.",
+			Docs:        "docs/backup-restore.md"})
+	default:
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "action_required",
+			Detail:      "No backup recipient configured and no plaintext waiver; the backup profile refuses to start.",
+			Remediation: "Set KUBONA_BACKUP_HYBRID_RECIPIENTS (or KUBONA_BACKUP_AGE_RECIPIENT) and start `--profile backup`.",
+			Docs:        "docs/backup-restore.md"})
+	}
+	if backupOK && backupAge > 26*3600 {
+		add(onboardingItem{ID: "backup_freshness", Label: "Backup freshness", Status: "warn",
+			Detail:      "Newest backup artifact is older than 26h; check the backup profile health.",
+			Remediation: "Inspect `docker logs` for the backup service and `kubonad backup-status --dir /backups --max-age 26h`.",
+			Docs:        "docs/backup-restore.md"})
+	}
+
+	if envSet("KUBONA_OPENBAO_ADDR") {
+		add(onboardingItem{ID: "openbao", Label: "OpenBao secret broker (optional)", Status: "ok",
+			Detail: "KUBONA_OPENBAO_ADDR is configured for tenant credential leases."})
+	} else {
+		add(onboardingItem{ID: "openbao", Label: "OpenBao secret broker (optional)", Status: "warn",
+			Detail:      "OpenBao broker address is unset; secret-lease rail reports unavailable.",
+			Remediation: "Optional: start `--profile openbao` and configure KUBONA_OPENBAO_ADDR/ROLE_ID/SECRET_ID.",
+			Docs:        "docs/openbao-production.md"})
+	}
+
+	sandboxOK := false
+	sandboxDetail := "Sandbox sidecar socket is unset; autoresearch code execution stays unavailable."
+	if sock := strings.TrimSpace(os.Getenv(sandbox.SidecarSocketEnv)); sock != "" {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		ok, reason := sandbox.NewSidecarClient(sock).Health(ctx)
+		cancel()
+		sandboxOK = ok
+		if ok {
+			sandboxDetail = "sandboxd health is ok (" + sock + ")."
+		} else {
+			sandboxDetail = "sandboxd is unavailable: " + reason
+		}
+	}
+	if sandboxOK {
+		add(onboardingItem{ID: "sandbox", Label: "Autoresearch sandbox (optional)", Status: "ok", Detail: sandboxDetail})
+	} else {
+		add(onboardingItem{ID: "sandbox", Label: "Autoresearch sandbox (optional)", Status: "warn",
+			Detail:      sandboxDetail,
+			Remediation: "Optional: run the sandbox profile on a gVisor host (or explicit dev runc fallback).",
+			Docs:        "docs/local-deployment.md#autoresearch-sandbox-opt-in-gvisor"})
+	}
+
+	declared := singleLabDeclared()
+	single := s != nil && s.singleTenantStore()
+	if declared && single {
+		add(onboardingItem{ID: "lab_mode", Label: "Lab posture", Status: "ok",
+			Detail: "KUBONA_SINGLE_LAB=1 and the ledger holds at most one tenant (local_private)."})
+	} else if declared && !single {
+		add(onboardingItem{ID: "lab_mode", Label: "Lab posture", Status: "warn",
+			Detail:      "KUBONA_SINGLE_LAB=1 is declared but the ledger holds multi-lab data; the daemon operates as multi_lab without deleting data.",
+			Remediation: "Archive/reset the compose volume for a fresh single-lab state (`scripts/reset-compose-state.sh`), or intentionally pass `--allow-multi-lab`.",
+			Docs:        "docs/local-deployment.md#reset-a-compose-ledger"})
+	} else {
+		add(onboardingItem{ID: "lab_mode", Label: "Lab posture", Status: "ok",
+			Detail: "Multi-lab posture declared (KUBONA_SINGLE_LAB=0); authentication is required for lab operations."})
+	}
+
+	counts := map[string]int{"ok": 0, "warn": 0, "action_required": 0}
+	for _, it := range items {
+		counts[it.Status]++
+	}
+	if items == nil {
+		items = []onboardingItem{}
+	}
+	return map[string]any{
+		"ok":           true,
+		"launch_ready": counts["action_required"] == 0,
+		"items":        items,
+		"counts":       counts,
+		"lab_mode":     map[string]any{"single_lab_declared": declared, "single_lab_effective": single},
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func (s *Server) handleOnboardingChecklist(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		WriteAPIError(w, "method_not_allowed", "method not allowed", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.buildOnboardingChecklist(r))
+}
