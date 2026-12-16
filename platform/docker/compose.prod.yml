@@ -143,6 +143,7 @@ services:
       - "${KUBONA_BACKUP_MAX_AGE:-26h}"
     environment:
       KUBONA_ENV: "production"
+      KUBONA_SINGLE_LAB: ${KUBONA_SINGLE_LAB:-1}
       KUBONA_DB_PATH: /home/kubona/.kubona/kubona.db
       KUBONA_BACKUP_DIR: /backups
       # Preflight opens sealed provider keys to prove KUBONA_SECRET_KEY works;
