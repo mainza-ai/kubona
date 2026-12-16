@@ -91,6 +91,18 @@ wheels = [
 ]
 
 [[package]]
+name = "binapy"
+version = "0.8.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bb/12/64a6df32e9bf0eea5dd2a448d37bbfe49b4aae0acb20b46381bf76304a0a/binapy-0.8.0.tar.gz", hash = "sha256:570c5098d42f037ffb3d2e563998f3cff69ad25ca1f43f9c3815432dccd08233", size = 20315, upload-time = "2024-01-19T11:57:20.096Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/50/a2ca5609cffc918a339be4ec5070c6d1d9fab600e6d9164df18040137383/binapy-0.8.0-py3-none-any.whl", hash = "sha256:8af1e1e856900ef8b79ef32236e296127c9cf26414ec355982ff7ce5f173504d", size = 16993, upload-time = "2024-01-19T11:57:18.876Z" },
+]
+
+[[package]]
 name = "cachetools"
 version = "8.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1789,6 +1801,20 @@ wheels = [
 ]
 
 [[package]]
+name = "jwskate"
+version = "0.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "binapy" },
+    { name = "cryptography" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ee/72/0ad92fa126b8af44a8286eae61550177e50e1e3aa3accf12809679caadff/jwskate-0.14.0.tar.gz", hash = "sha256:79e227e9e5d293a70a588eb3389db9d7ab81382b5c10db909e82aa070b3f99a6", size = 157724, upload-time = "2026-12-11T22:06:57.313Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a2/b9/d9932bddadd917ec6e81c6d068b9860af8b6eafabda6bafa650206e015af/jwskate-0.14.0-py3-none-any.whl", hash = "sha256:14fb17d2269e7ec77b298008e3ee7a2cd3613134e5148f2f5db6e6a38ec0eb19", size = 95280, upload-time = "2026-12-11T22:06:56.087Z" },
+]
+
+[[package]]
 name = "kiwisolver"
 version = "1.5.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1926,6 +1952,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "grpcio" },
     { name = "httpx" },
+    { name = "jwskate" },
     { name = "mcp" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1989,6 +2016,7 @@ requires-dist = [
     { name = "grpcio", specifier = "==1.86.0" },
     { name = "highspy", marker = "extra == 'qec'", specifier = "==1.16.0" },
     { name = "httpx", specifier = "==0.29.0" },
+    { name = "jwskate", specifier = "==0.14.0" },
     { name = "langgraph", marker = "extra == 'orchestration'", specifier = "==1.2.24" },
     { name = "ldpc", marker = "extra == 'qec'", specifier = "==2.4.1" },
     { name = "mcp", specifier = "==2.3.0" },

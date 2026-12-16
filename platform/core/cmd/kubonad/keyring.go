@@ -66,7 +66,7 @@ func runKeyring(args []string) int {
 
 func runKeyringTo(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "usage: kubonad keyring <init|register|rotate|revoke|active|list> --path FILE ...")
+		fmt.Fprintln(errOut, "usage: kubonad keyring <init|register|rotate|revoke|active|list|add-ed25519|add-hmac|add-mldsa65> --path FILE ...")
 		return 2
 	}
 	sub := args[0]
@@ -418,6 +418,94 @@ func runKeyringTo(args []string, out, errOut io.Writer) int {
 			"ok": true, "kid": addKid, "status": kr.Keys[addKid].Status,
 			"private_ref": rec.PrivateRef, "public_key": hex.EncodeToString(pub),
 			"rotated_from": rotateOld,
+		})
+		return 0
+	case "add-mldsa65":
+		var addKid, addPurpose, addOwner, addKeyFile, rotateOld, fromEnv string
+		fs.StringVar(&addKid, "kid", "", "new key id (required)")
+		fs.StringVar(&addPurpose, "purpose", "", "comma-separated purposes (required)")
+		fs.StringVar(&addOwner, "owner", "", "key owner")
+		fs.StringVar(&addKeyFile, "key-file", "", "sealed private key file path (default <keyring dir>/<kid>.key)")
+		fs.StringVar(&rotateOld, "rotate-old", "", "existing kid to mark verify-only and replace with new kid")
+		fs.StringVar(&fromEnv, "from-env", "", "seal an existing hex ML-DSA-65 32-byte seed from this env var instead of generating a new key")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		addKid = strings.TrimSpace(addKid)
+		addPurpose = strings.TrimSpace(addPurpose)
+		if strings.TrimSpace(*path) == "" || addKid == "" || addPurpose == "" {
+			return fail(2, "--path, --kid and --purpose are required")
+		}
+		kr, err := load()
+		if err != nil {
+			return fail(1, "%v", err)
+		}
+		if rotateOld = strings.TrimSpace(rotateOld); rotateOld != "" {
+			if _, ok := kr.Keys[rotateOld]; !ok {
+				return fail(1, "unknown old kid %q", rotateOld)
+			}
+		}
+		if _, exists := kr.Keys[addKid]; exists {
+			return fail(1, "kid %q already registered", addKid)
+		}
+		keyPath := strings.TrimSpace(addKeyFile)
+		if keyPath == "" {
+			keyPath = filepath.Join(filepath.Dir(*path), addKid+".key")
+		}
+		if !filepath.IsAbs(keyPath) {
+			return fail(2, "--key-file must be an absolute path")
+		}
+		var seed []byte
+		if name := strings.TrimSpace(fromEnv); name != "" {
+			rawHex := strings.TrimSpace(os.Getenv(name))
+			if rawHex == "" {
+				return fail(1, "env %s is unset: cannot import ML-DSA-65 seed", name)
+			}
+			raw, derr := hex.DecodeString(rawHex)
+			if derr != nil {
+				return fail(1, "env %s is not hex: %v", name, derr)
+			}
+			if len(raw) != 32 {
+				return fail(1, "env %s must be a 32-byte ML-DSA-65 seed hex: refusing", name)
+			}
+			if _, perr := kcrypto.MLDSA65FromSeed(raw); perr != nil {
+				return fail(1, "env %s: %v", name, perr)
+			}
+			seed = raw
+		} else {
+			seed = kcrypto.RandomBytes(32)
+		}
+		priv, err := kcrypto.MLDSA65FromSeed(seed)
+		if err != nil {
+			return fail(1, "derive ML-DSA-65 key: %v", err)
+		}
+		pub := priv.PublicKey().Bytes()
+		if serr := sealKeyFile(keyPath, addKid, hex.EncodeToString(seed)); serr != nil {
+			return fail(1, "%v", serr)
+		}
+		rec := kcrypto.KeyRecord{
+			Kid: addKid, Purpose: splitCSV(addPurpose), Alg: []string{kcrypto.AlgMLDSA65},
+			Owner: strings.TrimSpace(addOwner), PrivateRef: "file:" + keyPath,
+			PublicKeys: map[string]string{kcrypto.AlgMLDSA65: hex.EncodeToString(pub)},
+		}
+		var regErr error
+		if rotateOld != "" {
+			regErr = kr.Rotate(rotateOld, rec)
+		} else {
+			regErr = kr.Register(rec)
+		}
+		if regErr != nil {
+			_ = os.Remove(keyPath)
+			return fail(1, "%v", regErr)
+		}
+		if serr := kr.Save(*path); serr != nil {
+			_ = os.Remove(keyPath)
+			return fail(1, "write keyring: %v", serr)
+		}
+		writeKeyringJSON(out, map[string]any{
+			"ok": true, "kid": addKid, "status": kr.Keys[addKid].Status,
+			"private_ref": rec.PrivateRef, "alg": kcrypto.AlgMLDSA65,
+			"public_key": hex.EncodeToString(pub), "rotated_from": rotateOld,
 		})
 		return 0
 	default:

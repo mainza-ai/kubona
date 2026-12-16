@@ -155,3 +155,83 @@ func TestKeygenSealedOutAndKeyringAddEd25519Rotate(t *testing.T) {
 		t.Fatalf("hmac unseal failed: len=%d err=%v", len(plain), err)
 	}
 }
+
+func TestKeyringAddMLDSA65SealedRotateAndLookup(t *testing.T) {
+	t.Setenv("KUBONA_SECRET_KEY", strings.Repeat("cd", 32))
+	dir := t.TempDir()
+	krPath := filepath.Join(dir, "keyring.json")
+	if code, out := captureRunStdout(t, func() int {
+		return runKeyring([]string{"init", "--path", krPath})
+	}); code != 0 {
+		t.Fatalf("init: %d %s", code, out)
+	}
+	code, out := captureRunStdout(t, func() int {
+		return runKeyring([]string{"add-mldsa65", "--path", krPath, "--kid", "oauth-ml-1", "--purpose", "oauth", "--owner", "ops"})
+	})
+	if code != 0 {
+		t.Fatalf("add-mldsa65 exit %d: %s", code, out)
+	}
+	var added struct {
+		OK         bool   `json:"ok"`
+		KID        string `json:"kid"`
+		Alg        string `json:"alg"`
+		PrivateRef string `json:"private_ref"`
+		PublicKey  string `json:"public_key"`
+	}
+	if err := json.Unmarshal([]byte(out), &added); err != nil || !added.OK || added.KID != "oauth-ml-1" ||
+		added.Alg != kcrypto.AlgMLDSA65 || !strings.HasPrefix(added.PrivateRef, "file:") || len(added.PublicKey) != 1952*2 {
+		t.Fatalf("add-mldsa65 output: %s (%v)", out, err)
+	}
+	keyFile := strings.TrimPrefix(added.PrivateRef, "file:")
+	raw, err := os.ReadFile(keyFile)
+	if err != nil || !strings.HasPrefix(string(raw), "enc:v2:") {
+		t.Fatalf("ML-DSA key file not sealed: %q %v", string(raw)[:min(20, len(raw))], err)
+	}
+	plain, err := kcrypto.OpenSecretString(string(raw), "keyring:oauth-ml-1")
+	if err != nil || len(plain) != 64 {
+		t.Fatalf("unseal ML-DSA seed: len=%d err=%v", len(plain), err)
+	}
+	seed, err := hex.DecodeString(plain)
+	if err != nil || len(seed) != 32 {
+		t.Fatalf("ML-DSA seed encoding: %v len=%d", err, len(seed))
+	}
+	priv, err := kcrypto.MLDSA65FromSeed(seed)
+	if err != nil || hex.EncodeToString(priv.PublicKey().Bytes()) != added.PublicKey {
+		t.Fatalf("recorded public key does not match seeded key: %v", err)
+	}
+	kr, err := kcrypto.LoadKeyring(krPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kr.Keys["oauth-ml-1"].Status != "active" || kr.Keys["oauth-ml-1"].PublicKeys[kcrypto.AlgMLDSA65] != added.PublicKey {
+		t.Fatalf("record mismatch: %+v", kr.Keys["oauth-ml-1"])
+	}
+	// Rotation: old becomes verify-only, new imports a fixed env seed.
+	importSeed := make([]byte, 32)
+	for i := range importSeed {
+		importSeed[i] = byte(200 - i)
+	}
+	t.Setenv("TEST_MLDSA_IMPORT_SEED", hex.EncodeToString(importSeed))
+	code, out = captureRunStdout(t, func() int {
+		return runKeyring([]string{"add-mldsa65", "--path", krPath, "--kid", "oauth-ml-2", "--purpose", "oauth", "--rotate-old", "oauth-ml-1", "--from-env", "TEST_MLDSA_IMPORT_SEED"})
+	})
+	if code != 0 || !strings.Contains(out, `"rotated_from": "oauth-ml-1"`) {
+		t.Fatalf("rotate add-mldsa65 exit %d: %s", code, out)
+	}
+	kr, _ = kcrypto.LoadKeyring(krPath)
+	if kr.Keys["oauth-ml-1"].Status != "verify-only" || kr.Keys["oauth-ml-2"].Status != "active" {
+		t.Fatalf("rotation statuses: old=%s new=%s", kr.Keys["oauth-ml-1"].Status, kr.Keys["oauth-ml-2"].Status)
+	}
+	active, err := kr.ActiveFor("oauth", kcrypto.AlgMLDSA65)
+	if err != nil || active.Kid != "oauth-ml-2" {
+		t.Fatalf("active ML-DSA key lookup: %+v %v", active, err)
+	}
+	// Wrong seed length is refused without writing a key file.
+	t.Setenv("TEST_MLDSA_BAD_SEED", "00ff")
+	code, _ = captureRunStdout(t, func() int {
+		return runKeyring([]string{"add-mldsa65", "--path", krPath, "--kid", "oauth-ml-bad", "--purpose", "oauth", "--from-env", "TEST_MLDSA_BAD_SEED"})
+	})
+	if code == 0 {
+		t.Fatal("add-mldsa65 accepted a short seed")
+	}
+}

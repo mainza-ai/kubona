@@ -76,6 +76,15 @@ def mldsa65_from_seed(seed: bytes) -> MLDSA65PrivateKey:
     return MLDSA65PrivateKey.from_seed_bytes(seed)
 
 
+def mldsa65_public_bytes(key: MLDSA65PrivateKey | MLDSA65PublicKey) -> bytes:
+    """Raw FIPS 204 public-key bytes for an ML-DSA-65 private or public key."""
+    pub = key.public_key() if isinstance(key, MLDSA65PrivateKey) else key
+    try:
+        return pub.public_bytes_raw()
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("crypto: cannot encode ML-DSA-65 public key") from e
+
+
 def derive_mldsa65_from_ed25519_seed(seed: bytes, info: str = "ledger-dual-signing") -> MLDSA65PrivateKey:
     """Deterministically derive an independent ML-DSA-65 key from an Ed25519
     seed using HKDF-SHA384 with domain separation (matches Go facade derivation

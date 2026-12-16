@@ -135,20 +135,31 @@ approval and mission signing. Corrupt/unreadable keyrings, missing/revoked
 active keys, unsealed production files, or public-key mismatches fail closed;
 there is no silent fallback to env seeds.
 
-### OAuth JWT keyring and JOSE adapter
+### OAuth JWT keyring and JOSE adapters
 
 The Python gateway OAuth JWTs (`platform/kubona/security/oauth.py`) use
-vetted `PyJWT==2.15.1` for JOSE compact serialization and EdDSA/RFC 8037
-signature verification, with `alg` pinned to `EdDSA`, explicit `typ=JWT`,
-`kid` header propagation, strict expiry, 60s `nbf` skew, and application
-checks for issuer/audience/scope/tenant. When `KUBONA_KEYRING_PATH` is set,
-register an Ed25519 key with `--purpose oauth` (for example
-`kubonad keyring add-ed25519 --path KEYRING --kid oauth-2026 --purpose oauth`):
-the active key signs new tokens, `verify-only` rotated keys keep unexpired
-legacy tokens valid, and revoked/unknown `kid`s fail closed. Legacy
-kid-less tokens and the sealed `enc:v2` `signing-key.pem` remain readable;
-ML-DSA JOSE (`RFC 9964`) is not accepted until a vetted released library
-ships (see [`jose-cose-evaluation.md`](jose-cose-evaluation.md)).
+vetted released JOSE libraries: `PyJWT==2.15.1` for legacy EdDSA/RFC 8037
+tokens and `jwskate==0.14.0` (MIT) for RFC 9964 AKP/ML-DSA-65 tokens.
+`KUBONA_OAUTH_JWT_ALG=ML-DSA-65` opts new tokens into ML-DSA-65 (default
+remains `EdDSA` for rollout); verification is dual during the rollout window,
+accepting old EdDSA tokens (including kid-less legacy tokens) and ML-DSA-65
+tokens while pinning `alg`/`kid`/`typ`/`iss`/`aud` and rejecting cross-alg
+relabeling, tampering, unknown/revoked `kid`s, and invalid claims.
+
+When `KUBONA_KEYRING_PATH` is set, register keys with `--purpose oauth`:
+`kubonad keyring add-ed25519 --path KEYRING --kid oauth-ed-2026 --purpose oauth`
+for legacy Ed25519 or
+`kubonad keyring add-mldsa65 --path KEYRING --kid oauth-ml-2026 --purpose oauth`
+for ML-DSA-65 (both support `--rotate-old`/`--from-env`, sealed `enc:v2`
+private files, public-key cross-checks, verify-only rotation windows and
+revocation). Without a keyring, the legacy sealed `signing-key.pem` supplies
+EdDSA verification/issuance and a sealed `enc:v2` `oauth-mldsa-key.json`
+(0600, atomic, AAD `oauth-mldsa-key:v1:<kid>`) supplies ML-DSA-65; production
+requires `KUBONA_SECRET_KEY` and refuses plaintext ML-DSA keys. The official
+RFC 9964 Appendix A.1 ML-DSA-65 interop vector is pinned in
+`platform/contracts/rfc9964-mldsa65-vector.json`; composite ML-DSA JOSE/COSE
+remains deferred (not an RFC; no standardized vetted library). See
+[`jose-cose-evaluation.md`](jose-cose-evaluation.md).
 
 ## Archival SLH-DSA co-signatures
 

@@ -49,7 +49,7 @@
     "legacy_verify_support_until": "2035"
   },
   "policy_path": "docs/crypto/CRYPTO_POLICY.md",
-  "policy_sha256": "sha256:daccb7e4f308e856db4e6efced05e82f9264556cf2688dd5fe43e753a479ae2e",
+  "policy_sha256": "sha256:fc16f36c6ce630428c30bdda5623e48fe31516e769fb16edbf0d3cfb4094118e",
   "type": "kubona.crypto-policy-pack",
   "v": 1
 }

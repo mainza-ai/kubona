@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .secretbox import open_secret_string
-from .suite import ALG_ED25519
+from .sign import mldsa65_from_seed, mldsa65_public_bytes
+from .suite import ALG_ED25519, ALG_MLDSA65
 
 
 @dataclass
@@ -243,6 +244,52 @@ def _ed25519_seed_from_record(rec: KeyRecord, *, production: bool | None = None)
     return raw
 
 
+def _mldsa65_seed_from_record(rec: KeyRecord, *, production: bool | None = None) -> bytes:
+    """Resolve one ML-DSA-65 keyring record and cross-check its recorded public key."""
+    secret = _resolve_secret_ref(rec, production=production).strip()
+    if len(secret) < 64:
+        raise ValueError(f"crypto: key {rec.kid} secret shorter than 64 bytes")
+    try:
+        raw = bytes.fromhex(secret)
+    except ValueError as exc:
+        raise ValueError(f"crypto: key {rec.kid} secret is not hex") from exc
+    if len(raw) != 32:
+        raise ValueError(f"crypto: key {rec.kid} is not a 32-byte ML-DSA-65 seed")
+    want_pub = (rec.public_keys.get(ALG_MLDSA65) or "").strip().lower()
+    if not want_pub:
+        raise ValueError(f"crypto: key {rec.kid} lacks recorded ML-DSA-65 public key")
+    try:
+        derived = mldsa65_public_bytes(mldsa65_from_seed(raw)).hex()
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"crypto: key {rec.kid} ML-DSA-65 key invalid: {e}") from e
+    if derived != want_pub:
+        raise ValueError(f"crypto: key {rec.kid} private material does not match recorded ML-DSA-65 public key")
+    return raw
+
+
+def _verify_seeds_from_keyring(kr: Keyring, purpose: str, alg: str, resolver, *,
+                               production: bool | None = None) -> dict[str, bytes]:
+    seeds: dict[str, bytes] = {}
+    records = sorted(
+        (r for r in kr.keys.values()
+         if r.status in ("active", "verify-only") and purpose in r.purpose and alg in r.alg),
+        key=lambda r: r.kid,
+    )
+    for rec in records:
+        seeds[rec.kid] = resolver(rec, production=production)
+    return seeds
+
+
+def verify_ed25519_keyring(purpose: str, *, production: bool | None = None) -> dict[str, bytes]:
+    """Resolve every active/verify-only Ed25519 key for a purpose (no active required)."""
+    path = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
+    if not path:
+        raise ValueError("crypto: KUBONA_KEYRING_PATH is not set")
+    kr = Keyring.load(path)
+    return _verify_seeds_from_keyring(kr, purpose, ALG_ED25519, _ed25519_seed_from_record,
+                                      production=production)
+
+
 def resolve_ed25519_keyring(purpose: str, *, production: bool | None = None) -> tuple[str, bytes, dict[str, bytes]]:
     """Resolve the active Ed25519 key plus every verify-only key for a purpose.
 
@@ -257,16 +304,34 @@ def resolve_ed25519_keyring(purpose: str, *, production: bool | None = None) -> 
         raise ValueError("crypto: KUBONA_KEYRING_PATH is not set")
     kr = Keyring.load(path)
     active = kr.active_for(purpose, ALG_ED25519)
-    seeds: dict[str, bytes] = {}
-    records = sorted(
-        (r for r in kr.keys.values()
-         if r.status in ("active", "verify-only") and purpose in r.purpose and ALG_ED25519 in r.alg),
-        key=lambda r: r.kid,
-    )
-    if not any(r.kid == active.kid for r in records):
+    seeds = _verify_seeds_from_keyring(kr, purpose, ALG_ED25519, _ed25519_seed_from_record,
+                                       production=production)
+    if active.kid not in seeds:
         raise ValueError(f"crypto: active key {active.kid!r} missing from [{purpose}] verify set")
-    for rec in records:
-        seeds[rec.kid] = _ed25519_seed_from_record(rec, production=production)
+    return active.kid, seeds[active.kid], seeds
+
+
+def verify_mldsa65_keyring(purpose: str, *, production: bool | None = None) -> dict[str, bytes]:
+    """Resolve every active/verify-only ML-DSA-65 key for a purpose (no active required)."""
+    path = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
+    if not path:
+        raise ValueError("crypto: KUBONA_KEYRING_PATH is not set")
+    kr = Keyring.load(path)
+    return _verify_seeds_from_keyring(kr, purpose, ALG_MLDSA65, _mldsa65_seed_from_record,
+                                      production=production)
+
+
+def resolve_mldsa65_keyring(purpose: str, *, production: bool | None = None) -> tuple[str, bytes, dict[str, bytes]]:
+    """Resolve the active ML-DSA-65 key plus verify-only keys for a purpose."""
+    path = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
+    if not path:
+        raise ValueError("crypto: KUBONA_KEYRING_PATH is not set")
+    kr = Keyring.load(path)
+    active = kr.active_for(purpose, ALG_MLDSA65)
+    seeds = _verify_seeds_from_keyring(kr, purpose, ALG_MLDSA65, _mldsa65_seed_from_record,
+                                       production=production)
+    if active.kid not in seeds:
+        raise ValueError(f"crypto: active key {active.kid!r} missing from [{purpose}] verify set")
     return active.kid, seeds[active.kid], seeds
 
 

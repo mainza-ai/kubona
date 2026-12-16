@@ -14,9 +14,11 @@ dependencies = [
     "numpy==2.5.5; python_version >= '3.12'",
     "numpy==2.4.6; python_version < '3.12'",
     "httpx==0.29.0",
-    # Vetted JOSE implementation for OAuth JWT (EdDSA now; RFC 9964 ML-DSA
-    # remains deferred until its upstream PR is released — never hand-rolled).
+    # Vetted JOSE implementations for OAuth JWT: PyJWT keeps legacy EdDSA
+    # read/issuance; jwskate (MIT) implements RFC 9964 AKP/ML-DSA-65 for the
+    # dual-verify rollout (never hand-rolled JOSE crypto).
     "PyJWT[crypto]==2.15.1",
+    "jwskate==0.14.0",
     "cryptography==50.0.2",
     "PyNaCl==1.6.2",
     "PyYAML==6.0.4",

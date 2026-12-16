@@ -93,6 +93,25 @@ def randbits(k: int) -> int:
     return _stdlib_secrets.randbits(k)
 
 
+def b64url_encode(b: bytes) -> str:
+    """Unpadded base64url (JWK/JWS encoding)."""
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
+
+
+def b64url_decode(s: str) -> bytes:
+    """Strict unpadded/padded base64url decoding for JWK/JWS material."""
+    if not isinstance(s, str) or not s:
+        raise ValueError("crypto: invalid base64url value")
+    try:
+        raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("crypto: invalid base64url value") from e
+    # Re-encode to reject non-canonical padding/alphabet tricks.
+    if b64url_encode(raw) != s.rstrip("="):
+        raise ValueError("crypto: non-canonical base64url value")
+    return raw
+
+
 def hash_sha384_domain(domain: str, payload: bytes) -> bytes:
     h = hashlib.sha384()
     h.update(domain.encode("utf-8"))

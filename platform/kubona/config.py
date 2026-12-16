@@ -86,8 +86,13 @@ def console_token() -> str | None:
 
 
 def signing_key_path() -> Path:
-    """Where the OAuth signing key lives (seeded once, reused across restarts)."""
+    """Where the legacy EdDSA OAuth signing key lives (seeded once, reused across restarts)."""
     return state_path("signing-key.pem")
+
+
+def oauth_mldsa_key_path() -> Path:
+    """Where the RFC 9964 ML-DSA-65 OAuth signing key lives (sealed, reused across restarts)."""
+    return state_path("oauth-mldsa-key.json")
 
 
 def atomic_write_text(path: str | Path, text: str) -> None:

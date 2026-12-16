@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:1f1f1324-0366-50ee-ba66-87a9dc816f76",
+  "serialNumber": "urn:uuid:d79261c4-a8a6-5ed6-9abf-3d8b5a404fca",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "a5ded26cd89b",
+      "version": "2289059e5385",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:a5ded26cd89b0e607466c197dcfd9588daf836fbb93cce1145c9b9d80c3909e5"
+        "value": "sha256:2289059e5385e0b272571f40e2ecfd3095bd1419050d59194b4399be5b7a5c0f"
       },
       {
         "name": "kubona:method",
@@ -131,15 +131,15 @@
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 59
+            "line": 79
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 193
+            "line": 535
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 255
+            "line": 625
           },
           {
             "location": "platform/kubona/crypto/hybrid_transport.py",
@@ -190,7 +190,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports, Python delegations/spend mandates, and manuscripts/missions/claims/grants/allowances/tenant grants carry dual Ed25519+ML-DSA-65 signatures; OAuth JWT uses vetted PyJWT JOSE with keyring kid/rotation but remains EdDSA pending a released vetted RFC 9964 ML-DSA JOSE library (PQC-EXTRA-02/04/09)."
+          "value": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports, Python delegations/spend mandates, and manuscripts/missions/claims/grants/allowances/tenant grants carry dual Ed25519+ML-DSA-65 signatures; OAuth JWT legacy EdDSA remains readable/issuable via vetted PyJWT, while `KUBONA_OAUTH_JWT_ALG=ML-DSA-65` issues RFC 9964 ML-DSA-65 tokens via vetted jwskate with keyring kid/rotation and dual-verify rollout (PQC-EXTRA-02/04/09)."
         }
       ]
     },
@@ -817,7 +817,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-ml-dsa-65",
       "name": "ML-DSA-65",
-      "description": "FIPS 204 module-lattice signature used in dual Ed25519+ML-DSA-65 envelopes: schema-33 ledger events/checkpoints, job/audit reports, Python delegations and spend mandates, and derived-from-Ed25519-seed transitional keys.",
+      "description": "FIPS 204 module-lattice signature used in dual Ed25519+ML-DSA-65 envelopes (schema-33 ledger events/checkpoints, job/audit reports, Python delegations/spend mandates, derived-from-Ed25519-seed transitional keys) and RFC 9964 AKP JWT signatures for the OAuth ML-DSA-65 rollout (`KUBONA_OAUTH_JWT_ALG=ML-DSA-65` via vetted jwskate 0.14.0).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -863,6 +863,22 @@
           {
             "location": "platform/console/src/lib/crypto/index.ts",
             "line": 99
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 535
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 625
+          },
+          {
+            "location": "platform/kubona/crypto/keyring.py",
+            "line": 247
+          },
+          {
+            "location": "platform/kubona/crypto/keyring.py",
+            "line": 324
           }
         ]
       },
@@ -873,11 +889,11 @@
         },
         {
           "name": "kubona:deploymentStatus",
-          "value": "partial-dual-threshold"
+          "value": "dual-verify-rollout"
         },
         {
           "name": "kubona:note",
-          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants, UCAN grant envelopes, browser login challenges and external witness receipts; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-09)."
+          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants, UCAN grant envelopes, browser login challenges, external witness receipts, and RFC 9964 ML-DSA-65 OAuth JWTs (dual-verify with legacy EdDSA; keyring add-mldsa65; official Appendix A vector pinned). Legacy Ed25519 records remain verifiable; opaque kbt_ tokens remain primary agent auth."
         }
       ]
     },
@@ -1393,7 +1409,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Production auth is EdDSA OAuth2 JWT (classical) or static KUBONA_API_TOKEN; no TLS listener in code. Remote exposure requires TLS proxy. The hybrid envelope path works only when constructed with a session in tests."
+          "value": "Production auth is OAuth2 JWT (legacy EdDSA or RFC 9964 ML-DSA-65 rollout) plus opaque kbt_ agent tokens and break-glass static token gating; Python gateway/console have optional TLS listeners and compose TLS proxy. The hybrid envelope path works only when constructed with a session in tests."
         }
       ]
     },
@@ -1502,44 +1518,56 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto-proto-oauth-jwt-eddsa",
-      "name": "Kubona HTTP bearer JWT (EdDSA via PyJWT JOSE)",
-      "description": "OAuth 2.1-shaped JWT issuer/verifier using vetted PyJWT 2.15.1 for JOSE compact serialization and EdDSA/RFC 8037 signature verification: header {alg:EdDSA,kid,typ:JWT}, payload iss/aud/sub/role/scopes/tenant/iat/nbf/exp; MAX_TTL_S=900; strict expiry and 60s nbf skew; application claim/scopes/tenant validation; kid rotation via keyring purpose oauth (verify-only accepted; revoked/unknown kid rejected); legacy kid-less tokens readable; legacy issuer PEM sealed enc:v2 (AAD oauth-signing-key:v1, atomic 0600). Opaque kbt_ tokens primary agent rail; used by MCP gateway OAuth2AccessTokenProvider.",
+      "name": "Kubona HTTP bearer JWT (legacy EdDSA + RFC 9964 ML-DSA-65)",
+      "description": "OAuth 2.1-shaped JWT issuer/verifier: legacy EdDSA/RFC 8037 via vetted PyJWT 2.15.1 and RFC 9964 AKP/ML-DSA-65 via vetted jwskate 0.14.0 (MIT) selected by `KUBONA_OAUTH_JWT_ALG` (default EdDSA; ML-DSA-65 opt-in rollout). Header pins alg/kid/typ; payload iss/aud/sub/role/scopes/tenant/iat/nbf/exp; MAX_TTL_S=900; strict expiry/60s nbf skew; application claim validation; dual-verify rollout accepts legacy EdDSA (including kid-less) and ML-DSA-65 while rejecting cross-alg relabeling, unknown/revoked kid, tamper and invalid claims. Keyring purpose oauth supports add-ed25519/add-mldsa65 active/verify-only rotation with public-key cross-check; sealed enc:v2 keys (keyring file/oauth-mldsa-key.json/signing-key.pem, atomic 0600); official RFC 9964 Appendix A ML-DSA-65 vector pinned. Opaque kbt_ tokens primary agent rail; used by MCP gateway OAuth2AccessTokenProvider.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
           "type": "other",
-          "version": "JWT EdDSA/RFC 8037 via PyJWT"
+          "version": "JWT EdDSA/RFC 8037 (PyJWT) + RFC 9964 ML-DSA-65 (jwskate)"
         }
       },
       "evidence": {
         "occurrences": [
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 59
+            "line": 79
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 137
+            "line": 243
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 193
+            "line": 368
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 255
+            "line": 535
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 336
+            "line": 625
+          },
+          {
+            "location": "platform/kubona/security/oauth.py",
+            "line": 689
           },
           {
             "location": "platform/kubona/crypto/keyring.py",
-            "line": 246
+            "line": 247
+          },
+          {
+            "location": "platform/kubona/crypto/keyring.py",
+            "line": 324
           },
           {
             "location": "platform/kubona/config.py",
-            "line": 84
+            "line": 88
+          },
+          {
+            "location": "platform/kubona/config.py",
+            "line": 93
           },
           {
             "location": "platform/kubona/mcp/http_gateway.py",
@@ -1550,15 +1578,15 @@
       "properties": [
         {
           "name": "kubona:quantumStatus",
-          "value": "classical-signature"
+          "value": "dual-verify-rollout (ML-DSA-65 target; legacy EdDSA readable)"
         },
         {
           "name": "kubona:migrationPriority",
-          "value": "P2"
+          "value": "P1"
         },
         {
           "name": "kubona:note",
-          "value": "Vetted PyJWT handles JOSE; keyring purpose oauth provides kid rotation/verify-only/revocation and legacy kid-less tokens remain readable. JWT remains EdDSA classical pending a released vetted RFC 9964 ML-DSA JOSE library (joserfc PR #129 / PyJWT PR #1283 open; PQC-EXTRA-09). Agents use opaque kbt_ server-side hashed tokens."
+          "value": "RFC 9964 ML-DSA-65 implemented via vetted jwskate 0.14.0 (MIT); legacy EdDSA via vetted PyJWT. Keyring purpose oauth provides kid rotation/verify-only/revocation for both alg families; legacy kid-less EdDSA tokens remain readable; ML-DSA keys sealed enc:v2 and production refuses plaintext. Official RFC 9964 Appendix A interop vector + alg-confusion/tamper/rotation tests in test_oauth_mldsa.py. Composite JOSE remains deferred (non-RFC, no vetted lib; no custom crypto). Agents use opaque kbt_ server-side hashed tokens as primary rail."
         }
       ]
     },
@@ -1894,15 +1922,15 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto-material-oauth-issuer-key",
-      "name": "OAuth2/JWT issuer Ed25519 private key",
-      "description": "Sealed enc:v2 Ed25519 signing key: legacy state_root/signing-key.pem (PKCS8 PEM, legacy plaintext migrated on read) or KUBONA_KEYRING_PATH purpose oauth active key with verify-only rotation window and public-key cross-check; atomic 0600 writes; issues EdDSA JWTs (max 900s) with kid header.",
+      "name": "OAuth2/JWT issuer keys (legacy Ed25519 + RFC 9964 ML-DSA-65)",
+      "description": "OAuth signing keys: legacy Ed25519 state_root/signing-key.pem (PKCS8 PEM, plaintext migrated to enc:v2 when KUBONA_SECRET_KEY is set) plus RFC 9964 ML-DSA-65 state_root/oauth-mldsa-key.json (sealed enc:v2 private AKP JWK with AAD oauth-mldsa-key:v1:<kid>, 0600 atomic; production requires KUBONA_SECRET_KEY and refuses plaintext), or KUBONA_KEYRING_PATH purpose oauth records (Ed25519/ML-DSA-65 add-mldsa65, verify-only rotation window, public-key cross-check, revoked fail-closed).",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
           "type": "private-key",
           "state": "active",
           "algorithmRef": "crypto-alg-ed25519",
-          "format": "sealed enc:v2 key file or legacy PKCS8 PEM (migrated to enc:v2), atomic 0600",
+          "format": "sealed enc:v2 key files (legacy PEM migrated; ML-DSA AKP JSON) or legacy PKCS8 PEM, atomic 0600",
           "size": 32
         }
       },
@@ -1910,34 +1938,42 @@
         "occurrences": [
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 59
+            "line": 79
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 110
+            "line": 243
           },
           {
             "location": "platform/kubona/security/oauth.py",
-            "line": 137
+            "line": 368
           },
           {
             "location": "platform/kubona/crypto/keyring.py",
-            "line": 221
+            "line": 247
+          },
+          {
+            "location": "platform/kubona/crypto/keyring.py",
+            "line": 324
           },
           {
             "location": "platform/kubona/config.py",
-            "line": 84
+            "line": 88
+          },
+          {
+            "location": "platform/kubona/config.py",
+            "line": 93
           }
         ]
       },
       "properties": [
         {
           "name": "kubona:quantumStatus",
-          "value": "quantum-vulnerable"
+          "value": "dual-verify-rollout (legacy Ed25519 + ML-DSA-65)"
         },
         {
           "name": "kubona:note",
-          "value": "Key sealed enc:v2 with AAD and atomic 0600; keyring purpose oauth provides kid rotation/verify-only/revoked fail-closed. EdDSA JWT remains classical; RFC 9964 ML-DSA JOSE pending released vetted library (PQC-EXTRA-09)."
+          "value": "Keys sealed enc:v2 with AAD and atomic 0600; keyring purpose oauth provides add-ed25519/add-mldsa65 kid rotation/verify-only/revoked fail-closed; production refuses unsealed ML-DSA key files. Creates an ML-DSA key only when KUBONA_OAUTH_JWT_ALG=ML-DSA-65 or explicitly requested."
         }
       ]
     },
@@ -2403,7 +2439,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09); signed negative-result records now carry optional dual Ed25519+ML-DSA-65 signatures with legacy readability."
+          "value": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal lifecycle/keyring rotation landed (PQC-EXTRA-03); OAuth JWT now supports RFC 9964 ML-DSA-65 via vetted jwskate dual-verify rollout; signed negative-result records carry optional dual Ed25519+ML-DSA-65 signatures with legacy readability."
         }
       ]
     }
