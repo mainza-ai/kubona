@@ -26,8 +26,8 @@ func (s *Server) ledgerTrustAnchors() []string {
 		add(k)
 	}
 	if s != nil {
-		if len(s.signerPubKey) > 0 {
-			add(kcrypto.HexEncode(s.signerPubKey))
+		for _, pub := range s.reviewerVerifyKeys() {
+			add(kcrypto.HexEncode(pub))
 		}
 		if key, ok := jobs.LoadResultSigningKey(); ok {
 			if pubHex, ok := kcrypto.Ed25519PublicKeyHex(key); ok {

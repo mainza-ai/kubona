@@ -609,7 +609,7 @@ func (s *Server) handleCryptoAuditReportUpload(w http.ResponseWriter, r *http.Re
 		"signed":             signedFlag,
 		"signature_verified": entry.SignatureVerified,
 	}
-	ledgerRec, lerr := s.ledger.AppendSignedEvent("global", "crypto_audit_report", payload, s.signerPrivKey)
+	ledgerRec, lerr := s.ledger.AppendSignedEvent("global", "crypto_audit_report", payload, s.signingKeyOrNil())
 	if lerr != nil {
 		WriteAPIError(w, "internal", "ledger event failed: "+lerr.Error(), nil)
 		return

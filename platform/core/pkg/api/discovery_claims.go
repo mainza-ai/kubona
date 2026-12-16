@@ -46,10 +46,13 @@ func (s *Server) isTrustedDiscoverySignoffKey(tenantID, pubkeyHex string) (bool,
 			}
 		}
 	}
-	if len(s.signerPubKey) > 0 && (s.reviewerKeyConfigured || ephemeralAllowed()) {
-		hasTrustAnchor = true
-		if strings.EqualFold(hex.EncodeToString(s.signerPubKey), pk) {
-			return true, http.StatusOK, ""
+	if keyringPathFromEnv() != "" || s.reviewerKeyConfigured || ephemeralAllowed() {
+		keys := s.reviewerVerifyKeys()
+		if len(keys) > 0 {
+			hasTrustAnchor = true
+			if s.isReviewerPublicKey(pk) {
+				return true, http.StatusOK, ""
+			}
 		}
 	}
 	if !hasTrustAnchor {

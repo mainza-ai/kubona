@@ -393,7 +393,7 @@ func (s *Server) handleClaimReviews(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	reviewer := s.callerActor(r)
-	rec, err := s.ledger.MintClaimReviewSigned(sessionID, claimID, req.Decision, req.Reason, reviewer, req.Evidence, s.signerPrivKey)
+	rec, err := s.ledger.MintClaimReviewSigned(sessionID, claimID, req.Decision, req.Reason, reviewer, req.Evidence, s.signingKeyOrNil())
 	if err != nil {
 		if errors.Is(err, ledger.ErrAnchorMissing) {
 			WriteAPIError(w, "anchor_missing", err.Error(), nil)
@@ -570,7 +570,7 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request, id 
 			return
 		}
 	}
-	if err := s.sessionMgr.DeleteSession(id, s.signerPrivKey); err != nil {
+	if err := s.sessionMgr.DeleteSession(id, s.signingKeyOrNil()); err != nil {
 		var blocked *session.DeleteBlockedError
 		if errors.As(err, &blocked) {
 			WriteAPIError(w, "delete_blocked", blocked.Error(), map[string]any{

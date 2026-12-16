@@ -56,7 +56,12 @@ func (s *Server) handleStatsRoute(w http.ResponseWriter, r *http.Request, sessio
 			if p.AlphaBudget == 0 {
 				p.AlphaBudget = 0.05
 			}
-			if err := stats.SignPreregistration(&p, s.signerPrivKey); err != nil {
+			preregKey := s.signingKeyOrNil()
+			if len(preregKey) == 0 {
+				WriteAPIError(w, "server_misconfigured", "reviewer signing key is required to seal preregistrations", nil)
+				return
+			}
+			if err := stats.SignPreregistration(&p, preregKey); err != nil {
 				WriteAPIError(w, "bad_request", err.Error(), nil)
 				return
 			}

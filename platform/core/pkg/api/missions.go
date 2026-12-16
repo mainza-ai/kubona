@@ -418,7 +418,8 @@ func missionReportDualDomain(mlPubHex string) string {
 }
 
 func (s *Server) signMissionReport(rep map[string]any) {
-	if s.signerPrivKey == nil || rep == nil {
+	signerPub, signerPriv, _, signerErr := s.currentReviewerSigner()
+	if signerErr != nil || len(signerPriv) == 0 || rep == nil {
 		return
 	}
 	stripped := make(map[string]any, len(rep))
@@ -436,8 +437,8 @@ func (s *Server) signMissionReport(rep map[string]any) {
 		return
 	}
 	sum := sha256.Sum256(material)
-	sig := ed25519.Sign(s.signerPrivKey, material)
-	pub := s.signerPrivKey.Public().(ed25519.PublicKey)
+	sig := ed25519.Sign(signerPriv, material)
+	pub := signerPub
 	rep["report_sha256"] = hex.EncodeToString(sum[:])
 	rep["signer_pubkey_hex"] = hex.EncodeToString(pub)
 	rep["signature_hex"] = hex.EncodeToString(sig)
@@ -445,10 +446,10 @@ func (s *Server) signMissionReport(rep map[string]any) {
 	// Dual-sign with a deterministically derived ML-DSA-65 key bound to the
 	// canonical material. Legacy verifiers ignore the extra metadata; Go
 	// verification requires both signatures when any dual field is present.
-	if mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed()); derr == nil {
+	if mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(signerPriv.Seed()); derr == nil {
 		mlPubHex := strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
 		kid := "ed25519:" + hex.EncodeToString(pub)[:16]
-		if env, serr := kcrypto.SignDual(missionReportDualDomain(mlPubHex), material, kid, s.signerPrivKey, mlPriv); serr == nil {
+		if env, serr := kcrypto.SignDual(missionReportDualDomain(mlPubHex), material, kid, signerPriv, mlPriv); serr == nil {
 			rep["alg"] = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
 			rep["kid"] = kid
 			rep["mldsa_pubkey_hex"] = mlPubHex

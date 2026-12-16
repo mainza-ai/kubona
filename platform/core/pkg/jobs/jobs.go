@@ -23,6 +23,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/disk"
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
+	"github.com/mainza-ai/kubona/core/pkg/keysource"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 	"github.com/mainza-ai/kubona/core/pkg/qir"
@@ -140,6 +141,9 @@ type Runner struct {
 	// a hash-chained receipt but marks it signed=false; production should
 	// commission KUBONA_RESULT_SIGNING_KEY_HEX (or the reviewer key).
 	resultSigner ed25519.PrivateKey
+	// resultSignerResolver, when set, resolves the live signing key per
+	// result receipt (keyring rotation); falls back to resultSigner.
+	resultSignerResolver func() (ed25519.PrivateKey, bool)
 	// compiler analyzes circuits pre-dispatch (see SubmitJob). Nil means
 	// no analysis runs and compile columns stay empty — the honest
 	// "unanalyzed" state, never a silent skip. Wired by the daemon; tests
@@ -198,11 +202,29 @@ func (r *Runner) SetResultSigner(key ed25519.PrivateKey) {
 	r.resultSigner = append(ed25519.PrivateKey(nil), key...)
 }
 
+// SetResultSignerResolver installs a live key resolver consulted for each
+// result receipt so keyring rotation takes effect without a restart. A nil
+// resolver restores the static SetResultSigner behavior.
+func (r *Runner) SetResultSignerResolver(fn func() (ed25519.PrivateKey, bool)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.resultSignerResolver = fn
+}
+
 // LoadResultSigningKey reads the configured result-signing key. The dedicated
 // variable wins; the reviewer key is a documented fallback so one commissioned
 // local deployment does not need a second key. Invalid/absent keys return
 // false (receipts remain hash-chained but signed=false).
 func LoadResultSigningKey() (ed25519.PrivateKey, bool) {
+	if strings.TrimSpace(os.Getenv("KUBONA_KEYRING_PATH")) != "" {
+		_, _, priv, err := keysource.ActiveEd25519Any(strings.TrimSpace(os.Getenv("KUBONA_KEYRING_PATH")),
+			[]string{keysource.PurposeResult, keysource.PurposeReviewer}, keysource.Options{})
+		if err != nil {
+			slog.Warn("[Kubona Core] result signing key keyring resolution failed", "error", err)
+			return nil, false
+		}
+		return priv, true
+	}
 	for _, name := range []string{"KUBONA_RESULT_SIGNING_KEY_HEX", "KUBONA_REVIEWER_PRIVKEY_HEX"} {
 		rawHex := strings.TrimSpace(os.Getenv(name))
 		if rawHex == "" {
@@ -1330,7 +1352,15 @@ func (r *Runner) attachResultReceipt(j *Job) bool {
 	resultHash := sha256.Sum256(j.ResultJSON)
 	r.mu.Lock()
 	signer := r.resultSigner
+	resolver := r.resultSignerResolver
 	r.mu.Unlock()
+	if resolver != nil {
+		if live, ok := resolver(); ok {
+			signer = live
+		} else {
+			signer = nil
+		}
+	}
 	rec, err := r.ledger.AppendSignedEvent(j.SessionID, "job_settled", j, signer)
 	if err != nil || rec == nil {
 		return false

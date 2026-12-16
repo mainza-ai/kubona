@@ -115,17 +115,18 @@ func (s *Server) handleExperimentExport(w http.ResponseWriter, r *http.Request, 
 		"dual_signed":    false,
 		"note":           "no signing key configured; payload SHA-256 is still recorded",
 	}
-	if len(s.signerPrivKey) == ed25519.PrivateKeySize && (s.reviewerKeyConfigured || ephemeralAllowed()) {
-		sig := ed25519.Sign(s.signerPrivKey, payloadBytes)
-		pub := s.signerPrivKey.Public().(ed25519.PublicKey)
+	exportPub, exportPriv, exportConfigured, exportErr := s.currentReviewerSigner()
+	if exportErr == nil && len(exportPriv) == ed25519.PrivateKeySize && (exportConfigured || ephemeralAllowed()) {
+		sig := ed25519.Sign(exportPriv, payloadBytes)
+		pub := exportPub
 		envelope["signed"] = true
 		envelope["signature"] = hex.EncodeToString(sig)
 		envelope["signer_pubkey"] = hex.EncodeToString(pub)
-		mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed())
+		mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(exportPriv.Seed())
 		if derr == nil {
 			mlPubHex := hex.EncodeToString(mlPriv.PublicKey().Bytes())
 			kid := "ed25519:" + hex.EncodeToString(pub)[:16]
-			if dsig, serr := kcrypto.SignDual("kubona:experiment-export:v1", payloadBytes, kid, s.signerPrivKey, mlPriv); serr == nil {
+			if dsig, serr := kcrypto.SignDual("kubona:experiment-export:v1", payloadBytes, kid, exportPriv, mlPriv); serr == nil {
 				dualEnv = dsig
 				envelope["dual_signed"] = true
 				envelope["kid"] = kid

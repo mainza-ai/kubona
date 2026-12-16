@@ -48,12 +48,19 @@ func (s *Server) signWorkflowApproval(sessionID, workflowHash, approvedBy string
 		Version: 1, SessionID: sessionID, WorkflowSHA256: workflowHash,
 		ExpiresAt: expires.UTC().Format(time.RFC3339), ApprovedBy: approvedBy,
 	}
-	mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed())
+	signerPub, signerPriv, signerConfigured, signerErr := s.currentReviewerSigner()
+	if signerErr != nil {
+		return "", p, signerErr
+	}
+	if len(signerPriv) != ed25519.PrivateKeySize || (!signerConfigured && !ephemeralAllowed()) {
+		return "", p, fmt.Errorf("reviewer signing key is not configured")
+	}
+	mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(signerPriv.Seed())
 	if derr != nil {
 		return "", p, derr
 	}
 	mlPubHex := hex.EncodeToString(mlPriv.PublicKey().Bytes())
-	kid := "ed25519:" + hex.EncodeToString(s.signerPubKey)[:16]
+	kid := "ed25519:" + hex.EncodeToString(signerPub)[:16]
 	p.Alg = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
 	p.Kid = kid
 	p.MLDSAPubkeyHex = mlPubHex
@@ -61,8 +68,8 @@ func (s *Server) signWorkflowApproval(sessionID, workflowHash, approvedBy string
 	if err != nil {
 		return "", p, err
 	}
-	sig := ed25519.Sign(s.signerPrivKey, raw)
-	dual, err := kcrypto.SignDual("kubona:workflow-approval-v1:"+mlPubHex, raw, kid, s.signerPrivKey, mlPriv)
+	sig := ed25519.Sign(signerPriv, raw)
+	dual, err := kcrypto.SignDual("kubona:workflow-approval-v1:"+mlPubHex, raw, kid, signerPriv, mlPriv)
 	if err != nil {
 		return "", p, err
 	}
@@ -90,7 +97,18 @@ func (s *Server) verifyWorkflowApproval(token, sessionID, workflowHash string) (
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return p, fmt.Errorf("malformed workflow approval signature")
 	}
-	if !ed25519.Verify(s.signerPubKey, raw, sig) {
+	verifyKeys := s.reviewerVerifyKeys()
+	if len(verifyKeys) == 0 {
+		return p, fmt.Errorf("workflow approval verifier key is not configured")
+	}
+	validSig := false
+	for _, pub := range verifyKeys {
+		if ed25519.Verify(pub, raw, sig) {
+			validSig = true
+			break
+		}
+	}
+	if !validSig {
 		return p, fmt.Errorf("workflow approval signature is invalid")
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -119,8 +137,18 @@ func (s *Server) verifyWorkflowApproval(token, sessionID, workflowHash string) (
 		if merr != nil || len(mlPub) == 0 {
 			return p, fmt.Errorf("invalid workflow approval ML-DSA-65 public key")
 		}
-		if verr := kcrypto.VerifyDualEnvelopeRaw(&dual, raw, s.signerPubKey, mlPub); verr != nil {
-			return p, fmt.Errorf("workflow approval dual signature invalid: %w", verr)
+		dualOK := false
+		var lastErr error
+		for _, pub := range verifyKeys {
+			if verr := kcrypto.VerifyDualEnvelopeRaw(&dual, raw, pub, mlPub); verr == nil {
+				dualOK = true
+				break
+			} else {
+				lastErr = verr
+			}
+		}
+		if !dualOK {
+			return p, fmt.Errorf("workflow approval dual signature invalid: %w", lastErr)
 		}
 	}
 	if p.Version != 1 || p.SessionID != sessionID || p.WorkflowSHA256 != workflowHash {
@@ -141,7 +169,7 @@ func (s *Server) handleWorkflowApprove(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "method_not_allowed", "POST required to approve a workflow", nil)
 		return
 	}
-	if !s.reviewerKeyConfigured && !ephemeralAllowed() {
+	if !s.reviewerKeyConfiguredNow() && !ephemeralAllowed() {
 		WriteAPIError(w, "server_misconfigured", "reviewer signing key not configured: workflow approvals are closed", nil)
 		return
 	}

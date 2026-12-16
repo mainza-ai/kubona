@@ -74,7 +74,7 @@ func (s *Server) handleLedgerAppend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec, err := s.ledger.AppendSignedEvent(req.SessionID, req.EventType, req.Payload, s.signerPrivKey)
+	rec, err := s.ledger.AppendSignedEvent(req.SessionID, req.EventType, req.Payload, s.signingKeyOrNil())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -85,7 +85,7 @@ func (s *Server) handleLedgerAppend(w http.ResponseWriter, r *http.Request) {
 		"record_hash":             rec.EntryHash,
 		"event_id":                rec.ID,
 		"prev_hash":               rec.PrevHash,
-		"reviewer_key_configured": s.reviewerKeyConfigured,
+		"reviewer_key_configured": s.reviewerKeyConfiguredNow(),
 	})
 }
 

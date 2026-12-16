@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:5465d60f-adf5-5110-b3f7-37f0dbf3a168",
+  "serialNumber": "urn:uuid:fc4d690d-e34f-520b-9ad6-d4691ac5bd75",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "7161e6cc6430",
+      "version": "f965304b4932",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:7161e6cc643049d901303c0e1e0d5397a7e30ee67b298ef921c65082bd9d0db4"
+        "value": "sha256:f965304b4932e7fd5554b45ef6981e063b206552a013548814b474a9dc7d4c62"
       },
       {
         "name": "kubona:method",
@@ -1833,7 +1833,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Env-only seed unless sealed via KUBONA_SECRET_KEY tooling; schema-33 ledger events signed by this key now include dual Ed25519+ML-DSA-65 metadata; keyring/KMS/rotation CLI and kid in standalone signatures remain open (PQC-EXTRA-03)."
+          "value": "Reviewer/result signing keys resolve live from versioned keyring via pkg/keysource (sealed enc:v2 file, OpenBao KV-v2, or explicit env ref; add-ed25519 incl. env-seed rotation; active-sign/verify-only rotation window; fail-closed public-key match); schema-33 ledger events include dual Ed25519+ML-DSA-65 metadata. Python operator and lease/import HMAC keys still env-config."
         }
       ]
     },

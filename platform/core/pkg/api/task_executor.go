@@ -33,6 +33,9 @@ type bridgeTaskExecutor struct {
 	// recorded hash-chained-but-unsigned rows, rewrite-forgeable under the
 	// ledger verifier's unsigned-event gap. Wired from the server key.
 	signer ed25519.PrivateKey
+	// signerFn, when set, resolves the live signing key per event (keyring
+	// rotation). Falls back to signer for tests/static configuration.
+	signerFn func() (ed25519.PrivateKey, bool)
 }
 
 // a2aMaxWait bounds the ledger-job poll (W2.20): without it a Background
@@ -200,7 +203,15 @@ func (e *bridgeTaskExecutor) executeQIR(sessionID string, payload json.RawMessag
 }
 
 func (e *bridgeTaskExecutor) sealReceipt(sessionID, eventType string, fields map[string]any) (*ledger.EventRecord, error) {
-	rec, err := e.ledger.AppendSignedEvent(sessionID, eventType, fields, e.signer)
+	signer := e.signer
+	if e.signerFn != nil {
+		if live, ok := e.signerFn(); ok {
+			signer = live
+		} else {
+			signer = nil
+		}
+	}
+	rec, err := e.ledger.AppendSignedEvent(sessionID, eventType, fields, signer)
 	if err != nil {
 		return nil, fmt.Errorf("failed to seal delegation receipt: %w", err)
 	}

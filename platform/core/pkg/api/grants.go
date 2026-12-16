@@ -73,7 +73,7 @@ func (s *Server) handleGrantRegister(w http.ResponseWriter, r *http.Request) {
 		"root_cid": vg.RootCID, "leaf_cid": vg.LeafCID,
 		"granting_tenant": vg.GrantingTenant, "target_tenant": vg.TargetTenant,
 		"max_budget_usd": vg.MaxBudgetUSD, "scopes": vg.Scopes, "command": vg.Command,
-	}, s.signerPrivKey)
+	}, s.signingKeyOrNil())
 	if err != nil {
 		WriteAPIError(w, "internal", err.Error(), nil)
 		return
@@ -146,7 +146,7 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 	rec, err := s.ledger.AppendSignedEvent(granting, "grant_revoked", map[string]any{
 		"root_cid": req.RootCID, "leaf_cid": req.LeafCID,
 		"reason": req.Reason, "revoked_by": bound.PubkeyHex, "via_session": bound.ViaSession,
-	}, s.signerPrivKey)
+	}, s.signingKeyOrNil())
 	if err != nil {
 		WriteAPIError(w, "internal", err.Error(), nil)
 		return

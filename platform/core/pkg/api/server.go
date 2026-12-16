@@ -42,6 +42,7 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/hf"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
+	"github.com/mainza-ai/kubona/core/pkg/keysource"
 	"github.com/mainza-ai/kubona/core/pkg/labworker"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
@@ -235,7 +236,14 @@ func (s *Server) refuseIfDiskBlocked(w http.ResponseWriter) bool {
 // variable is absent or malformed an ephemeral key is generated for local
 // development and configured=false, in which case handleMandateSign refuses to
 // sign unless KUBONA_ALLOW_EPHEMERAL_SIGNER=1.
-func loadReviewerKey() (ed25519.PublicKey, ed25519.PrivateKey, bool) {
+func loadReviewerKey() (ed25519.PublicKey, ed25519.PrivateKey, bool, error) {
+	if path := keyringPathFromEnv(); path != "" {
+		_, pub, priv, err := keysource.ActiveEd25519(path, keysource.PurposeReviewer, keysource.Options{})
+		if err != nil {
+			return nil, nil, false, err
+		}
+		return pub, priv, true, nil
+	}
 	if hexKey := strings.TrimSpace(os.Getenv("KUBONA_REVIEWER_PRIVKEY_HEX")); hexKey != "" {
 		raw, err := hex.DecodeString(hexKey)
 		if err == nil {
@@ -243,16 +251,16 @@ func loadReviewerKey() (ed25519.PublicKey, ed25519.PrivateKey, bool) {
 			case ed25519.PrivateKeySize:
 				priv := ed25519.PrivateKey(append([]byte(nil), raw...))
 				if pub, ok := priv.Public().(ed25519.PublicKey); ok {
-					return pub, priv, true
+					return pub, priv, true, nil
 				}
 			case ed25519.SeedSize:
 				priv := ed25519.NewKeyFromSeed(raw)
-				return priv.Public().(ed25519.PublicKey), priv, true
+				return priv.Public().(ed25519.PublicKey), priv, true, nil
 			}
 		}
 	}
 	pub, priv, _ := ed25519.GenerateKey(nil)
-	return pub, priv, false
+	return pub, priv, false, nil
 }
 
 // ephemeralAllowed reports whether the dev-only ephemeral reviewer signer
@@ -320,7 +328,15 @@ func NewServer(
 	sup *supervisor.Supervisor,
 	wd *watchdog.TaskWatchdog,
 ) *Server {
-	pub, priv, configured := loadReviewerKey()
+	pub, priv, configured, keyErr := loadReviewerKey()
+	if keyErr != nil {
+		if os.Getenv("KUBONA_ENV") == "production" {
+			log.Fatalf("[Kubona Core] FATAL: reviewer signing key resolution failed: %v", keyErr)
+		}
+		slog.Warn("[Kubona Core] reviewer key resolution failed; falling back to ephemeral dev signer", "error", keyErr)
+		pub, priv, _ = ed25519.GenerateKey(nil)
+		configured = false
+	}
 
 	llmSet, err := llm.LoadSettings(l.DB())
 	if err != nil {
@@ -585,7 +601,8 @@ func NewServer(
 
 	// Ledger-bound A2A execution: delegated tasks run on the jobs runner (one
 	// budget rail), never on invented results.
-	s.a2aServer.SetTaskExecutor(&bridgeTaskExecutor{runner: jr, sessions: sm, ledger: l, harness: s.harnessReg, sandbox: sbRunner, qir: qirComp, signer: s.signerPrivKey})
+	s.a2aServer.SetTaskExecutor(&bridgeTaskExecutor{runner: jr, sessions: sm, ledger: l, harness: s.harnessReg, sandbox: sbRunner, qir: qirComp, signer: s.signerPrivKey,
+		signerFn: func() (ed25519.PrivateKey, bool) { return s.currentResultSigner() }})
 	s.a2aServer.SetCustomAgents(s.customAgents)
 	// Live tenant autonomy at A2A dispatch (same rule as HTTP dispatch).
 	s.a2aServer.SetAutonomyChecker(func(tenantID string) (string, error) {
@@ -607,8 +624,7 @@ func NewServer(
 		if lab.AdminPubkeyHex != "" && strings.EqualFold(lab.AdminPubkeyHex, pubkeyHex) {
 			return nil
 		}
-		if strings.EqualFold(hex.EncodeToString(s.signerPubKey), pubkeyHex) &&
-			(s.reviewerKeyConfigured || ephemeralAllowed()) {
+		if s.reviewerKeyMatches(pubkeyHex) {
 			return nil
 		}
 		return fmt.Errorf("key is not the tenant admin key (bootstrap an admin key or use the reviewer-signed path)")
@@ -644,6 +660,9 @@ func NewServer(
 	}
 	if reconciled, rerr := l.ReconcileOrphanMissionSteps(); rerr == nil && reconciled > 0 {
 		slog.Info("[Missions] reconciled orphan running steps on startup", "count", reconciled)
+	}
+	if jr != nil {
+		jr.SetResultSignerResolver(func() (ed25519.PrivateKey, bool) { return s.currentResultSigner() })
 	}
 	return s
 }
@@ -1409,10 +1428,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"bytes_available": snap.AvailBytes,
 		}
 	}
-	signerPubHex := ""
-	if len(s.signerPubKey) > 0 {
-		signerPubHex = hex.EncodeToString(s.signerPubKey)
-	}
+	signerPubHex := s.activeReviewerPubHex()
 	budget := llm.DefaultBudgetConfig()
 	writeJSONCached(w, r, http.StatusOK, map[string]any{
 		"catalog_digest":    digest,
@@ -1436,7 +1452,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"max_tool_rounds":       budget.MaxToolRounds,
 		},
 		"flags": map[string]any{
-			"reviewer_configured":      s.reviewerKeyConfigured,
+			"reviewer_configured":      s.reviewerKeyConfiguredNow(),
 			"ephemeral_signer_allowed": os.Getenv("KUBONA_ALLOW_EPHEMERAL_SIGNER") == "1",
 			"bridge_connected":         s.bridgeClient() != nil,
 		},
@@ -2136,10 +2152,15 @@ func (s *Server) handleMandateSign(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "bad_request", "max_budget_usd must be a finite positive amount", nil)
 		return
 	}
-	if !s.reviewerKeyConfigured && !ephemeralAllowed() {
+	signerPub, signerPriv, signerConfigured, signerErr := s.currentReviewerSigner()
+	if signerErr != nil || (!signerConfigured && !ephemeralAllowed()) {
+		msg := "reviewer signing key not configured: set KUBONA_REVIEWER_PRIVKEY_HEX or KUBONA_KEYRING_PATH " +
+			"(or KUBONA_ALLOW_EPHEMERAL_SIGNER=1 for local dev only)"
+		if signerErr != nil {
+			msg = signerErr.Error()
+		}
 		writeJSON(w, http.StatusForbidden, map[string]any{
-			"error": "reviewer signing key not configured: set KUBONA_REVIEWER_PRIVKEY_HEX " +
-				"(or KUBONA_ALLOW_EPHEMERAL_SIGNER=1 for local dev only)",
+			"error":                   msg,
 			"reviewer_key_configured": false,
 		})
 		return
@@ -2164,7 +2185,7 @@ func (s *Server) handleMandateSign(w http.ResponseWriter, r *http.Request) {
 	}
 	expiry := time.Now().UTC().Add(time.Duration(req.TtlSeconds) * time.Second)
 
-	mandate, err := mandates.SignMandate(s.signerPrivKey, req.TenantID, req.JobHash, req.MaxBudgetUSD, expiry)
+	mandate, err := mandates.SignMandate(signerPriv, req.TenantID, req.JobHash, req.MaxBudgetUSD, expiry)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -2173,9 +2194,9 @@ func (s *Server) handleMandateSign(w http.ResponseWriter, r *http.Request) {
 	verifiedErr := mandate.Verify(req.TenantID, req.JobHash, req.MaxBudgetUSD)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mandate":                 mandate,
-		"public_key":              hex.EncodeToString(s.signerPubKey),
+		"public_key":              hex.EncodeToString(signerPub),
 		"verified":                verifiedErr == nil,
-		"reviewer_key_configured": s.reviewerKeyConfigured,
+		"reviewer_key_configured": signerConfigured,
 	})
 }
 
@@ -2241,8 +2262,7 @@ func (s *Server) handleMandateVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	isAdmin := lab.AdminPubkeyHex != "" && strings.EqualFold(lab.AdminPubkeyHex, req.PublicKeyHex)
-	isReviewer := strings.EqualFold(hex.EncodeToString(s.signerPubKey), req.PublicKeyHex) &&
-		(s.reviewerKeyConfigured || ephemeralAllowed())
+	isReviewer := s.reviewerKeyMatches(req.PublicKeyHex)
 	if !isAdmin && !isReviewer {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"valid":       false,
@@ -7874,7 +7894,7 @@ func (s *Server) handlePQCVerify(w http.ResponseWriter, r *http.Request) {
 		payload["mldsa_pubkey_hex"] = dual.MLDSAPubkeyHex
 		payload["dual_signature"] = dual.DualSignature
 		payload["envelope_id"] = hybrid.Envelope.ID
-		pqcRec, rerr = s.ledger.AppendSignedEvent(mandate.TenantID, "mandate_verified_pqc_hybrid", payload, s.signerPrivKey)
+		pqcRec, rerr = s.ledger.AppendSignedEvent(mandate.TenantID, "mandate_verified_pqc_hybrid", payload, s.signingKeyOrNil())
 	} else {
 		pqcRec, rerr = s.ledger.AppendExternalEvent(mandate.TenantID, "mandate_verified_pqc_mlkem768", payload, mandate.PublicKeyHex, mandate.SignatureHex)
 	}
@@ -8190,7 +8210,7 @@ func (s *Server) handlePaymentSettle(w http.ResponseWriter, r *http.Request) {
 		"payer_signature_sha256":    kcrypto.HexEncode(payerSigDigest[:]),
 		"settlement_receipt_sha256": kcrypto.HexEncode(settleDigest[:]),
 	}
-	if _, lerr := s.ledger.AppendSignedEvent("payment-settlement", "x402_payment_settled", settlePayload, s.signerPrivKey); lerr != nil {
+	if _, lerr := s.ledger.AppendSignedEvent("payment-settlement", "x402_payment_settled", settlePayload, s.signingKeyOrNil()); lerr != nil {
 		WriteAPIError(w, "internal", "payment settled locally but ledger settlement receipt failed: "+lerr.Error(), nil)
 		return
 	}

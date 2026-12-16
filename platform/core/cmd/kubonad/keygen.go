@@ -21,6 +21,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 func generateKeySeed() ([]byte, error) {
@@ -34,6 +36,8 @@ func generateKeySeed() ([]byte, error) {
 func runKeygen(args []string) int {
 	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	kind := fs.String("kind", "reviewer", "key kind: reviewer, operator, or both")
+	sealedOut := fs.String("sealed-out", "", "write the generated seed as a 0600 enc:v2 sealed keyring key file (requires KUBONA_SECRET_KEY)")
+	kid := fs.String("kid", "", "key id for --sealed-out (required with --sealed-out)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -50,6 +54,37 @@ func runKeygen(args []string) int {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown --kind %q: use reviewer, operator, or both\n", *kind)
 		return 2
+	}
+	if *sealedOut != "" {
+		if len(kinds) != 1 {
+			fmt.Fprintln(os.Stderr, "keygen: --sealed-out requires --kind reviewer or --kind operator (not both)")
+			return 2
+		}
+		if strings.TrimSpace(*kid) == "" {
+			fmt.Fprintln(os.Stderr, "keygen: --sealed-out requires --kid")
+			return 2
+		}
+		if !filepath.IsAbs(*sealedOut) {
+			fmt.Fprintln(os.Stderr, "keygen: --sealed-out must be an absolute path")
+			return 2
+		}
+		seed, err := generateKeySeed()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "key generation failed: %v\n", err)
+			return 1
+		}
+		priv := ed25519.NewKeyFromSeed(seed)
+		pub := priv.Public().(ed25519.PublicKey)
+		if err := sealEd25519KeyFile(*sealedOut, strings.TrimSpace(*kid), seed); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		purpose := *kind
+		fmt.Printf("# %s key written sealed (enc:v2) at %s\n", purpose, *sealedOut)
+		fmt.Printf("kid: %s\npurpose: %s\npublic_key: %s\nprivate_ref: file:%s\n", strings.TrimSpace(*kid), purpose, hex.EncodeToString(pub), *sealedOut)
+		fmt.Printf("# register: kubonad keyring register --path KEYRING --kid %s --purpose %s --alg Ed25519 --private-ref file:%s --public Ed25519=%s\n",
+			strings.TrimSpace(*kid), purpose, *sealedOut, hex.EncodeToString(pub))
+		return 0
 	}
 	for _, k := range kinds {
 		seed, err := generateKeySeed()

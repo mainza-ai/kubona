@@ -81,10 +81,7 @@ func (s *Server) allowanceSignerAllowed(tenantID, pubkeyHex string) bool {
 		tenant.AdminPubkeyHex != "" && strings.EqualFold(tenant.AdminPubkeyHex, pubkeyHex) {
 		return true
 	}
-	if s.reviewerKeyConfigured || ephemeralAllowed() {
-		return strings.EqualFold(hex.EncodeToString(s.signerPubKey), pubkeyHex)
-	}
-	return false
+	return s.reviewerKeyMatches(pubkeyHex)
 }
 
 // allowanceCalibrationBasis binds the allowance to the device profile the

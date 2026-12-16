@@ -8280,3 +8280,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | UCAN grant-chain dual signatures
 - Cross-lab UCAN grant chains now wrap sealed go-ucan DAG-CBOR envelopes in dual Ed25519+ML-DSA-65 Kubona envelopes (issuer DID-bound Ed25519 + domain-bound ML-DSA); legacy raw envelopes stay verifiable and `VerifyOptions.RequireDual` enforces strict new-format verification.
+
+## [2026-12-16] decision | live keyring signing-key resolution and rotation
+- Added pkg/keysource + keyring add-ed25519/keygen sealed-out: Go reviewer/result signing keys resolve live from sealed file/OpenBao/env-ref keyring records with public-key cross-checks, active-sign/verify-only rotation windows, env-seed import, and fail-closed error handling; remaining operator/lease/import HMAC keys stay env-config.

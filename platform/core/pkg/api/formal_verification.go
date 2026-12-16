@@ -100,7 +100,7 @@ func (s *Server) handleFormalVerification(w http.ResponseWriter, r *http.Request
 			"no comparator public key is configured; a kernel proof cannot be attested", nil)
 		return
 	}
-	if !s.reviewerKeyConfigured && !ephemeralAllowed() {
+	if !s.reviewerKeyConfiguredNow() && !ephemeralAllowed() {
 		WriteAPIError(w, "server_misconfigured", "reviewer signing key is required to seal formal verifications in production", nil)
 		return
 	}
@@ -169,7 +169,7 @@ func (s *Server) handleFormalVerification(w http.ResponseWriter, r *http.Request
 	}
 	eventPayload["comparator_pubkey_hex"] = pubHex
 	eventPayload["comparator_signature_hex"] = sigTrimmed
-	rec, err := s.ledger.AppendSignedEvent(sessionID, "formal_verification", eventPayload, s.signerPrivKey)
+	rec, err := s.ledger.AppendSignedEvent(sessionID, "formal_verification", eventPayload, s.signingKeyOrNil())
 	if err != nil {
 		WriteAPIError(w, "internal", "formal verification event failed: "+err.Error(), nil)
 		return

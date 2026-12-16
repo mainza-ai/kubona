@@ -55,9 +55,9 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 			Remediation: "Generate with `openssl rand -hex 32` and set KUBONA_SECRET_KEY in .env.",
 			Docs:        "docs/local-deployment.md#2-first-boot"})
 	}
-	if s != nil && s.reviewerKeyConfigured {
+	if s != nil && s.reviewerKeyConfiguredNow() {
 		add(onboardingItem{ID: "reviewer_key", Label: "Reviewer signing key", Status: "ok",
-			Detail: "KUBONA_REVIEWER_PRIVKEY_HEX is configured; ledger/mandate event signing uses the operator key."})
+			Detail: "An active reviewer signing key resolves (KUBONA_KEYRING_PATH or KUBONA_REVIEWER_PRIVKEY_HEX); ledger/mandate signing uses it live."})
 	} else if os.Getenv("KUBONA_ALLOW_EPHEMERAL_SIGNER") == "1" {
 		add(onboardingItem{ID: "reviewer_key", Label: "Reviewer signing key", Status: "warn",
 			Detail:      "Ephemeral dev signer is active (KUBONA_ALLOW_EPHEMERAL_SIGNER=1); signatures do not survive restart.",
@@ -66,7 +66,7 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 	} else {
 		add(onboardingItem{ID: "reviewer_key", Label: "Reviewer signing key", Status: "action_required",
 			Detail:      "No configured reviewer key; production signing rails refuse an ephemeral signer.",
-			Remediation: "Run `kubonad keygen` and set KUBONA_REVIEWER_PRIVKEY_HEX in .env.",
+			Remediation: "Run `kubonad keygen --sealed-out /secure/reviewer.key --kid rev-1` + `kubonad keyring add-ed25519`, or set KUBONA_REVIEWER_PRIVKEY_HEX in .env.",
 			Docs:        "docs/local-deployment.md#2-first-boot"})
 	}
 

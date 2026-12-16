@@ -1,16 +1,55 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
+
+func sealEd25519KeyFile(path, kid string, seed []byte) error {
+	if strings.TrimSpace(kid) == "" {
+		return fmt.Errorf("key file sealing requires kid")
+	}
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("sealed key path must be absolute")
+	}
+	if st, err := os.Stat(path); err == nil {
+		return fmt.Errorf("refusing to overwrite existing key file %s (mode %o)", path, st.Mode().Perm())
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	sealed, err := kcrypto.SealSecretString(hex.EncodeToString(seed), "keyring:"+kid)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(sealed, "enc:v2:") {
+		return fmt.Errorf("KUBONA_SECRET_KEY is required to write a sealed key file (got unsealed output)")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(sealed), 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
 
 // kubonad keyring <init|register|rotate|revoke|active|list> --path FILE ...
 //
@@ -211,6 +250,96 @@ func runKeyringTo(args []string, out, errOut io.Writer) int {
 		}
 		sort.Strings(kids)
 		writeKeyringJSON(out, map[string]any{"ok": true, "version": kr.Version, "keys": kr.Keys, "kids": kids})
+		return 0
+	case "add-ed25519":
+		var addKid, addPurpose, addOwner, addKeyFile, rotateOld, fromEnv string
+		fs.StringVar(&addKid, "kid", "", "new key id (required)")
+		fs.StringVar(&addPurpose, "purpose", "", "comma-separated purposes (required)")
+		fs.StringVar(&addOwner, "owner", "", "key owner")
+		fs.StringVar(&addKeyFile, "key-file", "", "sealed private key file path (default <keyring dir>/<kid>.key)")
+		fs.StringVar(&rotateOld, "rotate-old", "", "existing kid to mark verify-only and replace with new kid")
+		fs.StringVar(&fromEnv, "from-env", "", "seal an existing hex Ed25519 seed from this env var instead of generating a new key")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		addKid = strings.TrimSpace(addKid)
+		addPurpose = strings.TrimSpace(addPurpose)
+		if strings.TrimSpace(*path) == "" || addKid == "" || addPurpose == "" {
+			return fail(2, "--path, --kid and --purpose are required")
+		}
+		kr, err := load()
+		if err != nil {
+			return fail(1, "%v", err)
+		}
+		if rotateOld = strings.TrimSpace(rotateOld); rotateOld != "" {
+			if _, ok := kr.Keys[rotateOld]; !ok {
+				return fail(1, "unknown old kid %q", rotateOld)
+			}
+		}
+		if _, exists := kr.Keys[addKid]; exists {
+			return fail(1, "kid %q already registered", addKid)
+		}
+		keyPath := strings.TrimSpace(addKeyFile)
+		if keyPath == "" {
+			keyPath = filepath.Join(filepath.Dir(*path), addKid+".key")
+		}
+		if !filepath.IsAbs(keyPath) {
+			return fail(2, "--key-file must be an absolute path")
+		}
+		var pub kcrypto.Ed25519PublicKey
+		var seed []byte
+		if name := strings.TrimSpace(fromEnv); name != "" {
+			rawHex := strings.TrimSpace(os.Getenv(name))
+			if rawHex == "" {
+				return fail(1, "env %s is unset: cannot import signing seed", name)
+			}
+			raw, derr := hex.DecodeString(rawHex)
+			if derr != nil {
+				return fail(1, "env %s is not hex: %v", name, derr)
+			}
+			priv, perr := kcrypto.Ed25519PrivateKeyFromBytes(raw)
+			if perr != nil {
+				return fail(1, "env %s: %v", name, perr)
+			}
+			derivedPub, perr := kcrypto.Ed25519PublicKeyFromPrivate(priv)
+			if perr != nil {
+				return fail(1, "derive public key: %v", perr)
+			}
+			pub, seed = derivedPub, priv.Seed()
+		} else {
+			genPub, priv, gerr := kcrypto.GenerateEd25519Key()
+			if gerr != nil {
+				return fail(1, "generate key: %v", gerr)
+			}
+			pub, seed = genPub, priv.Seed()
+		}
+		if serr := sealEd25519KeyFile(keyPath, addKid, seed); serr != nil {
+			return fail(1, "%v", serr)
+		}
+		rec := kcrypto.KeyRecord{
+			Kid: addKid, Purpose: splitCSV(addPurpose), Alg: []string{kcrypto.AlgEd25519},
+			Owner: strings.TrimSpace(addOwner), PrivateRef: "file:" + keyPath,
+			PublicKeys: map[string]string{kcrypto.AlgEd25519: hex.EncodeToString(pub)},
+		}
+		var regErr error
+		if rotateOld != "" {
+			regErr = kr.Rotate(rotateOld, rec)
+		} else {
+			regErr = kr.Register(rec)
+		}
+		if regErr != nil {
+			_ = os.Remove(keyPath)
+			return fail(1, "%v", regErr)
+		}
+		if serr := kr.Save(*path); serr != nil {
+			_ = os.Remove(keyPath)
+			return fail(1, "write keyring: %v", serr)
+		}
+		writeKeyringJSON(out, map[string]any{
+			"ok": true, "kid": addKid, "status": kr.Keys[addKid].Status,
+			"private_ref": rec.PrivateRef, "public_key": hex.EncodeToString(pub),
+			"rotated_from": rotateOld,
+		})
 		return 0
 	default:
 		return fail(2, "unknown keyring subcommand %q", sub)

@@ -603,7 +603,7 @@ MATERIALS = [
             "platform/core/pkg/ledger/ledger.go:1194",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Env-only seed unless sealed via KUBONA_SECRET_KEY tooling; schema-33 ledger events signed by this key now include dual Ed25519+ML-DSA-65 metadata; keyring/KMS/rotation CLI and kid in standalone signatures remain open (PQC-EXTRA-03)."},
+               "kubona:note": "Reviewer/result signing keys resolve live from versioned keyring via pkg/keysource (sealed enc:v2 file, OpenBao KV-v2, or explicit env ref; add-ed25519 incl. env-seed rotation; active-sign/verify-only rotation window; fail-closed public-key match); schema-33 ledger events include dual Ed25519+ML-DSA-65 metadata. Python operator and lease/import HMAC keys still env-config."},
     ),
     dict(
         ref="crypto-material-result-signing-key",

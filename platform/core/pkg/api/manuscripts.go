@@ -935,6 +935,7 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	isOperator := tenant == ""
+	signerPub, signerPriv, signerConfigured, signerErr := s.currentReviewerSigner()
 	var sessTenant string
 	if !isOperator {
 		sess, ok := s.authorizeKnownSession(w, r, sessionID)
@@ -945,8 +946,12 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 			sessTenant = sess.TenantID
 		}
 	}
-	if isOperator && !s.reviewerKeyConfigured && !ephemeralAllowed() {
-		WriteAPIError(w, "reviewer_key_unconfigured", "no commissioned reviewer key is configured", nil)
+	if isOperator && (signerErr != nil || (!signerConfigured && !ephemeralAllowed()) || len(signerPriv) == 0) {
+		msg := "no commissioned reviewer key is configured"
+		if signerErr != nil {
+			msg = signerErr.Error()
+		}
+		WriteAPIError(w, "reviewer_key_unconfigured", msg, nil)
 		return
 	}
 	var body struct {
@@ -1031,17 +1036,17 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		// M-P0-5: unify operator and lab-admin signoff payload to one canonical
 		// domain-separated format so external verifiers need no split codepath.
 		payload := canonicalManuscriptSignoffPayload(sessionID, id, ms.ContentHash, expiry)
-		sig := ed25519.Sign(s.signerPrivKey, payload)
-		pub = hex.EncodeToString(s.signerPubKey)
+		sig := ed25519.Sign(signerPriv, payload)
+		pub = hex.EncodeToString(signerPub)
 		sigHex = hex.EncodeToString(sig)
-		mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed())
+		mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(signerPriv.Seed())
 		if derr != nil {
 			WriteAPIError(w, "internal", "manuscript dual signer derivation failed: "+derr.Error(), nil)
 			return
 		}
 		mlPubHex = strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
 		kid = "ed25519:" + pub[:16]
-		env, derr := kcrypto.SignDual(manuscriptSignoffDualDomain(mlPubHex), payload, kid, s.signerPrivKey, mlPriv)
+		env, derr := kcrypto.SignDual(manuscriptSignoffDualDomain(mlPubHex), payload, kid, signerPriv, mlPriv)
 		if derr != nil {
 			WriteAPIError(w, "internal", "manuscript operator dual signing failed: "+derr.Error(), nil)
 			return
@@ -1129,7 +1134,7 @@ func (s *Server) handleManuscriptSignoff(w http.ResponseWriter, r *http.Request,
 		"signer_role":             map[bool]string{true: "operator", false: "lab_admin"}[isOperator],
 		"verification":            report.Summary.Status,
 		"acknowledged_unverified": body.AcknowledgeUnverified && report.Summary.Status == "unverified",
-	}, s.signerPrivKey); err != nil {
+	}, signerPriv); err != nil {
 		WriteAPIError(w, "internal", "signoff event failed: "+err.Error(), nil)
 		return
 	}
@@ -2210,8 +2215,8 @@ func (s *Server) handleManuscriptAnnotations(w http.ResponseWriter, r *http.Requ
 func (s *Server) recordManuscriptEvent(sessionID, eventType string, payload map[string]any) error {
 	// Commit-class events (e.g. manuscript_deleted) MUST be Ed25519-signed so
 	// VerifyChain stays clean across future schema migrations.
-	if ledger.CommitEventTypes[eventType] && len(s.signerPrivKey) == ed25519.PrivateKeySize {
-		_, err := s.ledger.AppendSignedEvent(sessionID, eventType, payload, s.signerPrivKey)
+	if commitKey := s.signingKeyOrNil(); ledger.CommitEventTypes[eventType] && len(commitKey) == kcrypto.Ed25519PrivateKeySize {
+		_, err := s.ledger.AppendSignedEvent(sessionID, eventType, payload, commitKey)
 		return err
 	}
 	// A spooled event is durable and replays on the next open; only a failure
@@ -2722,7 +2727,7 @@ func (s *Server) buildManuscriptProvBundle(sessionID string, ms *ledger.Manuscri
 	}
 	if ms.Signoff != nil {
 		signerRole := "operator"
-		if s.signerPubKey != nil && !strings.EqualFold(hex.EncodeToString(s.signerPubKey), ms.Signoff.SignerPubKey) {
+		if len(s.reviewerVerifyKeys()) > 0 && !s.isReviewerPublicKey(ms.Signoff.SignerPubKey) {
 			signerRole = "lab_admin"
 		}
 		bundle.Signoff = &prov.Signoff{
