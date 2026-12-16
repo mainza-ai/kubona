@@ -19,8 +19,9 @@ scripts/release-dry-run.sh
 ```
 
 This refuses a dirty tree, runs the counts/wiki/secret/compose checks, builds
-all three production images, and prints their local IDs. It does not tag,
-push, sign, or create a release. Use it before cutting the signed tag.
+the production images (`kubonad`, `console`, `bridge`, `mcp`), verifies OCI
+labels, and prints their local IDs and SHA-256 digests. It does not tag, push,
+sign, or create a release. Use it before cutting the signed tag.
 
 ## Cut a release
 
@@ -36,16 +37,19 @@ The `Release` workflow then:
 1. Refuses unless the tag commit is on `origin/main`, its `ci.yml` run is
    `success`, and **`git verify-tag` accepts the tag's cryptographic
    signature** (unsigned or lightweight tags are rejected).
-2. Builds `kubonad`, `console`, and `bridge` for `linux/amd64`, with OCI
-   revision/version/created/source labels stamped from the build args.
-3. Pushes `ghcr.io/<owner>/<repo>/{kubonad,console,bridge}:<tag>` and
+2. Builds `kubonad`, `console`, `bridge`, and the slim `mcp` gateway for
+   `linux/amd64`, with OCI revision/version/created/source labels stamped from
+   the build args.
+3. Pushes `ghcr.io/<owner>/<repo>/{kubonad,console,bridge,mcp}:<tag>` and
    `:sha-<commit>` with BuildKit provenance and SBOM attestations.
 4. Signs each image digest keyless with cosign and co-signs the release
    manifest (version, commit, image tags, CBOM digest) with **ML-DSA-65 +
    SLH-DSA-SHA2-128s** via `scripts/pqc-sign-release.py`. The workflow refuses
    to publish if the repository secrets `PQC_MLDSA_PRIVATE_KEY` or
    `PQC_SLHDSAPRIVATE_KEY` are missing; the signed manifest and bundle attach
-   to the GitHub release and verify offline with the script.
+   to the GitHub release and verify offline with the script. Both repository
+   secrets are configured (2026-12-16); no `main` release tag has been cut on
+   this develop-only hardening branch yet.
 5. Creates a GitHub release for the tag.
 
 `workflow_dispatch` takes an existing tag; tag push is the normal path.

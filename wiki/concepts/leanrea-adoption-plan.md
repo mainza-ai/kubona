@@ -214,7 +214,7 @@ silent edits; rollback stated.
   alone (same bar as R5, reviewed by reading).
 - **Rollback:** catalog is additive; no tool removed in this slice
   (removal, if ever, is a separate decided slice per tool).
-> ⚑ At 2026-11-18 the catalog mounted **6 servers / 38 tools** (current: **8 / 64**); the
+> ⚑ At 2026-11-18 the catalog mounted **6 servers / 38 tools** (current: **9 / 69**); the
 > measured leanrea surface budget is **18 KiB**; the 2026-10-17 29-tool/16 KiB
 > figures below are the baseline measurement, not current state.
 >

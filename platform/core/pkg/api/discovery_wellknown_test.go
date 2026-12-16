@@ -3,8 +3,10 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -57,6 +59,26 @@ func TestWellKnownAgentAndLLMsTxt(t *testing.T) {
 		t.Fatalf("/llms.txt status = %d, want 200", rec.Code)
 	}
 	llms := rec.Body.String()
+	catalogRaw, err := os.ReadFile("../../../contracts/mcp-catalog.json")
+	if err != nil {
+		t.Fatalf("read mcp catalog: %v", err)
+	}
+	var catalog struct {
+		Tools []struct {
+			Server string `json:"server"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(catalogRaw, &catalog); err != nil {
+		t.Fatalf("unmarshal mcp catalog: %v", err)
+	}
+	catalogServers := map[string]struct{}{}
+	for _, tool := range catalog.Tools {
+		catalogServers[tool.Server] = struct{}{}
+	}
+	wantMcpSurface := fmt.Sprintf("%d servers / %d tools; ", len(catalogServers), len(catalog.Tools))
+	if !strings.Contains(llms, wantMcpSurface) {
+		t.Fatalf("/llms.txt MCP surface does not match mcp-catalog.json (%q): %s", wantMcpSurface, llms)
+	}
 	for _, pointer := range []string{
 		"/api/openapi.json",
 		"/api/capabilities",

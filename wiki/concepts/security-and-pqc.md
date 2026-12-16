@@ -2,13 +2,55 @@
 type: concept
 name: Security & PQC
 date: 2026-08-16
-updated: 2026-11-18
-tags: [security, pqc, oauth, mcp]
+updated: 2026-12-16
+tags: [security, pqc, oauth, mcp, cryptography, migration]
 sources: [source-gap-analysis-plan, source-architecture-paper]
 status: adopted
 ---
 
 # Security Model & Post-Quantum Transport
+
+> ⚑ **Implementation update (2026-12-16):** the adopted crypto policy, the
+> world-usable implementation guide, and the rollout record are
+> [`docs/crypto/CRYPTO_POLICY.md`](../../docs/crypto/CRYPTO_POLICY.md),
+> [`docs/crypto/PQC_GUIDE.md`](../../docs/crypto/PQC_GUIDE.md), and
+> [[post-quantum-cryptography-guide]]. The design model below is the original
+> 2026 gap-analysis position; the dated sections at the bottom record how the
+> prototype actually evolved and supersedes the early "wire is plain HTTP"
+> transport decision:
+>
+> - **Facade-only crypto** in Go (`pkg/crypto`), Python (`kubona/crypto`), and
+>   TypeScript (`console/src/lib/crypto`), with CI CBOM (40 assets, CycloneDX
+>   1.7), policy-pack parity, and zero-exception import lint.
+> - **Hybrid TLS 1.3 (`X25519MLKEM768`)** via Go defaults, optional Caddy
+>   `tls-proxy`, Python optional TLS listeners, outbound downgrade telemetry,
+>   and container OpenSSL 3.5 assertions.
+> - **Hybrid X25519+ML-KEM-768/HKDF-SHA384/AES-256-GCM envelopes** for backups
+>   (live `.kbenv` migrated + restore-proven, legacy `age` readable), manuscript
+>   artifacts/metadata, and experiment exports.
+> - **Dual Ed25519+ML-DSA-65 signatures** with trust-anchored verification,
+>   schema-33 Merkle transparency leaves/checkpoints, independent witness
+>   (rollback/equivocation refusal), and schema-35 SLH-DSA archival/release/
+>   checkpoint co-signatures; legacy Ed25519 verification retained.
+> - **Key custody:** sealed `enc:v2` keys (0600, atomic, AAD), keyring rotation
+>   with active/verify-only/revoked states and public-key cross-checks; OpenBao
+>   provider credential leases; sealed browser recovery v2.
+> - **Credentials:** opaque owner-bound `kbt_` agent principals/tokens with
+>   server-side hashed lookup, TTL/scopes, per-principal rate/UTC-day budgets,
+>   audit, and production static-token break-glass gates; RFC 9964 ML-DSA-65 OAuth
+>   JWTs via vetted `jwskate 0.14.0` with legacy EdDSA `PyJWT 2.15.1`
+>   dual-verify.
+> - **Boundary/audit:** provider metadata scrubbing, HTTPS/air-gap/redaction
+>   gates, webhook `kid`/alg/replay pinning, HF hash pin, and an advisory
+>   deterministic crypto audit agent (CLI/MCP/API/console, signed reports).
+> - **Honest residuals:** composite ML-DSA JOSE/COSE deferred (non-RFC, no
+>   vetted library); QKD/QRNG not required; some providers classical-only;
+>   Python 3.11 stdlib lacks a negotiated TLS group getter; core ledger tables
+>   rely on host/volume controls while backups/artifacts/sensitive fields are
+>   envelope-sealed; independent third-party security review remains open (P3).
+>
+> This supersedes the 2026-10-12 "plain HTTP with envelope-only mandates"
+> transport decision; see the dated decision below for history.
 
 The gap analysis upgrades the architecture paper's "RBAC + secrets manager" to a
 2026-adequate model, because MCP servers holding live cloud-QPU credentials are now a
@@ -44,7 +86,7 @@ requires this guardrail — a Python sandbox executing agent code is a prime tar
 Related: [[mcp-and-context-flooding]] · [[cost-governance]] ·
 [[provenance-and-reproducibility]] · [[kubona]]
 
-## Transport decision (2026-10-12, E-1e)
+## Transport decision (2026-10-12, E-1e — historical; superseded 2026-12-16)
 
 Measured state: mandate-envelope ML-KEM-768 is live and tested
 (`pkg/mandates/pqc.go`, parameter sizes + tamper + wrong-key pinned);

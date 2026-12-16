@@ -28,14 +28,17 @@ released, and verified — not the history of how it got there.
 |---|---|
 | [`local-deployment.md`](local-deployment.md) | Supported local-private deployment: Compose topology, `.env`, loopback bindings, UDS bridge, migrations, preflight, go-live checklist |
 | [`backup-restore.md`](backup-restore.md) | Ledger backup, verification, restore drills, scheduled `backup` profile, encryption posture/waiver |
+| [`crypto/PQC_GUIDE.md`](crypto/PQC_GUIDE.md) | World-usable post-quantum cryptography implementation guide: threat model, standards/algorithm matrix, migration playbook, testing/ops runbooks, templates, and Kubona lessons learned |
 | [`crypto/CRYPTO_POLICY.md`](crypto/CRYPTO_POLICY.md) | Adopted cryptographic policy: facades, hybrid TLS/envelopes, dual signatures, key custody, deprecation schedule |
-| [`crypto/README.md`](crypto/README.md) | Crypto facade overview, CBOM/TLS/vector gates, advisory crypto audit agent, provider TLS matrix |
+| [`crypto/README.md`](crypto/README.md) | Crypto facade overview, CBOM/TLS/vector gates, keyring/envelopes/transparency, advisory crypto audit agent |
 | [`crypto/crypto-audit-agent.md`](crypto/crypto-audit-agent.md) | Advisory crypto audit agent: scanner/CLI/MCP/API/console panel, signed-report upload, safety limits |
+| [`crypto/provider-tls-matrix.md`](crypto/provider-tls-matrix.md) | Nightly zero-spend TLS 1.3 capability probe results per provider (hybrid vs classical downgrade) |
+| [`crypto/benchmarks-baseline.md`](crypto/benchmarks-baseline.md) | Dated primitive size/timing and TLS/SSH capability baseline (2026-12-15) |
 | [`crypto/jose-cose-evaluation.md`](crypto/jose-cose-evaluation.md) | ML-DSA JOSE/COSE + composite evaluation and opaque-token decision |
 | [`crypto/qkd-qrng-assessment.md`](crypto/qkd-qrng-assessment.md) | QKD/QRNG assessment and decision |
 | [`crypto/provider-boundary.md`](crypto/provider-boundary.md) | Provider metadata scrub helpers, outbound telemetry allowlist, client-side encryption/HE decision |
 | [`crypto/webauthn-evaluation.md`](crypto/webauthn-evaluation.md) | WebAuthn/passkey custody evaluation and decision |
-| [`image-size-budget.md`](image-size-budget.md) | Measured prod image sizes and hard size budgets (bridge compute stack, kubonad, console) |
+| [`image-size-budget.md`](image-size-budget.md) | Measured prod image sizes and hard size budgets (kubonad, console, bridge compute stack, slim MCP gateway) |
 | [`openbao-production.md`](openbao-production.md) | Opt-in production OpenBao profile (`--profile openbao`): embedded PebbleDB storage, init/unseal, AppRole, KV-v2 leases, loopback/TLS posture |
 | [`release.md`](release.md) | Signed-tag release flow (tag signature verified), GHCR images, OCI labels, cosign/SBOM verification, dry run |
 
@@ -49,6 +52,7 @@ released, and verified — not the history of how it got there.
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
 | [`ibm-hardware-readiness.md`](ibm-hardware-readiness.md) | IBM Heron hardware rail (`IBM-01`–`IBM-20`): zero-spend live status & ISA preflight, deferred polling, `qec_hardware`, PAYG/Open billing & quota guards, `FakeMarrakesh` CI |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
+| [`circuit-codesign.md`](circuit-codesign.md) | Evaluator-guided circuit co-design rail: code map, APIs, cost MCP tools, circuit-claim verification |
 | [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **35**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 
 ## Verification and historical records (dated)
@@ -63,6 +67,7 @@ decisions in [`wiki/`](../wiki/index.md).
 | [`comprehensive-implementation-audit-2026-12-13.md`](comprehensive-implementation-audit-2026-12-13.md) | 2026-12-13 production-completion audit: the 13 partial items, code-level gaps, Wave J remediation evidence, schema 32 |
 | [`live-e2e-audit-2026-12-13.md`](live-e2e-audit-2026-12-13.md) | 2026-12-13 authenticated live browser audit on the real compose stack: 71/71 functional E2E, 22/22 surfaces, 3/3 perf, gaps fixed and Wave K follow-ups |
 | [`documentation-audit-2026-12-14.md`](documentation-audit-2026-12-14.md) | 2026-12-14 full documentation/wiki audit: stale count/schema corrections, historical records kept dated, lint/contract evidence |
+| [`documentation-audit-2026-12-16.md`](documentation-audit-2026-12-16.md) | 2026-12-16 full documentation/wiki/README refresh+PQC guide pass: stale count/schema/tool corrections, public guide, verification evidence |
 | [`workbench-mission-control-audit-2026-12-03.md`](workbench-mission-control-audit-2026-12-03.md) | 2026-12-03 Workbench card-vs-run counts, Mission Control ImportError, PDF.js preview, latent ML/Lacuna imports, oMLX `oQ8` default; G-01…G-14 plan |
 | [`kubona-ultimate-enhancement-plan-2026-12-04.md`](kubona-ultimate-enhancement-plan-2026-12-04.md) | 2026-12-04 full-core audit at `c3a95a84` + Althea synthesis: trust-signal defects, stage map, P0–P7 plan |
 | [`kubona-ultimate-plan-checklist-2026-12-04.md`](kubona-ultimate-plan-checklist-2026-12-04.md) | 2026-12-04 checkbox execution board for P0–P7 with acceptance tests and operator decisions |

@@ -26,7 +26,7 @@ status: tracked
 > Control Plane shipped on Ledger **Schema 23** at that time (`missions`, `mission_steps`,
 > `mission_events`, `mission_checkpoints` in `platform/core/pkg/ledger/missions.go`).
 > `platform/core/pkg/api/missions.go` implements SQLite lease acquisition,
-> canonical domains (`experiment|qec|math|advantage|ml`; current ledger schema **32**), mandatory
+> canonical domains (`experiment|qec|math|advantage|ml`; current ledger schema **35**), mandatory
 > `novelty_class`, fail-closed dual-use screening, ESTRA workspace checkpointing
 > & re-anchoring, Fold/Unfold step cards, Blame-Before-Repair verdicts, real
 > measured `human_minutes` + oversight fatigue auto-pause, and full

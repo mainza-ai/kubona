@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"os"
@@ -121,6 +122,58 @@ func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, card)
 }
 
+func resolveMCPCatalogPath() string {
+	candidates := []string{}
+	if dir := strings.TrimSpace(os.Getenv("KUBONA_CONTRACTS_DIR")); dir != "" {
+		candidates = append(candidates, filepath.Join(dir, "mcp-catalog.json"))
+	}
+	candidates = append(candidates,
+		"/app/contracts/mcp-catalog.json",
+		"contracts/mcp-catalog.json",
+		"../contracts/mcp-catalog.json",
+		"../../contracts/mcp-catalog.json",
+		"../../../contracts/mcp-catalog.json",
+		"platform/contracts/mcp-catalog.json",
+	)
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// mcpSurfaceSummary derives the MCP server/tool counts from the reviewed
+// catalog contract so the agent discovery text cannot drift from the catalog.
+func mcpSurfaceSummary() string {
+	p := resolveMCPCatalogPath()
+	if p == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	var catalog struct {
+		Tools []struct {
+			Server string `json:"server"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil || len(catalog.Tools) == 0 {
+		return ""
+	}
+	servers := map[string]struct{}{}
+	for _, tool := range catalog.Tools {
+		if server := strings.TrimSpace(tool.Server); server != "" {
+			servers[server] = struct{}{}
+		}
+	}
+	if len(servers) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d servers / %d tools; ", len(servers), len(catalog.Tools))
+}
+
 // handleLLMsTxt serves a concise plain-text entrypoint for AI agents.
 func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -143,7 +196,7 @@ func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 		"- A2A Agent Card: /.well-known/agent.json",
 		"- A2A Endpoint: POST /api/a2a/v1 (challenge: GET /api/a2a/v1/challenge)",
 		"- Runtime capabilities (flags, thresholds, harness catalog): GET /api/capabilities",
-		"- MCP Streamable HTTP: " + mcpURL + " (8 servers / 64 tools; ?profile=read-only|science|governance|ops|world|all; Bearer auth required)",
+		"- MCP Streamable HTTP: " + mcpURL + " (" + mcpSurfaceSummary() + "?profile=read-only|science|governance|ops|world|all; Bearer auth required)",
 		"- MCP Resources: kubona://skills, kubona://skills/{name}, kubona://contracts/error-catalog, kubona://contracts/mcp-catalog, kubona://contracts/experiment-kinds, kubona://contracts/rate-cards",
 		"- Skills Catalog (in-app copilot, body-free): GET /api/skills; bodies load through the tool-gated load_skill rail",
 		"- Research evidence kernel: GET /api/research/capabilities, POST /api/research/run {kind,payload} (pure computation, no spend; Bearer required)",

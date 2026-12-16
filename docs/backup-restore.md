@@ -36,22 +36,34 @@ in the operator log.
 
 ## Encrypted backups (current posture)
 
-The local stack generates backups with `age` and requires encryption by
-default (`KUBONA_BACKUP_REQUIRE_ENCRYPTION=1`): set
-`KUBONA_BACKUP_AGE_RECIPIENT` in `.env`. If you deliberately accept plaintext
-same-host backups, set `KUBONA_BACKUP_PLAINTEXT_ACK=1` as an explicit
-residual-risk waiver (preflight and backup-status warn rather than silently
-accepting). The matching private key lives **outside the repository and
-outside the backup volume**:
+The local stack requires backup encryption by default
+(`KUBONA_BACKUP_REQUIRE_ENCRYPTION=1`). Two writer formats are supported, with
+the **hybrid envelope preferred** (and used by the current live deployment):
+
+- **Hybrid `.kbenv` (preferred):** set `KUBONA_BACKUP_HYBRID_RECIPIENTS` to the
+  public recipients JSON file path or inline JSON (see below). Uses chunked
+  X25519+ML-KEM-768 / HKDF-SHA384 / AES-256-GCM envelopes with a sealed private
+  recipient key kept off-host (0600).
+- **Legacy classical `age`:** set `KUBONA_BACKUP_AGE_RECIPIENT` (an
+  `age1...` recipient). `age` v1 is classical X25519 and remains supported for
+  migration/decrypt compatibility only.
+
+If both recipient variables are set, the hybrid envelope takes precedence. If
+you deliberately accept plaintext same-host backups, set
+`KUBONA_BACKUP_PLAINTEXT_ACK=1` as an explicit residual-risk waiver (preflight
+and backup-status warn rather than silently accepting). Private key material
+lives **outside the repository and outside the backup volume**:
 
 ```
-~/.kubona/backup-age.key   (0600)
+~/.kubona/backup-age.key              (0600, legacy age identity)
+/secure/backup-1.key.json             (0600, sealed hybrid recipient key)
 ```
 
-Copy that file off-host now. Without it, encrypted backups cannot be
-restored; the daemon never needs it (only the public recipient is configured
-for writing). The pre-encryption plaintext artifacts were verified against the
-live ledger, then removed after the first encrypted backup restored clean.
+Copy private keys off-host now. Without them, encrypted backups cannot be
+restored; the daemon never needs the private key (only public recipients are
+configured for writing). The pre-encryption plaintext artifacts were verified
+against the live ledger, then removed after the first encrypted backup
+restored clean.
 
 Restore from the newest encrypted artifact:
 
@@ -64,9 +76,11 @@ docker run --rm \
       bash /scripts/backup-restore-check.sh /backups'
 ```
 
-`kubonad backup-status` reports `age-encrypted`; `preflight` and the backup
+`kubonad backup-status` reports the detected artifact format (`hybrid-envelope`
+for `.kbenv`, `age-encrypted` for `.age`); `preflight` and the backup
 healthcheck fail if the newest artifact is plaintext while encryption is
-required.
+required. Use `--verify-decrypt` with `--envelope-key-file` (hybrid) or
+`--age-identity` (legacy age) to prove full decrypt/authentication.
 
 ## Prove the scheduled file restores
 
@@ -130,7 +144,7 @@ the daemon lock is held, the paths are relative, or source and target are
 the same. Do not start the daemon on a faulted ledger; keep the preservation
 directory and escalate.
 
-## Hybrid envelope backups (preferred target format)
+## Hybrid envelope backups (preferred format)
 
 ```bash
 export KUBONA_SECRET_KEY=$(openssl rand -hex 32)   # seals the private recipient key
@@ -179,23 +193,29 @@ decrypt/authentication.
 `compose.prod.yml` includes an opt-in `backup` profile (`profiles: ["backup"]`):
 
 ```bash
-# In .env:
-#   KUBONA_BACKUP_AGE_RECIPIENT=age1...     # required unless explicitly waived
-#   KUBONA_BACKUP_REQUIRE_ENCRYPTION=1      # default; fail closed if recipient is missing
+# In .env (choose at least one recipient; hybrid preferred):
+#   KUBONA_BACKUP_HYBRID_RECIPIENTS=/secure/backup-1.recipients.json
+#   KUBONA_BACKUP_AGE_RECIPIENT=age1...     # legacy age only; required unless waived
+#   KUBONA_BACKUP_REQUIRE_ENCRYPTION=1      # default; fail closed if no recipient/waiver
 docker compose --env-file .env -f platform/docker/compose.prod.yml \
   --profile backup up -d
 ```
 
-The backup loop runs `kubonad backup`, encrypts with `age` (plaintext refuses
-unless `KUBONA_BACKUP_PLAINTEXT_ACK=1` is explicitly set), writes a sha256
-receipt, and keeps the newest `KUBONA_BACKUP_KEEP` artifacts (default 7).
-`kubonad backup-status` now verifies the age envelope header and the
+The backup loop runs `kubonad backup`, encrypts with the hybrid envelope when
+`KUBONA_BACKUP_HYBRID_RECIPIENTS` is set or with legacy `age` otherwise
+(plaintext refuses unless `KUBONA_BACKUP_PLAINTEXT_ACK=1` is explicitly set),
+writes a sha256 receipt, and keeps the newest `KUBONA_BACKUP_KEEP` artifacts
+(default 7). `kubonad backup-status` verifies the envelope header and the
 `.sha256` receipt (with `KUBONA_BACKUP_REQUIRE_INTEGRITY=1` by default in
 compose, a missing receipt fails closed). It ignores an in-flight plaintext
 sibling while `backup-loop.sh` is encrypting. For full cryptographic
 decrypt/authentication of the newest backup, run:
 
 ```bash
+# Hybrid .kbenv (preferred):
+kubonad backup-status --dir /backups --max-age 26h \
+  --verify-decrypt --envelope-key-file /secure/backup-1.key.json
+# Legacy .age:
 kubonad backup-status --dir /backups --max-age 26h \
   --verify-decrypt --age-identity /run/secrets/backup-age.key
 ```

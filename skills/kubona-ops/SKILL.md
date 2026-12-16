@@ -5,7 +5,7 @@ description: Operate, inspect, and troubleshoot a local-private Kubona deploymen
 
 # kubona-ops: Local-Private Stack & Forensics
 
-Version 2026-12-01. Use this skill when checking stack health, diagnosing
+Version 2026-12-16. Use this skill when checking stack health, diagnosing
 failed jobs or blocked deletes, inspecting the SQLite/JSONL ledgers, or
 running backup/restore procedures.
 

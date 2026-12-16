@@ -5,7 +5,7 @@ description: Connect external AI agents to Kubona over MCP Streamable HTTP (/mcp
 
 # kubona-connect: Transport, Auth & Client Setup
 
-Version 2026-12-01. Use this skill when configuring an AI agent host (Claude
+Version 2026-12-16. Use this skill when configuring an AI agent host (Claude
 Code, Claude Desktop, Cursor, Codex, Antigravity, or custom HTTP/A2A clients)
 to connect to Kubona.
 
@@ -15,7 +15,7 @@ to connect to Kubona.
 | **MCP Streamable HTTP** (recommended) | `http://127.0.0.1:8123/mcp?profile=science` | Standard MCP JSON-RPC 2.0 (`stateless_http`, `json_response`) | `Authorization: Bearer <token>` | Shared Docker stack, multi-agent setups, Claude Code / Cursor / Antigravity |
 | **MCP Unified stdio** | `platform/.venv/bin/python -m kubona.run serve-mcp --profile science` | Standard MCP over stdio | `KUBONA_MCP_TOKEN` or `KUBONA_API_TOKEN` (or `--no-auth` local dev) | Local single-agent IDE sessions |
 | **Legacy HTTP RPC** | `POST http://127.0.0.1:8123/rpc` | `{server, tool, args}` or `{envelope}` (X25519+ML-KEM) | `Authorization: Bearer <token>` | Custom scripts or post-quantum hybrid envelope callers |
-| **Go HTTP + SSE API** | `http://127.0.0.1:8080/api/...` | REST JSON + SSE `/api/events/stream` (`Last-Event-ID`) | Reads public (rate-limited); writes require `Bearer $KUBONA_API_TOKEN` | Full OpenAPI 3.1 surface (221 paths / 264 operations; `/api/openapi.json` is authoritative), console parity, streaming |
+| **Go HTTP + SSE API** | `http://127.0.0.1:8080/api/...` | REST JSON + SSE `/api/events/stream` (`Last-Event-ID`) | Reads public (rate-limited); writes require session cookie, opaque `kbt_` agent token, or explicit bearer (static token is production break-glass) | Full OpenAPI 3.1 surface (234 paths / 280 operations; `/api/openapi.json` is authoritative), console parity, streaming |
 | **A2A Delegation** | `POST http://127.0.0.1:8080/api/a2a/v1` | Agent-to-Agent + x402 payment proof | `X-Kubona-A2A-Token` / Bearer + `GET /api/a2a/v1/challenge` | Inter-agent delegated paid tasks |
 
 ## Context-Flooding Profiles
@@ -25,7 +25,8 @@ Pass `?profile=<name>` on `/mcp` or `--profile <name>` on `serve-mcp`:
 - `governance` — `cost/*`, `control/*`, `provenance/*`, session autonomy, cancel/close.
 - `ops` — `control/*`, job status/cancel, provider registry, burn rate, provenance read.
 - `world` — `world/*` Observatory tools + provenance read.
-- `all` — all 67 tools across all 9 servers (`compiler`, `control`, `cost`, `crypto_audit`, `execution`, `provenance`, `science`, `world`, `literature`).
+- `all` — all 69 tools across all 9 servers (`compiler`, `control`, `cost`, `crypto_audit`, `execution`, `provenance`, `science`, `world`, `literature`).
+- Crypto audit/inventory tools live on the `crypto_audit` server under scope `crypto:read`; OAuth2 JWTs accept legacy EdDSA and RFC 9964 ML-DSA-65 (dual-verify rollout), while opaque `kbt_` tokens remain the primary agent credential.
 
 Unknown profile names fail closed with HTTP `400`.
 
@@ -48,7 +49,7 @@ platform/.venv/bin/python -m kubona.run mcp-config --client antigravity --transp
 - `GET /health` on `:8123` — minimal gateway liveness probe (`{"ok": true, "service": "kubona-http-gateway"}`).
 
 ## Coverage Boundary (MCP vs HTTP)
-The MCP gateway exposes **67 reviewed tools across 9 servers**. Several newer
+The MCP gateway exposes **69 reviewed tools across 9 servers**. Several newer
 rails are HTTP-only today: the research-evidence kernel (`/api/research/*`),
 QEC/lab evidence (`/api/qec/*`, `/api/lab/*`), server-owned missions
 (`/api/sessions/{sessionId}/missions`), and the literature sidecar. Call them
@@ -63,6 +64,6 @@ Every unified MCP connection exposes:
 
 ## Auth Traps
 - Missing or invalid `Authorization: Bearer <token>` on `/mcp` or `/rpc` returns `401` (`unauthorized`).
-- On `kubonad :8080`, writes require `KUBONA_API_TOKEN`; reads stay public behind rate limiters (`429` `rate_limited`).
+- On `kubonad :8080`, writes require a logged-in session cookie, opaque `kbt_` agent token, or configured bearer; production refuses the static `KUBONA_API_TOKEN` unless `KUBONA_ALLOW_STATIC_API_TOKEN=1` break-glass is set. Reads stay public behind rate limiters (`429` `rate_limited`).
 - Never pass a client-forged `caller` argument to MCP tools — `KubonaGateway` overwrites `caller` server-side from the verified token (`platform/kubona/mcp/gateway.py:121`).
 - In Docker Compose (`platform/docker/compose.prod.yml`), the `mcp` service reaches `kubonad` via `KUBONA_CORE_URL=http://kubonad:8080`; local stdio reaches `http://127.0.0.1:8080`.

@@ -1,7 +1,7 @@
 ---
 type: concept
 date: 2026-08-16
-updated: 2026-12-13
+updated: 2026-12-16
 tags: [kubona, production, gaps, lean4, migration]
 sources: [source-gap-analysis-plan, source-lean-4-36-release-2026-11-29]
 status: tracked
@@ -15,22 +15,23 @@ status: tracked
 > live in [[questions]]. This page exists so a skeleton/engine implementation is never
 > mistaken for a deployable one, and so each gap is closed with evidence, not intent.
 
-> ⚑ **State correction (2026-12-13):** the production-completion program closed
-> the 13 partial gaps this page used to reflect. Wave J landed M3 CDR/ISA
-> (B-02), the durable lab worker (C-10), claim summary schema **32** and gate
-> pickers (F-05), multi-output truth tables and ledger pickers (F-06),
-> settled-job evidence/domain conditions (F-09), measured EIG and structured
-> verdicts (F-10), shared DAG/QEC specs/Lab Knowledge writes (F-13), shared
-> molecule geometry and QEC LER terrain (F-15/F-16), tribunal rounds (F-18),
-> circuit preview/server defaults (F-22), catalog confirmation (F-23), and
-> filtered fleet cards (F-24). Current counts are **193** HTTP routes, **221**
-> OpenAPI paths / **264** operations, **55** Go packages / **1,445** tests,
-> **227** console test files / **1,267** cases, **8** MCP servers / **64**
-> tools, **208** wiki pages, schema **32**. The live audit left five Wave K
-> follow-ups (queue executor coverage, per-type worker health, copilot retry,
-> hosted live sweep, CI-only visual baselines) recorded in [[remaining-work]].
-> Full record: [[production-completion-and-live-audit-2026-12-13]]. Historical
-> sections below remain dated snapshots.
+> ⚑ **State correction (2026-12-16):** the production-completion program closed
+> the 13 partial gaps this page used to reflect (Wave J), and the five Wave K
+> follow-ups are now also closed: the lab worker registers `qec_schedule_rank` /
+> `review_followup` executors with dead-letter refusal and per-type queue health
+> (K-06/K-07), the copilot has forced final-answer + “Retry final answer” (K-08),
+> the authenticated live sweep runs in hosted Console E2E (K-09), and visual
+> pixel baselines are CI-Linux authority (K-10). Current state: **200** HTTP
+> routes, **234** OpenAPI paths / **280** operations, **60** Go packages /
+> **1,543** tests, **269** Python test files (+10 bridge), **235** console test
+> files / **1,315** cases, **36** Rust tests, **9** MCP servers / **69** tools,
+> **210** wiki pages, ledger schema **35**. The PQC/security program and full
+> documentation refresh landed 2026-12-16 (see
+> [[post-quantum-cryptography-guide]] and `docs/crypto/PQC_GUIDE.md`). Hosted CI
+> `49883522439` and Console E2E `49883522461` are green on `develop` at
+> `994ebf84`. Full historical record:
+> [[production-completion-and-live-audit-2026-12-13]]. Historical sections below
+> remain dated snapshots.
 
 ## Status legend
 - 🟢 **Closed (M0)** — structural, cheap-now fixes landed.
@@ -218,7 +219,7 @@ unimplemented, stubbed, or disguised behind static UI facades:
 | **Python dependency lock** | 🟢 landed 2026-11-16; protobuf 7 on 2026-11-17 | `platform/uv.lock` is committed and is the single resolved set for local runs, CI, nightly, and the bridge image. CI's `uv-lock` job runs `uv lock --check`; Python jobs use `uv sync --locked`. Verified locally with the fast suite, bridge suite, and bridge-image build; hosted CI is authoritative on push. The current bridge pins are protobuf 7.36.2 with regenerated 7.35.1 gencode and RDKit 2026.09.3. The hardened sandbox runner keeps its own pinned runtime stack, not the project environment. |
 | **Pillar 1: Workload Container Sandbox** | 🟢 verified | Fail-closed Docker runner in production with `--read-only`, `--network=none`, `--cap-drop=ALL`, unprivileged user, and memory clamps (`platform/core/pkg/sandbox/docker.go`). |
 | **Pillar 2: OpenBao Secrets Vault Sidecar** | 🟢 verified | AppRole token exchange, dynamic leased QPU credentials, and automatic lease revocation (`platform/core/pkg/vault/client.go`). Manifest at `platform/docker/docker-compose.vault.yml`. |
-| **Pillar 3: Post-Quantum Spend Mandates** | 🟡 partial | Go hybrid code and a bearer-gated verify route exist (`platform/core/pkg/mandates/pqc.go`); the unreferenced TypeScript client (`pqc.ts`) was deleted in Wave-3 (`57e8915`). The About page says the ML-KEM hybrid path is staged, not wired, with no recipient registry. Treat it as non-production until a live exercise pins it. |
+| **Pillar 3: Post-Quantum Spend Mandates** | 🟢 landed 2026-12-16 | `HybridSpendMandate` v2 uses a versioned hybrid X25519+ML-KEM-768 envelope with dual-signed inner mandate and sealed recipient key migration (legacy v0 still readable); Go/Python spend mandates and browser custody emit dual Ed25519+ML-DSA-65 metadata; live keyring/rotation and recipient registry `/api/mandates/pqc-key` + `/api/mandates/pqc-verify` verified. |
 | **Pillar 4: Tripartite Vector Memory** | 🟢 verified | 384-dimensional semantic embeddings, SQLite binary persistence, cosine similarity search, and automated memory injection for Tribunal Turns 1 & 2 (`platform/core/pkg/memory/hindsight.go`). |
 | **Pillar 5: Autoresearch Pareto & Git Branches** | 🟢 verified | Multi-objective Pareto frontier engine (`platform/core/pkg/metasearch/pareto.go`) and Git Counterfactual Branch Manager (`platform/core/pkg/autoresearch/branch_manager.go`) managing ephemeral branches and signed fast-forwards. |
 | **Pillar 6: Rust QIR LLVM Lowering Core** | 🟢 verified | QIR AST to LLVM IR lowering module (`platform/crates/qir-core/src/codegen.rs`) emitting BaseProfile text IR with full QIS runtime declarations and `--json` CLI output. |

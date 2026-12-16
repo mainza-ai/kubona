@@ -51,6 +51,6 @@ proof changes. The 18 patches cover:
 - local `HasColimitsOfShape` instance for `ModuleCat ℝ`
   (`C1EntropyCounterexample`).
 
-The complete run is **405/405** (pending the full sequential confirmation); the
-patches are listed in
-`docs/lean-4.36-corpus-results-2026-11-29.md`.
+The full statement-elaboration run is **405/405 (0 exclusions)** as recorded in
+`docs/lean-4.36-corpus-results-2026-11-29.md` (statement-only; not `OAI.*`
+solution proofs). The patches are listed there and in `patches/*.patch`.

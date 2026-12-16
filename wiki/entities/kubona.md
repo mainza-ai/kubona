@@ -2,7 +2,7 @@
 type: entity
 name: Kubona
 date: 2026-08-16
-updated: 2026-12-13
+updated: 2026-12-16
 tags: [kubona, platform]
 sources: [source-gap-analysis-plan]
 status: adopted
@@ -25,18 +25,24 @@ reproducible results (see [[science-discovery]]) — unifying [[qiskit]], [[penn
 [[google-cirq]], and the major quantum cloud providers behind a single, agent-native
 [[mcp-and-context-flooding|MCP]] interface (source-gap-analysis-plan).
 
-> ⚑ **Current state (2026-12-13, `dca1bda2`):** the 170-item production
-> program is **165 `[x]`, 5 `[ ]`**; all 13 previously partial items are closed
-> by Wave J, and the five opens are Wave K (queue executor coverage, per-type
-> worker health, copilot retry-final-answer, hosted live sweep, CI-only visual
-> baselines). Ledger schema **32**; generated counts: **193** HTTP routes,
-> **221** OpenAPI paths / **264** operations, **55** Go packages / **1,445**
-> tests, **252** Python test files (+10 bridge), **227** console test files /
-> **1,267** cases, **36** Rust tests, **8** MCP servers / **64** tools,
-> **208** wiki pages. The authenticated live browser audit passed 71/71
-> functional E2E, 22/22 surface URLs with zero live errors, and 3/3 perf.
-> See [[production-completion-and-live-audit-2026-12-13]]. The agent-count
-> bullets below are dated snapshots.
+> ⚑ **Current state (2026-12-16, `994ebf84` on `origin/develop`):** ledger schema
+> **35**; generated counts live in `docs/repo-counts.md` (**200** HTTP route
+> patterns, **234** OpenAPI paths / **280** operations, **60** Go packages /
+> **1,543** tests, **269** Python test files (+10 bridge), **235** console test
+> files / **1,315** cases, **36** Rust tests, **9** MCP servers / **69** tools,
+> **210** wiki pages). Hosted CI (`49883522439`) and Console E2E (`49883522461`)
+> are green on `develop` at `994ebf84` (release dry-run + gVisor host smoke);
+> live `kubona-prod` is deployed at `994ebf84` on existing volumes with hybrid
+> `.kbenv` backups and ML-DSA-65 OAuth issuance + legacy EdDSA dual-verify
+> verified. The PQC program (policy, CBOM, facades, hybrid TLS/envelopes, dual
+> signatures/Merkle/witness/SLH-DSA, keyring, OAuth ML-DSA, provider leases,
+> crypto audit agent) is complete; public guide:
+> [`docs/crypto/PQC_GUIDE.md`](../../docs/crypto/PQC_GUIDE.md) and
+> [[post-quantum-cryptography-guide]]. The 170-item production program remains
+> 165 `[x]`, 5 `[ ]`, and the five Wave K follow-ups are still the open
+> execution items (see [[remaining-work]]); schema 32/counts in the dated blocks
+> below are historical snapshots. See
+> [[production-completion-and-live-audit-2026-12-13]].
 
 ## Settled v1 Scope & Negative Scope Boundary (Ruling 2026-10-26, Q-01)
 

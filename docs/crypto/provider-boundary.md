@@ -34,7 +34,7 @@ encryption / homomorphic-encryption decision recorded (not a default path).
 | Strip tenant/user/agent/molecule names unless explicit opt-in | DONE — `scrub_provider_label(..., sensitive_terms=...)`; tested |
 | LLM: only needed messages, redact secrets/emails/UUIDs/internal IDs/paths, bound size | DONE — shared `scrub_llm_prompts()` in both Python adapters; Go cloud prompt screen |
 | Log only metadata (provider, host, TLS group, payload size, purpose, hashed content id) | DONE — `safe_outbound_log_metadata()` allowlist; tested |
-| Atlas prompt preview/edit + filename scrub | filename scrub DONE; exact prompt preview/edit remains a console UX enhancement |
+| Atlas prompt preview/edit + filename scrub | DONE — canonical prompt preview is editable in the Observatory lens UI and sent through server secret-scan/spend rails; upload filenames use opaque UUIDs |
 
 ## Client-side encryption / homomorphic-encryption (HE) decision
 

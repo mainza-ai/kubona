@@ -2,24 +2,30 @@
 type: concept
 tags: [architecture, diagram, implementation, tripartite]
 date: 2026-10-12
-updated: 2026-12-13
+updated: 2026-12-16
 status: living
 sources: [source-frontier-repo-audit-2026]
 ---
 
 # Platform Architecture Diagram
 
-> **Current snapshot (2026-12-13, `dca1bda2`).** `mainza-ai/kubona` @
-> `dca1bda2`: **193** HTTP route patterns, **221** OpenAPI paths / **264**
-> operations, **55** Go packages, **8** MCP servers / **64** tools, ledger
-> schema **35** (manuscript artifact at-rest envelopes; mission/QEC/lab tables from schemas 22–23
-> remain), **227** console test files / **1,267** cases. The background lab
-> worker (`/api/ops/lab-worker`) is a new daemon consumer; its queue currently
-> exposes the K-06/K-07 gaps. The Mermaid/ASCII diagram below is the
-> **2026-11-29** snapshot and is kept for history; use this block and
-> `docs/repo-counts.md` for current counts.
+> **Current snapshot (2026-12-16, `994ebf84` on `origin/develop`).** `mainza-ai/kubona` @
+> `994ebf84`: **200** HTTP route patterns, **234** OpenAPI paths / **280**
+> operations, **60** Go packages / **1,543** Go tests, **9** MCP servers / **69**
+> tools, ledger schema **35** (dual signatures + Merkle transparency, manuscript
+> artifact at-rest envelope metadata, optional SLH-DSA archival checkpoint
+> co-signatures; mission/QEC/lab tables from schemas 22–23 remain), **235**
+> console test files / **1,315** cases. The background lab worker
+> (`/api/ops/lab-worker`) registers `review_followup` and `qec_schedule_rank`
+> executors and exposes per-type queue health (K-06/K-07 closed). Hybrid TLS
+> proxy (`tls-proxy` profile), OpenBao profile, external witness, and RBAC-safe
+> crypto audit surfaces are in the tree. Hosted CI `49883522439` and Console
+> E2E `49883522461` are green at `994ebf84`. The Mermaid/ASCII diagram below is
+> the **2026-11-29** snapshot with current labels updated and retained for
+> history; use this block and `docs/repo-counts.md` for current counts.
 >
-> Earlier snapshots: `0e19192a` (2026-11-29, schema 22, 179 routes),
+> Earlier snapshots: `1fd130fd`/`8efa2330`/`90464f72` (2026-12-16 PQC passes),
+> `0e19192a` (2026-11-29, schema 22, 179 routes),
 > `fe31d1af` (2026-11-18), `1ca42121` (2026-11-14), `119749e` / `de3428c`
 > (2026-11-10), `d6fff39` (2026-10-29), `86afb3a` (2026-10-21) — retained
 > below and in [[log]].
@@ -161,7 +167,7 @@ flowchart TB
     end
 
     subgraph EDGE["kubonad edge :8080"]
-        API["pkg/api<br/>193 routes (docs/repo-counts.md, 2026-12-13)<br/>bearer + session edge auth, ledger schema 35<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
+        API["pkg/api<br/>200 routes (docs/repo-counts.md, 2026-12-16)<br/>bearer + session edge auth, ledger schema 35<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
         RPC["POST /api/a2a/v1<br/>JSON-RPC: card, status, 402-gated submit<br/>self-signed delegation refused"]
         EV["events/stream SSE<br/>canvas layout persist"]
     end
@@ -187,7 +193,7 @@ flowchart TB
     end
 
     subgraph MCP["MCP stdio servers (Python, 7 servers)"]
-        MSERV["compiler/execution/cost/crypto_audit/provenance<br/>control/science/world/literature — 67 tools, caller identity injected"]
+        MSERV["compiler/execution/cost/crypto_audit/provenance<br/>control/science/world/literature — 69 tools, caller identity injected"]
         MGW["gateway + catalog<br/>single mount table, digest-pinned<br/>principal-bound tenant, cross-tenant grants"]
     end
 
@@ -418,7 +424,7 @@ flowchart TB
   on the Go rail — documented overlap, migration only on surface need).
 - Added 2026-10-21 (audit coverage; historical snapshot): `platform/kubona/mcp/servers/_mount.py`
   mounted five stdio servers (single mount table, W2.14) with the 29-tool
-  `mcp-catalog`; the current catalog is six servers / 38 tools; `platform/contracts/`
+  `mcp-catalog` (now 9 servers / 69 tools, including `crypto_audit` and `literature`); `platform/contracts/`
   (error-catalog, event-types, obligation + mcp catalogs) enforced at Go
   and Python append chokes; `pkg/disk` WARN/BLOCK hysteresis with
   `refuseIfDiskBlocked` on new-work entries; Ed25519 session auth

@@ -2,7 +2,7 @@
 type: concept
 name: MCP & Context Flooding
 date: 2026-08-16
-updated: 2026-11-20
+updated: 2026-12-16
 tags: [mcp, agent-integration]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-agent-protocol-landscape-2026]
 status: adopted
@@ -48,14 +48,17 @@ Empirical validation (source-agent-protocol-landscape-2026):
 ## Kubona's server topology & capability core
 
 Historically four **federated, scoped** servers — compiler, execution, cost-governance,
-eval/provenance — mounted behind a unified gateway; the shipped catalog is now six
-(adds `control` and `world`). Per [[protocol-strategy]], the servers are thin adapters
+eval/provenance — mounted behind a unified gateway; the shipped catalog is now **9
+servers / 69 tools** (adds `control`, `science`, `world`, `crypto_audit`, and
+default-off read-only `literature`). Per [[protocol-strategy]], the servers are thin adapters
 delegating to Kubona's protocol-neutral Capability Core; capability functions accept and return
 native Python data structures uncoupled from MCP SDK types.
 
-> ⚑ Implementation update (2026-11-20): `platform/kubona/mcp/servers/_mount.py`
-> and `platform/contracts/mcp-catalog.json` now mount **7** servers (`control`, `compiler`,
-> `execution`, `cost`, `provenance`, `science`, `world`) exposing **49** tools (`docs/repo-counts.md`).
+> ⚑ Implementation update (2026-12-16, current): `platform/kubona/mcp/servers/_mount.py`
+> and `platform/contracts/mcp-catalog.json` mount **9** servers (`control`, `compiler`,
+> `execution`, `cost`, `provenance`, `science`, `world`, `crypto_audit`, default-off
+> read-only `literature`) exposing **69** tools (the 2026-11-20 snapshot was 7
+> servers / 49 tools; live counts are in `docs/repo-counts.md`).
 > `platform/kubona/mcp/http_gateway.py` now serves standard MCP Streamable HTTP (`POST /mcp`
 > JSON-RPC 2.0, `stateless_http=True`, `json_response=True`, Bearer-authed, DNS-rebinding-protected)
 > alongside legacy `POST /rpc`, with `?profile=read-only|science|governance|ops|world|all` context-flooding
@@ -71,7 +74,7 @@ native Python data structures uncoupled from MCP SDK types.
   sessions/`Mcp-Session-Id` removed from core (handles pass as tool arguments), Tasks out of
   core into `io.modelcontextprotocol/tasks`, Roots/Sampling/Logging deprecated. The venv
   already runs SDK 2.3.0, so the "2.0.0 vs 2.3.0" fork is moot (deltas verified against the
-  6 stdio servers + Streamable HTTP gateway).
+  9 servers + Streamable HTTP gateway).
 - **Tasks extension: opportunistic, never mandatory (progressive enhancement).** Every flow
   must work on request/response + polling — true today (console polls on 3.5s/1s cadences,
   Go serves a tested SSE stream at `/api/events/stream`). `tasks/get` may be adopted for

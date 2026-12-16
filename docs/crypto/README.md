@@ -1,5 +1,8 @@
 # Cryptography & Post-Quantum Readiness
 
+- [`PQC_GUIDE.md`](PQC_GUIDE.md) — world-usable post-quantum implementation
+  guide distilled from 2026 research and Kubona's rollout: standards/sizes,
+  migration playbook, testing/ops runbooks, templates, and honest limitations.
 - [`CRYPTO_POLICY.md`](CRYPTO_POLICY.md) — adopted policy: facade-only crypto,
   hybrid TLS/envelopes, dual signatures, key custody, deprecation schedule.
 - [`provider-tls-matrix.md`](provider-tls-matrix.md) — zero-spend TLS 1.3
@@ -16,6 +19,14 @@
   evaluation and decision (non-extractable WebCrypto remains primary).
 - [`benchmarks-baseline.md`](benchmarks-baseline.md) — primitive sizes and
   timings that motivate the storage/protocol-overhead budgets.
+- [`webauthn-evaluation.md`](webauthn-evaluation.md) — WebAuthn/passkey custody
+  evaluation and decision.
+- [`provider-boundary.md`](provider-boundary.md) — provider metadata scrub and
+  client-side encryption/HE decision.
+- [`provider-tls-matrix.md`](provider-tls-matrix.md) — nightly zero-spend
+  provider TLS capability matrix.
+- [`crypto-audit-agent.md`](crypto-audit-agent.md) — advisory deterministic
+  audit agent (scanner/CLI/MCP/API/console, signed reports, fixture metrics).
 
 ## Facades
 

@@ -1,7 +1,7 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-12-14
+updated: 2026-12-16
 tags: [kubona, plan, lean4]
 sources: [source-gap-analysis-plan, source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 status: living
@@ -9,23 +9,30 @@ status: living
 
 # Roadmap — Kubona Phases & Acceptance Gates
 
-> ## How to read this page (current: 2026-12-14)
+> ## How to read this page (current: 2026-12-16)
 > **These are acceptance criteria for the blueprint, not a progress bar.** A phase gate
 > marked *proven* means a prototype test exercises that mechanism and passes — most of
 > them on simulators, a weaker evidence class than the gate text demands. Current
-> blueprint census: **209 pages**, `settled` 6 · `adopted` 75 · `candidate` 15 ·
+> blueprint census: **210 pages**, `settled` 6 · `adopted` 76 · `candidate` 15 ·
 > `tracked` 73 · `reference` 12 · `source` 18 · `living` 10, **0 `open-question`**
 > ([[index]] §status legend). Read it as *decidedness*, never as completion.
 >
-> **Prototype state (2026-12-14, `151f6710`):** generated counts in `docs/repo-counts.md`
-> (197 HTTP route patterns, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 Go
-> tests, 254 Python + 10 bridge test files, 230 console test files / 1,290 cases, 36 Rust
-> tests, 9 MCP servers / 67 tools, 209 wiki pages, ledger schema 35). Hosted CI and
-> Console E2E are green on both `develop` and `main` at `151f6710` (`ci.yml`
-> `49394024318`/`49394032632`; `console-e2e.yml` `49394024341`/`49394032550`), including
-> the 156-qubit `FakeMarrakesh` hardware-in-the-loop E2E suite and 18 refreshed Linux
-> mobile visual baselines (closing K-10). See [[ibm-heron-hardware-readiness-2026-12-14]]
-> and [[production-completion-and-live-audit-2026-12-13]].
+> **Prototype state (2026-12-16, `994ebf84` on `develop`):** generated counts in
+> `docs/repo-counts.md` (200 HTTP route patterns, 234 OpenAPI paths / 280 operations,
+> 60 Go packages / 1,543 Go tests, 269 Python + 10 bridge test files, 235 console test
+> files / 1,315 cases, 36 Rust tests, 9 MCP servers / 69 tools, 210 wiki pages, ledger
+> schema 35). Hosted CI run `49883522439` and Console E2E run `49883522461` are green
+> on `develop` at `994ebf84` (release dry-run + gVisor host smoke + all console/E2E
+> gates); `main` remains untouched at `687b5889`, and live `kubona-prod` is deployed
+> at `994ebf84` on existing volumes with hybrid `.kbenv` backups and ML-DSA-65 OAuth
+> issuance + legacy EdDSA dual-verify verified. The PQC/security program (policy,
+> CBOM, facades, hybrid TLS/envelopes, dual signatures/Merkle/witness/SLH-DSA, keyring,
+> OAuth ML-DSA, provider leases, crypto audit agent) is complete; see
+> [[security-and-pqc]], [[post-quantum-cryptography-guide]], and
+> `docs/crypto/PQC_GUIDE.md`. Remaining tracked residuals are the five Wave K items
+> below plus operator-owned hardware/R2 and third-party review. See
+> [[ibm-heron-hardware-readiness-2026-12-14]] and
+> [[production-completion-and-live-audit-2026-12-13]].
 >
 > **Historical note.** The 2026-08/09 phase-status blocks below (including the
 > “159 Python + 3 Rust tests”, “1 settled against 25 adopted”, and “CI never green”

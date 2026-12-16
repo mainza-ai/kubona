@@ -5,7 +5,7 @@ description: Router skill for AI agents connecting to Kubona over MCP, HTTP, A2A
 
 # Kubona: Agent Router & Fast Path
 
-Version 2026-12-01. Guidance only, never guarantee: every trust property
+Version 2026-12-16. Guidance only, never guarantee: every trust property
 (mandates, budgets, admissions, autonomy locks, ledger appends) is enforced in
 code regardless of what this file claims.
 
@@ -26,7 +26,7 @@ code regardless of what this file claims.
   `kubona://skills` for this skill suite and `kubona://contracts/error-catalog`
   for exact error recovery.
 - Use **profiled MCP connections** (`?profile=science|read-only|governance|ops|world`)
-  to avoid context flooding across all 67 tools.
+  to avoid context flooding across all 69 tools.
 - Never touch live `~/.kubona` state during local experiments: override with
   `KUBONA_STATE_DIR=$(mktemp -d)`.
 - Never `cat` append-only ledgers (`ledger.jsonl`, `jobs.jsonl`); slice the

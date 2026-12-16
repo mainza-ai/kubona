@@ -5,7 +5,7 @@ description: Run quantum circuits, PySCF classical anchors, VQE/PES/QAOA/spin-ch
 
 # kubona-experiments: Anchors, Circuits & Discovery
 
-Version 2026-12-01. Use this skill whenever computing energies, compiling
+Version 2026-12-16. Use this skill whenever computing energies, compiling
 circuits, dispatching simulator or QPU jobs, or running structured experiments.
 
 ## Mandatory Scientific Protocol
@@ -57,7 +57,7 @@ Use `science` MCP tools (or Go HTTP API):
 - Paid backends trigger the **MRTR approval gate** in `KubonaGateway`
   (`platform/kubona/mcp/gateway.py:185`): `submit_job` returns an approval
   packet (`request_state`) without spending. Present it to the operator and
-  re-submit only with their `approval_response` / signed Ed25519 mandate.
+  re-submit only with their `approval_response` / signed spend mandate (legacy Ed25519 or dual Ed25519+ML-DSA-65).
 - For structured hardware runs over HTTP, use the two-step prepare → dispatch
   endpoints: `/api/experiments/vqe/hardware/prepare` → `/api/experiments/vqe/hardware`
   (and matching `pes`, `qaoa`, `spin-chain` pairs).

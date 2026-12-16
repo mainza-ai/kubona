@@ -4,7 +4,7 @@ This guide documents the shipped autonomous research control plane, read-only La
 
 ## 1. Server-Owned Autonomous Mission Control Plane (schema 23 tables; current schema 35)
 
-Missions are persisted in SQLite (`missions`, `mission_steps`, `mission_events`, `mission_checkpoints` — introduced at ledger schema **23**; the current schema is **32**) and isolated per session/tenant. Legacy JSON files under `$KUBONA_MISSION_DIR` remain readable as a fallback.
+Missions are persisted in SQLite (`missions`, `mission_steps`, `mission_events`, `mission_checkpoints` — introduced at ledger schema **23**; the current schema is **35**) and isolated per session/tenant. Legacy JSON files under `$KUBONA_MISSION_DIR` remain readable as a fallback.
 
 - **Canonical domains:** `experiment`, `qec`, `math`, `advantage`, `ml` (legacy aliases `chemistry`, `discovery`, `research`, `general` normalize to `experiment`).
 - **Mandatory novelty class:** `reproduction` (default), `incremental_optimization`, `frontier_hypothesis`, or `formal_proof`.

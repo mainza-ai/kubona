@@ -5,7 +5,7 @@ description: Orchestrate Kubona's agentic science lifecycle — hypotheses, Elo 
 
 # kubona-research: Hypotheses, Evidence, Missions & Proofs
 
-Version 2026-12-01. Use this skill for multi-turn scientific campaigns that
+Version 2026-12-16. Use this skill for multi-turn scientific campaigns that
 propose hypotheses, accumulate evidence, verify manuscripts, and export
 reproducible publication bundles.
 
@@ -149,7 +149,7 @@ or classical challenger.
    `evidence_verification_failed`.
 3. Resolve all open annotations (`409` `annotations_open`), obtain an `ACCEPT`
    review (`409` `review_not_accepted`), build (`POST .../build`), and record
-   operator Ed25519 signoff (`POST .../signoff`) before deposit staging.
+   operator signoff (`POST .../signoff`; Ed25519 legacy or dual Ed25519+ML-DSA-65) before deposit staging.
 4. Export reproducible RO-Crate 1.1 + W3C PROV-JSON + CRediT bundles via
    `GET /api/sessions/{sessionId}/manuscripts/{id}/export` or
    `GET /api/sessions/{sessionId}/experiment-export`.

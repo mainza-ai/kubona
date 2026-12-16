@@ -159,7 +159,7 @@ bar before it lands. "Works" is necessary and insufficient.
   live in both directions wherever behavior branches, and record
   reversals in the wiki so nobody re-applies them.
 
-## Current state (2026-12-15)
+## Current state (2026-12-16)
 
 - **Posture & vision:** Kubona is an early-stage (`v0`) local-private foundation targeting
   universal quantum problem coverage (chemistry, materials, condensed matter, optimization,
@@ -168,7 +168,7 @@ bar before it lands. "Works" is necessary and insufficient.
 - **Counts & contracts (generated authority):** Read live counts from `docs/repo-counts.md`
   (`python3 scripts/repo-counts.py --check`) and OpenAPI/contract surfaces via
   `scripts/contract-surfaces-check.sh`. `scripts/console-contract-inventory.py --check`
-  enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **34**.
+  enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **35** (33 = dual signatures + Merkle transparency; 34 = manuscript artifact at-rest envelope metadata; 35 = optional SLH-DSA archival co-signature on checkpoints).
 - **Runtime rails:** Go orchestrator (`pkg/api`, `pkg/ledger`, `pkg/jobs`, `pkg/research`
   `PRA-01`–`PRA-24`, `pkg/skills`, `pkg/evals`, `pkg/agents`, `pkg/llm`), Python quantum
   bridge (`kubona` + `bridge` with Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1, PySCF, Stim,
@@ -189,6 +189,23 @@ bar before it lands. "Works" is necessary and insufficient.
   Records: [[ibm-heron-hardware-readiness-2026-12-14]],
   [[hardware-validation-r2-2026-11-25]], `docs/ibm-hardware-readiness.md`,
   `docs/error-mitigation.md`.
+- **Post-quantum cryptography & security:** Adopted policy at `docs/crypto/CRYPTO_POLICY.md`
+  and a world-usable field guide at `docs/crypto/PQC_GUIDE.md`. CI enforces a CycloneDX 1.7
+  CBOM (40 assets), crypto-policy pack parity, and facade-only import lint (empty exception
+  baseline); vetted Go/Python/TS facades cover hybrid `X25519+ML-KEM-768`/HKDF-SHA384/AES-256-GCM
+  envelopes, hybrid TLS 1.3 (`X25519MLKEM768`) with optional Caddy TLS proxy and downgrade
+  telemetry, dual Ed25519+ML-DSA-65 signatures, keyring rotation/revocation/verify-only custody
+  (sealed `enc:v2`, 0600), schema-33 Merkle transparency checkpoints + external witness +
+  SLH-DSA-SHA2-128s archival/release co-signatures, RFC 9964 ML-DSA-65 OAuth JWTs via vetted
+  `jwskate 0.14.0` with legacy EdDSA `PyJWT 2.15.1` dual-verify, opaque owner-bound `kbt_`
+  agent principals/tokens, OpenBao provider leases, hybrid `.kbenv` backups (legacy `.age`
+  readable), and an advisory deterministic crypto audit agent. Composite ML-DSA JOSE/COSE is
+  deferred (non-RFC, no standardized vetted library); QKD/QRNG are not required.
+- **Documentation & wiki:** `docs/README.md` indexes current operator guides (including
+  `docs/crypto/PQC_GUIDE.md`) and separately labelled dated records; `README.md` is the
+  product overview; `wiki/` (210 pages) holds the living blueprint with [[post-quantum-cryptography-guide]]
+  as the knowledge-graph entry for the public guide. Generated counts live in
+  `docs/repo-counts.md`; never hand-maintain counts in prose.
 - **Formal verification (Lean):** Production default remains Lean **4.34.1** (archived
   comparator + `lean4export` + `landrun`). Opt-in **4.36.0** rail (`kubona-lean:4.36.0`)
   elaborates **405/405** pre-registered challenge statements (statement-only, not `OAI.*`

@@ -4,11 +4,12 @@
 
 ## Current custody posture
 
-- Browser custody uses non-extractable WebCrypto Ed25519 + ML-DSA-65 keys
-  (`platform/console/src/lib/custody.ts`) with sealed recovery envelopes v2
-  (`PBKDF2-SHA256` + AES-GCM) and v1 backward compatibility. Signing is an
-  explicit `crypto.subtle.sign` call; production refuses an in-memory key
-  fallback.
+- Browser custody uses non-extractable WebCrypto Ed25519 keys and adds
+  ML-DSA-65 custody where the browser exposes WebCrypto ML-DSA-65 (feature-
+  detected; otherwise the Ed25519-compatible record is retained and reported),
+  with sealed recovery envelopes v2 (`PBKDF2-SHA256` + AES-GCM) and v1
+  backward compatibility. Signing is an explicit `crypto.subtle.sign` call;
+  production refuses an in-memory key fallback.
 - Session login uses Ed25519 challenge signing over an httpOnly cookie, and
   privileged admin actions can carry dual signatures.
 

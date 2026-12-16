@@ -2,7 +2,7 @@
 type: concept
 name: Remaining work queue
 date: 2026-10-17
-updated: 2026-12-14
+updated: 2026-12-16
 tags: [plan, queue, production]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026]
 status: tracked
@@ -16,27 +16,29 @@ status: tracked
 > questions live in [[questions]] — this page tracks execution leftovers
 > only. Screened-out items name their reason; nothing rots silently.
 >
-> ⚑ **State update (2026-12-13, production completion + live audit):** the
-> 170-item program stands at **165 `[x]`, 5 `[ ]`, 0 `[~]`**; all 13 formerly
-> partial items are closed by Wave J code and acceptance tests (schema **32**).
-> The authenticated live browser audit passed 71/71 functional E2E, 22/22
-> surface/tab URLs with zero page/console/4xx/5xx errors, and 3/3 perf tests.
-> Open items are Wave K:
+> ⚑ **State update (2026-12-16):** all 170 production items are closed
+> (Wave J + Wave K). **K-06/K-07** — the lab worker registers
+> `review_followup` and `qec_schedule_rank`, refuses/dead-letters unregistered
+> types with a reason, and exposes per-type queue health + oldest-queued age
+> (`GET /api/ops/lab-worker`, Blackboard Lab worker health). **K-08** — the
+> copilot has a forced final-answer turn and a visible “Retry final answer”
+> action with `designed_by` attribution. **K-09** — the authenticated live
+> sweep passes in hosted Console E2E (`49883522461` at `994ebf84`).
+> **K-10** — visual pixel baselines are CI-Linux authority (18 refreshed Linux
+> mobile baselines).
 >
-> - **K-06** — register or refuse every enqueuable lab task type. Live evidence:
->   three `qec_schedule_rank` rows queued with no executor while the worker
->   registers only `review_followup`; unsupported rows must fail/dead-letter
->   with a reason, never sit queued forever.
-> - **K-07** — per-task-type worker health and oldest-queued age; the operator
->   surface must flag a type with no registered executor.
-> - **K-08** — copilot “retry final answer” after a tool-only turn; the
->   streaming fallback now attaches a proposal, but the degraded transcript
->   has no one-click recovery.
-> - **K-09** — run the authenticated live sweep in the hosted Console E2E lane.
-> - **K-10** — mark visual pixel baselines as CI-Linux authority and suppress
->   false local macOS comparisons.
->
-> Full record: [[production-completion-and-live-audit-2026-12-13]].
+> The 2026-12-16 hardening pass also closed the PQC/security program and
+> refreshed all documentation; public guide:
+> [`docs/crypto/PQC_GUIDE.md`](../../docs/crypto/PQC_GUIDE.md) /
+> [[post-quantum-cryptography-guide]]. Hosted CI `49883522439` and Console E2E
+> `49883522461` are green on `origin/develop` at `994ebf84`; live `kubona-prod`
+> is healthy on existing volumes with hybrid `.kbenv` backups and ML-DSA-65
+> OAuth issuance verified. Remaining items below are operator/hardware/third-
+> party residuals (next-cycle R2 Heron run, live QEM hardware validation,
+> paid-tier invoice evidence, manual a11y sign-off/general chemistry, external
+> security review P3), not unexecuted code work. Older dated blocks below are
+> historical snapshots. Full historical record:
+> [[production-completion-and-live-audit-2026-12-13]].
 
 > ⚑ **State update (2026-12-14, IBM Heron Hardware Readiness `151f6710`, `$0.00` live QPU spend):**
 > All 20 hardware-readiness code/UI items (`IBM-01`–`IBM-20`; `41fa6a00`..`151f6710`) are landed
@@ -743,7 +745,7 @@ Operator/deferred (not current code plan):
 >   request_id retry, step/token/USD bounds, sealed receipt; 439 console tests.
 > - ✅ **MCP rerun wrapper** (2026-10-30): `cost/codesign_rerun` forwards to
 >   the governed Go route with the operator bearer and a scoped budget envelope;
->   no LLM key in the MCP server. Catalog now 38 tools (regenerated).
+>   no LLM key in the MCP server. Catalog was 38 tools at that snapshot (current: 9 servers / 69 tools).
 > - ✅ **Deployment doctor** (2026-10-30): `kubona doctor --env-file .env`
 >   reports rate-card freshness, FK orphans, key presence, LLM/air-gap posture,
 >   bridge, and daemon readiness; `--strict` exits non-zero. On this host it

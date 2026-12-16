@@ -2,7 +2,7 @@
 type: concept
 name: Spend Mandates & Inter-Agent Delegation
 date: 2026-10-03
-updated: 2026-11-18
+updated: 2026-12-16
 tags: [governance, ap2, a2a, security, delegation, mandates, trust-boundary]
 sources: [source-agent-protocol-landscape-2026, source-gap-analysis-plan]
 status: settled
@@ -61,6 +61,27 @@ Budget was already bounded (above); the remaining semantics are now decided and 
 4. **Tenant attribution.** Delegated execution runs in a per-tenant `a2a-delegation-<tenant>`
    session derived from the parent mandate's tenant, so spend and autonomy resolve against
    the delegating lab — never a shared pseudo-session.
+
+## PQC mandate & delegation update (2026-12-16)
+
+- **Dual signatures:** Go/Python spend mandates, browser custody mandates,
+  tenant admin actions, tenant grants/revocations, run allowances, workflow
+  approvals and obligation closes carry optional/required dual Ed25519+ML-DSA-65
+  signatures with domain binding and `kid`; legacy Ed25519 records remain
+  verifiable. `HybridSpendMandate` v2 wraps the dual-signed mandate in a
+  versioned hybrid X25519+ML-KEM-768 envelope (legacy v0 still readable);
+  `/api/mandates/pqc-key` publishes the recipient key and `/api/mandates/pqc-verify`
+  verifies hybrid envelopes.
+- **Cross-lab UCAN grants:** sealed DAG-CBOR grant chains are wrapped in a
+  `kubona.ucan-grant` dual Ed25519+ML-DSA-65 envelope bound to issuer DID and
+  ML-DSA key; raw legacy envelopes remain verifiable and `RequireDual` opts
+  into strict new-format verification.
+- **Credentials:** agents use opaque owner-bound `kbt_` principals/tokens with
+  hashed lookup, TTL/scopes, per-principal rate/UTC-day budgets, audit and
+  immediate revocation; static shared tokens are production break-glass only.
+- **Trust anchors & transparency:** mandate/grant/allowance verification is
+  trust-anchored; ledger events/checkpoints are Merkle-logged with witness and
+  SLH-DSA archival co-signatures. See [[post-quantum-cryptography-guide]].
 
 ## Cumulative spend (shipped 2026-10-10): ceilings are billing boundaries
 

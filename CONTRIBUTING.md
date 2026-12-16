@@ -1,6 +1,6 @@
 # Contributing to Kubona
 
-Thank you for your interest in contributing to **Kubona** — the open-source quantum-computing and AI-enhanced science discovery platform for autonomous AI agents, with an MCP tool layer (5 servers, 29 tools over stdio).
+Thank you for your interest in contributing to **Kubona** — the open-source quantum-computing and AI-enhanced science discovery platform for autonomous AI agents, with an MCP tool layer (9 servers, 69 tools over unified stdio and standard Streamable HTTP `/mcp`).
 
 Kubona is built to a high standard of engineering rigor, mathematical correctness, and strict licence discipline. Work is conducted on `develop`; `main` advances by fast-forward only.
 
@@ -81,6 +81,7 @@ Kubona is built for production, not demonstration (see `AGENTS.md`):
 - **Real Logic or Fail-Closed Refusal**: No mocked `success: true`, no arithmetic standing in for measurement, and no verification without empirical evidence or formal mathematical proof.
 - **No Weakened Tests**: When updating a test for new behavior, assert the corrected behavior with equal or greater strength. Red going green by asserting less is prohibited.
 - **Line Audit Before Landing**: Review the entire diff line by line before submitting: edge cases, error handling, floating-point precision, ordering subtleties, and backward compatibility.
+- **Cryptographic Discipline**: All cryptographic operations go through the `kubona.crypto` facades (`platform/core/pkg/crypto`, `platform/kubona/crypto`, `platform/console/src/lib/crypto`); direct primitive imports fail CI. Follow [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md) and [`docs/crypto/PQC_GUIDE.md`](docs/crypto/PQC_GUIDE.md), keep legacy formats readable (dual-read/new-write), and add negative/tamper/old-format tests for every crypto-affecting change.
 
 ---
 

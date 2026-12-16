@@ -16,7 +16,7 @@ production cloud pricing requires an operator-supplied runtime card.
   A stale card is a hard refusal, never an estimate that silently becomes a
   bill.
 
-## Current bootstrap snapshot (2026-10-30)
+## Current bootstrap snapshot (embedded card v2, effective 2026-12-14)
 
 The embedded card was refreshed from current vendor lists; it is **not** a
 substitute for the operator's runtime card. Prices are USD per 1M tokens
@@ -103,7 +103,7 @@ For Docker, mount the file read-only and set the container path (for example
 `KUBONA_RATE_CARD_PATH=/etc/kubona/rate-cards.json`), or use a URL. The
 compose file passes both env vars through.
 
-## Reconciliation checklist (before 2026-11-11)
+## Reconciliation checklist (operator task; run before cloud quotes/release)
 
 This is an operator task. The embedded bootstrap is not vendor proof; the
 runtime card is.
@@ -124,5 +124,6 @@ runtime card is.
 - [ ] Run `go test ./pkg/rates ./pkg/llm ./pkg/api` and boot `kubonad`.
 - [ ] Record the vendor evidence and the update in the operator log/wiki.
 
-If no runtime card is installed by 2026-11-11, cloud pricing/Atlas dispatch
+If the configured runtime card is missing or stale (for example past its
+`effective_date + stale_after_days` window), cloud pricing/Atlas dispatch
 refuses; local providers still work. Do not disable the gate or invent rates.

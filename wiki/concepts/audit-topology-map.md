@@ -2,7 +2,7 @@
 type: concept
 name: Audit Topology & Live Verification Map
 date: 2026-10-21
-updated: 2026-12-13
+updated: 2026-12-16
 tags: [architecture, diagram, deployment, verification, audit]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-llm-circuit-codesign-2026]
 status: living
@@ -10,13 +10,19 @@ status: living
 
 # Audit Topology & Live Verification Map
 
-> ⚑ **Correction (2026-12-13, `dca1bda2`):** the current edge is **193**
-> route patterns / **221** OpenAPI paths / **264** operations on ledger schema
-> **32**, with **8** MCP servers / **64** tools and a new background lab worker
-> (`/api/ops/lab-worker`). The authenticated live audit passed 71/71 functional
-> E2E and 22/22 surface/tab probes with zero page/console/4xx/5xx errors.
-> Topology details below remain the 2026-10-29 verified snapshot. See
-> [[production-completion-and-live-audit-2026-12-13]].
+> ⚑ **Correction (2026-12-16, `994ebf84` on `origin/develop`):** the current
+> edge is **200** route patterns / **234** OpenAPI paths / **280** operations on
+> ledger schema **35**, with **9** MCP servers / **69** tools (including
+> `crypto_audit` and default-off `literature`). Compose adds optional `openbao`,
+> `backup` (hybrid `.kbenv` default in live), `tls-proxy` (Caddy TLS 1.3),
+> `sandbox`, `qec-worker`, and Hindsight profiles. Hosted CI `49883522439` and
+> Console E2E `49883522461` are green at `994ebf84`; live `kubona-prod`
+> (kubonad/bridge/console/mcp/backup) is healthy on existing volumes with
+> hybrid backups and ML-DSA-65 OAuth issuance verified. The authenticated
+> 2026-12-13 live audit passed 71/71 functional E2E and 22/22 surface probes.
+> Topology details below remain the 2026-10-29 verified snapshot; see
+> [[production-completion-and-live-audit-2026-12-13]] and
+> [[post-quantum-cryptography-guide]].
 
 > **What this page is.** The deployment topology as *verified live* on
 > 2026-10-29 — which process listens where, which rail executes which
@@ -108,7 +114,7 @@ flowchart TB
 
     subgraph DOCKER["compose.prod.yml (kubona-prod_*)"]
         CONSOLE["console :3000<br/>static bundle, no secrets baked<br/>Blackboard Lab · QEC Discovery Studio<br/>Lab Claims Studio · Research Pipeline · Publication"]
-        KUBONAD["kubonad :8080<br/>193 routes (docs/repo-counts.md, 2026-12-13)<br/>bearer|session edge auth, schema 35, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
+        KUBONAD["kubonad :8080<br/>200 routes (docs/repo-counts.md, 2026-12-16)<br/>bearer|session edge auth, schema 35, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
         BRIDGE["bridge UDS unix:///run/kubona/bridge.sock<br/>shared bridge-sock volume, NO TCP in prod<br/>QEM suite (CDR/VD/EV/M3/PEC/SQD/QSE), Stim QEC"]
         VOL["kubona-state volume<br/>kubona.db (SQLite, single writer, schema 35)<br/>bridge-sock volume (UDS only)"]
         LAB["M1–M4 QEC/lab stores (in kubonad SQLite)<br/>qec_runs · lab_claims/disputes · lab_tasks<br/>Blackboard · notebook · checkpoints"]

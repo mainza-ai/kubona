@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-12-14
+updated: 2026-12-16
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (209 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (210 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -28,7 +28,7 @@ arrives, place it here first and it will find its page.
 | Layer | What belongs | Pages | Decidedness |
 |---|---|---|---|
 | **L0 · Method** | How Kubona is allowed to *know* and *claim*: evidence classes, anchors, credibility, ontology | [[quantum-advantage-realism]], [[evaluation-and-benchmarks]], [[provenance-and-reproducibility]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]], [[fidelity-accounting]], [[forensic-audit-2026]], [[mathematical-physics-anchors]], [[formal-proof-verification-lean-comparator]], [[epistemic-continuum-and-ontology]], [[quantum-triage-engine]] | mostly `adopted` with mathematical grounding |
-| **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[secrets-and-workload-isolation]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
+| **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[post-quantum-cryptography-guide]], [[secrets-and-workload-isolation]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
 | **L2 · Compute** | Compilation, providers, mitigation, the machine itself | [[qir-mlir-compilation]], [[agentic-qir-compilation]], [[protocol-strategy]], [[mcp-and-context-flooding]], [[nisq-and-hybrid-orchestration]], [[error-mitigation]], [[hardware-validation-r2-2026-11-25]], [[ibm-heron-hardware-readiness-2026-12-14]], [[circuit-cutting]], [[vqa-vqe]], [[barren-plateau]] + provider entities, [[qiskit-mcp-servers]], [[early-fault-tolerant-quantum-and-subspace-methods]], [[divstep-packing]], [[circuit-codesign-production-readiness]], [[circuit-codesign-followups]], [[circuit-codesign-implementation-plan]] | `adopted` mechanisms, `tracked` vendors, dual-model register allocation |
 | **L3 · Research** | Autonomy that compounds: search, meta-search, packs, the discovery loop, memory | [[science-discovery]], [[autonomous-qec-discovery-and-lab-infrastructure]], [[karpathy-autoresearch]], [[meta-search-and-self-evolution]], [[five-ring-research-loop]], [[multi-agent-research-collective]], [[quantum-domain-packs]], [[agentic-memory-and-observability]], [[autonomous-ansatz-optimization]], [[differentiable-quantum-stack]], [[autonomous-mathematical-discovery]], [[frontier-benchmark-saturation]], [[epistemic-information-lifecycle-and-memory]], [[autonomous-manuscript-synthesis-and-peer-review]], [[publication-pipeline]], [[multimodal-mission-control-and-custom-agents]] | `adopted` core research mechanisms |
 | **L4 · Surface** | Where a human sees and limits the agent | [[ui-ux-vision]], [[copilot-drawer-layout-audit-2026-11-17]], [[agent-ux-control-plane]], [[workflows-and-agent-authoring]], [[confidentiality-lattice-provenance]], [[scientific-agentic-experience-triad]], [[frontend-backend-ui-ux-audit]], [[feedback-loops-and-notifications]], [[observatory-spatial-representation-layer]], [[runtime-honesty-and-commit-policy]] | `adopted` cognitive cockpit & AX triad |
@@ -42,9 +42,9 @@ arrives, place it here first and it will find its page.
 | [[overview]] | Synthesis: what Kubona is, what is decided, and what the prototype has actually answered. |
 | [[roadmap]] | Phases 0–6 read as **acceptance criteria**, not progress: gates, dependencies, team loading. |
 | [[implementation-gaps]] | Prototype gap register: what the scaffold does vs. what production requires. Code facts only. |
-| [[production-completion-and-live-audit-2026-12-13]] | 2026-12-13 close-out: Wave J closed all 13 partial items, Wave K records five open live-audit follow-ups, schema 32, and the authenticated 22-surface browser sweep (71/71 functional E2E, zero live errors). |
-| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-13: `193` routes / `221` OpenAPI paths / 264 operations, schema **35**, 9 MCP servers / 67 tools; the Mermaid diagram below is the dated 2026-11-29 view. Refresh after any service/port/store change. |
-| [[audit-topology-map]] | Deployment topology: current 2026-12-13 correction (193 routes / 221 paths / schema 35 / 9 MCP servers) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
+| [[production-completion-and-live-audit-2026-12-13]] | 2026-12-13 close-out (dated): Wave J closed all 13 partial items, Wave K records five open live-audit follow-ups, schema 32 at that date, and the authenticated 22-surface browser sweep (71/71 functional E2E, zero live errors). |
+| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-16: `200` routes / `234` OpenAPI paths / 280 operations, schema **35**, 9 MCP servers / 69 tools; the Mermaid diagram below is the dated 2026-11-29 view. Refresh after any service/port/store change. |
+| [[audit-topology-map]] | Deployment topology: current 2026-12-16 correction (200 routes / 234 OpenAPI paths / schema 35 / 9 MCP servers / 69 tools) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
 | [[cloudroom-adoption-plan]] | Ordered implementation plan for Cloudroom-mined patterns (S1–S8, all landed 2026-10-17). |
 | [[rea-adoption-plan]] | Updated Kubona × REA improvement report + production plan (R0–R6, all landed 2026-10-17). |
 | [[rea-conflicts-and-remediation]] | Conflicts vs the REA plan (C1–C6) with remediation decisions and landed slices (2026-10-17). |
@@ -74,12 +74,12 @@ Describes **how decided** something is — never how finished.
 | `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (209 pages = 49 entities · 137 concepts · 18 sources · 5 meta), 2026-12-14:**
-`settled` 6 · `adopted` 75 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
+**Census (210 pages = 49 entities · 138 concepts · 18 sources · 5 meta), 2026-12-16:**
+`settled` 6 · `adopted` 76 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
 `reference` 12 · `source` 18 · `living` 10 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
-census shows 0. Six `settled` against 75
+census shows 0. Six `settled` against 76
 `adopted` keeps the honest reading: the load-bearing constraints are **chosen**, everything
 else remains **understood**. `settled` stays small by rule — each entry needed test
 enforcement plus dependents ([[overview]] §Settled constraints); new candidates must meet
@@ -87,7 +87,7 @@ the same bar.
 
 **Machine-checkable:** `python3 scripts/wiki-lint.py --strict` enforces this vocabulary, the
 canonical `sources` keys, link and index integrity, and the no-`dev-docs`-anchors rule.
-Run it after any batch edit; clean (`209 pages`) on 2026-12-14.
+Run it after any batch edit; clean (`210 pages`) on 2026-12-16.
 
 ## Taxonomy note (Q-03, closed 2026-10-10): no `claim` page type
 
@@ -179,13 +179,13 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (130 total across this table, Overview & meta, and the layer map)
+## Concepts (138 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
 | [[protocol-strategy]] | Decoupling the Capability Core from peripheral edge adapters (MCP, A2A); code mode vs tool calls |
 | [[spend-mandates-and-delegation]] | AP2-style signed mandates for QPU spend authorization and A2A inter-agent delegation |
-| [[mcp-and-context-flooding]] | Model Context Protocol; Tools/Resources/Prompts; 9 mounted servers / 67 tools; SSE `Last-Event-ID` & code-execution mode |
+| [[mcp-and-context-flooding]] | Model Context Protocol; Tools/Resources/Prompts; 9 mounted servers / 69 tools; SSE `Last-Event-ID` & code-execution mode |
 | [[qir-mlir-compilation]] | Hardware-agnostic intermediate representation: Rust `qir-core` (OpenQASM 2.0/3.0 subset → QIR LLVM/JSON, bundled in `kubonad`) & refused multi-dialect MLIR |
 | [[vqa-vqe]] | Variational algorithms: H2/LiH/BeH2/H2O/custom geometry, PES, excited/reaction, SPSA HILO VQE & QAOA on `ibm_fez` |
 | [[barren-plateau]] | Vanishing-gradient phenomenon; WBP detection; GQE alternative |
@@ -195,7 +195,8 @@ Revisit only with a concrete claim that fits nowhere.
 | [[nisq-and-hybrid-orchestration]] | Noisy intermediate-scale reality; Qiskit Serverless / Pilot-Quantum |
 | [[cost-governance]] | Pre-flight, budget ceilings, approval gate, burn-rate telemetry |
 | [[provenance-and-reproducibility]] | Content-addressed experiment ledger; queryable by agents |
-| [[security-and-pqc]] | OAuth 2.1, ML-KEM transport, per-call auth, audit logging |
+| [[security-and-pqc]] | Security model + 2026-12-16 PQC implementation: hybrid TLS/envelopes, dual signatures/Merkle/SLH-DSA, OAuth ML-DSA-65, per-call auth, audit |
+| [[post-quantum-cryptography-guide]] | World-usable PQC implementation guide (docs/crypto/PQC_GUIDE.md): standards, migration playbook, testing/ops runbooks, Kubona lessons (`adopted`) |
 | [[provider-capability-schema]] | Data-driven provider onboarding; capability/json contract |
 | [[quantum-cloud-pricing]] | Provider pricing models + financial telemetry (per-second, per-shot, AQT, Program Sets) |
 | [[agent-resource-economy]] | Attention→resources reframe; 5-layer stack; startup patterns |

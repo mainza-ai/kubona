@@ -3,7 +3,7 @@ name: Secrets and Workload Isolation
 type: concept
 tags: [frontier, security, secrets, sandbox, supply-chain, governance]
 date: 2026-09-27
-updated: 2026-10-26
+updated: 2026-12-16
 status: adopted
 sources: [source-frontier-repo-audit-2026, source-architecture-paper]
 ---
@@ -54,6 +54,17 @@ Kubona ledger ([[provenance-and-reproducibility]]).
 Topology: **sidecar + external binary** (`bao` CLI never vendored), MCP-exposed as
 `secret_lease(scope, ttl)` returning single-use leases. Default-deny; grants are signed policy
 objects. See [[user-identity-and-profiles]] for identity, [[security-and-pqc]] for posture.
+
+> ⚑ **2026-12-16 implementation note:** the secrets rail now ships a real
+> opt-in production OpenBao profile (PebbleDB, AppRole, loopback/TLS, KV-v2),
+> sealed `enc:v2` provider/recipient/OAuth keys with AAD and keyring
+> rotation/verify-only/revocation, hybrid X25519+ML-KEM-768 envelopes for
+> backups/artifacts/sensitive fields, and short-lived single-use OpenBao QPU
+> provider credential leases (fail-closed scope/TTL/cache, Go issue + bridge
+> consume). Workloads run in read-only/network-none/cap-drop containers with a
+> verified gVisor `runsc` host smoke/CI job; macOS degradation reports honestly.
+> See [[secret-rotation-runbook]], [[security-and-pqc]], and
+> [[post-quantum-cryptography-guide]].
 
 ## The workload rail
 

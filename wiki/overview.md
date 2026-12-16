@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-14
+updated: 2026-12-16
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -19,6 +19,29 @@ status: living
 >
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
+
+> ⚑ Update (2026-12-16): **current state — supersedes dated counts and schema
+> snapshots below.** The production hardening and PQC program is complete on
+> `develop` at `994ebf84`; ledger schema is **35** (33 dual signatures + Merkle
+> transparency, 34 manuscript artifact at-rest envelope metadata, 35 optional
+> SLH-DSA archival checkpoint co-signatures). Generated counts live in
+> `docs/repo-counts.md`: **200** HTTP route patterns, **234** OpenAPI paths /
+> **280** operations, **60** Go packages / **1,543** Go tests, **269** Python
+> test files (+10 bridge), **235** console test files / **1,315** cases,
+> **36** Rust tests, **9** MCP servers / **69** tools, **210** wiki pages.
+> Hosted CI run `49883522439` and Console E2E `49883522461` are green at
+> `994ebf84` on `origin/develop` (including release dry-run + gVisor host
+> smoke); `main` remains untouched at `687b5889`, and live `kubona-prod` is
+> deployed at `994ebf84` on existing volumes with hybrid `.kbenv` backups and
+> ML-DSA-65 OAuth issuance + legacy EdDSA dual-verify verified.
+>
+> Documentation is refreshed for this state: the public PQC implementation
+> guide is [`docs/crypto/PQC_GUIDE.md`](../docs/crypto/PQC_GUIDE.md), indexed
+> by [[post-quantum-cryptography-guide]], with adopted policy
+> [`docs/crypto/CRYPTO_POLICY.md`](../docs/crypto/CRYPTO_POLICY.md), the docs
+> index [`docs/README.md`](../docs/README.md), and root `README.md` /
+> `AGENTS.md` all synchronized. The older "Update" blocks below are dated
+> historical snapshots, not current facts.
 
 ## What Kubona is
 
@@ -56,7 +79,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > (SQLite leases, dual-use screen, ESTRA checkpoints, Fold/Unfold step cards,
 > Blame-Before-Repair, measured `human_minutes` + fatigue pause), the
 > default-off read-only Lacuna sidecar (`KUBONA_LACUNA_ENABLED=0`, 10
-> `literature:read` MCP tools → **9 MCP servers / 67 tools**), per-tenant
+> `literature:read` MCP tools → **9 MCP servers / 69 tools**), per-tenant
 > Experiment Atoms & Kubona's own $F_\beta$ + Vendi-diversity Alien Sampler
 > (`ResearchMapPanel.tsx`), the pure-NumPy Kubona ML Self-Reliance Spine
 > (Datasets, eval-gated Model Registry + rollback, calibrated advisory
@@ -104,9 +127,9 @@ ledger receipt, a cited anchor), never to an assertion.
 > (`$0.00` live QPU spend). README (`aeac0c91`) now explicitly states Kubona's early-stage
 > (`v0`) foundation posture alongside its universal long-term goal of handling any quantum
 > problem across every hardware modality. Current counts live in `docs/repo-counts.md`
-> (197 routes, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 tests, 254
-> Python + 10 bridge test files, 230 console files / 1,290 cases, 36 Rust tests, 9 MCP
-> servers / 67 tools, 209 wiki pages, ledger schema 35). Full record:
+> (updated 2026-12-16: 200 routes, 234 OpenAPI paths / 280 operations, 60 Go packages /
+> 1,543 tests, 269 Python + 10 bridge test files, 235 console files / 1,315 cases,
+> 36 Rust tests, 9 MCP servers / 69 tools, 210 wiki pages, ledger schema 35). Full record:
 > [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
 
 ## The eighteen sources ingested
@@ -141,7 +164,7 @@ ledger receipt, a cited anchor), never to an assertion.
 2. **The architecture decouples peripheral protocols from a Capability Core** — [[protocol-strategy]]:
    the core houses hardware cost governance, provider federation, QIR compilation, and the
    provenance ledger. External access is provided via thin edge adapters: [[mcp-and-context-flooding|MCP]]
-   (2026-07-28 stateless core; 9 servers / 67 tools over unified `stdio` and standard Streamable HTTP
+   (2026-07-28 stateless core; 9 servers / 69 tools over unified `stdio` and standard Streamable HTTP
    `POST /mcp?profile=...` with server `instructions`, `kubona://` Resources, and workflow Prompts,
    paired with 6 CI-verified external skills under `skills/kubona*`), [[a2a|A2A]] for inter-agent
    delegation (advertised at `/.well-known/agent.json`, alongside `/api/openapi.json` and `/llms.txt`),

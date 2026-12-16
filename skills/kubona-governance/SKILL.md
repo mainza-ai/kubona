@@ -1,11 +1,11 @@
 ---
 name: kubona-governance
-description: Manage Kubona session budgets, cost estimates, Ed25519 spend mandates, MRTR approvals, stage autonomy policies, receipts/undo, and supervised control-plane loops.
+description: Manage Kubona session budgets, cost estimates, dual-signed Ed25519+ML-DSA-65 spend mandates, MRTR approvals, stage autonomy policies, receipts/undo, and supervised control-plane loops.
 ---
 
 # kubona-governance: Budgets, Mandates, Autonomy & Loops
 
-Version 2026-12-01. Use this skill when opening sessions, checking spend
+Version 2026-12-16. Use this skill when opening sessions, checking spend
 ceilings, handling approvals, respecting operator halts, or supervising
 long-running agent loops.
 
@@ -24,7 +24,7 @@ long-running agent loops.
 4. **Research ops spend nothing but still need authority:** the evidence
    kernel (`POST /api/research/run`) requires the bearer token and performs no
    spend or ledger write; it is not a way around a session ceiling.
-5. **Ed25519 spend mandates:** Verification order is strictly **tenant → job →
+5. **Spend mandates (Ed25519 legacy or dual Ed25519+ML-DSA-65):** Verification order is strictly **tenant → job →
    expiry → budget → signature** (`platform/kubona/cost/mandate.py:37`).
    A shape-valid mandate is **not** admitted until a `mandate_verified_client`
    receipt is recorded in the ledger. Verify offline + admission with:

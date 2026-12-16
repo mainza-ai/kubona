@@ -1,11 +1,11 @@
 # Container Image Size Budget
 
-Measured on the prod Compose images (Docker 29.x, `linux/arm64`, 2026-12-16):
+Measured on the prod Compose images (Docker 29.x, `linux/arm64`, release dry-run at `994ebf84`, 2026-12-16):
 
 | Image | Size | Budget | Rationale |
 |---|---:|---:|---|
-| `kubona/kubonad:prod` | 296 MB | ≤ 512 MB | Go orchestrator + Rust QIR compiler + OpenSSL/age tooling |
-| `kubona/console:prod` | 450 MB | ≤ 750 MB | Next.js standalone runtime + Node |
+| `kubona/kubonad:prod` | 298 MB | ≤ 512 MB | Go orchestrator + Rust QIR compiler + OpenSSL/age tooling |
+| `kubona/console:prod` | 451 MB | ≤ 750 MB | Next.js standalone runtime + Node |
 | `kubona/bridge:prod` | 4.27 GB | ≤ 5 GiB | Qiskit/Aer, PySCF, Stim, RDKit, PennyLane, quimb, pinned `uv.lock` compute stack, plus TeX Live for reproducible manuscript builds |
 | `kubona/mcp:prod` | 2.02 GB | ≤ 2.5 GiB | Slim gateway (`Dockerfile.mcp`): pinned base deps + Qiskit/Aer/Runtime execution extra, no chemistry/QEC extras or TeX Live; keeps the in-process execution tools working while dropping ~2.25 GB versus the bridge image |
 

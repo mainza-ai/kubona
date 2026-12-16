@@ -4,6 +4,11 @@ Hermetic behavior floors + MCP surface measurement. No LLM calls, no
 network, no keys — deterministic, CI-safe. Keyed-model comparisons run
 elsewhere (operator periodic); this harness refuses to fake them.
 
+> **Dated baseline (2026-10-17).** The behavior floors and byte numbers below
+> are recorded at that date. The MCP surface has since grown to 9 servers / 69
+> tools (live counts in `docs/repo-counts.md`); rerun `./bench/ctx.sh` for the
+> current served-surface byte budget before citing surface size.
+
 ## Method
 
 `./bench/run.py [--reps N] [--tasks id,...]` executes `bench/tasks.json`

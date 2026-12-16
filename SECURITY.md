@@ -72,10 +72,24 @@ stable release lines yet; advisories are patched forward.
   secret scan in `scripts/secret-scan.sh` and enforces DCO sign-off.
 - Credentials live in the environment or the OpenBao sidecar, never in
   the tree (`.env`, `dev-docs/`, `.obsidian/` are gitignored and CI-gated).
-- Cryptographic policy and the current CBOM are tracked at
-  [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md) and
+- Cryptographic policy, the public post-quantum implementation guide, and the
+  current CBOM are tracked at
+  [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md),
+  [`docs/crypto/PQC_GUIDE.md`](docs/crypto/PQC_GUIDE.md), and
   `scripts/cbom/kubona-cbom.cdx.json`; CI enforces CBOM freshness, schema
-  validation, and the crypto import lint.
+  validation, policy-pack parity, hybrid TLS negotiation, and facade-only
+  crypto import lint.
+- Security-relevant crypto posture as of 2026-12-16: hybrid TLS 1.3
+  (`X25519MLKEM768`) with optional Caddy proxy and downgrade telemetry;
+  X25519+ML-KEM-768 envelopes for backups/artifacts/sensitive manuscript
+  fields; dual Ed25519+ML-DSA-65 signatures with trust-anchored verification,
+  Merkle transparency checkpoints, optional external witness, and SLH-DSA
+  archival co-signatures; sealed `enc:v2` keys (0600) with keyring
+  rotation/revocation; RFC 9964 ML-DSA-65 OAuth JWT dual-verify rollout and
+  opaque owner-bound `kbt_` agent tokens; provider metadata scrubbing and
+  short-lived OpenBao credential leases. Composite ML-DSA JOSE/COSE is not
+  shipped (deferred pending RFC + vetted library). Report suspected crypto
+  issues privately as above — do not include live keys/tokens.
 - `NEXT_PUBLIC_*` values ship in the client JS bundle by construction:
   never put an operator token there in production (the console warns at
   runtime if one is present in a production build).

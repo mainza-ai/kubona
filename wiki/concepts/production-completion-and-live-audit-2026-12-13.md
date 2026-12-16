@@ -2,12 +2,23 @@
 type: concept
 tags: [production, verification, audit, live-e2e, console, schema]
 date: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-16
 status: living
 sources: [source-architecture-paper]
 ---
 
 # Production completion and live browser audit (2026-12-13)
+
+> ⚑ **Dated record (2026-12-13; status refreshed 2026-12-16):** this page
+> preserves the 2026-12-13 audit snapshot. Since then Wave K closed (K-06/K-07
+> worker executors + per-type health, K-08 copilot retry, K-09 hosted live
+> sweep, K-10 Linux visual authority), the PQC/security program completed, and
+> current generated counts/schema live in `docs/repo-counts.md` (200 routes,
+> 234 OpenAPI paths / 280 operations, 60 Go packages, 235 console test files /
+> 1,315 cases, 9 MCP servers / 69 tools, 210 wiki pages, schema 35; hosted CI
+> `49883522439` + Console E2E `49883522461` green on `develop` at `994ebf84`).
+> See [[remaining-work]], [[implementation-gaps]], and
+> [[post-quantum-cryptography-guide]].
 
 This page records the state after the 170-item production-completion program
 (145 original items + Wave J 15 + Wave K 10) and the first fully authenticated

@@ -1,7 +1,6 @@
-# Contribution Governance — the Tool-Surface Security Boundary (Phase 4)
+# Contribution Governance — the Tool-Surface Security Boundary
 
-Deferred by design until a working core exists (\u00a79); this doc ships with the
-plugin SDK. Target: first third-party provider integration merged (Phase-4 gate).
+Status: **implemented** (Phase 4 provider-registration SDK and contract tests landed). This document defines the boundary for third-party provider/tool contributions.
 
 ## The boundary
 
@@ -14,6 +13,9 @@ plugin SDK. Target: first third-party provider integration merged (Phase-4 gate)
 - **Sandbox-first:** every provider PR must include a sandbox smoke-test result
   (see `kubona.sdk.register_provider(sandbox_test=True)`); real-hardware
   credentials are never part of the repo.
+- **Crypto boundary:** provider code must use `kubona.crypto` / the outbound
+  egress helpers, never direct primitive imports or ad-hoc crypto. Secrets and
+  provider metadata must go through the provider-boundary scrub helpers.
 
 ## Review process
 
@@ -24,12 +26,19 @@ plugin SDK. Target: first third-party provider integration merged (Phase-4 gate)
    - [ ] schema valid (pydantic), no pricing/TP misinformation
    - [ ] plugin imports cleanly without credentials; fails closed otherwise
    - [ ] no changes outside `schema/providers/` + the plugin module
+   - [ ] no direct crypto/primitive imports; crypto-import-lint passes
+   - [ ] outbound calls use HTTPS validation, TLS telemetry, air-gap/redaction
+         gates and provider metadata scrubbing
    - [ ] canary result recorded in the ledger (kind="canary")
    - [ ] license of any vendored SDK is OSI-approved (open-source-first rule)
 3. Merge requires the correctness-regression harness green on the canary tier
-   (the \u00a711.5 release gate).
+   and the normal CI gates (`test:boundary`).
+4. Unlisted third-party providers remain catalogued capability rows that fail
+   closed with an actionable refusal until their adapter passes this process.
 
 ## Extensibility validation (Phase-4 gate)
 
-A third-party provider merged through this SDK is the gate's proof: onboarding
-is a data change, not a core rewrite.
+The provider-registration SDK (`platform/kubona/sdk/register.py` +
+`conformance.py`) proves that onboarding is a data + isolated plugin change,
+not a core rewrite. The first third-party provider merge remains gated on the
+same checklist; until then only reviewed built-in adapters are dispatch-ready.

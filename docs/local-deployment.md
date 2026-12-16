@@ -461,8 +461,11 @@ mounts `../../skills:/app/skills:ro`, and forwards `KUBONA_API_TOKEN` so
 ## 8. Rate cards
 
 The active card is runtime data (`KUBONA_RATE_CARD_PATH`/`URL`; embedded
-bootstrap fallback), effective 2026-10-30 with a 30-day window. It becomes
-stale on 2026-11-29. `kubonad` refuses to boot on a stale configured card
+bootstrap fallback). The shipped contract card is version 2, effective
+2026-12-14 with a 30-day window (`stale_after_days: 30`), and the Compose
+stack defaults to `/contracts/rate-cards.json`; production cloud pricing
+requires an operator-supplied runtime card. `kubonad` refuses to boot on a
+stale configured card
 (fail-closed), and pricing/lens/cloud-LLM paths refuse at call time rather
 than invent a rate. Production cloud pricing requires a runtime card; local
 providers are free. Update procedure and the current model table:

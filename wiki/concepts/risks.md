@@ -2,7 +2,7 @@
 type: concept
 name: Key Risks & Mitigations
 date: 2026-08-16
-updated: 2026-12-14
+updated: 2026-12-16
 tags: [risks, kubona, governance]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026, source-lean-4-36-release-2026-11-29]
 status: adopted
@@ -16,8 +16,8 @@ project evolves.
 | Risk | Mitigation | Status |
 |---|---|---|
 | Building a full hardware-abstraction layer from scratch is substantial scope; closed competitors ([[qbraid]], [[strangeworks]]) have a breadth head start | Phase provider onboarding deliberately (2–3 in Phase 0, expand through Phase 2); differentiate on the agentic governance layer nobody has shipped | Active |
-| **Durable lab-queue starvation**: the UI can enqueue task types with no registered executor; live audit found three `qec_schedule_rank` rows queued while the worker only handled `review_followup` | Wave K K-06/K-07: register or refuse every enqueuable type, dead-letter unsupported rows, expose per-type health and oldest-queued age; regression test that a task cannot sit queued forever | **Open (2026-12-13)** |
-| **Degraded copilot turn after tool-only output**: the model can stop after a tool call with no final answer; streaming now attaches a server-fallback proposal, but there is no one-click retry | Wave K K-08: forced final-answer turn plus a visible retry action; keep the `designed_by: server-fallback` attribution | **Partially mitigated (2026-12-13)** |
+| **Durable lab-queue starvation**: the UI can enqueue task types with no registered executor; live audit found three `qec_schedule_rank` rows queued while the worker only handled `review_followup` | Wave K K-06/K-07: register or refuse every enqueuable type, dead-letter unsupported rows, expose per-type health and oldest-queued age; regression test that a task cannot sit queued forever | **Closed (2026-12-16)** — worker registers `review_followup`/`qec_schedule_rank`, refuses unsupported types, exposes `/api/ops/lab-worker` per-type queue health + oldest-queued age |
+| **Degraded copilot turn after tool-only output**: the model can stop after a tool call with no final answer; streaming now attaches a server-fallback proposal, but there is no one-click retry | Wave K K-08: forced final-answer turn plus a visible retry action; keep the `designed_by: server-fallback` attribution | **Closed (2026-12-16)** — forced final-answer turn + “Retry final answer” action landed/tested |
 | MCP credential compromise → runaway cloud QPU spend | [[cost-governance]] service non-optional in **Phase 1**, not deferred | Active |
 | [[barren-plateau|Barren plateaus / WBPs]] silently degrade agent-driven VQA quality | Agent-behavior evals must include automated WBP-detection-response testing ([[evaluation-and-benchmarks]]) | Phase 4 |
 | Meta-loop (Phase 4+) degrades search quality system-wide with **zero QPU spend** — invisible to the dollar gate | Capability-level human sign-off (a gate *separate from* [[cost-governance]]'s dollar threshold), versioned/reversible meta-changes, shadow-mode staged rollout; auto-apply only after Phase-5 proving ([[meta-search-and-self-evolution]] §13.4) | Phase 4+ |
@@ -78,6 +78,10 @@ project evolves.
 | **Default toolchain switched before corpus/comparator acceptance** | Keep 4.34.1 default; gate L6 on 405/405 + `--paranoid` + rollback (Q-136/Q-140) | Planned |
 | **Dependabot `GHSA-w8v5-vhqr-4h9v` / CVE-2025-69872 (diskcache ≤ 5.6.3 pickle deserialization)**: transitive dependency of `qldpc` 0.4.1; no patched release exists and the cache directory is local to the bridge container | Threat requires an attacker with write access to the cache directory (already inside the workload boundary); no untrusted cache input is accepted and the bridge runs read-only with dropped caps. Dismissed as `tolerable_risk` with this rationale; re-check when `qldpc`/`diskcache` publish a fixed release | Tolerated, tracked (2026-11-25) |
 | **`PYSEC-2026-4403..4406` (`orjson` 3.13.0 memory/hash issues)**: transitive dependency of `langgraph-sdk`, `langsmith`, and `qiskit-ibm-runtime`; `3.13.0` is the latest PyPI release with no patched version yet | Kubona core and bridge do not directly import or invoke `orjson`; bounded 120-day exception (`2027-03-15`) recorded in `platform/contracts/dependency-audit-exceptions.json`; upgrade immediately when a patched `orjson` release ships | Tolerated, tracked (2026-12-10) |
+
+| **PQC migration drift / hand-rolled crypto / legacy weakening** | Facade-only crypto + zero-exception import lint, CBOM/policy-pack/vector/KAT/negative/old-format gates; hybrid TLS/envelopes, dual signatures + Merkle/witness/SLH-DSA hedge; sealed keyring rotation; vetted JOSE only (composite deferred) | **Mitigated (2026-12-16)** — see [[post-quantum-cryptography-guide]] and `docs/crypto/PQC_GUIDE.md`; independent third-party crypto review remains open (P3) |
+| **Quantum cryptanalysis uncertainty (2026 module-lattice results)** | Treat as agility/hedge driver, not stop sign: ML-DSA-65 + SLH-DSA archival co-signature, hybrid transition, algorithm registry/kid metadata, 6-month/standards-triggered policy review | **Tracked design constraint (2026-12-16)** |
+| **Provider TLS remains classical / third-party egress exposure** | Zero-spend nightly provider TLS probe + baseline regression, metadata scrub/opaque refs, payload hybrid envelopes, local-first/opt-in cloud, short-lived OpenBao provider leases | **Mitigated in code; provider-dependent residual tracked in `docs/crypto/provider-tls-matrix.md`** |
 
 ## The decision principle behind deferrals
 

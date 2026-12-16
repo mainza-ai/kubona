@@ -22,7 +22,7 @@ progress boast: every row names the landed behaviour and its test.
 | C-05 | Every tool call emits `tool_start` before dispatch, and the ask rung emits typed `tool_approval_required` with approval id/args hash/preview. |
 | C-06 | Boolean taint is replaced by the `pkg/ifc` integrity lattice: lifecycle/ledger outputs are trusted, literature/web are external, and only external text blocks effectful tools (unknown read-all is external). |
 | C-10 | `RunCycle` leases the exact task it enqueued, not the highest-priority task of that type. |
-| C-12 | Belief states and taste audits persisted in schema 29 at that pass (current schema 32); getting beliefs folds newly settled `server_measured` QEC runs exactly once; `review-tasks` can enqueue durable lab tasks. |
+| C-12 | Belief states and taste audits persisted in schema 29 at that pass (current schema 35); getting beliefs folds newly settled `server_measured` QEC runs exactly once; `review-tasks` can enqueue durable lab tasks. |
 | C-15 | Signed mission reports carry `summary.per_step`/outcomes/metrics/verification. |
 | C-17 | Failed/aborted missions retry into a new mission from the highest-step checkpoint; completed missions refuse and the source is immutable. |
 | C-18 | An unbalanced objective is stored raw with `objective_warning` instead of being silently blocked or rewritten. |

@@ -2,11 +2,22 @@
 type: concept
 name: Provenance & Reproducibility
 date: 2026-08-16
-updated: 2026-11-14
+updated: 2026-12-16
 tags: [provenance, reproducibility, ledger]
 sources: [source-gap-analysis-plan]
 status: adopted
 ---
+
+> ⚑ **PQC provenance update (2026-12-16):** long-term provenance now uses
+> schema-33 dual Ed25519+ML-DSA-65 signatures on ledger events/checkpoints and
+> job receipts with external trust anchors, durable Merkle transparency leaves
+> + inclusion/consistency proofs + signed checkpoint anchor pinning + an
+> independent witness service refusing rollback/equivocation, and schema-35
+> optional SLH-DSA-SHA2-128s archival/release/manuscript/checkpoint
+> co-signatures. Legacy Ed25519/v1/v2 chains remain verifiable; unknown/tampered
+> proofs fail closed. See [[security-and-pqc]],
+> [[post-quantum-cryptography-guide]], `docs/crypto/CRYPTO_POLICY.md`, and
+> `docs/crypto/PQC_GUIDE.md` §5.5.
 
 # Provenance
 

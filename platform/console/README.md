@@ -23,11 +23,13 @@ Open http://localhost:3000. Optional: local oMLX LLM on `:8787` powers chat/trib
 ## Gates
 
 ```bash
-pnpm run build   # production build (required green)
+pnpm run build   # production build (required green; bundle budgets checked by CI)
 pnpm test        # vitest suite (Node; excludes *.component.test.tsx)
 pnpm test:browser # component tests in real Chromium; once per machine:
                  #   pnpm exec playwright install chromium
+pnpm test:coverage # combined Node + browser coverage floors
 pnpm lint        # eslint, zero warnings
+pnpm exec tsc --noEmit
 ```
 
 ## Test it
@@ -53,4 +55,6 @@ Golden rule: if the Action Gate appears during testing, deny it or leave it pend
 - `src/components/sovereign/` — Dock, ArenaHud, SwarmUniverse, ProofDagView, ActionGate, WidgetStage (+ tests)
 - `src/components/CopilotDrawer.tsx` — chat/tribunal logic in co-pilot skin
 - `src/components/surfaces/` — prior instruments (recorder, manifold, fleet, proofs, mesh…)
-- `src/lib/api.ts` — backend client (Bearer attached only when the dev token env is set)
+- `src/lib/api.ts` — backend client (session cookie; `NEXT_PUBLIC_KUBONA_CONSOLE_TOKEN` is dev-only and refused in production builds)
+- `src/lib/crypto/` — browser crypto facade (non-extractable WebCrypto Ed25519 + ML-DSA-65 where available, recovery v2, signature envelopes)
+- `src/lib/readinessApi.ts` / `readinessContracts.ts` — lazily loaded readiness/crypto-audit/onboarding API helpers and schemas

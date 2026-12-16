@@ -1,8 +1,8 @@
 # Kubona Cryptographic Policy (`CRYPTO_POLICY.md`)
 
 > **Status:** adopted policy (tracked at `docs/crypto/CRYPTO_POLICY.md`; enforced by CI crypto gates).
-> **Version:** 1.0-draft · **Date:** 2026-12-15 · **Owner:** Security/Crypto maintainers · **Review cadence:** at least every 6 months and on any NIST/standards change or cryptanalytic development (e.g., 2026 module-lattice results).
-> **Normative basis:** NIST FIPS 203/204/205, NIST SP 800-227, NIST IR 8547 (final Oct 2026), RFC 10024/RFC 9954 (TLS hybrid), RFC 9964 and RFC 10073/10082 (JOSE/COSE/X.509 ML-DSA & composite), RFC 9881 (X.509 ML-DSA), NIST SP 800-56Cr2/HKDF; internal threat model `docs/crypto/` (PQC audit package `dev-docs/pqc/03-threat-model.md`).
+> **Version:** 1.0 (adopted) · **Date:** 2026-12-16 · **Owner:** Security/Crypto maintainers · **Review cadence:** at least every 6 months and on any NIST/standards change or cryptanalytic development (e.g., 2026 module-lattice results).
+> **Normative basis:** NIST FIPS 203/204/205, NIST SP 800-227, NIST IR 8547 (final Oct 2026), RFC 10024/RFC 9954 (TLS hybrid), RFC 9964 and RFC 10073/10082 (JOSE/COSE/X.509 ML-DSA & composite), RFC 9881 (X.509 ML-DSA), NIST SP 800-56Cr2/HKDF; public implementation guidance and threat analysis in [`PQC_GUIDE.md`](PQC_GUIDE.md).
 
 ---
 
@@ -95,12 +95,12 @@ Minimum algorithm metadata (JSON or binary header; exact codec per `kubona.crypt
 
 **External planning bounds (reference only):** NIST IR 8547 final (Oct 2026): quantum-vulnerable algorithms deprecated after **2030**, disallowed after **2035** (NIST standards/guidelines); US EO 14412/OMB M-26-15: federal HVAs/high-impact systems PQC key establishment by **2030-12-31**, PQ digital signatures by **2031-12-31**; UK NCSC: discovery/plan by **2028**, high-priority migration by **2031**, complete by **2035**. Kubona adopts earlier internal targets:
 
-| Milestone | Internal target (proposed) | Criteria |
+| Milestone | Internal target (adopted) | Criteria |
 |---|---|---|
 | **P0 — Baseline & quick wins** | 2027-Q1 | CBOM/CI/policy adopted; Go TLS hybrid verification/proxy config; Python image OpenSSL ≥3.5 or TLS terminator; all URL overrides HTTPS; baseline defects B-01..B-08 fixed; backup encryption default required; provider TLS matrix/probe. |
-| **P1 — Crypto facade & new-write PQC** | 2027-Q2/Q3 | `kubona.crypto` facades + import lint; key registry + sealed key storage; hybrid envelope for new backups/bundles/sensitive artifacts; dual-held signatures for new provenance/manifests/ledger/commit events; opaque agent tokens; MCP/console/OpenBao TLS. |
-| **P2 — Full migration & archival hedge** | 2027-Q4 – 2028 | Sensitive state/backups/bundles hybrid-encrypted by default; all new signatures dual Ed25519+ML-DSA-65 (trust-anchored, Merkle log); SLH-DSA release/archive co-signatures; ML-DSA browser custody/recovery v2 evaluated; self-contained tokens RFC 9964/composite evaluated; classic-only TLS off where policy requires. |
-| **Transitional legacy verify** | Until 2030-12-31 (planning), review earlier | Ed25519-only legacy records, `enc:v1`, old ML-KEM envelope, age backups, EdDSA tokens verified with explicit legacy readers; no new classical-only writes after P1 target; exception register required. |
+| **P1 — Crypto facade & new-write PQC** | Landed 2026-12-16 (schedule was 2027-Q2/Q3) | `kubona.crypto` facades + import lint; key registry + sealed key storage; hybrid envelope for new backups/bundles/sensitive artifacts; dual-held signatures for new provenance/manifests/ledger/commit events; opaque agent tokens; MCP/console/OpenBao TLS. |
+| **P2 — Full migration & archival hedge** | Landed 2026-12-16 except composite JOSE/COSE + external review (schedule was 2027-Q4 – 2028) | Sensitive state/backups/bundles hybrid-encrypted by default; all new signatures dual Ed25519+ML-DSA-65 (trust-anchored, Merkle log); SLH-DSA release/archive co-signatures; ML-DSA browser custody/recovery v2 evaluated; self-contained tokens RFC 9964/composite evaluated; classic-only TLS off where policy requires. |
+| **Transitional legacy verify** | Until 2030-12-31 (planning), review earlier (active rollout) | Ed25519-only legacy records, `enc:v1`, old ML-KEM envelope, age backups, EdDSA tokens verified with explicit legacy readers; no new classical-only writes after P1 target; exception register required. |
 | **Deprecation of classical signatures/key exchange in Kubona** | 2030 (new use) / 2035 (legacy verify/support) aligned with NIST IR 8547 | Classical-only Ed25519/ECDSA/RSA/DH/X25519 not used for new protection after 2030; legacy verification only where retention/contracts require; complete migration/archival review by 2035; federal/partner contracts may require earlier (2030/2031). |
 | **Algorithm review triggers** | Ongoing | Any NIST FIPS/IR change, RFC publication (composite JOSE/COSE, HQC, FN-DSA), cryptanalysis result, provider TLS change, CVE/library advisory, or at least every 6 months. 2026 module-lattice results → monitor NIST/standards response; keep ML-DSA-65+SLH-DSA hedge and agility. |
 
