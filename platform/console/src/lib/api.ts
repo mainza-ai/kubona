@@ -305,41 +305,55 @@ export async function requestOperation<K extends ApiOperationName>(
     if (value !== undefined) qs.set(key, String(value));
   }
   const url = `${API_BASE}${path}${qs.toString() ? `?${qs.toString()}` : ''}`;
-  const res = await apiFetch(url, {
-    method: operation.method.toUpperCase(),
-    cache: 'no-store',
-    headers: authHeaders(body === undefined ? headers : { 'Content-Type': 'application/json', ...headers }),
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!res.ok) {
-    let detail = '';
-    let code: string | null = null;
-    let details: Record<string, unknown> | null = null;
-    try {
-      const text = (await res.text()).trim();
+  const method = operation.method.toUpperCase();
+  const execute = async (): Promise<ApiOperationResponse[K]> => {
+    const res = await apiFetch(url, {
+      method,
+      cache: 'no-store',
+      headers: authHeaders(body === undefined ? headers : { 'Content-Type': 'application/json', ...headers }),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!res.ok) {
+      let detail = '';
+      let code: string | null = null;
+      let details: Record<string, unknown> | null = null;
       try {
-        const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown; details?: unknown };
-        detail = String(body.message || body.error || text);
-        code = typeof body.code === 'string' ? body.code : null;
-        details = body.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : null;
+        const text = (await res.text()).trim();
+        try {
+          const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown; details?: unknown };
+          detail = String(body.message || body.error || text);
+          code = typeof body.code === 'string' ? body.code : null;
+          details = body.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : null;
+        } catch {
+          detail = text;
+        }
       } catch {
-        detail = text;
+        /* no body */
       }
-    } catch {
-      /* no body */
+      const need = details && typeof details.need === 'object' ? (details.need as Need) : undefined;
+      if (need) notifyApiProblem(url, res.status, detail || 'typed need refusal', need);
+      throw new OperationError(
+        name,
+        res.status,
+        (detail || `${method} ${operation.path} refused (HTTP ${res.status})`).slice(0, 280),
+        operation.path,
+        code,
+        details,
+      );
     }
-    const need = details && typeof details.need === 'object' ? (details.need as Need) : undefined;
-    if (need) notifyApiProblem(url, res.status, detail || 'typed need refusal', need);
-    throw new OperationError(
-      name,
-      res.status,
-      (detail || `${operation.method.toUpperCase()} ${operation.path} refused (HTTP ${res.status})`).slice(0, 280),
-      operation.path,
-      code,
-      details,
-    );
-  }
-  return contract(operation.response as ContractName, await res.json()) as ApiOperationResponse[K];
+    return contract(operation.response as ContractName, await res.json()) as ApiOperationResponse[K];
+  };
+  if (method !== 'GET' || !DEDUPED_GET_OPERATIONS.has(String(name))) return execute();
+  const key = dedupKeyFor(url, { headers: authHeaders(body === undefined ? headers : { 'Content-Type': 'application/json', ...headers }) });
+  const existing = operationInflight.get(key);
+  if (existing) return existing as Promise<ApiOperationResponse[K]>;
+  const pending = execute();
+  operationInflight.set(key, pending);
+  const cleanup = (): void => {
+    if (operationInflight.get(key) === pending) operationInflight.delete(key);
+  };
+  pending.then(cleanup, cleanup);
+  return pending;
 }
 
 
@@ -834,9 +848,10 @@ export async function launchQECHardware(
 
 export async function fetchAccess(): Promise<AccessState | null> {
   try {
-    const res = await apiFetch(`${API_BASE}/api/access`, { cache: 'no-store', headers: authHeaders() });
-    if (!res.ok) return null;
-    const data = contract('access', (await res.json()) as Record<string, unknown>) as unknown as AccessState;
+    const raw = await dedupedGet<Record<string, unknown>>(`${API_BASE}/api/access`, {
+      headers: authHeaders(),
+    });
+    const data = contract('access', raw) as unknown as AccessState;
     if (data.mode !== 'local_private' && data.mode !== 'multi_lab') return null;
     setMultiLabAuthRequired(data.mode === 'multi_lab');
     return data;
@@ -2356,12 +2371,10 @@ export async function fetchWorkbenchView(
   sessionId: string,
 ): Promise<{ view_revision: number; view: Record<string, unknown> } | null> {
   try {
-    const res = await apiFetch(`${API_BASE}/api/workbench/view?session_id=${encodeURIComponent(sessionId)}`, {
-      cache: 'no-store',
-      headers: authHeaders(),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { session_id?: unknown; view_revision?: unknown; view?: unknown };
+    const data = await dedupedGet<{ session_id?: unknown; view_revision?: unknown; view?: unknown }>(
+      `${API_BASE}/api/workbench/view?session_id=${encodeURIComponent(sessionId)}`,
+      { headers: authHeaders() },
+    );
     if (
       typeof data.session_id === 'string' &&
       typeof data.view_revision === 'number' &&
@@ -3680,12 +3693,11 @@ export interface NotificationsPayload {
 
 export async function fetchNotifications(sessionId: string): Promise<NotificationsPayload | null> {
   try {
-    const res = await apiFetch(`${API_BASE}/api/notifications?session_id=${encodeURIComponent(sessionId)}`, {
-      cache: 'no-store',
-      headers: authHeaders(),
-    });
-    if (!res.ok) return null;
-    return contract('notifications.list', (await res.json()) as Record<string, unknown>) as unknown as NotificationsPayload;
+    const raw = await dedupedGet<Record<string, unknown>>(
+      `${API_BASE}/api/notifications?session_id=${encodeURIComponent(sessionId)}`,
+      { headers: authHeaders() },
+    );
+    return contract('notifications.list', raw) as unknown as NotificationsPayload;
   } catch (err) {
     console.error('Failed to fetch notifications:', err);
     return null;
@@ -5081,6 +5093,12 @@ export function reportError(context: string, err: unknown): void {
 // (POST/PUT/DELETE, incl. an explicit method in init) never coalesce —
 // they always issue their own fetch.
 const dedupInflight = new Map<string, Promise<unknown>>();
+const operationInflight = new Map<string, Promise<unknown>>();
+// Long-lived read projections that mount in multiple sibling panels are
+// coalesced while in flight. Keep this allowlist narrow: one-shot surfaces
+// (e.g. FleetRadar loading skeleton -> remount) must be able to retry after
+// a pending request is abandoned.
+const DEDUPED_GET_OPERATIONS = new Set(['fetchLoopParts', 'fetchSessionContext']);
 
 function dedupHeaderKey(init?: RequestInit): string {
   const h = init?.headers;
@@ -5134,6 +5152,7 @@ export function dedupedGet<T>(url: string, init?: RequestInit): Promise<T> {
 // leak across suites).
 export function resetDedupForTests(): void {
   dedupInflight.clear();
+  operationInflight.clear();
 }
 
 
@@ -7703,134 +7722,5 @@ export async function deleteSessionBibliographyEntry(
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
-}
-
-
-export interface CryptoPolicyPosture {
-  ok: boolean;
-  policy: {
-    v: number;
-    type: string;
-    policy_path?: string;
-    policy_sha256: string;
-    approved: Record<string, string[]>;
-    forbidden: string[];
-    metadata_required: string[];
-    migration_targets?: Record<string, string>;
-  };
-  cbom: {
-    available: boolean;
-    error?: string;
-    bom_format?: string;
-    spec_version?: string;
-    serial_number?: string;
-    component_count: number;
-    quantum_status: Record<string, number>;
-    asset_types?: Record<string, number>;
-    assets: Array<{
-      name: string;
-      ref?: string;
-      asset_type?: string;
-      primitive?: string;
-      quantum_status: string;
-    }>;
-  };
-}
-
-export interface CryptoAuditFinding {
-  id: string;
-  rule_id: string;
-  rule?: string;
-  severity: string;
-  location: { file: string; line?: number };
-  evidence?: string;
-  remediation?: string;
-  policy_ref?: string;
-}
-
-export interface CryptoAuditReportMeta {
-  report_id: string;
-  created_at: string;
-  report_sha256: string;
-  signature_verified: boolean;
-  signed?: boolean;
-  signature_kid?: string;
-  ledger_event_id?: number;
-  summary?: Record<string, number>;
-  tool?: Record<string, unknown>;
-  input?: Record<string, unknown>;
-  cbom_diff?: { discovered_algorithms?: string[]; unregistered_in_cbom?: string[] };
-  findings?: CryptoAuditFinding[];
-  coverage_gaps?: string[];
-}
-
-export interface CryptoAuditReportsResponse {
-  ok: boolean;
-  reports: CryptoAuditReportMeta[];
-  latest: CryptoAuditReportMeta | null;
-}
-
-/** Public policy pack + CBOM risk/coverage breakdown (no secrets). */
-export async function fetchCryptoPolicyPosture(): Promise<CryptoPolicyPosture | null> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/crypto/policy`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    const parsed = contract('crypto.posture', payload) as unknown as CryptoPolicyPosture;
-    if (!parsed || typeof parsed !== 'object' || parsed.ok !== true || !parsed.policy || !parsed.cbom) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-/** Bearer-gated advisory audit reports; returns null on refusal/unavailable. */
-export async function fetchCryptoAuditReports(): Promise<CryptoAuditReportsResponse | null> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/crypto/audit/reports`, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: authHeaders(),
-    });
-    if (!res.ok) return null;
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    const parsed = contract('crypto.audit.reports', payload) as unknown as CryptoAuditReportsResponse;
-    if (!parsed || typeof parsed !== 'object' || parsed.ok !== true || !Array.isArray(parsed.reports)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-
-export interface OnboardingChecklistItem {
-  id: string;
-  label: string;
-  status: 'ok' | 'warn' | 'action_required' | string;
-  detail: string;
-  remediation?: string;
-  docs?: string;
-}
-
-export interface OnboardingChecklist {
-  ok: boolean;
-  launch_ready: boolean;
-  items: OnboardingChecklistItem[];
-  counts: { ok: number; warn: number; action_required: number };
-  lab_mode: { single_lab_declared: boolean; single_lab_effective: boolean };
-}
-
-/** Read-only first-boot/go-live checklist derived from real daemon probes. */
-export async function fetchOnboardingChecklist(): Promise<OnboardingChecklist | null> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/onboarding/checklist`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    const parsed = contract('onboarding.checklist', payload) as unknown as OnboardingChecklist;
-    if (!parsed || typeof parsed !== 'object' || parsed.ok !== true || !Array.isArray(parsed.items)) return null;
-    return parsed;
-  } catch {
-    return null;
   }
 }

@@ -36,7 +36,6 @@ jobs:
       # status strip renders the first 8 hex chars, which the spec compares
       # against /api/health.
       KUBONA_COMMIT: ${{ github.sha }}
-      KUBONA_BUILT_AT: ${{ github.run_started_at }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -73,7 +72,7 @@ jobs:
 
       - name: Boot production stack
         run: |
-          docker compose -f platform/docker/compose.prod.yml up --build -d
+          KUBONA_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" docker compose -f platform/docker/compose.prod.yml up --build -d
           for i in $(seq 1 90); do
             if curl -fsS --max-time 2 http://127.0.0.1:8080/api/ready >/dev/null \
                && curl -fsS --max-time 2 http://127.0.0.1:3000/ >/dev/null; then

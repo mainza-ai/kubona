@@ -470,11 +470,10 @@ jobs:
           # fail-closed 503 path.
           KUBONA_BRIDGE_TOKEN: ci-bridge-token
           KUBONA_COMMIT: ${{ github.sha }}
-          KUBONA_BUILT_AT: ${{ github.run_started_at }}
           # CI smoke deliberately exercises the explicit plaintext-backup
           # waiver; production/local deployments use an age recipient.
           KUBONA_BACKUP_PLAINTEXT_ACK: "1"
-        run: docker compose -f platform/docker/compose.prod.yml up --build -d
+        run: KUBONA_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" docker compose -f platform/docker/compose.prod.yml up --build -d
       - name: Kubonad ready on a fresh state root
         run: |
           for i in $(seq 1 30); do

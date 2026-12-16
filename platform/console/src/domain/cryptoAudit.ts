@@ -5,4 +5,4 @@ export {
   fetchCryptoPolicyPosture,
   type CryptoAuditReportsResponse,
   type CryptoPolicyPosture,
-} from '@/lib/api';
+} from '@/lib/readinessApi';

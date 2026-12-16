@@ -1035,49 +1035,6 @@ export const RESPONSE_SCHEMAS = {
   'sessions.update': obj({ id: str, title: str, tenant_id: str, status: str, spend_limit_usd: num }, ['id', 'title']),
   'grants.list': obj({ grants: arr(any) }),
   'vault.leases.list': obj({ leases: arr(any) }),
-  'onboarding.checklist': obj({
-    ok: bool,
-    launch_ready: bool,
-    items: arr(obj({
-      id: str,
-      label: str,
-      status: str,
-      detail: str,
-      remediation: str,
-      docs: str,
-    })),
-    counts: obj({ ok: num, warn: num, action_required: num }),
-    lab_mode: obj({ single_lab_declared: bool, single_lab_effective: bool }),
-  }),
-  'crypto.posture': obj({
-    ok: bool,
-    policy: obj({
-      v: num,
-      type: str,
-      policy_path: str,
-      policy_sha256: str,
-      approved: obj(),
-      forbidden: arr(str),
-      metadata_required: arr(str),
-      migration_targets: obj(),
-    }),
-    cbom: obj({
-      available: bool,
-      error: str,
-      bom_format: str,
-      spec_version: str,
-      serial_number: str,
-      component_count: num,
-      quantum_status: obj(),
-      asset_types: obj(),
-      assets: arr(obj({ name: str, ref: str, asset_type: str, primitive: str, quantum_status: str })),
-    }),
-  }),
-  'crypto.audit.reports': obj({
-    ok: bool,
-    reports: arr(any),
-    latest: any,
-  }, ['ok', 'reports']),
   'ops.science': obj({}, []),
   'tenants.agentic_default': obj({ tenant_id: str, enabled: any, source: str }, ['tenant_id', 'source']),
   'memory.retract': obj({ ok: bool, id: str, retracted: bool }),
@@ -1249,11 +1206,11 @@ export function validateResponse(name: ContractName, value: unknown): ContractIs
   return validate(value, RESPONSE_SCHEMAS[name], name);
 }
 
-const reported = new Set<ContractName>();
-let driftHandler: ((name: ContractName, issues: ContractIssue[]) => void) | null = null;
+const reported = new Set<string>();
+let driftHandler: ((name: string, issues: ContractIssue[]) => void) | null = null;
 
 export function setContractDriftHandler(
-  handler: ((name: ContractName, issues: ContractIssue[]) => void) | null,
+  handler: ((name: string, issues: ContractIssue[]) => void) | null,
 ): void {
   driftHandler = handler;
 }
@@ -1262,14 +1219,18 @@ export function strictResponseContracts(): boolean {
   return process.env.NEXT_PUBLIC_KUBONA_STRICT_CONTRACTS === '1';
 }
 
-export function reportResponseContract(name: ContractName, value: unknown): ContractIssue[] {
-  const issues = validateResponse(name, value);
+function reportIssues(name: string, issues: ContractIssue[]): void {
   if (issues.length > 0 && !reported.has(name)) {
     reported.add(name);
     const detail = issues.map((i) => `${i.path}: ${i.message}`).join('; ');
     console.error(`[response-contract] ${name} drifted: ${detail}`);
     driftHandler?.(name, issues);
   }
+}
+
+export function reportResponseContract(name: ContractName, value: unknown): ContractIssue[] {
+  const issues = validateResponse(name, value);
+  reportIssues(name, issues);
   return issues;
 }
 
@@ -1279,6 +1240,16 @@ export function resetResponseContractReports(): void {
 
 export function contract<T>(name: ContractName, value: T): T {
   const issues = reportResponseContract(name, value);
+  if (issues.length > 0 && strictResponseContracts()) {
+    throw new Error(`[response-contract] ${name} drifted: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
+  }
+  return value;
+}
+
+/** Contract validation for lazily loaded feature schemas outside RESPONSE_SCHEMAS. */
+export function contractWithSchema<T>(name: string, schema: ResponseSchema, value: T): T {
+  const issues = validate(value, schema, name);
+  reportIssues(name, issues);
   if (issues.length > 0 && strictResponseContracts()) {
     throw new Error(`[response-contract] ${name} drifted: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
   }

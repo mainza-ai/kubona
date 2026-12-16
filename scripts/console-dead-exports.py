@@ -24,9 +24,7 @@ SRC = ROOT / "platform" / "console" / "src"
 
 # Every entry needs a reason and a decision owner. Remove an entry when the
 # export is wired or deleted; the check fails on a stale allowlist entry.
-ALLOWED = {
-    "resetDedupForTests": "test-only helper for inflight GET coalescing",
-}
+ALLOWED: dict[str, str] = {}
 
 
 def exports(text: str) -> list[str]:

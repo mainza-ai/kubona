@@ -1966,7 +1966,7 @@ export function SpatialCanvas3D({
           {/* Prompt preview/edit: exact text sent to Atlas, checked pre-spend
               by the server for secret-shaped content. */}
           {onLensPromptChange && lensPrompt !== undefined && (
-            <label className="text-[12px] font-code text-muted flex flex-col gap-1">
+            <label className="text-caption font-code text-muted flex flex-col gap-1">
               <span>Atlas prompt preview (editable)</span>
               <textarea
                 aria-label="Atlas lens prompt preview"
@@ -1975,7 +1975,7 @@ export function SpatialCanvas3D({
                 rows={3}
                 maxLength={2000}
                 disabled={airGapped || isGeneratingLens}
-                className="w-72 max-w-full resize-y rounded-control-compact border border-border-strong bg-fill px-2 py-1 text-[12px] text-text disabled:opacity-50"
+                className="w-72 max-w-full resize-y rounded-control-compact border border-border-strong bg-fill px-2 py-1 text-caption text-text disabled:opacity-50"
               />
             </label>
           )}

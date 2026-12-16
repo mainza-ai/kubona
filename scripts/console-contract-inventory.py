@@ -20,7 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "platform" / "console" / "src" / "lib" / "api.ts"
+READINESS_API = ROOT / "platform" / "console" / "src" / "lib" / "readinessApi.ts"
+API_FILES = [API, READINESS_API]
 CONTRACT = ROOT / "platform" / "console" / "src" / "lib" / "responseContract.ts"
+READINESS_CONTRACT = ROOT / "platform" / "console" / "src" / "lib" / "readinessContracts.ts"
 OUT = ROOT / "platform" / "contracts" / "console-contract-inventory.json"
 GENERATED = ROOT / "platform" / "console" / "src" / "lib" / "generated" / "openapi.ts"
 
@@ -67,7 +70,7 @@ def normalize_template_path(path: str) -> str:
     """
     return path.split("${", 1)[0].split("?", 1)[0]
 QUOTED_PATH_RE = re.compile(r"['\"](/api/[^'\"]+)['\"]")
-CONTRACT_RE = re.compile(r"\b(?:contract|reportResponseContract|validateResponse)\(\s*['\"]([^'\"]+)['\"]")
+CONTRACT_RE = re.compile(r"\b(?:contract|contractReadiness|reportResponseContract|validateResponse)\(\s*['\"]([^'\"]+)['\"]")
 REQUEST_OP_RE = re.compile(r"requestOperation\(\s*['\"]([^'\"]+)['\"]")
 HELPER_OP_RE = re.compile(r"postTenantMutation\(\s*['\"](\w+)['\"]")
 GENERATED_OP_RE = re.compile(r"^\s{2}(\w+): \{ method: \"(\w+)\", path: \"([^\"]+)\", response: \"([^\"]+)\" \},", re.MULTILINE)
@@ -97,49 +100,57 @@ def normalize(path: str) -> str:
 
 
 def api_functions() -> list[dict[str, object]]:
-    text = API.read_text(encoding="utf-8")
     generated = generated_operations()
-    matches = list(FUNC_RE.finditer(text))
     out: list[dict[str, object]] = []
-    for i, match in enumerate(matches):
-        start = match.end()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        # Stop at the next top-level export even if the next function regex
-        # missed a declaration form.
-        nxt = NEXT_EXPORT_RE.search(text, start, end)
-        body = text[start:nxt.start()] if nxt else text[start:end]
-        path = None
-        m = PATH_RE.search(body) or QUOTED_PATH_RE.search(body)
-        if m:
-            raw_path = re.sub(r"\$\{[^}]*$", "", m.group(1))
-            path = normalize(raw_path.split("?")[0])
-        contract_match = CONTRACT_RE.search(body)
-        method_match = METHOD_RE.search(body)
-        operation = REQUEST_OP_RE.search(body) or HELPER_OP_RE.search(body)
-        generated_op = generated.get(operation.group(1)) if operation else None
-        if generated_op:
-            if path is None:
-                path = normalize(generated_op["path"])
-            method = generated_op["method"]
-        else:
-            method = method_match.group(1).upper() if method_match else ("GET" if path else None)
-        out.append(
-            {
-                "function": match.group(1),
-                "path": path,
-                "method": method,
-                "contract": contract_match.group(1) if contract_match else (generated_op["contract"] if generated_op else None),
-            }
-        )
+    for api_file in API_FILES:
+        if not api_file.exists():
+            continue
+        text = api_file.read_text(encoding="utf-8")
+        matches = list(FUNC_RE.finditer(text))
+        for i, match in enumerate(matches):
+            start = match.end()
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            # Stop at the next top-level export even if the next function regex
+            # missed a declaration form.
+            nxt = NEXT_EXPORT_RE.search(text, start, end)
+            body = text[start:nxt.start()] if nxt else text[start:end]
+            path = None
+            m = PATH_RE.search(body) or QUOTED_PATH_RE.search(body)
+            if m:
+                raw_path = re.sub(r"\$\{[^}]*$", "", m.group(1))
+                path = normalize(raw_path.split("?")[0])
+            contract_match = CONTRACT_RE.search(body)
+            method_match = METHOD_RE.search(body)
+            operation = REQUEST_OP_RE.search(body) or HELPER_OP_RE.search(body)
+            generated_op = generated.get(operation.group(1)) if operation else None
+            if generated_op:
+                if path is None:
+                    path = normalize(generated_op["path"])
+                method = generated_op["method"]
+            else:
+                method = method_match.group(1).upper() if method_match else ("GET" if path else None)
+            out.append(
+                {
+                    "function": match.group(1),
+                    "path": path,
+                    "method": method,
+                    "contract": contract_match.group(1) if contract_match else (generated_op["contract"] if generated_op else None),
+                }
+            )
     return out
 
 
 def schema_names() -> list[str]:
-    text = CONTRACT.read_text(encoding="utf-8")
-    block = re.search(r"export const RESPONSE_SCHEMAS = \{(.*?)\n\} satisfies", text, re.DOTALL)
-    if not block:
-        raise SystemExit("console-contract-inventory: RESPONSE_SCHEMAS block not found")
-    return sorted({a or b for a, b in SCHEMA_RE.findall(block.group(1))})
+    names: set[str] = set()
+    for path, marker in ((CONTRACT, "RESPONSE_SCHEMAS"), (READINESS_CONTRACT, "READINESS_SCHEMAS")):
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        block = re.search(r"export const " + marker + r" = \{(.*?)\n\} satisfies", text, re.DOTALL)
+        if not block:
+            raise SystemExit(f"console-contract-inventory: {marker} block not found")
+        names.update(a or b for a, b in SCHEMA_RE.findall(block.group(1)))
+    return sorted(names)
 
 
 def build() -> dict[str, object]:

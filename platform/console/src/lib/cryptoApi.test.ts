@@ -3,7 +3,7 @@ import {
   fetchCryptoAuditReports,
   fetchCryptoPolicyPosture,
   fetchOnboardingChecklist,
-} from './api';
+} from './readinessApi';
 
 const policyPayload = {
   ok: true,

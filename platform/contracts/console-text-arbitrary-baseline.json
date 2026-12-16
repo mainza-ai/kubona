@@ -1,5 +1,5 @@
 {
-  "total": 697,
+  "total": 696,
   "files": {
     "platform/console/src/app/page.tsx": 14,
     "platform/console/src/components/AboutLabModal.tsx": 8,
@@ -67,7 +67,6 @@
     "platform/console/src/components/surfaces/FlightRecorder.tsx": 8,
     "platform/console/src/components/surfaces/HuggingFaceModelHub.tsx": 16,
     "platform/console/src/components/surfaces/LLMSettings.tsx": 32,
-    "platform/console/src/components/surfaces/LabClaimsStudio.tsx": 1,
     "platform/console/src/components/surfaces/LabsView.tsx": 5,
     "platform/console/src/components/surfaces/LiteraturePanel.tsx": 7,
     "platform/console/src/components/surfaces/QuantumDispatch.tsx": 21,
