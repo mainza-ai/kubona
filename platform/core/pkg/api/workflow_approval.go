@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -23,6 +24,12 @@ type workflowApprovalPayload struct {
 	WorkflowSHA256 string `json:"workflow_sha256"`
 	ExpiresAt      string `json:"expires_at"`
 	ApprovedBy     string `json:"approved_by"`
+	// Optional dual-signature metadata (new tokens include a third token
+	// part carrying the Ed25519+ML-DSA-65 envelope; legacy two-part tokens
+	// remain verifiable).
+	Alg            []string `json:"alg,omitempty"`
+	Kid            string   `json:"kid,omitempty"`
+	MLDSAPubkeyHex string   `json:"mldsa_pubkey_hex,omitempty"`
 }
 
 type workflowApproveRequest struct {
@@ -41,18 +48,38 @@ func (s *Server) signWorkflowApproval(sessionID, workflowHash, approvedBy string
 		Version: 1, SessionID: sessionID, WorkflowSHA256: workflowHash,
 		ExpiresAt: expires.UTC().Format(time.RFC3339), ApprovedBy: approvedBy,
 	}
+	mlPriv, derr := kcrypto.DeriveMLDSA65FromEd25519Seed(s.signerPrivKey.Seed())
+	if derr != nil {
+		return "", p, derr
+	}
+	mlPubHex := hex.EncodeToString(mlPriv.PublicKey().Bytes())
+	kid := "ed25519:" + hex.EncodeToString(s.signerPubKey)[:16]
+	p.Alg = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+	p.Kid = kid
+	p.MLDSAPubkeyHex = mlPubHex
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return "", p, err
 	}
 	sig := ed25519.Sign(s.signerPrivKey, raw)
-	return base64.RawURLEncoding.EncodeToString(raw) + "." + base64.RawURLEncoding.EncodeToString(sig), p, nil
+	dual, err := kcrypto.SignDual("kubona:workflow-approval-v1:"+mlPubHex, raw, kid, s.signerPrivKey, mlPriv)
+	if err != nil {
+		return "", p, err
+	}
+	dualRaw, err := json.Marshal(dual)
+	if err != nil {
+		return "", p, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw) + "." +
+		base64.RawURLEncoding.EncodeToString(sig) + "." +
+		base64.RawURLEncoding.EncodeToString(dualRaw)
+	return token, p, nil
 }
 
 func (s *Server) verifyWorkflowApproval(token, sessionID, workflowHash string) (workflowApprovalPayload, error) {
 	var p workflowApprovalPayload
 	parts := strings.Split(token, ".")
-	if len(parts) != 2 {
+	if len(parts) != 2 && len(parts) != 3 {
 		return p, fmt.Errorf("malformed workflow approval token")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
@@ -68,6 +95,33 @@ func (s *Server) verifyWorkflowApproval(token, sessionID, workflowHash string) (
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return p, fmt.Errorf("decode workflow approval: %w", err)
+	}
+	// Three-part tokens are dual-signed: require complete metadata + both
+	// signatures over the exact raw payload; legacy two-part Ed25519 tokens
+	// remain readable.
+	if len(parts) == 3 {
+		if len(p.Alg) != 2 || p.Alg[0] != kcrypto.AlgEd25519 || p.Alg[1] != kcrypto.AlgMLDSA65 ||
+			p.Kid == "" || p.MLDSAPubkeyHex == "" {
+			return p, fmt.Errorf("workflow approval missing dual signature metadata")
+		}
+		dualRaw, derr := base64.RawURLEncoding.DecodeString(parts[2])
+		if derr != nil {
+			return p, fmt.Errorf("malformed workflow approval dual signature")
+		}
+		var dual kcrypto.SignatureEnvelope
+		if jerr := json.Unmarshal(dualRaw, &dual); jerr != nil {
+			return p, fmt.Errorf("malformed workflow approval dual envelope")
+		}
+		if dual.Domain != "kubona:workflow-approval-v1:"+strings.ToLower(p.MLDSAPubkeyHex) || dual.Kid != p.Kid {
+			return p, fmt.Errorf("workflow approval dual signature domain/kid mismatch")
+		}
+		mlPub, merr := kcrypto.HexDecode(p.MLDSAPubkeyHex)
+		if merr != nil || len(mlPub) == 0 {
+			return p, fmt.Errorf("invalid workflow approval ML-DSA-65 public key")
+		}
+		if verr := kcrypto.VerifyDualEnvelopeRaw(&dual, raw, s.signerPubKey, mlPub); verr != nil {
+			return p, fmt.Errorf("workflow approval dual signature invalid: %w", verr)
+		}
 	}
 	if p.Version != 1 || p.SessionID != sessionID || p.WorkflowSHA256 != workflowHash {
 		return p, fmt.Errorf("workflow approval does not bind this session and workflow")

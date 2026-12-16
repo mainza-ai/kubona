@@ -101,4 +101,43 @@ describe('adminAction canonicalization (U1-b)', () => {
       spy.mockRestore();
     }
   });
+
+  it('includes dual Ed25519+ML-DSA-65 fields when custody exposes an ML key', async () => {
+    const ops = vi.spyOn(custody, 'signWithCustody').mockResolvedValue({
+      publicKeyHex: 'dd'.repeat(32),
+      signature: new Uint8Array(64).fill(1),
+    });
+    const dualSpy = vi.spyOn(custody, 'signDualWithCustody').mockResolvedValue({
+      dual_signature: {
+        v: 1, type: 'kubona.signature', domain: 'kubona:admin-action-v1:' + 'ee'.repeat(32),
+        digest: 'sha384:abc', alg: ['Ed25519', 'ML-DSA-65'], kid: 'ed25519:' + 'dd'.repeat(8),
+        sigs: { Ed25519: 'AA==', 'ML-DSA-65': 'BB==' },
+      },
+      kid: 'ed25519:' + 'dd'.repeat(8),
+      mlDsaPublicKeyHex: 'ee'.repeat(32),
+    });
+    try {
+      const env = await signAdminActionWithCustody({ tenantId: 'lab-dual', action: 'set_ceiling', params: { ceiling_usd: 10 } });
+      expect(env.signature_hex).toBe('01'.repeat(64));
+      expect(env.alg).toEqual(['Ed25519', 'ML-DSA-65']);
+      expect(env.kid).toBe('ed25519:' + 'dd'.repeat(8));
+      expect(env.mldsa_pubkey_hex).toBe('ee'.repeat(32));
+      expect(env.dual_signature?.domain).toContain('kubona:admin-action-v1:');
+      const signer: custody.CustodySigner = {
+        publicKeyHex: 'cc'.repeat(32), backend: 'webcrypto', durable: true,
+        mlDsaPublicKeyHex: 'ff'.repeat(32), kid: 'kid-x',
+        sign: async () => new Uint8Array(64).fill(5),
+        signDual: async (_bytes, domain) => ({
+          v: 1, type: 'kubona.signature', domain: domain || '', digest: 'sha384:x',
+          alg: ['Ed25519', 'ML-DSA-65'], kid: 'kid-x', sigs: { Ed25519: 'AA==', 'ML-DSA-65': 'BB==' },
+        }),
+      };
+      const rot = await signAdminActionWithSigner({ tenantId: 'lab-dual', action: 'set_status', params: { status: 'active' } }, signer);
+      expect(rot.mldsa_pubkey_hex).toBe('ff'.repeat(32));
+      expect(rot.dual_signature?.domain).toBe('kubona:admin-action-v1:' + 'ff'.repeat(32));
+    } finally {
+      ops.mockRestore();
+      dualSpy.mockRestore();
+    }
+  });
 });

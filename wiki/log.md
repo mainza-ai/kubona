@@ -8250,3 +8250,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | post-review PQC gap closure pass
 - x402 settlement ledger events are now server-signed dual-signature schema-33 events (no external-opaque); HybridSpendMandate v2 hybrid envelope + dual mandate + sealed hybrid PQC key migration; experiment export dual-signed and optional recipient-encrypted; Go/Python dual spend mandates; keyring CLI; Python gateway/console optional TLS + MCP TLS proxy listener; CBOM refreshed to 40 assets; Python Go-crypto benchmarks; provider TLS baseline regression gate; Go HF expected sha256 enforcement.
+
+## [2026-12-16] decision | dual-signed admin actions + workflow approvals
+- Browser tenant-admin `AdminAction` and Go workflow approval tokens gained optional dual Ed25519+ML-DSA-65 envelopes with legacy Ed25519 compatibility and tamper-refusal tests.

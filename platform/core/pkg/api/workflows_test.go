@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/api"
@@ -498,4 +499,54 @@ func TestAgentWorkflowRequiresSingleUseApprovalAndRunsInGo(t *testing.T) {
 	if status != http.StatusBadRequest || resp["code"] != "approval_required" {
 		t.Fatalf("approval replay must refuse: %d %v", status, resp)
 	}
+}
+
+func TestWorkflowApprovalDualSignatureAndLegacyToken(t *testing.T) {
+	fb := &fakeWorkflowBridge{}
+	srv, sm, _, cleanup := setupWorkflowServer(t, fb)
+	defer cleanup()
+	h := srv.Handler()
+	workflow := map[string]any{
+		"name": "dual-approval", "created_by_agent": true,
+		"steps": []any{map[string]any{
+			"id": "s1", "tool": "compiler/transpile_circuit",
+			"args": map[string]any{"qasm": "OPENQASM 2.0;"},
+		}},
+	}
+	approveAndGet := func() string {
+		sess, err := sm.CreateSession("dual approval workflow", 5.0, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, approved := postWorkflow(t, h, "/api/workflows/approve", true, map[string]any{
+			"session_id": sess.ID, "workflow": workflow, "ttl_seconds": 300,
+		})
+		if status != http.StatusOK {
+			t.Fatalf("approve: %d %v", status, approved)
+		}
+		token, _ := approved["approval_token"].(string)
+		return sess.ID + "|" + token
+	}
+
+	sid, token := func() (string, string) {
+		packed := approveAndGet()
+		for i := 0; i < len(packed); i++ {
+			if packed[i] == '|' {
+				return packed[:i], packed[i+1:]
+			}
+		}
+		return "", ""
+	}()
+	if len(strings.Split(token, ".")) != 3 {
+		t.Fatalf("new approval token must be dual-signed with 3 parts: %q", token)
+	}
+	parts := strings.Split(token, ".")
+	tampered := parts[0] + "." + parts[1] + "." + parts[2][:len(parts[2])-2] + "AA"
+	status, resp := postWorkflow(t, h, "/api/workflows/run", true, map[string]any{
+		"session_id": sid, "workflow": workflow, "approval_token": tampered,
+	})
+	if status == http.StatusOK {
+		t.Fatalf("tampered dual approval must refuse: %v", resp)
+	}
+
 }

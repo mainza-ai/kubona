@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 )
@@ -74,6 +75,12 @@ type AdminAction struct {
 	Expiry       time.Time `json:"expiry"`
 	PubkeyHex    string    `json:"pubkey_hex"`
 	SignatureHex string    `json:"signature_hex"`
+	// Optional dual Ed25519+ML-DSA-65 envelope over CanonicalPayload; when
+	// any dual field is present, both signatures are required.
+	Alg            []string                   `json:"alg,omitempty"`
+	Kid            string                     `json:"kid,omitempty"`
+	MLDSAPubkeyHex string                     `json:"mldsa_pubkey_hex,omitempty"`
+	DualSignature  *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 	// ViaSession is set only by the API after it validates an httpOnly
 	// lab-admin session cookie (fingerprint == tenant admin key). It is
 	// never accepted from JSON (json:"-"), so a request cannot forge it.
@@ -204,6 +211,9 @@ func (m *Manager) verifyAdmin(action *AdminAction) (*Tenant, error) {
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pubBytes), action.CanonicalPayload(), sigBytes) {
 		return nil, fmt.Errorf("admin signature verification failed")
+	}
+	if err := verifyAdminDual(action, pubBytes); err != nil {
+		return nil, err
 	}
 	switch action.Action {
 	case "refund_spend", "session_refund_spend", "set_admin_key", "set_ceiling", "set_status", "revoke_autonomy", "grant_autonomy":
@@ -600,4 +610,32 @@ func (m *Manager) ReleaseSpend(tenantID string, amountUSD float64) error {
 // issued outside it.
 func VaultScope(tenantID string) string {
 	return "tenant/" + tenantID
+}
+
+func adminActionDualDomain(mlPubHex string) string {
+	return "kubona:admin-action-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
+// verifyAdminDual enforces the optional dual Ed25519+ML-DSA-65 envelope
+// whenever any dual field is present; legacy Ed25519-only actions remain valid.
+func verifyAdminDual(action *AdminAction, pubBytes []byte) error {
+	hasAny := len(action.Alg) > 0 || action.Kid != "" || action.MLDSAPubkeyHex != "" || action.DualSignature != nil
+	if !hasAny {
+		return nil
+	}
+	if len(action.Alg) != 2 || action.Alg[0] != kcrypto.AlgEd25519 || action.Alg[1] != kcrypto.AlgMLDSA65 ||
+		strings.TrimSpace(action.Kid) == "" || strings.TrimSpace(action.MLDSAPubkeyHex) == "" || action.DualSignature == nil {
+		return fmt.Errorf("incomplete dual admin action metadata")
+	}
+	mlPub, err := kcrypto.HexDecode(action.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("invalid admin action ML-DSA-65 public key")
+	}
+	if action.DualSignature.Domain != adminActionDualDomain(action.MLDSAPubkeyHex) || action.DualSignature.Kid != action.Kid {
+		return fmt.Errorf("admin action dual signature domain/kid mismatch")
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(action.DualSignature, action.CanonicalPayload(), pubBytes, mlPub); err != nil {
+		return fmt.Errorf("admin action dual signature invalid: %w", err)
+	}
+	return nil
 }

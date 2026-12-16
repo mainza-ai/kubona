@@ -80,6 +80,9 @@ documented in `docs/local-deployment.md`.
 - `kubonad keyring init|register|rotate|revoke|active|list --path FILE`
   manages the versioned public key registry (`kid`, alg list, purpose,
   status, public keys; sealed private-ref metadata).
+- Browser tenant-admin actions and Go workflow approval tokens now carry
+  optional dual Ed25519+ML-DSA-65 envelopes (domain-bound to the ML-DSA
+  public key); legacy Ed25519-only actions/two-part tokens remain verifiable.
 - Machine-readable policy pack: `scripts/crypto-policy-pack.py --check`
   (tracked `platform/contracts/crypto-policy.v1.json`). CBOM now tracks 40
   cryptographic assets including ML-DSA-65, SLH-DSA and HKDF-SHA384.

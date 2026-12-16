@@ -1,7 +1,8 @@
 import * as ed from '@noble/ed25519';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import { signWithCustody, type CustodySigner } from './custody';
+import { signDualWithCustody, signWithCustody, type CustodySigner } from './custody';
+import type { SignatureEnvelope } from './crypto';
 
 // Tenant-admin mutation envelope (U1-b), mirroring Go byte-for-byte:
 //   tenants.AdminAction{tenant_id, action, params_hash, expiry,
@@ -20,6 +21,10 @@ export interface AdminAction {
   expiry: string;
   pubkey_hex: string;
   signature_hex: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: SignatureEnvelope;
 }
 
 export type AdminParams = Record<string, number | string>;
@@ -78,14 +83,24 @@ export async function signAdminActionWithCustody(input: SignAdminActionCustodyIn
   const paramsHash = adminParamsHash(input.params);
   const expiry = adminExpiryIso(input.ttlSeconds);
   const payload = adminPayload(tenantId, input.action, paramsHash, expiry);
-  const { publicKeyHex, signature } = await signWithCustody(utf8ToBytes(payload));
-  return {
+  const payloadBytes = utf8ToBytes(payload);
+  const { publicKeyHex, signature } = await signWithCustody(payloadBytes);
+  const base: AdminAction = {
     tenant_id: tenantId,
     action: input.action,
     params_hash: paramsHash,
     expiry,
     pubkey_hex: publicKeyHex,
     signature_hex: bytesToHex(signature),
+  };
+  const dual = await signDualWithCustody(payloadBytes, 'kubona:admin-action-v1');
+  if (!dual) return base;
+  return {
+    ...base,
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: dual.kid,
+    mldsa_pubkey_hex: dual.mlDsaPublicKeyHex,
+    dual_signature: dual.dual_signature,
   };
 }
 
@@ -97,14 +112,25 @@ export async function signAdminActionWithSigner(input: SignAdminActionCustodyInp
   const paramsHash = adminParamsHash(input.params);
   const expiry = adminExpiryIso(input.ttlSeconds);
   const payload = adminPayload(tenantId, input.action, paramsHash, expiry);
-  const signature = await signer.sign(utf8ToBytes(payload));
-  return {
+  const payloadBytes = utf8ToBytes(payload);
+  const signature = await signer.sign(payloadBytes);
+  const base: AdminAction = {
     tenant_id: tenantId,
     action: input.action,
     params_hash: paramsHash,
     expiry,
     pubkey_hex: signer.publicKeyHex,
     signature_hex: bytesToHex(signature),
+  };
+  if (!signer.signDual || !signer.mlDsaPublicKeyHex) return base;
+  const ml = signer.mlDsaPublicKeyHex.toLowerCase();
+  const dual = await signer.signDual(payloadBytes, `kubona:admin-action-v1:${ml}`);
+  return {
+    ...base,
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: signer.kid || `ed25519:${signer.publicKeyHex.slice(0, 16)}`,
+    mldsa_pubkey_hex: ml,
+    dual_signature: dual,
   };
 }
 

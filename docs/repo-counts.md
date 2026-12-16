@@ -9,11 +9,11 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | OpenAPI paths | 234 | generated `platform/contracts/console-openapi.json` |
 | OpenAPI operations | 280 | method+path operations in the generated document |
 | Go packages | 57 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1498 | top-level `func Test...` in `*_test.go` |
+| Go test functions | 1501 | top-level `func Test...` in `*_test.go` |
 | Python test files (tests/) | 258 | `test_*.py` under `platform/tests` |
 | Bridge test files | 10 | `test_*.py` under `platform/bridge` |
 | Console test files | 234 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 1303 | `it(` / `test(` declarations in console test files |
+| Console test cases | 1304 | `it(` / `test(` declarations in console test files |
 | Rust tests | 36 | `#[test]` attributes under `platform/crates` |
 | MCP servers | 9 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 67 | reviewed `platform/contracts/mcp-catalog.json` |

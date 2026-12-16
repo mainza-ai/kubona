@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 )
 
@@ -265,5 +266,52 @@ func TestReserveSpendConcurrentNoOverspend(t *testing.T) {
 	got, _ := m.GetTenant("default")
 	if got.SpentUSD != 140 {
 		t.Fatalf("spent must be exactly 140, got %v", got.SpentUSD)
+	}
+}
+
+func TestAdminActionDualSignatureVerifiedAndTamperRefused(t *testing.T) {
+	m, cleanup := setupManager(t)
+	defer cleanup()
+	pub, priv, err := kcrypto.GenerateEd25519Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminHex := pubHex(pub)
+	if _, err := m.CreateTenant("lab-dual-admin", "Dual Admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetAdminKey("lab-dual-admin", adminHex, nil); err != nil {
+		t.Fatal(err)
+	}
+	act := signed(t, priv, adminHex, "lab-dual-admin", "set_ceiling", map[string]any{"ceiling_usd": 77.0}, 5*time.Minute)
+	mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(priv.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mlPubHex := kcrypto.HexEncode(mlPriv.PublicKey().Bytes())
+	kid := "ed25519:" + adminHex[:16]
+	dsig, err := kcrypto.SignDual("kubona:admin-action-v1:"+mlPubHex, act.CanonicalPayload(), kid, priv, mlPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	act.Alg = []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+	act.Kid = kid
+	act.MLDSAPubkeyHex = mlPubHex
+	act.DualSignature = dsig
+	if _, err := m.SetCeiling(act, 77.0); err != nil {
+		t.Fatalf("dual-signed admin action must verify: %v", err)
+	}
+	// Tamper dual signature: refused.
+	bad := *act
+	badSig := *act.DualSignature
+	sigs := map[string]string{}
+	for k, v := range badSig.Sigs {
+		sigs[k] = v
+	}
+	sigs[kcrypto.AlgMLDSA65] = "AAAA"
+	badSig.Sigs = sigs
+	bad.DualSignature = &badSig
+	if _, err := m.SetCeiling(&bad, 88.0); err == nil {
+		t.Fatal("tampered dual admin action must refuse")
 	}
 }

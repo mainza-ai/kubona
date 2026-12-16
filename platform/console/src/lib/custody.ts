@@ -408,3 +408,19 @@ export async function signWithCustody(bytes: Uint8Array): Promise<{ publicKeyHex
   const signer = await getOrCreateSigner();
   return { publicKeyHex: signer.publicKeyHex, signature: await signer.sign(bytes) };
 }
+
+
+/** Hybrid dual-sign helper for the active custody signer (returns null when
+ * this browser/custody record has no ML-DSA-65 key). The domain is bound to
+ * the lower-case ML-DSA-65 public key hex to prevent component swapping. */
+export async function signDualWithCustody(
+  bytes: Uint8Array,
+  domainPrefix: string,
+): Promise<{ dual_signature: SignatureEnvelope; kid: string; mlDsaPublicKeyHex: string } | null> {
+  const signer = await getOrCreateSigner();
+  if (!signer.signDual || !signer.mlDsaPublicKeyHex) return null;
+  const ml = signer.mlDsaPublicKeyHex.toLowerCase();
+  const dual_signature = await signer.signDual(bytes, `${domainPrefix}:${ml}`);
+  const kid = signer.kid || `ed25519:${signer.publicKeyHex.slice(0, 16)}`;
+  return { dual_signature, kid, mlDsaPublicKeyHex: ml };
+}
