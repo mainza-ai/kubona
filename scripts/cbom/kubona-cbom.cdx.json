@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:d0abd28b-6702-58e2-ad4b-bc489e971af5",
+  "serialNumber": "urn:uuid:21672f7e-b662-598a-8f75-4659a4f6d415",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "6d88364104f9",
+      "version": "d6b0e6e7e31d",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:6d88364104f95774188480e0c61d6569d05d0e127bb89f5ef7c5451f2af4bd5c"
+        "value": "sha256:d6b0e6e7e31d07dffc76a12e07e8cb57382a2443823efabc147cafaa3d45aed9"
       },
       {
         "name": "kubona:method",
@@ -2321,7 +2321,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-material-python-agent-keys",
       "name": "Python identity registry & spend delegation keys",
-      "description": "IdentityRegistry JSON: Ed25519 pubkeys + dual-signed delegation records (Ed25519 + derived ML-DSA-65); legacy unsigned delegations readable but never authorize; SpendDelegationManager dual-signs full mandates (spent/parent bound) and migrates legacy Ed25519; create_identity still returns PKCS8 PEM to caller; OAuth signing key sealed separately.",
+      "description": "IdentityRegistry JSON: Ed25519 pubkeys + dual-signed delegation records (Ed25519 + derived ML-DSA-65); legacy unsigned delegations readable but never authorize; SpendDelegationManager dual-signs full mandates (spent/parent bound) and migrates legacy Ed25519; create_identity_sealed seals PKCS8 PEM with enc:v2 (legacy PEM helper remains); OAuth signing key sealed separately.",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
@@ -2367,7 +2367,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Delegations and spend mandates are dual-signed with tamper refusal; agent principal table/key registry/rotation and create_identity sealed key-file helper remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."
+          "value": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."
         }
       ]
     }

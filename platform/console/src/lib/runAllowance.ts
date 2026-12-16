@@ -36,6 +36,18 @@ export function isoSeconds(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+export function dualAllowanceFields(
+  dual: { dual_signature: unknown; kid: string; mlDsaPublicKeyHex: string } | null,
+): { alg?: string[]; kid?: string; mldsa_pubkey_hex?: string; dual_signature?: unknown } {
+  if (!dual) return {};
+  return {
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: dual.kid,
+    mldsa_pubkey_hex: dual.mlDsaPublicKeyHex.toLowerCase(),
+    dual_signature: dual.dual_signature,
+  };
+}
+
 export function canonicalAllowanceScope(input: RunAllowanceScopeInput): string {
   return JSON.stringify({
     tenant_id: input.tenantId,

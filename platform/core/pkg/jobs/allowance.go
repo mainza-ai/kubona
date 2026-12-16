@@ -94,6 +94,9 @@ func (r *Runner) planRunAllowance(tenantID, sessionID, jobType string, p *circui
 		kcrypto.VerifyLegacyEd25519(pub, scopeCanonical, sig) != nil {
 		return fmt.Errorf("run allowance %s signature does not verify the canonical scope: refused", p.RunAllowanceID)
 	}
+	if derr := a.VerifyDual(scopeCanonical, pub); derr != nil {
+		return fmt.Errorf("run allowance %s dual signature does not verify: refused (%v)", p.RunAllowanceID, derr)
+	}
 	if !r.allowanceSignerTrusted(tenantID, a.SignerPubkeyHex) {
 		return fmt.Errorf("run allowance %s signer is not a trusted tenant admin or reviewer key: refused", p.RunAllowanceID)
 	}

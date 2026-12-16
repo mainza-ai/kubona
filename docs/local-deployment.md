@@ -66,7 +66,10 @@ Authenticated writes (LLM/quantum settings, mandates, rerun) need either:
   write wins; the key stays in browser custody) → **Log in**. The Ed25519
   session cookie then authorizes writes. This is the supported local flow;
   no public token is baked into the console.
-- **API/agent:** send `Authorization: Bearer $KUBONA_API_TOKEN` (the token
+- **API/agent:** production refuses the static `KUBONA_API_TOKEN` bearer unless
+  `KUBONA_ALLOW_STATIC_API_TOKEN=1` is set as explicit break-glass; prefer a
+  logged-in session cookie or opaque `kbt_` agent token. For legacy scripts,
+  set the break-glass flag deliberately and send `Authorization: Bearer $KUBONA_API_TOKEN` (the token
   from `.env`) on gated routes.
 
 ### Calibration refresh (QPU)

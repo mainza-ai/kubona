@@ -8,7 +8,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 const (
@@ -42,6 +45,43 @@ type RunAllowance struct {
 	Nonce                  string    `json:"nonce"`
 	SignerPubkeyHex        string    `json:"signer_pubkey_hex"`
 	SignatureHex           string    `json:"signature_hex"`
+	// Optional dual Ed25519+ML-DSA-65 metadata over the canonical scope.
+	// Legacy Ed25519-only allowances leave these empty and remain valid.
+	Kid               string `json:"kid,omitempty"`
+	MLDSAPubkeyHex    string `json:"mldsa_pubkey_hex,omitempty"`
+	DualSignatureJSON string `json:"dual_signature_json,omitempty"`
+}
+
+// RunAllowanceDualDomain binds the dual signature to the ML-DSA public key.
+func RunAllowanceDualDomain(mlPubHex string) string {
+	return "kubona:run-allowance-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
+// VerifyDual validates the optional dual Ed25519+ML-DSA-65 proof when any
+// dual field is present. Legacy Ed25519-only allowances remain valid.
+func (a *RunAllowance) VerifyDual(scopeCanonical, edPub []byte) error {
+	hasAny := strings.TrimSpace(a.MLDSAPubkeyHex) != "" || strings.TrimSpace(a.Kid) != "" || strings.TrimSpace(a.DualSignatureJSON) != ""
+	if !hasAny {
+		return nil
+	}
+	if strings.TrimSpace(a.Kid) == "" || strings.TrimSpace(a.MLDSAPubkeyHex) == "" || strings.TrimSpace(a.DualSignatureJSON) == "" {
+		return fmt.Errorf("incomplete dual run allowance metadata")
+	}
+	var env kcrypto.SignatureEnvelope
+	if err := json.Unmarshal([]byte(a.DualSignatureJSON), &env); err != nil {
+		return fmt.Errorf("run allowance dual signature malformed: %w", err)
+	}
+	if env.Kid != a.Kid || env.Domain != RunAllowanceDualDomain(a.MLDSAPubkeyHex) {
+		return fmt.Errorf("run allowance dual signature domain/kid mismatch")
+	}
+	mlPub, err := kcrypto.HexDecode(a.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("invalid run allowance ML-DSA-65 public key")
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(&env, scopeCanonical, edPub, mlPub); err != nil {
+		return fmt.Errorf("run allowance dual signature invalid: %w", err)
+	}
+	return nil
 }
 
 // AllowanceScope is the single canonical signed scope shared by the mint API
@@ -102,12 +142,13 @@ func (l *Ledger) MintRunAllowance(a RunAllowance) (*RunAllowance, error) {
 		(id, tenant_id, session_id, campaign_id, scope_digest, backends_json, job_types_json,
 		 max_per_job_micro_usd, max_total_micro_usd, remaining_micro_usd, max_jobs, jobs_used, shots_cap,
 		 status, suspended_reason, issued_at, expires_at, basis_rate_card, basis_calibration_digest,
-		 nonce, signer_pubkey_hex, signature_hex)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
+		 nonce, signer_pubkey_hex, signature_hex,
+		 kid, mldsa_pubkey_hex, dual_signature_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.TenantID, a.SessionID, a.CampaignID, a.ScopeDigest, mustJSON(a.Backends), mustJSON(a.JobTypes),
 		a.MaxPerJobMicroUSD, a.MaxTotalMicroUSD, a.RemainingMicroUSD, a.MaxJobs, a.ShotsCap,
 		a.Status, a.IssuedAt, a.ExpiresAt, a.BasisRateCard, a.BasisCalibrationDigest,
-		a.Nonce, a.SignerPubkeyHex, a.SignatureHex)
+		a.Nonce, a.SignerPubkeyHex, a.SignatureHex, a.Kid, a.MLDSAPubkeyHex, a.DualSignatureJSON)
 	if err != nil {
 		return nil, fmt.Errorf("mint run allowance: %w", err)
 	}
@@ -126,12 +167,12 @@ func (l *Ledger) getRunAllowanceLocked(id string) (*RunAllowance, error) {
 	err := l.db.QueryRow(`SELECT id, tenant_id, session_id, campaign_id, scope_digest, backends_json, job_types_json,
 		max_per_job_micro_usd, max_total_micro_usd, remaining_micro_usd, max_jobs, jobs_used, shots_cap,
 		status, suspended_reason, issued_at, expires_at, basis_rate_card, basis_calibration_digest,
-		nonce, signer_pubkey_hex, signature_hex
+		nonce, signer_pubkey_hex, signature_hex, kid, mldsa_pubkey_hex, dual_signature_json
 		FROM run_allowances WHERE id = ?`, id).
 		Scan(&a.ID, &a.TenantID, &a.SessionID, &a.CampaignID, &a.ScopeDigest, &backends, &jobTypes,
 			&a.MaxPerJobMicroUSD, &a.MaxTotalMicroUSD, &a.RemainingMicroUSD, &a.MaxJobs, &a.JobsUsed, &a.ShotsCap,
 			&a.Status, &a.SuspendedReason, &issued, &expires, &a.BasisRateCard, &a.BasisCalibrationDigest,
-			&a.Nonce, &a.SignerPubkeyHex, &a.SignatureHex)
+			&a.Nonce, &a.SignerPubkeyHex, &a.SignatureHex, &a.Kid, &a.MLDSAPubkeyHex, &a.DualSignatureJSON)
 	if err != nil {
 		if errorsIsNoRows(err) {
 			return nil, nil

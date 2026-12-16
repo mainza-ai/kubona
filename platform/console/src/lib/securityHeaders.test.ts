@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hstsHeaderForApiUrl, isLoopbackApiUrl, HSTS_HEADER_VALUE } from './securityHeaders';
+import { buildCsp, hstsHeaderForApiUrl, isLoopbackApiUrl, HSTS_HEADER_VALUE } from './securityHeaders';
 
 describe('HSTS predicate (non-local deployments only)', () => {
   it('omits HSTS for localhost (local dev exemption)', () => {
@@ -25,5 +25,24 @@ describe('HSTS predicate (non-local deployments only)', () => {
     expect(hstsHeaderForApiUrl('https://console.example.com')).toBe(HSTS_HEADER_VALUE);
     expect(HSTS_HEADER_VALUE).toContain('max-age=31536000');
     expect(HSTS_HEADER_VALUE).toContain('includeSubDomains');
+  });
+});
+
+describe('CSP nonce policy', () => {
+  it('allows scripts by per-request nonce without script unsafe-inline', () => {
+    const csp = buildCsp('abc123+/=');
+    expect(csp).toContain("script-src 'self' 'nonce-abc123+/=' 'strict-dynamic'");
+    expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
+    expect(csp).not.toContain('ws:');
+    expect(csp).not.toContain('wss:');
+    expect(csp).toContain("connect-src 'self' http: https:");
+    expect(csp).toContain("object-src 'none'");
+  });
+
+  it('refuses an empty or unsafe nonce', () => {
+    expect(() => buildCsp('')).toThrow();
+    const csp = buildCsp("bad'; script-src *; //");
+    expect(csp).toContain("nonce-badscript-src");
+    expect(csp).not.toContain('script-src *');
   });
 });

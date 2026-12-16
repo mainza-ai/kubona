@@ -10,12 +10,14 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/fidelity"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -42,6 +44,9 @@ type allowanceView struct {
 	ExpiresAt       time.Time `json:"expires_at"`
 	SignerPubkeyHex string    `json:"signer_pubkey_hex"`
 	ScopeDigest     string    `json:"scope_digest"`
+	Alg             []string  `json:"alg,omitempty"`
+	Kid             string    `json:"kid,omitempty"`
+	MLDSAPubkeyHex  string    `json:"mldsa_pubkey_hex,omitempty"`
 }
 
 func allowanceViewFrom(a *ledger.RunAllowance) allowanceView {
@@ -59,6 +64,13 @@ func allowanceViewFrom(a *ledger.RunAllowance) allowanceView {
 		Status: a.Status, SuspendedReason: a.SuspendedReason,
 		IssuedAt: a.IssuedAt, ExpiresAt: a.ExpiresAt,
 		SignerPubkeyHex: a.SignerPubkeyHex, ScopeDigest: a.ScopeDigest,
+		Alg: func() []string {
+			if a.DualSignatureJSON != "" {
+				return []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65}
+			}
+			return nil
+		}(),
+		Kid: a.Kid, MLDSAPubkeyHex: a.MLDSAPubkeyHex,
 	}
 }
 
@@ -118,18 +130,22 @@ func (s *Server) handleRunAllowances(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "allowances": views, "count": len(views)})
 	case http.MethodPost:
 		var req struct {
-			SessionID       string   `json:"session_id"`
-			CampaignID      string   `json:"campaign_id"`
-			Backend         string   `json:"backend"`
-			JobTypes        []string `json:"job_types"`
-			MaxPerJobUSD    float64  `json:"max_per_job_usd"`
-			MaxTotalUSD     float64  `json:"max_total_usd"`
-			MaxJobs         int      `json:"max_jobs"`
-			ShotsCap        int      `json:"shots_cap"`
-			ExpiresAt       string   `json:"expires_at"`
-			Nonce           string   `json:"nonce"`
-			SignerPubkeyHex string   `json:"signer_pubkey_hex"`
-			SignatureHex    string   `json:"signature_hex"`
+			SessionID       string                     `json:"session_id"`
+			CampaignID      string                     `json:"campaign_id"`
+			Backend         string                     `json:"backend"`
+			JobTypes        []string                   `json:"job_types"`
+			MaxPerJobUSD    float64                    `json:"max_per_job_usd"`
+			MaxTotalUSD     float64                    `json:"max_total_usd"`
+			MaxJobs         int                        `json:"max_jobs"`
+			ShotsCap        int                        `json:"shots_cap"`
+			ExpiresAt       string                     `json:"expires_at"`
+			Nonce           string                     `json:"nonce"`
+			SignerPubkeyHex string                     `json:"signer_pubkey_hex"`
+			SignatureHex    string                     `json:"signature_hex"`
+			Alg             []string                   `json:"alg,omitempty"`
+			Kid             string                     `json:"kid,omitempty"`
+			MLDSAPubkeyHex  string                     `json:"mldsa_pubkey_hex,omitempty"`
+			DualSignature   *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 		}
 		if err := decodeStrict(r, &req); err != nil {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("invalid allowance request: %v", err), nil)
@@ -233,6 +249,28 @@ func (s *Server) handleRunAllowances(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "forbidden", "allowance signature does not verify the canonical scope", nil)
 			return
 		}
+		dualJSON := ""
+		if req.DualSignature != nil || req.MLDSAPubkeyHex != "" || req.Kid != "" || len(req.Alg) > 0 {
+			if len(req.Alg) != 2 || req.Alg[0] != kcrypto.AlgEd25519 || req.Alg[1] != kcrypto.AlgMLDSA65 ||
+				strings.TrimSpace(req.Kid) == "" || strings.TrimSpace(req.MLDSAPubkeyHex) == "" || req.DualSignature == nil {
+				WriteAPIError(w, "bad_request", "incomplete dual allowance signature metadata", nil)
+				return
+			}
+			rawDual, merr := json.Marshal(req.DualSignature)
+			if merr != nil {
+				WriteAPIError(w, "bad_request", "dual allowance signature could not be encoded", nil)
+				return
+			}
+			dualJSON = string(rawDual)
+			candidate := &ledger.RunAllowance{
+				Kid: req.Kid, MLDSAPubkeyHex: strings.ToLower(strings.TrimSpace(req.MLDSAPubkeyHex)),
+				DualSignatureJSON: dualJSON,
+			}
+			if derr := candidate.VerifyDual(canonical, pub); derr != nil {
+				WriteAPIError(w, "forbidden", "allowance dual signature does not verify the canonical scope", nil)
+				return
+			}
+		}
 		calBasis, cberr := s.allowanceCalibrationBasis(backend)
 		if cberr != nil {
 			WriteAPIError(w, "bad_request", fmt.Sprintf("cannot bind calibration basis: %v", cberr), nil)
@@ -249,6 +287,8 @@ func (s *Server) handleRunAllowances(w http.ResponseWriter, r *http.Request) {
 			BasisCalibrationDigest: calBasis,
 			Nonce:                  nonce, SignerPubkeyHex: strings.ToLower(req.SignerPubkeyHex),
 			SignatureHex: strings.ToLower(req.SignatureHex),
+			Kid:          req.Kid, MLDSAPubkeyHex: strings.ToLower(strings.TrimSpace(req.MLDSAPubkeyHex)),
+			DualSignatureJSON: dualJSON,
 		})
 		if aerr != nil {
 			WriteAPIError(w, "bad_request", aerr.Error(), nil)

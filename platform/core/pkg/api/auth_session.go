@@ -423,6 +423,9 @@ func (s *Server) checkAuth(r *http.Request) (tenantID, fp string, code int) {
 	if want == "" {
 		return "", "", http.StatusServiceUnavailable
 	}
+	if !staticAPITokenAllowed() {
+		return "", "", http.StatusForbidden
+	}
 	const prefix = "Bearer "
 	got := r.Header.Get("Authorization")
 	if !strings.HasPrefix(got, prefix) ||

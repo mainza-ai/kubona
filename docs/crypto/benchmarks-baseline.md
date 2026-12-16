@@ -98,3 +98,22 @@ Result: `wrote .../kubona-cbom.cdx.json (37 cryptographic assets)`; `VALID Cyclo
 - Go stdlib `crypto/mlkem`/`crypto/mldsa` microbenchmarks (run `go test -bench` once wrapped in `pkg/crypto`).
 - Real TLS handshake latency through Kubona proxies/middleboxes/ClientHello fragmentation; provider endpoints IBM/Quantinuum/LLM/Atlas negotiation (no live provider calls/spend made).
 - Long-run nonce/collision and memory/CPU under concurrent gateway load; benchmark budgets must be established on release hardware.
+
+## Python facade baseline and KAT (2026-12-16)
+
+Measured locally with `platform/.venv/bin/python scripts/crypto-bench.py --runs 2`
+(v1 heuristic CI budgets in the script: envelope seal/open 750 ms, dual
+sign/verify 750 ms, 1000-leaf Merkle build 1500 ms — generous to catch
+order-of-magnitude regressions, not hardware certification):
+
+| Operation | Median (ms) |
+|---|---:|
+| `seal_envelope` + `open_envelope` (small hybrid envelope) | 1.101 |
+| `sign_dual` + `verify_dual` | 0.943 |
+| 1000 Merkle appends + root | 1.331 |
+
+Curated KATs live in `platform/tests/test_crypto_kat.py`: NIST SP 800-38D
+AES-256-GCM vectors, RFC 8032 Ed25519 test vector 1, FIPS 180-4 SHA-256 /
+domain SHA-384 references, and FIPS 203/204 ML-KEM-768 / ML-DSA-65 key and
+signature size checks. CI runs this test and a `--runs 1` benchmark smoke in
+the `crypto-cbom` job.

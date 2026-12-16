@@ -765,7 +765,7 @@ MATERIALS = [
     dict(
         ref="crypto-material-python-agent-keys",
         name="Python identity registry & spend delegation keys",
-        description="IdentityRegistry JSON: Ed25519 pubkeys + dual-signed delegation records (Ed25519 + derived ML-DSA-65); legacy unsigned delegations readable but never authorize; SpendDelegationManager dual-signs full mandates (spent/parent bound) and migrates legacy Ed25519; create_identity still returns PKCS8 PEM to caller; OAuth signing key sealed separately.",
+        description="IdentityRegistry JSON: Ed25519 pubkeys + dual-signed delegation records (Ed25519 + derived ML-DSA-65); legacy unsigned delegations readable but never authorize; SpendDelegationManager dual-signs full mandates (spent/parent bound) and migrates legacy Ed25519; create_identity_sealed seals PKCS8 PEM with enc:v2 (legacy PEM helper remains); OAuth signing key sealed separately.",
         rcm=dict(type="private-key", state="active", algorithmRef="crypto-alg-ed25519",
                  format="PEM/hex/JSON records", size=32),
         locations=[
@@ -777,7 +777,7 @@ MATERIALS = [
             "platform/kubona/qec/claims.py:46",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Delegations and spend mandates are dual-signed with tamper refusal; agent principal table/key registry/rotation and create_identity sealed key-file helper remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."},
+               "kubona:note": "Delegations and spend mandates are dual-signed with tamper refusal; create_identity_sealed() seals identity PEM with enc:v2 and delegate accepts sealed keys; agent principal table/key registry/rotation remain (PQC-EXTRA-03), alongside OAuth JWT ML-DSA JOSE migration (PQC-EXTRA-09)."},
     ),
 ]
 

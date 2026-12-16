@@ -8,13 +8,13 @@ import {
   revokeRunAllowance,
   type RunAllowanceView,
 } from '@/lib/api';
-import { signWithCustody } from '@/lib/custody';
+import { signDualWithCustody, signWithCustody } from '@/lib/custody';
 import { useSharedResource } from '@/domain/shared-resource';
 import { subscribeInvalidation } from '@/domain/invalidation';
 import { Field } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { isMeteredBackend } from '@/lib/approvalPacket';
-import { canonicalAllowanceScope, defaultAllowanceDraft, isoSeconds } from '@/lib/runAllowance';
+import { canonicalAllowanceScope, defaultAllowanceDraft, dualAllowanceFields, isoSeconds } from '@/lib/runAllowance';
 import { formatUSD } from '@/lib/format-science';
 
 const LAST_USED_KEY = 'kubona.run-allowance.last.v1';
@@ -111,8 +111,10 @@ export function RunAllowancePanel({
         expiresAt,
         nonce,
       });
-      const { publicKeyHex, signature } = await signWithCustody(new TextEncoder().encode(canonical));
+      const canonicalBytes = new TextEncoder().encode(canonical);
+      const { publicKeyHex, signature } = await signWithCustody(canonicalBytes);
       const signatureHex = Array.from(signature, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const dual = await signDualWithCustody(canonicalBytes, 'kubona:run-allowance-v1');
       const out = await mintRunAllowance({
         session_id: sessionId,
         campaign_id: sessionId,
@@ -126,6 +128,7 @@ export function RunAllowancePanel({
         nonce,
         signer_pubkey_hex: publicKeyHex,
         signature_hex: signatureHex,
+        ...dualAllowanceFields(dual),
       });
       if (!out.ok) {
         setError(out.error);

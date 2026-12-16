@@ -37,6 +37,13 @@ from kubona.logging import get_logger, log_call
 from kubona.security.hybrid_transport import HybridSession, TransportError
 from kubona.security.secure_rpc import SecureRpc
 
+
+def static_api_token_allowed() -> bool:
+    """Shared operator token needs explicit break-glass in production."""
+    if os.environ.get("KUBONA_ENV", "").strip().lower() == "production":
+        return os.environ.get("KUBONA_ALLOW_STATIC_API_TOKEN", "").strip() == "1"
+    return True
+
 # Hard cap on inbound bodies (W0.14): unbounded request.json() is a
 # large-body DoS primitive. Envelopes are small authenticated blobs.
 MAX_BODY_BYTES = 1 * 1024 * 1024
@@ -55,7 +62,8 @@ class _ApiTokenBridgeAuth:
         try:
             return self._inner.verify(token)
         except Exception:
-            if self._api_token and token and hmac.compare_digest(token, self._api_token):
+            if (self._api_token and token and static_api_token_allowed()
+                    and hmac.compare_digest(token, self._api_token)):
                 from kubona.security.policy import OPERATOR_SCOPES
                 return Principal(
                     sub="kubona-api-operator",
@@ -249,6 +257,12 @@ def make_http_gateway(gateway: KubonaGateway | None = None,
 
         gateway = make_gateway(require_auth=True)
     api_token = os.environ.get("KUBONA_API_TOKEN", "").strip()
+    if api_token and not static_api_token_allowed():
+        get_logger("http").warning(
+            "static KUBONA_API_TOKEN ignored in production without "
+            "KUBONA_ALLOW_STATIC_API_TOKEN=1; use an opaque token or OAuth JWT"
+        )
+        api_token = ""
     if api_token and gateway.auth is not None and not isinstance(gateway.auth, _ApiTokenBridgeAuth):
         gateway.auth = _ApiTokenBridgeAuth(gateway.auth, api_token)
     return _make_app(gateway, secure_session, require_secure)

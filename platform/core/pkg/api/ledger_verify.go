@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
@@ -84,6 +85,38 @@ func (s *Server) handleLedgerVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	if transparencyErr != nil {
 		resp["transparency_error"] = transparencyErr.Error()
+	}
+	// Optional Merkle proofs over the same durable leaves: ?inclusion_event_id=N
+	// and/or ?consistency_old_size=M. Proof-generation failures are surfaced
+	// and also force ok=false so callers cannot mistake a missing proof for a
+	// clean report.
+	if raw := strings.TrimSpace(r.URL.Query().Get("inclusion_event_id")); raw != "" {
+		eventID, perr := strconv.ParseInt(raw, 10, 64)
+		if perr != nil || eventID <= 0 {
+			WriteAPIError(w, "bad_request", "inclusion_event_id must be a positive integer", nil)
+			return
+		}
+		proof, perr := s.ledger.TransparencyInclusionProofForEvent(eventID, sessionID)
+		if perr != nil {
+			resp["ok"] = false
+			resp["inclusion_proof_error"] = perr.Error()
+		} else {
+			resp["inclusion_proof"] = proof
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("consistency_old_size")); raw != "" {
+		oldSize, perr := strconv.Atoi(raw)
+		if perr != nil || oldSize <= 0 {
+			WriteAPIError(w, "bad_request", "consistency_old_size must be a positive integer", nil)
+			return
+		}
+		proof, perr := s.ledger.TransparencyConsistencyProofFromSize(oldSize, sessionID)
+		if perr != nil {
+			resp["ok"] = false
+			resp["consistency_proof_error"] = perr.Error()
+		} else {
+			resp["consistency_proof"] = proof
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

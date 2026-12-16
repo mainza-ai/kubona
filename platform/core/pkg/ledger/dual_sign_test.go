@@ -78,6 +78,80 @@ func TestDualSignedEventsAndDurableTransparencyLog(t *testing.T) {
 	}
 }
 
+func TestTransparencyInclusionConsistencyAndAnchor(t *testing.T) {
+	l, _ := openTestLedger(t)
+	_, priv, err := kcrypto.GenerateEd25519Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := make([]int64, 0, 5)
+	for i := 0; i < 5; i++ {
+		ev, err := l.AppendSignedEvent("proof-sess", "chat_cleared", map[string]any{"n": i}, priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs = append(evs, ev.ID)
+	}
+	for _, id := range evs {
+		proof, err := l.TransparencyInclusionProofForEvent(id, "proof-sess")
+		if err != nil {
+			t.Fatalf("inclusion proof for %d: %v", id, err)
+		}
+		raw := make([][32]byte, 0, len(proof.Proof))
+		for _, p := range proof.Proof {
+			b, err := kcrypto.HexDecode(p)
+			if err != nil || len(b) != 32 {
+				t.Fatalf("bad proof hash: %v", err)
+			}
+			var h [32]byte
+			copy(h[:], b)
+			raw = append(raw, h)
+		}
+		if err := kcrypto.VerifyInclusion(proof.LeafHash, proof.LeafIndex, proof.TreeSize, raw, proof.Root); err != nil {
+			t.Fatalf("verify inclusion for %d: %v", id, err)
+		}
+	}
+	if _, err := l.TransparencyInclusionProofForEvent(999999, "proof-sess"); err == nil {
+		t.Fatal("unknown event inclusion proof must fail")
+	}
+
+	// Consistency proof across a prefix of the durable log.
+	cp, err := l.SignTransparencyCheckpoint(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := l.AppendSignedEvent("proof-sess", "chat_cleared", map[string]any{"later": i}, priv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cons, err := l.TransparencyConsistencyProofFromSize(5, "")
+	if err != nil {
+		t.Fatalf("consistency proof: %v", err)
+	}
+	// Verify against the pre-extension checkpoint root and current root.
+	if cons.OldSize != 5 || cons.NewSize != 8 || cons.OldRoot != cp.Root {
+		t.Fatalf("unexpected consistency metadata: %+v (cp root %s)", cons, cp.Root)
+	}
+	if err := l.VerifyTransparencyAnchor(cp); err != nil {
+		t.Fatalf("checkpoint anchor must verify after append-only growth: %v", err)
+	}
+	// A forged checkpoint claim over a different root/size must refuse.
+	forged := *cp
+	forged.Root = "00" + cp.Root[2:]
+	if err := l.VerifyTransparencyAnchor(&forged); err == nil {
+		t.Fatal("forged anchor root must refuse")
+	}
+	// Tampering a prefix leaf must break the anchored prefix.
+	first := evs[0]
+	if _, err := l.DB().Exec(`UPDATE transparency_leaves SET data_hex = 'tampered' WHERE event_id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.VerifyTransparencyAnchor(cp); err == nil {
+		t.Fatal("tampered prefix leaf must break anchor verification")
+	}
+}
+
 func TestLegacySchema32ChainVerifiesBeforeDualSignatureTableExists(t *testing.T) {
 	l, _ := openTestLedger(t)
 	_, priv, err := kcrypto.GenerateEd25519Key()

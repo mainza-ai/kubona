@@ -23,10 +23,12 @@ const nextConfig: NextConfig = {
   // components marked with 'use memo', so the win is targeted and measured.
   reactCompiler: { compilationMode: 'annotation' },
 
-  // Security headers (2026-10-26 audit UI-04). CSP keeps the script/style
-  // allowances Next needs while blocking framing, object embedding, and
-  // cross-origin form posts. connect-src stays scheme-wide because the Go
-  // API URL is runtime-configurable and SSE uses ws/wss.
+  // Security headers (2026-10-26 audit UI-04). CSP is emitted per request
+  // by src/proxy.ts with a fresh script nonce (no script 'unsafe-inline');
+  // static headers here keep framing/object/form protections even on
+  // excluded asset routes. connect-src stays http/https scheme-wide because
+  // the Go API URL is runtime-configurable; SSE uses EventSource over HTTP
+  // (no WebSocket exists in the console).
   // HSTS (Phase-2 credibility): sent only for non-local deployments.
   // Same resolution as the /api/config route (deploy override first,
   // build-time default, localhost fallback); loopback targets omit it so
@@ -61,25 +63,10 @@ const nextConfig: NextConfig = {
     const apiUrl =
       process.env.KUBONA_CONSOLE_API_URL || process.env.NEXT_PUBLIC_API_URL;
     const hsts = hstsHeaderForApiUrl(apiUrl);
-    const csp = [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "worker-src 'self'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "font-src 'self' data:",
-      "frame-src 'self' blob:",
-      "connect-src 'self' http: https: ws: wss:",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-    ].join('; ');
     return [
       {
         source: '/(.*)',
         headers: [
-          { key: 'Content-Security-Policy', value: csp },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           ...(hsts ? [{ key: 'Strict-Transport-Security', value: hsts }] : []),

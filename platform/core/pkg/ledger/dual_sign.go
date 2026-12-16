@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 
@@ -185,6 +186,138 @@ func (l *Ledger) VerifyTransparencyLog(sessionID string) (string, int, error) {
 		return "", 0, err
 	}
 	return log.Root(), len(leaves), nil
+}
+
+// TransparencyInclusionProof is a Merkle inclusion proof for one durable leaf.
+type TransparencyInclusionProof struct {
+	EventID   int64    `json:"event_id"`
+	LeafHash  string   `json:"leaf_hash"`
+	LeafIndex int      `json:"leaf_index"`
+	TreeSize  int      `json:"tree_size"`
+	Root      string   `json:"root"`
+	Proof     []string `json:"proof"`
+}
+
+// TransparencyConsistencyProof proves the old tree is a prefix of the new tree.
+type TransparencyConsistencyProof struct {
+	OldSize int      `json:"old_size"`
+	NewSize int      `json:"new_size"`
+	OldRoot string   `json:"old_root"`
+	NewRoot string   `json:"new_root"`
+	Proof   []string `json:"proof"`
+}
+
+// TransparencyInclusionProofForEvent builds and verifies the RFC 6962-style
+// inclusion proof for one event's durable transparency leaf.
+func (l *Ledger) TransparencyInclusionProofForEvent(eventID int64, sessionID string) (*TransparencyInclusionProof, error) {
+	if eventID <= 0 {
+		return nil, fmt.Errorf("event_id must be positive")
+	}
+	log, leaves, err := l.transparencyTree(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	index := -1
+	for i, leaf := range leaves {
+		if leaf.EventID == eventID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return nil, fmt.Errorf("event %d not found in transparency log scope", eventID)
+	}
+	rawProof, err := log.InclusionProof(index)
+	if err != nil {
+		return nil, err
+	}
+	proof := make([]string, 0, len(rawProof))
+	for _, h := range rawProof {
+		proof = append(proof, hex.EncodeToString(h[:]))
+	}
+	root := log.Root()
+	if err := kcrypto.VerifyInclusion(leaves[index].LeafHash, index, len(leaves), rawProof, root); err != nil {
+		return nil, fmt.Errorf("integrity check of built inclusion proof failed: %w", err)
+	}
+	return &TransparencyInclusionProof{
+		EventID: eventID, LeafHash: leaves[index].LeafHash, LeafIndex: index,
+		TreeSize: len(leaves), Root: root, Proof: proof,
+	}, nil
+}
+
+// TransparencyConsistencyProofFromSize builds and verifies the consistency
+// proof that the first oldSize durable leaves are a prefix of the current log.
+func (l *Ledger) TransparencyConsistencyProofFromSize(oldSize int, sessionID string) (*TransparencyConsistencyProof, error) {
+	log, leaves, err := l.transparencyTree(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	n := len(leaves)
+	if oldSize <= 0 || oldSize > n {
+		return nil, fmt.Errorf("consistency old_size must be between 1 and %d", n)
+	}
+	var oldLog kcrypto.TransparencyLog
+	for _, leaf := range leaves[:oldSize] {
+		oldLog.Append([]byte(leaf.DataHex))
+	}
+	rawProof, err := log.ConsistencyProof(oldSize)
+	if err != nil {
+		return nil, err
+	}
+	oldRoot, newRoot := oldLog.Root(), log.Root()
+	if err := kcrypto.VerifyConsistency(oldSize, oldRoot, n, newRoot, rawProof); err != nil {
+		return nil, fmt.Errorf("integrity check of built consistency proof failed: %w", err)
+	}
+	proof := make([]string, 0, len(rawProof))
+	for _, h := range rawProof {
+		proof = append(proof, hex.EncodeToString(h[:]))
+	}
+	return &TransparencyConsistencyProof{
+		OldSize: oldSize, NewSize: n, OldRoot: oldRoot, NewRoot: newRoot, Proof: proof,
+	}, nil
+}
+
+// VerifyTransparencyAnchor checks a previously pinned checkpoint against the
+// current durable log: its dual signature must verify and the current leaves
+// must still hash to the anchored root for the anchored prefix size. A
+// rollback below the anchored size or any rewritten history fails closed.
+func (l *Ledger) VerifyTransparencyAnchor(cp *TransparencyCheckpoint) error {
+	if cp == nil || cp.Sig == nil {
+		return fmt.Errorf("transparency anchor missing signed checkpoint")
+	}
+	if cp.Size <= 0 || cp.Root == "" {
+		return fmt.Errorf("transparency anchor has invalid size/root")
+	}
+	edPub, err := kcrypto.HexDecode(cp.SignerPubkeyHex)
+	if err != nil || len(edPub) != 32 {
+		return fmt.Errorf("invalid anchor Ed25519 signer key")
+	}
+	mlPub, err := kcrypto.HexDecode(cp.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("invalid anchor ML-DSA-65 key")
+	}
+	msg, err := checkpointPayloadBytes(cp)
+	if err != nil {
+		return err
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(cp.Sig, msg, edPub, mlPub); err != nil {
+		return fmt.Errorf("anchor checkpoint signature invalid: %w", err)
+	}
+	leaves, err := l.TransparencyLeaves("")
+	if err != nil {
+		return err
+	}
+	if int64(len(leaves)) < cp.Size {
+		return fmt.Errorf("transparency log rolled back below anchored size: current=%d anchor=%d", len(leaves), cp.Size)
+	}
+	var prefix kcrypto.TransparencyLog
+	for _, leaf := range leaves[:int(cp.Size)] {
+		prefix.Append([]byte(leaf.DataHex))
+	}
+	if prefix.Root() != cp.Root {
+		return fmt.Errorf("transparency log diverged from anchored root at size %d", cp.Size)
+	}
+	return nil
 }
 
 func checkpointPayloadBytes(cp *TransparencyCheckpoint) ([]byte, error) {

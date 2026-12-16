@@ -1531,6 +1531,9 @@ export interface RunAllowanceView {
   expires_at: string;
   signer_pubkey_hex: string;
   scope_digest: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
 }
 
 export async function fetchRunAllowances(
@@ -1559,6 +1562,10 @@ export async function mintRunAllowance(payload: {
   nonce: string;
   signer_pubkey_hex: string;
   signature_hex: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: unknown;
 }): Promise<{ ok: true; allowance: RunAllowanceView } | { ok: false; error: string }> {
   try {
     const data = (await requestOperation('mintRunAllowance', { body: payload })) as unknown as {

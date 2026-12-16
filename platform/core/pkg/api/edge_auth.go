@@ -36,6 +36,16 @@ import (
 //  3. Rate limits: per-IP token buckets on sign/verify so stolen
 //     credentials cannot be sprayed at machine pace.
 
+// staticAPITokenAllowed gates the shared operator token behind an explicit
+// production break-glass flag. Sessions and opaque kbt_ tokens remain the
+// normal production credential rails.
+func staticAPITokenAllowed() bool {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("KUBONA_ENV")), "production") {
+		return strings.TrimSpace(os.Getenv("KUBONA_ALLOW_STATIC_API_TOKEN")) == "1"
+	}
+	return true
+}
+
 // requireBearer gates one handler on operator authority: a valid session
 // cookie first, else the shared KUBONA_API_TOKEN bearer (machines/CI).
 // Response codes preserve the bearer contract exactly (503 unconfigured,
@@ -51,6 +61,8 @@ func (s *Server) requireBearer(next http.HandlerFunc) http.HandlerFunc {
 		case http.StatusForbidden:
 			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
 				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
+			} else if !staticAPITokenAllowed() {
+				WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use a session or opaque token, or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
 			} else {
 				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
 			}
@@ -88,6 +100,8 @@ func (s *Server) requireOperatorBearer(next http.HandlerFunc) http.HandlerFunc {
 		case http.StatusForbidden:
 			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
 				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
+			} else if !staticAPITokenAllowed() {
+				WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use a session or opaque token, or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
 			} else {
 				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
 			}
@@ -143,6 +157,10 @@ func (s *Server) requireA2AAuth(next http.HandlerFunc) http.HandlerFunc {
 		want := strings.TrimSpace(os.Getenv("KUBONA_API_TOKEN"))
 		if want == "" {
 			WriteAPIError(w, "server_misconfigured", "API token not configured: A2A is closed", nil)
+			return
+		}
+		if !staticAPITokenAllowed() {
+			WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use an opaque token or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
 			return
 		}
 		if tok == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(want)) != 1 {

@@ -27,9 +27,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from kubona.config import state_path
 from kubona.crypto import (
-    derive_mldsa65_from_ed25519_seed, sign_dual, verify_dual_raw,
+    SEALED_V2_PREFIX, derive_mldsa65_from_ed25519_seed, open_secret_string,
+    seal_secret_string, sign_dual, verify_dual_raw,
 )
 from kubona.jsonstore import atomic_write_json, exclusive
+
+IDENTITY_KEY_AAD = "kubona:identity-key:v1"
 
 DELEGATION_DOMAIN = "kubona:identity-delegation:v1"
 DELEGATION_ALG = "Ed25519+ML-DSA-65"
@@ -150,6 +153,8 @@ class IdentityRegistry:
         raw_key = (owner_private_key_pem.encode("utf-8")
                    if isinstance(owner_private_key_pem, str)
                    else bytes(owner_private_key_pem))
+        if raw_key.startswith(SEALED_V2_PREFIX.encode("ascii")):
+            raw_key = open_secret_string(raw_key.decode("utf-8"), IDENTITY_KEY_AAD).encode("utf-8")
         try:
             priv = serialization.load_pem_private_key(raw_key, password=None)
         except Exception as e:  # noqa: BLE001 - typed refusal
@@ -260,7 +265,12 @@ class IdentityRegistry:
 
 
 def create_identity() -> tuple[str, str]:
-    """Create a fresh Ed25519 keypair; returns (pubkey_hex, private_key_pem)."""
+    """Create a fresh Ed25519 keypair; returns (pubkey_hex, private_key_pem).
+
+    This is the legacy caller-supplied PEM helper; production key material
+    should use ``create_identity_sealed()`` which returns an ``enc:v2:``
+    sealed string instead of plaintext PKCS#8 PEM.
+    """
     priv = Ed25519PrivateKey.generate()
     pub_hex = priv.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
@@ -268,3 +278,26 @@ def create_identity() -> tuple[str, str]:
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption()).decode()
     return pub_hex, pem
+
+
+def seal_identity_pem(pem: str) -> str:
+    """Seal a PKCS#8 PEM with KUBONA_SECRET_KEY (fails closed in production)."""
+    return seal_secret_string(pem, IDENTITY_KEY_AAD)
+
+
+def open_identity_pem(sealed: str) -> str:
+    """Open a sealed identity key (or return legacy plaintext PEM unchanged)."""
+    return open_secret_string(sealed, IDENTITY_KEY_AAD)
+
+
+def create_identity_sealed() -> tuple[str, str]:
+    """Create a fresh Ed25519 keypair; returns (pubkey_hex, sealed_key).
+
+    The private key is returned only as an ``enc:v2:`` sealed string and is
+    accepted directly by ``IdentityRegistry.delegate``.
+    """
+    pub_hex, pem = create_identity()
+    sealed = seal_identity_pem(pem)
+    if not sealed.startswith(SEALED_V2_PREFIX):
+        raise ValueError("identity sealing failed: KUBONA_SECRET_KEY is required to seal keys")
+    return pub_hex, sealed

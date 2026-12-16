@@ -9,7 +9,7 @@ import httpx
 from typing import Any
 
 from kubona.egress import validate_outbound_url
-from kubona.safety import is_airgapped, redact_outbound_text
+from kubona.safety import is_airgapped, scrub_llm_prompts
 from .base import AbstractLLM, LLMUnavailable, ModelInfo
 from .openai_compat import OpenAICompatLLM  # fallback for compatibility
 
@@ -44,8 +44,7 @@ class OllamaLLM(AbstractLLM):
                  max_tokens: int = 256, json_mode: bool = False) -> str:
         if is_airgapped():
             raise LLMUnavailable("air-gapped deployment: LLM network egress is refused")
-        system = redact_outbound_text(system, max_len=4000)
-        prompt = redact_outbound_text(prompt, max_len=4000)
+        system, prompt = scrub_llm_prompts(system, prompt)
         model = self.default_model
         if model is None:
             models = self.list_models()

@@ -7,6 +7,34 @@
 // one-year value; includeSubDomains matches the single-origin console.
 export const HSTS_HEADER_VALUE = 'max-age=31536000; includeSubDomains';
 
+/**
+ * Content-Security-Policy with a per-request script nonce.
+ *
+ * script-src no longer allows 'unsafe-inline': Next injects the nonce from
+ * the request CSP header into its own boot scripts, and the one custom inline
+ * script in layout.tsx reads the same `x-nonce` request header. style-src
+ * keeps 'unsafe-inline' because React style={{...}} attributes are not
+ * covered by nonces (migrating every inline style is tracked separately).
+ */
+export function buildCsp(nonce: string): string {
+  const cleanNonce = (nonce || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
+  if (!cleanNonce) throw new Error('CSP nonce is required');
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${cleanNonce}' 'strict-dynamic'`,
+    "worker-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "frame-src 'self' blob:",
+    "connect-src 'self' http: https:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
 /** Loopback hosts are local dev — HSTS stays off so it can never pin them. */
 export function isLoopbackApiUrl(apiUrl: string): boolean {
   try {

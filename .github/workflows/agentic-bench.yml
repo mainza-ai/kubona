@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 75
     env:
       KUBONA_API_TOKEN: ci-agentic-bench
+      KUBONA_ALLOW_STATIC_API_TOKEN: "1"
       KUBONA_BRIDGE_TOKEN: ci-agentic-bench
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

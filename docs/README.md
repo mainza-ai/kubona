@@ -32,6 +32,8 @@ released, and verified — not the history of how it got there.
 | [`crypto/crypto-audit-agent.md`](crypto/crypto-audit-agent.md) | Advisory crypto audit agent: scanner/CLI/MCP/API/console panel, signed-report upload, safety limits |
 | [`crypto/jose-cose-evaluation.md`](crypto/jose-cose-evaluation.md) | ML-DSA JOSE/COSE + composite evaluation and opaque-token decision |
 | [`crypto/qkd-qrng-assessment.md`](crypto/qkd-qrng-assessment.md) | QKD/QRNG assessment and decision |
+| [`crypto/provider-boundary.md`](crypto/provider-boundary.md) | Provider metadata scrub helpers, outbound telemetry allowlist, client-side encryption/HE decision |
+| [`crypto/webauthn-evaluation.md`](crypto/webauthn-evaluation.md) | WebAuthn/passkey custody evaluation and decision |
 | [`image-size-budget.md`](image-size-budget.md) | Measured prod image sizes and hard size budgets (bridge compute stack, kubonad, console) |
 | [`openbao-production.md`](openbao-production.md) | Opt-in production OpenBao profile (`--profile openbao`): embedded PebbleDB storage, init/unseal, AppRole, KV-v2 leases, loopback/TLS posture |
 | [`release.md`](release.md) | Signed-tag release flow (tag signature verified), GHCR images, OCI labels, cosign/SBOM verification, dry run |

@@ -8256,3 +8256,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | ML-DSA JOSE evaluation + QKD/QRNG assessment
 - Recorded RFC 9964/composite ML-DSA JOSE/COSE evaluation (opaque tokens primary; migrate when vetted library/keyring/interop criteria met) and QKD/QRNG decision (not required; CSPRNG-only).
+
+## [2026-12-16] decision | Merkle proof API/CLI, static-token break-glass, run allowance dual signatures, KAT/bench, provider scrub, nonce CSP
+- Added Merkle inclusion/consistency proof API/CLI + checkpoint anchor pin/check, production static `KUBONA_API_TOKEN` break-glass gate (Go/Python/A2A tested), optional dual Ed25519+ML-DSA-65 run allowances, sealed identity creation, Python KAT/bench harness with CI, provider metadata scrub helper + HE/client-side decision, and per-request script-nonce CSP + WebAuthn evaluation.

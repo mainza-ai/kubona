@@ -10,6 +10,10 @@
   tokens until a vetted library/rotation/interop criteria are met.
 - [`qkd-qrng-assessment.md`](qkd-qrng-assessment.md) — QKD/QRNG assessment
   and decision: not required, CSPRNG-only, optional external hardware only.
+- [`provider-boundary.md`](provider-boundary.md) — provider metadata scrub
+  helpers, outbound allowlisted telemetry, and client-side encryption/HE decision.
+- [`webauthn-evaluation.md`](webauthn-evaluation.md) — WebAuthn/passkey custody
+  evaluation and decision (non-extractable WebCrypto remains primary).
 - [`benchmarks-baseline.md`](benchmarks-baseline.md) — primitive sizes and
   timings that motivate the storage/protocol-overhead budgets.
 
@@ -33,7 +37,8 @@
 - `scripts/cbom/generate_cbom.py --check` and `scripts/cbom/validate_cbom.py`
 - `scripts/crypto-import-lint.py` (baseline in `scripts/crypto-import-baseline.json`)
 - `platform/core`: `go test ./pkg/crypto ./pkg/ledger ./pkg/vault ./pkg/jobs ./pkg/api`
-- `platform`: `pytest tests/test_crypto_facade.py tests/test_crypto_audit_agent.py`
+- `platform`: `pytest tests/test_crypto_facade.py tests/test_crypto_kat.py tests/test_crypto_audit_agent.py`
+- `platform/.venv/bin/python scripts/crypto-bench.py` (Python facade budgets; CI smoke with `--runs 1`)
 - `scripts/pqc-tls-negotiation-check.sh`
 - `scripts/check-dockerfile-pins.sh` and `scripts/check-image-labels.sh`
 - Go `kubonad agent-token issue|verify|revoke|list --store PATH` manages the
@@ -71,7 +76,14 @@ documented in `docs/local-deployment.md`.
   dual Ed25519 + ML-DSA-65 binding row (`ledger_event_signatures`), derived
   from a domain-separated ML-DSA key. Every event has a durable Merkle leaf
   (`transparency_leaves`); `kubonad transparency --db PATH [--checkpoint]`
-  verifies leaves and signs/stores a dual-signed checkpoint.
+  verifies leaves and signs/stores a dual-signed checkpoint; `--inclusion
+  EVENT_ID`, `--consistency-old N`, `--anchor-out FILE` and `--anchor-check
+  FILE` emit verified Merkle proofs and pin/check checkpoint anchors; the API
+  supports `?inclusion_event_id=&consistency_old_size=` on `/api/ledger/verify`.
+- Run allowances (Go admission + browser solvent pane) now carry optional dual
+  Ed25519+ML-DSA-65 signatures over the canonical scope; legacy Ed25519-only
+  allowances remain valid. `create_identity_sealed()` returns an `enc:v2`
+  sealed identity PEM accepted by `delegate`.
 - Go spend mandates now include a dual Ed25519+ML-DSA-65 envelope bound to
   the ML-DSA public key (legacy Ed25519 mandates remain verifiable); the
   `/api/mandates/pqc-key` endpoint publishes the X25519+ML-KEM-768 recipient
@@ -85,9 +97,14 @@ documented in `docs/local-deployment.md`.
 - `kubonad keyring init|register|rotate|revoke|active|list --path FILE`
   manages the versioned public key registry (`kid`, alg list, purpose,
   status, public keys; sealed private-ref metadata).
-- Browser tenant-admin actions and Go workflow approval tokens now carry
-  optional dual Ed25519+ML-DSA-65 envelopes (domain-bound to the ML-DSA
-  public key); legacy Ed25519-only actions/two-part tokens remain verifiable.
+- Browser tenant-admin actions, run allowances and Go workflow approval tokens
+  now carry optional dual Ed25519+ML-DSA-65 envelopes (domain-bound to the
+  ML-DSA public key); legacy Ed25519-only tokens remain verifiable.
+- Static `KUBONA_API_TOKEN` is refused in production unless
+  `KUBONA_ALLOW_STATIC_API_TOKEN=1` is set as explicit break-glass; prefer
+  session login or opaque `kbt_` agent tokens.
+- Console CSP now uses a per-request script nonce (`src/proxy.ts`); script
+  `unsafe-inline` and the stale `ws/wss` connect source are removed.
 - Machine-readable policy pack: `scripts/crypto-policy-pack.py --check`
   (tracked `platform/contracts/crypto-policy.v1.json`). CBOM now tracks 40
   cryptographic assets including ML-DSA-65, SLH-DSA and HKDF-SHA384.

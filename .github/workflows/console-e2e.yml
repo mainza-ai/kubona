@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 45
     env:
       KUBONA_API_TOKEN: e2e-token
+      KUBONA_ALLOW_STATIC_API_TOKEN: "1"
       KUBONA_SINGLE_LAB: "1"
       KUBONA_ENV: production
       E2E_OPERATOR_TOKEN: e2e-token

@@ -73,6 +73,7 @@ def main() -> int:
     env = os.environ.copy()
     env.update({
         "KUBONA_ENV": "production",
+        "KUBONA_ALLOW_STATIC_API_TOKEN": "1",
         "KUBONA_SINGLE_LAB": "1",
         "KUBONA_API_TOKEN": api_token,
         "KUBONA_BRIDGE_SOCKET": bridge_socket,

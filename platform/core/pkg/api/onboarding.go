@@ -32,7 +32,12 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 	var items []onboardingItem
 	add := func(it onboardingItem) { items = append(items, it) }
 
-	if envSet("KUBONA_API_TOKEN") {
+	if envSet("KUBONA_API_TOKEN") && !staticAPITokenAllowed() {
+		add(onboardingItem{ID: "api_token", Label: "Operator API token", Status: "warn",
+			Detail:      "KUBONA_API_TOKEN is configured but static bearer auth is disabled in production; use session login or opaque kbt_ tokens.",
+			Remediation: "Prefer opaque agent tokens / Ed25519 session login; set KUBONA_ALLOW_STATIC_API_TOKEN=1 only as explicit break-glass.",
+			Docs:        "docs/local-deployment.md#2-first-boot"})
+	} else if envSet("KUBONA_API_TOKEN") {
 		add(onboardingItem{ID: "api_token", Label: "Operator API token", Status: "ok",
 			Detail: "KUBONA_API_TOKEN is configured; bearer-gated writes are available."})
 	} else {

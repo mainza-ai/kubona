@@ -550,7 +550,10 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		basis_calibration_digest TEXT NOT NULL DEFAULT '',
 		nonce TEXT NOT NULL UNIQUE,
 		signer_pubkey_hex TEXT NOT NULL,
-		signature_hex TEXT NOT NULL
+		signature_hex TEXT NOT NULL,
+		kid TEXT NOT NULL DEFAULT '',
+		mldsa_pubkey_hex TEXT NOT NULL DEFAULT '',
+		dual_signature_json TEXT NOT NULL DEFAULT ''
 	);
 	CREATE TABLE IF NOT EXISTS run_allowance_draws (
 		allowance_id TEXT NOT NULL,
@@ -989,6 +992,9 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE lab_claims ADD COLUMN verified_run_ids_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE experiment_plans ADD COLUMN spec_sha256 TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE experiment_plans ADD COLUMN approval_consumed_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE run_allowances ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE run_allowances ADD COLUMN mldsa_pubkey_hex TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE run_allowances ADD COLUMN dual_signature_json TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range addColumns {
 		if err := execMigration(db, stmt, "duplicate column name"); err != nil {

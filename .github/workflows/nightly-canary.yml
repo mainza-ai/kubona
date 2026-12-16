@@ -208,6 +208,7 @@ jobs:
         env:
           KUBONA_BRIDGE_TOKEN: nightly-bridge-token
           KUBONA_API_TOKEN: nightly-api-token
+          KUBONA_ALLOW_STATIC_API_TOKEN: "1"
           KUBONA_COMMIT: ${{ github.sha }}
         run: |
           bash scripts/ensure-docker-ram.sh
@@ -221,6 +222,7 @@ jobs:
         env:
           KUBONA_API_URL: http://127.0.0.1:8080
           KUBONA_API_TOKEN: nightly-api-token
+          KUBONA_ALLOW_STATIC_API_TOKEN: "1"
         run: |
           for script in scripts/kubona_pipeline_e2e.py scripts/research_e2e.py scripts/scenario_e2e_complex.py scripts/scenario_e2e_resilience.py; do
             if [ -f "$script" ]; then

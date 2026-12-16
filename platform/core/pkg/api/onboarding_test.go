@@ -73,8 +73,13 @@ func TestOnboardingChecklistReflectsRealConfiguration(t *testing.T) {
 	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
 	t.Setenv("KUBONA_BACKUP_AGE_RECIPIENT", "age1test")
 	out = read()
+	if statusOf(out, "api_token") != "warn" {
+		t.Fatalf("static token in production without break-glass must warn: %v", out["items"])
+	}
+	t.Setenv("KUBONA_ALLOW_STATIC_API_TOKEN", "1")
+	out = read()
 	if statusOf(out, "api_token") != "ok" || statusOf(out, "backup") != "ok" {
-		t.Fatalf("configured items should be ok: %v", out["items"])
+		t.Fatalf("configured items with explicit break-glass should be ok: %v", out["items"])
 	}
 	if statusOf(out, "reviewer_key") != "warn" {
 		t.Fatalf("ephemeral signer should warn: %v", out["items"])
@@ -98,6 +103,7 @@ func TestOnboardingChecklistRecognizesObservedEncryptedBackupArtifact(t *testing
 	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
 	t.Setenv("KUBONA_BACKUP_AGE_RECIPIENT", "")
 	t.Setenv("KUBONA_BACKUP_HYBRID_RECIPIENTS", "")
+	t.Setenv("KUBONA_ALLOW_STATIC_API_TOKEN", "1")
 	t.Setenv("KUBONA_BACKUP_DIR", backupDir)
 	req := httptest.NewRequest(http.MethodGet, "/api/onboarding/checklist", nil)
 	w := httptest.NewRecorder()

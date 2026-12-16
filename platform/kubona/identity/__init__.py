@@ -5,6 +5,12 @@ Keypair identities for users and agents, with owner-delegated authority
 owner revokes every agent they authorized — instantly, no per-agent surgery.
 """
 
-from .registry import IdentityRegistry, Identity, create_identity, Delegation
+from .registry import (
+    IdentityRegistry, Identity, create_identity, create_identity_sealed,
+    open_identity_pem, seal_identity_pem, Delegation,
+)
 
-__all__ = ["IdentityRegistry", "Identity", "create_identity", "Delegation"]
+__all__ = [
+    "IdentityRegistry", "Identity", "create_identity", "create_identity_sealed",
+    "open_identity_pem", "seal_identity_pem", "Delegation",
+]

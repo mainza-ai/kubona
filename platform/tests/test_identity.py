@@ -10,6 +10,22 @@ def reg(tmp_path):
     return IdentityRegistry(path=str(tmp_path / "identity.json"))
 
 
+def test_sealed_identity_creation_and_delegation(reg, monkeypatch):
+    monkeypatch.setenv("KUBONA_ENV", "production")
+    monkeypatch.setenv("KUBONA_SECRET_KEY", "22" * 32)
+    from kubona.identity import create_identity_sealed, open_identity_pem
+    pub_user, sealed_user = create_identity_sealed()
+    assert sealed_user.startswith("enc:v2:")
+    assert "BEGIN PRIVATE KEY" not in sealed_user
+    assert "BEGIN PRIVATE KEY" in open_identity_pem(sealed_user)
+    pub_agent, _ = create_identity_sealed()
+    reg.register("user-s", "user", pub_user)
+    reg.register("agent-s", "agent", pub_agent, owner="user-s")
+    reg.delegate("user-s", "agent-s", scopes=("submit_job",),
+                 owner_private_key_pem=sealed_user)
+    assert reg.access("agent-s") == ("submit_job",)
+
+
 def test_register_and_agents_of(reg):
     pub_user, _ = create_identity()
     pub_agent, _ = create_identity()

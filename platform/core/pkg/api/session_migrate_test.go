@@ -315,6 +315,7 @@ func TestManifestSignatureAndProductionRefusal(t *testing.T) {
 	}
 	// Production refuses an unsigned manifest even if the bearer is valid.
 	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_ALLOW_STATIC_API_TOKEN", "1")
 	unsigned := map[string]any{}
 	for k, v := range exp {
 		if k == "_raw" || k == "signature" || k == "signature_alg" {

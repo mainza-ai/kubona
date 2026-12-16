@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Geist, JetBrains_Mono, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import { APPEARANCE_PREPAINT_SCRIPT } from "@/lib/appearance-prepaint";
@@ -46,11 +47,12 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
@@ -59,7 +61,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${jetbrains.variable} ${editorial.variable} dark h-full antialiased`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_PREPAINT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: APPEARANCE_PREPAINT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col bg-canvas text-text font-sovereign selection:bg-accent-soft selection:text-text">
         {/* Wave-2 a11y: page.tsx owns the single skip link + <main>
