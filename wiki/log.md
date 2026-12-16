@@ -8310,3 +8310,8 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | OAuth JWT uses vetted PyJWT JOSE + keyring kid rotation
 - Replaced hand-rolled EdDSA JWT serialization/verification with pinned PyJWT 2.15.1 JOSE adapter; tokens carry `kid`, keyring purpose `oauth` supports active/verify-only rotation and revocation, and legacy kid-less tokens remain readable. RFC 9964 ML-DSA JOSE remains deferred pending a released vetted library (upstream PyJWT/joserfc PRs open; no custom crypto). Added alg-confusion/tamper/rotation tests and refreshed CBOM/docs.
+
+## [2026-12-16] verification | live stack relaunched, hybrid backups migrated, gVisor host smoke
+- Built and relaunched `kubona-prod` (kubonad/bridge/console/mcp/backup) at develop HEAD on existing volumes: schema migrated 33→35 with pre-migration backup, 385 tenants and 22,960+ ledger events preserved, preflight/ledger verify clean, `/api/health` commit matches HEAD, console nonce CSP active, MCP healthy, onboarding `launch_ready:true`.
+- Migrated live scheduled backups to hybrid X25519+ML-KEM-768 `.kbenv` (recipient public JSON in state volume; sealed private key off-host `0600`); verified `backup-status --verify-decrypt`/restore-check decrypt, restore, and chain-clean of the `.kbenv` artifact; legacy `.age` artifacts remain readable.
+- Completed gVisor `runsc` host smoke in the dedicated Lima VM: real `kubonad sandboxd` `/health` reported runsc with `kubona-quantum-runner:1.2.0`; `/v1/run` executed a numpy/scipy/Qiskit 2.6.2 workload under read-only/net=none/cap-drop=ALL, network blocked, exit 0, no leftover container.

@@ -750,7 +750,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-age",
       "name": "age v1 file encryption",
-      "description": "Legacy/optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical). Preferred `KUBONA_BACKUP_HYBRID_RECIPIENTS` path writes hybrid `.kbenv`; live `.env` still uses age unless migrated.",
+      "description": "Legacy/optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical). Preferred `KUBONA_BACKUP_HYBRID_RECIPIENTS` path writes hybrid `.kbenv`; legacy `.age` artifacts remain readable/restorable after operator migration.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -2349,7 +2349,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; manuscript artifacts and sensitive manuscript metadata/text fields are encrypted at rest with AAD-bound hybrid envelopes (legacy plaintext readable); backup-loop hybrid precedence verified (existing live age volume is readable until operator sets KUBONA_BACKUP_HYBRID_RECIPIENTS)."
+          "value": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; manuscript artifacts and sensitive manuscript metadata/text fields are encrypted at rest with AAD-bound hybrid envelopes (legacy plaintext readable); backup-loop hybrid precedence and `backup-restore-check.sh` .kbenv/.age decryption are verified; old `.age` artifacts remain readable/restorable after operator migration."
         }
       ]
     },

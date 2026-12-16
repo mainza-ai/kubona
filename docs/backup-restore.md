@@ -161,10 +161,14 @@ chain. The private key stays off-host (mounted read-only for the drill); never
 copy it into the state or backup volumes.
 
 Migrating an existing live backup loop: generate the hybrid key/recipients
-off-host, set `KUBONA_BACKUP_HYBRID_RECIPIENTS` (and
-`KUBONA_BACKUP_ENVELOPE_KEY` for decrypt verification) on the `backup`
+off-host, make the public recipients JSON readable inside the backup
+container (copy it to the existing state volume, for example
+`/home/kubona/.kubona/backup-1.recipients.json` — public material only — or
+pass inline JSON), set `KUBONA_BACKUP_HYBRID_RECIPIENTS` on the `backup`
 service, keep the existing `kubona-backups` volume, and restart the backup
-profile. New backups are `.kbenv`; old `.age` files stay readable/restorable.
+profile. Keep the sealed private key off-host (0600, mounted read-only only
+for decrypt/restore verification). New backups are `.kbenv`; old `.age` files
+stay readable/restorable.
 
 Legacy plaintext/`age` backups remain readable; `backup-status` verifies the
 envelope header, `.sha256` receipt, and (with `--verify-decrypt`) full

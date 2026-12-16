@@ -261,7 +261,7 @@ ALGORITHMS = [
     dict(
         ref="crypto-alg-age",
         name="age v1 file encryption",
-        description="Legacy/optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical). Preferred `KUBONA_BACKUP_HYBRID_RECIPIENTS` path writes hybrid `.kbenv`; live `.env` still uses age unless migrated.",
+        description="Legacy/optional scheduled/off-host backup encryption via external age CLI (X25519 recipient + ChaCha20-Poly1305 stream; classical). Preferred `KUBONA_BACKUP_HYBRID_RECIPIENTS` path writes hybrid `.kbenv`; legacy `.age` artifacts remain readable/restorable after operator migration.",
         alg=dict(primitive="ae", algorithmFamily="ChaCha20",
                  parameterSetIdentifier="age-v1", cryptoFunctions=["encrypt", "decrypt"],
                  classicalSecurityLevel=128, nistQuantumSecurityLevel=0,
@@ -769,7 +769,7 @@ MATERIALS = [
             "docs/backup-restore.md:45",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; manuscript artifacts and sensitive manuscript metadata/text fields are encrypted at rest with AAD-bound hybrid envelopes (legacy plaintext readable); backup-loop hybrid precedence verified (existing live age volume is readable until operator sets KUBONA_BACKUP_HYBRID_RECIPIENTS)."},
+               "kubona:note": "Hybrid X25519+ML-KEM-768 `.kbenv` backup envelope exists with sealed recipient keys; manuscript artifacts and sensitive manuscript metadata/text fields are encrypted at rest with AAD-bound hybrid envelopes (legacy plaintext readable); backup-loop hybrid precedence and `backup-restore-check.sh` .kbenv/.age decryption are verified; old `.age` artifacts remain readable/restorable after operator migration."},
     ),
     dict(
         ref="crypto-material-python-agent-keys",
