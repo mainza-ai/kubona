@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { fetchOnboardingChecklist, type OnboardingChecklist } from '@/lib/api';
+import { fetchOnboardingChecklist, type OnboardingChecklist } from '@/domain/onboarding';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 

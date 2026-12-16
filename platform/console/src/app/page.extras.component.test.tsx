@@ -52,6 +52,10 @@ const NOTIFICATIONS = [
 
 function installFetch(options: { hasMore?: boolean; deleteRefused?: boolean } = {}) {
   const calls: Array<{ method: string; path: string; body?: Record<string, unknown>; url: URL }> = [];
+  // Keep mock server state across PATCH/polling refreshes: a real server keeps
+  // a rename/archive; a stateless mock would reset the campaign title when a
+  // background refresh races the assertion.
+  const sessionsState = [{ ...SESSION }, { ...SECOND }];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -63,10 +67,13 @@ function installFetch(options: { hasMore?: boolean; deleteRefused?: boolean } = 
     if (path === '/api/access') return json(ACCESS);
     if (path === '/api/sessions' && method === 'GET') {
       const offset = Number(url.searchParams.get('offset') ?? 0);
-      return json({ sessions: offset > 0 ? [{ ...SECOND, id: 's3', title: 'Third campaign' }] : [SESSION, SECOND], total: 3, has_more: options.hasMore === true && offset === 0 });
+      return json({ sessions: offset > 0 ? [{ ...SECOND, id: 's3', title: 'Third campaign' }] : sessionsState, total: 3, has_more: options.hasMore === true && offset === 0 });
     }
-    if (path === '/api/sessions/s1' && method === 'PATCH') return json({ ...SESSION, ...body });
-    if (path === '/api/sessions/s2' && method === 'PATCH') return json({ ...SECOND, ...body });
+    if ((path === '/api/sessions/s1' || path === '/api/sessions/s2') && method === 'PATCH') {
+      const idx = path.endsWith('/s1') ? 0 : 1;
+      sessionsState[idx] = { ...sessionsState[idx], ...body };
+      return json(sessionsState[idx]);
+    }
     if ((path === '/api/sessions/s1' || path === '/api/sessions/s2') && method === 'DELETE') {
       if (options.deleteRefused) {
         return json({ message: 'campaign holds live loops', details: { blockers: ['live loops'] } }, 409);
@@ -142,8 +149,11 @@ describe('Home shell campaign management', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('Campaign renamed');
     expect(calls.some((c) => c.method === 'PATCH' && c.path === '/api/sessions/s2')).toBe(true);
     await openCampaignMenu(screen);
-    const archive = screen.container.querySelector('[aria-label="Archive Renamed campaign"], [aria-label="Archive Second campaign"]') as HTMLButtonElement;
-    expect(archive).toBeTruthy();
+    const archive = await vi.waitFor(() => {
+      const el = screen.container.querySelector('[aria-label="Archive Renamed campaign"]') as HTMLButtonElement | null;
+      if (!el) throw new Error('renamed campaign archive control not rendered yet');
+      return el;
+    });
     await userEvent.click(archive);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Campaign archived');
   });

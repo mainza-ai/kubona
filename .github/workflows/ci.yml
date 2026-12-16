@@ -470,6 +470,7 @@ jobs:
           # fail-closed 503 path.
           KUBONA_BRIDGE_TOKEN: ci-bridge-token
           KUBONA_COMMIT: ${{ github.sha }}
+          KUBONA_BUILT_AT: ${{ github.run_started_at }}
           # CI smoke deliberately exercises the explicit plaintext-backup
           # waiver; production/local deployments use an age recipient.
           KUBONA_BACKUP_PLAINTEXT_ACK: "1"

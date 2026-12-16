@@ -6,7 +6,7 @@ import {
   fetchCryptoPolicyPosture,
   type CryptoAuditReportsResponse,
   type CryptoPolicyPosture,
-} from '@/lib/api';
+} from '@/domain/cryptoAudit';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 
