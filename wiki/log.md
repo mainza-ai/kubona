@@ -8286,3 +8286,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | keyring HMAC + Python operator key custody
 - Completed keyring custody: lease/import HMAC-SHA256 keys (add-hmac) and Python operator/reviewer Ed25519 keys resolve live from sealed file/OpenBao/env-ref keyring records with public-key checks, verify-only rotation sets, and fail-closed errors; PQC-EXTRA-03 marked DONE.
+
+## [2026-12-16] decision | CSP style-src tightened
+- Console CSP `style-src` is now `'self'` only; React inline style attributes are confined to explicit `style-src-attr 'unsafe-inline'`, removing `style-src 'unsafe-inline'` while keeping existing UI rendering.

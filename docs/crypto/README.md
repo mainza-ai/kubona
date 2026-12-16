@@ -181,7 +181,9 @@ there is no silent fallback to env seeds.
   `KUBONA_ALLOW_STATIC_API_TOKEN=1` is set as explicit break-glass; prefer
   session login or opaque `kbt_` agent tokens.
 - Console CSP now uses a per-request script nonce (`src/proxy.ts`); script
-  `unsafe-inline` and the stale `ws/wss` connect source are removed.
+  `unsafe-inline` and the stale `ws/wss` connect source are removed;
+  `style-src` is self-only and React `style={{...}}` attributes are confined
+  to the narrower `style-src-attr 'unsafe-inline'` directive.
 - Machine-readable policy pack: `scripts/crypto-policy-pack.py --check`
   (tracked `platform/contracts/crypto-policy.v1.json`). CBOM now tracks 40
   cryptographic assets including ML-DSA-65, SLH-DSA and HKDF-SHA384.

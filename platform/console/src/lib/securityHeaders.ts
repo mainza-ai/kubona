@@ -12,9 +12,11 @@ export const HSTS_HEADER_VALUE = 'max-age=31536000; includeSubDomains';
  *
  * script-src no longer allows 'unsafe-inline': Next injects the nonce from
  * the request CSP header into its own boot scripts, and the one custom inline
- * script in layout.tsx reads the same `x-nonce` request header. style-src
- * keeps 'unsafe-inline' because React style={{...}} attributes are not
- * covered by nonces (migrating every inline style is tracked separately).
+ * script in layout.tsx reads the same `x-nonce` request header. style-src is
+ * self-only (no unsafe-inline): React style={{...}} attributes are allowed
+ * only through the narrower style-src-attr directive, so inline <style>
+ * elements/strings cannot inject CSS. Migrating remaining React style attrs
+ * to utility classes is a visual-maintenance follow-up, not a CSP hole.
  */
 export function buildCsp(nonce: string): string {
   const cleanNonce = (nonce || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
@@ -23,7 +25,8 @@ export function buildCsp(nonce: string): string {
     "default-src 'self'",
     `script-src 'self' 'nonce-${cleanNonce}' 'strict-dynamic'`,
     "worker-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
+    "style-src 'self'",
+    "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "frame-src 'self' blob:",
