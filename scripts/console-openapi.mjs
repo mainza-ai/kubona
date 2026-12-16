@@ -15,21 +15,42 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONSOLE = path.join(ROOT, 'platform', 'console');
 const INVENTORY = path.join(ROOT, 'platform', 'contracts', 'console-contract-inventory.json');
 const CONTRACT = path.join(CONSOLE, 'src', 'lib', 'responseContract.ts');
+const READINESS_CONTRACT = path.join(CONSOLE, 'src', 'lib', 'readinessContracts.ts');
 const OUT = path.join(ROOT, 'platform', 'contracts', 'console-openapi.json');
 const TS_OUT = path.join(CONSOLE, 'src', 'lib', 'generated', 'openapi.ts');
 const require = createRequire(path.join(CONSOLE, 'package.json'));
 const ts = require('typescript');
 
-function loadSchemas() {
-  const source = fs.readFileSync(CONTRACT, 'utf8');
+function loadTsModule(file, deps = {}) {
+  const source = fs.readFileSync(file, 'utf8');
   const js = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const mod = { exports: {} };
+  const localRequire = (id) => (id in deps ? deps[id] : require(id));
   const fn = new Function('exports', 'require', 'module', '__filename', '__dirname', js);
-  fn(mod.exports, require, mod, CONTRACT, path.dirname(CONTRACT));
-  if (!mod.exports.RESPONSE_SCHEMAS) throw new Error('RESPONSE_SCHEMAS missing');
-  return mod.exports.RESPONSE_SCHEMAS;
+  fn(mod.exports, localRequire, mod, file, path.dirname(file));
+  return mod.exports;
+}
+
+function loadSchemas() {
+  const base = loadTsModule(CONTRACT);
+  if (!base.RESPONSE_SCHEMAS) throw new Error('RESPONSE_SCHEMAS missing');
+  const readiness = loadTsModule(READINESS_CONTRACT, { './responseContract': base });
+  if (!readiness.READINESS_SCHEMAS) throw new Error('READINESS_SCHEMAS missing');
+  // Keep the historical component order (lazy readiness schemas were
+  // originally adjacent to ops.science) so regenerating is diff-stable.
+  const ordered = {};
+  let inserted = false;
+  for (const [name, schema] of Object.entries(base.RESPONSE_SCHEMAS)) {
+    if (name === 'ops.science' && !inserted) {
+      Object.assign(ordered, readiness.READINESS_SCHEMAS);
+      inserted = true;
+    }
+    ordered[name] = schema;
+  }
+  if (!inserted) Object.assign(ordered, readiness.READINESS_SCHEMAS);
+  return ordered;
 }
 
 function toJsonSchema(schema) {

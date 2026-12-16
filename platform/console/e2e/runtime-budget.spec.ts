@@ -24,7 +24,9 @@ test('dense workbench stays inside the static transfer and DOM ceiling', async (
   });
   await mockApi(page);
   await page.goto('/');
-  await expect(page.getByTestId('workbench')).toBeVisible();
+  const workbench = page.locator('[data-testid="workbench"]:visible');
+  await expect(workbench).toHaveCount(1);
+  await expect(workbench).toBeVisible();
   await page.waitForTimeout(750);
 
   const measured = await page.evaluate(() => {
@@ -88,7 +90,9 @@ test('dense workbench stays inside the static transfer and DOM ceiling', async (
 test('normal boot stays inside the all-resource transfer ceiling', async ({ page }) => {
   await mockApi(page, { loops: 8, jobs: 8, obligations: 4 });
   await page.goto('/');
-  await expect(page.getByTestId('workbench')).toBeVisible();
+  const workbench = page.locator('[data-testid="workbench"]:visible');
+  await expect(workbench).toHaveCount(1);
+  await expect(workbench).toBeVisible();
   await page.waitForTimeout(500);
   const measured = await page.evaluate(() => {
     const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
