@@ -8292,3 +8292,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | browser spend-mandate dual signatures + tracker cleanup
 - Browser custody spend mandates now include optional dual Ed25519+ML-DSA-65 metadata; tracker rows LB-P0-06/LB-P1-08/LB-P2-01 closed as DONE with remaining residuals accurately mapped to PQC-EXTRA rows.
+
+## [2026-12-16] cleanup | docs index dated records separated
+- `docs/README.md` separates evergreen operator/runtime guides from a labelled dated verification/historical records section; all retained dated links preserved and lint clean.
