@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:9da57830-01de-5666-b075-ccacbfb5d73b",
+  "serialNumber": "urn:uuid:51aac5bb-e370-5409-b772-52382aadcbb8",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "3c351626ce80",
+      "version": "646ab5bd4a2d",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:3c351626ce807f2e9076d9ad2068dcc8117cb5607503a4b23f4eedd67f132aa1"
+        "value": "sha256:646ab5bd4a2d10773cb12ddcac44a9ccc0fb62870e046f6e0b04086ac8b50cf8"
       },
       {
         "name": "kubona:method",
@@ -881,7 +881,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-slh-dsa",
       "name": "SLH-DSA-SHA2-128s",
-      "description": "FIPS 205 hash-based signature used for release manifests (scripts/pqc-sign-release.py + release.yml), manuscript/RO-Crate archival exports (pkg/archivalsign, kubonad manuscript-export --mldsa-key --slhdsa-key, archive-verify), and transparency checkpoint co-signatures (kubonad transparency --slhdsa-key/--slhdsa-pub).",
+      "description": "FIPS 205 hash-based signature used for release manifests (scripts/pqc-sign-release.py + release.yml), manuscript/RO-Crate archival exports (pkg/archivalsign, kubonad manuscript-export --mldsa-key --slhdsa-key, archive-verify; HTTP RO-Crate/deposit ZIP sidecars under KUBONA_ARCHIVAL_*), and transparency checkpoint co-signatures (kubonad transparency --slhdsa-key/--slhdsa-pub).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -949,7 +949,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "ML-DSA-65 + SLH-DSA-SHA2-128s co-signatures cover releases, manuscript/RO-Crate archival manifests (offline archive-verify), and Merkle transparency checkpoints (optional schema-35 slhdsa_cosig_json; legacy dual checkpoints remain verifiable); image cosign remains classical ECDSA."
+          "value": "ML-DSA-65 + SLH-DSA-SHA2-128s co-signatures cover releases, CLI + HTTP manuscript/RO-Crate/deposit archive manifests (offline archive-verify), and Merkle transparency checkpoints (optional schema-35 slhdsa_cosig_json; legacy dual checkpoints remain verifiable); image cosign remains classical ECDSA."
         }
       ]
     },
@@ -1733,7 +1733,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Browser custody holds Ed25519 + ML-DSA-65 keys with recovery v2; mandate/admin action/grant/run-allowance/discovery-claim/manuscript sign flows emit dual signatures when custody has an ML key; login challenge remains Ed25519-only (identity lookup is Ed25519). CSP uses per-request script nonce, self-only style-src, and narrower style-src-attr unsafe-inline for React style attributes (PQC-EXTRA-10)."
+          "value": "Browser custody holds Ed25519 + ML-DSA-65 keys with recovery v2; login challenge, spend mandate, admin action, grant, run-allowance, discovery-claim and manuscript sign flows emit dual signatures when custody has an ML key (legacy Ed25519-only login/mandate/recovery remain readable by design). CSP uses per-request script nonce, self-only style-src, and narrower style-src-attr unsafe-inline for React style attributes."
         }
       ]
     },

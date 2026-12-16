@@ -40,10 +40,31 @@ let sessionKeyPair: { secretKey: Uint8Array; publicKey: Uint8Array } | null = nu
 /** Production path: non-extractable WebCrypto custody (Q-56 C5). */
 export async function signLoginChallengeWithCustody(
   nonce: string
-): Promise<{ pubkey_hex: string; signature_hex: string }> {
+): Promise<{
+  pubkey_hex: string;
+  signature_hex: string;
+  alg?: string[];
+  kid?: string;
+  mldsa_pubkey_hex?: string;
+  dual_signature?: unknown;
+}> {
   const msg = new TextEncoder().encode(`kubona-auth/v1 login ${nonce}`);
   const { publicKeyHex, signature } = await signWithCustody(msg);
-  return { pubkey_hex: publicKeyHex, signature_hex: bytesToHex(signature) };
+  const base = { pubkey_hex: publicKeyHex, signature_hex: bytesToHex(signature) };
+  let dual: Awaited<ReturnType<typeof signDualWithCustody>> = null;
+  try {
+    dual = await signDualWithCustody(msg, 'kubona:auth-login-v1');
+  } catch {
+    dual = null;
+  }
+  if (!dual) return base;
+  return {
+    ...base,
+    alg: ['Ed25519', 'ML-DSA-65'],
+    kid: dual.kid,
+    mldsa_pubkey_hex: dual.mlDsaPublicKeyHex.toLowerCase(),
+    dual_signature: dual.dual_signature,
+  };
 }
 
 export function signLoginChallenge(

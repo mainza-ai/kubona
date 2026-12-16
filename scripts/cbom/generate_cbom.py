@@ -303,7 +303,7 @@ ALGORITHMS = [
     dict(
         ref="crypto-alg-slh-dsa",
         name="SLH-DSA-SHA2-128s",
-        description="FIPS 205 hash-based signature used for release manifests (scripts/pqc-sign-release.py + release.yml), manuscript/RO-Crate archival exports (pkg/archivalsign, kubonad manuscript-export --mldsa-key --slhdsa-key, archive-verify), and transparency checkpoint co-signatures (kubonad transparency --slhdsa-key/--slhdsa-pub).",
+        description="FIPS 205 hash-based signature used for release manifests (scripts/pqc-sign-release.py + release.yml), manuscript/RO-Crate archival exports (pkg/archivalsign, kubonad manuscript-export --mldsa-key --slhdsa-key, archive-verify; HTTP RO-Crate/deposit ZIP sidecars under KUBONA_ARCHIVAL_*), and transparency checkpoint co-signatures (kubonad transparency --slhdsa-key/--slhdsa-pub).",
         alg=dict(primitive="signature", algorithmFamily="SLH-DSA",
                  parameterSetIdentifier="SLH-DSA-SHA2-128s",
                  cryptoFunctions=["keygen", "sign", "verify"],
@@ -322,7 +322,7 @@ ALGORITHMS = [
         ],
         props={"kubona:quantumStatus": "quantum-resistant",
                "kubona:deploymentStatus": "release-and-archive-and-checkpoints",
-               "kubona:note": "ML-DSA-65 + SLH-DSA-SHA2-128s co-signatures cover releases, manuscript/RO-Crate archival manifests (offline archive-verify), and Merkle transparency checkpoints (optional schema-35 slhdsa_cosig_json; legacy dual checkpoints remain verifiable); image cosign remains classical ECDSA."},
+               "kubona:note": "ML-DSA-65 + SLH-DSA-SHA2-128s co-signatures cover releases, CLI + HTTP manuscript/RO-Crate/deposit archive manifests (offline archive-verify), and Merkle transparency checkpoints (optional schema-35 slhdsa_cosig_json; legacy dual checkpoints remain verifiable); image cosign remains classical ECDSA."},
     ),
     dict(
         ref="crypto-alg-hkdf-sha384",
@@ -571,7 +571,7 @@ MATERIALS = [
             "platform/core/pkg/api/auth_session.go:285",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Browser custody holds Ed25519 + ML-DSA-65 keys with recovery v2; mandate/admin action/grant/run-allowance/discovery-claim/manuscript sign flows emit dual signatures when custody has an ML key; login challenge remains Ed25519-only (identity lookup is Ed25519). CSP uses per-request script nonce, self-only style-src, and narrower style-src-attr unsafe-inline for React style attributes (PQC-EXTRA-10)."},
+               "kubona:note": "Browser custody holds Ed25519 + ML-DSA-65 keys with recovery v2; login challenge, spend mandate, admin action, grant, run-allowance, discovery-claim and manuscript sign flows emit dual signatures when custody has an ML key (legacy Ed25519-only login/mandate/recovery remain readable by design). CSP uses per-request script nonce, self-only style-src, and narrower style-src-attr unsafe-inline for React style attributes."},
     ),
     dict(
         ref="crypto-material-tenant-member-key",

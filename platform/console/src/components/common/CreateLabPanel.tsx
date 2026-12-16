@@ -47,7 +47,7 @@ export function CreateLabPanel({ onCreated }: { onCreated: () => void }) {
         const ch = await authChallenge();
         if (ch && !('error' in ch) && ch.nonce) {
           const signed = await signLoginChallengeWithCustody(ch.nonce);
-          const loggedIn = await authLogin(labId, signed.pubkey_hex, ch.nonce, signed.signature_hex);
+          const loggedIn = await authLogin(labId, signed.pubkey_hex, ch.nonce, signed.signature_hex, signed);
           if (loggedIn && !('error' in loggedIn)) {
             autoSignedIn = true;
           }

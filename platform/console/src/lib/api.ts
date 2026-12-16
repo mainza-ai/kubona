@@ -4625,11 +4625,18 @@ export async function authLogin(
   tenantId: string,
   pubkeyHex: string,
   nonce: string,
-  signatureHex: string
+  signatureHex: string,
+  dual?: { alg?: string[]; kid?: string; mldsa_pubkey_hex?: string; dual_signature?: unknown },
 ): Promise<{ ok: true; tenant_id: string; pubkey_fp: string } | { error: string } | null> {
   try {
     const data = (await requestOperation('authLogin', {
-      body: { tenant_id: tenantId, pubkey_hex: pubkeyHex, nonce, signature_hex: signatureHex },
+      body: {
+        tenant_id: tenantId, pubkey_hex: pubkeyHex, nonce, signature_hex: signatureHex,
+        ...(dual?.dual_signature ? {
+          alg: dual.alg, kid: dual.kid, mldsa_pubkey_hex: dual.mldsa_pubkey_hex,
+          dual_signature: dual.dual_signature,
+        } : {}),
+      },
     })) as unknown as { ok: true; tenant_id: string; pubkey_fp: string };
     authenticatedSession = true;
     setAuthPhase('authenticated');

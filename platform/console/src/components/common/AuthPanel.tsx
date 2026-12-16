@@ -173,9 +173,9 @@ export function AuthPanel({ labs }: { labs: Lab[] }) {
         setNotice(`challenge refused: ${ch.error}`);
         return;
       }
-      const { pubkey_hex, signature_hex } = await signLoginChallengeWithCustody(ch.nonce);
-      setBrowserKey(pubkey_hex);
-      const res = await authLogin(tenantId, pubkey_hex, ch.nonce, signature_hex);
+      const signed = await signLoginChallengeWithCustody(ch.nonce);
+      setBrowserKey(signed.pubkey_hex);
+      const res = await authLogin(tenantId, signed.pubkey_hex, ch.nonce, signed.signature_hex, signed);
       if (res === null) {
         setNotice('backend unreachable — nothing changed.');
       } else if ('error' in res) {

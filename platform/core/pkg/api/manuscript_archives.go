@@ -57,56 +57,26 @@ func archiveEpochTime(ms *ledger.Manuscript) time.Time {
 }
 
 func (s *Server) serveROCrateZIP(w http.ResponseWriter, sessionID string, ms *ledger.Manuscript, roCrate, provJSON, credit map[string]any) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
 	modTime := archiveEpochTime(ms)
-
-	writeZipEntry := func(name string, data []byte) error {
-		hdr := &zip.FileHeader{
-			Name:     strings.TrimPrefix(name, "/"),
-			Method:   zip.Deflate,
-			Modified: modTime,
-		}
-		fw, err := zw.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
-		_, err = fw.Write(data)
-		return err
-	}
-
-	writeOrFail := func(name string, data []byte) bool {
-		if err := writeZipEntry(name, data); err != nil {
-			WriteAPIError(w, "internal", fmt.Sprintf("RO-Crate ZIP write failed (%s): %v", name, err), nil)
-			return false
-		}
-		return true
-	}
-
+	files := map[string][]byte{}
 	rawRC, err := json.MarshalIndent(roCrate, "", "  ")
 	if err != nil {
 		WriteAPIError(w, "internal", "RO-Crate metadata marshal failed: "+err.Error(), nil)
 		return
 	}
-	if !writeOrFail("ro-crate-metadata.json", rawRC) {
-		return
-	}
+	files["ro-crate-metadata.json"] = rawRC
 	rawProv, err := json.MarshalIndent(provJSON, "", "  ")
 	if err != nil {
 		WriteAPIError(w, "internal", "PROV-JSON marshal failed: "+err.Error(), nil)
 		return
 	}
-	if !writeOrFail("prov.json", rawProv) {
-		return
-	}
+	files["prov.json"] = rawProv
 	rawCred, err := json.MarshalIndent(credit, "", "  ")
 	if err != nil {
 		WriteAPIError(w, "internal", "CRediT marshal failed: "+err.Error(), nil)
 		return
 	}
-	if !writeOrFail("credit.json", rawCred) {
-		return
-	}
+	files["credit.json"] = rawCred
 	names := make([]string, 0, len(ms.Artifacts))
 	for _, a := range ms.Artifacts {
 		if a.Name != "" {
@@ -120,7 +90,28 @@ func (s *Server) serveROCrateZIP(w http.ResponseWriter, sessionID string, ms *le
 			WriteAPIError(w, "internal", fmt.Sprintf("RO-Crate artifact read failed (%s): %v", name, err), nil)
 			return
 		}
-		if !writeOrFail("artifacts/"+strings.TrimPrefix(name, "/"), raw) {
+		files["artifacts/"+strings.TrimPrefix(name, "/")] = raw
+	}
+	if err := s.signArchiveFiles(files); err != nil {
+		WriteAPIError(w, "internal", "RO-Crate archival signing failed: "+err.Error(), nil)
+		return
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	names = make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		hdr := &zip.FileHeader{Name: strings.TrimPrefix(name, "/"), Method: zip.Deflate, Modified: modTime}
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			WriteAPIError(w, "internal", fmt.Sprintf("RO-Crate ZIP write failed (%s): %v", name, err), nil)
+			return
+		}
+		if _, err := fw.Write(files[name]); err != nil {
+			WriteAPIError(w, "internal", fmt.Sprintf("RO-Crate ZIP write failed (%s): %v", name, err), nil)
 			return
 		}
 	}
@@ -310,17 +301,11 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 	if !s.requirePublicationGate(w, sessionID, ms, bundleTrack, "deposit bundle") {
 		return
 	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
 	modTime := archiveEpochTime(ms)
+	files := map[string][]byte{}
 	writeEntry := func(name string, data []byte) error {
-		hdr := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: modTime}
-		fw, err := zw.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
-		_, err = fw.Write(data)
-		return err
+		files[name] = data
+		return nil
 	}
 	zenodoMeta := buildZenodoMetadata(ms, bundleTrack)
 	zRaw, err := json.MarshalIndent(zenodoMeta, "", "  ")
@@ -418,6 +403,29 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 		}
 		if err := writeEntry("ro-crate-metadata.json", raw); err != nil {
 			WriteAPIError(w, "internal", "deposit bundle write failed (ro-crate-metadata.json): "+err.Error(), nil)
+			return
+		}
+	}
+	if err := s.signArchiveFiles(files); err != nil {
+		WriteAPIError(w, "internal", "deposit bundle archival signing failed: "+err.Error(), nil)
+		return
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	entryNames := make([]string, 0, len(files))
+	for name := range files {
+		entryNames = append(entryNames, name)
+	}
+	sort.Strings(entryNames)
+	for _, name := range entryNames {
+		hdr := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: modTime}
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			WriteAPIError(w, "internal", "deposit bundle ZIP failed: "+err.Error(), nil)
+			return
+		}
+		if _, err := fw.Write(files[name]); err != nil {
+			WriteAPIError(w, "internal", "deposit bundle ZIP failed: "+err.Error(), nil)
 			return
 		}
 	}

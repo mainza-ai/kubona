@@ -85,6 +85,14 @@ kubonad transparency --db /abs/kubona.db --anchor-check /secure/checkpoint.json 
 Legacy checkpoint anchors without the optional SLH-DSA co-signature still
 verify; pinning `--slhdsa-pub` requires the co-signature and matching key.
 
+HTTP RO-Crate ZIP and Zenodo deposit bundle endpoints include the same
+`archive-manifest.json` + `archive-signatures.json` sidecar when both
+`KUBONA_ARCHIVAL_MLDSA_KEY` and `KUBONA_ARCHIVAL_SLHDSA_KEY` (0600 PEM paths)
+are configured (`KUBONA_ARCHIVAL_KID` optional); configuring only one key
+fails closed (`500`) rather than silently returning an unsigned archive.
+Verify the emitted ZIP offline with `kubonad archive-verify --dir <extracted>
+--mldsa-pub ... --slhdsa-pub ...`.
+
 ## Notes
 
 - The release workflow only runs on tags. The regular push/PR gate still

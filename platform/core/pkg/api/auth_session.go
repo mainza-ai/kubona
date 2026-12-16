@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
 
@@ -271,10 +272,16 @@ func loginChallengeMessage(nonce string) string {
 	return loginMessagePrefix + nonce
 }
 
+func loginChallengeDualDomain(mlPubHex string) string {
+	return "kubona:auth-login-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
 // verifyLoginSignature checks an Ed25519 signature over the exact login
-// challenge message. Shape errors name the field; content errors never
-// distinguish malformed from mismatched (both are just "bad signature").
-func verifyLoginSignature(pubkeyHex, nonce, sigHex string) error {
+// challenge message plus optional dual Ed25519+ML-DSA-65 metadata. Legacy
+// Ed25519-only logins stay valid; any dual metadata present must be complete
+// and both signatures must verify. Shape errors never distinguish malformed
+// from mismatched (both are just "bad signature").
+func verifyLoginSignature(pubkeyHex, nonce, sigHex string, alg []string, kid, mlPubHex string, dual *kcrypto.SignatureEnvelope) error {
 	pubBytes, err := hex.DecodeString(strings.TrimSpace(pubkeyHex))
 	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
 		return fmt.Errorf("bad signature")
@@ -283,7 +290,26 @@ func verifyLoginSignature(pubkeyHex, nonce, sigHex string) error {
 	if err != nil || len(sigBytes) != ed25519.SignatureSize {
 		return fmt.Errorf("bad signature")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), []byte(loginChallengeMessage(nonce)), sigBytes) {
+	msg := []byte(loginChallengeMessage(nonce))
+	if !ed25519.Verify(ed25519.PublicKey(pubBytes), msg, sigBytes) {
+		return fmt.Errorf("bad signature")
+	}
+	hasDual := len(alg) > 0 || strings.TrimSpace(kid) != "" || strings.TrimSpace(mlPubHex) != "" || dual != nil
+	if !hasDual {
+		return nil
+	}
+	if len(alg) != 2 || alg[0] != kcrypto.AlgEd25519 || alg[1] != kcrypto.AlgMLDSA65 ||
+		strings.TrimSpace(kid) == "" || strings.TrimSpace(mlPubHex) == "" || dual == nil {
+		return fmt.Errorf("bad signature")
+	}
+	mlPub, merr := kcrypto.HexDecode(mlPubHex)
+	if merr != nil || len(mlPub) == 0 {
+		return fmt.Errorf("bad signature")
+	}
+	if dual.Domain != loginChallengeDualDomain(mlPubHex) || dual.Kid != kid {
+		return fmt.Errorf("bad signature")
+	}
+	if derr := kcrypto.VerifyDualEnvelopeRaw(dual, msg, pubBytes, mlPub); derr != nil {
 		return fmt.Errorf("bad signature")
 	}
 	return nil
@@ -490,10 +516,14 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		TenantID  string `json:"tenant_id"`
-		PubkeyHex string `json:"pubkey_hex"`
-		Nonce     string `json:"nonce"`
-		Signature string `json:"signature_hex"`
+		TenantID       string                     `json:"tenant_id"`
+		PubkeyHex      string                     `json:"pubkey_hex"`
+		Nonce          string                     `json:"nonce"`
+		Signature      string                     `json:"signature_hex"`
+		Alg            []string                   `json:"alg,omitempty"`
+		Kid            string                     `json:"kid,omitempty"`
+		MLDSAPubkeyHex string                     `json:"mldsa_pubkey_hex,omitempty"`
+		DualSignature  *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteAPIError(w, "bad_request", "login requires {tenant_id, pubkey_hex, nonce, signature_hex}", nil)
@@ -521,7 +551,8 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		role = mem.Role
 	}
-	if err := verifyLoginSignature(strings.TrimSpace(req.PubkeyHex), strings.TrimSpace(req.Nonce), strings.TrimSpace(req.Signature)); err != nil {
+	if err := verifyLoginSignature(strings.TrimSpace(req.PubkeyHex), strings.TrimSpace(req.Nonce), strings.TrimSpace(req.Signature),
+		req.Alg, strings.TrimSpace(req.Kid), strings.TrimSpace(req.MLDSAPubkeyHex), req.DualSignature); err != nil {
 		s.auditAuth("auth_login_refused", t.ID, adminFingerprint(req.PubkeyHex), "bad signature: "+err.Error())
 		WriteAPIError(w, "unauthorized", "bad signature: sign the challenge message exactly", nil)
 		return

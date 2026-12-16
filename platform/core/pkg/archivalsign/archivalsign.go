@@ -333,6 +333,38 @@ func BuildManifest(dir string, exclude ...string) ([]byte, *Manifest, error) {
 	return append(raw, '\n'), m, nil
 }
 
+// BuildManifestFiles returns canonical manifest bytes for an in-memory
+// archive map (HTTP ZIP exports). Names must be relative slash paths with no
+// traversal; excluded names are omitted from the manifest.
+func BuildManifestFiles(files map[string][]byte, exclude ...string) ([]byte, *Manifest, error) {
+	if len(files) == 0 {
+		return nil, nil, fmt.Errorf("archivalsign: archive has no files")
+	}
+	skip := map[string]bool{}
+	for _, e := range exclude {
+		skip[e] = true
+	}
+	m := &Manifest{V: ManifestVer, Type: ManifestType, Files: []ManifestFile{}}
+	for name, data := range files {
+		if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") ||
+			strings.Contains(name, "..") || filepath.IsAbs(name) {
+			return nil, nil, fmt.Errorf("archivalsign: unsafe archive path %q", name)
+		}
+		if skip[name] {
+			continue
+		}
+		m.Files = append(m.Files, ManifestFile{
+			Path: name, SHA256: hex.EncodeToString(sha256Sum(data)), Size: int64(len(data)),
+		})
+	}
+	sortManifestFiles(m.Files)
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(raw, '\n'), m, nil
+}
+
 // VerifyManifest checks dir against manifest bytes and rejects traversal,
 // duplicates, hash/size mismatches, and missing files. Extra files not in the
 // manifest are tolerated as long as the manifest itself verifies, but every

@@ -130,6 +130,9 @@ there is no silent fallback to env seeds.
   writes `archive-manifest.json` (sorted relative paths + SHA-256 + size) and
   `archive-signatures.json`; verify offline with
   `kubonad archive-verify --dir DIR [--mldsa-pub FILE --slhdsa-pub FILE]`.
+  HTTP RO-Crate ZIP and Zenodo deposit bundle responses include the same
+  manifest/signature sidecar when both `KUBONA_ARCHIVAL_MLDSA_KEY` and
+  `KUBONA_ARCHIVAL_SLHDSA_KEY` are configured (one key alone fails closed).
 - `kubonad transparency --checkpoint --slhdsa-key FILE [--anchor-out FILE]`
   attaches an SLH-DSA co-signature to the canonical checkpoint payload
   (persisted in schema-35 `slhdsa_cosig_json`); `--anchor-check --slhdsa-pub FILE`
