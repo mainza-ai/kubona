@@ -46,25 +46,41 @@ if [ -f "${source}.sha256" ]; then
   echo "backup-restore-check: sha256 verified ($actual)"
 fi
 
-# Encrypted artifacts need the private age key; restoring ciphertext as a
-# SQLite file would fail confusingly. Refuse with the remedy instead.
+# Encrypted artifacts need their private key; restoring ciphertext as a
+# SQLite file would fail confusingly. Support both the preferred hybrid
+# envelope (.kbenv) and legacy age (.age), refusing with the remedy when the
+# matching key env var is absent.
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
 case "$source" in
-  *.age)
-    if ! command -v age >/dev/null 2>&1 || [ -z "${KUBONA_AGE_IDENTITY:-}" ]; then
-      echo "backup-restore-check: newest artifact is encrypted ($source)." >&2
-      echo "  Decrypt first: age -d -i \"\$KUBONA_AGE_IDENTITY\" -o /tmp/kubona.db \"$source\"" >&2
+  *.kbenv)
+    if [ -z "${KUBONA_BACKUP_ENVELOPE_KEY:-}" ]; then
+      echo "backup-restore-check: newest artifact is a hybrid envelope ($source)." >&2
+      echo "  Set KUBONA_BACKUP_ENVELOPE_KEY=/path/to/sealed-private-key.json (0600), or decrypt first:" >&2
+      echo "  kubonad envelope decrypt --in \"$source\" --out /tmp/kubona.db --key-file KEY" >&2
       echo "  then run: $0 <directory containing the decrypted .db>" >&2
       exit 1
     fi
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
+    if [ ! -f "$KUBONA_BACKUP_ENVELOPE_KEY" ]; then
+      echo "backup-restore-check: KUBONA_BACKUP_ENVELOPE_KEY is not a readable file: $KUBONA_BACKUP_ENVELOPE_KEY" >&2
+      exit 1
+    fi
+    decrypted="$scratch/decrypted.db"
+    "$kubonad" envelope decrypt --in "$source" --out "$decrypted" \
+      --key-file "$KUBONA_BACKUP_ENVELOPE_KEY"
+    source="$decrypted"
+    ;;
+  *.age)
+    if ! command -v age >/dev/null 2>&1 || [ -z "${KUBONA_AGE_IDENTITY:-}" ]; then
+      echo "backup-restore-check: newest artifact is age-encrypted ($source)." >&2
+      echo "  Set KUBONA_AGE_IDENTITY=/path/to/age-identity, or decrypt first:" >&2
+      echo "  age -d -i \"\$KUBONA_AGE_IDENTITY\" -o /tmp/kubona.db \"$source\"" >&2
+      echo "  then run: $0 <directory containing the decrypted .db>" >&2
+      exit 1
+    fi
     decrypted="$scratch/decrypted.db"
     age -d -i "$KUBONA_AGE_IDENTITY" -o "$decrypted" "$source"
     source="$decrypted"
-    ;;
-  *)
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
     ;;
 esac
 

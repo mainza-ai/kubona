@@ -150,7 +150,15 @@ kubonad envelope decrypt --in /backups/kubona.db.backup-<ts>.kbenv \
   --out /scratch/kubona.db --key-file /secure/backup-1.key.json
 kubonad backup-status --dir /backups --verify-decrypt \
   --envelope-key-file /secure/backup-1.key.json
+KUBONA_BACKUP_ENVELOPE_KEY=/secure/backup-1.key.json \
+  scripts/backup-restore-check.sh /backups
 ```
+
+`backup-restore-check.sh` decrypts `.kbenv` with
+`KUBONA_BACKUP_ENVELOPE_KEY` and legacy `.age` with `KUBONA_AGE_IDENTITY`
+before running `kubonad verify`, `restore --apply`, and verifying the restored
+chain. The private key stays off-host (mounted read-only for the drill); never
+copy it into the state or backup volumes.
 
 Migrating an existing live backup loop: generate the hybrid key/recipients
 off-host, set `KUBONA_BACKUP_HYBRID_RECIPIENTS` (and
