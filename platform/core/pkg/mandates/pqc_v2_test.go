@@ -1,8 +1,11 @@
 package mandates
 
 import (
+	"encoding/json"
 	"errors"
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -142,4 +145,43 @@ func hexBytes(b []byte) string {
 		out[i*2+1] = hexdigits[x&0x0f]
 	}
 	return string(out)
+}
+
+func TestHybridSpendMandateV2VerifiesPythonCrossLanguageFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "pqc_v2_python.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		Hybrid        HybridSpendMandate `json:"hybrid"`
+		X25519SeedHex string             `json:"x25519_seed_hex"`
+		MLKEMSeedHex  string             `json:"mlkem_seed_hex"`
+		RecipientKid  string             `json:"recipient_kid"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	xseed, err := kcrypto.HexDecode(fx.X25519SeedHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mlseed, err := kcrypto.HexDecode(fx.MLKEMSeedHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := kcrypto.ParseRecipientKey(fx.RecipientKid, xseed, mlseed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient, err := NewHybridRecipientFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dual, err := recipient.OpenMandateV2(&fx.Hybrid, "lab-py", "job-py-v2", 5.0)
+	if err != nil {
+		t.Fatalf("python-signed v2 hybrid mandate must verify in Go: %v", err)
+	}
+	if dual.Mandate.TenantID != "lab-py" || dual.Mandate.MaxBudgetUSD != 20.0 || dual.Kid == "" {
+		t.Fatalf("unexpected verified mandate: %+v", dual)
+	}
 }
