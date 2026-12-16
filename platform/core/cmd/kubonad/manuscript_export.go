@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mainza-ai/kubona/core/pkg/archivalsign"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 	"github.com/mainza-ai/kubona/core/pkg/prov"
@@ -33,6 +34,9 @@ func runManuscriptExport(args []string) int {
 	outDir := fs.String("out", "", "output directory (absolute)")
 	onlyID := fs.String("id", "", "export one manuscript id (optional)")
 	pqcKeyPath := fs.String("pqc-key-path", "", "hybrid recipient key file for encrypted artifacts (default KUBONA_PQC_KEY_PATH or adjacent pqc_recipient_key.bin)")
+	mldsaKey := fs.String("mldsa-key", "", "ML-DSA-65 private key PEM for archival manifest co-signature (optional; requires --slhdsa-key)")
+	slhdsaKey := fs.String("slhdsa-key", "", "SLH-DSA-SHA2-128s private key PEM for archival manifest co-signature (optional; requires --mldsa-key)")
+	archivalKid := fs.String("archival-kid", "manuscript-archive", "kid recorded in the archive signature bundle")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -115,6 +119,36 @@ func runManuscriptExport(args []string) int {
 			fmt.Fprintf(os.Stderr, "error: export %s: %v\n", id, err)
 			return 1
 		}
+	}
+	if *mldsaKey != "" || *slhdsaKey != "" {
+		if *mldsaKey == "" || *slhdsaKey == "" {
+			fmt.Fprintln(os.Stderr, "error: archival signing requires both --mldsa-key and --slhdsa-key")
+			return 1
+		}
+		manifestBytes, _, err := archivalsign.BuildManifest(*outDir, "archive-manifest.json", "archive-signatures.json")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error: build archive manifest:", err)
+			return 1
+		}
+		if err := os.WriteFile(filepath.Join(*outDir, "archive-manifest.json"), manifestBytes, 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, "error: write archive manifest:", err)
+			return 1
+		}
+		bundle, err := archivalsign.SignBundle(manifestBytes, *archivalKid, *mldsaKey, *slhdsaKey)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error: sign archive manifest:", err)
+			return 1
+		}
+		raw, err := json.MarshalIndent(bundle, "", "  ")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error: encode archive signatures:", err)
+			return 1
+		}
+		if err := os.WriteFile(filepath.Join(*outDir, "archive-signatures.json"), append(raw, '\n'), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, "error: write archive signatures:", err)
+			return 1
+		}
+		fmt.Printf("manuscript-export: archival signatures -> %s\n", filepath.Join(*outDir, "archive-signatures.json"))
 	}
 	fmt.Printf("manuscript-export: %d manuscript(s) -> %s\n", len(ids), *outDir)
 	return 0

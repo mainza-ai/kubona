@@ -82,7 +82,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > **193** routes, **221** OpenAPI paths / **264** operations, **55** Go packages
 > / **1,445** Go tests, **252** Python test files, **227** console test files /
 > **1,267** cases, **36** Rust tests, **8** MCP servers / **64** tools, **208**
-> wiki pages; ledger schema **34**. Full record:
+> wiki pages; ledger schema **35**. Full record:
 > [[production-completion-and-live-audit-2026-12-13]].
 >
 > ⚑ Update (2026-12-14, `151f6710`): two major verification and hardening milestones
@@ -106,7 +106,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > problem across every hardware modality. Current counts live in `docs/repo-counts.md`
 > (197 routes, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 tests, 254
 > Python + 10 bridge test files, 230 console files / 1,290 cases, 36 Rust tests, 9 MCP
-> servers / 67 tools, 209 wiki pages, ledger schema 34). Full record:
+> servers / 67 tools, 209 wiki pages, ledger schema 35). Full record:
 > [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
 
 ## The eighteen sources ingested

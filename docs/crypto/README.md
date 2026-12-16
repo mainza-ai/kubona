@@ -77,6 +77,22 @@ mismatch. Legacy plaintext rows remain readable. `kubonad manuscript-export`
 loads the same key (`--pqc-key-path` or `KUBONA_PQC_KEY_PATH`) to decrypt
 artifacts before writing verified evidence.
 
+## Archival SLH-DSA co-signatures
+
+- `pkg/archivalsign` wraps the OpenSSL 3.5+ CLI (never custom crypto) for
+  standardized `ML-DSA-65` + `SLH-DSA-SHA2-128s`: sign/verify bundles,
+  mandatory self-verification, `0600` private-key hygiene, and deterministic
+  archive manifests (symlink/traversal refused).
+- `kubonad manuscript-export --mldsa-key FILE --slhdsa-key FILE [--archival-kid KID]`
+  writes `archive-manifest.json` (sorted relative paths + SHA-256 + size) and
+  `archive-signatures.json`; verify offline with
+  `kubonad archive-verify --dir DIR [--mldsa-pub FILE --slhdsa-pub FILE]`.
+- `kubonad transparency --checkpoint --slhdsa-key FILE [--anchor-out FILE]`
+  attaches an SLH-DSA co-signature to the canonical checkpoint payload
+  (persisted in schema-35 `slhdsa_cosig_json`); `--anchor-check --slhdsa-pub FILE`
+  requires and pins it. Legacy Ed25519+ML-DSA checkpoints without the optional
+  SLH-DSA co-signature remain verifiable.
+
 ## Hybrid backups and durable provenance
 
 - `kubonad envelope keygen --kid KID --key-file PRIV --recipients-file PUB`

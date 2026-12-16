@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 
+	"github.com/mainza-ai/kubona/core/pkg/archivalsign"
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
@@ -103,6 +105,16 @@ type TransparencyLeaf struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// SLHDSACosignature is an optional long-term archival SLH-DSA-SHA2-128s
+// co-signature over the canonical checkpoint payload (in addition to the
+// Ed25519+ML-DSA-65 dual envelope). Legacy checkpoints without it remain valid.
+type SLHDSACosignature struct {
+	Alg          string `json:"alg"`
+	Kid          string `json:"kid"`
+	SignatureB64 string `json:"signature_b64"`
+	PublicKeyPEM string `json:"public_key_pem"`
+}
+
 // TransparencyCheckpoint is a signed tree head over the durable leaf log.
 type TransparencyCheckpoint struct {
 	Size            int64                      `json:"size"`
@@ -113,6 +125,7 @@ type TransparencyCheckpoint struct {
 	Alg             string                     `json:"alg"`
 	Kid             string                     `json:"kid"`
 	Sig             *kcrypto.SignatureEnvelope `json:"sig,omitempty"`
+	SLHDSACosig     *SLHDSACosignature         `json:"slhdsa_cosignature,omitempty"`
 }
 
 // TransparencyLeaves returns the durable leaf rows (optionally one session).
@@ -277,6 +290,64 @@ func (l *Ledger) TransparencyConsistencyProofFromSize(oldSize int, sessionID str
 	}, nil
 }
 
+// AttachSLHDSACosignature signs the canonical checkpoint payload with the
+// supplied OpenSSL SLH-DSA-SHA2-128s private key, verifies the signature, and
+// persists it on the checkpoint row. The checkpoint must already be signed and
+// stored by SignTransparencyCheckpoint.
+func (l *Ledger) AttachSLHDSACosignature(cp *TransparencyCheckpoint, slhdsaKeyPath string) error {
+	if cp == nil || cp.Sig == nil {
+		return fmt.Errorf("checkpoint must be dual-signed before attaching SLH-DSA co-signature")
+	}
+	payload, err := checkpointPayloadBytes(cp)
+	if err != nil {
+		return err
+	}
+	sigB64, pubPEM, err := archivalsign.SignSLHDSA(payload, slhdsaKeyPath)
+	if err != nil {
+		return err
+	}
+	cosig := &SLHDSACosignature{
+		Alg: archivalsign.AlgSLHDSA128s, Kid: cp.Kid,
+		SignatureB64: sigB64, PublicKeyPEM: string(pubPEM),
+	}
+	if err := verifySLHDSACosig(payload, cp.Kid, cosig); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(cosig)
+	if err != nil {
+		return err
+	}
+	res, err := l.db.Exec(`UPDATE transparency_checkpoints SET slhdsa_cosig_json = ?
+		WHERE id = (SELECT id FROM transparency_checkpoints
+			WHERE size = ? AND root = ? AND timestamp = ? AND kid = ?
+			ORDER BY id DESC LIMIT 1)`,
+		string(raw), cp.Size, cp.Root, cp.Timestamp, cp.Kid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("checkpoint row not found for SLH-DSA attachment")
+	}
+	cp.SLHDSACosig = cosig
+	return nil
+}
+
+func verifySLHDSACosig(payload []byte, checkpointKid string, cosig *SLHDSACosignature) error {
+	if cosig == nil {
+		return nil
+	}
+	if cosig.Alg != archivalsign.AlgSLHDSA128s {
+		return fmt.Errorf("unsupported SLH-DSA co-signature algorithm %q", cosig.Alg)
+	}
+	if strings.TrimSpace(cosig.Kid) == "" || cosig.Kid != checkpointKid {
+		return fmt.Errorf("SLH-DSA co-signature kid mismatch")
+	}
+	if err := archivalsign.VerifySLHDSA(payload, cosig.SignatureB64, []byte(cosig.PublicKeyPEM)); err != nil {
+		return fmt.Errorf("SLH-DSA checkpoint co-signature invalid: %w", err)
+	}
+	return nil
+}
+
 // VerifyTransparencyAnchor checks a previously pinned checkpoint against the
 // current durable log: its dual signature must verify and the current leaves
 // must still hash to the anchored root for the anchored prefix size. A
@@ -302,6 +373,9 @@ func (l *Ledger) VerifyTransparencyAnchor(cp *TransparencyCheckpoint) error {
 	}
 	if err := kcrypto.VerifyDualEnvelopeRaw(cp.Sig, msg, edPub, mlPub); err != nil {
 		return fmt.Errorf("anchor checkpoint signature invalid: %w", err)
+	}
+	if err := verifySLHDSACosig(msg, cp.Kid, cp.SLHDSACosig); err != nil {
+		return err
 	}
 	leaves, err := l.TransparencyLeaves("")
 	if err != nil {
@@ -355,6 +429,9 @@ func (l *Ledger) VerifyTransparencyCheckpoint(cp *TransparencyCheckpoint) error 
 	}
 	if err := kcrypto.VerifyDualEnvelopeRaw(cp.Sig, msg, edPub, mlPub); err != nil {
 		return fmt.Errorf("checkpoint signature invalid: %w", err)
+	}
+	if err := verifySLHDSACosig(msg, cp.Kid, cp.SLHDSACosig); err != nil {
+		return err
 	}
 	return nil
 }

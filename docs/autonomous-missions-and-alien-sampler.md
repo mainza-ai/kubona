@@ -2,7 +2,7 @@
 
 This guide documents the shipped autonomous research control plane, read-only Lacuna sidecar, Experiment Atoms & Alien Hypothesis Sampler, Kubona ML Self-Reliance Spine, and sandboxed Lean 4.36 prover service.
 
-## 1. Server-Owned Autonomous Mission Control Plane (schema 23 tables; current schema 34)
+## 1. Server-Owned Autonomous Mission Control Plane (schema 23 tables; current schema 35)
 
 Missions are persisted in SQLite (`missions`, `mission_steps`, `mission_events`, `mission_checkpoints` — introduced at ledger schema **23**; the current schema is **32**) and isolated per session/tenant. Legacy JSON files under `$KUBONA_MISSION_DIR` remain readable as a fallback.
 

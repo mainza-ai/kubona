@@ -216,6 +216,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "manuscript-export" {
 		os.Exit(runManuscriptExport(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "archive-verify" {
+		os.Exit(runArchiveVerify(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "preflight" {
 		os.Exit(runPreflight(os.Args[2:]))
 	}
@@ -246,7 +249,7 @@ func main() {
 
 	if flag.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "kubonad: unknown subcommand or unexpected argument %q\n", flag.Arg(0))
-		fmt.Fprintf(os.Stderr, "Known subcommands: keygen, grants, eval-llm, verify-calibration, verify, transparency, agent-token, backup, envelope, keyring, backup-prune, backup-status, vacuum, memory-status, memory-feedback, memory-graph, restore, restore-drill, offhost-drill, fk-audit, fk-repair-plan, fk-quarantine, rates-audit, manuscript-export, preflight, seal-secrets, sandboxd, version\n")
+		fmt.Fprintf(os.Stderr, "Known subcommands: keygen, grants, eval-llm, verify-calibration, verify, transparency, agent-token, backup, envelope, keyring, backup-prune, backup-status, vacuum, memory-status, memory-feedback, memory-graph, restore, restore-drill, offhost-drill, fk-audit, fk-repair-plan, fk-quarantine, rates-audit, manuscript-export, archive-verify, preflight, seal-secrets, sandboxd, version\n")
 		os.Exit(2)
 	}
 

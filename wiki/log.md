@@ -8271,3 +8271,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | schema 34 manuscript artifact at-rest hybrid encryption
 - Manuscript artifact blobs are now sealed at rest with the persisted hybrid X25519+ML-KEM-768 recipient (`manuscript_artifacts.encoding/kid/plain_size`); legacy plaintext rows remain readable and `kubonad manuscript-export` decrypts using the same recipient key.
+
+## [2026-12-16] decision | SLH-DSA archival co-signatures (schema 35)
+- Manuscript/RO-Crate export archives now emit a deterministic manifest signed with ML-DSA-65 + SLH-DSA-SHA2-128s via `pkg/archivalsign` and verify offline with `kubonad archive-verify`; transparency checkpoints accept an optional persisted SLH-DSA co-signature (`slhdsa_cosig_json`) with legacy checkpoint compatibility.

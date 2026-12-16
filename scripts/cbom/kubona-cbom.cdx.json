@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:3b0cbbef-8c4d-537b-b87f-5a4cd0b99b24",
+  "serialNumber": "urn:uuid:34cc51a9-49e0-502c-91c7-522daea5b16b",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "7d4a468653f2",
+      "version": "9863674b2b19",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:7d4a468653f23c789d1d0cd7a516c5ff88f11f37b94b581a5796da2311b8d539"
+        "value": "sha256:9863674b2b1968f06fb5bebfc80efdd6ce5e2706ee2c6617006fad3a7e7d258d"
       },
       {
         "name": "kubona:method",
@@ -881,7 +881,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-slh-dsa",
       "name": "SLH-DSA-SHA2-128s",
-      "description": "FIPS 205 hash-based signature used for release manifest archival co-signing alongside ML-DSA-65 via scripts/pqc-sign-release.py and release.yml.",
+      "description": "FIPS 205 hash-based signature used for release manifests (scripts/pqc-sign-release.py + release.yml), manuscript/RO-Crate archival exports (pkg/archivalsign, kubonad manuscript-export --mldsa-key --slhdsa-key, archive-verify), and transparency checkpoint co-signatures (kubonad transparency --slhdsa-key/--slhdsa-pub).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -915,6 +915,26 @@
           {
             "location": ".github/workflows/release.yml",
             "line": 163
+          },
+          {
+            "location": "platform/core/pkg/archivalsign/archivalsign.go",
+            "line": 1
+          },
+          {
+            "location": "platform/core/cmd/kubonad/manuscript_export.go",
+            "line": 1
+          },
+          {
+            "location": "platform/core/cmd/kubonad/archive_verify.go",
+            "line": 1
+          },
+          {
+            "location": "platform/core/pkg/ledger/dual_sign.go",
+            "line": 1
+          },
+          {
+            "location": "platform/core/cmd/kubonad/transparency.go",
+            "line": 1
           }
         ]
       },
@@ -925,11 +945,11 @@
         },
         {
           "name": "kubona:deploymentStatus",
-          "value": "release-manifest-only"
+          "value": "release-and-archive-and-checkpoints"
         },
         {
           "name": "kubona:note",
-          "value": "Release manifest ML-DSA-65 + SLH-DSA-SHA2-128s co-sign exists; no manuscript/RO-Crate archive or Merkle checkpoint SLH-DSA co-sign yet; image cosign remains classical ECDSA (PQC-EXTRA-02)."
+          "value": "ML-DSA-65 + SLH-DSA-SHA2-128s co-signatures cover releases, manuscript/RO-Crate archival manifests (offline archive-verify), and Merkle transparency checkpoints (optional schema-35 slhdsa_cosig_json; legacy dual checkpoints remain verifiable); image cosign remains classical ECDSA."
         }
       ]
     },

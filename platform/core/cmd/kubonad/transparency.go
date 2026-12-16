@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
@@ -26,6 +27,8 @@ func runTransparency(args []string) int {
 	consistencyOld := fs.Int("consistency-old", 0, "print a verified Merkle consistency proof from this old leaf count")
 	anchorOut := fs.String("anchor-out", "", "write the signed checkpoint to this anchor JSON file")
 	anchorCheck := fs.String("anchor-check", "", "verify the durable log against this pinned checkpoint anchor JSON file")
+	slhdsaKey := fs.String("slhdsa-key", "", "SLH-DSA-SHA2-128s private key PEM to attach archival co-signature to a checkpoint")
+	slhdsaPub := fs.String("slhdsa-pub", "", "pinned SLH-DSA-SHA2-128s public key PEM expected on the checkpoint co-signature")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -70,10 +73,30 @@ func runTransparency(args []string) int {
 			fmt.Fprintln(os.Stderr, "error: anchor verification failed:", aerr)
 			return 1
 		}
-		out["anchor_verified"] = map[string]any{
+		if pinned := strings.TrimSpace(*slhdsaPub); pinned != "" {
+			rawPub, perr := os.ReadFile(pinned)
+			if perr != nil {
+				fmt.Fprintln(os.Stderr, "error: read pinned SLH-DSA public key:", perr)
+				return 1
+			}
+			if anchored.SLHDSACosig == nil {
+				fmt.Fprintln(os.Stderr, "error: anchor has no SLH-DSA archival co-signature")
+				return 1
+			}
+			if strings.TrimSpace(anchored.SLHDSACosig.PublicKeyPEM) != strings.TrimSpace(string(rawPub)) {
+				fmt.Fprintln(os.Stderr, "error: anchor SLH-DSA public key differs from pinned key")
+				return 1
+			}
+		}
+		verified := map[string]any{
 			"size": anchored.Size, "root": anchored.Root,
 			"signer_pubkey_hex": anchored.SignerPubkeyHex,
+			"slhdsa_cosigned":   anchored.SLHDSACosig != nil,
 		}
+		if anchored.SLHDSACosig != nil {
+			verified["slhdsa_alg"] = anchored.SLHDSACosig.Alg
+		}
+		out["anchor_verified"] = verified
 	}
 	if *inclusionEvent > 0 {
 		proof, perr := l.TransparencyInclusionProofForEvent(*inclusionEvent, *session)
@@ -102,6 +125,27 @@ func runTransparency(args []string) int {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error: sign checkpoint:", err)
 			return 1
+		}
+		if strings.TrimSpace(*slhdsaKey) != "" {
+			if aerr := l.AttachSLHDSACosignature(cp, *slhdsaKey); aerr != nil {
+				fmt.Fprintln(os.Stderr, "error: attach SLH-DSA co-signature:", aerr)
+				return 1
+			}
+		}
+		if pinned := strings.TrimSpace(*slhdsaPub); pinned != "" {
+			rawPub, perr := os.ReadFile(pinned)
+			if perr != nil {
+				fmt.Fprintln(os.Stderr, "error: read pinned SLH-DSA public key:", perr)
+				return 1
+			}
+			if cp.SLHDSACosig == nil {
+				fmt.Fprintln(os.Stderr, "error: checkpoint has no SLH-DSA archival co-signature")
+				return 1
+			}
+			if strings.TrimSpace(cp.SLHDSACosig.PublicKeyPEM) != strings.TrimSpace(string(rawPub)) {
+				fmt.Fprintln(os.Stderr, "error: checkpoint SLH-DSA public key differs from pinned key")
+				return 1
+			}
 		}
 		if verr := l.VerifyTransparencyCheckpoint(cp); verr != nil {
 			fmt.Fprintln(os.Stderr, "error: checkpoint verification failed:", verr)

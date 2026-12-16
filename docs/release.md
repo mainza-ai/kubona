@@ -65,6 +65,26 @@ The provenance and SBOM attestations ride with the image; `cosign
 verify-attestation` checks them. The console image carries
 `NEXT_PUBLIC_KUBONA_VERSION` from the tag; the Go image carries `VERSION`.
 
+## Archival manuscript and checkpoint co-signatures
+
+```bash
+# Sign a manuscript/RO-Crate export directory (manifest + dual signature bundle)
+kubonad manuscript-export --db /abs/kubona.db --session SESSION --out /abs/export \
+  --mldsa-key /secure/mldsa.key --slhdsa-key /secure/slh.key --archival-kid archive-1
+# Offline verification (pinning both public keys is authoritative)
+kubonad archive-verify --dir /abs/export \
+  --mldsa-pub /secure/mldsa.pub --slhdsa-pub /secure/slh.pub
+
+# Attach an archival SLH-DSA co-signature to a transparency checkpoint
+kubonad transparency --db /abs/kubona.db --checkpoint --slhdsa-key /secure/slh.key \
+  --anchor-out /secure/checkpoint.json
+kubonad transparency --db /abs/kubona.db --anchor-check /secure/checkpoint.json \
+  --slhdsa-pub /secure/slh.pub
+```
+
+Legacy checkpoint anchors without the optional SLH-DSA co-signature still
+verify; pinning `--slhdsa-pub` requires the co-signature and matching key.
+
 ## Notes
 
 - The release workflow only runs on tags. The regular push/PR gate still

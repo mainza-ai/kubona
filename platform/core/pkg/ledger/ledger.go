@@ -120,10 +120,11 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // 25 = preregistrations and alpha_wealth tables for P2 statistical rigor;
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
 // ... 32 = discovery_claims summary; 33 = dual signatures + transparency log;
-// 34 = manuscript artifact at-rest envelope metadata (encoding/kid/plain_size).
+// 34 = manuscript artifact at-rest envelope metadata (encoding/kid/plain_size);
+// 35 = optional SLH-DSA archival co-signature on transparency checkpoints.
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 34
+const CurrentSchemaVersion = 35
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -515,6 +516,7 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		alg TEXT NOT NULL,
 		kid TEXT NOT NULL,
 		sig_json TEXT NOT NULL,
+		slhdsa_cosig_json TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL
 	);
 
@@ -1011,6 +1013,7 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE manuscript_artifacts ADD COLUMN encoding TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE manuscript_artifacts ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE manuscript_artifacts ADD COLUMN plain_size INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE transparency_checkpoints ADD COLUMN slhdsa_cosig_json TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range addColumns {
 		if err := execMigration(db, stmt, "duplicate column name"); err != nil {

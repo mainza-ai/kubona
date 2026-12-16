@@ -20,7 +20,7 @@ status: living
 > **Prototype state (2026-12-14, `151f6710`):** generated counts in `docs/repo-counts.md`
 > (197 HTTP route patterns, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 Go
 > tests, 254 Python + 10 bridge test files, 230 console test files / 1,290 cases, 36 Rust
-> tests, 9 MCP servers / 67 tools, 209 wiki pages, ledger schema 34). Hosted CI and
+> tests, 9 MCP servers / 67 tools, 209 wiki pages, ledger schema 35). Hosted CI and
 > Console E2E are green on both `develop` and `main` at `151f6710` (`ci.yml`
 > `49394024318`/`49394032632`; `console-e2e.yml` `49394024341`/`49394032550`), including
 > the 156-qubit `FakeMarrakesh` hardware-in-the-loop E2E suite and 18 refreshed Linux
