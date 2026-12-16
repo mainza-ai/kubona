@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -251,4 +252,70 @@ func containsSigner(trusted []string, sender string) bool {
 		}
 	}
 	return false
+}
+
+// ConfiguredTrustAnchors derives the signer allowlist for CLI/preflight
+// verification from explicit env anchors, commissioned reviewer/result keys,
+// and current tenant admin/member public keys in the ledger. Empty means no
+// anchor was configured (legacy/dev self-signed fallback).
+func (l *Ledger) ConfiguredTrustAnchors() []string {
+	seen := map[string]bool{}
+	var anchors []string
+	add := func(hexKey string) {
+		k := strings.ToLower(strings.TrimSpace(hexKey))
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		anchors = append(anchors, k)
+	}
+	for _, k := range strings.Split(os.Getenv("KUBONA_TRUSTED_PUBKEYS"), ",") {
+		add(k)
+	}
+	for _, name := range []string{"KUBONA_REVIEWER_PRIVKEY_HEX", "KUBONA_RESULT_SIGNING_KEY_HEX"} {
+		raw, err := hex.DecodeString(strings.TrimSpace(os.Getenv(name)))
+		if err != nil {
+			continue
+		}
+		switch len(raw) {
+		case ed25519.SeedSize:
+			priv := ed25519.NewKeyFromSeed(raw)
+			if pub, ok := priv.Public().(ed25519.PublicKey); ok {
+				add(hex.EncodeToString(pub))
+			}
+		case ed25519.PrivateKeySize:
+			priv := ed25519.PrivateKey(raw)
+			if pub, ok := priv.Public().(ed25519.PublicKey); ok {
+				add(hex.EncodeToString(pub))
+			}
+		}
+	}
+	if l != nil && l.db != nil {
+		for _, q := range []string{
+			`SELECT admin_pubkey_hex FROM tenants WHERE admin_pubkey_hex != ''`,
+			`SELECT pubkey_hex FROM tenant_members WHERE pubkey_hex != ''`,
+		} {
+			rows, err := l.db.Query(q)
+			if err != nil {
+				continue
+			}
+			for rows.Next() {
+				var k string
+				if rows.Scan(&k) == nil {
+					add(k)
+				}
+			}
+			rows.Close()
+		}
+	}
+	return anchors
+}
+
+// VerifyChainWithConfiguredTrust applies ConfiguredTrustAnchors when present.
+func (l *Ledger) VerifyChainWithConfiguredTrust(sessionID string) ([]ChainFault, error) {
+	anchors := l.ConfiguredTrustAnchors()
+	if len(anchors) == 0 {
+		return l.VerifyChain(sessionID)
+	}
+	return l.VerifyChainWithTrust(sessionID, anchors)
 }

@@ -243,3 +243,51 @@ def test_opaque_token_lifecycle_and_policy_wildcard_prod(tmp_path, monkeypatch):
     # wildcard fails authorization in production
     decision = PolicyEngine(identities=None).decide(Principal(sub="x", scopes=("*",)), "execution/submit_job")
     assert decision.allowed is False
+
+
+def test_opaque_token_auth_provider_and_gateway(tmp_path, monkeypatch):
+    from kubona.security.opaque_tokens import OpaqueTokenStore, main as token_cli
+    from kubona.run import build_auth
+    from kubona.security.policy import PolicyEngine
+    from kubona.mcp.auth import AuthError
+    import io
+    import contextlib
+    monkeypatch.setenv("KUBONA_STATE_DIR", str(tmp_path / "state"))
+    token_path = tmp_path / "agent_tokens.json"
+    monkeypatch.setenv("KUBONA_AGENT_TOKENS_PATH", str(token_path))
+    store = OpaqueTokenStore(token_path)
+    token, rec = store.issue("agent-7", "lab-a", ("control:read",), 60)
+    auth = build_auth()
+    principal = auth.verify(token)
+    assert principal.sub == "agent-7" and principal.tenant == "lab-a" and principal.scopes == ("control:read",)
+    assert PolicyEngine(identities=None).decide(principal, "control/list_loops").allowed
+    assert PolicyEngine(identities=None).decide(principal, "execution/submit_job").allowed is False
+    store.revoke(rec.token_id)
+    with pytest.raises(AuthError):
+        auth.verify(token)
+    # CLI issue/list/verify/revoke writes the same shared store.
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        token_cli(["issue", "--store", str(token_path), "--subject", "agent-8",
+                   "--tenant", "lab-b", "--scope", "control:read", "--ttl-seconds", "60"])
+    issued = json.loads(out.getvalue())
+    assert issued["token"].startswith("kbt_")
+    assert OpaqueTokenStore(token_path).verify(issued["token"]).subject == "agent-8"
+
+
+def test_approval_registry_persists_and_refuses_replay_across_restart(tmp_path):
+    from kubona.mcp.approval import ApprovalRegistry
+    p = tmp_path / "nonces.json"
+    reg = ApprovalRegistry(path=p)
+    reg.consume("nonce-1", ttl_s=60)
+    assert p.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(ValueError, match="replay"):
+        reg.consume("nonce-1", ttl_s=60)
+    reg2 = ApprovalRegistry(path=p)
+    with pytest.raises(ValueError, match="replay"):
+        reg2.consume("nonce-1", ttl_s=60)
+    # expired nonce is swept and persisted away
+    now = __import__("time").time() + 120
+    reg2.consume("nonce-2", ttl_s=60, now=now)
+    data = json.loads(p.read_text())
+    assert "nonce-1" not in data and "nonce-2" in data

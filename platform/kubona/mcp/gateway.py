@@ -61,9 +61,13 @@ class KubonaGateway:
         self._registry: dict[str, dict[str, ToolFn]] = {}
         self._approval: dict[str, ApprovalPacketBuilder] = {}
         self._approval_secret: bytes | None = None
-        self._nonces = ApprovalRegistry()
-        self._audit: list[dict] = []
         self._audit_path = audit_path  # optional persistent JSONL audit export
+        nonce_path = None
+        if audit_path is not None:
+            from pathlib import Path as _Path
+            nonce_path = str(_Path(audit_path).with_name("approval-nonces.json"))
+        self._nonces = ApprovalRegistry(path=nonce_path)
+        self._audit: list[dict] = []
         # Tools that declare a `caller` parameter receive the server-side
         # caller identity (sub + tenant claim), injected per call below.
         # Precomputed at mount; unknown mounts fall back to inspection.

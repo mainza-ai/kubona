@@ -43,7 +43,11 @@ class OpaqueTokenStore:
         self._load()
 
     def _load(self) -> None:
-        if self.path is None or not self.path.exists():
+        if self.path is None:
+            return
+        self._by_hash.clear()
+        self._by_id.clear()
+        if not self.path.exists():
             return
         if self.path.stat().st_mode & 0o077:
             raise TokenError(f"opaque token store {self.path} has unsafe permissions")
@@ -73,6 +77,8 @@ class OpaqueTokenStore:
             raise TokenError("opaque token TTL must be within (0, 24h]")
         if not scopes:
             raise TokenError("opaque token requires explicit scopes")
+        if self.path is not None:
+            self._load()
         clean: list[str] = []
         for s in scopes:
             if not isinstance(s, str) or "*" in s or not _SCOPE_RE.match(s):
@@ -97,6 +103,8 @@ class OpaqueTokenStore:
         return plain, rec
 
     def verify(self, plain: str) -> OpaqueToken:
+        if self.path is not None:
+            self._load()
         if not isinstance(plain, str) or not plain.startswith("kbt_") or len(plain) < 20:
             raise TokenError("invalid opaque token")
         rec = self._by_hash.get(hexs(hash_sha256(plain.encode())))
@@ -105,8 +113,64 @@ class OpaqueTokenStore:
         return rec
 
     def revoke(self, token_id: str) -> None:
+        if self.path is not None:
+            self._load()
         rec = self._by_id.get(token_id)
         if rec is None:
             raise TokenError(f"opaque token {token_id!r} not found")
         rec.revoked_at = time.time()
         self._save()
+
+
+def list_tokens(store: OpaqueTokenStore) -> list[dict]:
+    return [
+        {
+            "token_id": t.token_id, "subject": t.subject, "tenant_id": t.tenant_id,
+            "role": t.role, "scopes": list(t.scopes), "created_at": t.created_at,
+            "expires_at": t.expires_at, "revoked_at": t.revoked_at,
+        }
+        for t in sorted(store._by_id.values(), key=lambda x: x.created_at)
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Opaque scoped agent token store CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    issue = sub.add_parser("issue", help="issue a token (plaintext printed once)")
+    issue.add_argument("--store", required=True)
+    issue.add_argument("--subject", required=True)
+    issue.add_argument("--tenant", required=True)
+    issue.add_argument("--scope", action="append", required=True)
+    issue.add_argument("--ttl-seconds", type=float, required=True)
+    issue.add_argument("--role", default="agent")
+    verify = sub.add_parser("verify")
+    verify.add_argument("--store", required=True)
+    verify.add_argument("--token", required=True)
+    revoke = sub.add_parser("revoke")
+    revoke.add_argument("--store", required=True)
+    revoke.add_argument("--token-id", required=True)
+    lst = sub.add_parser("list")
+    lst.add_argument("--store", required=True)
+    args = ap.parse_args(argv)
+    store = OpaqueTokenStore(args.store)
+    if args.cmd == "issue":
+        plain, rec = store.issue(args.subject, args.tenant, tuple(args.scope),
+                                 args.ttl_seconds, role=args.role)
+        print(json.dumps({"token": plain, "token_id": rec.token_id,
+                          "expires_at": rec.expires_at}, sort_keys=True))
+    elif args.cmd == "verify":
+        rec = store.verify(args.token)
+        print(json.dumps({"subject": rec.subject, "tenant_id": rec.tenant_id,
+                          "role": rec.role, "scopes": list(rec.scopes)}, sort_keys=True))
+    elif args.cmd == "revoke":
+        store.revoke(args.token_id)
+        print(json.dumps({"revoked": args.token_id}, sort_keys=True))
+    elif args.cmd == "list":
+        print(json.dumps(list_tokens(store), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

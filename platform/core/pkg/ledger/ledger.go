@@ -202,7 +202,7 @@ func snapshotBeforeMigration(db *sql.DB, target string) error {
 			cleanup()
 			return fmt.Errorf("open snapshot for chain verify: %w", err)
 		}
-		faults, verr := l.VerifyChain("")
+		faults, verr := l.VerifyChainWithConfiguredTrust("")
 		l.Close()
 		if verr != nil {
 			cleanup()

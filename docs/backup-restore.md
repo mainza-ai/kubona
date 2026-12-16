@@ -145,6 +145,17 @@ docker compose --env-file .env -f platform/docker/compose.prod.yml \
 The backup loop runs `kubonad backup`, encrypts with `age` (plaintext refuses
 unless `KUBONA_BACKUP_PLAINTEXT_ACK=1` is explicitly set), writes a sha256
 receipt, and keeps the newest `KUBONA_BACKUP_KEEP` artifacts (default 7).
+`kubonad backup-status` now verifies the age envelope header and the
+`.sha256` receipt (with `KUBONA_BACKUP_REQUIRE_INTEGRITY=1` by default in
+compose, a missing receipt fails closed). It ignores an in-flight plaintext
+sibling while `backup-loop.sh` is encrypting. For full cryptographic
+decrypt/authentication of the newest backup, run:
+
+```bash
+kubonad backup-status --dir /backups --max-age 26h \
+  --verify-decrypt --age-identity /run/secrets/backup-age.key
+```
+
 `kubonad restore` accepts a plaintext verified backup; decrypt an `.age`
 artifact first:
 

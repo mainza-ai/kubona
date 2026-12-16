@@ -91,7 +91,7 @@ func runBackup(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: backup is unreadable:", err)
 		return 1
 	}
-	faults, verifyErr := copyLedger.VerifyChain("")
+	faults, verifyErr := copyLedger.VerifyChainWithConfiguredTrust("")
 	copyLedger.Close()
 	if verifyErr != nil {
 		_ = os.Remove(target)
@@ -125,4 +125,12 @@ func fileSHA256(path string) (string, int64, error) {
 		return "", 0, err
 	}
 	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+func sha256ReaderHex(r io.Reader) (string, error) {
+	h := sha256.New()
+	if _, err := io.Copy(h, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

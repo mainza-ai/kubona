@@ -208,3 +208,37 @@ class OAuth2AccessTokenProvider(AuthProvider):
 
     def verify(self, token: str) -> Principal:
         return self.issuer.decode(token)
+
+
+class OpaqueTokenAuthProvider(AuthProvider):
+    """Gateway AuthProvider for server-side hashed opaque agent tokens."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def verify(self, token: str) -> Principal:
+        from kubona.security.opaque_tokens import TokenError
+        try:
+            rec = self.store.verify(token)
+        except TokenError as exc:
+            raise AuthError(str(exc)) from exc
+        return Principal(sub=rec.subject, role=rec.role,
+                         scopes=tuple(rec.scopes), tenant=rec.tenant_id)
+
+
+class CompositeAuthProvider(AuthProvider):
+    """Try a fixed list of providers; fail closed when all reject."""
+
+    def __init__(self, *providers: AuthProvider):
+        if not providers:
+            raise AuthError("composite auth requires at least one provider")
+        self.providers = providers
+
+    def verify(self, token: str) -> Principal:
+        last: Exception | None = None
+        for p in self.providers:
+            try:
+                return p.verify(token)
+            except Exception as exc:  # noqa: BLE001 - try next provider, fail closed
+                last = exc
+        raise AuthError(f"token rejected by all auth providers: {last}")

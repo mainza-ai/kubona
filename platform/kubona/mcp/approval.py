@@ -24,6 +24,7 @@ import secrets
 import time
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 
@@ -224,12 +225,38 @@ def open_state(state: str, secret: bytes, now: float | None = None) -> dict[str,
 
 
 class ApprovalRegistry:
-    """Single-use nonce tracking with TTL sweep and bounded size."""
+    """Single-use nonce tracking with TTL sweep, bounded size, optional disk.
 
-    def __init__(self) -> None:
+    With a path, consumed live nonces are persisted atomically (0600) so a
+    restart or another worker sharing the state root cannot replay a sealed
+    requestState. A persistence failure refuses the approval (fail closed).
+    """
+
+    def __init__(self, path: str | os.PathLike | None = None) -> None:
         self._consumed: dict[str, float] = {}
+        self._path = Path(path) if path is not None else None
+        if self._path is not None:
+            self._load()
 
-    def _sweep(self, now: float) -> None:
+    def _load(self) -> None:
+        if self._path is None or not self._path.exists():
+            return
+        from kubona.config import atomic_write_text  # noqa: F401 - ensures shared helper import
+        raw = json.loads(self._path.read_text())
+        if not isinstance(raw, dict):
+            raise ValueError("approval replay store corrupt: expected object")
+        self._consumed = {str(k): float(v) for k, v in raw.items()}
+
+    def _persist(self) -> None:
+        if self._path is None:
+            return
+        self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = self._path.with_name(self._path.name + ".tmp")
+        tmp.write_text(json.dumps(self._consumed, sort_keys=True))
+        tmp.chmod(0o600)
+        tmp.replace(self._path)
+
+    def _sweep(self, now: float) -> bool:
         expired = [n for n, exp in self._consumed.items() if exp <= now]
         for n in expired:
             del self._consumed[n]
@@ -239,15 +266,23 @@ class ApprovalRegistry:
             raise ValueError(
                 "approval replay registry at capacity with live nonces: refusing new approvals"
             )
+        return bool(expired)
 
     def consume(self, nonce: str, ttl_s: int = DEFAULT_APPROVAL_TTL_S,
                 now: float | None = None) -> None:
         """Mark a nonce used. Raises on replay."""
         now = time.time() if now is None else now
-        self._sweep(now)
+        swept = self._sweep(now)
         if nonce in self._consumed:
+            if swept:
+                self._persist()
             raise ValueError("approval already consumed (replay refused)")
         self._consumed[nonce] = now + ttl_s
+        try:
+            self._persist()
+        except Exception:
+            del self._consumed[nonce]
+            raise
 
 
 PacketBuilder = Callable[..., ApprovalPacket | None]

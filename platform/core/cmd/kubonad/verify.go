@@ -33,7 +33,7 @@ func runVerify(args []string) int {
 		return 1
 	}
 	defer l.Close()
-	faults, err := l.VerifyChain(*session)
+	faults, err := l.VerifyChainWithConfiguredTrust(*session)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1

@@ -91,7 +91,7 @@ func runPreflight(args []string) int {
 			report("ledger", false, err.Error())
 		} else {
 			version, verr := l.SchemaVersion()
-			faults, cerr := l.VerifyChain("")
+			faults, cerr := l.VerifyChainWithConfiguredTrust("")
 			l.Close()
 			switch {
 			case verr != nil:

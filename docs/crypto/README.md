@@ -12,7 +12,10 @@
 
 - Go: `platform/core/pkg/crypto` — hybrid envelopes, dual Ed25519 + ML-DSA-65
   signatures, Merkle transparency log with signed checkpoints, key registry,
-  sealed secret fields (`enc:v2:`).
+  sealed secret fields (`enc:v2:`). Provider keys now write `enc:v2:` with AAD
+  while legacy `enc:v1:` rows stay readable. CLI/preflight/backup/restore
+  chain verification applies `KUBONA_TRUSTED_PUBKEYS` + commissioned keys +
+  tenant/member keys as trust anchors when configured.
 - Python: `platform/kubona/crypto` — parity implementations, cross-language
   vectors in `platform/contracts/crypto-vectors.json`, sealed secret fields,
   PBKDF2/AES-GCM recovery v2 helpers.
@@ -28,6 +31,10 @@
 - `platform`: `pytest tests/test_crypto_facade.py tests/test_crypto_audit_agent.py`
 - `scripts/pqc-tls-negotiation-check.sh`
 - `scripts/check-dockerfile-pins.sh` and `scripts/check-image-labels.sh`
+- Python MCP gateway accepts opaque `kbt_` agent tokens from
+  `KUBONA_AGENT_TOKENS_PATH` (hashed lookup, TTL, scopes, revocation) alongside
+  OAuth tokens; approval replay nonces persist next to the audit log when an
+  audit path is configured.
 - `scripts/pqc-sign-release.py` (ML-DSA-65 + SLH-DSA-SHA2-128s release manifest
   co-signatures; release workflow requires the signing secrets)
 

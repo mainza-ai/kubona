@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -10,8 +11,19 @@ import (
 func touchBackup(t *testing.T, dir, name string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte("not-a-real-ledger"), 0o600); err != nil {
+	body := []byte("not-a-real-ledger")
+	if strings.HasSuffix(name, ".age") {
+		body = []byte("age-encryption.org/v1\n")
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatalf("write backup: %v", err)
+	}
+	sum, _, err := fileSHA256(path)
+	if err != nil {
+		t.Fatalf("hash backup: %v", err)
+	}
+	if err := os.WriteFile(path+".sha256", []byte(sum+"  "+name+"\n"), 0o600); err != nil {
+		t.Fatalf("write backup receipt: %v", err)
 	}
 	return path
 }
@@ -107,5 +119,59 @@ func TestBackupStatusPlaintextWaiverAllowsPlaintext(t *testing.T) {
 	t.Setenv("KUBONA_BACKUP_PLAINTEXT_ACK", "1")
 	if code := runBackupStatus([]string{"--dir", dir}); code != 0 {
 		t.Fatalf("explicit plaintext waiver must allow plaintext backup: exit %d", code)
+	}
+}
+
+func TestBackupStatusRejectsBadEnvelopeAndChecksum(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	path := touchBackup(t, dir, "kubona.db.backup-"+now.Format("20060102T150405Z")+".age")
+	// Bad sidecar checksum fails closed.
+	if err := os.WriteFile(path+".sha256", []byte(strings.Repeat("0", 64)+"  x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := inspectBackups(dir, 26*time.Hour)
+	if st.Fresh || st.Error == "" {
+		t.Fatalf("bad checksum must fail: %+v", st)
+	}
+	// Bad age header fails closed even with valid receipt.
+	if err := os.WriteFile(path, []byte("plaintext-impostor"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum, _, err := fileSHA256(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".sha256", []byte(sum+"  x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st = inspectBackups(dir, 26*time.Hour)
+	if st.Fresh || !strings.Contains(st.Error, "not a valid age") {
+		t.Fatalf("bad envelope must fail: %+v", st)
+	}
+	// Restore a valid age header, then remove the receipt under the
+	// production integrity requirement.
+	if err := os.WriteFile(path, []byte("age-encryption.org/v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_BACKUP_REQUIRE_INTEGRITY", "1")
+	if err := os.Remove(path + ".sha256"); err != nil {
+		t.Fatal(err)
+	}
+	st = inspectBackups(dir, 26*time.Hour)
+	if st.Fresh || !strings.Contains(st.Error, "no sha256 receipt") {
+		t.Fatalf("missing receipt must fail under production integrity: %+v", st)
+	}
+}
+
+func TestBackupStatusIgnoresPlaintextSiblingDuringEncryption(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	name := "kubona.db.backup-" + now.Format("20060102T150405Z")
+	touchBackup(t, dir, name)
+	touchBackup(t, dir, name+".age")
+	st := inspectBackups(dir, 26*time.Hour)
+	if !st.Encrypted || st.Path != filepath.Join(dir, name+".age") || !st.Fresh {
+		t.Fatalf("in-flight plaintext sibling must be ignored: %+v", st)
 	}
 }

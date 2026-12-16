@@ -30,6 +30,21 @@ func TestSealOpenRoundTripAndRefusals(t *testing.T) {
 	}
 }
 
+func TestLegacyV1SealedSecretStillOpens(t *testing.T) {
+	// Fixed legacy v1 ciphertext: key = ab*32, nonce = 00..0b, AAD = nil,
+	// plaintext = "legacy-secret". New writes use enc:v2 with AAD; old rows
+	// must remain readable.
+	t.Setenv("KUBONA_SECRET_KEY", strings.Repeat("ab", 32))
+	fixture := "enc:v1:AAECAwQFBgcICQoLTD5hPy1uSCshTCvsDT5J8FkcEIwzr4sKZHyALj0"
+	got, err := openSecret(fixture)
+	if err != nil || got != "legacy-secret" {
+		t.Fatalf("legacy v1 ciphertext must open: %q %v", got, err)
+	}
+	if !strings.HasPrefix(fixture, legacySealedPrefix) {
+		t.Fatal("fixture must be v1")
+	}
+}
+
 func TestAuditSecretsAtRestTreatsMissingTableAsNoStoredKeys(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {

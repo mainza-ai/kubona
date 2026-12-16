@@ -19,7 +19,9 @@ from pathlib import Path
 from kubona import config
 from kubona.mcp.gateway import KubonaGateway
 from kubona.mcp.servers._mount import build_gateway
-from kubona.security.oauth import OAuth2AccessTokenProvider, OAuth2TokenIssuer
+from kubona.security.oauth import (
+    CompositeAuthProvider, OAuth2AccessTokenProvider, OAuth2TokenIssuer,
+)
 
 
 def _load_or_seed_signing_key() -> bytes:
@@ -28,19 +30,24 @@ def _load_or_seed_signing_key() -> bytes:
     return load_or_seed_signing_key()
 
 
-def build_auth() -> OAuth2AccessTokenProvider:
-    """Production auth: OAuth2-signed, aud/nbf-verified tokens with a persistent key.
+def build_auth():
+    """Production auth: OAuth2-signed tokens + server-side opaque agent tokens.
 
     Fail-closed: in KUBONA_ENV=production with no token configured, callers get
     unauthorized (the gateway requires a verified token); the dev token is only
     used explicitly outside production.
     """
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    from kubona.security.oauth import OpaqueTokenAuthProvider
+    from kubona.security.opaque_tokens import OpaqueTokenStore
 
     key_pem = _load_or_seed_signing_key()
     key = load_pem_private_key(key_pem, password=None)
     issuer = OAuth2TokenIssuer(signing_key=key)
-    return OAuth2AccessTokenProvider(issuer=issuer)
+    token_path = (os.environ.get("KUBONA_AGENT_TOKENS_PATH", "").strip()
+                  or str(config.state_path("agent_tokens.json")))
+    opaque = OpaqueTokenAuthProvider(OpaqueTokenStore(token_path))
+    return CompositeAuthProvider(OAuth2AccessTokenProvider(issuer=issuer), opaque)
 
 
 def make_gateway(*, require_auth: bool = True,

@@ -261,7 +261,7 @@ func verifyRestoreSource(path string) error {
 		return err
 	}
 	version, verr := l.SchemaVersion()
-	faults, err := l.VerifyChain("")
+	faults, err := l.VerifyChainWithConfiguredTrust("")
 	l.Close()
 	if verr != nil {
 		return fmt.Errorf("schema version: %w", verr)

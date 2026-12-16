@@ -164,7 +164,7 @@ func runReplay(args []string) int {
 	)
 	keyValid := rec.ExperimentKey == expectedKey
 	seedsValid := len(rec.Seeds) > 0
-	faults, chainErr := l.VerifyChain(rec.SessionID)
+	faults, chainErr := l.VerifyChainWithConfiguredTrust(rec.SessionID)
 	chainValid := chainErr == nil && len(faults) == 0
 	manifestValid, manifestDetail := verifyArtifactManifest(artifactsDir, rec.RunID, rec.ArtifactManifestHash)
 
