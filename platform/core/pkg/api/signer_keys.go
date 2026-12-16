@@ -131,3 +131,20 @@ func (s *Server) signingKeyOrNil() kcrypto.Ed25519PrivateKey {
 	}
 	return priv
 }
+
+// leaseHMACKey resolves the lease-signing HMAC secret: live keyring purpose
+// "lease" alg HMAC-SHA256 when configured, else KUBONA_LEASE_HMAC_KEY (>=32).
+func (s *Server) leaseHMACKey() (string, error) {
+	if path := keyringPathFromEnv(); path != "" {
+		_, secret, err := keysource.ActiveSecret(path, keysource.PurposeLease, kcrypto.AlgHMACSHA256, 32, keysource.Options{})
+		if err != nil {
+			return "", err
+		}
+		return secret, nil
+	}
+	key := strings.TrimSpace(os.Getenv("KUBONA_LEASE_HMAC_KEY"))
+	if len(key) < 32 {
+		return "", fmt.Errorf("lease signing key not configured: set KUBONA_LEASE_HMAC_KEY (min 32 chars) or keyring purpose=lease alg=HMAC-SHA256")
+	}
+	return key, nil
+}

@@ -133,4 +133,25 @@ func TestKeygenSealedOutAndKeyringAddEd25519Rotate(t *testing.T) {
 	if plain, err := kcrypto.OpenSecretString(string(sealedImported), "keyring:rev-c"); err != nil || plain != hex.EncodeToString(envSeed) {
 		t.Fatalf("imported seed mismatch: %q %v", plain, err)
 	}
+	// HMAC secret keyring entry (lease/import) generated + sealed.
+	code, out = captureRunStdout(t, func() int {
+		return runKeyring([]string{"add-hmac", "--path", krPath, "--kid", "lease-1", "--purpose", "lease"})
+	})
+	if code != 0 || !strings.Contains(out, `"alg": "HMAC-SHA256"`) {
+		t.Fatalf("add-hmac exit %d: %s", code, out)
+	}
+	var hm struct {
+		OK         bool   `json:"ok"`
+		PrivateRef string `json:"private_ref"`
+	}
+	if err := json.Unmarshal([]byte(out), &hm); err != nil || !hm.OK {
+		t.Fatalf("add-hmac output: %s (%v)", out, err)
+	}
+	hmSealed, err := os.ReadFile(strings.TrimPrefix(hm.PrivateRef, "file:"))
+	if err != nil || !strings.HasPrefix(string(hmSealed), "enc:v2:") {
+		t.Fatalf("hmac key file not sealed: %v", err)
+	}
+	if plain, err := kcrypto.OpenSecretString(string(hmSealed), "keyring:lease-1"); err != nil || len(plain) < 32 {
+		t.Fatalf("hmac unseal failed: len=%d err=%v", len(plain), err)
+	}
 }

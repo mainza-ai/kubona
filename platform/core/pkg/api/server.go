@@ -6345,7 +6345,7 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 			// Derived fields are recomputed from the row, never stored twice.
 			ttl := int(expires.Sub(created).Seconds())
 			sig := ""
-			if key := os.Getenv("KUBONA_LEASE_HMAC_KEY"); len(key) >= 32 {
+			if key, kerr := s.leaseHMACKey(); kerr == nil {
 				sig = leaseSignatureHex(scope, lid, expires.Unix(), key)
 			}
 			issued = append(issued, leaseRow{
@@ -6416,9 +6416,9 @@ func (s *Server) handleVaultLeases(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	leaseKey := os.Getenv("KUBONA_LEASE_HMAC_KEY")
-	if len(leaseKey) < 32 {
-		http.Error(w, "lease signing key not configured: set KUBONA_LEASE_HMAC_KEY (min 32 chars)", http.StatusServiceUnavailable)
+	leaseKey, leaseKeyErr := s.leaseHMACKey()
+	if leaseKeyErr != nil {
+		http.Error(w, "lease signing key not configured: "+leaseKeyErr.Error(), http.StatusServiceUnavailable)
 		return
 	}
 	now := time.Now().UTC()

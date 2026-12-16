@@ -233,3 +233,72 @@ func TestActiveEd25519OpenBaoKVv2(t *testing.T) {
 		t.Fatalf("openbao resolve kid=%q err=%v", kid, err)
 	}
 }
+
+func TestActiveSecretVerifySecretsAndRotation(t *testing.T) {
+	t.Setenv("KUBONA_ENV", "")
+	t.Setenv("KUBONA_SECRET_KEY", strings.Repeat("77", 32))
+	dir := t.TempDir()
+	secret1 := "lease-hmac-secret-one-0123456789abcdef"
+	secret2 := "lease-hmac-secret-two-fedcba9876543210"
+	path1 := filepath.Join(dir, "lease1.key")
+	path2 := filepath.Join(dir, "lease2.key")
+	seal := func(path, kid, secret string) {
+		sealed, err := kcrypto.SealSecretString(secret, keyRefAADPrefix+kid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(sealed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seal(path1, "lease-1", secret1)
+	seal(path2, "lease-2", secret2)
+	kr := kcrypto.NewKeyring()
+	mk := func(kid, path string) kcrypto.KeyRecord {
+		return kcrypto.KeyRecord{
+			Kid: kid, Purpose: []string{PurposeLease}, Alg: []string{kcrypto.AlgHMACSHA256},
+			Owner: "ops", PrivateRef: "file:" + path, PublicKeys: map[string]string{},
+		}
+	}
+	if err := kr.Register(mk("lease-1", path1)); err != nil {
+		t.Fatal(err)
+	}
+	krPath := filepath.Join(dir, "kr.json")
+	if err := kr.Save(krPath); err != nil {
+		t.Fatal(err)
+	}
+	kid, secret, err := ActiveSecret(krPath, PurposeLease, kcrypto.AlgHMACSHA256, 32, Options{Production: true})
+	if err != nil || kid != "lease-1" || secret != secret1 {
+		t.Fatalf("active secret = %q/%q (%v)", kid, secret, err)
+	}
+	if _, _, err := ActiveSecret(krPath, PurposeLease, kcrypto.AlgHMACSHA256, 128, Options{Production: true}); err == nil {
+		t.Fatal("short-secret floor must refuse")
+	}
+	if err := kr.Rotate("lease-1", mk("lease-2", path2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Save(krPath); err != nil {
+		t.Fatal(err)
+	}
+	kid, secret, err = ActiveSecret(krPath, PurposeLease, kcrypto.AlgHMACSHA256, 32, Options{Production: true})
+	if err != nil || kid != "lease-2" || secret != secret2 {
+		t.Fatalf("rotated secret = %q (%v)", kid, err)
+	}
+	all, err := VerifySecrets(krPath, PurposeLease, kcrypto.AlgHMACSHA256, 32, Options{Production: true})
+	if err != nil || len(all) != 2 || all["lease-1"] != secret1 || all["lease-2"] != secret2 {
+		t.Fatalf("verify secrets = %+v (%v)", all, err)
+	}
+	if err := kr.Revoke("lease-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Save(krPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ActiveSecret(krPath, PurposeLease, kcrypto.AlgHMACSHA256, 32, Options{Production: true}); err == nil {
+		t.Fatal("revoked active secret must fail")
+	}
+	all, err = VerifySecrets(krPath, PurposeLease, kcrypto.AlgHMACSHA256, 32, Options{Production: true})
+	if err != nil || len(all) != 1 || all["lease-1"] != secret1 {
+		t.Fatalf("verify-only secret set = %+v (%v)", all, err)
+	}
+}

@@ -103,17 +103,22 @@ artifacts before writing verified evidence.
 `kubonad keyring add-ed25519 --path KEYRING --kid KID --purpose reviewer --owner OPS [--rotate-old OLD] [--from-env VAR]`
 generates (or imports an existing env seed for env-seed rotation) an Ed25519
 key, seals the seed as `enc:v2` with AAD `keyring:<kid>` in a 0600 file, and
-registers/rotates the keyring record. Private material resolves from
-`file:<abs sealed path>`, `openbao:<KV-v2 path>` (`private_key_hex`/`seed_hex`),
+registers/rotates the keyring record. `kubonad keyring add-hmac` does the same
+for HMAC-SHA256 keys (`lease`/`import` purposes). Private material resolves from
+`file:<abs sealed path>`, `openbao:<KV-v2 path>` (`private_key_hex`/`seed_hex`/`secret`/`value`),
 or explicit `env:VAR` (refused in production unless
 `KUBONA_ALLOW_ENV_SIGNING_KEYS=1`).
 
 When `KUBONA_KEYRING_PATH` is set, the Go server and job runner resolve the
 active `reviewer` / `result` key through the keyring on every signature
 (no restart needed), cross-check the recorded public key, and keep
-`verify-only` keys valid for verification until revoked. Corrupt/unreadable
-keyrings, missing/revoked active keys, unsealed production files, or public-key
-mismatches fail closed; there is no silent fallback to env seeds.
+`verify-only` keys valid for verification until revoked. Lease lease-signing
+HMAC (`purpose=lease`) and session-import HMAC (`purpose=import`) resolve active
++ verify-only keys from the same keyring; Python `kubona.crypto.keyring`
+resolves `operator`/`reviewer` Ed25519 seeds (public-key cross-check) for spend
+approval and mission signing. Corrupt/unreadable keyrings, missing/revoked
+active keys, unsealed production files, or public-key mismatches fail closed;
+there is no silent fallback to env seeds.
 
 ## Archival SLH-DSA co-signatures
 

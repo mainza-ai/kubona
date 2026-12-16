@@ -167,9 +167,18 @@ def verify_mandate(
 
 
 def operator_key_from_env(env_var: str = "KUBONA_OPERATOR_PRIVKEY_HEX") -> bytes:
-    """Load the operator Ed25519 seed from the environment. Missing or
-    malformed refuses — servers never fall back to an ephemeral key (an
-    ephemeral signer mints mandates nobody can verify after restart)."""
+    """Load the operator Ed25519 seed from the keyring (purpose=operator) or
+    environment. Missing or malformed refuses — servers never fall back to an
+    ephemeral key (an ephemeral signer mints mandates nobody can verify after
+    restart)."""
+    if os.environ.get("KUBONA_KEYRING_PATH", "").strip():
+        from kubona.crypto.keyring import resolve_ed25519_seed
+        try:
+            return resolve_ed25519_seed("operator", env_var)
+        except ValueError as e:
+            raise ValueError(
+                f"{env_var} keyring resolution failed for spend approval: {e}; refusing"
+            ) from e
     raw = os.environ.get(env_var, "").strip()
     if not raw:
         raise ValueError(

@@ -24,6 +24,7 @@ const (
 	AlgEd25519    = "Ed25519"
 	AlgMLDSA65    = "ML-DSA-65"
 	AlgSLHDSA128s = "SLH-DSA-SHA2-128s"
+	AlgHMACSHA256 = "HMAC-SHA256"
 )
 
 // RandomBytes fills n bytes from the OS CSPRNG; any failure panics rather than

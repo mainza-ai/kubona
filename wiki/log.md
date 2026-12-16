@@ -8283,3 +8283,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | live keyring signing-key resolution and rotation
 - Added pkg/keysource + keyring add-ed25519/keygen sealed-out: Go reviewer/result signing keys resolve live from sealed file/OpenBao/env-ref keyring records with public-key cross-checks, active-sign/verify-only rotation windows, env-seed import, and fail-closed error handling; remaining operator/lease/import HMAC keys stay env-config.
+
+## [2026-12-16] decision | keyring HMAC + Python operator key custody
+- Completed keyring custody: lease/import HMAC-SHA256 keys (add-hmac) and Python operator/reviewer Ed25519 keys resolve live from sealed file/OpenBao/env-ref keyring records with public-key checks, verify-only rotation sets, and fail-closed errors; PQC-EXTRA-03 marked DONE.

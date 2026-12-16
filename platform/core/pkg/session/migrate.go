@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"sort"
@@ -27,6 +28,8 @@ import (
 	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/autoresearch"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
+	"github.com/mainza-ai/kubona/core/pkg/keysource"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/money"
 	"github.com/mainza-ai/kubona/core/pkg/supervisor"
@@ -185,6 +188,14 @@ func sectionDigest(v any) (string, error) {
 // and KUBONA_API_TOKEN is the final dev fallback ("api-token").
 func importHMACKeys() map[string]string {
 	keys := map[string]string{}
+	if path := strings.TrimSpace(os.Getenv("KUBONA_KEYRING_PATH")); path != "" {
+		krKeys, err := keysource.VerifySecrets(path, keysource.PurposeImport, kcrypto.AlgHMACSHA256, 32, keysource.Options{})
+		if err != nil {
+			slog.Warn("[Kubona Core] import HMAC keyring resolution failed", "error", err)
+			return keys
+		}
+		return krKeys
+	}
 	for _, entry := range strings.Split(os.Getenv("KUBONA_IMPORT_HMAC_KEYS"), ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
@@ -213,6 +224,14 @@ func importHMACKeys() map[string]string {
 // KUBONA_IMPORT_HMAC_KEY_ID wins; otherwise the legacy key, else a stable
 // sorted first key (single-key configs are unambiguous).
 func activeImportKey() (string, string) {
+	if path := strings.TrimSpace(os.Getenv("KUBONA_KEYRING_PATH")); path != "" {
+		kid, secret, err := keysource.ActiveSecret(path, keysource.PurposeImport, kcrypto.AlgHMACSHA256, 32, keysource.Options{})
+		if err != nil {
+			slog.Warn("[Kubona Core] active import HMAC key keyring resolution failed", "error", err)
+			return "", ""
+		}
+		return kid, secret
+	}
 	keys := importHMACKeys()
 	if id := strings.TrimSpace(os.Getenv("KUBONA_IMPORT_HMAC_KEY_ID")); id != "" {
 		if key, ok := keys[id]; ok {

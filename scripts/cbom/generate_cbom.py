@@ -186,7 +186,7 @@ ALGORITHMS = [
     dict(
         ref="crypto-alg-hmac-sha256",
         name="HMAC-SHA256",
-        description="Shared-secret authentication: Go<->Python bridge session assertion MAC, lease signatures (KUBONA_LEASE_HMAC_KEY), MRTR approval request-state seal, session import manifest signatures (KUBONA_IMPORT_HMAC_*), EPO OPS not used (Bearer).",
+        description="Shared-secret authentication: Go<->Python bridge session assertion MAC, lease signatures (keyring purpose=lease HMAC-SHA256 or KUBONA_LEASE_HMAC_KEY), MRTR approval request-state seal, session import manifest signatures (keyring purpose=import HMAC-SHA256 or KUBONA_IMPORT_HMAC_*), EPO OPS not used (Bearer).",
         alg=dict(primitive="mac", algorithmFamily="HMAC",
                  parameterSetIdentifier="SHA-256", cryptoFunctions=["sign", "verify"],
                  classicalSecurityLevel=256, nistQuantumSecurityLevel=5,
@@ -603,7 +603,7 @@ MATERIALS = [
             "platform/core/pkg/ledger/ledger.go:1194",
         ],
         props={"kubona:quantumStatus": "quantum-vulnerable",
-               "kubona:note": "Reviewer/result signing keys resolve live from versioned keyring via pkg/keysource (sealed enc:v2 file, OpenBao KV-v2, or explicit env ref; add-ed25519 incl. env-seed rotation; active-sign/verify-only rotation window; fail-closed public-key match); schema-33 ledger events include dual Ed25519+ML-DSA-65 metadata. Python operator and lease/import HMAC keys still env-config."},
+               "kubona:note": "Reviewer/result/operator Ed25519 keys and lease/import HMAC keys resolve live from versioned keyring (pkg/keysource Go + kubona.crypto.keyring Python; sealed enc:v2 file, OpenBao KV-v2, or explicit env ref; add-ed25519/add-hmac incl. env-seed rotation; active-sign/verify-only rotation window; fail-closed public-key match); schema-33 ledger events include dual Ed25519+ML-DSA-65 metadata."},
     ),
     dict(
         ref="crypto-material-result-signing-key",
@@ -671,7 +671,7 @@ MATERIALS = [
     dict(
         ref="crypto-material-lease-hmac-key",
         name="Vault lease HMAC key",
-        description="KUBONA_LEASE_HMAC_KEY (>=32 chars) signs vault lease issuance tuple scope:lease_id:expires_at with HMAC-SHA256; missing/short key refuses lease issuance (503).",
+        description="Vault lease issuance tuple scope:lease_id:expires_at is signed with HMAC-SHA256 using keyring purpose=lease alg=HMAC-SHA256 (live rotation, verify-only set) or legacy KUBONA_LEASE_HMAC_KEY (>=32 chars); missing/short key refuses lease issuance (503).",
         rcm=dict(type="secret-key", state="active", algorithmRef="crypto-alg-hmac-sha256",
                  format="env string", size=None),
         locations=[
@@ -680,7 +680,7 @@ MATERIALS = [
             "platform/core/pkg/api/server.go:6203",
         ],
         props={"kubona:quantumStatus": "symmetric-quantum-safe",
-               "kubona:note": "HMAC-SHA256 is PQ-safe; no rotation/key-id support. Lease secrets themselves live in OpenBao KV-v2 or are refused when durable registry has no broker."},
+               "kubona:note": "HMAC-SHA256 is PQ-safe; keyring purpose=lease supports active/verify-only rotation and kid-keyed records (legacy env remains fallback). Lease secrets themselves live in OpenBao KV-v2 or are refused when durable registry has no broker."},
     ),
     dict(
         ref="crypto-material-llm-api-keys",

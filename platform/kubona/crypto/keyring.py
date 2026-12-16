@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .secretbox import open_secret_string
+from .suite import ALG_ED25519
 
 
 @dataclass
@@ -56,7 +60,11 @@ class Keyring:
 
     @classmethod
     def load(cls, path: str | Path) -> "Keyring":
-        data = json.loads(Path(path).read_text())
+        p = Path(path)
+        mode = p.stat().st_mode & 0o777
+        if mode & 0o077:
+            raise ValueError(f"crypto: keyring {p} has unsafe permissions {oct(mode)}")
+        data = json.loads(p.read_text())
         if data.get("version") != 1 or not isinstance(data.get("keys"), dict):
             raise ValueError("crypto: unsupported keyring version")
         return cls({k: KeyRecord.from_dict(v) for k, v in data["keys"].items()})
@@ -104,3 +112,146 @@ class Keyring:
         if not matches:
             raise ValueError(f"crypto: no active key for purpose={purpose!r} alg={alg!r}")
         return sorted(matches, key=lambda r: r.created_at)[-1]
+
+
+KEY_REF_AAD_PREFIX = "keyring:"
+
+
+def _production_default(production: bool | None) -> bool:
+    if production is not None:
+        return production
+    return os.environ.get("KUBONA_ENV", "").strip().lower() == "production"
+
+
+def _resolve_secret_ref(rec: KeyRecord, *, production: bool | None = None,
+                        allow_env: bool | None = None) -> str:
+    prod = _production_default(production)
+    ref = (rec.private_ref or "").strip()
+    if not ref:
+        raise ValueError(f"crypto: key {rec.kid!r} has no private_ref")
+    if ref.startswith("file:"):
+        path = Path(ref[len("file:"):])
+        if not path.is_absolute():
+            raise ValueError("crypto: file private_ref must be absolute")
+        st = path.stat()
+        if st.st_mode & 0o077:
+            raise ValueError(f"crypto: private key file {path} has unsafe permissions {oct(st.st_mode & 0o777)} (want 0600)")
+        text = path.read_text().strip()
+        if text.startswith("enc:v2:"):
+            return open_secret_string(text, KEY_REF_AAD_PREFIX + rec.kid)
+        if prod:
+            raise ValueError(f"crypto: unsealed private key file for {rec.kid} refused in production")
+        return text
+    if ref.startswith("env:"):
+        name = ref[len("env:"):].strip()
+        if not name:
+            raise ValueError("crypto: empty env private_ref")
+        allow = allow_env if allow_env is not None else os.environ.get("KUBONA_ALLOW_ENV_SIGNING_KEYS") == "1"
+        if prod and not allow:
+            raise ValueError(f"crypto: env private_ref {name} refused in production without KUBONA_ALLOW_ENV_SIGNING_KEYS=1")
+        val = os.environ.get(name, "").strip()
+        if not val:
+            raise ValueError(f"crypto: env {name} is unset")
+        return val
+    if ref.startswith("openbao:"):
+        # Shared production custody: resolve OpenBao KV-v2 secrets with the
+        # same egress/TLS rules as the Go resolver. AppRole or token auth.
+        import httpx
+        from kubona.egress import validate_outbound_url
+        addr = (os.environ.get("KUBONA_OPENBAO_ADDR") or os.environ.get("BAO_ADDR") or "").strip()
+        if not addr:
+            raise ValueError("crypto: openbao private_ref requires KUBONA_OPENBAO_ADDR")
+        base = validate_outbound_url(addr)
+        token = (os.environ.get("KUBONA_OPENBAO_TOKEN") or os.environ.get("BAO_TOKEN") or "").strip()
+        if not token:
+            role_id = (os.environ.get("KUBONA_OPENBAO_ROLE_ID") or os.environ.get("BAO_ROLE_ID") or "").strip()
+            secret_id = (os.environ.get("KUBONA_OPENBAO_SECRET_ID") or os.environ.get("BAO_SECRET_ID") or "").strip()
+            if not role_id or not secret_id:
+                raise ValueError("crypto: openbao private_ref requires token or AppRole credentials")
+            try:
+                login = httpx.post(f"{base}/v1/auth/approle/login",
+                                   json={"role_id": role_id, "secret_id": secret_id}, timeout=5.0)
+            except Exception as e:  # noqa: BLE001
+                raise ValueError(f"crypto: openbao approle login failed: {e}") from e
+            if login.status_code != 200 or not (login.json().get("auth") or {}).get("client_token"):
+                raise ValueError(f"crypto: openbao approle login refused ({login.status_code})")
+            token = login.json()["auth"]["client_token"]
+        path = ref[len("openbao:"):].lstrip("/")
+        try:
+            resp = httpx.get(f"{base}/v1/{path}", headers={"X-Vault-Token": token}, timeout=5.0)
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"crypto: openbao read failed: {e}") from e
+        if resp.status_code != 200:
+            raise ValueError(f"crypto: openbao read refused ({resp.status_code})")
+        data = ((resp.json().get("data") or {}).get("data") or {})
+        for field in ("private_key_hex", "seed_hex", "secret", "value"):
+            val = data.get(field)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        raise ValueError(f"crypto: openbao secret for {rec.kid} missing secret material")
+    raise ValueError(f"crypto: unsupported private_ref scheme in {ref!r}")
+
+
+def active_secret(path: str | Path, purpose: str, alg: str, *, min_len: int = 32,
+                  production: bool | None = None, allow_env: bool | None = None) -> tuple[str, str]:
+    kr = Keyring.load(path)
+    rec = kr.active_for(purpose, alg)
+    secret = _resolve_secret_ref(rec, production=production, allow_env=allow_env)
+    if len(secret) < min_len:
+        raise ValueError(f"crypto: key {rec.kid} secret shorter than {min_len} bytes")
+    return rec.kid, secret
+
+
+def verify_secrets(path: str | Path, purpose: str, alg: str, *, min_len: int = 32,
+                   production: bool | None = None, allow_env: bool | None = None) -> dict[str, str]:
+    kr = Keyring.load(path)
+    out: dict[str, str] = {}
+    for rec in kr.keys.values():
+        if rec.status not in ("active", "verify-only"):
+            continue
+        if purpose not in rec.purpose or alg not in rec.alg:
+            continue
+        secret = _resolve_secret_ref(rec, production=production, allow_env=allow_env)
+        if len(secret) < min_len:
+            raise ValueError(f"crypto: key {rec.kid} secret shorter than {min_len} bytes")
+        out[rec.kid] = secret
+    return out
+
+
+def resolve_ed25519_seed(purpose: str, env_var: str, *, production: bool | None = None) -> bytes:
+    """Resolve an Ed25519 seed from KUBONA_KEYRING_PATH (purpose-bound) or the
+    named env var. Production keyring refs never fall back to env on error."""
+    path = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
+    if path:
+        kr = Keyring.load(path)
+        rec = kr.active_for(purpose, ALG_ED25519)
+        secret = _resolve_secret_ref(rec, production=production)
+        if len(secret) < 64:
+            raise ValueError(f"crypto: key {rec.kid} secret shorter than 64 bytes")
+        raw = bytes.fromhex(secret)
+        if len(raw) == 64:
+            raw = raw[:32]
+        if len(raw) != 32:
+            raise ValueError(f"crypto: keyring key for {purpose} is not a 32-byte Ed25519 seed")
+        want_pub = (rec.public_keys.get(ALG_ED25519) or "").strip().lower()
+        if not want_pub:
+            raise ValueError(f"crypto: key {rec.kid} lacks recorded Ed25519 public key")
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization
+        derived = Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw).hex()
+        if derived != want_pub:
+            raise ValueError(f"crypto: key {rec.kid} private material does not match recorded public key")
+        return raw
+    raw_hex = os.environ.get(env_var, "").strip()
+    if not raw_hex:
+        raise ValueError(f"{env_var} is not set: refusing")
+    try:
+        key = bytes.fromhex(raw_hex)
+    except ValueError:
+        raise ValueError(f"{env_var} is not hex: refusing") from None
+    if len(key) == 64:
+        key = key[:32]
+    if len(key) != 32:
+        raise ValueError(f"{env_var} must be a 32-byte seed hex: refusing")
+    return key

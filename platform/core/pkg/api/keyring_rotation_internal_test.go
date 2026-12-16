@@ -133,3 +133,65 @@ func TestKeyringLiveReviewerRotationAndVerifyOnlyWindow(t *testing.T) {
 		t.Fatalf("corrupt keyring must fail closed: ok=%v err=%v", ok, err)
 	}
 }
+
+func TestLeaseHMACKeyKeyringRotationAndFallback(t *testing.T) {
+	t.Setenv("KUBONA_ENV", "")
+	t.Setenv("KUBONA_SECRET_KEY", strings.Repeat("66", 32))
+	dir := t.TempDir()
+	secret1 := "lease-key-one-0123456789abcdefghijklmnop"
+	secret2 := "lease-key-two-ponmlkjihgfedcba9876543210"
+	seal := func(kid, secret string) string {
+		sealed, err := kcrypto.SealSecretString(secret, "keyring:"+kid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, kid+".key")
+		if err := os.WriteFile(path, []byte(sealed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return "file:" + path
+	}
+	mk := func(kid, secret string) kcrypto.KeyRecord {
+		return kcrypto.KeyRecord{
+			Kid: kid, Purpose: []string{"lease"}, Alg: []string{"HMAC-SHA256"}, Owner: "ops",
+			PrivateRef: seal(kid, secret), PublicKeys: map[string]string{},
+		}
+	}
+	kr := kcrypto.NewKeyring()
+	if err := kr.Register(mk("lease-1", secret1)); err != nil {
+		t.Fatal(err)
+	}
+	krPath := filepath.Join(dir, "keyring.json")
+	if err := kr.Save(krPath); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_KEYRING_PATH", krPath)
+	srv := &Server{}
+	if got, err := srv.leaseHMACKey(); err != nil || got != secret1 {
+		t.Fatalf("lease key = %q (%v)", got, err)
+	}
+	if err := kr.Rotate("lease-1", mk("lease-2", secret2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Save(krPath); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := srv.leaseHMACKey(); err != nil || got != secret2 {
+		t.Fatalf("rotated lease key = %q (%v)", got, err)
+	}
+	if err := kr.Revoke("lease-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Save(krPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.leaseHMACKey(); err == nil {
+		t.Fatal("revoked active lease key must fail closed")
+	}
+	// Static env fallback when no keyring is configured.
+	t.Setenv("KUBONA_KEYRING_PATH", "")
+	t.Setenv("KUBONA_LEASE_HMAC_KEY", "env-lease-key-0123456789abcdefghij")
+	if got, err := srv.leaseHMACKey(); err != nil || got != "env-lease-key-0123456789abcdefghij" {
+		t.Fatalf("env lease key fallback = %q (%v)", got, err)
+	}
+}

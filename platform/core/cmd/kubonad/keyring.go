@@ -14,7 +14,7 @@ import (
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
-func sealEd25519KeyFile(path, kid string, seed []byte) error {
+func sealKeyFile(path, kid, plain string) error {
 	if strings.TrimSpace(kid) == "" {
 		return fmt.Errorf("key file sealing requires kid")
 	}
@@ -26,7 +26,7 @@ func sealEd25519KeyFile(path, kid string, seed []byte) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	sealed, err := kcrypto.SealSecretString(hex.EncodeToString(seed), "keyring:"+kid)
+	sealed, err := kcrypto.SealSecretString(plain, "keyring:"+kid)
 	if err != nil {
 		return err
 	}
@@ -56,6 +56,10 @@ func sealEd25519KeyFile(path, kid string, seed []byte) error {
 // Manages the versioned public key registry (kid/alg/purpose/status/public
 // keys; never private material). Private material lives in a sealed store/KMS
 // referenced by private_ref; rotation marks the old kid verify-only.
+func sealEd25519KeyFile(path, kid string, seed []byte) error {
+	return sealKeyFile(path, kid, hex.EncodeToString(seed))
+}
+
 func runKeyring(args []string) int {
 	return runKeyringTo(args, os.Stdout, os.Stderr)
 }
@@ -250,6 +254,81 @@ func runKeyringTo(args []string, out, errOut io.Writer) int {
 		}
 		sort.Strings(kids)
 		writeKeyringJSON(out, map[string]any{"ok": true, "version": kr.Version, "keys": kr.Keys, "kids": kids})
+		return 0
+	case "add-hmac":
+		var hKid, hPurpose, hOwner, hKeyFile, hRotateOld, hFromEnv string
+		fs.StringVar(&hKid, "kid", "", "new key id (required)")
+		fs.StringVar(&hPurpose, "purpose", "", "comma-separated purposes (required)")
+		fs.StringVar(&hOwner, "owner", "", "key owner")
+		fs.StringVar(&hKeyFile, "key-file", "", "sealed secret file path (default <keyring dir>/<kid>.key)")
+		fs.StringVar(&hRotateOld, "rotate-old", "", "existing kid to mark verify-only and replace with new kid")
+		fs.StringVar(&hFromEnv, "from-env", "", "seal an existing HMAC secret from this env var instead of generating random bytes")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		hKid = strings.TrimSpace(hKid)
+		hPurpose = strings.TrimSpace(hPurpose)
+		if strings.TrimSpace(*path) == "" || hKid == "" || hPurpose == "" {
+			return fail(2, "--path, --kid and --purpose are required")
+		}
+		kr, err := load()
+		if err != nil {
+			return fail(1, "%v", err)
+		}
+		if hRotateOld = strings.TrimSpace(hRotateOld); hRotateOld != "" {
+			if _, ok := kr.Keys[hRotateOld]; !ok {
+				return fail(1, "unknown old kid %q", hRotateOld)
+			}
+		}
+		if _, exists := kr.Keys[hKid]; exists {
+			return fail(1, "kid %q already registered", hKid)
+		}
+		keyPath := strings.TrimSpace(hKeyFile)
+		if keyPath == "" {
+			keyPath = filepath.Join(filepath.Dir(*path), hKid+".key")
+		}
+		if !filepath.IsAbs(keyPath) {
+			return fail(2, "--key-file must be an absolute path")
+		}
+		secret := ""
+		if name := strings.TrimSpace(hFromEnv); name != "" {
+			secret = strings.TrimSpace(os.Getenv(name))
+			if secret == "" {
+				return fail(1, "env %s is unset: cannot import HMAC secret", name)
+			}
+		} else {
+			secret = hex.EncodeToString(kcrypto.RandomBytes(32))
+		}
+		if len(secret) < 32 {
+			return fail(1, "HMAC secret must be at least 32 characters")
+		}
+		if serr := sealKeyFile(keyPath, hKid, secret); serr != nil {
+			return fail(1, "%v", serr)
+		}
+		rec := kcrypto.KeyRecord{
+			Kid: hKid, Purpose: splitCSV(hPurpose), Alg: []string{kcrypto.AlgHMACSHA256},
+			Owner: strings.TrimSpace(hOwner), PrivateRef: "file:" + keyPath,
+			PublicKeys: map[string]string{},
+		}
+		var regErr error
+		if hRotateOld != "" {
+			regErr = kr.Rotate(hRotateOld, rec)
+		} else {
+			regErr = kr.Register(rec)
+		}
+		if regErr != nil {
+			_ = os.Remove(keyPath)
+			return fail(1, "%v", regErr)
+		}
+		if serr := kr.Save(*path); serr != nil {
+			_ = os.Remove(keyPath)
+			return fail(1, "write keyring: %v", serr)
+		}
+		writeKeyringJSON(out, map[string]any{
+			"ok": true, "kid": hKid, "status": kr.Keys[hKid].Status,
+			"private_ref": rec.PrivateRef, "alg": kcrypto.AlgHMACSHA256,
+			"rotated_from": hRotateOld,
+		})
 		return 0
 	case "add-ed25519":
 		var addKid, addPurpose, addOwner, addKeyFile, rotateOld, fromEnv string

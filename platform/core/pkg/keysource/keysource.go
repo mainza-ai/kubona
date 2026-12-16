@@ -101,6 +101,70 @@ func ActiveEd25519Any(path string, purposes []string, opt Options) (kid string, 
 	return "", nil, nil, fmt.Errorf("keysource: %w", lastErr)
 }
 
+// ActiveSecret resolves the newest active symmetric/HMAC secret for
+// purpose+alg from the keyring and enforces a minimum secret length. Used for
+// lease/import HMAC keys; private_ref schemes are shared with Ed25519 keys.
+func ActiveSecret(path, purpose, alg string, minLen int, opt Options) (kid, secret string, err error) {
+	kr, err := kcrypto.LoadKeyring(path)
+	if err != nil {
+		return "", "", fmt.Errorf("keysource: load keyring: %w", err)
+	}
+	rec, err := kr.ActiveFor(strings.TrimSpace(purpose), strings.TrimSpace(alg))
+	if err != nil {
+		return "", "", fmt.Errorf("keysource: %w", err)
+	}
+	secret, err = resolveSecretRef(rec, defaultOptions(opt))
+	if err != nil {
+		return "", "", err
+	}
+	if minLen > 0 && len(secret) < minLen {
+		return "", "", fmt.Errorf("keysource: key %s secret shorter than %d bytes", rec.Kid, minLen)
+	}
+	return rec.Kid, secret, nil
+}
+
+// VerifySecrets returns all usable secrets (active and verify-only, excluding
+// revoked/retired) for purpose+alg keyed by kid, enforcing minLen. Any
+// unresolvable/unsafe key fails closed.
+func VerifySecrets(path, purpose, alg string, minLen int, opt Options) (map[string]string, error) {
+	kr, err := kcrypto.LoadKeyring(path)
+	if err != nil {
+		return nil, err
+	}
+	opt = defaultOptions(opt)
+	out := map[string]string{}
+	for _, rec := range kr.Keys {
+		if rec.Status != "active" && rec.Status != "verify-only" {
+			continue
+		}
+		okP, okA := false, false
+		for _, p := range rec.Purpose {
+			if p == purpose {
+				okP = true
+				break
+			}
+		}
+		for _, a := range rec.Alg {
+			if a == alg {
+				okA = true
+				break
+			}
+		}
+		if !okP || !okA {
+			continue
+		}
+		secret, serr := resolveSecretRef(rec, opt)
+		if serr != nil {
+			return nil, serr
+		}
+		if minLen > 0 && len(secret) < minLen {
+			return nil, fmt.Errorf("keysource: key %s secret shorter than %d bytes", rec.Kid, minLen)
+		}
+		out[rec.Kid] = secret
+	}
+	return out, nil
+}
+
 // VerifyEd25519Keys returns all usable verification public keys (active and
 // verify-only, excluding revoked/retired) for purpose in the keyring. It fails
 // closed on load errors; an empty list is a valid "no keys configured" result
@@ -152,7 +216,7 @@ func loadRecordKey(rec kcrypto.KeyRecord, opt Options) (kcrypto.Ed25519PublicKey
 	if strings.TrimSpace(rec.PrivateRef) == "" {
 		return nil, nil, fmt.Errorf("keysource: key %s has no private_ref", rec.Kid)
 	}
-	rawHex, err := resolvePrivateHex(rec, opt)
+	rawHex, err := resolveSecretRef(rec, opt)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -178,7 +242,7 @@ func loadRecordKey(rec kcrypto.KeyRecord, opt Options) (kcrypto.Ed25519PublicKey
 	return pub, priv, nil
 }
 
-func resolvePrivateHex(rec kcrypto.KeyRecord, opt Options) (string, error) {
+func resolveSecretRef(rec kcrypto.KeyRecord, opt Options) (string, error) {
 	ref := strings.TrimSpace(rec.PrivateRef)
 	switch {
 	case strings.HasPrefix(ref, "file:"):
@@ -270,7 +334,7 @@ func resolveOpenBao(path, kid string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("keysource: openbao key %s: %w", kid, err)
 	}
-	for _, field := range []string{"private_key_hex", "seed_hex"} {
+	for _, field := range []string{"private_key_hex", "seed_hex", "secret", "value"} {
 		if v, ok := secret.Data[field].(string); ok && strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v), nil
 		}

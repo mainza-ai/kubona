@@ -465,13 +465,19 @@ def _sign_report(report: dict) -> None:
     import hashlib
     material = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
     report["report_sha256"] = hashlib.sha256(material).hexdigest()
+    keyring = os.environ.get("KUBONA_KEYRING_PATH", "").strip()
     priv = os.environ.get("KUBONA_REVIEWER_PRIVKEY_HEX", "").strip()
-    if not priv:
+    if not keyring and not priv:
         report["signed"] = False
         return
     try:
         from nacl.signing import SigningKey
-        key = SigningKey(bytes.fromhex(priv))
+        if keyring:
+            from kubona.crypto.keyring import resolve_ed25519_seed
+            seed = resolve_ed25519_seed("reviewer", "KUBONA_REVIEWER_PRIVKEY_HEX")
+        else:
+            seed = bytes.fromhex(priv)
+        key = SigningKey(seed)
         sig = key.sign(material).signature
         report["signed"] = True
         report["signature_hex"] = sig.hex()

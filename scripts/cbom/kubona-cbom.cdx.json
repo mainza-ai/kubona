@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:fc4d690d-e34f-520b-9ad6-d4691ac5bd75",
+  "serialNumber": "urn:uuid:9da57830-01de-5666-b075-ccacbfb5d73b",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "f965304b4932",
+      "version": "3c351626ce80",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:f965304b4932e7fd5554b45ef6981e063b206552a013548814b474a9dc7d4c62"
+        "value": "sha256:3c351626ce807f2e9076d9ad2068dcc8117cb5607503a4b23f4eedd67f132aa1"
       },
       {
         "name": "kubona:method",
@@ -525,7 +525,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-alg-hmac-sha256",
       "name": "HMAC-SHA256",
-      "description": "Shared-secret authentication: Go<->Python bridge session assertion MAC, lease signatures (KUBONA_LEASE_HMAC_KEY), MRTR approval request-state seal, session import manifest signatures (KUBONA_IMPORT_HMAC_*), EPO OPS not used (Bearer).",
+      "description": "Shared-secret authentication: Go<->Python bridge session assertion MAC, lease signatures (keyring purpose=lease HMAC-SHA256 or KUBONA_LEASE_HMAC_KEY), MRTR approval request-state seal, session import manifest signatures (keyring purpose=import HMAC-SHA256 or KUBONA_IMPORT_HMAC_*), EPO OPS not used (Bearer).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -1833,7 +1833,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Reviewer/result signing keys resolve live from versioned keyring via pkg/keysource (sealed enc:v2 file, OpenBao KV-v2, or explicit env ref; add-ed25519 incl. env-seed rotation; active-sign/verify-only rotation window; fail-closed public-key match); schema-33 ledger events include dual Ed25519+ML-DSA-65 metadata. Python operator and lease/import HMAC keys still env-config."
+          "value": "Reviewer/result/operator Ed25519 keys and lease/import HMAC keys resolve live from versioned keyring (pkg/keysource Go + kubona.crypto.keyring Python; sealed enc:v2 file, OpenBao KV-v2, or explicit env ref; add-ed25519/add-hmac incl. env-seed rotation; active-sign/verify-only rotation window; fail-closed public-key match); schema-33 ledger events include dual Ed25519+ML-DSA-65 metadata."
         }
       ]
     },
@@ -2034,7 +2034,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-material-lease-hmac-key",
       "name": "Vault lease HMAC key",
-      "description": "KUBONA_LEASE_HMAC_KEY (>=32 chars) signs vault lease issuance tuple scope:lease_id:expires_at with HMAC-SHA256; missing/short key refuses lease issuance (503).",
+      "description": "Vault lease issuance tuple scope:lease_id:expires_at is signed with HMAC-SHA256 using keyring purpose=lease alg=HMAC-SHA256 (live rotation, verify-only set) or legacy KUBONA_LEASE_HMAC_KEY (>=32 chars); missing/short key refuses lease issuance (503).",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
@@ -2067,7 +2067,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "HMAC-SHA256 is PQ-safe; no rotation/key-id support. Lease secrets themselves live in OpenBao KV-v2 or are refused when durable registry has no broker."
+          "value": "HMAC-SHA256 is PQ-safe; keyring purpose=lease supports active/verify-only rotation and kid-keyed records (legacy env remains fallback). Lease secrets themselves live in OpenBao KV-v2 or are refused when durable registry has no broker."
         }
       ]
     },
