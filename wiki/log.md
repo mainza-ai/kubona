@@ -8262,3 +8262,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | dual signer expansion + crypto audit helpers + Python TLS telemetry + facade migration
 - Added dual signatures for manuscript signoffs, mission reports, preregistrations, and discovery claims; completed crypto audit helpers/fixture-corpus metrics/local-LLM explainer; added Python outbound TLS version/cipher/downgrade telemetry; reduced import-lint baseline from 260 to 253.
+
+## [2026-12-16] decision | cross-lab tenant grant dual signatures
+- Tenant grant issue/revoke and live Python/Go grant checks now support optional dual Ed25519+ML-DSA-65 envelopes over the canonical grant/revoke payload with legacy compatibility.

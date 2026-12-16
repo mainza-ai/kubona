@@ -42,11 +42,14 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 var (
@@ -69,14 +72,73 @@ const GrantPrincipalPrefix = "sub:"
 
 // Grant is one audited cross-tenant authorization.
 type Grant struct {
-	GrantID          string    `json:"grant_id"`
-	SourceTenant     string    `json:"source_tenant"`
-	TargetTenant     string    `json:"target_tenant"`
-	Scopes           []string  `json:"scopes"`
-	Expiry           time.Time `json:"expiry"`
-	GrantorPubkeyHex string    `json:"grantor_pubkey_hex"`
-	SignatureHex     string    `json:"signature_hex"`
-	Revoked          bool      `json:"revoked"`
+	GrantID          string                     `json:"grant_id"`
+	SourceTenant     string                     `json:"source_tenant"`
+	TargetTenant     string                     `json:"target_tenant"`
+	Scopes           []string                   `json:"scopes"`
+	Expiry           time.Time                  `json:"expiry"`
+	GrantorPubkeyHex string                     `json:"grantor_pubkey_hex"`
+	SignatureHex     string                     `json:"signature_hex"`
+	Alg              []string                   `json:"alg,omitempty"`
+	Kid              string                     `json:"kid,omitempty"`
+	MLDSAPubkeyHex   string                     `json:"mldsa_pubkey_hex,omitempty"`
+	DualSignature    *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
+	Revoked          bool                       `json:"revoked"`
+}
+
+// GrantDual is the optional dual Ed25519+ML-DSA-65 proof over a grant payload.
+type GrantDual struct {
+	Alg            []string
+	Kid            string
+	MLDSAPubkeyHex string
+	DualSignature  *kcrypto.SignatureEnvelope
+}
+
+func grantDualDomain(mlPubHex string) string {
+	return "kubona:tenant-grant-v1:" + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
+func verifyGrantDual(canonical []byte, grantorPubkeyHex string, dual *GrantDual) error {
+	if dual == nil {
+		return nil
+	}
+	if len(dual.Alg) != 2 || dual.Alg[0] != kcrypto.AlgEd25519 || dual.Alg[1] != kcrypto.AlgMLDSA65 ||
+		strings.TrimSpace(dual.Kid) == "" || strings.TrimSpace(dual.MLDSAPubkeyHex) == "" || dual.DualSignature == nil {
+		return fmt.Errorf("incomplete grant dual signature metadata")
+	}
+	if dual.DualSignature.Domain != grantDualDomain(dual.MLDSAPubkeyHex) || dual.DualSignature.Kid != dual.Kid {
+		return ErrGrantSignature
+	}
+	pubBytes, err := hex.DecodeString(strings.TrimSpace(grantorPubkeyHex))
+	if err != nil || len(pubBytes) != kcrypto.Ed25519PublicKeySize {
+		return fmt.Errorf("invalid grantor public key")
+	}
+	mlPub, err := kcrypto.HexDecode(dual.MLDSAPubkeyHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("invalid grant ML-DSA-65 public key")
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(dual.DualSignature, canonical, pubBytes, mlPub); err != nil {
+		return ErrGrantSignature
+	}
+	return nil
+}
+
+func decodeGrantDual(algCSV, kid, mlPubHex, dualJSON string) *GrantDual {
+	if strings.TrimSpace(algCSV) == "" && strings.TrimSpace(kid) == "" &&
+		strings.TrimSpace(mlPubHex) == "" && strings.TrimSpace(dualJSON) == "" {
+		return nil
+	}
+	dual := &GrantDual{Kid: strings.TrimSpace(kid), MLDSAPubkeyHex: strings.TrimSpace(mlPubHex)}
+	if strings.TrimSpace(algCSV) != "" {
+		dual.Alg = strings.Split(algCSV, ",")
+	}
+	if strings.TrimSpace(dualJSON) != "" {
+		var env kcrypto.SignatureEnvelope
+		if json.Unmarshal([]byte(dualJSON), &env) == nil {
+			dual.DualSignature = &env
+		}
+	}
+	return dual
 }
 
 // GrantCanonicalPayload returns the exact bytes the source admin signs.
@@ -169,10 +231,24 @@ func (m *Manager) ensureGrantsTable() error {
 		grantor_pubkey_hex TEXT NOT NULL,
 		signature_hex TEXT NOT NULL,
 		revoked INTEGER NOT NULL DEFAULT 0,
-		created_at DATETIME
+		created_at DATETIME,
+		alg_csv TEXT NOT NULL DEFAULT '',
+		kid TEXT NOT NULL DEFAULT '',
+		mldsa_pubkey_hex TEXT NOT NULL DEFAULT '',
+		dual_signature_json TEXT NOT NULL DEFAULT ''
 	)`)
 	if err != nil {
 		return fmt.Errorf("grant store unavailable: %w", err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE tenant_grants ADD COLUMN alg_csv TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tenant_grants ADD COLUMN kid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tenant_grants ADD COLUMN mldsa_pubkey_hex TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tenant_grants ADD COLUMN dual_signature_json TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, aerr := m.ledger.DB().Exec(stmt); aerr != nil && !strings.Contains(strings.ToLower(aerr.Error()), "duplicate column") {
+			return fmt.Errorf("grant store migration unavailable: %w", aerr)
+		}
 	}
 	_, err = m.ledger.DB().Exec(`CREATE INDEX IF NOT EXISTS idx_tenant_grants_source_target ON tenant_grants(source_tenant, target_tenant)`)
 	if err != nil {
@@ -184,7 +260,7 @@ func (m *Manager) ensureGrantsTable() error {
 // verifyGrantSignature checks the grant payload signature against the source
 // tenant's CURRENT admin key (rotation-safe: rotation invalidates
 // outstanding grants fail-closed, same rule as the UCAN trust roots).
-func (m *Manager) verifyGrantSignature(sourceTenant string, canonical []byte, grantorPubkeyHex, sigHex string) error {
+func (m *Manager) verifyGrantSignature(sourceTenant string, canonical []byte, grantorPubkeyHex, sigHex string, dual *GrantDual) error {
 	src, err := m.GetTenant(sourceTenant)
 	if err != nil {
 		return err
@@ -203,8 +279,11 @@ func (m *Manager) verifyGrantSignature(sourceTenant string, canonical []byte, gr
 	if err != nil || len(sigBytes) != ed25519.SignatureSize {
 		return fmt.Errorf("invalid grant signature format")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), canonical, sigBytes) {
+	if err := kcrypto.VerifyLegacyEd25519(kcrypto.Ed25519PublicKey(pubBytes), canonical, sigBytes); err != nil {
 		return ErrGrantSignature
+	}
+	if err := verifyGrantDual(canonical, grantorPubkeyHex, dual); err != nil {
+		return err
 	}
 	return nil
 }
@@ -215,7 +294,15 @@ func (m *Manager) verifyGrantSignature(sourceTenant string, canonical []byte, gr
 // ErrNotAdmin/ErrGrantSignature). Issue seals a grant_issued ledger event
 // (kind "tenant_read" — the registered taxonomy type, shared with the UCAN
 // spend-grant flow whose payloads carry root_cid/leaf_cid instead).
-func (m *Manager) IssueGrant(sourceTenant, targetTenant string, scopes []string, expiry time.Time, grantorPubkeyHex, sigHex string) (*Grant, error) {
+func (m *Manager) IssueGrant(sourceTenant, targetTenant string, scopes []string, expiry time.Time, grantorPubkeyHex, sigHex string, dualOpt ...GrantDual) (*Grant, error) {
+	if len(dualOpt) > 1 {
+		return nil, fmt.Errorf("at most one grant dual signature may be supplied")
+	}
+	var dual *GrantDual
+	if len(dualOpt) == 1 {
+		d := dualOpt[0]
+		dual = &d
+	}
 	if err := m.ensureGrantsTable(); err != nil {
 		return nil, err
 	}
@@ -245,12 +332,25 @@ func (m *Manager) IssueGrant(sourceTenant, targetTenant string, scopes []string,
 		}
 	}
 	canonical := GrantCanonicalPayload(sourceTenant, targetTenant, scopes, exp)
-	if err := m.verifyGrantSignature(sourceTenant, canonical, grantorPubkeyHex, sigHex); err != nil {
+	if err := m.verifyGrantSignature(sourceTenant, canonical, grantorPubkeyHex, sigHex, dual); err != nil {
 		return nil, err
 	}
 	cp := append([]string(nil), scopes...)
 	sort.Strings(cp)
 	sigBytes, _ := hex.DecodeString(sigHex)
+	algCSV, kid, mlPubHex, dualJSON := "", "", "", ""
+	var dualEnv *kcrypto.SignatureEnvelope
+	var alg []string
+	if dual != nil {
+		alg = append([]string(nil), dual.Alg...)
+		algCSV = strings.Join(dual.Alg, ",")
+		kid = dual.Kid
+		mlPubHex = strings.ToLower(strings.TrimSpace(dual.MLDSAPubkeyHex))
+		dualEnv = dual.DualSignature
+		if raw, merr := json.Marshal(dual.DualSignature); merr == nil {
+			dualJSON = string(raw)
+		}
+	}
 	g := &Grant{
 		GrantID:          GrantIDFor(canonical, sigBytes),
 		SourceTenant:     sourceTenant,
@@ -259,13 +359,18 @@ func (m *Manager) IssueGrant(sourceTenant, targetTenant string, scopes []string,
 		Expiry:           exp,
 		GrantorPubkeyHex: strings.ToLower(strings.TrimSpace(grantorPubkeyHex)),
 		SignatureHex:     strings.ToLower(strings.TrimSpace(sigHex)),
+		Alg:              alg,
+		Kid:              kid,
+		MLDSAPubkeyHex:   mlPubHex,
+		DualSignature:    dualEnv,
 		Revoked:          false,
 	}
 	res, err := m.ledger.DB().Exec(
-		`INSERT OR IGNORE INTO tenant_grants (grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+		`INSERT OR IGNORE INTO tenant_grants (grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked, created_at, alg_csv, kid, mldsa_pubkey_hex, dual_signature_json) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
 		g.GrantID, g.SourceTenant, g.TargetTenant, strings.Join(cp, ","),
 		exp.UTC().Format("2006-01-02T15:04:05Z"),
 		g.GrantorPubkeyHex, g.SignatureHex, time.Now().UTC(),
+		algCSV, kid, mlPubHex, dualJSON,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to store grant: %w", err)
@@ -286,7 +391,15 @@ func (m *Manager) IssueGrant(sourceTenant, targetTenant string, scopes []string,
 // signature over the revoke payload by the grant's SOURCE tenant current
 // admin key — only the lab that issued a grant can revoke it. Revocation is
 // effective on the next check (checks re-read the row live; nothing cached).
-func (m *Manager) RevokeGrant(sourceTenant, grantID, reason, pubkeyHex, sigHex string) error {
+func (m *Manager) RevokeGrant(sourceTenant, grantID, reason, pubkeyHex, sigHex string, dualOpt ...GrantDual) error {
+	if len(dualOpt) > 1 {
+		return fmt.Errorf("at most one revoke dual signature may be supplied")
+	}
+	var dual *GrantDual
+	if len(dualOpt) == 1 {
+		d := dualOpt[0]
+		dual = &d
+	}
 	if err := m.ensureGrantsTable(); err != nil {
 		return err
 	}
@@ -297,7 +410,7 @@ func (m *Manager) RevokeGrant(sourceTenant, grantID, reason, pubkeyHex, sigHex s
 	if g.SourceTenant != sourceTenant {
 		return fmt.Errorf("grant %s belongs to %q, not %q: only the issuing lab revokes", grantID, g.SourceTenant, sourceTenant)
 	}
-	if err := m.verifyGrantSignature(sourceTenant, RevokeCanonicalPayload(grantID, reason), pubkeyHex, sigHex); err != nil {
+	if err := m.verifyGrantSignature(sourceTenant, RevokeCanonicalPayload(grantID, reason), pubkeyHex, sigHex, dual); err != nil {
 		return err
 	}
 	if _, err := m.ledger.DB().Exec(`UPDATE tenant_grants SET revoked = 1 WHERE grant_id = ?`, grantID); err != nil {
@@ -317,15 +430,24 @@ func (m *Manager) GetGrant(grantID string) (*Grant, error) {
 		return nil, err
 	}
 	row := m.ledger.DB().QueryRow(
-		`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked FROM tenant_grants WHERE grant_id = ?`, grantID)
+		`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked, alg_csv, kid, mldsa_pubkey_hex, dual_signature_json FROM tenant_grants WHERE grant_id = ?`, grantID)
 	var g Grant
-	var scopesCSV, expiryStr string
+	var scopesCSV, expiryStr, algCSV, dualJSON string
 	var revoked int
-	if err := row.Scan(&g.GrantID, &g.SourceTenant, &g.TargetTenant, &scopesCSV, &expiryStr, &g.GrantorPubkeyHex, &g.SignatureHex, &revoked); err != nil {
+	if err := row.Scan(&g.GrantID, &g.SourceTenant, &g.TargetTenant, &scopesCSV, &expiryStr, &g.GrantorPubkeyHex, &g.SignatureHex, &revoked, &algCSV, &g.Kid, &g.MLDSAPubkeyHex, &dualJSON); err != nil {
 		return nil, ErrGrantNotFound
 	}
 	if scopesCSV != "" {
 		g.Scopes = strings.Split(scopesCSV, ",")
+	}
+	if algCSV != "" {
+		g.Alg = strings.Split(algCSV, ",")
+	}
+	if dualJSON != "" {
+		var env kcrypto.SignatureEnvelope
+		if json.Unmarshal([]byte(dualJSON), &env) == nil {
+			g.DualSignature = &env
+		}
 	}
 	for _, layout := range []string{"2006-01-02T15:04:05Z", time.RFC3339, "2006-01-02 15:04:05Z07:00", "2006-01-02 15:04:05+00:00"} {
 		if exp, perr := time.Parse(layout, expiryStr); perr == nil {
@@ -348,11 +470,11 @@ func (m *Manager) ListGrants(tenantID string) ([]Grant, error) {
 	var err error
 	if strings.TrimSpace(tenantID) == "" {
 		rows, err = m.ledger.DB().Query(
-			`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked FROM tenant_grants ORDER BY expiry DESC LIMIT 200`,
+			`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked, alg_csv, kid, mldsa_pubkey_hex, dual_signature_json FROM tenant_grants ORDER BY expiry DESC LIMIT 200`,
 		)
 	} else {
 		rows, err = m.ledger.DB().Query(
-			`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked FROM tenant_grants WHERE source_tenant = ? OR target_tenant = ? ORDER BY expiry DESC LIMIT 200`,
+			`SELECT grant_id, source_tenant, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, revoked, alg_csv, kid, mldsa_pubkey_hex, dual_signature_json FROM tenant_grants WHERE source_tenant = ? OR target_tenant = ? ORDER BY expiry DESC LIMIT 200`,
 			tenantID, tenantID,
 		)
 	}
@@ -363,13 +485,22 @@ func (m *Manager) ListGrants(tenantID string) ([]Grant, error) {
 	out := make([]Grant, 0)
 	for rows.Next() {
 		var g Grant
-		var scopesCSV, expiryStr string
+		var scopesCSV, expiryStr, algCSV, dualJSON string
 		var revoked int
-		if err := rows.Scan(&g.GrantID, &g.SourceTenant, &g.TargetTenant, &scopesCSV, &expiryStr, &g.GrantorPubkeyHex, &g.SignatureHex, &revoked); err != nil {
+		if err := rows.Scan(&g.GrantID, &g.SourceTenant, &g.TargetTenant, &scopesCSV, &expiryStr, &g.GrantorPubkeyHex, &g.SignatureHex, &revoked, &algCSV, &g.Kid, &g.MLDSAPubkeyHex, &dualJSON); err != nil {
 			continue
 		}
 		if scopesCSV != "" {
 			g.Scopes = strings.Split(scopesCSV, ",")
+		}
+		if algCSV != "" {
+			g.Alg = strings.Split(algCSV, ",")
+		}
+		if dualJSON != "" {
+			var env kcrypto.SignatureEnvelope
+			if json.Unmarshal([]byte(dualJSON), &env) == nil {
+				g.DualSignature = &env
+			}
 		}
 		for _, layout := range []string{"2006-01-02T15:04:05Z", time.RFC3339, "2006-01-02 15:04:05Z07:00", "2006-01-02 15:04:05+00:00"} {
 			if exp, perr := time.Parse(layout, expiryStr); perr == nil {
@@ -395,18 +526,18 @@ func (m *Manager) CheckGrant(sourceTenant, granteeTenant, granteeSub, scope stri
 		return err
 	}
 	rows, err := m.ledger.DB().Query(
-		`SELECT grant_id, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex FROM tenant_grants WHERE source_tenant = ? AND revoked = 0`, sourceTenant)
+		`SELECT grant_id, target_tenant, scopes_csv, expiry, grantor_pubkey_hex, signature_hex, alg_csv, kid, mldsa_pubkey_hex, dual_signature_json FROM tenant_grants WHERE source_tenant = ? AND revoked = 0`, sourceTenant)
 	if err != nil {
 		return fmt.Errorf("grant check unavailable: %w", err)
 	}
 	defer rows.Close()
 	type candidate struct {
-		grantID, target, scopesCSV, expiryStr, pubkey, sig string
+		grantID, target, scopesCSV, expiryStr, pubkey, sig, algCSV, kid, mlPub, dualJSON string
 	}
 	var cands []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.grantID, &c.target, &c.scopesCSV, &c.expiryStr, &c.pubkey, &c.sig); err != nil {
+		if err := rows.Scan(&c.grantID, &c.target, &c.scopesCSV, &c.expiryStr, &c.pubkey, &c.sig, &c.algCSV, &c.kid, &c.mlPub, &c.dualJSON); err != nil {
 			continue
 		}
 		cands = append(cands, c)
@@ -437,7 +568,8 @@ func (m *Manager) CheckGrant(sourceTenant, granteeTenant, granteeSub, scope stri
 			continue
 		}
 		canonical := GrantCanonicalPayload(sourceTenant, c.target, strings.Split(c.scopesCSV, ","), exp)
-		if err := m.verifyGrantSignature(sourceTenant, canonical, c.pubkey, c.sig); err != nil {
+		dual := decodeGrantDual(c.algCSV, c.kid, c.mlPub, c.dualJSON)
+		if err := m.verifyGrantSignature(sourceTenant, canonical, c.pubkey, c.sig, dual); err != nil {
 			continue
 		}
 		return nil

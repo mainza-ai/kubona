@@ -97,9 +97,10 @@ documented in `docs/local-deployment.md`.
 - `kubonad keyring init|register|rotate|revoke|active|list --path FILE`
   manages the versioned public key registry (`kid`, alg list, purpose,
   status, public keys; sealed private-ref metadata).
-- Browser tenant-admin actions, run allowances, manuscript signoffs, workflow
-  approval tokens, mission reports, preregistrations, discovery claims and
-  negative-result records now carry optional dual Ed25519+ML-DSA-65 envelopes
+- Browser tenant-admin actions, run allowances, tenant grants/revocations,
+  manuscript signoffs, workflow approval tokens, mission reports,
+  preregistrations, discovery claims and negative-result records now carry
+  optional dual Ed25519+ML-DSA-65 envelopes
   (domain-bound to the ML-DSA public key); legacy Ed25519-only records remain
   verifiable. Python outbound clients emit TLS version/cipher/downgrade
   telemetry through `kubona.tls_telemetry` (group when the runtime exposes it).

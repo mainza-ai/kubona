@@ -21,6 +21,7 @@ adjacent namespaces.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -191,6 +192,27 @@ def _verify_sig(pubkey_hex: str, signature_hex: str, canonical: bytes) -> None:
         raise CrossTenantRefusal("grant signature verification failed: refusing") from e
 
 
+def _verify_dual(canonical: bytes, pubkey_hex: str, *,
+                 alg: Any = None, kid: Any = None, mldsa_pubkey_hex: Any = None,
+                 dual_signature: Any = None) -> None:
+    has_any = bool(alg) or bool(kid) or bool(mldsa_pubkey_hex) or dual_signature is not None
+    if not has_any:
+        return
+    if not (isinstance(alg, (list, tuple)) and list(alg) == ["Ed25519", "ML-DSA-65"]
+            and isinstance(kid, str) and kid.strip()
+            and isinstance(mldsa_pubkey_hex, str) and mldsa_pubkey_hex.strip()
+            and isinstance(dual_signature, dict)):
+        raise CrossTenantRefusal("incomplete grant dual signature metadata: refusing")
+    ml_hex = mldsa_pubkey_hex.strip().lower()
+    if dual_signature.get("domain") != "kubona:tenant-grant-v1:" + ml_hex or dual_signature.get("kid") != kid:
+        raise CrossTenantRefusal("grant dual signature domain/kid mismatch: refusing")
+    try:
+        from kubona.crypto import verify_dual_raw
+        verify_dual_raw(dual_signature, canonical, bytes.fromhex(pubkey_hex.strip()), bytes.fromhex(ml_hex))
+    except Exception as e:  # noqa: BLE001
+        raise CrossTenantRefusal("grant dual signature verification failed: refusing") from e
+
+
 @dataclass
 class Grant:
     """One audited cross-tenant authorization (stored server-side)."""
@@ -202,6 +224,10 @@ class Grant:
     grantor_pubkey_hex: str
     signature_hex: str
     revoked: bool = False
+    alg: tuple[str, ...] = ()
+    kid: str = ""
+    mldsa_pubkey_hex: str = ""
+    dual_signature: dict[str, Any] | None = None
 
 
 class GrantStore:
@@ -295,7 +321,11 @@ class GrantStore:
     def issue_grant(self, source_tenant: str, target_tenant: str,
                     scopes: tuple[str, ...] | list[str], expiry: datetime,
                     grantor_pubkey_hex: str, signature_hex: str,
-                    now: datetime | None = None) -> Grant:
+                    now: datetime | None = None, *,
+                    alg: list[str] | tuple[str, ...] | None = None,
+                    kid: str = "",
+                    mldsa_pubkey_hex: str = "",
+                    dual_signature: dict[str, Any] | None = None) -> Grant:
         """Record a grant authorized by the source admin's signature over the
         canonical payload. Tenant-admin-signed only: the signature must verify
         against the source tenant's CURRENT registered admin key — a
@@ -325,12 +355,18 @@ class GrantStore:
                     "(foreign-grantor forgery)")
         canonical = grant_canonical_payload(source, target, scopes, exp)
         _verify_sig(current, signature_hex, canonical)
+        _verify_dual(canonical, current, alg=alg, kid=kid,
+                     mldsa_pubkey_hex=mldsa_pubkey_hex, dual_signature=dual_signature)
         sig_raw = bytes.fromhex(signature_hex.strip())
         gid = grant_id_for(canonical, sig_raw)
         grant = Grant(grant_id=gid, source_tenant=source,
                       target_tenant=target, scopes=tuple(sorted(scopes)),
                       expiry=exp, grantor_pubkey_hex=current,
-                      signature_hex=signature_hex.strip().lower())
+                      signature_hex=signature_hex.strip().lower(),
+                      alg=tuple(alg) if alg else (),
+                      kid=str(kid or "").strip(),
+                      mldsa_pubkey_hex=str(mldsa_pubkey_hex or "").strip().lower(),
+                      dual_signature=dual_signature)
         with self._lock:
             # Revocation is sticky: re-presenting the identical blob after
             # revoke does NOT revive it (otherwise anyone holding the public
@@ -343,7 +379,9 @@ class GrantStore:
         return grant
 
     def revoke_grant(self, grant_id: str, reason: str, pubkey_hex: str,
-                     signature_hex: str) -> Grant:
+                     signature_hex: str, *, alg: list[str] | tuple[str, ...] | None = None,
+                     kid: str = "", mldsa_pubkey_hex: str = "",
+                     dual_signature: dict[str, Any] | None = None) -> Grant:
         """Flip the revoked flag, authorized by the SOURCE tenant's current
         admin key over the revoke payload. Only the issuing lab revokes;
         effective on the very next check (checks re-read the row live)."""
@@ -355,8 +393,10 @@ class GrantStore:
         if current is None or current != pubkey_hex.strip().lower():
             raise CrossTenantRefusal(
                 "revoker is not the issuing lab's admin: refusing")
-        _verify_sig(current, signature_hex,
-                    revoke_canonical_payload(grant_id, reason))
+        revoke_canonical = revoke_canonical_payload(grant_id, reason)
+        _verify_sig(current, signature_hex, revoke_canonical)
+        _verify_dual(revoke_canonical, current, alg=alg, kid=kid,
+                     mldsa_pubkey_hex=mldsa_pubkey_hex, dual_signature=dual_signature)
         with self._lock:
             grant = self._grants.get(grant_id)
             if grant is None:  # pragma: no cover — defensive
@@ -414,6 +454,9 @@ class GrantStore:
                 g.source_tenant, g.target_tenant, g.scopes, g.expiry)
             try:
                 _verify_sig(current, g.signature_hex, canonical)
+                _verify_dual(canonical, current, alg=list(g.alg) if g.alg else None,
+                             kid=g.kid, mldsa_pubkey_hex=g.mldsa_pubkey_hex,
+                             dual_signature=g.dual_signature)
             except CrossTenantRefusal:
                 continue
             return g
@@ -448,12 +491,24 @@ class GrantStore:
             if row is None or not (row[0] or "").strip():
                 return None
             current = row[0].strip().lower()
-            cur = con.execute(
-                "SELECT grant_id, target_tenant, scopes_csv, expiry, "
-                "grantor_pubkey_hex, signature_hex FROM tenant_grants "
-                "WHERE source_tenant = ? AND (revoked IS NULL OR revoked = 0)",
-                (source_tenant,))
-            rows = cur.fetchall()
+            try:
+                cur = con.execute(
+                    "SELECT grant_id, target_tenant, scopes_csv, expiry, "
+                    "grantor_pubkey_hex, signature_hex, "
+                    "COALESCE(alg_csv, ''), COALESCE(kid, ''), "
+                    "COALESCE(mldsa_pubkey_hex, ''), COALESCE(dual_signature_json, '') "
+                    "FROM tenant_grants "
+                    "WHERE source_tenant = ? AND (revoked IS NULL OR revoked = 0)",
+                    (source_tenant,))
+                rows = cur.fetchall()
+            except sqlite3.Error:
+                # Pre-dual-schema attached registry: legacy Ed25519 rows only.
+                cur = con.execute(
+                    "SELECT grant_id, target_tenant, scopes_csv, expiry, "
+                    "grantor_pubkey_hex, signature_hex FROM tenant_grants "
+                    "WHERE source_tenant = ? AND (revoked IS NULL OR revoked = 0)",
+                    (source_tenant,))
+                rows = [(*r, "", "", "", "") for r in cur.fetchall()]
         except (sqlite3.Error, OSError, ValueError):
             return None
         finally:
@@ -461,7 +516,7 @@ class GrantStore:
                 con.close()
             except (sqlite3.Error, OSError):
                 pass
-        for grant_id, target, scopes_csv, expiry_raw, pubkey_hex, sig_hex in rows:
+        for grant_id, target, scopes_csv, expiry_raw, pubkey_hex, sig_hex, alg_csv, kid, ml_pub_hex, dual_json in rows:
             if (pubkey_hex or "").strip().lower() != current:
                 continue  # not the CURRENT admin key (rotated): dead row
             if target == grantee_tenant:
@@ -484,12 +539,20 @@ class GrantStore:
             canonical = grant_canonical_payload(source_tenant, target, scopes, exp)
             try:
                 _verify_sig(current, sig_hex, canonical)
-            except CrossTenantRefusal:
+                dual_obj = json.loads(dual_json) if str(dual_json or "").strip() else None
+                alg_list = [x for x in str(alg_csv or "").split(",") if x] or None
+                _verify_dual(canonical, current, alg=alg_list, kid=kid,
+                             mldsa_pubkey_hex=ml_pub_hex, dual_signature=dual_obj)
+            except (CrossTenantRefusal, ValueError, TypeError):
                 continue
             return Grant(grant_id=grant_id, source_tenant=source_tenant,
                          target_tenant=target, scopes=scopes, expiry=exp,
                          grantor_pubkey_hex=current,
-                         signature_hex=(sig_hex or "").strip().lower())
+                         signature_hex=(sig_hex or "").strip().lower(),
+                         alg=tuple(alg_list) if alg_list else (),
+                         kid=str(kid or "").strip(),
+                         mldsa_pubkey_hex=str(ml_pub_hex or "").strip().lower(),
+                         dual_signature=dual_obj)
         return None
 
     def grant_allows(self, source_tenant: str, grantee_tenant: str,

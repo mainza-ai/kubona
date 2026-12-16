@@ -508,7 +508,7 @@ PROTOCOLS = [
     dict(
         ref="crypto-proto-ucan-grants",
         name="UCAN 1.0 delegation chains + tenant grant signatures",
-        description="Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key), attenuated offline up to 90d; separate admin-signed Ed25519 tenant_grants rows (grant|source|target|scopes|expiry) mirrored byte-identically in Go and Python.",
+        description="Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key), attenuated offline up to 90d; separate admin-signed Ed25519 tenant_grants rows (grant|source|target|scopes|expiry) with optional dual Ed25519+ML-DSA-65 proof verified live in Go/Python, mirrored byte-identically across languages.",
         proto=dict(type="other", version="UCAN 1.0"),
         locations=[
             "platform/core/pkg/grants/grants.go:14",

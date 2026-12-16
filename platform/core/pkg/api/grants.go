@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/grants"
 	"github.com/mainza-ai/kubona/core/pkg/tenants"
 )
@@ -292,12 +294,16 @@ func (s *Server) handleTenantGrantIssue(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		SourceTenant     string   `json:"source_tenant"`
-		TargetTenant     string   `json:"target_tenant"`
-		Scopes           []string `json:"scopes"`
-		ExpiryRFC3339    string   `json:"expiry"`
-		GrantorPubkeyHex string   `json:"grantor_pubkey_hex"`
-		SignatureHex     string   `json:"signature_hex"`
+		SourceTenant     string                     `json:"source_tenant"`
+		TargetTenant     string                     `json:"target_tenant"`
+		Scopes           []string                   `json:"scopes"`
+		ExpiryRFC3339    string                     `json:"expiry"`
+		GrantorPubkeyHex string                     `json:"grantor_pubkey_hex"`
+		SignatureHex     string                     `json:"signature_hex"`
+		Alg              []string                   `json:"alg,omitempty"`
+		Kid              string                     `json:"kid,omitempty"`
+		MLDSAPubkeyHex   string                     `json:"mldsa_pubkey_hex,omitempty"`
+		DualSignature    *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid request body: %v", err), nil)
@@ -308,7 +314,14 @@ func (s *Server) handleTenantGrantIssue(w http.ResponseWriter, r *http.Request) 
 		WriteAPIError(w, "bad_request", "expiry must be RFC3339", nil)
 		return
 	}
-	g, err := s.tenantMgr.IssueGrant(req.SourceTenant, req.TargetTenant, req.Scopes, expiry, req.GrantorPubkeyHex, req.SignatureHex)
+	var dualOpt []tenants.GrantDual
+	if len(req.Alg) > 0 || req.Kid != "" || req.MLDSAPubkeyHex != "" || req.DualSignature != nil {
+		dualOpt = []tenants.GrantDual{{
+			Alg: req.Alg, Kid: req.Kid, MLDSAPubkeyHex: strings.ToLower(strings.TrimSpace(req.MLDSAPubkeyHex)),
+			DualSignature: req.DualSignature,
+		}}
+	}
+	g, err := s.tenantMgr.IssueGrant(req.SourceTenant, req.TargetTenant, req.Scopes, expiry, req.GrantorPubkeyHex, req.SignatureHex, dualOpt...)
 	if err != nil {
 		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
@@ -329,17 +342,28 @@ func (s *Server) handleTenantGrantRevoke(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		SourceTenant     string `json:"source_tenant"`
-		GrantID          string `json:"grant_id"`
-		Reason           string `json:"reason"`
-		GrantorPubkeyHex string `json:"grantor_pubkey_hex"`
-		SignatureHex     string `json:"signature_hex"`
+		SourceTenant     string                     `json:"source_tenant"`
+		GrantID          string                     `json:"grant_id"`
+		Reason           string                     `json:"reason"`
+		GrantorPubkeyHex string                     `json:"grantor_pubkey_hex"`
+		SignatureHex     string                     `json:"signature_hex"`
+		Alg              []string                   `json:"alg,omitempty"`
+		Kid              string                     `json:"kid,omitempty"`
+		MLDSAPubkeyHex   string                     `json:"mldsa_pubkey_hex,omitempty"`
+		DualSignature    *kcrypto.SignatureEnvelope `json:"dual_signature,omitempty"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		WriteAPIError(w, "bad_request", fmt.Sprintf("invalid request body: %v", err), nil)
 		return
 	}
-	if err := s.tenantMgr.RevokeGrant(req.SourceTenant, req.GrantID, req.Reason, req.GrantorPubkeyHex, req.SignatureHex); err != nil {
+	var dualOpt []tenants.GrantDual
+	if len(req.Alg) > 0 || req.Kid != "" || req.MLDSAPubkeyHex != "" || req.DualSignature != nil {
+		dualOpt = []tenants.GrantDual{{
+			Alg: req.Alg, Kid: req.Kid, MLDSAPubkeyHex: strings.ToLower(strings.TrimSpace(req.MLDSAPubkeyHex)),
+			DualSignature: req.DualSignature,
+		}}
+	}
+	if err := s.tenantMgr.RevokeGrant(req.SourceTenant, req.GrantID, req.Reason, req.GrantorPubkeyHex, req.SignatureHex, dualOpt...); err != nil {
 		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
