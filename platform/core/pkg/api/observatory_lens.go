@@ -141,7 +141,7 @@ func (s *Server) handleObservatoryLensStatus(w http.ResponseWriter, r *http.Requ
 	}
 	req.Header.Set("WLT-Api-Key", apiKey)
 
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := egress.NewHTTPClient(15*time.Second, "atlas")
 	resp, err := client.Do(req)
 	if err != nil {
 		WriteAPIError(w, "bridge_unavailable", fmt.Sprintf("upstream Atlas error: %v", err), nil)
@@ -470,7 +470,7 @@ func (s *Server) handleObservatoryLensDispatch(w http.ResponseWriter, r *http.Re
 	httpReq.Header.Set("WLT-Api-Key", apiKey)
 	httpReq.Header.Set("Idempotency-Key", idemKey)
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := egress.NewHTTPClient(30*time.Second, "atlas")
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		_ = s.sessionMgr.ReleaseSpend(req.SessionID, lensCost)
@@ -663,7 +663,7 @@ func uploadInlineAssetToAtlas(baseURL, apiKey, idemKey, dataURL, displayName str
 	httpReq.Header.Set("WLT-Api-Key", apiKey)
 	httpReq.Header.Set("Idempotency-Key", idemKey)
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := egress.NewHTTPClient(30*time.Second, "atlas")
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return "", err

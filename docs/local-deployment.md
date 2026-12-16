@@ -318,8 +318,9 @@ Air-gap mode disables QPU cloud as well as cloud LLM.
 
 ## 6b. Agent MCP layer (unified stdio + standard Streamable HTTP) & External Skills
 
-The **8 MCP servers (64 tools)** (`compiler`, `control`, `cost`, `execution`,
-`provenance`, `science`, `world`) can be accessed either via the **unified
+The **9 MCP servers (67 tools)** (`compiler`, `control`, `cost`,
+`crypto_audit`, `execution`, `provenance`, `science`, `world`, and
+default-off read-only `literature`) can be accessed either via the **unified
 profiled stdio server** or over **standard MCP Streamable HTTP (`POST /mcp`)**
 served by the `mcp` compose service on `127.0.0.1:8123`:
 
@@ -558,3 +559,20 @@ restore a backup over a running daemon.
 - [ ] QPU dispatch works with credentials, or reports credentialless.
 - [ ] `curl /api/health` works with the network unplugged (except configured
       local LLM/QPU).
+
+## Optional TLS 1.3 reverse proxy (`tls-proxy` profile)
+
+The Go-based Caddy proxy is available for operators who want TLS 1.3
+termination in front of `kubonad`/`console` (digest-pinned, loopback-only
+published ports, operator-supplied certificates):
+
+```bash
+mkdir -p tls-certs && cp fullchain.pem privkey.pem tls-certs/
+docker compose --env-file .env -f platform/docker/compose.prod.yml \
+  --profile tls-proxy up -d
+```
+
+`Caddyfile` forces `protocols tls1.3`; Go's TLS stack offers
+`X25519MLKEM768` by default. Outbound Go/Python clients record the negotiated
+TLS group/version (`egress.RecordTLSConnection`) and log a structured
+downgrade warning when a peer negotiates classical key exchange or pre-TLS 1.3.

@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "a924132726e02b7499244fff4af3f6b71a8e41a580ee89d0da49502a2091548b",
+  "digest": "47dc30b188e9589782bd9e74eb9f51d435e68a706f91c4cabe32722bf692aa62",
   "tools": [
     {
       "name": "compile_circuit",
@@ -1054,6 +1054,95 @@
         "ghost_session",
         "bad_request",
         "unauthorized",
+        "internal"
+      ]
+    },
+    {
+      "name": "policy_summary",
+      "description": "Return the tracked crypto policy pack digest and approved/forbidden algorithms.",
+      "inputSchema": {
+        "properties": {},
+        "title": "policy_summaryArguments",
+        "type": "object"
+      },
+      "server": "crypto_audit",
+      "verdict": "keep",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes",
+      "error_codes": [
+        "bad_request",
+        "internal"
+      ]
+    },
+    {
+      "name": "scan_repo",
+      "description": "Advisory read-only crypto audit of a local directory or archive (redacted evidence, explicit coverage gaps).",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "archive": {
+            "default": false,
+            "title": "Archive",
+            "type": "boolean"
+          },
+          "max_files": {
+            "default": 500,
+            "title": "Max Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "scan_repoArguments",
+        "type": "object"
+      },
+      "server": "crypto_audit",
+      "verdict": "keep",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes",
+      "error_codes": [
+        "bad_request",
+        "internal"
+      ]
+    },
+    {
+      "name": "verify_report",
+      "description": "Verify a dual Ed25519+ML-DSA-65 signed crypto audit report.",
+      "inputSchema": {
+        "properties": {
+          "report_text": {
+            "title": "Report Text",
+            "type": "string"
+          },
+          "signature_text": {
+            "title": "Signature Text",
+            "type": "string"
+          },
+          "ed25519_pubkey_hex": {
+            "title": "Ed25519 Pubkey Hex",
+            "type": "string"
+          },
+          "mldsa65_pubkey_hex": {
+            "title": "Mldsa65 Pubkey Hex",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_text",
+          "signature_text",
+          "ed25519_pubkey_hex",
+          "mldsa65_pubkey_hex"
+        ],
+        "title": "verify_reportArguments",
+        "type": "object"
+      },
+      "server": "crypto_audit",
+      "verdict": "keep",
+      "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes",
+      "error_codes": [
+        "bad_request",
         "internal"
       ]
     },

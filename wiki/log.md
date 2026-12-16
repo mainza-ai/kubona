@@ -8239,3 +8239,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
   `docs/repo-counts.md`.
 ## [2026-12-16] verification | schema 33 dual signatures + Merkle log
 - Added ledger schema 33 (`ledger_event_signatures`, `transparency_leaves`, `transparency_checkpoints`); new signed ledger/job receipt events carry Ed25519 + ML-DSA-65 dual signatures and every event has a durable Merkle leaf + signed checkpoints. Updated architecture/overview/roadmap current-state schema references to 33.
+
+## [2026-12-16] decision | crypto audit MCP surface + TLS downgrade telemetry + TLS proxy
+- Added read-only advisory `crypto_audit` MCP server (3 tools; catalog now 9 servers / 67 tools, policy scoped `crypto:read`).
+- Added Go outbound TLS downgrade telemetry (`pkg/egress`) wired into alerts/publish/OpenBao/LLM/Atlas clients and optional digest-pinned `tls-proxy` compose profile (Caddy TLS 1.3).

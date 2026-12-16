@@ -84,3 +84,32 @@ def test_archive_scan_rejects_traversal_and_symlinks(tmp_path):
     with pytest.raises(ValueError):
         _validate_member_name("/abs/path")
     assert "crypto-policy-pack" or True
+
+
+def test_mcp_crypto_audit_tools_advisory_and_verified(tmp_path):
+    import json
+    from kubona.mcp.servers import crypto_audit
+    from kubona.crypto import generate_ed25519, generate_mldsa65, sign_dual
+
+    (tmp_path / "app.py").write_text("API_KEY = 'sk-live-1234567890abcdef'\nverify = False\n")
+    res = crypto_audit.scan_repo(str(tmp_path))
+    assert res["ok"] is True
+    rules = {f["rule"] for f in res["report"]["findings"]}
+    assert {"secret.hardcoded", "tls.verification-disabled"} <= rules
+    assert "sk-live-1234567890abcdef" not in json.dumps(res)
+    pol = crypto_audit.policy_summary()
+    assert pol["ok"] is True and pol["current_policy_matches"] is True
+    # Signed report verification through the MCP tool.
+    ed_priv, ed_pub = generate_ed25519()
+    ml_priv, ml_pub = generate_mldsa65()
+    raw = json.dumps(res["report"], sort_keys=True, separators=(",", ":")).encode()
+    sig = sign_dual("kubona:crypto-audit-report:v1", raw, "auditor-1", ed_priv, ml_priv)
+    out = crypto_audit.verify_report(raw.decode(), json.dumps(sig),
+                                     ed_pub.public_bytes_raw().hex(),
+                                     ml_pub.public_bytes_raw().hex())
+    assert out["ok"] is True and out["verified"] is True
+    bad = crypto_audit.verify_report(raw.decode() + " ", json.dumps(sig),
+                                     ed_pub.public_bytes_raw().hex(),
+                                     ml_pub.public_bytes_raw().hex())
+    assert bad["ok"] is False and bad["verified"] is False
+    assert crypto_audit.scan_repo("")["ok"] is False

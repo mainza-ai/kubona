@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
 // Closed credential/transport fault categories surfaced by Execute/Verify.
@@ -332,6 +334,7 @@ func newGuardedHTTPClient(settings *Settings) *http.Client {
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
+		TLSClientConfig:       egress.TLSClientConfig("llm"),
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {

@@ -43,6 +43,16 @@
 - `scripts/pqc-sign-release.py` (ML-DSA-65 + SLH-DSA-SHA2-128s release manifest
   co-signatures; release workflow requires the signing secrets)
 
+## Runtime TLS downgrade telemetry and TLS proxy
+
+Outbound Go clients (alerts, Zenodo publish, OpenBao, LLM, Atlas webhooks)
+use `pkg/egress.NewHTTPClient` / `TLSClientConfig`: TLS 1.2 floor, Go's
+hybrid-capable defaults, and a `VerifyConnection` hook that records the
+negotiated version/group and logs a structured warning on classical key
+exchange (`TLS_X25519`/P-256) or pre-TLS 1.3. An optional `tls-proxy` compose
+profile (digest-pinned Caddy, TLS 1.3 only, loopback ports, operator certs) is
+documented in `docs/local-deployment.md`.
+
 ## Hybrid backups and durable provenance
 
 - `kubonad envelope keygen --kid KID --key-file PRIV --recipients-file PUB`

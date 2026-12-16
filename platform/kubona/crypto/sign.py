@@ -109,3 +109,18 @@ def verify_legacy_ed25519(pub: Ed25519PublicKey | bytes, msg: bytes, sig: bytes)
         pub.verify(sig, msg)
     except (InvalidSignature, ValueError) as e:
         raise ValueError("crypto: legacy Ed25519 signature does not verify") from e
+
+
+def verify_dual_raw(env: dict, payload: bytes,
+                    ed_pub_raw: bytes, ml_pub_raw: bytes) -> None:
+    """Verify a dual signature envelope from raw public key bytes."""
+    if len(ed_pub_raw) != 32:
+        raise ValueError("crypto: invalid Ed25519 public key")
+    if not ml_pub_raw:
+        raise ValueError("crypto: ML-DSA-65 public key required")
+    ed_pub = Ed25519PublicKey.from_public_bytes(ed_pub_raw)
+    try:
+        ml_pub = MLDSA65PublicKey.from_public_bytes(ml_pub_raw)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError("crypto: invalid ML-DSA-65 public key") from e
+    verify_dual(env, payload, ed_pub, ml_pub)

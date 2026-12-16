@@ -25,7 +25,7 @@ Pass `?profile=<name>` on `/mcp` or `--profile <name>` on `serve-mcp`:
 - `governance` — `cost/*`, `control/*`, `provenance/*`, session autonomy, cancel/close.
 - `ops` — `control/*`, job status/cancel, provider registry, burn rate, provenance read.
 - `world` — `world/*` Observatory tools + provenance read.
-- `all` — all 64 tools across all 8 servers (`compiler`, `control`, `cost`, `execution`, `provenance`, `science`, `world`, `literature`).
+- `all` — all 67 tools across all 9 servers (`compiler`, `control`, `cost`, `crypto_audit`, `execution`, `provenance`, `science`, `world`, `literature`).
 
 Unknown profile names fail closed with HTTP `400`.
 
@@ -48,7 +48,7 @@ platform/.venv/bin/python -m kubona.run mcp-config --client antigravity --transp
 - `GET /health` on `:8123` — minimal gateway liveness probe (`{"ok": true, "service": "kubona-http-gateway"}`).
 
 ## Coverage Boundary (MCP vs HTTP)
-The MCP gateway exposes **64 reviewed tools across 8 servers**. Several newer
+The MCP gateway exposes **67 reviewed tools across 9 servers**. Several newer
 rails are HTTP-only today: the research-evidence kernel (`/api/research/*`),
 QEC/lab evidence (`/api/qec/*`, `/api/lab/*`), server-owned missions
 (`/api/sessions/{sessionId}/missions`), and the literature sidecar. Call them

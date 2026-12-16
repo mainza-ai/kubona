@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mainza-ai/kubona/core/pkg/egress"
 )
 
 type openBaoBroker struct {
@@ -53,7 +55,7 @@ func newOpenBaoBrokerFromEnv() *openBaoBroker {
 		addr:     strings.TrimRight(addr, "/"),
 		token:    token,
 		prefix:   strings.Trim(prefix, "/"),
-		client:   &http.Client{Timeout: 5 * time.Second},
+		client:   egress.NewHTTPClient(5*time.Second, "openbao"),
 		roleID:   roleID,
 		secretID: secretID,
 	}

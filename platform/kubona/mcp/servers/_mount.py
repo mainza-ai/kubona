@@ -14,7 +14,7 @@ from typing import Any
 from kubona.mcp.gateway import KubonaGateway
 from kubona.mcp.approval import approval_secret_from_env
 
-from . import compiler, control, cost, execution, literature, provenance, science, world
+from . import compiler, control, cost, crypto_audit, execution, literature, provenance, science, world
 
 
 def build_gateway(*, require_auth: bool = True, auth: Any | None = None,
@@ -88,6 +88,11 @@ def build_gateway(*, require_auth: bool = True, auth: Any | None = None,
         "retain_memory": science.retain_memory,
         "verify_manuscript": science.verify_manuscript,
         "get_session_autonomy": science.get_session_autonomy,
+    })
+    gw.mount("crypto_audit", {
+        "scan_repo": crypto_audit.scan_repo,
+        "verify_report": crypto_audit.verify_report,
+        "policy_summary": crypto_audit.policy_summary,
     })
     gw.mount("literature", {
         "literature_search": literature.literature_search,

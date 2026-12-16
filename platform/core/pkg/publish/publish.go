@@ -73,7 +73,7 @@ func NewZenodoFromEnv() *ZenodoClient {
 	return &ZenodoClient{
 		BaseURL: strings.TrimRight(base, "/"),
 		Token:   strings.TrimSpace(os.Getenv("KUBONA_ZENODO_TOKEN")),
-		Client:  &http.Client{Timeout: 120 * time.Second},
+		Client:  egress.NewHTTPClient(120*time.Second, "zenodo"),
 	}
 }
 

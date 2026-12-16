@@ -12,7 +12,7 @@ sources: [source-frontier-repo-audit-2026]
 > **Current snapshot (2026-12-13, `dca1bda2`).** `mainza-ai/kubona` @
 > `dca1bda2`: **193** HTTP route patterns, **221** OpenAPI paths / **264**
 > operations, **55** Go packages, **8** MCP servers / **64** tools, ledger
-> schema **32** (claim summary; mission/QEC/lab tables from schemas 22–23
+> schema **33** (claim summary; mission/QEC/lab tables from schemas 22–23
 > remain), **227** console test files / **1,267** cases. The background lab
 > worker (`/api/ops/lab-worker`) is a new daemon consumer; its queue currently
 > exposes the K-06/K-07 gaps. The Mermaid/ASCII diagram below is the
@@ -187,7 +187,7 @@ flowchart TB
     end
 
     subgraph MCP["MCP stdio servers (Python, 7 servers)"]
-        MSERV["compiler/execution/cost/provenance<br/>control/science/world/literature — 64 tools, caller identity injected"]
+        MSERV["compiler/execution/cost/crypto_audit/provenance<br/>control/science/world/literature — 67 tools, caller identity injected"]
         MGW["gateway + catalog<br/>single mount table, digest-pinned<br/>principal-bound tenant, cross-tenant grants"]
     end
 

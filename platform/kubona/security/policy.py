@@ -79,6 +79,9 @@ TOOL_SCOPES: dict[str, str] = {
     "science/verify_manuscript": "science:read",
     "science/get_session_autonomy": "science:read",
     # literature sidecar (Lacuna read-only, default-off under air-gap, Q-70)
+    "crypto_audit/scan_repo": "crypto:read",
+    "crypto_audit/verify_report": "crypto:read",
+    "crypto_audit/policy_summary": "crypto:read",
     "literature/literature_search": "literature:read",
     "literature/literature_get_paper": "literature:read",
     "literature/literature_get_direction": "literature:read",

@@ -1,0 +1,20 @@
+# Optional TLS 1.3 reverse proxy profile (profile: tls-proxy).
+# Certificates are operator-supplied (mount at /certs: fullchain.pem + privkey.pem).
+{
+	admin off
+	auto_https off
+}
+
+:8443 {
+	tls /certs/fullchain.pem /certs/privkey.pem {
+		protocols tls1.3
+	}
+	reverse_proxy kubonad:8080
+}
+
+:3443 {
+	tls /certs/fullchain.pem /certs/privkey.pem {
+		protocols tls1.3
+	}
+	reverse_proxy console:3000
+}

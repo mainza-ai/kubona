@@ -8,7 +8,7 @@ injection, MRTR paid-execution approvals, and audit logging are enforced
 identically across `/mcp`, `/rpc`, and `stdio`.
 
 Profiles prevent context flooding (wiki/concepts/mcp-and-context-flooding.md):
-  - all:        every mounted tool across all 8 servers
+  - all:        every mounted tool across all 9 servers
   - read-only:  strictly non-mutating inspection, estimation, and recall tools
   - science:    compiler + execution + science + cost estimation + provenance read
   - governance: cost + control + session autonomy + provenance
@@ -61,6 +61,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
         "execution/get_result",
         "execution/session_status",
         "execution/list_provider_registry",
+        "crypto_audit/*",
         "literature/*",
         "provenance/query_records",
         "science/get_classical_anchor",
@@ -74,6 +75,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
     ),
     "science": (
         "compiler/*",
+        "crypto_audit/*",
         "execution/*",
         "literature/*",
         "science/*",
@@ -199,6 +201,7 @@ def _registered_descriptions() -> dict[str, dict[str, str]]:
         compiler,
         control,
         cost,
+        crypto_audit,
         execution,
         literature,
         provenance,
@@ -211,6 +214,7 @@ def _registered_descriptions() -> dict[str, dict[str, str]]:
         ("compiler", compiler),
         ("control", control),
         ("cost", cost),
+        ("crypto_audit", crypto_audit),
         ("execution", execution),
         ("literature", literature),
         ("provenance", provenance),

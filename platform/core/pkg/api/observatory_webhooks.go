@@ -91,7 +91,7 @@ func fetchAtlasJWKS() (map[string]any, error) {
 	if uerr != nil {
 		return nil, fmt.Errorf("WLT_JWKS_URL rejected: %w", uerr)
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := egress.NewHTTPClient(15*time.Second, "atlas")
 	resp, err := client.Get(jwksURL)
 	if err != nil {
 		return nil, err
@@ -541,7 +541,7 @@ func deleteAtlasAsset(apiBase, apiKey, assetID string) error {
 		return err
 	}
 	req.Header.Set("WLT-Api-Key", apiKey)
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := egress.NewHTTPClient(15*time.Second, "atlas")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

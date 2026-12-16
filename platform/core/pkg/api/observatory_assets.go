@@ -63,7 +63,7 @@ func fetchAtlasOperation(apiBase, apiKey, opID string) (*http.Response, []byte, 
 		return nil, nil, err
 	}
 	req.Header.Set("WLT-Api-Key", apiKey)
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := egress.NewHTTPClient(15*time.Second, "atlas")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, nil, err

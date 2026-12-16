@@ -1,0 +1,90 @@
+"""Crypto audit MCP server (advisory, read-only, deterministic).
+
+Tools: scan_repo (local path or archive), verify_report (dual signature),
+policy_summary. Never modifies files, never executes scanned code, never
+uses network; secret-shaped findings are redacted by the scanner.
+"""
+from __future__ import annotations
+
+import json
+
+from mcp.server.mcpserver import MCPServer
+
+from kubona.crypto_audit import scan_archive, scan_path
+from kubona.crypto_audit.scanner import POLICY_PATH, _sha256_bytes
+from kubona.crypto import verify_dual_raw
+from kubona.security.tenant import CrossTenantRefusal  # noqa: F401
+
+mcp = MCPServer(
+    "kubona-crypto-audit",
+    instructions=(
+        "Advisory deterministic cryptographic audit. scan_repo inspects a local "
+        "directory or archive read-only and reports findings/CBOM diff with "
+        "redacted evidence; verify_report verifies a dual Ed25519+ML-DSA-65 "
+        "signed report; policy_summary returns the policy pack digest."
+    ),
+)
+
+
+def scan_repo(path: str, archive: bool = False, max_files: int = 500) -> dict:
+    """Advisory read-only crypto audit of a local directory or archive.
+
+    Does not modify or execute scanned content; evidence is redacted. Returns
+    a deterministic report plus CBOM diff; coverage gaps are explicit.
+    """
+    try:
+        if not isinstance(path, str) or not path.strip():
+            return {"ok": False, "error": "path is required"}
+        if max_files < 1 or max_files > 2000:
+            return {"ok": False, "error": "max_files must be in 1..2000"}
+        if archive:
+            report = scan_archive(path, max_files=max_files)
+        else:
+            report = scan_path(path, max_files=max_files)
+        return {"ok": True, "report": report}
+    except Exception as e:  # noqa: BLE001 - typed refusal, never crash server
+        return {"ok": False, "error": str(e)}
+
+
+def verify_report(report_text: str, signature_text: str,
+                  ed25519_pubkey_hex: str, mldsa65_pubkey_hex: str) -> dict:
+    """Verify a dual-signed audit report against raw public keys (hex/base64)."""
+    import base64
+    try:
+        env = json.loads(signature_text) if isinstance(signature_text, str) else signature_text
+        payload = report_text.encode("utf-8") if isinstance(report_text, str) else bytes(report_text)
+        ed_raw = bytes.fromhex(ed25519_pubkey_hex.strip())
+        ml_raw = bytes.fromhex(mldsa65_pubkey_hex.strip())
+        verify_dual_raw(env, payload, ed_raw, ml_raw)
+        return {"ok": True, "verified": True, "alg": env.get("alg", [])}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "verified": False, "error": str(e)}
+    finally:
+        _ = base64
+
+
+def policy_summary() -> dict:
+    """Return the tracked crypto policy digest and approved/forbidden sets."""
+    from pathlib import Path
+    pack_path = Path(__file__).resolve().parents[3] / "contracts" / "crypto-policy.v1.json"
+    try:
+        pack = json.loads(pack_path.read_text())
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"policy pack unavailable: {e}"}
+    return {
+        "ok": True,
+        "policy_path": pack["policy_path"],
+        "policy_sha256": pack["policy_sha256"],
+        "approved": pack["approved"],
+        "forbidden": pack["forbidden"],
+        "metadata_required": pack["metadata_required"],
+        "current_policy_matches": pack["policy_sha256"] == "sha256:" + _sha256_bytes(POLICY_PATH.read_bytes()),
+    }
+
+
+mcp.add_tool(scan_repo, name="scan_repo",
+             description="Advisory read-only crypto audit of a local directory or archive (redacted evidence, explicit coverage gaps).")
+mcp.add_tool(verify_report, name="verify_report",
+             description="Verify a dual Ed25519+ML-DSA-65 signed crypto audit report.")
+mcp.add_tool(policy_summary, name="policy_summary",
+             description="Return the tracked crypto policy pack digest and approved/forbidden algorithms.")

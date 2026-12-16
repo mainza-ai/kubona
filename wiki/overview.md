@@ -56,7 +56,7 @@ ledger receipt, a cited anchor), never to an assertion.
 > (SQLite leases, dual-use screen, ESTRA checkpoints, Fold/Unfold step cards,
 > Blame-Before-Repair, measured `human_minutes` + fatigue pause), the
 > default-off read-only Lacuna sidecar (`KUBONA_LACUNA_ENABLED=0`, 10
-> `literature:read` MCP tools → **8 MCP servers / 64 tools**), per-tenant
+> `literature:read` MCP tools → **9 MCP servers / 67 tools**), per-tenant
 > Experiment Atoms & Kubona's own $F_\beta$ + Vendi-diversity Alien Sampler
 > (`ResearchMapPanel.tsx`), the pure-NumPy Kubona ML Self-Reliance Spine
 > (Datasets, eval-gated Model Registry + rollback, calibrated advisory
@@ -105,8 +105,8 @@ ledger receipt, a cited anchor), never to an assertion.
 > (`v0`) foundation posture alongside its universal long-term goal of handling any quantum
 > problem across every hardware modality. Current counts live in `docs/repo-counts.md`
 > (197 routes, 225 OpenAPI paths / 269 operations, 55 Go packages / 1,455 tests, 254
-> Python + 10 bridge test files, 230 console files / 1,290 cases, 36 Rust tests, 8 MCP
-> servers / 64 tools, 209 wiki pages, ledger schema 33). Full record:
+> Python + 10 bridge test files, 230 console files / 1,290 cases, 36 Rust tests, 9 MCP
+> servers / 67 tools, 209 wiki pages, ledger schema 33). Full record:
 > [[ibm-heron-hardware-readiness-2026-12-14]] and `docs/ibm-hardware-readiness.md`.
 
 ## The eighteen sources ingested
@@ -141,7 +141,7 @@ ledger receipt, a cited anchor), never to an assertion.
 2. **The architecture decouples peripheral protocols from a Capability Core** — [[protocol-strategy]]:
    the core houses hardware cost governance, provider federation, QIR compilation, and the
    provenance ledger. External access is provided via thin edge adapters: [[mcp-and-context-flooding|MCP]]
-   (2026-07-28 stateless core; 8 servers / 64 tools over unified `stdio` and standard Streamable HTTP
+   (2026-07-28 stateless core; 9 servers / 67 tools over unified `stdio` and standard Streamable HTTP
    `POST /mcp?profile=...` with server `instructions`, `kubona://` Resources, and workflow Prompts,
    paired with 6 CI-verified external skills under `skills/kubona*`), [[a2a|A2A]] for inter-agent
    delegation (advertised at `/.well-known/agent.json`, alongside `/api/openapi.json` and `/llms.txt`),

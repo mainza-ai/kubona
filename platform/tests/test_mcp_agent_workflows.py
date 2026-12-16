@@ -78,7 +78,7 @@ def test_mcp_initialize_resources_prompts_and_profiles():
         assert "classical anchor" in res.get("instructions", "").lower()
         assert res["serverInfo"]["name"] == "kubona-science"
 
-        # Profile scoping: read-only excludes mutating tools; all exposes 64 tools
+        # Profile scoping: read-only excludes mutating tools; all exposes 67 tools
         r_ro = _rpc_post(client, "/mcp?profile=read-only", "tools/list", {})
         assert r_ro.status_code == 200
         ro_names = {t["name"] for t in r_ro.json()["result"]["tools"]}
@@ -91,7 +91,7 @@ def test_mcp_initialize_resources_prompts_and_profiles():
         r_all = _rpc_post(client, "/mcp?profile=all", "tools/list", {})
         assert r_all.status_code == 200
         all_names = {t["name"] for t in r_all.json()["result"]["tools"]}
-        assert len(all_names) == 64
+        assert len(all_names) == 67
 
         # Resources: index + skill body + error catalog
         r_res = _rpc_post(client, "/mcp", "resources/list", {})
@@ -223,7 +223,7 @@ def test_wire_descriptions_match_the_reviewed_catalog():
     with _make_client() as client:
         r = _rpc_post(client, "/mcp?profile=all", "tools/list", {})
         tools = r.json()["result"]["tools"]
-    assert len(tools) == 64
+    assert len(tools) == 67
     by_name = {t["name"]: t for t in tools}
     assert by_name["run_experiment"]["description"] == reviewed[("science", "run_experiment")]
     assert "qec_memory_sim" in by_name["run_experiment"]["description"]

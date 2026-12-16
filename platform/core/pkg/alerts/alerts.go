@@ -40,7 +40,7 @@ func Notify(ctx context.Context, event, severity, detail string) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := egress.NewHTTPClient(3*time.Second, "alert-webhook").Do(req)
 	if err == nil {
 		_ = resp.Body.Close()
 	}
