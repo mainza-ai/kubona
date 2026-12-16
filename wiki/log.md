@@ -8277,3 +8277,6 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-16] decision | owner-bound agent principals and token-use audit
 - Opaque `kbt_` tokens now link to owner-bound agent principals with live status/scope verification, per-principal rate and UTC-day call budgets, and `agent_token_used` ledger + JSONL audit records across Go API/CLI and Python gateway; unlinked legacy tokens remain readable unless `KUBONA_AGENT_REQUIRE_PRINCIPAL=1`.
+
+## [2026-12-16] decision | UCAN grant-chain dual signatures
+- Cross-lab UCAN grant chains now wrap sealed go-ucan DAG-CBOR envelopes in dual Ed25519+ML-DSA-65 Kubona envelopes (issuer DID-bound Ed25519 + domain-bound ML-DSA); legacy raw envelopes stay verifiable and `VerifyOptions.RequireDual` enforces strict new-format verification.

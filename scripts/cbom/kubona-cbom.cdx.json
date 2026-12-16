@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:95c71aa7-7f9b-56cd-a5cb-48981687301b",
+  "serialNumber": "urn:uuid:5465d60f-adf5-5110-b3f7-37f0dbf3a168",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "3708c4628e5c",
+      "version": "7161e6cc6430",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:3708c4628e5c013b9f4294244541d9a17a3347bf4659e2a8a83ace7fc8ae0d0a"
+        "value": "sha256:7161e6cc643049d901303c0e1e0d5397a7e30ee67b298ef921c65082bd9d0db4"
       },
       {
         "name": "kubona:method",
@@ -186,7 +186,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports and Python delegations/spend mandates now carry dual Ed25519+ML-DSA-65 signatures; standalone mandates, grants/UCAN, allowances, manuscript/mission/claim signoffs, OAuth JWT, x402 settlement proofs and browser mandate/admin/grant flows remain Ed25519-only (tracked in IMPLEMENTATION-PLAN PQC-EXTRA-02/04)."
+          "value": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports, Python delegations/spend mandates, and manuscripts/missions/claims/grants/allowances/tenant grants carry dual Ed25519+ML-DSA-65 signatures; OAuth JWT remains Ed25519 pending a vetted ML-DSA JOSE library (PQC-EXTRA-02/04/09)."
         }
       ]
     },
@@ -873,7 +873,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33, checkpoints, job result receipts, audit reports and Python delegation/spend mandates; standalone Go/Python/TS signers in mandates/grants/allowances/manuscripts/missions/claims/OAuth/browser flows still Ed25519-only (PQC-EXTRA-02/04)."
+          "value": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants and UCAN grant envelopes; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-02/09)."
         }
       ]
     },
@@ -1554,7 +1554,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto-proto-ucan-grants",
       "name": "UCAN 1.0 delegation chains + tenant grant signatures",
-      "description": "Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key), attenuated offline up to 90d; separate admin-signed Ed25519 tenant_grants rows (grant|source|target|scopes|expiry) with optional dual Ed25519+ML-DSA-65 proof verified live in Go/Python, mirrored byte-identically across languages.",
+      "description": "Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key) wrapped in Kubona dual Ed25519+ML-DSA-65 grant envelopes (legacy raw envelopes still verifiable; RequireDual strict mode), attenuated offline up to 90d; separate admin-signed tenant_grants rows (grant|source|target|scopes|expiry) with optional dual Ed25519+ML-DSA-65 proof verified live in Go/Python, mirrored byte-identically across languages.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1679,7 +1679,7 @@
         },
         {
           "name": "kubona:note",
-          "value": "Payer authorization remains Ed25519 only; ledger settlement proof is now server-signed schema-33 dual signature (no longer external-opaque). Off by default in production (KUBONA_A2A_ENABLED)."
+          "value": "Payer authorization remains Ed25519 only; ledger settlement proof is server-signed schema-33 dual signature and registered UCAN grant envelopes carry dual Ed25519+ML-DSA-65 co-signatures (legacy raw UCAN still readable). Off by default in production (KUBONA_A2A_ENABLED)."
         }
       ]
     },

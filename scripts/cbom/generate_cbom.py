@@ -74,7 +74,7 @@ ALGORITHMS = [
         props={"kubona:quantumStatus": "quantum-vulnerable",
                "kubona:pqReplacement": "ML-DSA-65 (FIPS 204), hybrid verify both",
                "kubona:migrationPriority": "P1",
-               "kubona:note": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports and Python delegations/spend mandates now carry dual Ed25519+ML-DSA-65 signatures; standalone mandates, grants/UCAN, allowances, manuscript/mission/claim signoffs, OAuth JWT, x402 settlement proofs and browser mandate/admin/grant flows remain Ed25519-only (tracked in IMPLEMENTATION-PLAN PQC-EXTRA-02/04)."},
+               "kubona:note": "Shor breaks Ed25519 signing keys. Schema-33 ledger events/checkpoints, job result receipts, audit reports, Python delegations/spend mandates, and manuscripts/missions/claims/grants/allowances/tenant grants carry dual Ed25519+ML-DSA-65 signatures; OAuth JWT remains Ed25519 pending a vetted ML-DSA JOSE library (PQC-EXTRA-02/04/09)."},
     ),
     dict(
         ref="crypto-alg-x25519",
@@ -298,7 +298,7 @@ ALGORITHMS = [
         ],
         props={"kubona:quantumStatus": "quantum-resistant",
                "kubona:deploymentStatus": "partial-dual-threshold",
-               "kubona:note": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33, checkpoints, job result receipts, audit reports and Python delegation/spend mandates; standalone Go/Python/TS signers in mandates/grants/allowances/manuscripts/missions/claims/OAuth/browser flows still Ed25519-only (PQC-EXTRA-02/04)."},
+               "kubona:note": "Dual-signature verification requires both Ed25519 and ML-DSA-65. Applied to ledger schema 33 events/checkpoints, job result receipts, audit reports, Python delegation/spend mandates, manuscripts/missions/claims/grants/allowances/tenant grants and UCAN grant envelopes; legacy Ed25519 records remain verifiable; OAuth JWT awaits vetted ML-DSA JOSE (PQC-EXTRA-02/09)."},
     ),
     dict(
         ref="crypto-alg-slh-dsa",
@@ -513,7 +513,7 @@ PROTOCOLS = [
     dict(
         ref="crypto-proto-ucan-grants",
         name="UCAN 1.0 delegation chains + tenant grant signatures",
-        description="Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key), attenuated offline up to 90d; separate admin-signed Ed25519 tenant_grants rows (grant|source|target|scopes|expiry) with optional dual Ed25519+ML-DSA-65 proof verified live in Go/Python, mirrored byte-identically across languages.",
+        description="Cross-lab grants: UCAN 1.0 DAG-CBOR sealed envelopes (go-ucan/go-did-it, Ed25519 did:key) wrapped in Kubona dual Ed25519+ML-DSA-65 grant envelopes (legacy raw envelopes still verifiable; RequireDual strict mode), attenuated offline up to 90d; separate admin-signed tenant_grants rows (grant|source|target|scopes|expiry) with optional dual Ed25519+ML-DSA-65 proof verified live in Go/Python, mirrored byte-identically across languages.",
         proto=dict(type="other", version="UCAN 1.0"),
         locations=[
             "platform/core/pkg/grants/grants.go:14",
@@ -551,7 +551,7 @@ PROTOCOLS = [
             "platform/core/pkg/api/server.go:7963",
         ],
         props={"kubona:quantumStatus": "classical-signature",
-               "kubona:note": "Payer authorization remains Ed25519 only; ledger settlement proof is now server-signed schema-33 dual signature (no longer external-opaque). Off by default in production (KUBONA_A2A_ENABLED)."},
+               "kubona:note": "Payer authorization remains Ed25519 only; ledger settlement proof is server-signed schema-33 dual signature and registered UCAN grant envelopes carry dual Ed25519+ML-DSA-65 co-signatures (legacy raw UCAN still readable). Off by default in production (KUBONA_A2A_ENABLED)."},
     ),
 ]
 

@@ -73,6 +73,17 @@ exchange (`TLS_X25519`/P-256) or pre-TLS 1.3. An optional `tls-proxy` compose
 profile (digest-pinned Caddy, TLS 1.3 only, loopback ports, operator certs) is
 documented in `docs/local-deployment.md`.
 
+## UCAN grant dual envelopes
+
+Cross-lab UCAN 1.0 delegation chains minted/attenuated by `kubonad grants`
+are wrapped in a `kubona.ucan-grant` JSON envelope carrying Ed25519 +
+ML-DSA-65 dual signatures over the exact sealed DAG-CBOR bytes. The Ed25519
+key is checked against the UCAN issuer DID and the ML-DSA key is bound into
+`kubona:ucan-grant-v1:<mlpub>`; tampered/missing dual metadata refuses.
+Legacy raw UCAN envelopes remain verifiable by default; `VerifyOptions.RequireDual`
+opts into strict new-envelope-only verification. Registered grants still
+emit the schema-33 dual-signed `grant_issued` ledger event.
+
 ## At-rest manuscript artifacts
 
 Manuscript artifact blobs are sealed at rest with the operator's persistent

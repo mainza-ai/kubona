@@ -1,6 +1,7 @@
 package grants
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"database/sql"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	did "github.com/ucan-wg/go-did-it"
 	didkeyctl "github.com/ucan-wg/go-did-it/controller/did-key"
 	_ "github.com/ucan-wg/go-did-it/crypto/all"
@@ -47,7 +49,141 @@ const (
 
 	ScopeQPUSubmit = "qpu:submit"
 	ScopeRead      = "read"
+
+	GrantEnvelopeV          = 1
+	GrantEnvelopeType       = "kubona.ucan-grant"
+	GrantEnvelopeDualDomain = "kubona:ucan-grant-v1:"
 )
+
+// GrantEnvelope wraps a sealed UCAN delegation with a Kubona dual
+// Ed25519+ML-DSA-65 co-signature. Legacy raw UCAN DAG-CBOR bytes remain
+// verifiable (RequireDual opts into strict new-only verification).
+type GrantEnvelope struct {
+	V                int                        `json:"v"`
+	Type             string                     `json:"type"`
+	Alg              []string                   `json:"alg"`
+	Kid              string                     `json:"kid"`
+	Ed25519PubkeyHex string                     `json:"ed25519_pubkey_hex"`
+	MLDSAPubkeyHex   string                     `json:"mldsa_pubkey_hex"`
+	Sealed           string                     `json:"sealed_b64"`
+	DualSignature    *kcrypto.SignatureEnvelope `json:"dual_signature"`
+}
+
+func ucanGrantDualDomain(mlPubHex string) string {
+	return GrantEnvelopeDualDomain + strings.ToLower(strings.TrimSpace(mlPubHex))
+}
+
+func parseEd25519Private(privHex string) (ed25519.PrivateKey, error) {
+	raw, err := hex.DecodeString(strings.TrimSpace(privHex))
+	if err != nil {
+		return nil, fmt.Errorf("invalid private key hex: %w", err)
+	}
+	switch len(raw) {
+	case ed25519.PrivateKeySize:
+		return ed25519.PrivateKey(append([]byte(nil), raw...)), nil
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(raw), nil
+	default:
+		return nil, fmt.Errorf("private key must be 32-byte seed or 64-byte hex")
+	}
+}
+
+func wrapGrantEnvelope(sealed []byte, privHex string) ([]byte, error) {
+	edPriv, err := parseEd25519Private(privHex)
+	if err != nil {
+		return nil, err
+	}
+	mlPriv, err := kcrypto.DeriveMLDSA65FromEd25519Seed(edPriv.Seed())
+	if err != nil {
+		return nil, fmt.Errorf("derive ML-DSA-65 signer: %w", err)
+	}
+	edPubHex := hex.EncodeToString(edPriv.Public().(ed25519.PublicKey))
+	mlPubHex := strings.ToLower(hex.EncodeToString(mlPriv.PublicKey().Bytes()))
+	kid := "ed25519:" + edPubHex[:16]
+	domain := ucanGrantDualDomain(mlPubHex)
+	dual, err := kcrypto.SignDual(domain, sealed, kid, edPriv, mlPriv)
+	if err != nil {
+		return nil, fmt.Errorf("dual-sign grant envelope: %w", err)
+	}
+	env := GrantEnvelope{
+		V: GrantEnvelopeV, Type: GrantEnvelopeType,
+		Alg: []string{kcrypto.AlgEd25519, kcrypto.AlgMLDSA65},
+		Kid: kid, Ed25519PubkeyHex: edPubHex, MLDSAPubkeyHex: mlPubHex,
+		Sealed: base64.StdEncoding.EncodeToString(sealed), DualSignature: dual,
+	}
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// unwrapGrantEnvelope accepts legacy raw UCAN bytes or a Kubona dual-signed
+// JSON envelope. Structural dual metadata is validated at verification time.
+func unwrapGrantEnvelope(raw []byte) (sealed []byte, env *GrantEnvelope, err error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return raw, nil, nil
+	}
+	var parsed GrantEnvelope
+	if jerr := json.Unmarshal(trimmed, &parsed); jerr != nil {
+		return nil, nil, fmt.Errorf("grant envelope JSON malformed: %w", jerr)
+	}
+	if parsed.Type != GrantEnvelopeType && parsed.V == 0 {
+		// Not a Kubona wrapper (defensive: treat unknown JSON-shaped input as raw
+		// so go-ucan reports the canonical undecodable/unsigned error).
+		return raw, nil, nil
+	}
+	if parsed.V != GrantEnvelopeV || parsed.Type != GrantEnvelopeType {
+		return nil, nil, fmt.Errorf("unsupported grant envelope version/type: %d/%q", parsed.V, parsed.Type)
+	}
+	if len(parsed.Alg) != 2 || parsed.Alg[0] != kcrypto.AlgEd25519 || parsed.Alg[1] != kcrypto.AlgMLDSA65 {
+		return nil, nil, fmt.Errorf("grant envelope alg must be [Ed25519, ML-DSA-65]")
+	}
+	if strings.TrimSpace(parsed.Kid) == "" || strings.TrimSpace(parsed.Ed25519PubkeyHex) == "" ||
+		strings.TrimSpace(parsed.MLDSAPubkeyHex) == "" || parsed.DualSignature == nil {
+		return nil, nil, fmt.Errorf("grant envelope missing dual-signature metadata")
+	}
+	decoded, derr := base64.StdEncoding.DecodeString(parsed.Sealed)
+	if derr != nil || len(decoded) == 0 {
+		return nil, nil, fmt.Errorf("grant envelope sealed bytes invalid")
+	}
+	return decoded, &parsed, nil
+}
+
+func verifyGrantEnvelope(env *GrantEnvelope, sealed []byte, issuerDID string) error {
+	if env == nil {
+		return nil
+	}
+	if len(env.Alg) != 2 || env.Alg[0] != kcrypto.AlgEd25519 || env.Alg[1] != kcrypto.AlgMLDSA65 {
+		return fmt.Errorf("grant envelope alg must be [Ed25519, ML-DSA-65]")
+	}
+	if strings.TrimSpace(env.Kid) == "" || env.DualSignature == nil {
+		return fmt.Errorf("grant envelope missing kid or dual signature")
+	}
+	edPubHex := strings.ToLower(strings.TrimSpace(env.Ed25519PubkeyHex))
+	mlPubHex := strings.ToLower(strings.TrimSpace(env.MLDSAPubkeyHex))
+	edPub, err := hex.DecodeString(edPubHex)
+	if err != nil || len(edPub) != ed25519.PublicKeySize {
+		return fmt.Errorf("grant envelope invalid Ed25519 public key")
+	}
+	derivedDID, err := DIDForAdminPubkey(edPubHex)
+	if err != nil || derivedDID != issuerDID {
+		return fmt.Errorf("grant envelope Ed25519 key does not match UCAN issuer DID")
+	}
+	mlPub, err := kcrypto.HexDecode(mlPubHex)
+	if err != nil || len(mlPub) == 0 {
+		return fmt.Errorf("grant envelope invalid ML-DSA-65 public key")
+	}
+	wantDomain := ucanGrantDualDomain(mlPubHex)
+	if env.DualSignature.Domain != wantDomain || env.DualSignature.Kid != env.Kid {
+		return fmt.Errorf("grant envelope dual signature domain/kid mismatch")
+	}
+	if err := kcrypto.VerifyDualEnvelopeRaw(env.DualSignature, sealed, edPub, mlPub); err != nil {
+		return fmt.Errorf("grant envelope dual signature invalid: %w", err)
+	}
+	return nil
+}
 
 // MaxChainDepth bounds presented chains (DoS + sanity; delegation depth for
 // agent-created agents is separately capped at 2 in the A2A layer).
@@ -194,7 +330,11 @@ func MintGrant(issuerPrivHex, audDID, grantingTenant, targetTenant, scope string
 	if err != nil {
 		return nil, "", fmt.Errorf("seal grant: %w", err)
 	}
-	return sealed, cid.String(), nil
+	wrapped, err := wrapGrantEnvelope(sealed, issuerPrivHex)
+	if err != nil {
+		return nil, "", err
+	}
+	return wrapped, cid.String(), nil
 }
 
 // AttenuateGrant narrows a parent grant: strictly smaller-or-equal command
@@ -203,9 +343,18 @@ func MintGrant(issuerPrivHex, audDID, grantingTenant, targetTenant, scope string
 // "down" the chain produces a chain VerifyChain refuses at level i —
 // fail-early here instead of minting known-dead envelopes.
 func AttenuateGrant(parentSealed []byte, issuerPrivHex, audDID, scope string, scopes []string, maxBudgetUSD float64, ttl time.Duration) (sealed []byte, cidStr string, err error) {
-	parent, parentCID, err := delegation.FromSealed(parentSealed)
+	parentRaw, parentEnv, uerr := unwrapGrantEnvelope(parentSealed)
+	if uerr != nil {
+		return nil, "", fmt.Errorf("parent grant envelope invalid: %w", uerr)
+	}
+	parent, parentCID, err := delegation.FromSealed(parentRaw)
 	if err != nil {
 		return nil, "", fmt.Errorf("parent grant undecodable: %w", err)
+	}
+	if parentEnv != nil {
+		if verr := verifyGrantEnvelope(parentEnv, parentRaw, parent.Issuer().String()); verr != nil {
+			return nil, "", fmt.Errorf("parent grant dual signature invalid: %w", verr)
+		}
 	}
 	parentMeta, err := readGrantMeta(parent)
 	if err != nil {
@@ -269,7 +418,11 @@ func AttenuateGrant(parentSealed []byte, issuerPrivHex, audDID, scope string, sc
 	if err != nil {
 		return nil, "", fmt.Errorf("seal grant: %w", err)
 	}
-	return sealed, cid.String(), nil
+	wrapped, err := wrapGrantEnvelope(sealed, issuerPrivHex)
+	if err != nil {
+		return nil, "", err
+	}
+	return wrapped, cid.String(), nil
 }
 
 type grantMeta struct {
@@ -341,6 +494,9 @@ type VerifyOptions struct {
 	// RequiredScope, if non-empty, must be covered by the leaf command and
 	// present in the leaf scopes.
 	RequiredScope string
+	// RequireDual refuses legacy raw Ed25519-only UCAN envelopes when true.
+	// Default false keeps legacy grant chains readable during migration.
+	RequireDual bool
 }
 
 // VerifyChain verifies a root-first chain of sealed delegation envelopes:
@@ -362,10 +518,22 @@ func VerifyChain(chain [][]byte, opts VerifyOptions) (*VerifiedGrant, error) {
 
 	toks := make([]*delegation.Token, len(chain))
 	cids := make([]string, len(chain))
-	for i, sealed := range chain {
-		tok, cid, err := delegation.FromSealed(sealed)
+	for i, envBytes := range chain {
+		sealedRaw, grantEnv, uerr := unwrapGrantEnvelope(envBytes)
+		if uerr != nil {
+			return nil, fmt.Errorf("grant envelope %d invalid: %w", i, uerr)
+		}
+		if grantEnv == nil && opts.RequireDual {
+			return nil, fmt.Errorf("grant envelope %d is legacy Ed25519-only: dual signature required", i)
+		}
+		tok, cid, err := delegation.FromSealed(sealedRaw)
 		if err != nil {
 			return nil, fmt.Errorf("grant envelope %d undecodable/unsigned: %w", i, err)
+		}
+		if grantEnv != nil {
+			if verr := verifyGrantEnvelope(grantEnv, sealedRaw, tok.Issuer().String()); verr != nil {
+				return nil, fmt.Errorf("grant envelope %d dual signature invalid: %w", i, verr)
+			}
 		}
 		toks[i] = tok
 		cids[i] = cid.String()
