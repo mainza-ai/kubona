@@ -29,6 +29,9 @@ cp .env.example .env
 chmod 600 .env
 # Required for writes:
 #   KUBONA_API_TOKEN=$(openssl rand -hex 32)
+#   # Explicit break-glass for compose MCP/service calls and legacy bearer clients
+#   # (prefer session login / opaque kbt_ tokens; remove once migrated):
+#   KUBONA_ALLOW_STATIC_API_TOKEN=1
 #   KUBONA_SECRET_KEY=$(openssl rand -hex 32)  # seals UI LLM keys, PQC key seed, secrets at rest
 # Reviewer key (production refuses an ephemeral signer):
 cd platform/core && go run ./cmd/kubonad keygen
@@ -497,7 +500,7 @@ advisory banner.
 ## 9. Diagnostics (local by default)
 
 - Logs: `docker compose ... logs -f kubonad console bridge`.
-- Metrics: `GET /metrics` with `Authorization: Bearer $KUBONA_API_TOKEN`.
+- Metrics: `GET /metrics` with `Authorization: Bearer $KUBONA_API_TOKEN` (requires `KUBONA_ALLOW_STATIC_API_TOKEN=1` in production) or an operator session cookie.
   Includes HTTP counters, Go heap/GC/RSS, cgroup memory limit/use, bridge RSS
   (`kubona_bridge_rss_bytes`, fresh <60 s), and memory-store item/vector
   counts.
@@ -548,7 +551,7 @@ restore a backup over a running daemon.
 - [ ] Console loads at `http://localhost:3000` (same host as the API so the session cookie stays same-site).
 - [ ] `ss`/`lsof` shows loopback only for 8080/3000.
 - [ ] A request from another host fails.
-- [ ] Writes without `KUBONA_API_TOKEN` fail closed (503).
+- [ ] Writes without a session/opaque token (or explicit `KUBONA_ALLOW_STATIC_API_TOKEN=1` break-glass) fail closed (503/403).
 - [ ] `kubonad restore --from ... --db ...` dry run is clean; `--apply` on a
       scratch path verifies and leaves a preservation directory.
 - [ ] `kubonad backup-status --dir /backups --max-age 26h` is fresh **inside
