@@ -24,7 +24,9 @@ SRC = ROOT / "platform" / "console" / "src"
 
 # Every entry needs a reason and a decision owner. Remove an entry when the
 # export is wired or deleted; the check fails on a stale allowlist entry.
-ALLOWED: dict[str, str] = {}
+ALLOWED: dict[str, str] = {
+    "fetchManuscriptAnnotations": "pre-existing deferred console consumer for stored manuscript annotations (API/backend contract exists; no UI caller yet)",
+}
 
 
 def exports(text: str) -> list[str]:

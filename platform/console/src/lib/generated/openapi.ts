@@ -1811,10 +1811,7 @@ export type ObservationsDetail = {
 };
 
 export type ApiOperationResponse = {
-  activateHFDownload: HfDownloadsActivate;
-  addLabMember: LabMembersAdd;
   appendLedgerEvent: LedgerAppend;
-  appendQecNotebook: QecNotebookAppend;
   applyMetasearchProposal: MetasearchChange;
   approveMetasearchProposal: MetasearchChange;
   approveWorkflow: WorkflowApproval;
@@ -1825,282 +1822,129 @@ export type ApiOperationResponse = {
   authRevoke: AuthAction;
   authSessions: AuthSessions;
   authWhoami: AuthWhoami;
-  buildManuscript: ManuscriptsBuild;
   cancelHFDownload: HfCancel;
-  cancelLoopSteer: LoopSteerCancel;
   cancelQuantumJob: QuantumCancel;
-  checkHaveWeTried: QecHaveWeTried;
-  clearLLMProviderKey: LlmKeyDelete;
   clearMessages: MessagesClear;
-  cloneSessionMission: MissionsAction;
   closeObligation: ObligationsClose;
-  collapseHypothesis: HypothesesCollapse;
   createCustomAgent: AgentOne;
-  createJobAnnotation: JobsAnnotationsCreate;
   createLab: Lab;
-  createLabKnowledge: LabKnowledgeCreate;
-  createManuscript: ManuscriptsCreate;
-  createManuscriptAnnotation: ManuscriptsAnnotation;
-  createPlan: PlansCreate;
   createSession: SessionCreate;
-  createSessionDiscoveryClaim: DiscoveryClaimsCreate;
   createTask: Task;
   createTasksBatch: TasksBatch;
-  decideApproval: ApprovalDecision;
-  decideToolApproval: ToolApprovalDecision;
   deleteCustomAgent: AgentsCustomDelete;
-  deleteHFDownload: HfDelete;
-  deleteManuscript: ManuscriptsDelete;
   deleteSession: SessionDelete;
-  deleteSessionBibliographyEntry: BibliographyDelete;
-  discoverLocalLLMProviders: LlmDiscover;
   dismissProposal: ProposalDismiss;
   emergencyAbort: Abort;
-  enqueueLabTask: LabTasksEnqueue;
   evaluateCodesignArtifact: CodesignEvaluate;
   evaluateCodesignBatch: CodesignBatch;
   evaluateDiscoveryPipeline: Discovery;
   evaluatePrediction: PredictionEvaluate;
-  executePlan: PlansExecute;
   exportLedger: LedgerExportDocument;
-  exportManuscriptBundle: ManuscriptsExport;
   exportSession: SessionExport;
-  fetchAccess: Access;
-  fetchAgenticDigest: AgenticDigest;
-  fetchApprovals: ApprovalInbox;
-  fetchAutonomyHistory: AutonomyHistory;
-  fetchAutonomyPolicy: AutonomyPolicy;
   fetchAutoresearchHarnesses: AutoresearchHarnesses;
   fetchAutoresearchLoops: AutoresearchLoops;
   fetchCalibration: VaultCalibration;
-  fetchCampaignResult: Campaign;
   fetchCanvasLayout: CanvasLayout;
   fetchCapabilities: Capabilities;
-  fetchChatFeedback: ChatFeedbackList;
-  fetchClaimProvenance: ClaimProvenance;
-  fetchClaimReviews: ClaimsReviews;
-  fetchClaimsPage: ClaimsPage;
   fetchCodesignPacks: CodesignPacks;
-  fetchCodesignRuns: CodesignRuns;
   fetchCodesignVerified: CodesignVerified;
   fetchCostSummary: CostSummary;
-  fetchCryptoAuditReports: CryptoAuditReports;
-  fetchCryptoPolicyPosture: CryptoPosture;
   fetchCustomAgents: AgentsCustom;
   fetchEpistemics: Epistemics;
   fetchEventsResult: EventsList;
-  fetchExperimentExport: ExperimentExport;
   fetchFidelity: Fidelity;
   fetchFleet: Fleet;
-  fetchFormalVerifications: FormalList;
-  fetchHypotheses: HypothesesList;
-  fetchIBMStatus: QuantumIbmStatus;
   fetchJob: Job;
-  fetchJobAnnotations: JobsAnnotationsList;
   fetchJobsResult: JobsList;
-  fetchLLMEvalStatus: LlmEvalStatus;
   fetchLLMModels: LlmModels;
   fetchLLMSettings: LlmSettings;
-  fetchLabBoard: LabBoardList;
-  fetchLabClaims: QecClaimsList;
-  fetchLabDisputes: QecDisputesList;
-  fetchLabKnowledge: LabKnowledgeList;
-  fetchLabMembers: LabMembersList;
-  fetchLabTasks: LabTasksList;
-  fetchLabWorkerHealth: OpsLabWorker;
-  fetchLabs: LabsList;
   fetchLatestPrediction: VaultLatest;
   fetchLedgerExport: LedgerExportDocument;
   fetchLensHistory: LensHistory;
   fetchLoopParts: LoopParts;
-  fetchLoopSteers: LoopSteers;
   fetchLoopsResult: LoopsList;
-  fetchManuscript: ManuscriptsDetail;
-  fetchManuscriptAnnotations: ManuscriptsAnnotations;
-  fetchManuscriptCompleteness: ManuscriptsCompleteness;
-  fetchManuscriptDiff: ManuscriptsDiff;
-  fetchManuscripts: ManuscriptsList;
   fetchMemoryRecall: MemoryRecall;
   fetchMessages: MessagesList;
   fetchMetasearchProposals: MetasearchProposals;
   fetchMolecularADMET: Admet;
   fetchNotebooks: NotebooksList;
-  fetchNotificationPreferences: NotificationsPreferences;
-  fetchNotifications: NotificationsList;
   fetchObservatoryLensStatus: LensStatus;
-  fetchOnboardingChecklist: OnboardingChecklist;
   fetchOpenObligations: ObligationsOpen;
-  fetchPlans: PlansList;
   fetchPredictionHistory: VaultHistory;
-  fetchProposals: ProposalsList;
-  fetchQecNotebook: QecNotebookList;
-  fetchQecRuns: QecRunsList;
   fetchQirCompile: QirCompile;
   fetchQuantumBackends: QuantumBackends;
   fetchQuantumJob: QuantumJob;
   fetchQuantumSettings: QuantumSettings;
   fetchRadar: Radar;
-  fetchResearchCatalog: ResearchCapabilities;
-  fetchResearchGraph: ResearchGraphDetail;
   fetchRunAllowances: RunAllowancesList;
-  fetchScienceTelemetry: OpsScience;
   fetchSession: Session;
-  fetchSessionAgentic: SessionAgentic;
-  fetchSessionBibliography: BibliographyList;
   fetchSessionContext: SessionContext;
-  fetchSessionDiscoveryClaims: DiscoveryClaimsList;
-  fetchSessionMissionReport: MissionsReport;
-  fetchSessionMissions: MissionsList;
-  fetchSessionROCrate: SessionRocrate;
-  fetchSessionReceipts: ReceiptsList;
   fetchSessionsResult: SessionsList;
-  fetchSkillBody: SkillsBody;
-  fetchSkills: Skills;
   fetchSystemAgents: AgentsSystem;
   fetchTasksResult: TasksList;
-  fetchTenantAgenticDefault: TenantsAgenticDefault;
-  fetchTenantGrants: GrantsList;
-  fetchToolApprovals: ToolApprovalInbox;
-  fetchToolObservation: ObservationsDetail;
-  fetchVaultLeases: VaultLeasesList;
-  fetchWorkbenchLayout: WorkbenchLayout;
-  fetchWorkbenchView: WorkbenchView;
-  generateHypotheses: HypothesesGenerate;
   getHFModelDetails: HfDetails;
-  haltAutonomy: AutonomyHalt;
   importSession: SessionImport;
-  importSessionBibliographyBibtex: BibliographySave;
-  ingestQecSpool: QecSpoolIngest;
-  installSkill: SkillsInstall;
   issueTenantGrant: TenantGrant;
   issueVaultLease: VaultLease;
-  launchPESHardware: HardwareLaunch;
   launchProposal: ChatLaunch;
-  launchQAOAHardware: HardwareLaunch;
-  launchQECHardware: HardwareLaunch;
-  launchSpinChainHardware: HardwareLaunch;
-  launchVQEHardware: HardwareLaunch;
-  leaseLabTask: LabTasksLease;
-  lintQecReport: QecReportLint;
   listHFDownloads: HfDownloads;
   loopAction: LoopAction;
-  markNotifications: NotificationsState;
   mintProposal: ProposalMint;
   mintRunAllowance: RunAllowanceMint;
   pauseAutoresearchLoop: AutoresearchLoop;
-  planDiscovery: DiscoveryPlan;
   planWorkflow: WorkflowPlan;
-  postLabBoardMessage: LabBoardPost;
-  preparePESHardware: HardwarePrepare;
-  prepareQAOAHardware: HardwarePrepare;
-  prepareQECHardware: HardwarePrepare;
-  prepareSpinChainHardware: HardwarePrepare;
-  prepareVQEHardware: HardwarePrepare;
-  reconcileMemoryLessons: MemoryLessonsReconcile;
-  recordLabClaim: QecClaimsRecord;
-  recordQecRun: QecRunRecord;
-  refreshCalibration: FleetCalibration;
   refundSessionSpend: SessionRefund;
   refundTenantSpend: TenantWrite;
   regenerateChat: ChatRegenerate;
   registerTenantAdminKey: TenantWrite;
   rejectMetasearchProposal: MetasearchChange;
-  removeSkill: SkillsRemove;
-  replaceManuscriptCitations: ManuscriptsDetail;
   requestObservatoryLens: LensRequest;
   requestServerSignedMandate: MandateSign;
   rerunCodesignProposal: CodesignRerun;
-  resolveLabDispute: QecDisputesResolve;
   resolveObservatoryLens: LensResolve;
   resumeAutoresearchLoop: AutoresearchLoop;
   resumeTribunal: TribunalResume;
   retainMemory: MemoryRetain;
-  retractLabKnowledge: LabKnowledgeRetract;
-  retractMemory: MemoryRetract;
-  reverifySessionDiscoveryClaims: DiscoveryClaimsReverify;
-  reviewClaim: ClaimsReview;
-  reviewManuscript: ManuscriptsReview;
-  revokeLabMember: LabMembersRevoke;
   revokeRunAllowance: RunAllowanceRevoke;
   revokeTenantAutonomy: TenantWrite;
   revokeTenantGrant: TenantGrantRevoke;
   revokeVaultLease: VaultLeaseRevoke;
   rewriteChat: ChatRewrite;
-  rollbackAutonomyPolicy: AutonomyRollback;
   routeMultimodalPayload: MeshRoute;
-  runContextRestartDrill: ContextRestartDrill;
-  runDiscoveryProtocol: DiscoveryRun;
-  runExperiment: ExperimentSubmit;
   runFamilySearch: CodesignFamilies;
-  runHardwarePreflight: ExperimentsHardwarePreflight;
-  runHypothesisTournament: HypothesesTournament;
-  runLabCycle: LabCycle;
-  runMissionAction: MissionsAction;
   runQuantumCanary: QuantumCanary;
-  runResearchOperation: ResearchRun;
   runTribunal: TribunalRun;
   runWorkflow: WorkflowRun;
   saveCanvasLayout: CanvasSaved;
   saveLLMSettings: SettingsUpdate;
-  saveNotificationPreferences: NotificationsPreferences;
   saveQuantumSettings: SettingsUpdate;
-  saveSessionBibliographyEntry: BibliographySave;
-  saveSessionMission: MissionsSave;
-  saveWorkbenchLayout: WorkbenchSave;
-  saveWorkbenchView: WorkbenchViewSave;
   scoreCodesignBudget: CodesignBudget;
   sealPrediction: PredictionSeal;
   searchHFModels: HfSearch;
-  searchLacuna: ResearchLacuna;
   searchLiterature: Literature;
   sendChatMessage: ChatSend;
   sendFeedback: ChatFeedback;
-  setHypothesisStatus: HypothesesStatus;
   setLLMAirGap: SettingsUpdate;
-  setLabClaimStatus: QecClaimsStatus;
-  setManuscriptAnnotationStatus: ManuscriptsDetail;
-  setPlanStatus: PlansStatus;
-  setSessionAgentic: SessionAgenticUpdate;
-  setTenantAgenticDefault: TenantsAgenticDefault;
   setTenantAutonomy: TenantWrite;
   setTenantCeiling: TenantWrite;
   setTenantStatus: TenantWrite;
-  settleSessionLoops: LoopsSettle;
-  signSessionDiscoveryClaim: DiscoveryClaimsSign;
-  signoffManuscript: ManuscriptsSignoff;
-  stageManuscriptDeposit: ManuscriptsDeposit;
   startAutoresearchLoop: AutoresearchLoop;
   startHFDownload: HfDownload;
-  steerAutoresearchLoop: AutoresearchSteer;
   steerLoop: LoopSteer;
   stepAutoresearchLoop: AutoresearchStep;
   stopAutoresearchLoop: AutoresearchLoop;
-  streamChatMessage: ChatStreamDone;
-  streamTribunal: TribunalRun;
-  submitFormalVerification: FormalRecord;
   submitQuantumJob: QuantumSubmit;
   synthesizeCampaign: Campaign;
   testLLM: LlmTest;
-  toggleSkill: SkillsToggle;
-  undoSessionReceipt: ReceiptsUndo;
-  updateAutonomyPolicy: AutonomyPolicy;
-  updateLoopSteer: LoopSteerUpdate;
-  updateManuscriptDraft: ManuscriptsDetail;
-  updateSession: SessionsUpdate;
   updateTaskStatus: Task;
   uploadObservatoryAsset: LensAsset;
-  verifyLLMProvider: LlmVerify;
   verifyLedger: LedgerVerify;
-  verifyManuscript: ManuscriptsVerify;
   verifySpendMandate: MandateVerify;
   wakeAutoresearchLoop: AutoresearchLoop;
 };
 
 export const API_OPERATIONS = {
-  activateHFDownload: { method: "post", path: "/api/hf/downloads/{taskId}/activate", response: "hf.downloads.activate" },
-  addLabMember: { method: "post", path: "/api/lab-members", response: "lab_members.add" },
   appendLedgerEvent: { method: "post", path: "/api/ledger/append", response: "ledger.append" },
-  appendQecNotebook: { method: "post", path: "/api/qec/notebook", response: "qec.notebook.append" },
   applyMetasearchProposal: { method: "post", path: "/api/metasearch/apply", response: "metasearch.change" },
   approveMetasearchProposal: { method: "post", path: "/api/metasearch/approve", response: "metasearch.change" },
   approveWorkflow: { method: "post", path: "/api/workflows/approve", response: "workflow.approval" },
@@ -2111,273 +1955,123 @@ export const API_OPERATIONS = {
   authRevoke: { method: "post", path: "/api/auth/revoke", response: "auth.action" },
   authSessions: { method: "get", path: "/api/auth/sessions", response: "auth.sessions" },
   authWhoami: { method: "get", path: "/api/auth/whoami", response: "auth.whoami" },
-  buildManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/build", response: "manuscripts.build" },
   cancelHFDownload: { method: "post", path: "/api/hf/downloads/{id}/cancel", response: "hf.cancel" },
-  cancelLoopSteer: { method: "delete", path: "/api/loops/{loopId}/steers/{steerId}", response: "loop.steer.cancel" },
   cancelQuantumJob: { method: "post", path: "/api/quantum/jobs/{id}/cancel", response: "quantum.cancel" },
-  checkHaveWeTried: { method: "post", path: "/api/qec/have-we-tried", response: "qec.have_we_tried" },
-  clearLLMProviderKey: { method: "delete", path: "/api/llm/providers/{provider}/key", response: "llm.key.delete" },
   clearMessages: { method: "delete", path: "/api/sessions/{id}/messages", response: "messages.clear" },
-  cloneSessionMission: { method: "post", path: "/api/sessions/{sessionId}/missions/{missionId}/clone", response: "missions.action" },
   closeObligation: { method: "post", path: "/api/obligations/{id}", response: "obligations.close" },
-  collapseHypothesis: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/{id}/collapse", response: "hypotheses.collapse" },
   createCustomAgent: { method: "post", path: "/api/agents/custom", response: "agent.one" },
-  createJobAnnotation: { method: "post", path: "/api/sessions/{sessionId}/jobs/{jobId}/annotations", response: "jobs.annotations.create" },
   createLab: { method: "post", path: "/api/tenants", response: "lab" },
-  createLabKnowledge: { method: "post", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.create" },
-  createManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts", response: "manuscripts.create" },
-  createManuscriptAnnotation: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations", response: "manuscripts.annotation" },
-  createPlan: { method: "post", path: "/api/sessions/{sessionId}/plans", response: "plans.create" },
   createSession: { method: "post", path: "/api/sessions", response: "session.create" },
-  createSessionDiscoveryClaim: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.create" },
   createTask: { method: "post", path: "/api/tasks", response: "task" },
   createTasksBatch: { method: "post", path: "/api/tasks/batch", response: "tasks.batch" },
-  decideApproval: { method: "post", path: "/api/sessions/{sessionId}/approvals/{planId}", response: "approval.decision" },
-  decideToolApproval: { method: "post", path: "/api/sessions/{sessionId}/tool-approvals/{approvalId}", response: "tool_approval.decision" },
   deleteCustomAgent: { method: "delete", path: "/api/agents/custom/{id}", response: "agents.custom.delete" },
-  deleteHFDownload: { method: "post", path: "/api/hf/downloads/{taskId}/delete", response: "hf.delete" },
-  deleteManuscript: { method: "delete", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.delete" },
   deleteSession: { method: "delete", path: "/api/sessions/{id}", response: "session.delete" },
-  deleteSessionBibliographyEntry: { method: "delete", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.delete" },
-  discoverLocalLLMProviders: { method: "get", path: "/api/llm/discover", response: "llm.discover" },
   dismissProposal: { method: "post", path: "/api/proposals/{id}/dismiss", response: "proposal.dismiss" },
   emergencyAbort: { method: "post", path: "/api/supervisor/abort", response: "abort" },
-  enqueueLabTask: { method: "post", path: "/api/lab/tasks", response: "lab.tasks.enqueue" },
   evaluateCodesignArtifact: { method: "post", path: "/api/codesign/evaluate", response: "codesign.evaluate" },
   evaluateCodesignBatch: { method: "post", path: "/api/codesign/evaluate-batch", response: "codesign.batch" },
   evaluateDiscoveryPipeline: { method: "post", path: "/api/discovery/pipeline", response: "discovery" },
   evaluatePrediction: { method: "post", path: "/api/vault/predictions/evaluate", response: "prediction.evaluate" },
-  executePlan: { method: "post", path: "/api/sessions/{sessionId}/plans/{id}/execute", response: "plans.execute" },
   exportLedger: { method: "post", path: "/api/ledger/export", response: "ledger.export.document" },
-  exportManuscriptBundle: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/export", response: "manuscripts.export" },
   exportSession: { method: "post", path: "/api/sessions/export", response: "session.export" },
-  fetchAccess: { method: "get", path: "/api/access", response: "access" },
-  fetchAgenticDigest: { method: "get", path: "/api/sessions/{sessionId}/agentic/digest", response: "agentic.digest" },
-  fetchApprovals: { method: "get", path: "/api/sessions/{sessionId}/approvals", response: "approval.inbox" },
-  fetchAutonomyHistory: { method: "get", path: "/api/sessions/{sessionId}/autonomy/history", response: "autonomy.history" },
-  fetchAutonomyPolicy: { method: "get", path: "/api/sessions/{sessionId}/autonomy", response: "autonomy.policy" },
   fetchAutoresearchHarnesses: { method: "get", path: "/api/autoresearch/harnesses", response: "autoresearch.harnesses" },
   fetchAutoresearchLoops: { method: "get", path: "/api/autoresearch/loops", response: "autoresearch.loops" },
   fetchCalibration: { method: "get", path: "/api/vault/predictions/calibration", response: "vault.calibration" },
-  fetchCampaignResult: { method: "get", path: "/api/sessions/{id}/campaign", response: "campaign" },
   fetchCanvasLayout: { method: "get", path: "/api/canvas/layout", response: "canvas.layout" },
   fetchCapabilities: { method: "get", path: "/api/capabilities", response: "capabilities" },
-  fetchChatFeedback: { method: "get", path: "/api/chat/feedback", response: "chat.feedback.list" },
-  fetchClaimProvenance: { method: "get", path: "/api/sessions/{sessionId}/claims/{claimId}/provenance", response: "claim.provenance" },
-  fetchClaimReviews: { method: "get", path: "/api/sessions/{sessionId}/claims/{claimId}/reviews", response: "claims.reviews" },
-  fetchClaimsPage: { method: "get", path: "/api/sessions/{sessionId}/claims", response: "claims.page" },
   fetchCodesignPacks: { method: "get", path: "/api/codesign/packs", response: "codesign.packs" },
-  fetchCodesignRuns: { method: "get", path: "/api/codesign/runs", response: "codesign.runs" },
   fetchCodesignVerified: { method: "get", path: "/api/codesign/verified", response: "codesign.verified" },
   fetchCostSummary: { method: "get", path: "/api/cost/summary", response: "cost.summary" },
-  fetchCryptoAuditReports: { method: "get", path: "/api/crypto/audit/reports", response: "crypto.audit.reports" },
-  fetchCryptoPolicyPosture: { method: "get", path: "/api/crypto/policy", response: "crypto.posture" },
   fetchCustomAgents: { method: "get", path: "/api/agents/custom", response: "agents.custom" },
   fetchEpistemics: { method: "get", path: "/api/epistemics", response: "epistemics" },
   fetchEventsResult: { method: "get", path: "/api/events", response: "events.list" },
-  fetchExperimentExport: { method: "get", path: "/api/sessions/{sessionId}/experiment-export", response: "experiment.export" },
   fetchFidelity: { method: "get", path: "/api/fidelity", response: "fidelity" },
   fetchFleet: { method: "get", path: "/api/fleet", response: "fleet" },
-  fetchFormalVerifications: { method: "get", path: "/api/sessions/{sessionId}/formal-verifications", response: "formal.list" },
-  fetchHypotheses: { method: "get", path: "/api/sessions/{sessionId}/hypotheses", response: "hypotheses.list" },
-  fetchIBMStatus: { method: "get", path: "/api/quantum/ibm/status", response: "quantum.ibm.status" },
   fetchJob: { method: "get", path: "/api/jobs/{id}", response: "job" },
-  fetchJobAnnotations: { method: "get", path: "/api/sessions/{sessionId}/jobs/{jobId}/annotations", response: "jobs.annotations.list" },
   fetchJobsResult: { method: "get", path: "/api/jobs", response: "jobs.list" },
-  fetchLLMEvalStatus: { method: "get", path: "/api/evals/llm", response: "llm.eval.status" },
   fetchLLMModels: { method: "get", path: "/api/llm/models", response: "llm.models" },
   fetchLLMSettings: { method: "get", path: "/api/llm/settings", response: "llm.settings" },
-  fetchLabBoard: { method: "get", path: "/api/lab/board", response: "lab.board.list" },
-  fetchLabClaims: { method: "get", path: "/api/qec/claims", response: "qec.claims.list" },
-  fetchLabDisputes: { method: "get", path: "/api/qec/disputes", response: "qec.disputes.list" },
-  fetchLabKnowledge: { method: "get", path: "/api/sessions/{sessionId}/lab-knowledge", response: "lab_knowledge.list" },
-  fetchLabMembers: { method: "get", path: "/api/lab-members", response: "lab_members.list" },
-  fetchLabTasks: { method: "get", path: "/api/lab/tasks", response: "lab.tasks.list" },
-  fetchLabWorkerHealth: { method: "get", path: "/api/ops/lab-worker", response: "ops.lab_worker" },
-  fetchLabs: { method: "get", path: "/api/tenants", response: "labs.list" },
   fetchLatestPrediction: { method: "get", path: "/api/vault/predictions/latest", response: "vault.latest" },
   fetchLedgerExport: { method: "post", path: "/api/ledger/export", response: "ledger.export.document" },
   fetchLensHistory: { method: "get", path: "/api/observatory/lens/history", response: "lens.history" },
   fetchLoopParts: { method: "get", path: "/api/loops/{id}/parts", response: "loop.parts" },
-  fetchLoopSteers: { method: "get", path: "/api/loops/{loopId}/steers", response: "loop.steers" },
   fetchLoopsResult: { method: "get", path: "/api/loops", response: "loops.list" },
-  fetchManuscript: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.detail" },
-  fetchManuscriptAnnotations: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations", response: "manuscripts.annotations" },
-  fetchManuscriptCompleteness: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/completeness", response: "manuscripts.completeness" },
-  fetchManuscriptDiff: { method: "get", path: "/api/sessions/{sessionId}/manuscripts/{id}/diff", response: "manuscripts.diff" },
-  fetchManuscripts: { method: "get", path: "/api/sessions/{sessionId}/manuscripts", response: "manuscripts.list" },
   fetchMemoryRecall: { method: "get", path: "/api/memory/recall", response: "memory.recall" },
   fetchMessages: { method: "get", path: "/api/sessions/{id}/messages", response: "messages.list" },
   fetchMetasearchProposals: { method: "get", path: "/api/metasearch/proposals", response: "metasearch.proposals" },
   fetchMolecularADMET: { method: "get", path: "/api/chemistry/admet", response: "admet" },
   fetchNotebooks: { method: "get", path: "/api/results/notebooks", response: "notebooks.list" },
-  fetchNotificationPreferences: { method: "get", path: "/api/notifications/preferences", response: "notifications.preferences" },
-  fetchNotifications: { method: "get", path: "/api/notifications", response: "notifications.list" },
   fetchObservatoryLensStatus: { method: "get", path: "/api/observatory/lens", response: "lens.status" },
-  fetchOnboardingChecklist: { method: "get", path: "/api/onboarding/checklist", response: "onboarding.checklist" },
   fetchOpenObligations: { method: "get", path: "/api/obligations/open", response: "obligations.open" },
-  fetchPlans: { method: "get", path: "/api/sessions/{sessionId}/plans", response: "plans.list" },
   fetchPredictionHistory: { method: "get", path: "/api/vault/predictions/history", response: "vault.history" },
-  fetchProposals: { method: "get", path: "/api/proposals", response: "proposals.list" },
-  fetchQecNotebook: { method: "get", path: "/api/qec/notebook", response: "qec.notebook.list" },
-  fetchQecRuns: { method: "get", path: "/api/qec/runs", response: "qec.runs.list" },
   fetchQirCompile: { method: "post", path: "/api/qir/compile", response: "qir.compile" },
   fetchQuantumBackends: { method: "get", path: "/api/quantum/backends", response: "quantum.backends" },
   fetchQuantumJob: { method: "get", path: "/api/quantum/jobs/{id}", response: "quantum.job" },
   fetchQuantumSettings: { method: "get", path: "/api/quantum/settings", response: "quantum.settings" },
   fetchRadar: { method: "get", path: "/api/radar", response: "radar" },
-  fetchResearchCatalog: { method: "get", path: "/api/research/capabilities", response: "research.capabilities" },
-  fetchResearchGraph: { method: "get", path: "/api/sessions/{sessionId}/research-graph", response: "research_graph.detail" },
   fetchRunAllowances: { method: "get", path: "/api/run-allowances", response: "runAllowances.list" },
-  fetchScienceTelemetry: { method: "get", path: "/api/ops/science", response: "ops.science" },
   fetchSession: { method: "get", path: "/api/sessions/{id}", response: "session" },
-  fetchSessionAgentic: { method: "get", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic" },
-  fetchSessionBibliography: { method: "get", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.list" },
   fetchSessionContext: { method: "get", path: "/api/sessions/context", response: "session.context" },
-  fetchSessionDiscoveryClaims: { method: "get", path: "/api/sessions/{sessionId}/discovery-claims", response: "discovery_claims.list" },
-  fetchSessionMissionReport: { method: "get", path: "/api/sessions/{sessionId}/missions/{missionId}/report", response: "missions.report" },
-  fetchSessionMissions: { method: "get", path: "/api/sessions/{sessionId}/missions", response: "missions.list" },
-  fetchSessionROCrate: { method: "get", path: "/api/sessions/{sessionId}/rocrate", response: "session.rocrate" },
-  fetchSessionReceipts: { method: "get", path: "/api/sessions/{sessionId}/receipts", response: "receipts.list" },
   fetchSessionsResult: { method: "get", path: "/api/sessions", response: "sessions.list" },
-  fetchSkillBody: { method: "get", path: "/api/skills/{name}", response: "skills.body" },
-  fetchSkills: { method: "get", path: "/api/skills", response: "skills" },
   fetchSystemAgents: { method: "get", path: "/api/agents", response: "agents.system" },
   fetchTasksResult: { method: "get", path: "/api/tasks", response: "tasks.list" },
-  fetchTenantAgenticDefault: { method: "get", path: "/api/tenants/agentic-default", response: "tenants.agentic_default" },
-  fetchTenantGrants: { method: "get", path: "/api/tenant-grants", response: "grants.list" },
-  fetchToolApprovals: { method: "get", path: "/api/sessions/{sessionId}/tool-approvals", response: "tool_approval.inbox" },
-  fetchToolObservation: { method: "get", path: "/api/sessions/{sessionId}/observations/{observationId}", response: "observations.detail" },
-  fetchVaultLeases: { method: "get", path: "/api/vault/leases", response: "vault.leases.list" },
-  fetchWorkbenchLayout: { method: "get", path: "/api/workbench/layout", response: "workbench.layout" },
-  fetchWorkbenchView: { method: "get", path: "/api/workbench/view", response: "workbench.view" },
-  generateHypotheses: { method: "post", path: "/api/sessions/{sessionId}/hypotheses", response: "hypotheses.generate" },
   getHFModelDetails: { method: "get", path: "/api/hf/models/{id}", response: "hf.details" },
-  haltAutonomy: { method: "post", path: "/api/sessions/{sessionId}/autonomy/halt", response: "autonomy.halt" },
   importSession: { method: "post", path: "/api/sessions/import", response: "session.import" },
-  importSessionBibliographyBibtex: { method: "post", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.save" },
-  ingestQecSpool: { method: "post", path: "/api/qec/spool/ingest", response: "qec.spool.ingest" },
-  installSkill: { method: "post", path: "/api/skills", response: "skills.install" },
   issueTenantGrant: { method: "post", path: "/api/tenant-grants/issue", response: "tenant.grant" },
   issueVaultLease: { method: "post", path: "/api/vault/leases", response: "vault.lease" },
-  launchPESHardware: { method: "post", path: "/api/experiments/pes/hardware", response: "hardware.launch" },
   launchProposal: { method: "post", path: "/api/chat/launch", response: "chat.launch" },
-  launchQAOAHardware: { method: "post", path: "/api/experiments/qaoa/hardware", response: "hardware.launch" },
-  launchQECHardware: { method: "post", path: "/api/experiments/qec/hardware", response: "hardware.launch" },
-  launchSpinChainHardware: { method: "post", path: "/api/experiments/spin-chain/hardware", response: "hardware.launch" },
-  launchVQEHardware: { method: "post", path: "/api/experiments/vqe/hardware", response: "hardware.launch" },
-  leaseLabTask: { method: "post", path: "/api/lab/tasks/lease", response: "lab.tasks.lease" },
-  lintQecReport: { method: "post", path: "/api/qec/report-lint", response: "qec.report_lint" },
   listHFDownloads: { method: "get", path: "/api/hf/downloads", response: "hf.downloads" },
   loopAction: { method: "post", path: "/api/loops/{id}/{action}", response: "loop.action" },
-  markNotifications: { method: "post", path: "/api/notifications", response: "notifications.state" },
   mintProposal: { method: "post", path: "/api/proposals", response: "proposal.mint" },
   mintRunAllowance: { method: "post", path: "/api/run-allowances", response: "runAllowance.mint" },
   pauseAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/pause", response: "autoresearch.loop" },
-  planDiscovery: { method: "post", path: "/api/discovery/plan", response: "discovery.plan" },
   planWorkflow: { method: "post", path: "/api/workflows/plan", response: "workflow.plan" },
-  postLabBoardMessage: { method: "post", path: "/api/lab/board", response: "lab.board.post" },
-  preparePESHardware: { method: "post", path: "/api/experiments/pes/hardware/prepare", response: "hardware.prepare" },
-  prepareQAOAHardware: { method: "post", path: "/api/experiments/qaoa/hardware/prepare", response: "hardware.prepare" },
-  prepareQECHardware: { method: "post", path: "/api/experiments/qec/hardware/prepare", response: "hardware.prepare" },
-  prepareSpinChainHardware: { method: "post", path: "/api/experiments/spin-chain/hardware/prepare", response: "hardware.prepare" },
-  prepareVQEHardware: { method: "post", path: "/api/experiments/vqe/hardware/prepare", response: "hardware.prepare" },
-  reconcileMemoryLessons: { method: "post", path: "/api/memory/lessons/reconcile", response: "memory.lessons_reconcile" },
-  recordLabClaim: { method: "post", path: "/api/qec/claims", response: "qec.claims.record" },
-  recordQecRun: { method: "post", path: "/api/qec/runs", response: "qec.run.record" },
-  refreshCalibration: { method: "post", path: "/api/fleet/calibration/refresh", response: "fleet.calibration" },
   refundSessionSpend: { method: "post", path: "/api/sessions/refund", response: "session.refund" },
   refundTenantSpend: { method: "post", path: "/api/tenants/refund", response: "tenant.write" },
   regenerateChat: { method: "post", path: "/api/chat/regenerate", response: "chat.regenerate" },
   registerTenantAdminKey: { method: "post", path: "/api/tenants/admin-key", response: "tenant.write" },
   rejectMetasearchProposal: { method: "post", path: "/api/metasearch/reject", response: "metasearch.change" },
-  removeSkill: { method: "delete", path: "/api/skills/{name}", response: "skills.remove" },
-  replaceManuscriptCitations: { method: "put", path: "/api/sessions/{sessionId}/manuscripts/{id}/citations", response: "manuscripts.detail" },
   requestObservatoryLens: { method: "post", path: "/api/observatory/lens", response: "lens.request" },
   requestServerSignedMandate: { method: "post", path: "/api/mandates/sign", response: "mandate.sign" },
   rerunCodesignProposal: { method: "post", path: "/api/codesign/rerun", response: "codesign.rerun" },
-  resolveLabDispute: { method: "post", path: "/api/qec/disputes/{disputeId}", response: "qec.disputes.resolve" },
   resolveObservatoryLens: { method: "post", path: "/api/observatory/lens/resolve", response: "lens.resolve" },
   resumeAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/resume", response: "autoresearch.loop" },
   resumeTribunal: { method: "post", path: "/api/tribunal/resume", response: "tribunal.resume" },
   retainMemory: { method: "post", path: "/api/memory/retain", response: "memory.retain" },
-  retractLabKnowledge: { method: "delete", path: "/api/sessions/{sessionId}/lab-knowledge/{entryId}", response: "lab_knowledge.retract" },
-  retractMemory: { method: "post", path: "/api/memory/retract", response: "memory.retract" },
-  reverifySessionDiscoveryClaims: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims/reverify", response: "discovery_claims.reverify" },
-  reviewClaim: { method: "post", path: "/api/sessions/{sessionId}/claims/{claimId}/review", response: "claims.review" },
-  reviewManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/reviews", response: "manuscripts.review" },
-  revokeLabMember: { method: "delete", path: "/api/lab-members", response: "lab_members.revoke" },
   revokeRunAllowance: { method: "post", path: "/api/run-allowances/{id}/revoke", response: "runAllowance.revoke" },
   revokeTenantAutonomy: { method: "post", path: "/api/tenants/revoke", response: "tenant.write" },
   revokeTenantGrant: { method: "post", path: "/api/tenant-grants/revoke", response: "tenant.grant.revoke" },
   revokeVaultLease: { method: "post", path: "/api/vault/leases/revoke", response: "vault.lease.revoke" },
   rewriteChat: { method: "post", path: "/api/chat/rewrite", response: "chat.rewrite" },
-  rollbackAutonomyPolicy: { method: "post", path: "/api/sessions/{sessionId}/autonomy/rollback", response: "autonomy.rollback" },
   routeMultimodalPayload: { method: "post", path: "/api/mesh/route", response: "mesh.route" },
-  runContextRestartDrill: { method: "post", path: "/api/sessions/context/restart-drill", response: "context.restart_drill" },
-  runDiscoveryProtocol: { method: "post", path: "/api/discovery/run", response: "discovery.run" },
-  runExperiment: { method: "post", path: "/api/experiments", response: "experiment.submit" },
   runFamilySearch: { method: "post", path: "/api/codesign/families", response: "codesign.families" },
-  runHardwarePreflight: { method: "post", path: "/api/experiments/hardware/preflight", response: "experiments.hardware.preflight" },
-  runHypothesisTournament: { method: "post", path: "/api/sessions/{sessionId}/hypotheses/tournament", response: "hypotheses.tournament" },
-  runLabCycle: { method: "post", path: "/api/lab/cycle", response: "lab.cycle" },
-  runMissionAction: { method: "post", path: "/api/sessions/{sessionId}/missions/{missionId}/{action}", response: "missions.action" },
   runQuantumCanary: { method: "get", path: "/api/quantum/canary", response: "quantum.canary" },
-  runResearchOperation: { method: "post", path: "/api/research/run", response: "research.run" },
   runTribunal: { method: "post", path: "/api/chat/tribunal", response: "tribunal.run" },
   runWorkflow: { method: "post", path: "/api/workflows/run", response: "workflow.run" },
   saveCanvasLayout: { method: "put", path: "/api/canvas/layout", response: "canvas.saved" },
   saveLLMSettings: { method: "post", path: "/api/llm/settings", response: "settings.update" },
-  saveNotificationPreferences: { method: "put", path: "/api/notifications/preferences", response: "notifications.preferences" },
   saveQuantumSettings: { method: "put", path: "/api/quantum/settings", response: "settings.update" },
-  saveSessionBibliographyEntry: { method: "post", path: "/api/sessions/{sessionId}/bibliography", response: "bibliography.save" },
-  saveSessionMission: { method: "post", path: "/api/sessions/{sessionId}/missions", response: "missions.save" },
-  saveWorkbenchLayout: { method: "put", path: "/api/workbench/layout", response: "workbench.save" },
-  saveWorkbenchView: { method: "put", path: "/api/workbench/view", response: "workbench.view.save" },
   scoreCodesignBudget: { method: "post", path: "/api/codesign/budget", response: "codesign.budget" },
   sealPrediction: { method: "post", path: "/api/vault/predictions/seal", response: "prediction.seal" },
   searchHFModels: { method: "get", path: "/api/hf/search", response: "hf.search" },
-  searchLacuna: { method: "post", path: "/api/research/lacuna", response: "research.lacuna" },
   searchLiterature: { method: "get", path: "/api/literature", response: "literature" },
   sendChatMessage: { method: "post", path: "/api/chat/messages", response: "chat.send" },
   sendFeedback: { method: "post", path: "/api/chat/feedback", response: "chat.feedback" },
-  setHypothesisStatus: { method: "patch", path: "/api/sessions/{sessionId}/hypotheses/{id}", response: "hypotheses.status" },
   setLLMAirGap: { method: "patch", path: "/api/llm/settings", response: "settings.update" },
-  setLabClaimStatus: { method: "post", path: "/api/qec/claims/{claimId}/status", response: "qec.claims.status" },
-  setManuscriptAnnotationStatus: { method: "patch", path: "/api/sessions/{sessionId}/manuscripts/{id}/annotations/{annotationId}", response: "manuscripts.detail" },
-  setPlanStatus: { method: "patch", path: "/api/sessions/{sessionId}/plans/{id}", response: "plans.status" },
-  setSessionAgentic: { method: "put", path: "/api/sessions/{sessionId}/agentic", response: "session.agentic.update" },
-  setTenantAgenticDefault: { method: "put", path: "/api/tenants/agentic-default", response: "tenants.agentic_default" },
   setTenantAutonomy: { method: "post", path: "/api/tenants/autonomy", response: "tenant.write" },
   setTenantCeiling: { method: "post", path: "/api/tenants/ceiling", response: "tenant.write" },
   setTenantStatus: { method: "post", path: "/api/tenants/status", response: "tenant.write" },
-  settleSessionLoops: { method: "post", path: "/api/sessions/{sessionId}/loops/settle", response: "loops.settle" },
-  signSessionDiscoveryClaim: { method: "post", path: "/api/sessions/{sessionId}/discovery-claims/{claimId}/sign", response: "discovery_claims.sign" },
-  signoffManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/signoff", response: "manuscripts.signoff" },
-  stageManuscriptDeposit: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/deposit", response: "manuscripts.deposit" },
   startAutoresearchLoop: { method: "post", path: "/api/autoresearch/start", response: "autoresearch.loop" },
   startHFDownload: { method: "post", path: "/api/hf/download", response: "hf.download" },
-  steerAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{loopId}/steer", response: "autoresearch.steer" },
   steerLoop: { method: "post", path: "/api/loops/{id}/steer", response: "loop.steer" },
   stepAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/step", response: "autoresearch.step" },
   stopAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/stop", response: "autoresearch.loop" },
-  streamChatMessage: { method: "post", path: "/api/chat/stream", response: "chat.stream.done" },
-  streamTribunal: { method: "post", path: "/api/chat/tribunal", response: "tribunal.run" },
-  submitFormalVerification: { method: "post", path: "/api/sessions/{sessionId}/formal-verifications", response: "formal.record" },
   submitQuantumJob: { method: "post", path: "/api/quantum/jobs", response: "quantum.submit" },
   synthesizeCampaign: { method: "post", path: "/api/sessions/{id}/campaign/synthesize", response: "campaign" },
   testLLM: { method: "post", path: "/api/llm/test", response: "llm.test" },
-  toggleSkill: { method: "put", path: "/api/skills/{name}", response: "skills.toggle" },
-  undoSessionReceipt: { method: "post", path: "/api/sessions/{sessionId}/receipts/{receiptId}/undo", response: "receipts.undo" },
-  updateAutonomyPolicy: { method: "put", path: "/api/sessions/{sessionId}/autonomy", response: "autonomy.policy" },
-  updateLoopSteer: { method: "patch", path: "/api/loops/{loopId}/steers/{steerId}", response: "loop.steer.update" },
-  updateManuscriptDraft: { method: "put", path: "/api/sessions/{sessionId}/manuscripts/{id}", response: "manuscripts.detail" },
-  updateSession: { method: "patch", path: "/api/sessions/{sessionId}", response: "sessions.update" },
   updateTaskStatus: { method: "post", path: "/api/tasks/{id}", response: "task" },
   uploadObservatoryAsset: { method: "post", path: "/api/observatory/assets", response: "lens.asset" },
-  verifyLLMProvider: { method: "post", path: "/api/llm/providers/{provider}/verify", response: "llm.verify" },
   verifyLedger: { method: "get", path: "/api/ledger/verify", response: "ledger.verify" },
-  verifyManuscript: { method: "post", path: "/api/sessions/{sessionId}/manuscripts/{id}/verify", response: "manuscripts.verify" },
   verifySpendMandate: { method: "post", path: "/api/mandates/verify", response: "mandate.verify" },
   wakeAutoresearchLoop: { method: "post", path: "/api/autoresearch/loops/{id}/wake", response: "autoresearch.loop" },
 } as const;
