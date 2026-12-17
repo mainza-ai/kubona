@@ -78,11 +78,20 @@ describe('PC-8/PC-9 research, Lacuna, and bibliography API helpers', () => {
     const empty = await searchLacuna('none');
     expect(empty.ok && empty.source).toBe('lacuna');
 
-    stubJson(403, { message: 'blocked by sovereign air-gap' });
+    stubJson(403, { message: 'literature search is blocked by the sovereign air-gap' });
     expect(await searchLacuna('qldpc')).toEqual({
       ok: false,
-      error: 'blocked by sovereign air-gap',
+      error: 'literature search is blocked by the sovereign air-gap',
       airGapped: true,
+    });
+
+    // Q-70 default-off refusal mentions "with air-gap off" as remediation:
+    // that must NOT be classified as an air-gap block.
+    stubJson(403, { message: 'Lacuna sidecar is disabled by default (set KUBONA_LACUNA_ENABLED=1 with air-gap off to opt in)' });
+    expect(await searchLacuna('qldpc')).toEqual({
+      ok: false,
+      error: 'Lacuna sidecar is disabled by default (set KUBONA_LACUNA_ENABLED=1 with air-gap off to opt in)',
+      airGapped: false,
     });
 
     stubJson(502, {});

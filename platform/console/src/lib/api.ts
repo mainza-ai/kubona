@@ -7624,7 +7624,7 @@ export async function searchLacuna(
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
       const msg = String(payload.message ?? payload.error ?? `HTTP ${res.status}`);
-      return { ok: false, error: msg, airGapped: res.status === 403 && /air-gap/i.test(msg) };
+      return { ok: false, error: msg, airGapped: res.status === 403 && /blocked by the sovereign air-gap/i.test(msg) };
     }
     const checked = contract('research.lacuna', payload) as { results?: LacunaSearchRecord[]; source?: string };
     return {
