@@ -13,10 +13,58 @@ from typing import Any
 
 from kubona.crypto import hash_sha256, hexs
 
-ROOT = Path(__file__).resolve().parents[3]
-POLICY_PATH = ROOT / "docs" / "crypto" / "CRYPTO_POLICY.md"
-CBOM_PATH = ROOT / "scripts" / "cbom" / "kubona-cbom.cdx.json"
-FIXTURES_PATH = ROOT / "platform" / "contracts" / "crypto-audit-fixtures.json"
+PACKAGE_DIR = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _resolve_contract(env_name: str, filename: str, repo_rel: tuple[str, ...], extra: tuple[Path, ...] = ()) -> Path:
+    """Resolve a tracked audit contract in both source checkout and slim images.
+
+    The package lives at ``<repo>/platform/kubona/...`` in development but at
+    ``/app/kubona/...`` inside the production MCP image. Resolve by explicit
+    env override, KUBONA_CONTRACTS_DIR, package-adjacent contracts/, repo root,
+    and container /app/contracts rather than assuming one directory depth.
+    """
+    candidates: list[Path] = []
+    explicit = os.environ.get(env_name, "").strip()
+    if explicit:
+        candidates.append(Path(explicit))
+    contracts_dir = os.environ.get("KUBONA_CONTRACTS_DIR", "").strip()
+    if contracts_dir:
+        candidates.append(Path(contracts_dir) / filename)
+    candidates.append(PACKAGE_DIR / "contracts" / filename)
+    candidates.append(REPO_ROOT.joinpath(*repo_rel))
+    candidates.append(Path("/app/contracts") / filename)
+    candidates.extend(extra)
+    if explicit:
+        return Path(explicit)
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return candidates[0]
+
+
+POLICY_PATH = _resolve_contract(
+    "KUBONA_CRYPTO_POLICY_MD_PATH", "CRYPTO_POLICY.md",
+    ("docs", "crypto", "CRYPTO_POLICY.md"),
+    extra=(Path("docs/crypto/CRYPTO_POLICY.md"),),
+)
+CBOM_PATH = _resolve_contract(
+    "KUBONA_CBOM_PATH", "kubona-cbom.cdx.json",
+    ("scripts", "cbom", "kubona-cbom.cdx.json"),
+    extra=(Path("scripts/cbom/kubona-cbom.cdx.json"),),
+)
+FIXTURES_PATH = _resolve_contract(
+    "KUBONA_CRYPTO_AUDIT_FIXTURES_PATH", "crypto-audit-fixtures.json",
+    ("platform", "contracts", "crypto-audit-fixtures.json"),
+)
+POLICY_PACK_PATH = _resolve_contract(
+    "KUBONA_CRYPTO_POLICY_PACK_PATH", "crypto-policy.v1.json",
+    ("platform", "contracts", "crypto-policy.v1.json"),
+)
 TOOL = {"name": "kubona-crypto-audit", "version": "0.1.0"}
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "target", ".next", "dist", "dev-docs"}

@@ -68,7 +68,7 @@ services:
       # this on a host that claims gVisor isolation.
       KUBONA_SANDBOX_ALLOW_RUNC: ${KUBONA_SANDBOX_ALLOW_RUNC:-0}
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=256m
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - sandbox-sock:/run/kubona-sandbox

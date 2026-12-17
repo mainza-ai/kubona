@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "docs" / "crypto" / "CRYPTO_POLICY.md"
 OUT = ROOT / "platform" / "contracts" / "crypto-policy.v1.json"
+POLICY_COPY = ROOT / "platform" / "contracts" / "CRYPTO_POLICY.md"
 
 
 def build() -> dict:
@@ -58,13 +59,17 @@ def main() -> int:
     text = json.dumps(build(), indent=2, sort_keys=True) + "\n"
     if args.write:
         OUT.write_text(text)
-        print(f"crypto-policy-pack: wrote {OUT}")
+        POLICY_COPY.write_bytes(POLICY.read_bytes())
+        print(f"crypto-policy-pack: wrote {OUT} and {POLICY_COPY}")
         return 0
     if args.check:
         if not OUT.exists() or OUT.read_text() != text:
             print(f"crypto-policy-pack: {OUT} is stale; run scripts/crypto-policy-pack.py --write", flush=True)
             return 1
-        print("crypto-policy-pack: OK (matches CRYPTO_POLICY.md)")
+        if not POLICY_COPY.exists() or POLICY_COPY.read_bytes() != POLICY.read_bytes():
+            print(f"crypto-policy-pack: {POLICY_COPY} is stale; run scripts/crypto-policy-pack.py --write", flush=True)
+            return 1
+        print("crypto-policy-pack: OK (matches CRYPTO_POLICY.md and shared contracts copy)")
         return 0
     print(text, end="")
     return 0

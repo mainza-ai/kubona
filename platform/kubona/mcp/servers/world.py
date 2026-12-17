@@ -39,11 +39,12 @@ _summon_log: dict[str, list[float]] = {}
 
 
 def _token() -> str | None:
-    return os.environ.get("KUBONA_API_TOKEN") or None
+    from kubona.mcp.outbound_auth import outbound_token
+    return outbound_token()
 
 
 def _unconfigured() -> dict:
-    return {"ok": False, "error": "world tools unconfigured: set KUBONA_CORE_URL and KUBONA_API_TOKEN (operator credential, never committed)"}
+    return {"ok": False, "error": "world tools unconfigured: set KUBONA_CORE_URL and KUBONA_MCP_TOKEN/KUBONA_API_TOKEN (operator credential, never committed)"}
 
 
 def _get(path: str, params: dict | None = None) -> dict:

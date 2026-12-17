@@ -85,6 +85,10 @@ services:
       # Static operator bearer is disabled in production unless explicitly
       # enabled as break-glass (prefer sessions/opaque agent tokens).
       KUBONA_ALLOW_STATIC_API_TOKEN: ${KUBONA_ALLOW_STATIC_API_TOKEN:-}
+      # Shared hashed opaque token/principal stores (mounted state volume);
+      # the MCP gateway issues a scoped service token against these paths.
+      KUBONA_AGENT_TOKENS_PATH: /home/kubona/.kubona/agent_tokens.json
+      KUBONA_AGENT_PRINCIPALS_PATH: /home/kubona/.kubona/agent_principals.json
       # E-13: OpenBao KV-v2 broker for single-use credential leases. Point
       # these at the `openbao` profile and set ROLE_ID/SECRET_ID (preferred)
       # or a short-lived TOKEN; unset keeps the durable registry's honest
@@ -109,7 +113,7 @@ services:
       - bridge-sock:/run/kubona
       - kubona-state:/home/kubona/.kubona
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
     restart: unless-stopped
     deploy:
       resources:
@@ -174,7 +178,7 @@ services:
       - kubona-backups:/backups
       - sandbox-sock:/run/kubona-sandbox
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
     restart: "no"
 
   kubonad:
@@ -334,7 +338,7 @@ services:
       - kubona-backups:/backups:ro
       - bridge-sock:/run/kubona
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
     depends_on:
       bridge:
         condition: service_healthy
@@ -396,7 +400,7 @@ services:
       - kubona-state:/home/kubona/.kubona
       - kubona-backups:/backups
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
     depends_on:
       kubonad:
         condition: service_healthy
@@ -435,6 +439,11 @@ services:
       KUBONA_API_URL: "http://kubonad:8080"
       KUBONA_CORE_URL: "http://kubonad:8080"
       KUBONA_API_TOKEN: "${KUBONA_API_TOKEN:-}"
+      KUBONA_MCP_TOKEN: "${KUBONA_MCP_TOKEN:-}"
+      KUBONA_MCP_SERVICE_AUTO: "${KUBONA_MCP_SERVICE_AUTO:-1}"
+      KUBONA_MCP_SERVICE_TENANT: "${KUBONA_MCP_SERVICE_TENANT:-default}"
+      KUBONA_AGENT_TOKENS_PATH: /home/kubona/.kubona/agent_tokens.json
+      KUBONA_AGENT_PRINCIPALS_PATH: /home/kubona/.kubona/agent_principals.json
       KUBONA_ALLOW_STATIC_API_TOKEN: "${KUBONA_ALLOW_STATIC_API_TOKEN:-}"
       # OAuth JWT signing material: sealed legacy EdDSA PEM migration and
       # RFC 9964 ML-DSA-65 key sealing require KUBONA_SECRET_KEY in production.
@@ -455,7 +464,7 @@ services:
       - kubona-state:/home/kubona/.kubona
       - ../../skills:/app/skills:ro
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
     ports:
       - "127.0.0.1:8123:8123"
     depends_on:
@@ -496,8 +505,8 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     tmpfs:
-      - /tmp
-      - /app/.next/cache
+      - /tmp:rw,nosuid,size=256m,mode=1777
+      - /app/.next/cache:rw,size=512m,mode=1777
     depends_on:
       kubonad:
         condition: service_healthy
@@ -508,23 +517,30 @@ services:
           cpus: '1.0'
           memory: 1G
 
-  # Opt-in isolated QEC discovery worker (P0-4 / G11). Network-isolated,
-  # read-only rootfs, zero-GPL qec compute stack (Dockerfile.qec-runner).
-  # Enable with: docker compose --profile qec-worker up -d
+  # Opt-in isolated QEC discovery runner (P0-4 / G11). One-shot job image:
+  # network-isolated, read-only rootfs, zero-GPL qec compute stack
+  # (Dockerfile.qec-runner). Run a workload with:
+  #   docker compose --profile qec-worker run --rm qec-worker script.py
   qec-worker:
     profiles: ["qec-worker"]
     build:
       context: ..
       dockerfile: docker/Dockerfile.qec-runner
+      args:
+        VERSION: ${KUBONA_QEC_RUNNER_VERSION:-1.0.0}
+        COMMIT: ${KUBONA_COMMIT:-unknown}
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
     image: kubona/qec-runner:prod
     <<: *default-hardening
     network_mode: "none"
     environment:
       HOME: /tmp
       KUBONA_ENV: "production"
+      NUMBA_CACHE_DIR: /tmp/numba
+      MPLCONFIGDIR: /tmp/matplotlib
     tmpfs:
-      - /tmp
-    restart: unless-stopped
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+    restart: "no"
     deploy:
       resources:
         limits:
@@ -572,7 +588,7 @@ services:
       KUBONA_ENV: "production"
       KUBONA_SANDBOX_ALLOW_RUNC: ${KUBONA_SANDBOX_ALLOW_RUNC:-0}
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=256m
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - sandbox-sock:/run/kubona-sandbox
@@ -606,7 +622,7 @@ services:
       - ./tls-proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${KUBONA_TLS_CERTS_DIR:-./tls-certs}:/certs:ro
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
       - /data
     depends_on:
       kubonad:
@@ -642,7 +658,7 @@ services:
     ports:
       - "127.0.0.1:${KUBONA_OPENBAO_PORT:-8200}:8200"
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,size=256m,mode=1777
     volumes:
       - ./openbao-config:/openbao/config:ro
       - bao-data:/openbao/file

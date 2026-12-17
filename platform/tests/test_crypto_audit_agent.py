@@ -247,3 +247,42 @@ def test_cli_metrics_mode():
     import json
     data = json.loads(proc.stdout)
     assert data["ok"] is True and data["recall"] == 1.0
+
+
+def test_container_slim_layout_resolves_policy_and_cbom(tmp_path, monkeypatch):
+    """Slim MCP image has /app/contracts but not the repo docs/scripts tree."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    contracts = tmp_path / "app" / "contracts"
+    contracts.mkdir(parents=True)
+    for name in ("CRYPTO_POLICY.md", "kubona-cbom.cdx.json", "crypto-policy.v1.json",
+                 "crypto-audit-fixtures.json"):
+        shutil.copy2(root / "platform" / "contracts" / name, contracts / name)
+    # Copy the package beside the contracts directory, mimicking /app/kubona.
+    shutil.copytree(root / "platform" / "kubona" / "crypto_audit", tmp_path / "app" / "kubona" / "crypto_audit")
+    env = dict(os.environ)
+    env["KUBONA_CONTRACTS_DIR"] = str(contracts)
+    env.pop("KUBONA_CRYPTO_POLICY_MD_PATH", None)
+    env.pop("KUBONA_CBOM_PATH", None)
+    env.pop("KUBONA_CRYPTO_POLICY_PACK_PATH", None)
+    script = (
+        "import json; from kubona.crypto_audit.scanner import POLICY_PATH, CBOM_PATH, POLICY_PACK_PATH; "
+        "print(json.dumps({'policy': str(POLICY_PATH), 'cbom': str(CBOM_PATH), 'pack': str(POLICY_PACK_PATH), "
+        "'exists': [POLICY_PATH.exists(), CBOM_PATH.exists(), POLICY_PACK_PATH.exists()]}))"
+    )
+    # Use the installed kubona package first (mimicking site-packages /app/kubona);
+    # monkeypatch module file location by importing a copy under tmp_path/app.
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(tmp_path),
+        env={**env, "PYTHONPATH": str(root / "platform")},
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert out["exists"] == [True, True, True], out

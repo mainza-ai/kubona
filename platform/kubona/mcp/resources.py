@@ -139,10 +139,15 @@ def register_resources(server: MCPServer) -> None:
         mime_type="application/json",
     )
     def experiment_kinds() -> str:
-        p = _contracts_dir() / "schemas" / "experiment-result-v1.schema.json"
-        if not p.exists():
-            raise FileNotFoundError("experiment-result-v1.schema.json not found")
-        return p.read_text(encoding="utf-8")
+        # Flat tracked contract (platform/contracts/experiment-result-v1.schema.json);
+        # keep the nested path as a fallback for older packaged layouts.
+        for candidate in (
+            _contracts_dir() / "experiment-result-v1.schema.json",
+            _contracts_dir() / "schemas" / "experiment-result-v1.schema.json",
+        ):
+            if candidate.exists():
+                return candidate.read_text(encoding="utf-8")
+        raise FileNotFoundError("experiment-result-v1.schema.json not found")
 
     @server.resource(
         "kubona://contracts/rate-cards",
@@ -152,13 +157,15 @@ def register_resources(server: MCPServer) -> None:
         mime_type="application/json",
     )
     def rate_cards() -> str:
+        flat = _contracts_dir() / "rate-cards.json"
+        if flat.exists():
+            return flat.read_text(encoding="utf-8")
         p = _contracts_dir() / "rate-cards" / "list-price-2026-10.json"
-        if not p.exists():
-            # Fallback: return any first JSON under rate-cards/
-            rc_dir = _contracts_dir() / "rate-cards"
-            if rc_dir.exists():
-                candidates = sorted(rc_dir.glob("*.json"))
-                if candidates:
-                    return candidates[0].read_text(encoding="utf-8")
-            raise FileNotFoundError("rate card contract not found")
-        return p.read_text(encoding="utf-8")
+        if p.exists():
+            return p.read_text(encoding="utf-8")
+        rc_dir = _contracts_dir() / "rate-cards"
+        if rc_dir.exists():
+            candidates = sorted(rc_dir.glob("*.json"))
+            if candidates:
+                return candidates[0].read_text(encoding="utf-8")
+        raise FileNotFoundError("rate card contract not found")

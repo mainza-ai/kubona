@@ -58,7 +58,8 @@ def _core_url() -> str:
 
 
 def _token() -> str | None:
-    return os.environ.get("KUBONA_API_TOKEN") or None
+    from kubona.mcp.outbound_auth import outbound_token
+    return outbound_token()
 
 
 def _unconfigured() -> dict:
@@ -67,7 +68,7 @@ def _unconfigured() -> dict:
         "error_code": "server_misconfigured",
         "error": (
             "science tools unconfigured: set KUBONA_CORE_URL and "
-            "KUBONA_API_TOKEN (operator credential, never committed)"
+            "KUBONA_MCP_TOKEN/KUBONA_API_TOKEN (operator credential, never committed)"
         ),
     }
 

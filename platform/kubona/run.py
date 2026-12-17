@@ -113,6 +113,28 @@ def gateway_tls_kwargs() -> dict[str, str]:
     return {}
 
 
+def _configure_mcp_service_token() -> None:
+    """Ensure production MCP tools have a scoped outbound kubonad credential.
+
+    Explicit ``KUBONA_MCP_TOKEN`` wins. Otherwise in production (or when
+    ``KUBONA_MCP_SERVICE_AUTO=1``) an owner-bound opaque token for the fixed
+    ``agp_mcp_gateway`` principal is issued/rotated into a 0600 state file.
+    ``KUBONA_MCP_SERVICE_AUTO=0`` keeps the legacy static-token fallback for
+    an explicit break-glass deployment.
+    """
+    if os.environ.get("KUBONA_MCP_TOKEN", "").strip():
+        return
+    auto = os.environ.get("KUBONA_MCP_SERVICE_AUTO", "").strip().lower()
+    if auto in ("0", "false", "no", "off"):
+        return
+    if not (config.is_production() or auto in ("1", "true", "yes", "on")):
+        return
+    from kubona.mcp.outbound_auth import ensure_service_token, service_token_file
+
+    ensure_service_token()
+    os.environ.setdefault("KUBONA_MCP_TOKEN_FILE", str(service_token_file()))
+
+
 def serve_gateway(*, host: str | None = None, port: int | None = None) -> None:
     """Boot the HTTP gateway transport (streamable-HTTP MCP surface, G8).
 
@@ -125,6 +147,7 @@ def serve_gateway(*, host: str | None = None, port: int | None = None) -> None:
 
     from kubona.mcp.http_gateway import make_http_gateway
 
+    _configure_mcp_service_token()
     tls_kwargs = gateway_tls_kwargs()
     gateway = make_gateway(require_auth=True)
     app = make_http_gateway(gateway, secure_session=None)  # TLS terminates the wire

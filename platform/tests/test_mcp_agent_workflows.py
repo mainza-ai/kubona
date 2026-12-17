@@ -290,3 +290,46 @@ def test_mcp_config_cli_never_leaks_secrets(capsys, monkeypatch):
     assert "SUPER_SECRET_DO_NOT_PRINT" not in toml_out
     assert "[mcp_servers.kubona]" in toml_out
     assert sorted(PROFILES)  # profiles exported
+
+
+
+def test_mcp_resources_read_all_contract_documents(monkeypatch, tmp_path):
+    """Resources must return actual contract bytes (flat container layout)."""
+    import base64
+    import json
+    import shutil
+    from pathlib import Path
+    from kubona.mcp import resources
+
+    root = Path(__file__).resolve().parents[2]
+    contracts = tmp_path / "contracts"
+    contracts.mkdir()
+    for name in ("error-catalog.csv", "mcp-catalog.json",
+                 "experiment-result-v1.schema.json", "rate-cards.json"):
+        shutil.copy2(root / "platform" / "contracts" / name, contracts / name)
+    monkeypatch.setenv("KUBONA_CONTRACTS_DIR", str(contracts))
+    monkeypatch.setenv("KUBONA_EXTERNAL_SKILLS_DIR", str(root / "skills"))
+    from kubona.mcp.catalog import catalog_path
+
+    assert catalog_path() == contracts / "mcp-catalog.json"
+
+    captured: dict[str, object] = {}
+
+    class FakeServer:
+        def resource(self, uri, **_kwargs):
+            def deco(fn):
+                captured[uri] = fn
+                return fn
+            return deco
+
+    resources.register_resources(FakeServer())
+    out = {uri: fn() for uri, fn in captured.items() if uri != "kubona://skills/{name}"}
+    assert "unauthorized" in out["kubona://contracts/error-catalog"]
+    for uri in ("kubona://contracts/mcp-catalog",
+                "kubona://contracts/experiment-kinds",
+                "kubona://contracts/rate-cards"):
+        assert isinstance(json.loads(out[uri]), dict), uri
+    skills = json.loads(out["kubona://skills"])
+    assert {"kubona", "kubona-connect"} <= {s["name"] for s in skills["skills"]}
+    assert "Three Non-Negotiable Invariants" in captured["kubona://skills/{name}"]("kubona")
+    _ = base64

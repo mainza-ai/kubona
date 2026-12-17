@@ -623,7 +623,7 @@ func (r *SandboxRunner) dockerArgs(benchmarkDir, workspaceDir, profilePath, runI
 		"--label", sandboxManagedKey + "=" + sandboxManagedVal,
 		"--label", sandboxRunIDKey + "=" + runID,
 		"--read-only",
-		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+		"--tmpfs", "/tmp:rw,noexec,nosuid,size=64m,mode=1777",
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--security-opt", "seccomp=" + profilePath,
@@ -637,6 +637,8 @@ func (r *SandboxRunner) dockerArgs(benchmarkDir, workspaceDir, profilePath, runI
 		"-w", "/workspace",
 		"-e", "PYTHONPATH=/workspace",
 		"-e", "PYTHONUNBUFFERED=1",
+		"-e", "NUMBA_CACHE_DIR=/tmp/numba",
+		"-e", "MPLCONFIGDIR=/tmp/matplotlib",
 	}
 
 	if r.cfg.Runtime != "" {

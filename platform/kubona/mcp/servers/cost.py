@@ -163,9 +163,10 @@ def codesign_rerun(
     import urllib.request
     import uuid
 
-    token = os.environ.get("KUBONA_API_TOKEN", "").strip()
+    from kubona.mcp.outbound_auth import outbound_token
+    token = outbound_token()
     if not token:
-        return {"ok": False, "error": "KUBONA_API_TOKEN absent: rerun requires operator auth (no anonymous spend)"}
+        return {"ok": False, "error": "KUBONA_MCP_TOKEN/KUBONA_API_TOKEN absent: rerun requires operator auth (no anonymous spend)"}
     if not session_id.strip():
         return {"ok": False, "error": "session_id is required: rerun is spend-attributed"}
     if not 1 <= budget_steps <= 48:
@@ -238,9 +239,10 @@ def _codesign_api_call(
     import urllib.error
     import urllib.request
 
-    token = os.environ.get("KUBONA_API_TOKEN", "").strip()
+    from kubona.mcp.outbound_auth import outbound_token
+    token = outbound_token()
     if require_token and not token:
-        return {"ok": False, "error": "KUBONA_API_TOKEN absent: this operation requires operator auth"}
+        return {"ok": False, "error": "KUBONA_MCP_TOKEN/KUBONA_API_TOKEN absent: this operation requires operator auth"}
     base = os.environ.get("KUBONA_API_URL", "http://127.0.0.1:8080").rstrip("/")
     headers = {"Content-Type": "application/json"}
     if token:

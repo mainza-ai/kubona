@@ -405,8 +405,14 @@ agents: `GET /llms.txt`, `GET /api/openapi.json`, and `GET /.well-known/agent.js
 plus bearer-gated `POST /api/chemistry/anchor` for live PySCF classical anchors.
 In `compose.prod.yml`, `mcp` reaches `kubonad` via `KUBONA_CORE_URL=http://kubonad:8080`
 (with `KUBONA_ALLOWED_HOSTS=${KUBONA_ALLOWED_HOSTS:-kubonad}` on `kubonad`),
-mounts `../../skills:/app/skills:ro`, and forwards `KUBONA_API_TOKEN` so
-`science` / `world` / `codesign_rerun` fail closed without an operator token.
+mounts `../../skills:/app/skills:ro` and the shared state volume. Production
+disables the static `KUBONA_API_TOKEN` bearer by default, so the gateway
+auto-provisions an owner-bound opaque service principal (`agp_mcp_gateway`,
+scopes `api:read` + `api:write`) and rotates its 24h token into the 0600
+`mcp_service_token.json` state document (`KUBONA_MCP_SERVICE_AUTO=1`; set
+`KUBONA_MCP_TOKEN` to use an operator-issued token instead, or `0` for legacy
+break-glass). If the service principal is suspended or revoked, tool calls
+fail closed rather than re-minting authority.
 
 ## 7. Data, secrets, and backup
 

@@ -13,7 +13,7 @@ from mcp.server.mcpserver import MCPServer
 from kubona.crypto_audit import explain_finding as _explain_finding
 from kubona.crypto_audit import export_cbom as _export_cbom
 from kubona.crypto_audit import scan_archive, scan_path
-from kubona.crypto_audit.scanner import POLICY_PATH, _sha256_bytes
+from kubona.crypto_audit.scanner import POLICY_PACK_PATH, POLICY_PATH, _sha256_bytes
 from kubona.crypto import verify_dual_raw
 from kubona.security.tenant import CrossTenantRefusal  # noqa: F401
 
@@ -67,12 +67,12 @@ def verify_report(report_text: str, signature_text: str,
 
 def policy_summary() -> dict:
     """Return the crypto policy digest and approved/forbidden sets."""
-    from pathlib import Path
-    pack_path = Path(__file__).resolve().parents[3] / "contracts" / "crypto-policy.v1.json"
     try:
-        pack = json.loads(pack_path.read_text())
+        pack = json.loads(POLICY_PACK_PATH.read_text())
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"policy pack unavailable: {e}"}
+    if not POLICY_PATH.exists():
+        return {"ok": False, "error": f"policy markdown unavailable: {POLICY_PATH}"}
     return {
         "ok": True,
         "policy_path": pack["policy_path"],

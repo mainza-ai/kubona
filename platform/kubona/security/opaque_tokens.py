@@ -10,7 +10,8 @@ import json
 import os
 import re
 import time
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from kubona.crypto import hash_sha256, hexs, random_bytes
@@ -20,6 +21,34 @@ _SCOPE_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{1,63}$")
 
 class TokenError(ValueError):
     pass
+
+
+def _parse_wire_time(value) -> float | None:
+    """Parse the shared Go/RFC3339 timestamp form (and legacy float epochs)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        raw = value.strip()
+        if raw.endswith("Z") or raw.endswith("z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError as exc:
+            raise TokenError(f"invalid timestamp {value!r}") from exc
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    raise TokenError(f"invalid timestamp {value!r}")
+
+
+def _wire_time(value: float | None) -> str | None:
+    """Render a timestamp in RFC3339 UTC so Go time.Time parses the store."""
+    if value is None:
+        return None
+    dt = datetime.fromtimestamp(float(value), tz=timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
 
 
 @dataclass
@@ -60,11 +89,34 @@ class OpaqueTokenStore:
             return
         if self.path.stat().st_mode & 0o077:
             raise TokenError(f"opaque token store {self.path} has unsafe permissions")
-        raw = json.loads(self.path.read_text())
+        try:
+            raw = json.loads(self.path.read_text())
+        except Exception as exc:  # noqa: BLE001
+            raise TokenError(f"opaque token store corrupt: {exc}") from exc
         if not isinstance(raw, list):
             raise TokenError("opaque token store must be a JSON array")
         for row in raw:
-            t = OpaqueToken(**{**row, "scopes": tuple(row.get("scopes", ()))})
+            if not isinstance(row, dict):
+                raise TokenError("opaque token store row must be an object")
+            token_id = row.get("id", row.get("token_id", ""))
+            token_hash = row.get("token_hash", "")
+            if not token_id or not token_hash:
+                continue
+            try:
+                t = OpaqueToken(
+                    token_id=str(token_id),
+                    token_hash=str(token_hash),
+                    subject=str(row.get("subject", "")),
+                    tenant_id=str(row.get("tenant_id", "")),
+                    role=str(row.get("role", "")),
+                    scopes=tuple(row.get("scopes", ())),
+                    created_at=_parse_wire_time(row.get("created_at")) or 0.0,
+                    expires_at=_parse_wire_time(row.get("expires_at")) or 0.0,
+                    revoked_at=_parse_wire_time(row.get("revoked_at")),
+                    principal_id=str(row.get("principal_id", "") or ""),
+                )
+            except (TokenError, TypeError, ValueError) as exc:
+                raise TokenError(f"opaque token store corrupt: {exc}") from exc
             self._by_hash[t.token_hash] = t
             self._by_id[t.token_id] = t
 
@@ -73,7 +125,26 @@ class OpaqueTokenStore:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = self.path.with_name(self.path.name + ".tmp")
-        rows = [asdict(t) for t in self._by_id.values()]
+        rows = []
+        for t in self._by_id.values():
+            # Canonical schema shared with Go pkg/agents.OpaqueToken: `id`,
+            # `token_hash`, and RFC3339 timestamps. Python keeps float epochs
+            # internally for TTL arithmetic; only the wire form is interop.
+            row = {
+                "id": t.token_id,
+                "token_hash": t.token_hash,
+                "subject": t.subject,
+                "tenant_id": t.tenant_id,
+                "role": t.role,
+                "scopes": list(t.scopes),
+                "created_at": _wire_time(t.created_at),
+                "expires_at": _wire_time(t.expires_at),
+            }
+            if t.principal_id:
+                row["principal_id"] = t.principal_id
+            if t.revoked_at is not None:
+                row["revoked_at"] = _wire_time(t.revoked_at)
+            rows.append(row)
         tmp.write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
         tmp.chmod(0o600)
         os.replace(tmp, self.path)

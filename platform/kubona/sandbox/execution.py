@@ -78,7 +78,7 @@ SANDBOX_CPUS = "1.0"
 SANDBOX_PIDS_LIMIT = 64
 #: Hardened tmpfs — verbatim copy of the Go rail's flag (rw scratch that can
 #: neither exec nor suid, capped at 64m).
-SANDBOX_TMPFS = "/tmp:rw,noexec,nosuid,size=64m"
+SANDBOX_TMPFS = "/tmp:rw,noexec,nosuid,size=64m,mode=1777"
 
 #: Env override for the seccomp profile (absolute path on the Docker host):
 #: when set, the container runs under that profile INSTEAD of the shipped
@@ -370,6 +370,8 @@ def build_container_command(*, image: str, workdir: str, max_memory_mb: int,
         "-v", f"{workdir}:/work:ro",
         "-w", "/work",
         "-e", "PYTHONUNBUFFERED=1",
+        "-e", "NUMBA_CACHE_DIR=/tmp/numba",
+        "-e", "MPLCONFIGDIR=/tmp/matplotlib",
         "--entrypoint", "python3",
         image, "workload.py",
     ]

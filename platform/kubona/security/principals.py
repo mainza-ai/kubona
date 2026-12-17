@@ -10,7 +10,8 @@ import math
 import os
 import re
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from kubona.crypto import hexs, random_bytes
@@ -23,6 +24,34 @@ STATUS_REVOKED = "revoked"
 
 class PrincipalError(ValueError):
     pass
+
+
+def _parse_wire_time(value) -> float | None:
+    """Parse the shared Go/RFC3339 timestamp form (and legacy float epochs)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        raw = value.strip()
+        if raw.endswith("Z") or raw.endswith("z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError as exc:
+            raise PrincipalError(f"invalid timestamp {value!r}") from exc
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    raise PrincipalError(f"invalid timestamp {value!r}")
+
+
+def _wire_time(value: float | None) -> str | None:
+    """Render a timestamp in RFC3339 UTC so Go time.Time parses the store."""
+    if value is None:
+        return None
+    dt = datetime.fromtimestamp(float(value), tz=timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
 
 
 @dataclass
@@ -63,21 +92,63 @@ class PrincipalStore:
             return
         if self.path.stat().st_mode & 0o077:
             raise PrincipalError(f"agent principal store {self.path} has unsafe permissions")
-        raw = json.loads(self.path.read_text())
+        try:
+            raw = json.loads(self.path.read_text())
+        except Exception as exc:  # noqa: BLE001
+            raise PrincipalError(f"agent principal store corrupt: {exc}") from exc
         if not isinstance(raw, list):
             raise PrincipalError("agent principal store must be a JSON array")
         for row in raw:
-            data = dict(row)
-            data["scopes"] = tuple(data.get("scopes", ()))
-            data.setdefault("status", STATUS_ACTIVE)
-            p = Principal(**data)
+            if not isinstance(row, dict) or not row.get("principal_id"):
+                continue
+            try:
+                p = Principal(
+                    principal_id=str(row["principal_id"]),
+                    name=str(row.get("name", "")),
+                    owner=str(row.get("owner", "")),
+                    tenant_id=str(row.get("tenant_id", "")),
+                    role=str(row.get("role", "agent")),
+                    scopes=tuple(row.get("scopes", ())),
+                    status=str(row.get("status", STATUS_ACTIVE) or STATUS_ACTIVE),
+                    rate_per_minute=float(row.get("rate_per_minute", 60.0) or 60.0),
+                    burst=int(row.get("burst", 20) or 20),
+                    daily_budget_calls=int(row.get("daily_budget_calls", 10000) or 10000),
+                    created_at=_parse_wire_time(row.get("created_at")) or 0.0,
+                    updated_at=_parse_wire_time(row.get("updated_at")) or 0.0,
+                    suspended_at=_parse_wire_time(row.get("suspended_at")),
+                    revoked_at=_parse_wire_time(row.get("revoked_at")),
+                )
+            except (PrincipalError, TypeError, ValueError) as exc:
+                raise PrincipalError(f"agent principal store corrupt: {exc}") from exc
             self._by_id[p.principal_id] = p
 
     def _save(self) -> None:
         if self.path is None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        rows = [asdict(p) for p in sorted(self._by_id.values(), key=lambda x: x.principal_id)]
+        rows = []
+        for p in sorted(self._by_id.values(), key=lambda x: x.principal_id):
+            # Canonical schema shared with Go pkg/agents.Principal (RFC3339
+            # timestamps; optional timestamps omitted, never null).
+            row = {
+                "principal_id": p.principal_id,
+                "name": p.name,
+                "owner": p.owner,
+                "tenant_id": p.tenant_id,
+                "role": p.role,
+                "scopes": list(p.scopes),
+                "status": p.status,
+                "rate_per_minute": p.rate_per_minute,
+                "burst": p.burst,
+                "daily_budget_calls": p.daily_budget_calls,
+                "created_at": _wire_time(p.created_at),
+                "updated_at": _wire_time(p.updated_at),
+            }
+            if p.suspended_at is not None:
+                row["suspended_at"] = _wire_time(p.suspended_at)
+            if p.revoked_at is not None:
+                row["revoked_at"] = _wire_time(p.revoked_at)
+            rows.append(row)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
         tmp.chmod(0o600)
