@@ -55,7 +55,7 @@ def test_mbu_functional_basis_and_sampled():
             for i in range(24, 36):
                 init[i] = 0
             init[36] = 0
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(seed))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(seed))
             assert phase == 0, (a, c, seed)
             got = sum((bits.get(24 + i, 0) & 1) << i for i in range(12))
             assert got == F2_12.mul(a, c), (a, c, seed)

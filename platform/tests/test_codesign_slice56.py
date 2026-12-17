@@ -57,7 +57,7 @@ def test_f6_mul_exhaustive():
             init[23] = 0
             for q in range(12, 23):
                 init[q] = 0
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(1))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(1))
             assert phase == 0, (a, c)
             got = sum((bits.get(12 + i, 0) & 1) << i for i in range(11))
             assert got == _raw6(a, c), (a, c)
@@ -87,7 +87,7 @@ def test_kara_basis_sampled_and_pinned():
             init[q] = 0
         for q in range(24, 36):
             init[q] = 0
-        bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(2))
+        bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(2))
         assert phase == 0, (a, c)
         got = sum((bits.get(24 + i, 0) & 1) << i for i in range(12))
         assert got == F2_12.mul(a, c), (a, c)

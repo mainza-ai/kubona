@@ -115,7 +115,7 @@ def test_eea_circuit_harvested():
     for sigma, rp in locs:
         E, O = rp["E"], rp["O"]
         init = _load_eo(L, E, O)
-        bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(12))
+        bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(12))
         assert phase == 0
         gotA = [sum((bits.get(L["A"][12 * k + i], 0) & 1) << i for i in range(12)) for k in range(18)]
         gotB = [sum((bits.get(L["B"][12 * k + i], 0) & 1) << i for i in range(12)) for k in range(18)]
@@ -164,7 +164,7 @@ def test_eea_flag_refuses():
                 continue
             E, O = rp["E"], rp["O"]
             init = _load_eo(L, E, O)
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(13))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(13))
             assert phase == 0
             assert bits.get(L["FLAG"][0], 0) == 1, (ne, "flag must be set: F1 full radius")
             gotA = [sum((bits.get(L["A"][12 * k + i], 0) & 1) << i for i in range(12)) for k in range(18)]
@@ -178,7 +178,7 @@ def test_eea_flag_refuses():
     assert n_converged >= 4, "hunt must find high-term instances (else vacuous)"
     # degenerate: E,O sharing a factor (math refuses) -> flag must be 0
     init = _load_eo(L, [1, 1], [1, 1])  # (1+z, 1+z): gcd = 1+z
-    bits, _, _ = _sim_trajectory(b.emit(), dict(init), random.Random(14))
+    bits, _, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(14))
     assert bits.get(L["FLAG"][0], 0) == 0
 
 

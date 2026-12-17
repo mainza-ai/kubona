@@ -43,7 +43,7 @@ def test_chien_scan_full_domain():
         for k, c in enumerate(sig + [0] * (3 - len(sig))):
             for i in range(4):
                 init[k * 4 + i] = (c >> i) & 1
-        bits, _, _ = _sim_trajectory(b.emit(), init, random.Random(0))
+        bits, _, _ = _sim_trajectory(b.iter_ops(), init, random.Random(0))
         found = [j for j in range(15) if bits[12 + j] == 1]
         # root positions j satisfy gamma^{-j} == beta: element (pos 3 -> 15)
         g = 1

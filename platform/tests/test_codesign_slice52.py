@@ -157,7 +157,7 @@ def test_fermat_emitter_exhaustive():
         assert n[0] == 66
         tot += n[0]
         init = {i: (x >> i) & 1 for i in range(4)}
-        bits, _, _ = _sim_trajectory(b.emit(), dict(init), random.Random(1))
+        bits, _, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(1))
         got = sum((bits.get(4 + i, 0) & 1) << i for i in range(4))
         assert got == tab[x], x
         for q in range(8, 24):
@@ -185,6 +185,6 @@ def test_incr_neg_exhaustive():
             fn(b, n, d, c)
             for q in c:
                 b.free(q)
-            bits, _, _ = _sim_trajectory(b.emit(), dict(init), random.Random(2))
+            bits, _, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(2))
             assert sum((bits.get(i, 0) & 1) << i for i in range(5)) == want(v)
             assert n[0] == 6

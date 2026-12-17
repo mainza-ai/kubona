@@ -156,10 +156,44 @@ docker compose --env-file .env \
 
 If `runsc` is missing, `sandboxd` stays up but `/health` returns 503 and every
 run refuses; kubonad reports the reason and autoresearch stays unavailable.
-macOS Docker Desktop does not provide a gVisor boundary: use a dedicated
-Linux VM/host or keep autoresearch unavailable. The sidecar is still
-root-equivalent through the Docker socket; run it only on a trusted
-local-private host.
+The sidecar is still root-equivalent through the Docker socket; run it only
+on a trusted local-private host.
+
+### Cross-platform hosts (macOS / Windows)
+
+gVisor `runsc` has no native macOS/Windows runtime and Kubona's runner images
+are Linux images, so the supported cross-platform isolation profile runs the
+same Docker Compose stack inside a Linux VM:
+
+- **macOS:** use Lima or Colima (Apple Virtualization.framework) with Docker
+  Engine and `runsc` installed **inside** the VM, then run Compose against that
+  VM's Docker context. With rootless Docker, register a tiny wrapper that
+  executes `/usr/local/bin/runsc --ignore-cgroups "$@"` as the `runsc` runtime
+  (rootless systemd cgroups otherwise fail gVisor's cgroup setup; see
+  <https://github.com/google/gvisor/issues/11543>). Rootful Docker inside the
+  VM can use plain `runsc install`.
+  Verify inside the VM: `docker run --rm --runtime=runsc --network=none
+  --read-only --cap-drop ALL alpine:3.20 dmesg | head -2` (output starts
+  `Starting gVisor...`). Give Lima a writable shared scratch path (or make the
+  repo/scratch mount writable) and use Lima's `127.0.0.1` port forwarding for
+  `:8080`/`:3000`. Docker Desktop's daemon and the VM daemon have separate
+  image/volume stores; migrate state with the hybrid `.kbenv` backup/restore
+  flow or start a fresh VM-hosted stack.
+- **Windows:** install Docker Engine + the Compose plugin and `runsc` in a
+  dedicated **WSL2** Linux distribution and run the Compose stack there;
+  Windows Terminal exposes `localhost:8080/3000` to the host browser. Do not
+  rely on Docker Desktop's managed engine picking up a custom runtime in a user
+  WSL distro (unsupported; see
+  <https://github.com/docker/desktop-feedback/issues/364>).
+- **Docker Desktop on macOS/Windows without a Linux VM with runsc:** explicit
+  development fallback only (`KUBONA_SANDBOX_RUNTIME=runc` +
+  `KUBONA_SANDBOX_ALLOW_RUNC=1`); the runner remains read-only / network-none /
+  cap-drop / seccomp-confined, but there is no gVisor kernel boundary. Never
+  present that as production isolation.
+- **Apple `container` / Containerization** (macOS 26+, Apple Silicon) runs
+  each OCI container in a lightweight VM, but has its own CLI/API rather than a
+  Docker Engine socket/Compose engine; it is a candidate future `sandboxd`
+  backend, not a drop-in today.
 
 ### Local reset and isolated E2E
 

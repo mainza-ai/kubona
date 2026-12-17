@@ -56,7 +56,7 @@ def test_sqr_basis_and_random():
         b = Builder(24)
         init = {i: (x >> i) & 1 for i in range(12)}
         emit_f12_sqr(b, list(range(12)), list(range(12, 24)))
-        bits, _, _ = _sim_trajectory(b.emit(), dict(init), random.Random(1))
+        bits, _, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(1))
         got = sum((bits.get(12 + i, 0) & 1) << i for i in range(12))
         assert got == F2_12.mul(x, x), x
 
@@ -74,7 +74,7 @@ def test_fermat_inverter_exhaustive():
         init = {i: (x >> i) & 1 for i in range(12)}
         for q in range(24, 264):
             init[q] = 0
-        bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(2))
+        bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(2))
         assert phase == 0
         got = sum((bits.get(12 + i, 0) & 1) << i for i in range(12))
         assert got == (F2_12.inv(x) if x else 0), x

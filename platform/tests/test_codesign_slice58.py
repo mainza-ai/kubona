@@ -92,7 +92,7 @@ def test_walk_harvested_end_to_end():
     for syn in walks:
         rep = berlekamp_massey(syn, F2_12)
         init = {i: (syn[i // 12] >> (i % 12)) & 1 for i in range(840)}
-        bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(11))
+        bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(11))
         assert phase == 0
         final = {k: sum((bits.get(outs[k * 12 + i], 0) & 1) << i for i in range(12))
                  for k in range(1316 // 12)}

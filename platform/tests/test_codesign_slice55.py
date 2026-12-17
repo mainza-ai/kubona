@@ -127,7 +127,7 @@ def test_f8_mul_pattern_exact_and_exhaustive():
                 init[i] = bit
             for i, bit in enumerate(_coords8(c)):
                 init[3 + i] = bit
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(3))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(3))
             assert phase == 0
             gv = 0
             for i in range(3):
@@ -154,7 +154,7 @@ def test_f64_helpers_exhaustive():
             init = {q: 0 for q in range(12)}
             for i, bit in enumerate(_coords64(v)):
                 init[i] = bit
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(4))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(4))
             assert phase == 0
             assert _from64([bits.get(6 + i, 0) & 1 for i in range(6)]) == want, v
     # mult: 4096/4096 pairs + cost pin
@@ -172,7 +172,7 @@ def test_f64_helpers_exhaustive():
                 init[i] = bit
             for i, bit in enumerate(_coords64(c)):
                 init[6 + i] = bit
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(5))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(5))
             assert phase == 0
             assert _from64([bits.get(12 + i, 0) & 1 for i in range(6)]) == F2_12.mul(a, c), (a, c)
             assert bits.get(21, 0) == 0, (a, c)
@@ -194,7 +194,7 @@ def test_tower_inverter_exhaustive():
         init = {i: (x >> i) & 1 for i in range(12)}
         for q in range(24, nq):
             init[q] = 0
-        bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(6))
+        bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(6))
         assert phase == 0, x
         got = sum((bits.get(12 + i, 0) & 1) << i for i in range(12))
         assert got == (F2_12.inv(x) if x else 0), x

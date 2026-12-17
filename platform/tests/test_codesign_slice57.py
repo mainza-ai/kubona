@@ -70,7 +70,7 @@ def test_incr8_neg8_exhaustive():
             init = {i: (v >> i) & 1 for i in range(8)}
             for q in range(8, 15):
                 init[q] = 0
-            bits, phase, _ = _sim_trajectory(b.emit(), dict(init), random.Random(8))
+            bits, phase, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(8))
             assert phase == 0, (fn.__name__, v)
             got = sum((bits.get(i, 0) & 1) << i for i in range(8))
             assert got == want_fn(v), (fn.__name__, v)
@@ -88,7 +88,7 @@ def test_incr8_neg8_exhaustive():
             init = {i: (v >> i) & 1 for i in range(8)}
             for q in range(8, 15):
                 init[q] = 0
-            bits, _, _ = _sim_trajectory(b.emit(), dict(init), random.Random(9))
+            bits, _, _ = _sim_trajectory(b.iter_ops(), dict(init), random.Random(9))
             assert sum((bits.get(i, 0) & 1) << i for i in range(8)) == v, (fn.__name__, v)
 
 

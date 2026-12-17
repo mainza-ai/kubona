@@ -84,7 +84,7 @@ def test_f24_qrom_family_proves_and_reports():
             init = {q: 0 for q in range(13)}
             for i in range(4):
                 init[i] = (x >> i) & 1
-            bits, _, _ = _sim_trajectory(b.emit(), init, random.Random(0))
+            bits, _, _ = _sim_trajectory(b.iter_ops(), init, random.Random(0))
             assert bits[4] == ((table[x] >> j) & 1)
     fam = family_comparison()
     assert fam == {"fermat_naive": 88, "fermat_mbu": 48,
