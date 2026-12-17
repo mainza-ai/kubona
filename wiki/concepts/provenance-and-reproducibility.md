@@ -2,7 +2,7 @@
 type: concept
 name: Provenance & Reproducibility
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [provenance, reproducibility, ledger]
 sources: [source-gap-analysis-plan]
 status: adopted
@@ -14,8 +14,9 @@ status: adopted
 > + inclusion/consistency proofs + signed checkpoint anchor pinning + an
 > independent witness service refusing rollback/equivocation, and schema-35
 > optional SLH-DSA-SHA2-128s archival/release/manuscript/checkpoint
-> co-signatures. Legacy Ed25519/v1/v2 chains remain verifiable; unknown/tampered
-> proofs fail closed. See [[security-and-pqc]],
+> co-signatures; schema-36 nullable `qec_runs` LER/CI metrics store NULL for
+> non-shot proofs while remaining ledger-signed. Legacy Ed25519/v1/v2 chains
+> remain verifiable; unknown/tampered proofs fail closed. See [[security-and-pqc]],
 > [[post-quantum-cryptography-guide]], `docs/crypto/CRYPTO_POLICY.md`, and
 > `docs/crypto/PQC_GUIDE.md` §5.5.
 

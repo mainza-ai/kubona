@@ -2,7 +2,7 @@
 type: concept
 name: Core Scientific Capability Gaps
 date: 2026-11-09
-updated: 2026-11-18
+updated: 2026-12-17
 tags: [science-discovery, quantum-chemistry, mathematical-physics, production, gaps]
 sources: [source-gap-analysis-plan, source-openai-math-corpus, source-architecture-paper]
 status: tracked
@@ -15,6 +15,16 @@ status: tracked
 > code facts page; the design intent stays on [[science-discovery]] and
 > [[autonomous-mathematical-discovery]]. Full report:
 > `docs/core-scientific-capabilities-2026-11-09.md`.
+>
+> ⚑ **Update (2026-12-17):** later hardware/QEM work is recorded in
+> [[hardware-validation-r2-2026-11-25]] and [[ibm-heron-hardware-readiness-2026-12-14]]:
+> the Frontier QEM suite (CDR/VD/EV/M3/PEC/SQD/QSE, Power Gate), `qec_hardware`,
+> `hardware_pes`, and preflight landed; R2 strict consecutive `≤ 1.6 mHa`
+> reproduction remains **0.193 mHa** open. Still open: live QPU validation of
+> `PEC`/`VD`/`EV`/`SQD`/`QSE` and QPU chemical-accuracy acceptance, general
+> SMILES/open-shell/periodic chemistry, anisotropic XXZ thermodynamic limits,
+> formal proof synthesis, and manual screen-reader sign-off. The dated
+> 2026-11-09/10 sections below are historical snapshots.
 
 > ⚑ **Correction pass (2026-11-09):** a follow-up audit found and fixed the
 > water reaction sign, spin-hardware Pauli order, ZNE claimability,

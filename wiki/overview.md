@@ -20,45 +20,46 @@ status: living
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
 
-> ⚑ Update (2026-12-17): **cross-platform sandbox host profile + pytest
-> slow-tail fix.** Local `develop` (functional changes through `709cc7fd` plus
-> this documentation commit; not yet pushed; live `kubona-prod` rebuilt at this
-> local HEAD and healthy) adopted the Linux-VM host
-> posture for macOS/Windows: Lima/Colima or WSL2 with Docker Engine + gVisor
-> `runsc`; Docker Desktop direct is explicit development `runc` fallback only
-> with no gVisor boundary. `scripts/sandbox-host-check.sh` checks host
-> runtimes/remediation and optional hardened smoke; verified in the macOS Lima
-> VM (`runsc` smoke) and host `runc` fallback, while Windows/WSL2 awaits
-> Windows-user validation/reports. The exhaustive Python `test_codesign_slice*`
-> tail was root-caused to repeated eager `b.emit()` op-list allocation in
-> `test_eea_circuit_harvested` (198.06 s -> 98.06 s after lazy `b.iter_ops()`
-> in 10 test files; 39 passed in 312.45 s), and test-lane expectations are
-> documented in `docs/testing.md`. New concept: [[cross-platform-sandbox-hosts]];
-> wiki now has **211 pages**. Hosted CI was not rerun for these local commits;
-> it remains authoritative after push.
+> ⚑ Update (2026-12-17): **current state — cross-platform sandbox host profile +
+> pytest slow-tail fix.** On `origin/develop` and `origin/main` at `471c1457`
+> (documentation/wiki audit refresh follows), ledger schema is **36**; generated
+> counts live in `docs/repo-counts.md` (**200** HTTP route patterns, **234**
+> OpenAPI paths / **280** operations, **60** Go packages / **1,553** Go tests,
+> **269** Python + **10** bridge test files, **235** console test files / **1,318**
+> cases, **36** Rust tests, **9** MCP servers / **69** tools, **211** wiki pages).
+> Hosted CI `49986085194` and Console E2E `49986085261` are green on `main` at
+> `471c1457`; `develop` runs `49984342741` / `49984342891` are also green, and
+> live `kubona-prod` was verified healthy on existing volumes. The macOS/Windows
+> sandbox isolation profile is a Linux VM (Lima/Colima on macOS, dedicated WSL2
+> on Windows) with Docker Engine + gVisor `runsc`; Docker Desktop direct is
+> explicit development `runc` fallback only with no gVisor boundary.
+> `scripts/sandbox-host-check.sh` checks host runtimes/remediation and optional
+> hardened smoke; verified in the macOS Lima VM (`runsc` smoke) and host `runc`
+> fallback, while Windows/WSL2 awaits Windows-user validation/reports. The
+> exhaustive Python `test_codesign_slice*` tail was root-caused to repeated eager
+> `b.emit()` op-list allocation in `test_eea_circuit_harvested` (198.06 s -> 98.06 s
+> after lazy `b.iter_ops()` in 10 test files; 39 passed in 312.45 s), and test-lane
+> expectations are documented in `docs/testing.md`. New concept:
+> [[cross-platform-sandbox-hosts]]. The 170-item production program is fully
+> closed (Wave K K-06..K-10 closed 2026-12-16) and the PQC/security program is
+> complete; public guide: [`docs/crypto/PQC_GUIDE.md`](../docs/crypto/PQC_GUIDE.md)
+> ([[post-quantum-cryptography-guide]]). Earlier dated blocks below are
+> historical snapshots, not current facts.
 >
-> ⚑ Update (2026-12-16): **current state — supersedes dated counts and schema
-> snapshots below.** The production hardening and PQC program is complete on
-> `develop` at `994ebf84`; ledger schema is **35** (33 dual signatures + Merkle
-> transparency, 34 manuscript artifact at-rest envelope metadata, 35 optional
-> SLH-DSA archival checkpoint co-signatures). Generated counts live in
-> `docs/repo-counts.md`: **200** HTTP route patterns, **234** OpenAPI paths /
+> ⚑ Previous update (2026-12-16): the production hardening and PQC program is
+> complete on `develop` at `994ebf84`; ledger schema was **35** (33 dual
+> signatures + Merkle transparency, 34 manuscript artifact at-rest envelope
+> metadata, 35 optional SLH-DSA archival checkpoint co-signatures). Generated
+> counts at that snapshot: **200** HTTP route patterns, **234** OpenAPI paths /
 > **280** operations, **60** Go packages / **1,543** Go tests, **269** Python
 > test files (+10 bridge), **235** console test files / **1,315** cases,
 > **36** Rust tests, **9** MCP servers / **69** tools, **210** wiki pages.
-> Hosted CI run `49883522439` and Console E2E `49883522461` are green at
-> `994ebf84` on `origin/develop` (including release dry-run + gVisor host
-> smoke); `main` remains untouched at `687b5889`, and live `kubona-prod` is
-> deployed at `994ebf84` on existing volumes with hybrid `.kbenv` backups and
-> ML-DSA-65 OAuth issuance + legacy EdDSA dual-verify verified.
->
-> Documentation is refreshed for this state: the public PQC implementation
-> guide is [`docs/crypto/PQC_GUIDE.md`](../docs/crypto/PQC_GUIDE.md), indexed
-> by [[post-quantum-cryptography-guide]], with adopted policy
-> [`docs/crypto/CRYPTO_POLICY.md`](../docs/crypto/CRYPTO_POLICY.md), the docs
-> index [`docs/README.md`](../docs/README.md), and root `README.md` /
-> `AGENTS.md` all synchronized. The older "Update" blocks below are dated
-> historical snapshots, not current facts.
+> Hosted CI run `49883522439` and Console E2E `49883522461` were green at
+> `994ebf84` on `origin/develop`; live `kubona-prod` was deployed at `994ebf84`
+> on existing volumes with hybrid `.kbenv` backups and ML-DSA-65 OAuth issuance
+> + legacy EdDSA dual-verify verified. Documentation was refreshed for that
+> state with the public PQC guide, adopted policy, docs index, and root
+> `README.md` / `AGENTS.md` synchronized.
 
 ## What Kubona is
 
@@ -509,12 +510,11 @@ evidence that a design decision has been made. [[questions]] Q-01 asks what the
 prototype's role should be; until that is answered, no phase gate here counts as a
 blueprint milestone.
 
-**Status census (current, 2026-12-13).** **208 pages**: `settled` 6 ·
-`adopted` 74 · `candidate` 15 · `tracked` 73 · `reference` 12 · `source` 18 ·
-`living` 10 · `open-question` 0 (`49` entities · `136` concepts · `18` sources ·
+**Status census (current, 2026-12-17).** **211 pages**: `settled` 6 ·
+`adopted` 77 · `candidate` 15 · `tracked` 73 · `reference` 12 · `source` 18 ·
+`living` 10 · `open-question` 0 (`49` entities · `139` concepts · `18` sources ·
 `5` meta). Vocabulary: [[index]] §status legend. Read it as *decidedness*, never
-as completion. Counts are generated; see
-[[production-completion-and-live-audit-2026-12-13]].
+as completion. Counts are generated; see [[index]].
 
 > ⚑ Historical census (2026-10-29): 154 pages — `settled` 6 · `adopted` 62 ·
 > `open-question` 0 · `candidate` 13 · `tracked` 47 · `reference` 9 ·
@@ -633,7 +633,7 @@ with estimate→reserve→settle measured end to end (see [[ibm-quantum-platform
 > servers (**38** tools; stdio + Streamable HTTP gateway), and **168** wiki
 > pages. Console contracts stand at **191 modeled / 16 client-only / 0
 > unmodeled** (`166` OpenAPI paths, `165` schemas, `190` operations). Ledger
-> schema was **16** at that snapshot (now **32**; see the 2026-12-13 update above). The agentic benchmark
+> schema was **16** at that snapshot (now **36** as of 2026-12-17; see the current update above). The agentic benchmark
 > runs **13 tasks at 11/13 pass@1** (HVA-6 solves the 8-site TFIM to 0.0027 Ha;
 > QAOA p2/p3 reach 0.899/0.948; H2 chemical accuracy passes at 0.640 mHa; the
 > 8/6-site HEA TFIM tasks remain failures). The Lean comparator ran a live

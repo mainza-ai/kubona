@@ -2,7 +2,7 @@
 type: entity
 name: leanrea
 date: 2026-10-17
-updated: 2026-10-17
+updated: 2026-12-17
 tags: [agents, prior-art, reverse-engineering, skill, benchmark, mcp]
 sources: [source-leanrea-investigation-2026]
 status: reference
@@ -29,9 +29,10 @@ Single maintainer, distribution via `npx skills add`, MIT licence:
 leanrea is the counter-thesis to the REA investigation: every MCP tool
 definition is a per-turn token tax, justified only where the wrapper
 provides what the raw path cannot. Its measured numbers reframe our
-surface — kubona's full Python MCP surface is 29 tools / ~8–10 KB /
-~2k tokens (measured 2026-10-17, see [[leanrea-adoption-plan]] §1),
-roughly 1/200th of REA's all-loaded 400k. The transferable patterns,
+surface — kubona's full Python MCP surface was 29 tools / ~8–10 KB /
+~2k tokens at the 2026-10-17 measurement (now **9 servers / 69 tools**, generated
+in `docs/repo-counts.md`; see [[leanrea-adoption-plan]] §1), roughly 1/200th of
+REA's all-loaded 400k at that measurement. The transferable patterns,
 each verified in its files:
 
 - **Knowledge-first distribution** — one paste-able text file beats an

@@ -16,7 +16,16 @@ status: tracked
 > questions live in [[questions]] — this page tracks execution leftovers
 > only. Screened-out items name their reason; nothing rots silently.
 >
-> ⚑ **State update (2026-12-16):** all 170 production items are closed
+> ⚑ **State update (2026-12-17):** all 170 production items remain closed and
+> verified at `471c1457`; hosted CI `49986085194` / Console E2E `49986085261`
+> are green on `main` (develop `49984342741` / `49984342891` also green), and
+> live `kubona-prod` was verified healthy. The 2026-12-17 documentation/wiki
+> refresh adds the cross-platform sandbox host profile
+> ([[cross-platform-sandbox-hosts]]) and test-lane documentation
+> (`docs/testing.md`); no open code items were added. See the 2026-12-16 state
+> update below for the Wave K closure record and the historical list.
+>
+> ⚑ **Previous state update (2026-12-16):** all 170 production items were closed
 > (Wave J + Wave K). **K-06/K-07** — the lab worker registers
 > `review_followup` and `qec_schedule_rank`, refuses/dead-letters unregistered
 > types with a reason, and exposes per-type queue health + oldest-queued age
@@ -28,12 +37,12 @@ status: tracked
 > mobile baselines).
 >
 > The 2026-12-16 hardening pass also closed the PQC/security program and
-> refreshed all documentation; public guide:
+> refreshed all documentation at that snapshot; public guide:
 > [`docs/crypto/PQC_GUIDE.md`](../../docs/crypto/PQC_GUIDE.md) /
-> [[post-quantum-cryptography-guide]]. Hosted CI `49883522439` and Console E2E
-> `49883522461` are green on `origin/develop` at `994ebf84`; live `kubona-prod`
-> is healthy on existing volumes with hybrid `.kbenv` backups and ML-DSA-65
-> OAuth issuance verified. Remaining items below are operator/hardware/third-
+> [[post-quantum-cryptography-guide]]. At that snapshot hosted CI `49883522439`
+> and Console E2E `49883522461` were green on `origin/develop` at `994ebf84`;
+> live `kubona-prod` was healthy on existing volumes with hybrid `.kbenv`
+> backups and ML-DSA-65 OAuth issuance verified. Historical. Remaining items below are operator/hardware/third-
 > party residuals (next-cycle R2 Heron run, live QEM hardware validation,
 > paid-tier invoice evidence, manual a11y sign-off/general chemistry, external
 > security review P3), not unexecuted code work. Older dated blocks below are

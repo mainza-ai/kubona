@@ -18,7 +18,7 @@ NEXT_PUBLIC_KUBONA_CONSOLE_TOKEN=dev-token pnpm dev --port 3000
 # NEXT_PUBLIC_KUBONA_API_VERSION=1
 ```
 
-Open http://localhost:3000. Optional: local oMLX LLM on `:8787` powers chat/tribunal replies.
+Open http://localhost:3000. Optional: a local LLM (platform-aware oMLX `:8787` / Ollama `:11434` / Strata `:47831` / LM Studio `:1234`, depending on configured model/env) powers chat/tribunal replies.
 
 ## Gates
 

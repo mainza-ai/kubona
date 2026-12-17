@@ -2,13 +2,19 @@
 type: concept
 name: Kubona UI/UX Vision & Console Specification
 date: 2026-08-16
-updated: 2026-11-18
+updated: 2026-12-17
 tags: [ux, ui, control-plane, console, report]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-openai-math-corpus]
 status: adopted
 ---
 
 # Kubona UI/UX Vision — How the Interface Looks, Feels, and Works
+
+> ⚑ **Contract/test snapshot update (2026-12-17):** current console inventory is
+> **283 modeled / 18 client-only / 0 unmodeled** (`249` schemas; `234` OpenAPI
+> paths / `280` operations) and generated test counts live in
+> `docs/repo-counts.md`. Dated counts below are retained as historical
+> snapshots.
 
 > **Reduced motion + motion vocabulary (D3/D4, 2026-11-14).** Motion is
 > reduced when EITHER the OS `prefers-reduced-motion` preference or the in-app
@@ -386,11 +392,14 @@ smoke (zero widget markup in default SSR — the stage is truly empty).
   conjecture holdouts.
 - **Native Shell Polish & Contract Parity:** Native HTML `<dialog>` Escape/backdrop
   dismissal (`Overlays.tsx`), `startViewTransition`, `IME` composition guards (`Composer.tsx`),
-  canvas camera/orbit-target restoration, **191 modeled / 16 client-only / 0 unmodeled**
-  contracts (`165` schemas, `166` OpenAPI paths), and **850** Console tests across
-  `159` test files (`docs/repo-counts.md`, 2026-11-18). Automated WCAG 2 A/AA axe, keyboard,
-  reduced-motion, and 200%-zoom checks pass; manual VoiceOver/NVDA walkthrough and
-  generalized non-chemistry manuscript paper templates remain open.
+  canvas camera/orbit-target restoration, current inventory **283 modeled / 18
+  client-only / 0 unmodeled** contracts (`249` schemas, `234` OpenAPI paths / `280`
+  operations; 2026-11-18 snapshot was 191/16 across 165 schemas / 166 paths), and
+  generated Console test counts in `docs/repo-counts.md` (235 files / 1,318 cases on
+  2026-12-17; the 2026-11-18 snapshot was 850 tests across 159 files). Automated
+  WCAG 2 A/AA axe, keyboard, reduced-motion, and 200%-zoom checks pass; manual
+  VoiceOver/NVDA walkthrough and generalized non-chemistry manuscript paper
+  templates remain open.
 
 ## 16. Workbench Overhaul, Semantic Token Axes & Drawer Consolidation (built 2026-11-11, prototype register)
 
@@ -425,7 +434,7 @@ smoke (zero widget markup in default SSR — the stage is truly empty).
   bootstrap (`page.tsx`) from polling, queues concurrent SSE `pendingRefresh`
   invalidations (`resource-store.ts`), and eliminates `390×844` mobile composer
   and overlay-inspector collisions.
-- **Contracts & Verification (2026-11-11 snapshot; superseded by §15's 191/16):**
+- **Contracts & Verification (2026-11-11 snapshot; superseded by the current 2026-12-17 inventory):**
   Inventory stood at **171 modeled / 14 client-only / 0 unmodeled** contracts
   (`149` schemas, `151` OpenAPI paths) with **821** Console test cases across
   **155** test files (`docs/repo-counts.md`),

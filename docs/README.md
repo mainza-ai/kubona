@@ -48,7 +48,7 @@ released, and verified — not the history of how it got there.
 | Page | Covers |
 |---|---|
 | [`rate-cards.md`](rate-cards.md) | Vendor-derived runtime rate card, stale-card refusal, `kubonad rates-audit`, reconciliation checklist |
-| [`llm-proposer.md`](llm-proposer.md) | Circuit proposer providers (local Strata / BYOK NVIDIA), gate adapter, air-gap and billing posture |
+| [`llm-proposer.md`](llm-proposer.md) | Circuit proposer providers (local oMLX/Ollama/Strata/LM Studio and opt-in BYOK cloud e.g. NVIDIA), gate adapter, air-gap and billing posture |
 | [`provenance-spool.md`](provenance-spool.md) | Receipt spool for irreversible side effects, replay semantics, operator backup notes |
 | [`error-mitigation.md`](error-mitigation.md) | Full QEM suite: ZNE/CDR/VD/EV/M3/PEC/SQD/QSE, power gate, claim gates, hardware evidence |
 | [`ibm-hardware-readiness.md`](ibm-hardware-readiness.md) | IBM Heron hardware rail (`IBM-01`–`IBM-20`): zero-spend live status & ISA preflight, deferred polling, `qec_hardware`, PAYG/Open billing & quota guards, `FakeMarrakesh` CI |

@@ -2,7 +2,7 @@
 
 > **Status:** adopted policy (tracked at `docs/crypto/CRYPTO_POLICY.md`; enforced by CI crypto gates).
 > **Version:** 1.0 (adopted) · **Date:** 2026-12-16 · **Owner:** Security/Crypto maintainers · **Review cadence:** at least every 6 months and on any NIST/standards change or cryptanalytic development (e.g., 2026 module-lattice results).
-> **Normative basis:** NIST FIPS 203/204/205, NIST SP 800-227, NIST IR 8547 (final Oct 2026), RFC 10024/RFC 9954 (TLS hybrid), RFC 9964 and RFC 10073/10082 (JOSE/COSE/X.509 ML-DSA & composite), RFC 9881 (X.509 ML-DSA), NIST SP 800-56Cr2/HKDF; public implementation guidance and threat analysis in [`PQC_GUIDE.md`](PQC_GUIDE.md).
+> **Normative basis:** NIST FIPS 203/204/205, NIST SP 800-227, NIST IR 8547 (final Oct 2026), RFC 10024/RFC 9954 (TLS hybrid), RFC 9964 and RFC 10073/10082 (JOSE/COSE/X.509 ML-DSA & composite), RFC 9881 (X.509 ML-DSA), NIST SP 800-56Cr2/HKDF; public implementation guidance and threat analysis in [`docs/crypto/PQC_GUIDE.md`](https://github.com/mainza-ai/kubona/blob/develop/docs/crypto/PQC_GUIDE.md).
 
 ---
 

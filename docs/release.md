@@ -48,8 +48,7 @@ The `Release` workflow then:
    to publish if the repository secrets `PQC_MLDSA_PRIVATE_KEY` or
    `PQC_SLHDSAPRIVATE_KEY` are missing; the signed manifest and bundle attach
    to the GitHub release and verify offline with the script. Both repository
-   secrets are configured (2026-12-16); no `main` release tag has been cut on
-   this develop-only hardening branch yet.
+   secrets are configured (2026-12-16); no release tag has been cut yet.
 5. Creates a GitHub release for the tag.
 
 `workflow_dispatch` takes an existing tag; tag push is the normal path.

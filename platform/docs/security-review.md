@@ -1,7 +1,7 @@
 # Kubona Security Review Package
 
-> **Re-baselined 2026-12-16** against the current tree (`HEAD = 994ebf84` on
-> `develop`): Go `platform/core`, Python mesh + bridge, Next.js console,
+> **Re-baselined 2026-12-17** against the current tree (`HEAD = 471c1457` on
+> `develop` and `main`): Go `platform/core`, Python mesh + bridge, Next.js console,
 > digest-pinned containers and the local-private Compose stack. Every
 > "implemented" claim names code or an executable gate; see the public
 > [`docs/crypto/PQC_GUIDE.md`](../../docs/crypto/PQC_GUIDE.md) and
@@ -43,7 +43,7 @@
 | 13 | Spend/cost governance: budget holds/ceilings, two-stage approvals, replay-protected approvals, run allowances, signed mandates, dual-signed x402 settlement events, x402 disabled by default | `pkg/jobs`, `pkg/cost`, `pkg/session`, `kubona/cost`, `kubona/mcp/approval.py` | implemented + tested |
 | 14 | Sandboxed execution: fail-closed Docker/`sandboxd` runner (read-only, network none, cap-drop ALL, resource limits); gVisor `runsc` host smoke + CI job; cross-platform Linux VM host profile (Lima/Colima macOS, WSL2 Windows) with `scripts/sandbox-host-check.sh`, explicit `runc` development fallback with no gVisor boundary | `pkg/sandbox`, `scripts/gvisor-host-smoke.sh`, `scripts/sandbox-host-check.sh`, `docs/local-deployment.md`, docker-smoke | implemented; host-dependent macOS degradation reported honestly; Windows WSL2 path documented for community validation |
 | 15 | Secrets broker: optional production OpenBao profile (PebbleDB, AppRole, TLS config, KV-v2 leases); atomic single-use consume; lease HMAC verification | `compose.prod.yml` (`openbao`), `pkg/vault`, `docs/openbao-production.md` | implemented + smoke verified |
-| 16 | CI/security assurance: CBOM 40 assets CycloneDX 1.7 validation, policy-pack parity, crypto import lint, provider TLS baseline regression, dependency audit, npm/Rust advisories, Trivy, Semgrep, secret scan, SAST, digest-pinned images, OCI labels, signed-tag release + ML-DSA/SLH-DSA release manifest co-sign | `.github/workflows/ci.yml`, `release.yml`, `scripts/*` | green on develop run `49883522439` / `49883522461` at `994ebf84`; release tag not cut |
+| 16 | CI/security assurance: CBOM 40 assets CycloneDX 1.7 validation, policy-pack parity, crypto import lint, provider TLS baseline regression, dependency audit, npm/Rust advisories, Trivy, Semgrep, secret scan, SAST, digest-pinned images, OCI labels, signed-tag release + ML-DSA/SLH-DSA release manifest co-sign | `.github/workflows/ci.yml`, `release.yml`, `scripts/*` | green on `main` (CI `49986085194` / Console E2E `49986085261`) and `develop` (`49984342741` / `49984342891`) at `471c1457`; release tag not cut |
 | 17 | Advisory crypto audit agent: deterministic read-only scanner, CBOM diff, redaction, fixture corpus metrics, MCP/CLI/API/console, dual-signed report upload; never edits/executes/network | `scripts/crypto-audit-agent.py`, `kubona/crypto_audit`, `docs/crypto/crypto-audit-agent.md` | implemented + tested |
 | 18 | Governance: production bar (real logic/fail-closed), DCO sign-off, public repo history scrub, dead-export/ratchet/test-integrity gates | `AGENTS.md`, `CONTRIBUTING.md`, `wiki/` | active |
 

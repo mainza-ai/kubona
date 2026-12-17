@@ -2,7 +2,7 @@
 type: concept
 name: Autonomous QEC Discovery & Multi-Agent Lab Infrastructure
 date: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-17
 tags: [qec, lab, discovery, blackboard, claims, context, ledger, console]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-agentic-science-frontier-2026]
 status: adopted
@@ -30,7 +30,7 @@ survey (source-agentic-science-frontier-2026).
 
 ## M1 — authoritative experiment attempts
 
-`qec_runs` (introduced at ledger schema **20**; current schema **35**) is the single Layer-1 record for a QEC attempt:
+`qec_runs` (introduced at ledger schema **20**; current schema **36**) is the single Layer-1 record for a QEC attempt:
 code canonical hash, family, `n/k/d`, schedule, noise model and parameters,
 decoder and parameters, `p`, rounds, basis, software provenance (git SHA, dirty
 diff, env lock, container digest), seeds, shots/errors, LER with CI, runtime/cost,

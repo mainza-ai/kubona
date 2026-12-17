@@ -108,7 +108,7 @@ The register and plan that remain:
   names the remedy. `/metrics` reports stored artifact bytes.
 - Console: authenticated blob download (bearer + cookie) and a review-dimension
   panel showing measured vs unmeasured values.
-- Schema 4 at that pass (ledger schema is now 35; see `docs/repo-counts.md` and [[platform-architecture-diagram]]).
+- Schema 4 at that pass (ledger schema is now **36** as of 2026-12-17; see `docs/repo-counts.md` and [[platform-architecture-diagram]]).
 
 ## Fifth pass: literature, comparator attestation, export
 

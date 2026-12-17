@@ -15,23 +15,26 @@ status: tracked
 > live in [[questions]]. This page exists so a skeleton/engine implementation is never
 > mistaken for a deployable one, and so each gap is closed with evidence, not intent.
 
-> ⚑ **State correction (2026-12-16):** the production-completion program closed
+> ⚑ **State correction (2026-12-17):** the production-completion program closed
 > the 13 partial gaps this page used to reflect (Wave J), and the five Wave K
-> follow-ups are now also closed: the lab worker registers `qec_schedule_rank` /
+> follow-ups are also closed: the lab worker registers `qec_schedule_rank` /
 > `review_followup` executors with dead-letter refusal and per-type queue health
 > (K-06/K-07), the copilot has forced final-answer + “Retry final answer” (K-08),
 > the authenticated live sweep runs in hosted Console E2E (K-09), and visual
-> pixel baselines are CI-Linux authority (K-10). Current state: **200** HTTP
-> routes, **234** OpenAPI paths / **280** operations, **60** Go packages /
-> **1,543** tests, **269** Python test files (+10 bridge), **235** console test
-> files / **1,315** cases, **36** Rust tests, **9** MCP servers / **69** tools,
-> **210** wiki pages, ledger schema **35**. The PQC/security program and full
-> documentation refresh landed 2026-12-16 (see
-> [[post-quantum-cryptography-guide]] and `docs/crypto/PQC_GUIDE.md`). Hosted CI
-> `49883522439` and Console E2E `49883522461` are green on `develop` at
-> `994ebf84`. Full historical record:
-> [[production-completion-and-live-audit-2026-12-13]]. Historical sections below
-> remain dated snapshots.
+> pixel baselines are CI-Linux authority (K-10). Current state at `471c1457`:
+> **200** HTTP routes, **234** OpenAPI paths / **280** operations, **60** Go
+> packages / **1,553** tests, **269** Python test files (+10 bridge), **235**
+> console test files / **1,318** cases, **36** Rust tests, **9** MCP servers /
+> **69** tools, **211** wiki pages, ledger schema **36**. The PQC/security program
+> and documentation/wiki refresh landed 2026-12-16/17 (see
+> [[post-quantum-cryptography-guide]], `docs/crypto/PQC_GUIDE.md`, and
+> [[cross-platform-sandbox-hosts]]). Hosted CI `49986085194` and Console E2E
+> `49986085261` are green on `main` at `471c1457` (develop `49984342741` /
+> `49984342891` also green); live `kubona-prod` was verified healthy at
+> `471c1457`. Full historical record:
+> [[production-completion-and-live-audit-2026-12-13]]. Historical sections and
+> dated rows below remain landing snapshots; current locations live in
+> `platform/docker/compose.prod.yml` and the operator guides in `docs/`.
 
 ## Status legend
 - 🟢 **Closed (M0)** — structural, cheap-now fixes landed.
@@ -218,9 +221,9 @@ unimplemented, stubbed, or disguised behind static UI facades:
 | **CI / release-gate** | 🟢 green | Single verdict `release_gate()` in `canary.py`, verified in hosted Actions (`ci.yml` + `docker-smoke`). |
 | **Python dependency lock** | 🟢 landed 2026-11-16; protobuf 7 on 2026-11-17 | `platform/uv.lock` is committed and is the single resolved set for local runs, CI, nightly, and the bridge image. CI's `uv-lock` job runs `uv lock --check`; Python jobs use `uv sync --locked`. Verified locally with the fast suite, bridge suite, and bridge-image build; hosted CI is authoritative on push. The current bridge pins are protobuf 7.36.2 with regenerated 7.35.1 gencode and RDKit 2026.09.3. The hardened sandbox runner keeps its own pinned runtime stack, not the project environment. |
 | **Pillar 1: Workload Container Sandbox** | 🟢 verified | Fail-closed Docker runner in production with `--read-only`, `--network=none`, `--cap-drop=ALL`, unprivileged user, and memory clamps (`platform/core/pkg/sandbox/docker.go`). Linux runner images under gVisor `runsc` (`sandboxd` sidecar); macOS/Windows use a Linux VM host (Lima/Colima, WSL2) with Docker Engine + `runsc`; direct Docker Desktop `runc` is explicit development fallback only (no gVisor boundary). See [[cross-platform-sandbox-hosts]]. |
-| **Pillar 2: OpenBao Secrets Vault Sidecar** | 🟢 verified | AppRole token exchange, dynamic leased QPU credentials, and automatic lease revocation (`platform/core/pkg/vault/client.go`). Manifest at `platform/docker/docker-compose.vault.yml`. |
+| **Pillar 2: OpenBao Secrets Vault Sidecar** | 🟢 verified | AppRole token exchange, dynamic leased QPU credentials, and automatic lease revocation (`platform/core/pkg/vault/client.go`). Production opt-in profile `openbao` in `platform/docker/compose.prod.yml` (PebbleDB, AppRole, KV-v2, loopback `:8200`); `docker-compose.vault.yml` is the legacy dev-only manifest. See `docs/openbao-production.md`. |
 | **Pillar 3: Post-Quantum Spend Mandates** | 🟢 landed 2026-12-16 | `HybridSpendMandate` v2 uses a versioned hybrid X25519+ML-KEM-768 envelope with dual-signed inner mandate and sealed recipient key migration (legacy v0 still readable); Go/Python spend mandates and browser custody emit dual Ed25519+ML-DSA-65 metadata; live keyring/rotation and recipient registry `/api/mandates/pqc-key` + `/api/mandates/pqc-verify` verified. |
-| **Pillar 4: Tripartite Vector Memory** | 🟢 verified | 384-dimensional semantic embeddings, SQLite binary persistence, cosine similarity search, and automated memory injection for Tribunal Turns 1 & 2 (`platform/core/pkg/memory/hindsight.go`). |
+| **Pillar 4: Tripartite Vector Memory** | 🟢 verified | Tenant-scoped Hindsight SQLite memory with neural local embeddings (768-d, int8 quantized with lexical fallback), cosine similarity search, auto-reindex-on-model-change, and automated memory injection for Tribunal Turns 1 & 2 (`platform/core/pkg/memory/hindsight.go`). |
 | **Pillar 5: Autoresearch Pareto & Git Branches** | 🟢 verified | Multi-objective Pareto frontier engine (`platform/core/pkg/metasearch/pareto.go`) and Git Counterfactual Branch Manager (`platform/core/pkg/autoresearch/branch_manager.go`) managing ephemeral branches and signed fast-forwards. |
 | **Pillar 6: Rust QIR LLVM Lowering Core** | 🟢 verified | QIR AST to LLVM IR lowering module (`platform/crates/qir-core/src/codegen.rs`) emitting BaseProfile text IR with full QIS runtime declarations and `--json` CLI output. |
 | **Pillar 7: A2A Protocol & x402 Payment Rails** | 🟡 gated/dormant | JSON-RPC 2.0 A2A server (`platform/core/pkg/agents/a2a.go`) with capability cards and task delegation. Public submit requires an operator token and is disabled in production unless `KUBONA_A2A_ENABLED=1` (Q-53); x402 is dormant/disabled by default. Do not read this as a live payment rail. |
@@ -229,18 +232,18 @@ unimplemented, stubbed, or disguised behind static UI facades:
 | **Chat/Copilot & Env-Driven LLM Routing (M0–M6)** | 🟢 landed 2026-10-17 | Zero hardcoded model IDs in Go/Python/TS (`pkg/llm/config.go`, `kubona/mesh/model_router.py`); env-driven selection (`KUBONA_LLM_PROVIDER`, `*_MODEL`), live 4-turn tribunal debate pipeline with PySCF classical anchor injection, and DSML tool-call fallback toggle. |
 | **Circuit Cutting & Knitting** | 🟢 verified | Genuine PennyLane & QPD circuit cutting decomposing circuits into valid subcircuits with preserved gates and measurements in `platform/bridge/executor.py`. |
 | **Local Classical-Quantum Testing Gate** | 🟢 verified | Verified in `scripts/verify_real_world_e2e.py`: PySCF ab-initio RHF/FCI, Qiskit Aer simulation, Clifford canary probes ($\le 64$ shots), Meyer-Wallach entanglement $Q=1.000000$. |
-| **Hybrid LLM Configuration Plane** | 🟢 verified | Settings view in Next.js console (`/llm` and `/settings/llm`) with Sovereign Air-Gap switch, local port radar sweep (8787, 11434, 1234, 8080, 50051), and Go Core `/api/llm/settings` persistence. |
+| **Hybrid LLM Configuration Plane** | 🟢 verified | Settings view in Next.js console (`/llm` and `/settings/llm`) with Sovereign Air-Gap switch, local port radar sweep (oMLX 8787, Ollama 11434, LM Studio 1234, Strata 47831, API 8080), and Go Core `/api/llm/settings` persistence. Platform-aware local default with Strata fallback; cloud BYOK opt-in. |
 | **Loop Supervisor Persistence** | 🟢 verified | Go Core WAL SQLite audit ledger (`platform/core/pkg/ledger/ledger.go`), event stream, and live job submission/status. |
 | **Classical Chemistry Anchors** | 🟢 verified | Live PySCF STO-3G exact RHF and FCI calculation on molecular geometries ($H_2$ -1.137270 Ha, $LiH$ -7.882392 Ha) with strictly negative correlation energies. |
-| **TypeScript/Go Core Migration** | 🟢 verified | Live production stack: Next.js 16 console (port 3000), Go Core daemon `kubonad` (port 8080), Python gRPC bridge (port 50051), and local/cloud LLM providers. |
+| **TypeScript/Go Core Migration** | 🟢 verified | Production stack: Next.js 16 console (`127.0.0.1:3000`), Go Core daemon `kubonad` (`127.0.0.1:8080`), Python bridge over internal UDS `/run/kubona/bridge.sock` (loopback `:50051` TCP is dev/CI only), and local/opt-in cloud LLM providers. |
 | **Gap M-1: Memory Lifecycle & LRU Eviction** | 🟢 verified | Hard capacity limits (500 items/bank, 250k tokens) with importance-weighted LRU eviction and SQLite WAL synchronization (`platform/core/pkg/memory/hindsight.go#L238-L278`). |
 | **Gap M-2: IFC Multi-Tenant Scoping** | 🟢 verified | Multi-tenant boundary checks and Buzz IFC `ReaderSet.CanFlowTo` lattice flow rules across semantic memory recall (`platform/core/pkg/memory/hindsight.go#L322-L385`). |
 | **Gap M-3: Quantum Simulation RAM Pre-Flight Bounds Clamp** | 🟢 verified | Theoretical RAM scaling checks clamping exact statevector at 28 qubits (4.29 GB) and Aer at 30 qubits, automatically degrading to PennyLane KaHyPar wire-cutting (`platform/bridge/executor.py#L77-L140`). |
 | **Gap M-4: Autonomous Epistemic Reflection Daemon** | 🟢 verified | 5-discard stagnation hook automatically triggers LLM/heuristic diagnosis consolidating failed mutations into `BankMentalModels` (`platform/core/pkg/autoresearch/engine.go#L400-L455`). |
 | **Gap M-5: Buzz RFC 8032 Per-Event Signatures** | 🟢 verified | SHA-256 parent hash chaining combined with RFC 8032 Ed25519 per-event attestations, tampering detection, and verification (`platform/core/pkg/ledger/ledger.go#L112-L215`). |
-| **Gap M-6: Enterprise PostgreSQL + pgvector Profile** | 🟢 verified | Docker Compose profile (`platform/docker/docker-compose.hindsight.yml`) and HNSW cosine index schema (`platform/docker/sql/init_hindsight.sql`). |
-| **Gap M-7: Distributed Session Leases** | 🟢 verified | Distributed advisory locks and lease renewals on PostgreSQL sidecar (`platform/core/pkg/memory/postgres.go#L200-L245`). |
-| **Gap M-8: GQE Checkpoint Pipeline** | 🟢 verified | LoRA weight delta distribution manifest and architecture specification for Qwen2.5-Coder base model (`platform/models/adapters/manifest.json`). |
+| **Gap M-6: Enterprise PostgreSQL + pgvector Profile** | 🟡 dormant by design | Separate dormant Compose file (`platform/docker/docker-compose.hindsight.yml`, not a prod profile or wired to the live recall path) and HNSW cosine index schema (`platform/docker/sql/init_hindsight.sql`). Live recall is SQLite Hindsight; activation needs operator PG + driver/wiring (Q-34). |
+| **Gap M-7: Distributed Session Leases** | 🟡 dormant by design | PostgreSQL advisory-lock helpers remain in dormant `platform/core/pkg/memory/postgres.go`; the live memory path uses SQLite Hindsight and does not construct PostgresStore. |
+| **Gap M-8: GQE Checkpoint Pipeline** | 🟡 spec only | LoRA weight delta distribution manifest and architecture specification for Qwen2.5-Coder base model (`platform/models/adapters/manifest.json`); no artifact/checkpoint is shipped and GQE remains an n-gram stand-in. |
 | **Campaign Pre-Population & Element Parsing Fix** | 🟢 verified | Fresh vs Baseline discovery mode, element symbol whitelist in `SpatialCanvas.tsx`, and session deletion lifecycle (`platform/core/pkg/session/session.go`, `platform/console/src/components/modals/NewCampaignModal.tsx`). |
 | **Elimination of UI Hardcoded Mocks** | 🟢 verified | All 8 surfaces dynamically wired to live session state (`CampaignState`), OpenQASM 2.0 multi-qubit visualizer, dynamic milestones, and centralized `API_BASE` (`platform/console/src/lib/api.ts`). |
 | **Spend idempotency & reservation safety (S1 + Waves 0–2)** | 🟢 landed 2026-10-17 | Content-bound `idempotency_key` across all 4 spend mutations (`jobs`, `launch`, `tribunal`, `autoresearch-start` — replay=cached, mutated-body=409), persistent `spend_reservations` table with crash-recovery reconciliation, and `/api/tenants/refund` primitive (`full-tree-roadmap`). |

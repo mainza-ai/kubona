@@ -267,11 +267,12 @@ Evidence: [[lean-4-36-migration-audit-2026-11-29]].
 | **Q-36** | 2026-10-23 | `dev_inspect` for beta (operator ruling; account-level retention control + training opt-out pending operator check); production gets its own review with purge wiring (P1). | [[observatory-lens-audit-2026-10-23]] §6 |
 | **Q-37** | 2026-10-23 | Yes: cover-cropped exact-1280×720 canvas snapshot rides inline base64 to a project asset, then an assetId frame ref; missing/unreadable capture still fail-closes. Landed + mock-tested, zero live spend. | [[observatory-lens-audit-2026-10-23]] §5 |
 
-> **Execution follow-ups (not design questions):** the five Wave K items from
-> the 2026-12-13 live audit — queue executor coverage (K-06), per-type worker
-> health (K-07), copilot retry-final-answer (K-08), hosted live sweep (K-09),
-> and CI-only visual baselines (K-10) — live in [[remaining-work]], not in this
-> page. They are implementation leftovers with acceptance tests, not forks in
+> **Execution follow-ups (closed 2026-12-16, not design questions):** the five
+> Wave K items from the 2026-12-13 live audit — queue executor coverage (K-06),
+> per-type worker health (K-07), copilot retry-final-answer (K-08), hosted live
+> sweep (K-09), and CI-only visual baselines (K-10) — all closed; see
+> [[remaining-work]] for the closure record and residual operator/hardware
+> items. They were implementation leftovers with acceptance tests, not forks in
 > the blueprint.
 
 ## Reading order for a new session

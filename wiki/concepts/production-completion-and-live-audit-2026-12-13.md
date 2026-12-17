@@ -9,16 +9,26 @@ sources: [source-architecture-paper]
 
 # Production completion and live browser audit (2026-12-13)
 
+> ⚑ **Correction (2026-12-17):** current generated counts/schema live in
+> `docs/repo-counts.md`; at `471c1457` they are **200** routes, **234** OpenAPI
+> paths / **280** operations, **60** Go packages / **1,553** Go tests, **235**
+> console test files / **1,318** cases, **9** MCP servers / **69** tools, **211**
+> wiki pages, ledger schema **36**. Hosted CI `49986085194` + Console E2E
+> `49986085261` are green on `main` (develop `49984342741` / `49984342891` also
+> green) at `471c1457`, and live `kubona-prod` was verified healthy there. The
+> previous 2026-12-16 refresh text below is retained as history. See
+> [[remaining-work]], [[implementation-gaps]], [[cross-platform-sandbox-hosts]],
+> and [[post-quantum-cryptography-guide]].
+>
 > ⚑ **Dated record (2026-12-13; status refreshed 2026-12-16):** this page
 > preserves the 2026-12-13 audit snapshot. Since then Wave K closed (K-06/K-07
 > worker executors + per-type health, K-08 copilot retry, K-09 hosted live
 > sweep, K-10 Linux visual authority), the PQC/security program completed, and
-> current generated counts/schema live in `docs/repo-counts.md` (200 routes,
-> 234 OpenAPI paths / 280 operations, 60 Go packages, 235 console test files /
-> 1,315 cases, 9 MCP servers / 69 tools, 210 wiki pages, schema 35; hosted CI
-> `49883522439` + Console E2E `49883522461` green on `develop` at `994ebf84`).
-> See [[remaining-work]], [[implementation-gaps]], and
-> [[post-quantum-cryptography-guide]].
+> generated counts/schema were refreshed at 994ebf84 (200 routes, 234 OpenAPI
+> paths / 280 operations, 60 Go packages, 235 console test files / 1,315 cases,
+> 9 MCP servers / 69 tools, 210 wiki pages, schema 35; hosted CI 49883522439 +
+> Console E2E 49883522461 green on develop). The 2026-12-13 snapshot and
+> 2026-12-16 refresh are historical; see the 2026-12-17 correction above.
 
 This page records the state after the 170-item production-completion program
 (145 original items + Wave J 15 + Wave K 10) and the first fully authenticated

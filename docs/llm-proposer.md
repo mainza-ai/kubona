@@ -2,7 +2,7 @@
 
 `NvidiaProposer` is now a real OpenAI-compatible client:
 
-- `provider="strata"` uses `STRATA_BASE_URL` / `STRATA_MODEL` (local default).
+- `provider="strata"` uses `STRATA_BASE_URL` / `STRATA_MODEL` (local fallback engine when no preferred platform engine model is configured).
 - `provider="nvidia"` uses NVIDIA NIM and requires `NVIDIA_API_KEY`.
 - `propose()` POSTs to `<base_url>/chat/completions` with a bounded timeout,
   one retry on transport/5xx, and no retry on 4xx. 4xx is a refusal.

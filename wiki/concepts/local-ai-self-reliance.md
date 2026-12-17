@@ -2,7 +2,7 @@
 type: concept
 name: Local AI Self-Reliance
 date: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-17
 tags: [ml, ai, self-reliance, local-first, inference, embeddings, fine-tuning, rlvr, architecture]
 sources: [source-local-ai-stack-2026]
 status: adopted
@@ -23,12 +23,16 @@ deployment, lexical-hash embeddings by default, no training/dataset/registry/eva
 rail, and a stand-in n-gram in place of the GQE transformer. See
 [[kubona-ml-self-reliance-audit-2026-11-29]].
 
-**Execution update (2026-11-29):** the inference half of R1 is live. The
-platform default is now **oMLX/MLX on macOS**, **Ollama/llama.cpp on
-Windows/Linux**, Strata fallback, with explicit `KUBONA_LLM_PROVIDER` wins.
-The deployment runs **9/9 roles on oMLX** (`Inkling-2-Mini-MLX-8bit`, 1M
-context, host `:8787`) and Kubona's own `/api/llm/test` returned `success:true`
-at **0 USD** (2.3 s, 41.49 tok/s). `Inkling-2-Mini-oQ4e-mtp` (43.89 tok/s) and
+**Execution update (2026-11-29; clarified 2026-12-17):** the inference half
+of R1 is live. With `KUBONA_LLM_PROVIDER` unset, routing prefers **oMLX/MLX on
+macOS**, **Ollama/llama.cpp on Windows/Linux**, and falls back to **Strata**
+when the preferred engine has no model configured; an explicit
+`KUBONA_LLM_PROVIDER`/per-role assignment wins. The stock `.env.example` sets
+`STRATA_MODEL=iq3_s` and leaves other local model vars blank, so a fresh stack
+starts on Strata until a local model is configured. The 2026-11-29 deployment
+ran **9/9 roles on oMLX** (`Inkling-2-Mini-MLX-8bit`, 1M context, host `:8787`)
+and Kubona's own `/api/llm/test` returned `success:true` at **0 USD** (2.3 s,
+41.49 tok/s). `Inkling-2-Mini-oQ4e-mtp` (43.89 tok/s) and
 `Ternary-Bonsai` (15.9 tok/s) are measured fallbacks. Neural embeddings
 remain the next R1 slice.
 

@@ -43,7 +43,7 @@ Rust crates in `platform/crates` provide the zero-dependency QIR compiler core (
 | `console/` | Next.js + React + Tailwind Sovereign Console with WebCrypto custody, workbench, results/pipeline/publication/mission surfaces, crypto posture/audit panel |
 | `crates/` | Rust `qir-core` (OpenQASM→QIR LLVM/JSON lowering) and `ifc-core` (confidentiality lattice) |
 | `contracts/` | Shared JSON contracts: experiment results, OpenAPI/inventory snapshots, rate cards, MCP catalog, event taxonomy, crypto vectors/policy pack/CBOM link, provider TLS baseline, dependency-audit exceptions |
-| `docker/` | Production Compose stack (`compose.prod.yml`), optional profiles (`backup`, `openbao`, `tls-proxy`, `sandbox`, `qec-worker`, Hindsight), digest-pinned Dockerfiles |
+| `docker/` | Production Compose stack (`compose.prod.yml`), optional profiles (`backup`, `openbao`, `tls-proxy`, `sandbox`, `qec-worker`), `compose.sandbox.yml` overlay, dormant separate Hindsight pgvector compose file, digest-pinned Dockerfiles |
 | `docs/` | Public engineering/governance docs (`contribution-governance.md`, `security-review.md`) |
 | `scripts/` | Local CI helpers (`platform/scripts/ci.sh`), proto generation, etc. |
 | `tests/`, `bridge/tests` | Pytest suites; `core/**/*_test.go`; `console/src/**/*.test.ts(x)` and Playwright E2E |
