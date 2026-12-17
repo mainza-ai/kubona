@@ -22,7 +22,7 @@ status: candidate
 > **Scenario method (LLM-assisted, human-verified).** A configured local LLM
 > (platform-aware oMLX/Ollama with Strata fallback; see
 > `docs/local-deployment.md`) generates scenario *variants* per battery within fixed
-> contracts (shapes, budgets, refusal rules from the code). Strata never
+> contracts (shapes, budgets, refusal rules from the code). The LLM never
 > judges outcomes: every assertion is mechanical (status code, ledger
 > row, pixel/screenshot, file hash). Deterministic seeds where the rail
 > supports them; every run records command + output + evidence.
@@ -61,7 +61,7 @@ error vs loading states distinguished, then the surface-specific battery:
 - **Fleet Radar:** tier expand, device cards, port states vs `/api/radar`.
 - **Proofs tabs (Manuscripts/Tribunal/Preview Gallery/Circuit Codesign):**
   manuscript/LaTeX/Lean tabs render; tribunal convene without LLM (honest
-  template path) and with Strata (4/4 authored, consensus closes);
+  template path) and with the configured local LLM (Strata at this snapshot: 4/4 authored, consensus closes);
   gallery items (**covered 2026-11-29** — axe + populated `VQE PES` deep link in
   [[preview-gallery-audit-2026-11-29]]); **Codesign cockpit: all six actions** (Score, Score
   frontier, Run evaluation, Run families, Sweep κ, Seal) on the venv
@@ -110,7 +110,7 @@ error vs loading states distinguished, then the surface-specific battery:
 
 ## 3. COG — tribunal, mesh, agents, replan, metasearch
 
-- Tribunal battery with Strata: H2/LiH/BeH2 prompts, all-authored
+- Tribunal battery with the configured local LLM (Strata at this snapshot): H2/LiH/BeH2 prompts, all-authored
   consensus + obligation close (proven once — re-prove on the
   post-change tree), template fallback when LLM absent, tool-failure
   contest path, scribe tag contract (`seen/inferred/unknown` +
@@ -182,7 +182,7 @@ error vs loading states distinguished, then the surface-specific battery:
 - Backends: simulator tiers live; QPU paths prove fail-closed
   without credentials (no spend, no silent sim).
 - Models: role resolution per provider, spend silence for local,
-  usage-omitted Strata no-refusal (pinned), caps on tribunal turns,
+  usage-omitted local-provider (Strata) no-refusal (pinned), caps on tribunal turns,
   session-id in wired prompts (pinned), mesh qualification (pinned).
 - Secrets: vault leases with test HMAC key (issue/use/revoke),
   absence without key (503 naming the fix).
