@@ -831,7 +831,7 @@ export default function Home() {
     let cancelled = false;
     const timer = setTimeout(() => {
       setCampaignPageBusy(true);
-      void fetchSessionsResult({ q: campaignFilter, limit: 50, offset: 0 }).then((res) => {
+      void fetchSessionsResult({ q: campaignFilter, status: 'all', limit: 50, offset: 0 }).then((res) => {
         if (cancelled) return;
         if (res.ok) setCampaignPage({ rows: res.sessions, total: res.total, hasMore: res.hasMore });
         setCampaignPageBusy(false);
@@ -846,7 +846,7 @@ export default function Home() {
   const loadMoreCampaigns = useCallback(async () => {
     if (!campaignPage || campaignPageBusy || !campaignPage.hasMore) return;
     setCampaignPageBusy(true);
-    const res = await fetchSessionsResult({ q: campaignFilter, limit: 50, offset: campaignPage.rows.length });
+    const res = await fetchSessionsResult({ q: campaignFilter, status: 'all', limit: 50, offset: campaignPage.rows.length });
     if (res.ok) {
       setCampaignPage((prev) =>
         prev
@@ -1771,7 +1771,12 @@ export default function Home() {
                         : 'bg-surface border-border text-label-secondary hover:bg-fill-hover'
                     }`}
                   >
-                    <div className="font-semibold truncate">{s.title}</div>
+                    <div className="font-semibold truncate">
+                      {s.title}
+                      {s.status === 'archived' && (
+                        <span className="ml-1.5 text-[11px] font-code font-normal text-muted">(archived)</span>
+                      )}
+                    </div>
                     <div className="text-[12px] font-code text-muted flex justify-between mt-0.5">
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3" />

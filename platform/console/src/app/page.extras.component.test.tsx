@@ -142,6 +142,7 @@ describe('Home shell campaign management', () => {
     const calls = installFetch();
     const screen = await renderHome();
     await openCampaignMenu(screen);
+    await expect.poll(() => calls.some((c) => c.path === '/api/sessions' && c.url.searchParams.get('status') === 'all')).toBe(true);
     await userEvent.click(screen.container.querySelector('[aria-label="Rename Second campaign"]') as HTMLButtonElement);
     const title = screen.container.querySelector('[aria-label="New title for Second campaign"]') as HTMLInputElement;
     await userEvent.fill(title, 'Renamed campaign');
