@@ -9,26 +9,42 @@ sources: [source-frontier-repo-audit-2026]
 
 # Platform Architecture Diagram
 
-> **Current snapshot (2026-12-16, `994ebf84` on `origin/develop`).** `mainza-ai/kubona` @
-> `994ebf84`: **200** HTTP route patterns, **234** OpenAPI paths / **280**
-> operations, **60** Go packages / **1,543** Go tests, **9** MCP servers / **69**
-> tools, ledger schema **35** (dual signatures + Merkle transparency, manuscript
+> ⚑ **Current snapshot (2026-12-17, `471c1457` on `origin/develop` and
+> `origin/main`).** `mainza-ai/kubona` @ `471c1457`: **200** HTTP route
+> patterns, **234** OpenAPI paths / **280** operations, **60** Go packages /
+> **1,553** Go tests, **269** Python test files (+10 bridge), **235** console
+> test files / **1,318** cases, **36** Rust tests, **9** MCP servers / **69**
+> tools, ledger schema **36** (dual signatures + Merkle transparency, manuscript
 > artifact at-rest envelope metadata, optional SLH-DSA archival checkpoint
-> co-signatures; mission/QEC/lab tables from schemas 22–23 remain), **235**
-> console test files / **1,315** cases. The background lab worker
-> (`/api/ops/lab-worker`) registers `review_followup` and `qec_schedule_rank`
-> executors and exposes per-type queue health (K-06/K-07 closed). Hybrid TLS
-> proxy (`tls-proxy` profile), OpenBao profile, external witness, and RBAC-safe
-> crypto audit surfaces are in the tree. Hosted CI `49883522439` and Console
-> E2E `49883522461` are green at `994ebf84`. The Mermaid/ASCII diagram below is
-> the **2026-11-29** snapshot with current labels updated and retained for
-> history; use this block and `docs/repo-counts.md` for current counts.
-> **Cross-platform sandbox note (2026-12-17):** `sandboxd` still runs Linux
-> runner images under gVisor `runsc`; macOS/Windows hosts run the same Compose
-> stack in a Linux VM (Lima/Colima on macOS, WSL2 on Windows). Docker Desktop
-> direct is explicit development `runc` fallback only, with no gVisor kernel
+> co-signatures, nullable non-shot `qec_runs` LER/CI metrics). The background
+> lab worker (`/api/ops/lab-worker`) registers `review_followup` and
+> `qec_schedule_rank` executors and exposes per-type queue health (K-06/K-07
+> closed). Hybrid TLS proxy (`tls-proxy` profile), OpenBao profile, external
+> witness, and RBAC-safe crypto audit surfaces are in the tree. Default
+> compose services are `bridge`, `preflight`, `kubonad`, `mcp`, and `console`;
+> opt-in profiles are `backup`, `qec-worker`, `sandbox`, `tls-proxy`, and
+> `openbao`, with `compose.sandbox.yml` as the sandbox overhang. The Mermaid
+> diagram below was refreshed **2026-12-17** against this commit. Hosted CI
+> `49986085194` and Console E2E `49986085261` are green on `main` at
+> `471c1457` (develop runs `49984342741` / `49984342891` also green); live
+> `kubona-prod` was verified healthy at `471c1457` on existing volumes with all
+> five containers healthy. Earlier snapshots below are retained as history; use
+> this block and `docs/repo-counts.md` for current counts.
+>
+> ⚑ **Cross-platform sandbox note (2026-12-17):** `sandboxd` runs Linux runner
+> images under gVisor `runsc`; macOS/Windows hosts run the same Compose stack
+> in a Linux VM (Lima/Colima on macOS, WSL2 on Windows). Docker Desktop direct
+> is explicit development `runc` fallback only, with no gVisor kernel
 > boundary. See [[cross-platform-sandbox-hosts]] and
 > `docs/local-deployment.md#cross-platform-hosts-macos--windows`.
+>
+> **Previous snapshot (2026-12-16, `994ebf84` on `origin/develop`).**
+> `mainza-ai/kubona` @ `994ebf84`: **200** HTTP route patterns, **234** OpenAPI
+> paths / **280** operations, **60** Go packages / **1,543** Go tests, **9** MCP
+> servers / **69** tools, ledger schema **35**, **235** console test files /
+> **1,315** cases. Hosted CI `49883522439` and Console E2E `49883522461` were
+> green at `994ebf84`; the `2026-11-29` diagram was retained for history until
+> this refresh.
 >
 > Earlier snapshots: `1fd130fd`/`8efa2330`/`90464f72` (2026-12-16 PQC passes),
 > `0e19192a` (2026-11-29, schema 22, 179 routes),
@@ -167,200 +183,162 @@ sources: [source-frontier-repo-audit-2026]
 
 ```mermaid
 flowchart TB
-    subgraph HUMAN["Human surface"]
-        CONSOLE["platform/console :3000<br/>Next.js observatory + spatial workbench<br/>Blackboard Lab · QEC Discovery Studio · Lab Claims Studio<br/>Research Pipeline · Publication · Results Studio<br/>live predicates only"]
-        SIGN["WebCrypto Ed25519<br/>mandate cards + non-extractable custody"]
+    subgraph HUMAN["Operator browser"]
+        CONSOLE["platform/console :3000<br/>Next.js 16 / React 19<br/>Spatial Workbench · Results Studio · Publication<br/>Mission Control · QEC Discovery · Lab Claims<br/>Blackboard Lab · Autonomy Cockpit · Tribunal"]
+        CUSTODY["WebCrypto Ed25519 + ML-DSA-65<br/>cookies, mandates, signoff custody"]
     end
 
-    subgraph EDGE["kubonad edge :8080"]
-        API["pkg/api<br/>200 routes (docs/repo-counts.md, 2026-12-16)<br/>bearer + session edge auth, ledger schema 35<br/>proposals, claims, skills, evals, allowances,<br/>approvals, notifications, QEC runs/claims,<br/>lab board/tasks/cycle, context restart"]
-        RPC["POST /api/a2a/v1<br/>JSON-RPC: card, status, 402-gated submit<br/>self-signed delegation refused"]
-        EV["events/stream SSE<br/>canvas layout persist"]
+    subgraph TLSP["Optional tls-proxy profile (Caddy)"]
+        CADDY["127.0.0.1:8443 API · :3443 Console · :8444 MCP<br/>TLS 1.3 only (X25519MLKEM768)<br/>operator certs mounted read-only"]
     end
 
-    subgraph COG["Cognition — Go core"]
-        TRIB["Tribunal<br/>4-turn debate, per-role LLMs"]
-        REPLAN["Replan + MW fold<br/>claim records clm-xxxxxxxx-xxxx"]
-        AGENTS["Custom agents + triage<br/>seed-immutable, advisory cap 50"]
-        META["Metasearch evolution<br/>approve / reject / apply"]
-        MESH["Mesh router<br/>RouteMultimodal, spend-gated"]
+    subgraph EDGE["Go orchestrator kubonad :8080 (loopback)"]
+        API["pkg/api<br/>200 route patterns · 234 OpenAPI paths / 280 operations<br/>bearer + cookie session + OAuth JWT + opaque kbt_ token auth<br/>SSE · A2A /api/a2a/v1 gated · schema 36"]
+        GOV["Governance<br/>cost/budgets · signed mandates · tenants/labs · grants/UCAN<br/>obligations · rate cards · disk guard · alerts"]
+        AGENT["Agent & research rails<br/>proposals · claims · skills · evals · oversight · notifications<br/>tribunal · campaigns · missions · research PRA-01..24<br/>sampler/atoms · ML spine · workflows · loops"]
+        LAB["QEC/lab M1-M4<br/>qec_runs · notebook/checkpoints · lab_claims/disputes<br/>lab_tasks/Blackboard · context compaction"]
+        LEDGER["pkg/ledger schema 36<br/>SQLite WAL hash chain · Ed25519+ML-DSA-65 dual signatures<br/>Merkle transparency leaves/checkpoints · SLH-DSA cosignatures<br/>sealed enc:v2 keys · hybrid X25519+ML-KEM-768 envelopes"]
+        SANDBOX["pkg/sandbox<br/>sandboxd UDS broker<br/>read-only · network none · cap-drop ALL"]
     end
 
-    subgraph EXEC["Execution — Go core"]
-        JOBS["Jobs runner<br/>QASM-validated, admission-gated dispatch<br/>measured settlement reserved→actual<br/>cancel + idempotent replay"]
-        LOOPS["Autoresearch loops<br/>5 harnesses, session-attributed<br/>sleep/wake/drain/step (S3)"]
-        QIR["QIR Analyze gate<br/>text-IR only (Go Analyze)"]
-        SB["Sandbox + watchdog<br/>timeouts, seccomp default-on<br/>runner image pinned 1.2.0 (ro, net-none)"]
-    end
-
-    subgraph RUST["Rust crates (CI-gated, clippy -D)"]
-        QIRCORE["qir-core CLI<br/>BaseProfile LLVM IR, exact cbit routing<br/>Toffoli via transpile, fallible API"]
+    subgraph RUST["Rust crates (CI-gated)"]
+        QIRCORE["qir-core<br/>OpenQASM 2/3 to QIR LLVM IR<br/>bundled at /usr/local/bin/qir-core"]
         IFCCORE["ifc-core<br/>reader-set IFC primitives"]
     end
 
-    subgraph MCP["MCP stdio servers (Python, 7 servers)"]
-        MSERV["compiler/execution/cost/crypto_audit/provenance<br/>control/science/world/literature — 69 tools, caller identity injected"]
-        MGW["gateway + catalog<br/>single mount table, digest-pinned<br/>principal-bound tenant, cross-tenant grants"]
+    subgraph MCP["MCP gateway kubona/mcp:prod :8123 (loopback)"]
+        MGW["kubona.run serve-gateway<br/>9 servers / 69 tools<br/>Streamable HTTP /mcp profiles + legacy /rpc<br/>stdio via python -m kubona.run serve-mcp"]
+        MSERVERS["execution · compiler · cost · provenance · control<br/>science · world · crypto_audit · literature (default-off)"]
     end
 
-    subgraph AGENTRAILS["Agent evidence & control rails"]
-        PROP["Proposals + typed needs<br/>server-minted digest, basis staleness<br/>closed need kinds + remedies"]
-        PROV["Claim evidence + citations<br/>typed provenance rows, [oN] checks<br/>unverified badge"]
-        SKILLS["Runtime skills<br/>names-only prompt, load_skill sections<br/>16 KiB / 64 / symlink refusal"]
-        EVALS["Recorded decision evals<br/>sha-pinned fixtures, Brier/ECE<br/>opt-in model gate"]
-        CONTROL["Run parts + steering + allowances<br/>ledger-ordered parts, signed draw<br/>taint-gated effect tools"]
-        OVERSIGHT["Oversight + approvals<br/>reviewer edits/rejection feedback,<br/>one-time tool grants, digest, receipts/undo,<br/>risk taxonomy, tenant default"]
-        NOTIF["Notifications<br/>derived inbox + read/resolve prefs<br/>SSE invalidation"]
+    subgraph BRIDGE["Python bridge (internal UDS only)"]
+        BSRV["platform/bridge · unix:///run/kubona/bridge.sock<br/>no TCP in production<br/>Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1<br/>PySCF 2.15.0 · PennyLane · Stim · RDKit · quimb"]
+        QEM["QEM suite<br/>Givens/LUCJ/Z2 · ISA-RZ CDR/vnCDR · VD+M3 · EV+M3<br/>M3+CVaR · NoiseLearnerV3 PEA/PEC · SQD/QSE<br/>1/2-RDM purification · Statistical Power Gate"]
+        MANU["classical anchors · QEC memory sim<br/>manuscripts / pdfTeX pipeline"]
     end
 
-    subgraph LAB["QEC discovery & multi-agent lab (M1–M4)"]
-        QECRUNS["M1 qec_runs + notebook + CAS checkpoints<br/>deterministic experiment_key, have_we_tried<br/>content-addressed artifacts, kubonad replay"]
-        CLAIMS["M3 lab_claims + lab_disputes<br/>bitemporal, write-time contradiction<br/>status-filtered retrieval, lesson reconcile"]
-        BOARD["M4 Blackboard + leased lab_tasks<br/>typed envelopes, blinded coordinator cycle<br/>Scribe digest, traceparent → bridge"]
-        COMPACT["M2 context compaction<br/>BPE budgets, cache-safe prompt, CONSTRAINTS<br/>3-stage checkpoints, 10-checkpoint restart"]
+    subgraph STORES["Persistent volumes"]
+        STATE["kubona-state<br/>kubona.db SQLite schema 36<br/>agent tokens/principals · sealed keys"]
+        BACKUPVOL["kubona-backups<br/>verified hybrid .kbenv backups"]
+        SOCKVOL["bridge-sock and sandbox-sock volumes"]
     end
 
-    subgraph TRUST["Trust — Go core"]
-        LEDGER["Ledger (schema 35)<br/>SQLite single-writer flock, sealed events<br/>qec_runs · lab_claims/disputes · lab_tasks/Blackboard<br/>per-tenant shards, union reads, replay manifest"]
-        TENANT["Tenants = labs<br/>suspend freeze, verifyAdmin choke<br/>reviewer key COMMISSIONED"]
-        GRANTS["Grants + mandates<br/>tenant-grants HTTP lifecycle<br/>Go registry = single source of truth"]
-        OBL["Obligations queue<br/>open list + close, owner/key auth<br/>bearer never sufficient"]
-        COST["Budgets + spend caps<br/>micro-USD CAS rail, measured settlement<br/>150 USD default, global LLM cap"]
-        AUTH["Ed25519 session auth<br/>challenge/response, revoke (A1-A4)<br/>ephemeral refused in prod"]
-        DISK["Disk guard<br/>WARN/BLOCK hysteresis, /ready probe"]
-        CONTRACTS["contracts/<br/>error-catalog, event-types,<br/>obligation + mcp catalogs"]
+    subgraph PROFILES["Optional compose profiles and one-shot rails"]
+        PREFLIGHT["preflight (one-shot)<br/>chain/schema/backup/CBOM gate"]
+        BACKUP["backup profile<br/>kubonad backup-loop"]
+        OPENBAO["openbao profile :8200<br/>PebbleDB · AppRole · KV-v2 leases"]
+        QECW["qec-worker profile<br/>kubona/qec-runner:prod network-none job"]
+        SANDBOXN["sandbox profile or compose.sandbox.yml<br/>sandboxd to Docker socket to kubona-quantum-runner:1.2.0<br/>under gVisor runsc; Linux VM host on macOS/Windows"]
+        LEAN["Lean sandbox outside compose<br/>default kubona-lean:4.34.1 comparator/landrun<br/>opt-in 4.36.0 comparator/check/bwrap prover<br/>only kernel-accepted live_kernel_proven"]
+        WITNESS["optional external witness<br/>kubonad witness serve in separate trust domain"]
+        PGVEC["dormant pgvector sidecar<br/>docker-compose.hindsight.yml :5432"]
     end
 
-    subgraph FORMAL["Formal verification"]
-        LEAN["Lean comparator sandbox<br/>pinned Lean 4.34.1 + comparator v4.34.0<br/>landrun; live_kernel_proven attestations"]
+    subgraph EXTERNAL["Local and opt-in external services"]
+        LOCAL["Local engines on host<br/>oMLX :8787 · Ollama :11434 · LM Studio :1234 · Strata :47831<br/>768-d embeddings + lexical fallback"]
+        EXT["Opt-in egress over HTTPS<br/>IBM Quantum / Quantinuum QPU dispatch · BYOK cloud LLM<br/>Atlas · OpenAlex/Lacuna · Hugging Face · Zenodo · webhooks"]
     end
 
-    subgraph MEM["Memory"]
-        RECALL["Hindsight SQLite<br/>live retain / recall, tenant-scoped"]
-        PGVEC["Postgres + pgvector<br/>DORMANT BY DESIGN"]
-    end
-
-    subgraph BRIDGE["platform/bridge gRPC (UDS-exclusive in prod, no TCP)"]
-        BSRV["server.py<br/>mandate verified in QuantumSubmit<br/>QEM: CDR/VD/EV/M3/PEC/SQD/QSE<br/>Stim QEC memory sim; status/cancel ownership"]
-        CHEM["chemistry.py<br/>PySCF FCI classical anchor"]
-        KRY["krylov + cutting + ZNE<br/>emulation labelled"]
-        FID["fidelity.py<br/>predict + Clifford probe"]
-        LIT["literature.py<br/>offline returns empty, never cached"]
-    end
-
-    subgraph BACKENDS["Backends"]
-        SIM["Local sim + Qiskit Aer<br/>credential-free default"]
-        QPU["Runtime hardware, least_busy<br/>live probes marrakesh + fez<br/>calibrated-subgraph guard, measured settle"]
-    end
-
-    subgraph MODELS["LLMs (verified 2026-10-21)"]
-        STRATA["Strata :47831/v1<br/>DEFAULT provider, iq3_s, keyless local<br/>compose ships STRATA_MODEL + host route"]
-        CLOUD["cloud deepseek via OPENCODE_API_KEY<br/>metered, spend-gated"]
-        OMLX["oMLX :8787<br/>standby local engine"]
-    end
-
-    subgraph CODESIGN["Circuit co-design rail (verified 2026-10-21)"]
-        CDPROXY["Go proxies :8080<br/>tq, frontier, evaluate(-batch),<br/>budget, families, packs, verified"]
-        PYEVAL["kickmix evaluator (venv python)<br/>validity owner; failure recipes"]
-        F001["F-001 (RESOLVED): codesign compute routes<br/>proxy to bridge Python; no host python<br/>in the prod image is required"]
-    end
-
-    subgraph SECRETS["Secrets"]
-        BAO["OpenBao sidecar or env<br/>leases scoped tenant/id"]
-    end
-
-    LEGACY["platform/kubona console_api.py<br/>unserved legacy shim (no listener/compose target);<br/>Go owns transport, bridge Python the validator"]
-
-    CONSOLE -->|bearer token| API
-    SIGN -->|signed approvals| API
-    API --> QECRUNS
-    API --> CLAIMS
-    API --> BOARD
-    API --> COMPACT
-    QECRUNS --> LEDGER
-    CLAIMS --> LEDGER
-    BOARD --> LEDGER
-    COMPACT -->|checkpoint events| LEDGER
-    BOARD -->|Stim memory sim| BSRV
-    RPC -->|same executor + tenant rules| TRIB
-    API --> TRIB
-    API --> REPLAN
-    API --> AGENTS
-    API --> META
-    API --> MESH
-    API --> JOBS
-    API --> LOOPS
-    API --> RECALL
-    API --> EV
-    API --> PROP
-    API --> PROV
-    API --> SKILLS
-    API --> EVALS
-    API --> CONTROL
-    API --> OVERSIGHT
-    API --> NOTIF
-    OVERSIGHT --> LEDGER
-    API --> LEAN
-    LEAN --> LEDGER
-    JOBS --> CONTROL
-    LEDGER --> PROV
-    API --> CDPROXY
-    CDPROXY -->|bridge Python validator| PYEVAL
-    CDPROXY -.->|resolved; no host python needed| F001
-    JOBS -->|dispatch| QIR
-    QIR -->|lower| BSRV
-    JOBS -->|gRPC| BSRV
-    LOOPS -->|gRPC| BSRV
-    BSRV --> CHEM
-    BSRV --> KRY
-    BSRV --> FID
-    BSRV --> LIT
-    CHEM --> SIM
-    JOBS -->|4-tier, mandate-gated| QPU
-    TRIB -->|per-role routing, 1500-token turn caps| STRATA
-    TRIB -->|per-role routing, metered| CLOUD
-    TRIB -->|standby| OMLX
-    TENANT -->|verifyAdmin on every mutation| API
-    TENANT -->|lab admin keys| AUTH
-    API -->|refuseIfDiskBlocked| DISK
-    API -.->|typed errors + taxonomy| CONTRACTS
-    JOBS -->|autonomy check| TENANT
-    LEDGER <-->|sealed events| API
-    LEDGER <-->|sealed events| JOBS
-    LEDGER <-->|sealed events| TENANT
-    GRANTS -->|admit or refuse| JOBS
-    OBL -->|close-readiness + closure| JOBS
-    COST -->|caps at entry| API
-    BAO -->|lease creds| API
-    BAO -->|lease creds| BSRV
-    RECALL -.->|ReaderSet CanFlowTo| IFCCORE
-    QIR -.->|reference compiler, CI-gated| QIRCORE
-    MGW -.->|stdio gateway, unserved in compose| API
-    PGVEC -.->|dormant, activation needs operator PG| RECALL
-    LEGACY -.->|unserved; tests only| API
+    CONSOLE -->|HTTP/SSE loopback :8080| API
+    CUSTODY -->|signed approvals/mandates| API
+    CADDY -.->|tls-proxy profile| API
+    CADDY -.->|tls-proxy profile| CONSOLE
+    CADDY -.->|tls-proxy profile| MGW
+    API --> GOV
+    API --> AGENT
+    API --> LAB
+    API --> LEDGER
+    API --> SANDBOX
+    LAB --> LEDGER
+    LEDGER --> STATE
+    API -->|gRPC over UDS| BSRV
+    MGW --> MSERVERS
+    MGW -->|owner-bound service token| API
+    MGW -->|reads agent token/principal store| STATE
+    BSRV --> QEM
+    BSRV --> MANU
+    BSRV -->|jobs.jsonl state| STATE
+    SANDBOX -.->|optional profile| SANDBOXN
+    PREFLIGHT -->|must exit 0 before boot| API
+    PREFLIGHT --> STATE
+    PREFLIGHT --> BACKUPVOL
+    BACKUP --> STATE
+    BACKUP --> BACKUPVOL
+    API -.->|secret leases| OPENBAO
+    BSRV -.->|secret leases| OPENBAO
+    API -.->|local LLM/embedding calls| LOCAL
+    API -.->|opt-in cloud egress| EXT
+    BSRV -.->|QPU dispatch opt-in| EXT
+    LEAN -.->|signed attestation to /api| API
+    WITNESS -.->|checkpoint consistency| LEDGER
+    API -.->|QIR CLI| QIRCORE
+    LEDGER -.->|IFC label lattice| IFCCORE
+    PGVEC -.->|not wired; separate compose| STATE
 ```
 
 ## How to read it
 
-- **Solid arrows** are live call paths, each covered by a Go test and at least one
-  live probe against `:8080` (see [[implementation-gaps]] for the proof log).
-- **Dotted arrows** are explicitly non-paths: dormant code or a legacy mirror.
-- **Ports:** console `:3000` needs `NEXT_PUBLIC_KUBONA_CONSOLE_TOKEN`
-  (unset in the stock build — bearer-gated console calls refuse honestly);
-  `kubonad :8080` binds `127.0.0.1` by default (`--bind` / `--tls-cert` /
-  `--tls-required` for the edge posture); bridge transport is **UDS-exclusive
-  in production** (shared-volume socket, no TCP socket exists — TCP is
-  refused outright; loopback+token remains dev/CI only; kubonad dials the
-  same socket via `KUBONA_BRIDGE_SOCKET`); local engines `:8787` oMLX,
-  `:11434` Ollama, `:1234` LM Studio, `:47831` Strata (default; compose
-  routes it via `host.docker.internal`, verified live 2026-10-21).
-- **State:** `~/.kubona/kubona.db` behind `<db>.lock` (second daemon refuses);
-  schema 22 adds `qec_runs`, `campaign_notebook`, `qec_search_checkpoints`,
-  `lab_claims`/`lab_disputes`, and `lab_tasks`/Blackboard; `kubonad replay`
+- **Solid arrows** are live wiring or call paths exercised by the Go/Python
+  suites and live-stack probes; **dotted arrows** are opt-in profiles,
+  out-of-compose one-shot rails, external services, or explicitly dormant
+  code (not a claim that the path is active by default).
+- **Ports and defaults (2026-12-17):** default compose publishes loopback
+  only — `kubonad` API `127.0.0.1:8080`, Console `127.0.0.1:3000`, MCP
+  gateway `127.0.0.1:8123`. The bridge has **no TCP listener in production**:
+  it shares the `bridge-sock` UDS volume at `/run/kubona/bridge.sock`;
+  kubonad dials that socket via `KUBONA_BRIDGE_SOCKET`. The optional
+  `tls-proxy` profile (Caddy, TLS 1.3 + X25519MLKEM768 only) publishes
+  `127.0.0.1:8443` API, `127.0.0.1:3443` Console, and `127.0.0.1:8444` MCP
+  and proxies to the in-network services. The optional `openbao` profile
+  publishes `127.0.0.1:8200`. The dormant pgvector sidecar is a separate
+  compose file (`docker-compose.hindsight.yml`, `127.0.0.1:5432`).
+- **Local engines:** containers reach host-local engines through
+  `host.docker.internal`: oMLX `:8787`, Ollama `:11434`, LM Studio `:1234`,
+  Strata `:47831`. With `KUBONA_LLM_PROVIDER` unset the default is
+  platform-aware (oMLX/MLX on macOS/Apple Silicon, Ollama/llama.cpp on
+  Windows/Linux, Strata fallback); an explicit provider/model env always wins.
+  Cloud LLM calls are opt-in BYOK and spend-gated; local embeddings use the
+  configured Ollama endpoint with lexical fallback.
+- **State and volumes:** `kubona-state` holds `/home/kubona/.kubona/kubona.db`
+  (SQLite WAL, single writer, schema **36**), agent tokens/principals, and
+  sealed key material; `kubona-backups` holds verified hybrid `.kbenv`
+  backups (profile `backup`); `bao-data` backs OpenBao (profile `openbao`);
+  `bridge-sock`/`sandbox-sock` carry internal UDS sockets. `kubonad replay`
   reads a run manifest without dispatching; `campaign_versions` capped at 50;
   canvas layouts capped at 256KB.
 
-## Node evidence (spot-check anchors, re-verified 2026-10-29 @ `d6fff39`)
+## Current node evidence (2026-12-17, `471c1457`)
+
+- **Compose services:** default services in `platform/docker/compose.prod.yml`
+  are `bridge`, `preflight`, `kubonad`, `mcp`, and `console`; opt-in profiles
+  are `backup`, `qec-worker`, `sandbox`, `tls-proxy`, and `openbao`;
+  `platform/docker/compose.sandbox.yml` defines the `sandboxd` overlay.
+- **Edge and contracts:** **200** route registrations in
+  `platform/core/pkg/api/server.go`; generated `docs/repo-counts.md` records
+  **234** OpenAPI paths / **280** operations, **60** Go packages / **1,553** Go
+  tests, **9** MCP servers / **69** tools (`platform/contracts/mcp-catalog.json`),
+  and ledger schema **36**.
+- **Runtime rails:** production bridge transport is UDS-only; Python bridge
+  pins Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1 with PySCF 2.15.0,
+  PennyLane, Stim, RDKit, and quimb; console is Next.js 16 / React 19.
+- **Trust and crypto:** schema 33 adds dual-signature Merkle transparency
+  leaves/checkpoints; schema 34 adds manuscript artifact at-rest envelope
+  metadata; schema 35 adds optional SLH-DSA archival checkpoint co-signatures;
+  schema 36 makes non-shot `qec_runs` LER/CI nullable. CBOM validation covers
+  40 assets; external witness is a separate `kubonad witness serve` trust
+  domain; keyring/keys are sealed `enc:v2`.
+- **Sandbox and Lean:** `sandboxd` brokers gVisor `runsc` over a UDS with
+  read-only/network-none/cap-drop-ALL containers; macOS/Windows use a Linux
+  VM host and Docker Desktop direct is explicit `runc` development fallback
+  only ([[cross-platform-sandbox-hosts]]). Lean 4.34.1 remains the default
+  one-shot sandbox; opt-in 4.36.0 (`kubona-lean:4.36.0`) is outside compose
+  and only kernel-accepted proofs record `live_kernel_proven`.
+- **Live and CI evidence:** `kubona-prod` healthy at `471c1457` (five
+  containers; `scripts/deploy-freshness.sh` clean). Hosted CI runs
+  `49986085194` (CI) and `49986085261` (Console E2E) are green on `main`;
+  `49984342741` / `49984342891` are green on `develop` at the same commit.
+
+## Historical node evidence (2026-10-29 snapshot @ `d6fff39`)
 
 - Route policy: single path→auth-class table (`platform/core/pkg/api/route_policy.go`)
   with a test failing on unlisted routes; 120 `s.route(` registrations; obligations
