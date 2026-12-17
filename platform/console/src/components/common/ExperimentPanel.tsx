@@ -5,6 +5,7 @@ import { Play } from 'lucide-react';
 import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
 import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
 import { asRecord } from '@/lib/guards';
+import { formatDecimal } from '@/lib/format-science';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -1068,7 +1069,7 @@ export function ExperimentPanel({
               ? `${evaluations}${maxIterations != null ? `/${maxIterations}` : ''} evals`
               : null;
             const zBelow = num(job, 'z_below_fci');
-            const fciDelta = delta != null ? `Δ ${delta.toFixed(3)} mHa` : null;
+            const fciDelta = delta != null ? `Δ ${formatDecimal(delta, 3)} mHa` : null;
             const ratio = num(job, 'approximation_ratio');
             return (
               <div data-testid="optimizer-convergence-status" className="space-y-0.5">
@@ -1086,13 +1087,13 @@ export function ExperimentPanel({
                   )}
                   {jobKind === 'qaoa' && (
                     <span>
-                      ratio {ratio != null ? ratio.toFixed(4) : '—'} · {claimable ? 'claimable' : 'not claimable'}
+                      ratio {formatDecimal(ratio, 4)} · {claimable ? 'claimable' : 'not claimable'}
                     </span>
                   )}
                 </div>
                 {jobKind === 'vqe' && zBelow != null && zBelow > 0 && (
                   <div className="text-muted">
-                    Statistical below-FCI flag: no (raw energy sits {zBelow.toFixed(2)}σ below FCI, under the 3σ shot-noise threshold).
+                    Statistical below-FCI flag: no (raw energy sits {formatDecimal(zBelow, 2)}σ below FCI, under the 3σ shot-noise threshold).
                   </div>
                 )}
               </div>
