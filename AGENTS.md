@@ -159,7 +159,7 @@ bar before it lands. "Works" is necessary and insufficient.
   live in both directions wherever behavior branches, and record
   reversals in the wiki so nobody re-applies them.
 
-## Current state (2026-12-16)
+## Current state (2026-12-17)
 
 - **Posture & vision:** Kubona is an early-stage (`v0`) local-private foundation targeting
   universal quantum problem coverage (chemistry, materials, condensed matter, optimization,
@@ -169,6 +169,18 @@ bar before it lands. "Works" is necessary and insufficient.
   (`python3 scripts/repo-counts.py --check`) and OpenAPI/contract surfaces via
   `scripts/contract-surfaces-check.sh`. `scripts/console-contract-inventory.py --check`
   enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **36** (33 = dual signatures + Merkle transparency; 34 = manuscript artifact at-rest envelope metadata; 35 = optional SLH-DSA archival co-signature on checkpoints; 36 = nullable qec_runs LER/CI metrics so non-shot proofs store NULL, never 0).
+- **Cross-platform sandbox & test lanes:** gVisor `runsc` is Linux-only; the
+  supported macOS/Windows isolation profile runs the Compose stack in a Linux
+  VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker Engine +
+  `runsc`; Docker Desktop direct is explicit development `runc` fallback only
+  (no gVisor boundary). `scripts/sandbox-host-check.sh` verifies runtime
+  advertisement/remediation and optional hardened smoke; verified in the
+  macOS Lima VM and host fallback, while Windows/WSL2 awaits Windows-user
+  validation/reports. See `docs/local-deployment.md` §Cross-platform hosts and
+  [[cross-platform-sandbox-hosts]]. Python CI runs path-based fast lane + slow
+  shards (`test_codesign_slice*.py`); full local `pytest tests/` is serially
+  exhaustive and slow by design — see `docs/testing.md`; heavy test simulations
+  use lazy `b.iter_ops()` rather than per-trajectory `b.emit()`.
 - **Runtime rails:** Go orchestrator (`pkg/api`, `pkg/ledger`, `pkg/jobs`, `pkg/research`
   `PRA-01`–`PRA-24`, `pkg/skills`, `pkg/evals`, `pkg/agents`, `pkg/llm`), Python quantum
   bridge (`kubona` + `bridge` with Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1, PySCF, Stim,
@@ -202,10 +214,10 @@ bar before it lands. "Works" is necessary and insufficient.
   readable), and an advisory deterministic crypto audit agent. Composite ML-DSA JOSE/COSE is
   deferred (non-RFC, no standardized vetted library); QKD/QRNG are not required.
 - **Documentation & wiki:** `docs/README.md` indexes current operator guides (including
-  `docs/crypto/PQC_GUIDE.md`) and separately labelled dated records; `README.md` is the
-  product overview; `wiki/` (210 pages) holds the living blueprint with [[post-quantum-cryptography-guide]]
-  as the knowledge-graph entry for the public guide. Generated counts live in
-  `docs/repo-counts.md`; never hand-maintain counts in prose.
+  `docs/crypto/PQC_GUIDE.md` and `docs/testing.md`) and separately labelled dated records;
+  `README.md` is the product overview; `wiki/` (211 pages) holds the living blueprint with
+  [[post-quantum-cryptography-guide]] and [[cross-platform-sandbox-hosts]] as knowledge-graph
+  entries. Generated counts live in `docs/repo-counts.md`; never hand-maintain counts in prose.
 - **Formal verification (Lean):** Production default remains Lean **4.34.1** (archived
   comparator + `lean4export` + `landrun`). Opt-in **4.36.0** rail (`kubona-lean:4.36.0`)
   elaborates **405/405** pre-registered challenge statements (statement-only, not `OAI.*`

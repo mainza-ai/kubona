@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -20,6 +20,23 @@ status: living
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
 
+> ⚑ Update (2026-12-17): **cross-platform sandbox host profile + pytest
+> slow-tail fix.** Local `develop` (functional changes through `709cc7fd` plus
+> this documentation commit; not yet pushed; live `kubona-prod` rebuilt at this
+> local HEAD and healthy) adopted the Linux-VM host
+> posture for macOS/Windows: Lima/Colima or WSL2 with Docker Engine + gVisor
+> `runsc`; Docker Desktop direct is explicit development `runc` fallback only
+> with no gVisor boundary. `scripts/sandbox-host-check.sh` checks host
+> runtimes/remediation and optional hardened smoke; verified in the macOS Lima
+> VM (`runsc` smoke) and host `runc` fallback, while Windows/WSL2 awaits
+> Windows-user validation/reports. The exhaustive Python `test_codesign_slice*`
+> tail was root-caused to repeated eager `b.emit()` op-list allocation in
+> `test_eea_circuit_harvested` (198.06 s -> 98.06 s after lazy `b.iter_ops()`
+> in 10 test files; 39 passed in 312.45 s), and test-lane expectations are
+> documented in `docs/testing.md`. New concept: [[cross-platform-sandbox-hosts]];
+> wiki now has **211 pages**. Hosted CI was not rerun for these local commits;
+> it remains authoritative after push.
+>
 > ⚑ Update (2026-12-16): **current state — supersedes dated counts and schema
 > snapshots below.** The production hardening and PQC program is complete on
 > `develop` at `994ebf84`; ledger schema is **35** (33 dual signatures + Merkle

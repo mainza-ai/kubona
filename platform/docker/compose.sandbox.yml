@@ -20,7 +20,11 @@
 #     -f platform/docker/compose.sandbox.yml up -d
 #
 # Without runsc, sandboxd stays up but /health returns 503 and every run
-# refuses. macOS Docker Desktop has no runsc boundary; use a Linux host/VM.
+# refuses. Since gVisor runsc is Linux-only, run this stack inside a Linux
+# host/VM: native Linux, Lima/Colima on macOS, or a dedicated WSL2 distro on
+# Windows (Docker Desktop direct has no supported runsc boundary). Check a
+# host first with scripts/sandbox-host-check.sh and see
+# docs/local-deployment.md#cross-platform-hosts-macos--windows.
 services:
   sandboxd:
     image: kubona/kubonad:prod

@@ -72,6 +72,14 @@ stable release lines yet; advisories are patched forward.
   secret scan in `scripts/secret-scan.sh` and enforces DCO sign-off.
 - Credentials live in the environment or the OpenBao sidecar, never in
   the tree (`.env`, `dev-docs/`, `.obsidian/` are gitignored and CI-gated).
+- Workload isolation requires Docker + gVisor `runsc` on a Linux host/VM:
+  use the native Linux host, a **Lima/Colima** Linux VM on macOS, or a
+  dedicated **WSL2** Linux distribution on Windows (WSL2 path documented for
+  community validation; issues welcome). Docker Desktop direct use without a
+  Linux VM with `runsc` is an explicit development-only `runc` fallback with
+  **no gVisor kernel boundary** and must never be presented as production
+  isolation. Check a host with `scripts/sandbox-host-check.sh --smoke`; see
+  [`docs/local-deployment.md`](docs/local-deployment.md#cross-platform-hosts-macos--windows).
 - Cryptographic policy, the public post-quantum implementation guide, and the
   current CBOM are tracked at
   [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md),

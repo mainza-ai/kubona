@@ -189,6 +189,9 @@ docker run --rm --read-only --network none --cap-drop ALL \
 On Docker Desktop the LinuxKit kernel does **not** allow the bwrap namespace
 setup. The verified workaround is `--privileged`, which is unacceptable for
 production. Use export mode (§4) there, or run the comparator on a Linux host.
+For the supported cross-platform sandbox host profile (Linux VM with Docker
+Engine + gVisor `runsc`: Lima/Colima on macOS, dedicated WSL2 on Windows), see
+[`local-deployment.md` §Cross-platform hosts](local-deployment.md#cross-platform-hosts-macos--windows).
 
 Observed on Docker Desktop:
 

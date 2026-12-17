@@ -31,7 +31,9 @@ sync.
 1. **A standard Linux kernel with Landlock + landrun.** Docker Desktop's
    linuxkit kernel reports Landlock ABI 8 and a minimal `landlock_*` probe works,
    but landrun v0.1.14/v0.1.17 apply an effectively deny-all ruleset there.
-   Use a Linux host, CI, or Colima/Lima.
+   Use a Linux host, CI, or Colima/Lima. For the general cross-platform sandbox
+   host posture (Linux VM with Docker Engine + gVisor `runsc`), see
+   [`local-deployment.md` §Cross-platform hosts](local-deployment.md#cross-platform-hosts-macos--windows).
 2. **A mount the compiler can write through.** For macOS VMs use Colima with
    `--mount-type virtiofs`; sshfs drops the Docker API tunnel under Lean's write
    volume. Run the container as the checkout-owner UID with `HOME=/tmp`

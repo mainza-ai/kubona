@@ -1,7 +1,7 @@
 ---
 type: concept
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [kubona, production, gaps, lean4, migration]
 sources: [source-gap-analysis-plan, source-lean-4-36-release-2026-11-29]
 status: tracked
@@ -217,7 +217,7 @@ unimplemented, stubbed, or disguised behind static UI facades:
 | **Deployment entrypoint** | 🟢 M0 | `kubona serve` / `kubona doctor` package entrypoints + `kubonad` Go daemon with the production compose stack (`platform/docker/compose.prod.yml`; the old `docker-compose.yml` path was stale). |
 | **CI / release-gate** | 🟢 green | Single verdict `release_gate()` in `canary.py`, verified in hosted Actions (`ci.yml` + `docker-smoke`). |
 | **Python dependency lock** | 🟢 landed 2026-11-16; protobuf 7 on 2026-11-17 | `platform/uv.lock` is committed and is the single resolved set for local runs, CI, nightly, and the bridge image. CI's `uv-lock` job runs `uv lock --check`; Python jobs use `uv sync --locked`. Verified locally with the fast suite, bridge suite, and bridge-image build; hosted CI is authoritative on push. The current bridge pins are protobuf 7.36.2 with regenerated 7.35.1 gencode and RDKit 2026.09.3. The hardened sandbox runner keeps its own pinned runtime stack, not the project environment. |
-| **Pillar 1: Workload Container Sandbox** | 🟢 verified | Fail-closed Docker runner in production with `--read-only`, `--network=none`, `--cap-drop=ALL`, unprivileged user, and memory clamps (`platform/core/pkg/sandbox/docker.go`). |
+| **Pillar 1: Workload Container Sandbox** | 🟢 verified | Fail-closed Docker runner in production with `--read-only`, `--network=none`, `--cap-drop=ALL`, unprivileged user, and memory clamps (`platform/core/pkg/sandbox/docker.go`). Linux runner images under gVisor `runsc` (`sandboxd` sidecar); macOS/Windows use a Linux VM host (Lima/Colima, WSL2) with Docker Engine + `runsc`; direct Docker Desktop `runc` is explicit development fallback only (no gVisor boundary). See [[cross-platform-sandbox-hosts]]. |
 | **Pillar 2: OpenBao Secrets Vault Sidecar** | 🟢 verified | AppRole token exchange, dynamic leased QPU credentials, and automatic lease revocation (`platform/core/pkg/vault/client.go`). Manifest at `platform/docker/docker-compose.vault.yml`. |
 | **Pillar 3: Post-Quantum Spend Mandates** | 🟢 landed 2026-12-16 | `HybridSpendMandate` v2 uses a versioned hybrid X25519+ML-KEM-768 envelope with dual-signed inner mandate and sealed recipient key migration (legacy v0 still readable); Go/Python spend mandates and browser custody emit dual Ed25519+ML-DSA-65 metadata; live keyring/rotation and recipient registry `/api/mandates/pqc-key` + `/api/mandates/pqc-verify` verified. |
 | **Pillar 4: Tripartite Vector Memory** | 🟢 verified | 384-dimensional semantic embeddings, SQLite binary persistence, cosine similarity search, and automated memory injection for Tribunal Turns 1 & 2 (`platform/core/pkg/memory/hindsight.go`). |

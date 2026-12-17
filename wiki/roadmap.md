@@ -1,7 +1,7 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [kubona, plan, lean4]
 sources: [source-gap-analysis-plan, source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 status: living
@@ -9,11 +9,11 @@ status: living
 
 # Roadmap — Kubona Phases & Acceptance Gates
 
-> ## How to read this page (current: 2026-12-16)
+> ## How to read this page (current: 2026-12-17)
 > **These are acceptance criteria for the blueprint, not a progress bar.** A phase gate
 > marked *proven* means a prototype test exercises that mechanism and passes — most of
 > them on simulators, a weaker evidence class than the gate text demands. Current
-> blueprint census: **210 pages**, `settled` 6 · `adopted` 76 · `candidate` 15 ·
+> blueprint census: **211 pages**, `settled` 6 · `adopted` 77 · `candidate` 15 ·
 > `tracked` 73 · `reference` 12 · `source` 18 · `living` 10, **0 `open-question`**
 > ([[index]] §status legend). Read it as *decidedness*, never as completion.
 >
@@ -33,6 +33,15 @@ status: living
 > below plus operator-owned hardware/R2 and third-party review. See
 > [[ibm-heron-hardware-readiness-2026-12-14]] and
 > [[production-completion-and-live-audit-2026-12-13]].
+>
+> ⚑ Cross-platform & test-lane note (2026-12-17): the sandbox isolation
+> boundary is now documented and checked across hosts — Linux native or a Linux
+> VM (Lima/Colima on macOS, WSL2 on Windows) with Docker Engine + gVisor
+> `runsc`; Docker Desktop direct is explicit development `runc` fallback only.
+> See [[cross-platform-sandbox-hosts]], `docs/local-deployment.md`, and
+> `scripts/sandbox-host-check.sh`. Python exhaustive paper-scale tests are
+> split by path in CI and documented in `docs/testing.md`; heavy tests use
+> lazy `b.iter_ops()` rather than per-trajectory `b.emit()`.
 >
 > **Historical note.** The 2026-08/09 phase-status blocks below (including the
 > “159 Python + 3 Rust tests”, “1 settled against 25 adopted”, and “CI never green”

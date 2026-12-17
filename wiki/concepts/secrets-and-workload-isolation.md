@@ -3,7 +3,7 @@ name: Secrets and Workload Isolation
 type: concept
 tags: [frontier, security, secrets, sandbox, supply-chain, governance]
 date: 2026-09-27
-updated: 2026-12-16
+updated: 2026-12-17
 status: adopted
 sources: [source-frontier-repo-audit-2026, source-architecture-paper]
 ---
@@ -65,6 +65,16 @@ objects. See [[user-identity-and-profiles]] for identity, [[security-and-pqc]] f
 > verified gVisor `runsc` host smoke/CI job; macOS degradation reports honestly.
 > See [[secret-rotation-runbook]], [[security-and-pqc]], and
 > [[post-quantum-cryptography-guide]].
+>
+> ⚑ **2026-12-17 cross-platform update:** gVisor `runsc` is Linux-only, so
+> macOS and Windows hosts run the same Compose stack inside a Linux VM
+> (Lima/Colima on macOS; dedicated WSL2 on Windows) with Docker Engine +
+> `runsc`. Docker Desktop direct is explicit development `runc` fallback only
+> and has no gVisor boundary. `scripts/sandbox-host-check.sh` checks runtime
+> advertisement/remediation and optional hardened smoke; the macOS Lima VM and
+> host fallback were verified, while Windows/WSL2 awaits Windows-user
+> validation/reports. See [[cross-platform-sandbox-hosts]] and
+> `docs/local-deployment.md#cross-platform-hosts-macos--windows`.
 
 ## The workload rail
 

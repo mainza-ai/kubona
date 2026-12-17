@@ -2,7 +2,7 @@
 type: concept
 name: Key Risks & Mitigations
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [risks, kubona, governance]
 sources: [source-gap-analysis-plan, source-frontier-repo-audit-2026, source-lean-4-36-release-2026-11-29]
 status: adopted
@@ -74,6 +74,7 @@ project evolves.
 | **Archived 4.34.1 comparator misses security/performance fixes** | 4.36 migration (L1–L8); keep 4.34.1 only as a tested fallback ([[lean-4-36-migration-audit-2026-11-29]]) | Planned |
 | **Lean 4.36 corpus incompatibility (405/405, 0 exclusions)** | 18 patches landed; build the OAI solutions before L6 | Active |
 | **`bwrap` cannot run under the hardened Docker profile** | Two-stage export replay in a read-only/no-network/cap-drop container, or a Linux userns host/CI (Q-137) | Active design |
+| **macOS/Windows Docker Desktop cannot run gVisor `runsc` natively** | [[cross-platform-sandbox-hosts]]: run the Compose stack in a Linux VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker Engine + `runsc`; `scripts/sandbox-host-check.sh` verifies host runtime/remediation + hardened smoke. Docker Desktop direct `runc` fallback is explicit development-only, honestly labelled, and never production isolation | **Mitigated by VM host profile (2026-12-17); Windows/WSL2 live validation pending community reports** |
 | **Lean Beam probes are not an OS sandbox** | Assistant sidecar only; never the verification boundary (Q-138) | Active design |
 | **Default toolchain switched before corpus/comparator acceptance** | Keep 4.34.1 default; gate L6 on 405/405 + `--paranoid` + rollback (Q-136/Q-140) | Planned |
 | **Dependabot `GHSA-w8v5-vhqr-4h9v` / CVE-2025-69872 (diskcache ≤ 5.6.3 pickle deserialization)**: transitive dependency of `qldpc` 0.4.1; no patched release exists and the cache directory is local to the bridge container | Threat requires an attacker with write access to the cache directory (already inside the workload boundary); no untrusted cache input is accepted and the bridge runs read-only with dropped caps. Dismissed as `tolerable_risk` with this rationale; re-check when `qldpc`/`diskcache` publish a fixed release | Tolerated, tracked (2026-11-25) |

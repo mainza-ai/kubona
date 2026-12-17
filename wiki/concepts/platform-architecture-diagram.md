@@ -2,7 +2,7 @@
 type: concept
 tags: [architecture, diagram, implementation, tripartite]
 date: 2026-10-12
-updated: 2026-12-16
+updated: 2026-12-17
 status: living
 sources: [source-frontier-repo-audit-2026]
 ---
@@ -23,6 +23,12 @@ sources: [source-frontier-repo-audit-2026]
 > E2E `49883522461` are green at `994ebf84`. The Mermaid/ASCII diagram below is
 > the **2026-11-29** snapshot with current labels updated and retained for
 > history; use this block and `docs/repo-counts.md` for current counts.
+> **Cross-platform sandbox note (2026-12-17):** `sandboxd` still runs Linux
+> runner images under gVisor `runsc`; macOS/Windows hosts run the same Compose
+> stack in a Linux VM (Lima/Colima on macOS, WSL2 on Windows). Docker Desktop
+> direct is explicit development `runc` fallback only, with no gVisor kernel
+> boundary. See [[cross-platform-sandbox-hosts]] and
+> `docs/local-deployment.md#cross-platform-hosts-macos--windows`.
 >
 > Earlier snapshots: `1fd130fd`/`8efa2330`/`90464f72` (2026-12-16 PQC passes),
 > `0e19192a` (2026-11-29, schema 22, 179 routes),

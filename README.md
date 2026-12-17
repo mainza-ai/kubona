@@ -62,7 +62,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 
 - **Executive Presentation Deck (PDF):** [`assets/misc/Kubona_Quantum_AI_Discovery_Platform.pdf`](assets/misc/Kubona_Quantum_AI_Discovery_Platform.pdf)
 - **Living Blueprint & Audit Trail:** [`wiki/overview.md`](wiki/overview.md) · [`wiki/roadmap.md`](wiki/roadmap.md) · [`docs/repo-counts.md`](docs/repo-counts.md)
-- **Operator documentation:** [`docs/README.md`](docs/README.md) · [`docs/local-deployment.md`](docs/local-deployment.md) · [`docs/crypto/PQC_GUIDE.md`](docs/crypto/PQC_GUIDE.md) · [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md) · [`docs/ibm-hardware-readiness.md`](docs/ibm-hardware-readiness.md) · [`docs/autonomous-missions-and-alien-sampler.md`](docs/autonomous-missions-and-alien-sampler.md) · [`docs/backup-restore.md`](docs/backup-restore.md) · [`docs/release.md`](docs/release.md)
+- **Operator documentation:** [`docs/README.md`](docs/README.md) · [`docs/local-deployment.md`](docs/local-deployment.md) · [`docs/testing.md`](docs/testing.md) · [`docs/crypto/PQC_GUIDE.md`](docs/crypto/PQC_GUIDE.md) · [`docs/crypto/CRYPTO_POLICY.md`](docs/crypto/CRYPTO_POLICY.md) · [`docs/ibm-hardware-readiness.md`](docs/ibm-hardware-readiness.md) · [`docs/autonomous-missions-and-alien-sampler.md`](docs/autonomous-missions-and-alien-sampler.md) · [`docs/backup-restore.md`](docs/backup-restore.md) · [`docs/release.md`](docs/release.md)
 
 ---
 
@@ -116,7 +116,7 @@ It pairs a sovereign Go orchestrator and hash-chained SQLite WAL provenance ledg
 
 - **9-Server MCP Surface (69 Tools; Unified `stdio` + Standard Streamable HTTP `/mcp`):** Dedicated Model Context Protocol servers (`execution`, `compiler`, `cost`, `provenance`, `control`, `science`, `world`, `crypto_audit`, and default-off read-only `literature`) exposed over standard MCP Streamable HTTP (`http://127.0.0.1:8123/mcp?profile=science|read-only|governance|ops|world|all`), unified `stdio` (`python -m kubona.run serve-mcp`), and legacy `/rpc` (including X25519+ML-KEM hybrid envelopes). Ships with server `instructions`, read-only MCP Resources (`kubona://skills`, `kubona://skills/{name}`, `kubona://contracts/error-catalog`, `kubona://contracts/mcp-catalog`, `kubona://contracts/experiment-kinds`, `kubona://contracts/rate-cards`), and 5 guided MCP Prompts.
 - **External AI Agent Skills & Runtime Discovery:** A modular 6-skill suite under [`skills/`](skills/) (`kubona` router, `kubona-connect`, `kubona-experiments`, `kubona-governance`, `kubona-research`, `kubona-ops`) verified in CI by `scripts/skill-lint.py --strict`, installable into Claude Code / Cursor / Codex / Antigravity via `scripts/install-skills.sh <host>`, and paired with `python -m kubona.run mcp-config` plus live `kubonad` discovery endpoints (`GET /api/openapi.json`, `GET /api/capabilities`, `GET /api/research/capabilities`, `GET /.well-known/agent.json`, `GET /llms.txt`).
-- **Go + Rust + Python Execution Stack:** Go orchestrator (`kubonad`), hardened Rust native `qir-core` (OpenQASM 2/3 to QIR LLVM IR lowering with bounded input/register limits and `pi`/`sdg`/`tdg` support) and `ifc-core` (information-flow confidentiality lattice), and rootless Docker/`runsc` execution sandboxes.
+- **Go + Rust + Python Execution Stack:** Go orchestrator (`kubonad`), hardened Rust native `qir-core` (OpenQASM 2/3 to QIR LLVM IR lowering with bounded input/register limits and `pi`/`sdg`/`tdg` support) and `ifc-core` (information-flow confidentiality lattice), and Linux-container execution sandboxes isolated with rootless Docker + gVisor `runsc` (on macOS/Windows, run the Compose stack in a Linux VM such as Lima/Colima or WSL2).
 
 ### 5. The Sovereign Observatory Console
 
@@ -178,7 +178,7 @@ All 25 `experiment-result-v1` kinds execute through the governed Go job rail; th
 | [`platform/kubona/`](platform/kubona/) | **Python Runtime, QEM, ML, Sampler & MCP** | Frontier QEM engine (`mitigation/`: Givens/LUCJ/Z₂ tapering, ISA-RZ CDR/`vnCDR`, `VD`+`M3`, `EV`+`M3`, `M3`, `NoiseLearnerV3` `PEA`/`PEC`, `SQD`, `QSE`, 1/2-RDM purification, Power Gate), **9 MCP servers (69 tools**; unified `stdio` + Streamable HTTP `/mcp` with profiles, Resources & Prompts: `execution`, `compiler`, `cost`, `provenance`, `control`, `science`, `world`, `crypto_audit`, `literature`), per-tenant Experiment Atoms & $F_\beta$ Alien Sampler (`sampler/`), pure-NumPy ML Self-Reliance Spine (`ml/`), and sandboxed Lean 4.36 prover service (`mission/lean_prover.py`). |
 | [`platform/console/`](platform/console/) | **Sovereign Console (`:3000`)** | Next.js operator workbench with Spatial Canvas (3D Observatory), Results Studio, Experiment & Discovery Lab (`Cmd+E`), Epistemic Tribunal, Flight Recorder, and WebCrypto Ed25519 signing. |
 | [`platform/contracts/`](platform/contracts/) | **Shared Contracts** | JSON schemas (`experiment-result-v1`, OpenAPI, console contract inventory), error catalog, rate cards, and device calibration profiles. |
-| [`wiki/`](wiki/) | **Blueprint Wiki** | 210 cross-linked design, entity, and audit pages validated in CI by `scripts/wiki-lint.py --strict`. |
+| [`wiki/`](wiki/) | **Blueprint Wiki** | 211 cross-linked design, entity, and audit pages validated in CI by `scripts/wiki-lint.py --strict`. |
 
 ---
 
@@ -189,6 +189,8 @@ All 25 `experiment-result-v1` kinds execute through the governed Go job rail; th
 **Current SDK rails:** Qiskit **2.6.2**, Qiskit Aer **0.18.4**, PennyLane **0.45.1**, Node **24 LTS**, React 19.3.1 / Next 16.4.6, Go **1.27.5**, Rust edition **2024**, Python **3.11.18**, and Lean **4.34.1** as the production default with **4.36.0** opt-in. The hardened autoresearch runner is `kubona-quantum-runner:1.2.0` (Qiskit 2.6.2). The full inventory, measured blockers (TypeScript 7, ESLint 10, pnpm 12, Python 3.15, quimb 1.16), and upgrade plan are in [`wiki/concepts/framework-sdk-audit-2026-11-30.md`](wiki/concepts/framework-sdk-audit-2026-11-30.md) and [`wiki/concepts/framework-sdk-modernisation-plan-2026-11-30.md`](wiki/concepts/framework-sdk-modernisation-plan-2026-11-30.md).
 
 The production stack binds strictly to `127.0.0.1:8080` (API), `127.0.0.1:3000` (Console), and `127.0.0.1:8123` (MCP Streamable HTTP gateway), communicating with the Python bridge over an internal Unix Domain Socket volume.
+
+**Cross-platform sandbox host:** gVisor `runsc` is Linux-only, so the supported isolation profile runs this Compose stack inside a Linux VM: **Lima/Colima** on macOS and a dedicated **WSL2** Linux distribution on Windows, each with Docker Engine + Compose + `runsc`. Docker Desktop direct use without a Linux VM with `runsc` is an explicit development fallback only (`runc`, no gVisor kernel boundary). Check a host or VM with `scripts/sandbox-host-check.sh --smoke`; the Windows/WSL2 path is documented for community validation and issues are welcome. See [`docs/local-deployment.md`](docs/local-deployment.md#cross-platform-hosts-macos--windows).
 
 ```bash
 # 1. Configure environment & keys
@@ -286,7 +288,11 @@ cargo test --manifest-path platform/crates/qir-core/Cargo.toml
 cargo test --manifest-path platform/crates/ifc-core/Cargo.toml
 
 # Python runtime, bridge, frontier QEM Heron stress suite, DMRG, and scientific solvers
+# (full serial run includes exhaustive paper-scale slices; see docs/testing.md)
 (cd platform && uv sync --locked --extra dev --extra qiskit --extra chemistry --extra qec && .venv/bin/python -m pytest bridge/ tests/)
+
+# Fast lane (same exclusion as CI; skips exhaustive test_codesign_slice*.py slow shards)
+(cd platform && KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest -q -rs --ignore-glob='*/test_codesign_slice*.py' --durations=20)
 
 # Peer-reviewed end-to-end simulator pre-flight ($0.00 / zero QPU spend)
 python3 scripts/run_peer_reviewed_experiment.py --mode simulator --mitigation cdr --ansatz givens --report-out /tmp/sim_preflight.json
@@ -307,6 +313,12 @@ bash scripts/perf-gate.sh
 # Strict wiki blueprint lint
 python3 scripts/wiki-lint.py --strict
 ```
+
+> **Slow Python tail:** `test_codesign_slice*.py` files are intentionally
+> exhaustive pure-Python simulations; CI runs them in path-based slow shards
+> (`python-slow-a`…`python-slow-e`) and slice 60 in nightly. Local `pytest tests/`
+> runs them serially and can take tens of minutes; a long quiet test is not a
+> hang. See [`docs/testing.md`](docs/testing.md).
 
 ### Hardware evidence status (2026-11-28)
 

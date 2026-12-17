@@ -185,11 +185,17 @@ same Docker Compose stack inside a Linux VM:
   rely on Docker Desktop's managed engine picking up a custom runtime in a user
   WSL distro (unsupported; see
   <https://github.com/docker/desktop-feedback/issues/364>).
+  **Validation status:** the WSL2 path is documented from the Linux VM
+  requirements and has not been live-tested on Windows in this tree yet.
+  Windows users are expected to exercise it and report issues or fixes via
+  GitHub issues/PRs; until then treat it as supported-by-design, not yet
+  verified on Windows.
 - **Docker Desktop on macOS/Windows without a Linux VM with runsc:** explicit
   development fallback only (`KUBONA_SANDBOX_RUNTIME=runc` +
   `KUBONA_SANDBOX_ALLOW_RUNC=1`); the runner remains read-only / network-none /
   cap-drop / seccomp-confined, but there is no gVisor kernel boundary. Never
   present that as production isolation.
+
 Check any host or VM before starting the sandbox profile:
 
 ```bash
@@ -198,10 +204,16 @@ scripts/sandbox-host-check.sh --smoke         # + hardened --network none smoke
 scripts/sandbox-host-check.sh --mode runc --smoke  # explicit dev fallback check
 ```
 
-- **Apple `container` / Containerization** (macOS 26+, Apple Silicon) runs
-  each OCI container in a lightweight VM, but has its own CLI/API rather than a
-  Docker Engine socket/Compose engine; it is a candidate future `sandboxd`
-  backend, not a drop-in today.
+`scripts/gvisor-host-smoke.sh` additionally exercises the real `sandboxd`
+`/health` and `/v1/run` rail under `runsc` (the CI `gvisor-host-smoke` job).
+
+**Future backend option:** Apple `container` / Containerization (macOS 26+,
+Apple Silicon) runs each OCI container in a lightweight VM, but has its own
+CLI/API rather than a Docker Engine socket/Compose engine; it is a candidate
+future `sandboxd` backend, not a drop-in today.
+
+See [testing.md](testing.md) for the Python fast lane, slow paper-scale
+shards, and expected runtimes of exhaustive tests.
 
 ### Local reset and isolated E2E
 

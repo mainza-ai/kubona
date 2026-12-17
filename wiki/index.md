@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (210 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (211 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -28,7 +28,7 @@ arrives, place it here first and it will find its page.
 | Layer | What belongs | Pages | Decidedness |
 |---|---|---|---|
 | **L0 · Method** | How Kubona is allowed to *know* and *claim*: evidence classes, anchors, credibility, ontology | [[quantum-advantage-realism]], [[evaluation-and-benchmarks]], [[provenance-and-reproducibility]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]], [[fidelity-accounting]], [[forensic-audit-2026]], [[mathematical-physics-anchors]], [[formal-proof-verification-lean-comparator]], [[epistemic-continuum-and-ontology]], [[quantum-triage-engine]] | mostly `adopted` with mathematical grounding |
-| **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[post-quantum-cryptography-guide]], [[secrets-and-workload-isolation]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
+| **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[post-quantum-cryptography-guide]], [[secrets-and-workload-isolation]], [[cross-platform-sandbox-hosts]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
 | **L2 · Compute** | Compilation, providers, mitigation, the machine itself | [[qir-mlir-compilation]], [[agentic-qir-compilation]], [[protocol-strategy]], [[mcp-and-context-flooding]], [[nisq-and-hybrid-orchestration]], [[error-mitigation]], [[hardware-validation-r2-2026-11-25]], [[ibm-heron-hardware-readiness-2026-12-14]], [[circuit-cutting]], [[vqa-vqe]], [[barren-plateau]] + provider entities, [[qiskit-mcp-servers]], [[early-fault-tolerant-quantum-and-subspace-methods]], [[divstep-packing]], [[circuit-codesign-production-readiness]], [[circuit-codesign-followups]], [[circuit-codesign-implementation-plan]] | `adopted` mechanisms, `tracked` vendors, dual-model register allocation |
 | **L3 · Research** | Autonomy that compounds: search, meta-search, packs, the discovery loop, memory | [[science-discovery]], [[autonomous-qec-discovery-and-lab-infrastructure]], [[karpathy-autoresearch]], [[meta-search-and-self-evolution]], [[five-ring-research-loop]], [[multi-agent-research-collective]], [[quantum-domain-packs]], [[agentic-memory-and-observability]], [[autonomous-ansatz-optimization]], [[differentiable-quantum-stack]], [[autonomous-mathematical-discovery]], [[frontier-benchmark-saturation]], [[epistemic-information-lifecycle-and-memory]], [[autonomous-manuscript-synthesis-and-peer-review]], [[publication-pipeline]], [[multimodal-mission-control-and-custom-agents]] | `adopted` core research mechanisms |
 | **L4 · Surface** | Where a human sees and limits the agent | [[ui-ux-vision]], [[copilot-drawer-layout-audit-2026-11-17]], [[agent-ux-control-plane]], [[workflows-and-agent-authoring]], [[confidentiality-lattice-provenance]], [[scientific-agentic-experience-triad]], [[frontend-backend-ui-ux-audit]], [[feedback-loops-and-notifications]], [[observatory-spatial-representation-layer]], [[runtime-honesty-and-commit-policy]] | `adopted` cognitive cockpit & AX triad |
@@ -74,12 +74,12 @@ Describes **how decided** something is — never how finished.
 | `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (210 pages = 49 entities · 138 concepts · 18 sources · 5 meta), 2026-12-16:**
-`settled` 6 · `adopted` 76 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
+**Census (211 pages = 49 entities · 139 concepts · 18 sources · 5 meta), 2026-12-17:**
+`settled` 6 · `adopted` 77 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
 `reference` 12 · `source` 18 · `living` 10 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
-census shows 0. Six `settled` against 76
+census shows 0. Six `settled` against 77
 `adopted` keeps the honest reading: the load-bearing constraints are **chosen**, everything
 else remains **understood**. `settled` stays small by rule — each entry needed test
 enforcement plus dependents ([[overview]] §Settled constraints); new candidates must meet
@@ -87,7 +87,7 @@ the same bar.
 
 **Machine-checkable:** `python3 scripts/wiki-lint.py --strict` enforces this vocabulary, the
 canonical `sources` keys, link and index integrity, and the no-`dev-docs`-anchors rule.
-Run it after any batch edit; clean (`210 pages`) on 2026-12-16.
+Run it after any batch edit; clean (`211 pages`) on 2026-12-17.
 
 ## Taxonomy note (Q-03, closed 2026-10-10): no `claim` page type
 
@@ -179,7 +179,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[leanrea]] | aicodeking skill: REA results with no MCP server (router + traps + benchmark template) — method reference, never supply |
 | [[world-labs-atlas]] | World Labs: spatial intelligence world model, Marble 2 Beta API, sidecar generative lens for the Observatory |
 
-## Concepts (138 total across this table, Overview & meta, and the layer map)
+## Concepts (139 total across this table, Overview & meta, and the layer map)
 
 | Page | What it is |
 |---|---|
@@ -235,6 +235,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[agentic-memory-and-observability]] | Memory lifecycle (type, decay, consolidation) and the observability that makes agent claims checkable |
 | [[confidentiality-lattice-provenance]] | Labels that flow with data: information-flow control as part of the provenance record |
 | [[secrets-and-workload-isolation]] | Vault sidecar, scoped tokens, sandboxed workloads — and the credential incidents that taught us why |
+| [[cross-platform-sandbox-hosts]] | macOS/Windows Linux VM host profile (Lima/Colima, WSL2) with Docker + gVisor `runsc`; explicit `runc` dev fallback only, host-check script and validation status |
 | [[secret-rotation-runbook]] | Secret inventory, rotation order, and verification (procedure only, no values) (`adopted`) |
 | [[integration-topology-and-licence-discipline]] | Submodule / sidecar / blueprint / reference + licence rules; submodule is a shipping decision, not a compliment |
 | [[forensic-audit-2026]] | Comprehensive forensic code audit and empirical verification matrix across all 89 pages & platform tiers |

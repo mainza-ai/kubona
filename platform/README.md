@@ -4,7 +4,7 @@ Production-hardened, local-private foundation for quantum computing, AI-assisted
 
 - **Repository:** <https://github.com/mainza-ai/kubona> (public)
 - **Status:** early-stage (`v0`) local-private foundation; live generated counts are in [`../docs/repo-counts.md`](../docs/repo-counts.md) — do not hard-code numbers in prose.
-- **Operator docs:** [`../docs/README.md`](../docs/README.md), [`../docs/local-deployment.md`](../docs/local-deployment.md), [`../docs/crypto/PQC_GUIDE.md`](../docs/crypto/PQC_GUIDE.md), [`../docs/crypto/CRYPTO_POLICY.md`](../docs/crypto/CRYPTO_POLICY.md)
+- **Operator docs:** [`../docs/README.md`](../docs/README.md), [`../docs/local-deployment.md`](../docs/local-deployment.md), [`../docs/testing.md`](../docs/testing.md), [`../docs/crypto/PQC_GUIDE.md`](../docs/crypto/PQC_GUIDE.md), [`../docs/crypto/CRYPTO_POLICY.md`](../docs/crypto/CRYPTO_POLICY.md)
 - **Blueprint wiki:** [`../wiki/overview.md`](../wiki/overview.md), [`../wiki/roadmap.md`](../wiki/roadmap.md), [`../wiki/index.md`](../wiki/index.md)
 
 > Hosted CI is authoritative for a pushed commit. See `.github/workflows/ci.yml` and `console-e2e.yml`; run the same gates locally before landing changes.
@@ -65,6 +65,8 @@ scripts/local-deployment-check.sh
 
 Open `http://localhost:3000`. Production binds loopback only (`127.0.0.1:8080`, `:3000`, `:8123`); any remote exposure requires an operator TLS/hybrid proxy (`--profile tls-proxy`) or trusted tunnel. See [`docs/local-deployment.md`](../docs/local-deployment.md) for environment, OpenBao, backup, sandbox and rate-card details.
 
+**Sandbox isolation on macOS/Windows:** run Docker Engine + Compose + gVisor `runsc` inside a Linux VM (Lima/Colima on macOS; dedicated WSL2 on Windows), then run this Compose stack there. Check the host with `scripts/sandbox-host-check.sh --smoke`; Docker Desktop direct without a Linux VM with `runsc` is an explicit development `runc` fallback only (no gVisor kernel boundary). The WSL2 path awaits Windows-user validation and reports. See [`docs/local-deployment.md`](../docs/local-deployment.md#cross-platform-hosts-macos--windows) and [`wiki/concepts/cross-platform-sandbox-hosts.md`](../wiki/concepts/cross-platform-sandbox-hosts.md).
+
 ### Native development
 
 ```bash
@@ -76,6 +78,7 @@ uv sync --locked --extra dev --extra qiskit --extra chemistry --extra qec
 - `uv.lock` is the single resolved Python dependency set for local runs, CI, and images (`uv 0.13.10+`; CI pins Python 3.11).
 - Go: `cd platform/core && go test ./... -count=1`.
 - Console: `cd platform/console && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm lint && pnpm test` (browser: `pnpm test:browser`; runtime budget/coverage: `pnpm test:coverage`, Playwright).
+- Python: fast lane `KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest -q -rs --ignore-glob='*/test_codesign_slice*.py' --durations=20`; full serial `pytest tests/` includes exhaustive paper-scale slices and is slow by design. CI splits `test_codesign_slice*.py` across path-based slow shards (slice 60 nightly) — see [`../docs/testing.md`](../docs/testing.md).
 
 ## MCP and external agents
 

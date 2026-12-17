@@ -2,7 +2,7 @@
 type: concept
 name: Docker Desktop E2E close-out (2026-11-30)
 date: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-17
 tags: [audit, e2e, docker, research, autoresearch, manuscript, plan]
 sources: [source-architecture-paper]
 status: tracked
@@ -15,6 +15,13 @@ status: tracked
 > **1.2.0** (Qiskit 2.6.2) in the subsequent framework/SDK audit. See
 > [[framework-sdk-audit-2026-11-30]]. The 1.1.0 rows remain the historical
 > Docker Desktop audit trail.
+>
+> ⚑ **Cross-platform update (2026-12-17):** the `runc` fallback on direct
+> Docker Desktop still stands as an explicit development-only path, but the
+> supported macOS/Windows isolation profile now runs the same Compose stack in
+> a Linux VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker
+> Engine + gVisor `runsc`. See [[cross-platform-sandbox-hosts]] and
+> `scripts/sandbox-host-check.sh`.
 
 > **Scope.** Finish the end-to-end verification on Docker Desktop after the earlier
 > Colima run, with RAM-safe operation; investigate the research 52/54

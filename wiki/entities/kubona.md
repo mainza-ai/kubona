@@ -2,7 +2,7 @@
 type: entity
 name: Kubona
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [kubona, platform]
 sources: [source-gap-analysis-plan]
 status: adopted
@@ -43,6 +43,19 @@ reproducible results (see [[science-discovery]]) — unifying [[qiskit]], [[penn
 > execution items (see [[remaining-work]]); schema 32/counts in the dated blocks
 > below are historical snapshots. See
 > [[production-completion-and-live-audit-2026-12-13]].
+>
+> ⚑ **Cross-platform update (2026-12-17):** gVisor `runsc` is Linux-only; the
+> supported macOS/Windows isolation profile runs the Compose stack inside a
+> Linux VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker
+> Engine + `runsc`. Docker Desktop direct is explicit development `runc`
+> fallback only (no gVisor boundary); `scripts/sandbox-host-check.sh` checks
+> the host and optional hardened smoke. Verified in the macOS Lima VM and host
+> fallback; Windows/WSL2 awaits Windows-user validation/reports. See
+> [[cross-platform-sandbox-hosts]], `docs/local-deployment.md`, and
+> `docs/testing.md` for the path-based Python fast/slow lane split (wiki now
+> **211 pages**). Local `develop` is ahead of `994ebf84`; live `kubona-prod`
+> is rebuilt at the current local HEAD (above `709cc7fd`) and healthy; hosted
+> CI was not rerun for these local commits.
 
 ## Settled v1 Scope & Negative Scope Boundary (Ruling 2026-10-26, Q-01)
 

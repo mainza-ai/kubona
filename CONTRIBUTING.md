@@ -114,13 +114,22 @@ Pattern: `git diff --name-only` → one suite per touched area. A green `test:ch
 
 ```sh
 go test -race ./...                     # from platform/core
-platform/.venv/bin/pytest platform/tests/ -q
 KUBONA_STATE_DIR="$(mktemp -d)" platform/.venv/bin/python -m kubona.run doctor  # from platform
 pnpm --dir platform/console test && pnpm --dir platform/console build
 cargo test --lib -p kubona-qir-core     # from platform/crates/qir-core
+
+# Python fast lane (same path exclusion as CI; skips exhaustive paper-scale slices)
+(cd platform && KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest -q -rs --ignore-glob='*/test_codesign_slice*.py' --durations=20)
+
+# Full serial Python suite (includes exhaustive test_codesign_slice*.py;
+# expect tens of minutes on a fast host — a quiet test is not a hang)
+(cd platform && KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest -q tests/)
+
+# Paper-scale slice shards are split by path in CI (python-slow-a..e;
+# slice 60 runs nightly). See docs/testing.md before re-running them locally.
 ```
 
-Lane mapping to CI: `test:fast` ≈ `wiki-lint` + `secret-scan` jobs; `test:boundary` ≈ all jobs; the `canary-gate` job runs only when every suite job is green, so a red suite can never hide behind a green gate.
+Lane mapping to CI: `test:fast` ≈ `wiki-lint` + `secret-scan` jobs; `test:boundary` ≈ all jobs plus `platform/tests/test_ci_slice_coverage.py`'s path-based slow shards and nightly slice 60; the `canary-gate` job runs only when every suite job is green, so a red suite can never hide behind a green gate. **Slow-test rule:** prefer lazy `iter_ops()` in test simulations and `ops_digest()` for determinism; never weaken assertions or move coverage to speed a test. See [`docs/testing.md`](docs/testing.md).
 
 **Key Invariants:**
 - Python version matrix: local dev may run 3.12, but CI pins 3.11 — keep `requires-python` and syntax compatible with the older interpreter.

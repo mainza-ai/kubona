@@ -26,7 +26,8 @@ released, and verified — not the history of how it got there.
 
 | Page | Covers |
 |---|---|
-| [`local-deployment.md`](local-deployment.md) | Supported local-private deployment: Compose topology, `.env`, loopback bindings, UDS bridge, migrations, preflight, go-live checklist |
+| [`local-deployment.md`](local-deployment.md) | Supported local-private deployment: Compose topology, `.env`, loopback bindings, UDS bridge, migrations, preflight, go-live checklist, cross-platform (macOS/Windows) Linux VM sandbox host profile and `sandbox-host-check.sh` |
+| [`testing.md`](testing.md) | Test lanes and exhaustive suite behavior: fast lane vs path-based paper-scale slow shards, expected runtimes, `iter_ops()` guidance |
 | [`backup-restore.md`](backup-restore.md) | Ledger backup, verification, restore drills, scheduled `backup` profile, encryption posture/waiver |
 | [`crypto/PQC_GUIDE.md`](crypto/PQC_GUIDE.md) | World-usable post-quantum cryptography implementation guide: threat model, standards/algorithm matrix, migration playbook, testing/ops runbooks, templates, and Kubona lessons learned |
 | [`crypto/CRYPTO_POLICY.md`](crypto/CRYPTO_POLICY.md) | Adopted cryptographic policy: facades, hybrid TLS/envelopes, dual signatures, key custody, deprecation schedule |

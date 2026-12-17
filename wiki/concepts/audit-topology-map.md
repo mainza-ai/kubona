@@ -2,7 +2,7 @@
 type: concept
 name: Audit Topology & Live Verification Map
 date: 2026-10-21
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [architecture, diagram, deployment, verification, audit]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-llm-circuit-codesign-2026]
 status: living
@@ -23,6 +23,13 @@ status: living
 > Topology details below remain the 2026-10-29 verified snapshot; see
 > [[production-completion-and-live-audit-2026-12-13]] and
 > [[post-quantum-cryptography-guide]].
+>
+> ⚑ **Cross-platform sandbox note (2026-12-17):** the opt-in `sandbox` profile
+> needs a Linux host/VM advertising gVisor `runsc` (Lima/Colima Linux VM on
+> macOS; dedicated WSL2 distro on Windows). Docker Desktop direct is explicit
+> development `runc` fallback only and has no gVisor kernel boundary;
+> `scripts/sandbox-host-check.sh` reports runtime availability and OS-specific
+> remediation. See [[cross-platform-sandbox-hosts]].
 
 > **What this page is.** The deployment topology as *verified live* on
 > 2026-10-29 — which process listens where, which rail executes which
