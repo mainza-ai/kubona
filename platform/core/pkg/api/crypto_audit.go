@@ -64,10 +64,10 @@ type cryptoCBOMSummary struct {
 }
 
 type cryptoCBOMAsset struct {
-	Ref           string `json:"ref,omitempty"`
+	Ref           string `json:"ref"`
 	Name          string `json:"name"`
-	AssetType     string `json:"asset_type,omitempty"`
-	Primitive     string `json:"primitive,omitempty"`
+	AssetType     string `json:"asset_type"`
+	Primitive     string `json:"primitive"`
 	QuantumStatus string `json:"quantum_status"`
 }
 

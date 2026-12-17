@@ -119,6 +119,19 @@ func TestCryptoPolicyAndAuditReportsAPI(t *testing.T) {
 		policyResp.CBOM.QuantumStatus["quantum-vulnerable"] != 1 {
 		t.Fatalf("unexpected policy/CBOM response: %s", w.Body.String())
 	}
+	var policyWire struct {
+		CBOM struct {
+			Assets []map[string]any `json:"assets"`
+		} `json:"cbom"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &policyWire); err != nil || len(policyWire.CBOM.Assets) != 1 {
+		t.Fatalf("decode CBOM assets: %v / %s", err, w.Body.String())
+	}
+	for _, key := range []string{"ref", "name", "asset_type", "primitive", "quantum_status"} {
+		if _, present := policyWire.CBOM.Assets[0][key]; !present {
+			t.Errorf("CBOM asset omitted stable contract field %q: %s", key, w.Body.String())
+		}
+	}
 
 	// Reports require bearer auth.
 	req = httptest.NewRequest(http.MethodGet, "/api/crypto/audit/reports", nil)

@@ -165,6 +165,8 @@ var KnownEventTypes = map[string]bool{
 	"proposal_launched":                 true,
 	"python_spool_anchored":             true,
 	"qec_run_recorded":                  true,
+	"qec_run_record_failed":             true,
+	"qec_hook_error_detected":           true,
 	"session_created":                   true,
 	"session_deleted":                   true,
 	"session_imported":                  true,

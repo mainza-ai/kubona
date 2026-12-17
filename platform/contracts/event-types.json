@@ -1464,6 +1464,30 @@
         "execution_status"
       ]
     },
+    "qec_run_record_failed": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Failed to mirror a settled QEC job into the authoritative qec_runs store.",
+      "required": [
+        "job_id",
+        "run_id",
+        "error"
+      ]
+    },
+    "qec_hook_error_detected": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Settled qec_memory_sim/campaign_b result has circuit distance below the proved algebraic distance; schedule optimization recommended.",
+      "required": [
+        "job_id",
+        "run_id",
+        "d_proved",
+        "d_circ",
+        "warning"
+      ]
+    },
     "session_created": {
       "emitters": [
         "go"

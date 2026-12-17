@@ -420,10 +420,13 @@ export function ExperimentPanel({
     };
     const unsub = subscribeInvalidation(['jobs'], refresh);
     void refresh();
+    // Bounded polling fallback: SSE invalidation is the fast path, but a
+    // dropped stream event must never leave the result card stuck on RUNNING.
+    const poll = setInterval(() => { void refresh(); }, 1500);
     const timer = setTimeout(() => {
       if (alive) setError('The job is still queued; the server will refresh this card when it settles.');
     }, 120_000);
-    return () => { alive = false; unsub(); clearTimeout(timer); };
+    return () => { alive = false; unsub(); clearInterval(poll); clearTimeout(timer); };
   }, [watchJobId, sessionId]);
 
   const energy = num(job, 'energy');
