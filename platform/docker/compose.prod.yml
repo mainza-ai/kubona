@@ -223,6 +223,7 @@ services:
       # E-04: the sandboxd sidecar (profile sandbox) shares this socket; the
       # harness diagnostics report its real health, never a static claim.
       KUBONA_SANDBOX_SOCKET: /run/kubona-sandbox/sandbox.sock
+      KUBONA_SANDBOX_IMAGE: ${KUBONA_SANDBOX_IMAGE:-kubona-quantum-runner:1.2.0}
       KUBONA_SANDBOX_RUNTIME: ${KUBONA_SANDBOX_RUNTIME:-runsc}
       # C-F/R4 smoke: lower this to force a live .json.gz counts artifact.
       KUBONA_COUNTS_GZIP_THRESHOLD_BYTES: ${KUBONA_COUNTS_GZIP_THRESHOLD_BYTES:-}
@@ -337,6 +338,7 @@ services:
       - kubona-state:/home/kubona/.kubona
       - kubona-backups:/backups:ro
       - bridge-sock:/run/kubona
+      - sandbox-sock:/run/kubona-sandbox
     tmpfs:
       - /tmp:rw,nosuid,size=256m,mode=1777
     depends_on:
@@ -574,6 +576,10 @@ services:
       - "${KUBONA_SANDBOX_SCRATCH:-/tmp/kubona-sandboxd}"
       - "--max-concurrent"
       - "${KUBONA_SANDBOX_CONCURRENCY:-2}"
+    # The Docker socket is commonly root:root/root:docker; the broker runs as
+    # root with only CHOWN/DAC_OVERRIDE/FOWNER (same posture as the
+    # compose.sandbox.yml sandboxd override) and hands the UDS to uid 1000.
+    user: "0:0"
     init: true
     read_only: true
     cap_drop:
