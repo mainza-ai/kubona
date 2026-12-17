@@ -47,8 +47,8 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
       authBlocked ? Promise.resolve([] as AutoresearchLoop[]) : fetchAutoresearchLoops(sessionId || undefined),
       sessionId && !authBlocked ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
     ]);
-    setHarnesses(h.harnesses);
-    setRunner(h.docker_runner);
+    setHarnesses(Array.isArray(h?.harnesses) ? h.harnesses : []);
+    setRunner(h?.docker_runner ?? null);
     setLoops(l);
     setHarnessId((cur) => cur || h.harnesses[0]?.id || '');
     if (a) setAgentic({ enabled: a.agentic_enabled, locked: a.agentic_locked, stages: a.stages });
@@ -64,8 +64,8 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
       sessionId && !authBlocked ? fetchSessionAgentic(sessionId) : Promise.resolve(null),
     ]).then(([h, l, a]) => {
       if (!live) return;
-      setHarnesses(h.harnesses);
-      setRunner(h.docker_runner);
+      setHarnesses(Array.isArray(h?.harnesses) ? h.harnesses : []);
+      setRunner(h?.docker_runner ?? null);
       setLoops(l);
       setHarnessId((cur) => cur || h.harnesses[0]?.id || '');
       if (a) setAgentic({ enabled: a.agentic_enabled, locked: a.agentic_locked, stages: a.stages });

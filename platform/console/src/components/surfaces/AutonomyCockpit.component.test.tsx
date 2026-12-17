@@ -361,3 +361,36 @@ describe('AutonomyCockpit oversight-first layout (F-26)', () => {
     expect(JSON.parse(String(patch?.body))).toMatchObject({ spend_limit_usd: 42 });
   });
 });
+
+
+describe('AutonomyCockpit section tabs (all panels) in a real browser', () => {
+  it('renders each panel exactly once when switching to All panels', async () => {
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+    stubDaemon({
+      ...scenarioRoutes({ airGapped: true, reachable: true, ready: true }),
+      '/api/sessions/sess-1/autonomy': () => ok({ session_id: 'sess-1', policy: { stages: {}, agentic_enabled: true, agentic_locked: false, max_act_budget_usd: 1 } }),
+      '/api/sessions/sess-1/receipts': () => ok({ session_id: 'sess-1', receipts: [] }),
+      '/api/sessions/sess-1/autonomy/history': () => ok({ session_id: 'sess-1', entries: [] }),
+      '/api/obs/science': () => ok({}),
+      '/api/approvals': () => ok({ session_id: 'sess-1', pending: [], deferred: [], counts: { pending: 0, deferred: 0 } }),
+      '/api/tool-approvals': () => ok({ session_id: 'sess-1', pending: [], recent: [], counts: { pending: 0, approved: 0, denied: 0, used: 0, expired: 0 } }),
+      '/api/agentic': () => ok({ session_id: 'sess-1', agentic_enabled: true, agentic_locked: false, stages: {}, tool_permissions: {} }),
+      '/api/autoresearch/harnesses': () => ok({ harnesses: [], docker_runner: null }),
+      '/api/autoresearch/loops': () => ok({ loops: [] }),
+      '/api/events': () => ok({ events: [] }),
+      '/api/obligations/open': () => ok({ obligations: [] }),
+      '/api/capabilities': () => ok({ workflow_tools: [] }),
+      '/api/metasearch/proposals': () => ok({ proposals: [] }),
+    });
+    const screen = await renderCockpit();
+    await screen.getByRole('button', { name: 'All panels' }).click();
+    await expect.poll(() => screen.container.querySelectorAll('[aria-label="Autonomy governance"]').length).toBe(1);
+    expect(screen.container.querySelectorAll('[aria-label="Autoresearch loops"]').length).toBe(1);
+    expect(screen.container.querySelectorAll('[aria-label="Workflow planner"]').length).toBe(1);
+    expect(errors.some((e) => /same key|duplicate key/i.test(e))).toBe(false);
+    spy.mockRestore();
+  });
+});
