@@ -1,5 +1,5 @@
 {
-  "total": 348,
+  "total": 346,
   "files": {
     "platform/console/src/app/page.tsx": 2,
     "platform/console/src/components/CopilotDrawer.tsx": 2,
@@ -53,7 +53,7 @@
     "platform/console/src/components/widgets/QecReceiptWidget.tsx": 4,
     "platform/console/src/components/widgets/QemAblationWidget.tsx": 2,
     "platform/console/src/components/workbench/ConfirmCard.tsx": 3,
-    "platform/console/src/components/workbench/workbench-model.ts": 17,
+    "platform/console/src/components/workbench/workbench-model.ts": 15,
     "platform/console/src/lib/approvalPacket.ts": 1,
     "platform/console/src/lib/attention.ts": 3,
     "platform/console/src/lib/format-science.ts": 2,
