@@ -211,3 +211,27 @@ func TestPreflightRequiresEncryptionUnlessExplicitlyWaived(t *testing.T) {
 		t.Fatalf("explicitly waived plaintext backup failed preflight: exit %d", code)
 	}
 }
+
+func TestPreflightFailsOnUnreadableOrMalformedCBOM(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBONA_CBOM_PATH", filepath.Join(dir, "missing-cbom.cdx.json"))
+	if code := runPreflight([]string{
+		"--db", filepath.Join(dir, "fresh.db"),
+		"--backup-dir", filepath.Join(dir, "backups"),
+		"--rate-card=false",
+	}); code == 0 {
+		t.Fatal("preflight accepted an unreadable CBOM")
+	}
+	bad := filepath.Join(dir, "bad.cdx.json")
+	if err := os.WriteFile(bad, []byte(`{"bomFormat":"CycloneDX","specVersion":"1.7","components":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_CBOM_PATH", bad)
+	if code := runPreflight([]string{
+		"--db", filepath.Join(dir, "fresh.db"),
+		"--backup-dir", filepath.Join(dir, "backups"),
+		"--rate-card=false",
+	}); code == 0 {
+		t.Fatal("preflight accepted an empty CBOM component list")
+	}
+}

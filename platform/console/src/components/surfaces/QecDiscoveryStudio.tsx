@@ -1727,7 +1727,8 @@ export function QecDiscoveryStudio({
                     ? selected.d
                     : (matchedProvedRun?.d_proved ?? matchedProvedCode?.d ?? null);
                 const hookErrorDegraded =
-                  selected.dCirc != null && linkedDProved != null && selected.dCirc < linkedDProved;
+                  (selected.dCirc != null && linkedDProved != null && selected.dCirc < linkedDProved)
+                  || (typeof selected.result?.hook_error_warning === 'string' && selected.result.hook_error_warning.trim() !== '');
                 const milpRuntimeS = (() => {
                   try {
                     const res = typeof selected.job.result_json === 'string'
@@ -1790,7 +1791,9 @@ export function QecDiscoveryStudio({
                         className="flex flex-wrap items-center justify-between gap-2 rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-caption text-warning-ink"
                       >
                         <span>
-                          Hook-error degradation detected: circuit distance d_circ={selected.dCirc} &lt; proved algebraic distance d_proved={linkedDProved}. Schedule optimization (Campaign B) recommended.
+                          {typeof selected.result?.hook_error_warning === 'string' && selected.result.hook_error_warning.trim() !== ''
+                            ? selected.result.hook_error_warning
+                            : `Hook-error degradation detected: circuit distance d_circ=${selected.dCirc} < proved algebraic distance d_proved=${linkedDProved}. Schedule optimization (Campaign B) recommended.`}
                         </span>
                         <Button
                           size="compact"
@@ -1909,7 +1912,7 @@ export function QecDiscoveryStudio({
                 </div>
                 {(hwtResult.exact_matches ?? []).slice(0, 3).map((m) => (
                   <div key={m.run_id} className="text-muted">
-                    EXACT {m.run_id.slice(0, 10)} · LER {m.logical_error_rate.toFixed(4)} ({m.scientific_outcome})
+                    EXACT {m.run_id.slice(0, 10)} · LER {m.shots > 0 && typeof m.logical_error_rate === 'number' ? m.logical_error_rate.toFixed(4) : '—'} ({m.scientific_outcome})
                   </div>
                 ))}
                 {(hwtResult.near_matches ?? []).slice(0, 3).map((nm) => (

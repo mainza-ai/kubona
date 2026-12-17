@@ -73,3 +73,18 @@ def test_external_novelty_lookup_is_optional_and_never_claims_novelty(monkeypatc
     assert out["external_novelty"]["status"] == "checked"
     assert out["external_novelty"]["matches"][0]["id"] == "W1"
     assert out["novelty_status"] == "known"
+
+def test_known_fibonacci_sequence_has_no_irrelevant_catalog_matches():
+    out = discover_sequence_laws([1, 1, 2, 3, 5, 8, 13, 21, 34])
+    rec = next(c for c in out["candidates"] if c["kind"] == "linear_recurrence")
+    assert rec["catalog_matches"] == []
+    joined = " ".join(rec["catalog_matches"]).lower()
+    assert "quasipolynomial" not in joined
+    assert "unitary synthesis" not in joined
+
+
+def test_square_sequence_catalog_matches_are_relevance_filtered():
+    out = discover_sequence_laws([0, 1, 4, 9, 16, 25, 36, 49, 64], max_degree=3)
+    for cand in out["candidates"]:
+        for label in cand["catalog_matches"]:
+            assert any(term in label.lower() for term in ("square", "quadratic", "polynomial", "sequence", "recurrence")), label

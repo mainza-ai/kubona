@@ -37,7 +37,9 @@ describe('CSP nonce policy', () => {
     expect(csp).not.toContain('wss:');
     expect(csp).toContain("connect-src 'self' http: https:");
     expect(csp).toContain("object-src 'none'");
-    expect(csp).toContain("style-src 'self';");
+    expect(csp).toContain(
+      "style-src 'self' 'sha256-Os/plNdRwt5fPSMjT/VyFe4/HN6MbcmljepObqr28V0=';",
+    );
     expect(csp).not.toContain("style-src 'self' 'unsafe-inline'");
     expect(csp).toContain("style-src-attr 'unsafe-inline'");
   });

@@ -245,27 +245,80 @@ class ConjectureCandidate:
         }
 
 
-def _catalog_matches(law: str) -> list[str]:
+_CATALOG_TERM_HINTS: tuple[tuple[str, str], ...] = (
+    ("fibonacci", "fibonacci"),
+    ("lucas", "lucas"),
+    ("pell", "pell"),
+    ("jacobsthal", "jacobsthal"),
+    ("tribonacci", "tribonacci"),
+    ("catalan", "catalan"),
+    ("factorial", "factorial"),
+    ("square numbers", "square"),
+    ("cubic numbers", "cubic"),
+    ("triangular", "triangular"),
+    ("pentagonal", "pentagonal"),
+    ("tetrahedral", "tetrahedral"),
+    ("arithmetic progression", "arithmetic progression"),
+    ("geometric progression", "geometric progression"),
+    ("powers of 2", "powers of two"),
+    ("powers of 3", "powers of three"),
+)
+
+
+def _catalog_terms(law: str, known_as: str) -> list[str]:
+    """Derive narrow, relevance-bearing search terms for the local catalog.
+
+    Generic words like "sequence"/"polynomial"/"recurrence" match hundreds of
+    unrelated OpenAI Math families, so a known Fibonacci law previously
+    returned papers on arithmetic progressions and unitary synthesis. Only a
+    specific family name from the known-law label (or an explicit n^2/n^3
+    shape) may be searched; known laws with no catalog-relevant keyword return
+    no speculative matches.
+    """
+    lowered = (known_as or "").lower()
+    terms: list[str] = []
+    if lowered:
+        for needle, term in _CATALOG_TERM_HINTS:
+            if needle in lowered and term not in terms:
+                terms.append(term)
+    if not terms and not lowered:
+        if "n^3" in law:
+            terms.append("cubic")
+        elif "n^2" in law:
+            terms.extend(["quadratic", "square"])
+    return terms
+
+
+def _catalog_matches(law: str, known_as: str = "") -> list[str]:
     try:
         from kubona.science.math_catalog import MathCatalog
+        terms = _catalog_terms(law, known_as)
+        if not terms:
+            return []
         catalog = MathCatalog()
-        terms = ["recurrence", "sequence", "polynomial", "Fibonacci"]
-        if "n^2" in law:
-            terms.append("quadratic")
         matches: list[str] = []
+        seen: set[str] = set()
         for term in terms:
-            for family in catalog.search(term)[:3]:
-                label = f"{family.family_id}: {family.title}"
-                if label not in matches:
-                    matches.append(label)
-        return matches[:6]
+            for family in catalog.search(term):
+                title_l = (family.title or "").lower()
+                tags_l = " ".join(str(t) for t in (family.quantum_tags or [])).lower()
+                if term not in title_l and term not in tags_l:
+                    continue
+                family_key = str(family.family_id)
+                if family_key in seen:
+                    continue
+                seen.add(family_key)
+                matches.append(f"{family.family_id}: {family.title}")
+                if len(matches) >= 6:
+                    return matches
+        return matches
     except Exception:
         return []
 
 
 def _novelty(law: str) -> tuple[str, str, list[str]]:
     known = KNOWN_LAWS.get(law, "")
-    return ("known" if known else "unclassified", known, _catalog_matches(law))
+    return ("known" if known else "unclassified", known, _catalog_matches(law, known))
 
 
 def _external_literature_matches(law: str, timeout: float = 5.0) -> dict[str, Any]:

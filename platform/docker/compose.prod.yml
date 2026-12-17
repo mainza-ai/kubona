@@ -312,6 +312,9 @@ services:
       # container does (it previously reported a false "no backup files").
       KUBONA_BACKUP_DIR: /backups
       # Tracked CBOM for the crypto posture panel / advisory audit API.
+      # Baked into the image from platform/contracts (Dockerfile.kubonad):
+      # never mount the host source file as a single-file bind, which goes
+      # dangling when the generator replaces it while the container runs.
       KUBONA_CBOM_PATH: ${KUBONA_CBOM_PATH:-/contracts/kubona-cbom.cdx.json}
       # Operator-run Lean comparator public key. Unset = attestation refused
       # (no kernel proof can be recorded). The private key never enters a
@@ -330,7 +333,6 @@ services:
       - kubona-state:/home/kubona/.kubona
       - kubona-backups:/backups:ro
       - bridge-sock:/run/kubona
-      - ../../scripts/cbom/kubona-cbom.cdx.json:/contracts/kubona-cbom.cdx.json:ro
     tmpfs:
       - /tmp
     depends_on:

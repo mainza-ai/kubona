@@ -163,6 +163,55 @@ func (m *Manager) CreateTenant(id, displayName string) (*Tenant, error) {
 	return t, nil
 }
 
+// validateAdminPubkeyHex validates a hex-encoded Ed25519 admin public key.
+func validateAdminPubkeyHex(pubkeyHex string) (string, error) {
+	pubkeyHex = strings.TrimSpace(pubkeyHex)
+	rawPub, err := hex.DecodeString(pubkeyHex)
+	if err != nil || len(rawPub) != kcrypto.Ed25519PublicKeySize {
+		return "", fmt.Errorf("invalid pubkey hex: expected %d-byte Ed25519 public key", kcrypto.Ed25519PublicKeySize)
+	}
+	return pubkeyHex, nil
+}
+
+// CreateTenantWithAdmin registers a lab tenant and its first admin public key
+// in one atomic INSERT. Bootstrap never leaves an orphan lab with an empty
+// admin key; rotation after creation still requires the current admin's
+// signed action through SetAdminKey.
+func (m *Manager) CreateTenantWithAdmin(id, displayName, adminPubkeyHex string) (*Tenant, error) {
+	if !validTenantID(id) {
+		return nil, fmt.Errorf("invalid tenant id %q", id)
+	}
+	adminPubkeyHex, err := validateAdminPubkeyHex(adminPubkeyHex)
+	if err != nil {
+		return nil, err
+	}
+	t := &Tenant{
+		ID:              id,
+		DisplayName:     displayName,
+		AdminPubkeyHex:  adminPubkeyHex,
+		AutonomyLevel:   LevelL1,
+		SpendCeilingUSD: DefaultCeilingUSD,
+		Status:          "active",
+		CreatedAt:       time.Now().UTC(),
+	}
+	ceilingMicro, cerr := money.FromUSD(t.SpendCeilingUSD)
+	if cerr != nil {
+		return nil, fmt.Errorf("tenant ceiling: %w", cerr)
+	}
+	_, err = m.ledger.DB().Exec(
+		`INSERT INTO tenants (id, display_name, admin_pubkey_hex, autonomy_level, spend_ceiling_micro_usd, spent_micro_usd, status, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+		t.ID, t.DisplayName, t.AdminPubkeyHex, t.AutonomyLevel, int64(ceilingMicro), t.Status, t.CreatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create tenant: %w", err)
+	}
+	m.ledger.AppendEvent(id, "tenant_created", t)
+	m.ledger.AppendEvent(id, "tenant_admin_bootstrapped", map[string]string{
+		"tenant_id": id, "admin_pubkey_hex": adminPubkeyHex, "admin_fp": Fingerprint(adminPubkeyHex),
+	})
+	return t, nil
+}
+
 // GetTenant loads a tenant by id.
 func (m *Manager) GetTenant(id string) (*Tenant, error) {
 	row := m.ledger.DB().QueryRow(
@@ -268,10 +317,9 @@ func (m *Manager) SetAdminKey(tenantID, newPubkeyHex string, action *AdminAction
 	if err != nil {
 		return nil, err
 	}
-	newPubkeyHex = strings.TrimSpace(newPubkeyHex)
-	rawPub, err := hex.DecodeString(newPubkeyHex)
-	if err != nil || len(rawPub) != kcrypto.Ed25519PublicKeySize {
-		return nil, fmt.Errorf("invalid pubkey hex: expected %d-byte Ed25519 public key", kcrypto.Ed25519PublicKeySize)
+	newPubkeyHex, err = validateAdminPubkeyHex(newPubkeyHex)
+	if err != nil {
+		return nil, err
 	}
 	if t.AdminPubkeyHex == "" {
 		// Bootstrap: atomic first-write-wins, sealed in the ledger.

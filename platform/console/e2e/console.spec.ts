@@ -33,16 +33,10 @@ async function ensureOperatorLoggedIn(
   const labId = `e2e-${Date.now().toString(36)}`;
   await page.getByLabel('New lab ID').fill(labId);
   await page.getByLabel('New lab display name').fill('E2E operator lab');
-  await page.getByLabel('New lab operator token').fill(token!);
   const labCreated = page.waitForResponse((response) => (
     response.url().endsWith('/api/tenants')
     && response.request().method() === 'POST'
     && response.status() === 201
-  ));
-  const adminRegistered = page.waitForResponse((response) => (
-    response.url().includes('/api/tenants/admin-key')
-    && response.request().method() === 'POST'
-    && response.status() === 200
   ));
   const autoLoggedIn = page.waitForResponse((response) => (
     response.url().endsWith('/api/auth/login')
@@ -50,8 +44,8 @@ async function ensureOperatorLoggedIn(
     && response.status() === 200
   ));
   await page.getByRole('button', { name: 'Create lab + register admin' }).click();
-  await labCreated;
-  await adminRegistered;
+  const createdBody = await (await labCreated).json() as { admin_pubkey_hex?: string };
+  expect(String(createdBody.admin_pubkey_hex || '')).toMatch(/^[0-9a-f]{64}$/);
   await autoLoggedIn;
 
   await expect(page.getByText(/Lab session/)).toBeVisible({ timeout: 15_000 });

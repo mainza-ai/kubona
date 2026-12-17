@@ -67,10 +67,9 @@ export function LabOpsPanel({ lab, onChanged }: { lab: Lab; onChanged: () => voi
 
   const [browserPub, setBrowserPub] = useState<string | null>(null);
   // First-run bootstrap is the one tenant write that cannot use a lab-admin
-  // session (none exists yet). The backend still requires the operator
-  // bearer on this route, and production must not bake that token into the
-  // bundle. The operator pastes it once; it is held only in component state.
-  const [bootstrapToken, setBootstrapToken] = useState('');
+  // session (none exists yet). The backend accepts an unauthenticated
+  // first-write-wins registration only while the lab has no admin key; no
+  // operator token or production break-glass flag is required.
   useEffect(() => {
     let active = true;
     peekSignerPubkeyHex().then((pub) => { if (active) setBrowserPub(pub); });
@@ -123,7 +122,7 @@ export function LabOpsPanel({ lab, onChanged }: { lab: Lab; onChanged: () => voi
         const signer = await getOrCreateSigner();
         setBrowserPub(signer.publicKeyHex);
         requestId = settlement.begin('bootstrap lab admin key');
-        const res = await registerTenantAdminKey(lab.id, signer.publicKeyHex, undefined, bootstrapToken);
+        const res = await registerTenantAdminKey(lab.id, signer.publicKeyHex);
         if (res === null) {
           settlement.unknown(requestId, 'backend unreachable — nothing changed');
           setNotice('backend unreachable — nothing changed.');
@@ -132,7 +131,6 @@ export function LabOpsPanel({ lab, onChanged }: { lab: Lab; onChanged: () => voi
           setNotice(`refused: ${res.error}`);
         } else {
           settlement.applied(requestId, 'lab admin key registered');
-          setBootstrapToken('');
           onChanged();
         }
       } catch (e) {
@@ -147,18 +145,6 @@ export function LabOpsPanel({ lab, onChanged }: { lab: Lab; onChanged: () => voi
         <p className="text-[12px] text-warning-ink">
           No admin registered for this lab — first write wins (bootstrap, sealed in the ledger).
         </p>
-        <label htmlFor={`lab-bootstrap-token-${lab.id}`} className="block text-[12px] text-muted">
-          Operator token (KUBONA_API_TOKEN; used once, not stored)
-        </label>
-        <input
-          id={`lab-bootstrap-token-${lab.id}`}
-          type="password"
-          value={bootstrapToken}
-          onChange={(e) => setBootstrapToken(e.target.value)}
-          aria-label="Operator token"
-          autoComplete="off"
-          className="w-full bg-field border border-border rounded-control-compact px-2 py-1 text-[12px] text-text font-mono"
-        />
         {!browserPub && (
           <p className="text-[12px] text-faint">
             No browser key yet. Creating one is an explicit action; it mints the
@@ -167,11 +153,11 @@ export function LabOpsPanel({ lab, onChanged }: { lab: Lab; onChanged: () => voi
         )}
         <button
           type="button"
-          disabled={busy !== null || !bootstrapToken.trim()}
+          disabled={busy !== null}
           onClick={() => {
             if (browserPub) {
               void run('bootstrap', () =>
-                registerTenantAdminKey(lab.id, browserPub, undefined, bootstrapToken).then((r) =>
+                registerTenantAdminKey(lab.id, browserPub).then((r) =>
                   r !== null && 'tenant' in r ? { ok: true as const } : r
                 )
               );

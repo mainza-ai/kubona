@@ -7,6 +7,14 @@
 // one-year value; includeSubDomains matches the single-origin console.
 export const HSTS_HEADER_VALUE = 'max-age=31536000; includeSubDomains';
 
+// Exact CSP hash for the static <style> block emitted by the bridge's
+// self-contained HTML5 manuscript reader (platform/bridge/manuscript_sections.py).
+// The reader is rendered in a srcDoc iframe that inherits this console CSP, so
+// style-src must allow this one immutable stylesheet by hash (never
+// 'unsafe-inline'). The hash is pinned cross-language by
+// platform/tests/test_manuscript_html_cosmetics.py.
+export const MANUSCRIPT_READER_STYLE_HASH = 'sha256-Os/plNdRwt5fPSMjT/VyFe4/HN6MbcmljepObqr28V0=';
+
 /**
  * Content-Security-Policy with a per-request script nonce.
  *
@@ -25,7 +33,7 @@ export function buildCsp(nonce: string): string {
     "default-src 'self'",
     `script-src 'self' 'nonce-${cleanNonce}' 'strict-dynamic'`,
     "worker-src 'self'",
-    "style-src 'self'",
+    `style-src 'self' '${MANUSCRIPT_READER_STYLE_HASH}'`,
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",

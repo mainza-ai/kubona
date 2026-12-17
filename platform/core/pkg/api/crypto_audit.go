@@ -52,14 +52,14 @@ type cryptoPolicyPack struct {
 
 type cryptoCBOMSummary struct {
 	Available         bool              `json:"available"`
-	Error             string            `json:"error,omitempty"`
-	BOMFormat         string            `json:"bom_format,omitempty"`
-	SpecVersion       string            `json:"spec_version,omitempty"`
-	SerialNumber      string            `json:"serial_number,omitempty"`
+	Error             string            `json:"error"`
+	BOMFormat         string            `json:"bom_format"`
+	SpecVersion       string            `json:"spec_version"`
+	SerialNumber      string            `json:"serial_number"`
 	ComponentCount    int               `json:"component_count"`
 	QuantumStatus     map[string]int    `json:"quantum_status"`
 	AssetTypes        map[string]int    `json:"asset_types"`
-	AlgorithmFamilies map[string]int    `json:"algorithm_families,omitempty"`
+	AlgorithmFamilies map[string]int    `json:"algorithm_families"`
 	Assets            []cryptoCBOMAsset `json:"assets"`
 }
 

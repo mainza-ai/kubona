@@ -314,3 +314,44 @@ func TestAdminActionDualSignatureVerifiedAndTamperRefused(t *testing.T) {
 		t.Fatal("tampered dual admin action must refuse")
 	}
 }
+
+func TestCreateTenantWithAdminIsAtomic(t *testing.T) {
+	m, cleanup := setupManager(t)
+	defer cleanup()
+
+	pub, _, _ := kcrypto.GenerateEd25519Key()
+	adminHex := pubHex(pub)
+
+	// Invalid key refuses before any tenant row is written.
+	if _, err := m.CreateTenantWithAdmin("lab-bad-key", "Bad Key Lab", "not-hex"); err == nil {
+		t.Fatal("invalid admin pubkey must be refused")
+	}
+	if _, err := m.GetTenant("lab-bad-key"); err == nil {
+		t.Fatal("failed atomic provisioning must leave no tenant row")
+	}
+
+	lab, err := m.CreateTenantWithAdmin("lab-atomic", "Atomic Lab", adminHex)
+	if err != nil {
+		t.Fatalf("atomic create: %v", err)
+	}
+	if lab.AdminPubkeyHex != adminHex {
+		t.Fatalf("admin key not stored atomically: %+v", lab)
+	}
+	stored, err := m.GetTenant("lab-atomic")
+	if err != nil || stored.AdminPubkeyHex != adminHex {
+		t.Fatalf("stored tenant missing admin key: %+v err=%v", stored, err)
+	}
+	// First write wins: a second bootstrap cannot overwrite the admin key.
+	other, _, _ := kcrypto.GenerateEd25519Key()
+	if _, err := m.SetAdminKey("lab-atomic", pubHex(other), nil); err != ErrAdminKeySet {
+		t.Fatalf("expected ErrAdminKeySet, got %v", err)
+	}
+	// Ledger carries both creation and bootstrap events.
+	var bootstrapEvents int
+	if err := m.ledger.DB().QueryRow(`SELECT COUNT(*) FROM ledger_events WHERE session_id = 'lab-atomic' AND event_type = 'tenant_admin_bootstrapped'`).Scan(&bootstrapEvents); err != nil {
+		t.Fatalf("query bootstrap events: %v", err)
+	}
+	if bootstrapEvents != 1 {
+		t.Fatalf("bootstrap ledger events = %d, want 1", bootstrapEvents)
+	}
+}

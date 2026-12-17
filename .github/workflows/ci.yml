@@ -480,6 +480,19 @@ jobs:
             curl -sf http://127.0.0.1:8080/api/ready && break || sleep 10
           done
           curl -sf http://127.0.0.1:8080/api/ready
+      - name: Crypto policy CBOM contract is readable in the production stack
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          with urllib.request.urlopen("http://127.0.0.1:8080/api/crypto/policy", timeout=5) as r:
+              doc = json.load(r)
+          cbom = doc.get("cbom") or {}
+          assert cbom.get("available") is True, f"cbom unavailable: {cbom}"
+          assert int(cbom.get("component_count") or 0) > 0, f"empty cbom: {cbom}"
+          assert cbom.get("bom_format") == "CycloneDX", cbom
+          assert cbom.get("spec_version") == "1.7", cbom
+          print("CBOM contract ok:", cbom["component_count"], "assets")
+          PY
       - name: Deployment matches checked-out commit
         run: scripts/deploy-freshness.sh
       - name: Console serves + bridge answers gRPC

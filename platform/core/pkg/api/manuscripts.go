@@ -81,6 +81,7 @@ type manuscriptBridgeBuildMeta struct {
 type manuscriptRequest struct {
 	ManuscriptID      string            `json:"manuscript_id"`
 	Title             string            `json:"title,omitempty"`
+	SessionTitle      string            `json:"session_title,omitempty"`
 	Subtitle          string            `json:"subtitle,omitempty"`
 	DocumentType      string            `json:"document_type,omitempty"`
 	LayoutProfile     string            `json:"layout_profile,omitempty"`
@@ -473,6 +474,7 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 	req := manuscriptRequest{
 		ManuscriptID:      id,
 		Title:             strings.TrimSpace(body.Title),
+		SessionTitle:      s.sessionTitleFor(sessionID),
 		Subtitle:          strings.TrimSpace(body.Subtitle),
 		DocumentType:      strings.TrimSpace(body.DocumentType),
 		LayoutProfile:     layoutProfile,
@@ -1511,6 +1513,7 @@ func (s *Server) storedManuscriptRequest(ms *ledger.Manuscript, build bool) (man
 	return manuscriptRequest{
 		ManuscriptID:      ms.ID,
 		Title:             ms.Title,
+		SessionTitle:      s.sessionTitleFor(ms.SessionID),
 		Subtitle:          subtitle,
 		DocumentType:      docType,
 		LayoutProfile:     layoutProfile,
@@ -1565,6 +1568,20 @@ func inferManuscriptReviewTrack(campaignJSON, proofHash string, resolvedReceipts
 		return "empirical_simulation"
 	}
 	return ""
+}
+
+// sessionTitleFor supplies the campaign/session title to the manuscript
+// composer so multi-domain drafts are titled from the session rather than a
+// single target-molecule fallback.
+func (s *Server) sessionTitleFor(sessionID string) string {
+	if s == nil || s.sessionMgr == nil || strings.TrimSpace(sessionID) == "" {
+		return ""
+	}
+	sess, err := s.sessionMgr.GetSession(sessionID)
+	if err != nil || sess == nil {
+		return ""
+	}
+	return strings.TrimSpace(sess.Title)
 }
 
 func (s *Server) callManuscriptBridge(ctx context.Context, req manuscriptRequest) (*manuscriptBridgeResponse, map[string][]byte, error) {

@@ -152,7 +152,6 @@ describe('LabOpsPanel (U1-b) in a real browser', () => {
     const screen = await render(<LabOpsPanel lab={lab({ id: 'lab-new' })} onChanged={() => undefined} />);
     await expect.poll(() => textOf(screen)).toContain('No admin registered');
 
-    await screen.getByLabelText('Operator token').fill('test-token');
     const register = screen.getByRole('button', { name: /Register this browser key/ });
     await expect.poll(() => disabled(register)).toBe(false);
     await register.click();

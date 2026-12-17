@@ -16,7 +16,7 @@ Browser (:3000 console, loopback)
    │ HTTP/SSE (cookie session or explicit break-glass token; optional TLS proxy)
    ▼
 Go orchestrator `kubonad` (:8080, 127.0.0.1 default)
-   ├─ SQLite WAL ledger (schema 35: hash chain, dual signatures, Merkle transparency,
+   ├─ SQLite WAL ledger (schema 36: hash chain, dual signatures, Merkle transparency,
    │  at-rest envelope metadata, optional SLH-DSA checkpoint co-signatures)
    ├─ jobs/admission, cost governance, mandates, tenants/grants/UCAN, agents, A2A,
    │  research kernel, QEC/lab/mission rails, LLM/atlas provider boundary
@@ -93,7 +93,7 @@ Kubona mounts **9 reviewed MCP servers / 69 tools** (`contracts/mcp-catalog.json
 - Facade-only crypto: Go `core/pkg/crypto`, Python `kubona/crypto`, TypeScript `console/src/lib/crypto`; direct primitive imports outside facades fail CI.
 - Hybrid TLS 1.3 (`X25519MLKEM768`) with optional Caddy `tls-proxy`, Go/Python downgrade telemetry, and provider TLS capability matrix/probe.
 - Hybrid X25519+ML-KEM-768 envelopes for backups/artifacts/sensitive manuscript fields/experiment exports; legacy plaintext/`age` rows remain readable.
-- Dual Ed25519+ML-DSA-65 signatures with trust-anchored verification, schema-33 Merkle transparency log/checkpoints, external witness service, and SLH-DSA-SHA2-128s archival/release/checkpoint co-signatures (schema 35).
+- Dual Ed25519+ML-DSA-65 signatures with trust-anchored verification, schema-33 Merkle transparency log/checkpoints, external witness service, and SLH-DSA-SHA2-128s archival/release/checkpoint co-signatures (schema 36); schema 36 makes non-shot `qec_runs` LER/CI nullable.
 - Keyring lifecycle (`kubonad keyring`) with sealed `enc:v2` keys (0600), active/verify-only/revoked rotation, public-key cross-check.
 - Opaque owner-bound `kbt_` agent principals/tokens with per-principal rate and UTC-day budgets + audit; OAuth JWTs delegate to vetted PyJWT (legacy EdDSA) and jwskate (RFC 9964 ML-DSA-65) with dual-verify rollout.
 - Optional OpenBao profile for secrets and short-lived QPU provider credential leases; advisory deterministic crypto audit agent (`crypto_audit` MCP, CLI, API, Console panel).

@@ -1002,14 +1002,26 @@ export function ExperimentPanel({
             </div>
           )}
           {statusLabel === 'COMPLETED' && jobKind === 'qec_memory_sim' && typeof result?.ler === 'number' && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span>LER {result.ler.toFixed(4)}</span>
-              {typeof result.ci_low === 'number' && typeof result.ci_high === 'number' && (
-                <span>[{result.ci_low.toFixed(4)}, {result.ci_high.toFixed(4)}]</span>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span>LER {result.ler.toFixed(4)}</span>
+                {typeof result.ci_low === 'number' && typeof result.ci_high === 'number' && (
+                  <span>[{result.ci_low.toFixed(4)}, {result.ci_high.toFixed(4)}]</span>
+                )}
+                {result.d_circ != null && <span>· d_circ {String(result.d_circ)}</span>}
+                {result.linked_d_proved != null && <span>· d_proved {String(result.linked_d_proved)}</span>}
+                {typeof result.decoder_latency_us === 'number' && <span>· {result.decoder_latency_us.toFixed(1)} µs/shot</span>}
+                <Badge tone="neutral">{String(result.decoder ?? 'auto')}</Badge>
+              </div>
+              {typeof result.hook_error_warning === 'string' && result.hook_error_warning.trim() !== '' && (
+                <div
+                  role="alert"
+                  data-testid="qec-hook-error-warning"
+                  className="rounded-row border border-warning-edge bg-warning-wash px-2 py-1.5 text-warning-ink"
+                >
+                  {result.hook_error_warning}
+                </div>
               )}
-              {result.d_circ != null && <span>· d_circ {String(result.d_circ)}</span>}
-              {typeof result.decoder_latency_us === 'number' && <span>· {result.decoder_latency_us.toFixed(1)} µs/shot</span>}
-              <Badge tone="neutral">{String(result.decoder ?? 'auto')}</Badge>
             </div>
           )}
           {statusLabel === 'COMPLETED' && jobKind === 'qec_campaign_b' && result != null && (
@@ -1039,6 +1051,50 @@ export function ExperimentPanel({
               {typeof result.gamma === 'number' && <span>· γ={result.gamma.toFixed(2)}</span>}
             </div>
           )}
+          {statusLabel === 'COMPLETED' && (jobKind === 'vqe' || jobKind === 'qaoa') && result != null && (() => {
+            const opt = asRecord(result.optimizer);
+            const converged = result.converged === true;
+            const optimizerStatus = String(
+              result.optimizer_status ?? opt.status ?? (converged ? 'converged' : 'max_iterations'),
+            );
+            const budgetReached = result.optimizer_budget_reached === true
+              || (!converged && optimizerStatus !== 'converged');
+            const evaluations = typeof opt.evaluations === 'number' ? opt.evaluations : null;
+            const maxIterations = typeof opt.max_iterations === 'number' ? opt.max_iterations : null;
+            const evalsLabel = evaluations != null
+              ? `${evaluations}${maxIterations != null ? `/${maxIterations}` : ''} evals`
+              : null;
+            const zBelow = num(job, 'z_below_fci');
+            const fciDelta = delta != null ? `Δ ${delta.toFixed(3)} mHa` : null;
+            const ratio = num(job, 'approximation_ratio');
+            return (
+              <div data-testid="optimizer-convergence-status" className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={budgetReached ? 'warning' : 'success'}>
+                    Optimizer {budgetReached ? 'budget reached (max iterations)' : 'converged'}
+                  </Badge>
+                  {evalsLabel && <span className="text-muted">{evalsLabel}</span>}
+                  {jobKind === 'vqe' && (
+                    <span>
+                      {budgetReached ? 'stopped at optimizer budget; ' : 'optimizer converged; '}
+                      {claimable ? 'claimable chemical accuracy' : 'not claimable'}
+                      {fciDelta ? ` · ${fciDelta}` : ''}
+                    </span>
+                  )}
+                  {jobKind === 'qaoa' && (
+                    <span>
+                      ratio {ratio != null ? ratio.toFixed(4) : '—'} · {claimable ? 'claimable' : 'not claimable'}
+                    </span>
+                  )}
+                </div>
+                {jobKind === 'vqe' && zBelow != null && zBelow > 0 && (
+                  <div className="text-muted">
+                    Statistical below-FCI flag: no (raw energy sits {zBelow.toFixed(2)}σ below FCI, under the 3σ shot-noise threshold).
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {statusLabel === 'COMPLETED' && !['spin_chain', 'excited_state', 'reaction', 'conjecture', 'geometry_optimization', 'vqe_repeats', 'lattice_dynamics', 'qec_code_eval', 'qec_distance', 'qec_memory_sim', 'qec_campaign_b', 'qec_campaign_a', 'qec_magic_state_search'].includes(jobKind) && energy != null && <div>{jobKind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
           {statusLabel === 'COMPLETED' && cut != null && <div>classical optimum {cut}</div>}
           {statusLabel === 'FAILED' && <div className="text-danger-ink">failed — see job record</div>}

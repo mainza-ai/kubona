@@ -1269,6 +1269,10 @@ func (r *Runner) executeJob(j *Job) {
 		r.failJob(j, err.Error())
 		return
 	}
+	// Attach structured hook-error linkage before the result receipt signs the
+	// settled payload, so job API consumers and the Console card see the same
+	// d_circ < d_proved warning stored in qec_runs.notes.
+	resultData = r.enrichQecHookWarning(j, resultData)
 	// S6: bound persisted results. Bridge/sweep payloads are structured,
 	// so oversize blobs refuse (fail-closed, auditable) rather than
 	// truncate into unparseable JSON. Sandbox streams are bounded
@@ -1411,6 +1415,111 @@ func validateExperimentResultVersion(jobType string, resultData []byte) error {
 		return err
 	}
 	return nil
+}
+
+// enrichQecHookWarning adds linked_d_proved and hook_error_warning to a
+// settled qec_memory_sim / qec_campaign_b result when the circuit-level
+// distance is below the session's proved algebraic distance for the same code.
+// It runs before result signing and never mutates a malformed payload.
+func (r *Runner) enrichQecHookWarning(j *Job, resultData []byte) []byte {
+	if r == nil || r.ledger == nil || j == nil || len(resultData) == 0 {
+		return resultData
+	}
+	if j.JobType != "qec_memory_sim" && j.JobType != "qec_campaign_b" {
+		return resultData
+	}
+	var res map[string]any
+	if err := json.Unmarshal(resultData, &res); err != nil || res == nil {
+		return resultData
+	}
+	numField := func(m map[string]any, keys ...string) float64 {
+		for _, k := range keys {
+			if m == nil {
+				continue
+			}
+			if v, ok := m[k].(float64); ok {
+				return v
+			}
+		}
+		return 0
+	}
+	strField := func(m map[string]any, keys ...string) string {
+		for _, k := range keys {
+			if m == nil {
+				continue
+			}
+			if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	dCirc := int(numField(res, "d_circ"))
+	if dCirc <= 0 {
+		return resultData
+	}
+	if existing := strField(res, "hook_error_warning"); existing != "" {
+		return resultData
+	}
+	if raw := int(numField(res, "linked_d_proved", "d_proved")); raw > dCirc {
+		res["linked_d_proved"] = raw
+		res["hook_error_warning"] = fmt.Sprintf(
+			"hook_error_warning: circuit distance d_circ=%d < algebraic distance d_proved=%d; schedule optimization (Campaign B) recommended",
+			dCirc, raw,
+		)
+		if out, err := json.Marshal(res); err == nil {
+			return out
+		}
+		return resultData
+	}
+	codeHash := strField(res, "code_canonical_hash", "canonical_hash")
+	if codeHash == "" {
+		codeHash = strField(res, "code_name", "name")
+	}
+	family := strField(res, "code_family", "family")
+	codeN := int(numField(res, "code_n", "n"))
+	kVal := int(numField(res, "k"))
+	var params map[string]any
+	_ = json.Unmarshal(j.ParamsJSON, &params)
+	if family == "" {
+		family = strField(params, "family")
+	}
+	if family == "" {
+		family = j.JobType
+	}
+	if j.SessionID == "" {
+		return resultData
+	}
+	priorRuns, err := r.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: j.SessionID, Limit: 200})
+	if err != nil {
+		return resultData
+	}
+	dProved := 0
+	for _, pr := range priorRuns {
+		if pr.DProved <= 0 {
+			continue
+		}
+		sameHash := codeHash != "" && pr.CodeCanonicalHash == codeHash
+		sameShape := codeN > 0 && pr.N == codeN && pr.K == kVal &&
+			strings.EqualFold(strings.TrimSpace(pr.CodeFamily), strings.TrimSpace(family))
+		if sameHash || sameShape {
+			dProved = pr.DProved
+			break
+		}
+	}
+	if dProved <= dCirc {
+		return resultData
+	}
+	res["linked_d_proved"] = dProved
+	res["hook_error_warning"] = fmt.Sprintf(
+		"hook_error_warning: circuit distance d_circ=%d < algebraic distance d_proved=%d; schedule optimization (Campaign B) recommended",
+		dCirc, dProved,
+	)
+	out, err := json.Marshal(res)
+	if err != nil {
+		return resultData
+	}
+	return out
 }
 
 // recordSettledQecRun automatically mirrors every completed QEC job into the
@@ -1586,6 +1695,11 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 			runtimeS = ms / 1000.0
 		}
 	}
+	if runtimeS == 0 && j.CompletedAt != nil && !j.CreatedAt.IsZero() {
+		if elapsed := j.CompletedAt.Sub(j.CreatedAt).Seconds(); elapsed > 0 {
+			runtimeS = elapsed
+		}
+	}
 	codeN := int(numField(res, "code_n", "n"))
 	circuitQubits := int(numField(res, "circuit_qubits", "total_qubits"))
 	kVal := int(numField(res, "k"))
@@ -1625,8 +1739,8 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 			}
 		}
 	}
-	hookErrorWarning := ""
-	if dCirc > 0 && dProved > 0 && dCirc < dProved {
+	hookErrorWarning := strField(res, "hook_error_warning")
+	if hookErrorWarning == "" && dCirc > 0 && dProved > 0 && dCirc < dProved {
 		hookErrorWarning = fmt.Sprintf(
 			"hook_error_warning: circuit distance d_circ=%d < algebraic distance d_proved=%d; schedule optimization (Campaign B) recommended",
 			dCirc, dProved,

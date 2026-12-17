@@ -27,12 +27,12 @@ Ollama/LM Studio, backup, provenance) works offline.
 ```bash
 cp .env.example .env
 chmod 600 .env
-# Required for writes:
+# Writes use lab-admin session cookies or opaque kbt_ agent tokens.
+# Optional static bearer (only for legacy scripts / compose MCP calls):
 #   KUBONA_API_TOKEN=$(openssl rand -hex 32)
-#   # Explicit break-glass for compose MCP/service calls and legacy bearer clients
-#   # (prefer session login / opaque kbt_ tokens; remove once migrated):
-#   KUBONA_ALLOW_STATIC_API_TOKEN=1
-#   KUBONA_SECRET_KEY=$(openssl rand -hex 32)  # seals UI LLM keys, PQC key seed, secrets at rest
+#   KUBONA_ALLOW_STATIC_API_TOKEN=1   # explicit production break-glass; not needed for lab setup
+# Required sealing key (UI LLM keys, PQC key seed, secrets at rest):
+#   KUBONA_SECRET_KEY=$(openssl rand -hex 32)
 # Reviewer key (production refuses an ephemeral signer):
 cd platform/core && go run ./cmd/kubonad keygen
 # paste the printed KUBONA_REVIEWER_PRIVKEY_HEX=... into .env
@@ -51,7 +51,12 @@ the API token, secret sealing key, reviewer key, runtime rate card, encrypted
 backup recipient/freshness, optional OpenBao broker, optional sandbox sidecar,
 and single/multi-lab posture. It never returns secret values. The same panel
 hosts the **Crypto policy & advisory audit posture** view (tracked policy pack,
-CBOM breakdown, latest uploaded audit findings, signed-report status).
+CBOM breakdown, latest uploaded audit findings, signed-report status). The
+CycloneDX 1.7 CBOM is baked into the kubonad image from
+`platform/contracts/kubona-cbom.cdx.json`; `kubonad preflight` and
+`scripts/local-deployment-check.sh` fail closed if `/api/crypto/policy` reports
+CBOM unavailable or empty. Do not bind-mount the host source file over
+`/contracts/kubona-cbom.cdx.json`.
 
 `docker compose --env-file .env` is deliberate: the compose file lives under
 `platform/docker/`, so Compose's automatic `.env` lookup is not the repo root.
@@ -65,15 +70,23 @@ creation and chat are open without a sign-in prompt; `GET /api/access` reports
 dispatch, settings, mandates, and lab administration still require auth.
 Authenticated writes (LLM/quantum settings, mandates, rerun) need either:
 
-- **Console login:** open **Labs** → bootstrap the lab's admin key (first
-  write wins; the key stays in browser custody) → **Log in**. The Ed25519
-  session cookie then authorizes writes. This is the supported local flow;
-  no public token is baked into the console.
+- **Console login:** open **Labs** → **Create laboratory**. The lab row and
+  this browser's Ed25519 public key bind as first admin in one atomic
+  `POST /api/tenants` (optional `admin_pubkey_hex`), automatically signing in.
+  No operator token or `KUBONA_ALLOW_STATIC_API_TOKEN=1` break-glass flag is
+  required. Existing keyless labs (legacy/partial provisioning) can register
+  their first admin on the same browser-key button: `POST
+  /api/tenants/admin-key` permits unauthenticated first-write-wins only while
+  `admin_pubkey_hex` is empty, under the tenant limiter and a sealed ledger
+  event. Once an admin key exists, rotation requires bearer/session authority
+  plus the current admin's signed action envelope. The Ed25519 session cookie
+  then authorizes writes. No public token is baked into the console.
 - **API/agent:** production refuses the static `KUBONA_API_TOKEN` bearer unless
   `KUBONA_ALLOW_STATIC_API_TOKEN=1` is set as explicit break-glass; prefer a
   logged-in session cookie or opaque `kbt_` agent token. For legacy scripts,
   set the break-glass flag deliberately and send `Authorization: Bearer $KUBONA_API_TOKEN` (the token
-  from `.env`) on gated routes.
+  from `.env`) on gated routes. First-admin lab provisioning itself never
+  requires the static token.
 
 ### Calibration refresh (QPU)
 

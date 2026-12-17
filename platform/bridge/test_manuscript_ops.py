@@ -639,3 +639,25 @@ def test_brw01_abstract_ler_upper_bound_and_brw02_qec_pareto():
     assert "< 0.0008 (0/4000 logical errors, 95% CL)" in resp["abstract"], resp["abstract"]
     out = manuscript_figures._render_qec_code_pareto(rows)
     assert out is not None and out[0] == "fig_qec_code_pareto.png" and out[1].startswith(b"\x89PNG")
+
+def test_multi_domain_default_title_uses_session_title():
+    campaign = _campaign()
+    campaign["session_title"] = "Full-Stack Multi-Domain Campaign Title"
+    campaign["experiments"].append({
+        "job_id": "job-qec-1", "kind": "qec_distance", "measured": True,
+        "n": 72, "k": 12, "d": 6, "d_kind": "proved", "fom": 6.0,
+        "shots": 0, "code_name": "bravyi2024_bb_72_12_6",
+    })
+    req = _req(campaign=campaign, target_system="Hydrogen Molecule (H2)")
+    req.pop("title", None)
+    resp = manuscript_ops.run(req)
+    assert resp["ok"], resp
+    assert resp["title"] == "Full-Stack Multi-Domain Campaign Title"
+
+
+def test_single_domain_default_title_uses_target_when_title_omitted():
+    req = _req()
+    req.pop("title", None)
+    resp = manuscript_ops.run(req)
+    assert resp["ok"], resp
+    assert resp["title"].startswith("Measured results for ")

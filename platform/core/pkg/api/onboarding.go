@@ -22,8 +22,8 @@ type onboardingItem struct {
 	Label       string `json:"label"`
 	Status      string `json:"status"` // ok | warn | action_required
 	Detail      string `json:"detail"`
-	Remediation string `json:"remediation,omitempty"`
-	Docs        string `json:"docs,omitempty"`
+	Remediation string `json:"remediation"`
+	Docs        string `json:"docs"`
 }
 
 func envSet(name string) bool { return strings.TrimSpace(os.Getenv(name)) != "" }

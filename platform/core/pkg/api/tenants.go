@@ -86,6 +86,7 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID               string  `json:"id"`
 		DisplayName      string  `json:"display_name"`
+		AdminPubkeyHex   string  `json:"admin_pubkey_hex,omitempty"`
 		SpendCeilingUSD  float64 `json:"spend_ceiling_usd,omitempty"`
 		MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
 	}
@@ -113,7 +114,15 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	t, err := s.tenantMgr.CreateTenant(req.ID, req.DisplayName)
+	var t *tenants.Tenant
+	var err error
+	if strings.TrimSpace(req.AdminPubkeyHex) != "" {
+		// Atomic first-admin provision: the lab row and its admin key commit
+		// in one INSERT, so a failed bootstrap never leaves an orphan lab.
+		t, err = s.tenantMgr.CreateTenantWithAdmin(req.ID, req.DisplayName, req.AdminPubkeyHex)
+	} else {
+		t, err = s.tenantMgr.CreateTenant(req.ID, req.DisplayName)
+	}
 	if err != nil {
 		WriteAPIError(w, "bad_request", err.Error(), nil)
 		return
@@ -271,6 +280,23 @@ func (s *Server) handleTenantAdminKey(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteAPIError(w, "bad_request", "invalid request body", nil)
 		return
+	}
+	// First-admin bootstrap is the one unauthenticated case: no lab session
+	// can exist before an admin key is registered. It succeeds only while the
+	// tenant's admin_pubkey_hex is empty (SetAdminKey's atomic first-write-wins
+	// also enforces this). Rotating an already-registered key still requires
+	// operator bearer/session authority at the edge plus the current admin's
+	// signed action envelope.
+	existing, terr := s.tenantMgr.GetTenant(req.TenantID)
+	if terr != nil {
+		WriteAPIError(w, "forbidden", "tenant not found", nil)
+		return
+	}
+	if strings.TrimSpace(existing.AdminPubkeyHex) != "" {
+		if _, _, code := s.checkAuth(r); code != http.StatusOK {
+			s.writeBearerGateError(w, r, code)
+			return
+		}
 	}
 	var action *tenants.AdminAction
 	if req.Action != nil {

@@ -1075,15 +1075,19 @@ func (s *Server) registerRoutes() {
 	s.route("/api/tenants/", s.handleTenantByID)
 	// R4: spend-adjacent mutations sit behind the bearer rail as well as
 	// their own cryptographic envelopes. Tenant self-provisioning
-	// (POST /api/tenants) stays open by design — first SetAdminKey wins —
-	// but rate-limited against creation spam. Pure reads stay open.
+	// (POST /api/tenants, optionally with the first admin pubkey) stays open
+	// by design — atomic first-write-wins — but rate-limited against creation
+	// spam. Pure reads stay open.
 	s.route("/api/grants", s.handleUcanGrantsList)
 	s.route("/api/grants/register", s.requireBearer(s.handleGrantRegister))
 	s.route("/api/grants/revoke", s.requireBearer(s.handleGrantRevoke))
 	s.route("/api/tenant-grants", s.handleTenantGrantsList)
 	s.route("/api/tenant-grants/issue", s.requireBearer(s.handleTenantGrantIssue))
 	s.route("/api/tenant-grants/revoke", s.requireBearer(s.handleTenantGrantRevoke))
-	s.route("/api/tenants/admin-key", s.requireBearer(s.handleTenantAdminKey))
+	// First-admin bootstrap happens before any lab session exists; the
+	// handler allows anonymous only while the tenant admin key is empty
+	// (atomic first-write-wins) and enforces bearer/session for rotation.
+	s.route("/api/tenants/admin-key", s.handleTenantAdminKey)
 	s.route("/api/tenants/ceiling", s.requireBearer(s.handleTenantCeiling))
 	s.route("/api/tenants/refund", s.requireBearer(s.handleTenantRefund))
 	s.route("/api/tenants/autonomy", s.requireBearer(s.handleTenantAutonomy))

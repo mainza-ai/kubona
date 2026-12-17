@@ -158,6 +158,17 @@ function renderTypes(components, operations) {
 }
 
 const REQUEST_BODY_SCHEMAS = {
+  'POST /api/tenants': {
+    type: 'object',
+    properties: {
+      id: { type: 'string' },
+      display_name: { type: 'string' },
+      admin_pubkey_hex: { type: 'string' },
+      spend_ceiling_usd: { type: 'number' },
+      monthly_budget_usd: { type: 'number' },
+    },
+    required: ['id'],
+  },
   'POST /api/sessions': {
     type: 'object',
     properties: {

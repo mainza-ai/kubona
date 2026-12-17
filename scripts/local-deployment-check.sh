@@ -110,6 +110,18 @@ else
   fail=1
 fi
 
+if policy_json="$(curl -fsS --max-time 5 http://127.0.0.1:8080/api/crypto/policy 2>/dev/null)"; then
+  if printf '%s' "$policy_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); c=d.get("cbom") or {}; assert c.get("available") is True and int(c.get("component_count") or 0) > 0, f"cbom unavailable: {c}"'; then
+    echo "OK: crypto policy CBOM available"
+  else
+    echo "FAIL: /api/crypto/policy CBOM unavailable or empty" >&2
+    fail=1
+  fi
+else
+  echo "FAIL: /api/crypto/policy unreachable" >&2
+  fail=1
+fi
+
 if curl -fsS --max-time 10 http://127.0.0.1:3000/ >/dev/null; then
   echo "OK: console"
 else

@@ -30,6 +30,7 @@ func runPreflight(args []string) int {
 	maxAge := fs.Duration("max-backup-age", 26*time.Hour, "maximum backup age when checking a configured directory")
 	checkRate := fs.Bool("rate-card", true, "validate the configured/embedded rate card")
 	checkChain := fs.Bool("verify-chain", true, "verify the ledger hash chain")
+	checkCBOM := fs.Bool("check-cbom", true, "require the tracked CycloneDX 1.7 CBOM contract")
 	strict := fs.Bool("strict", false, "treat posture warnings (plaintext backups) as failures")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -68,6 +69,18 @@ func runPreflight(args []string) int {
 			}
 		} else {
 			report("rate card", true, fmt.Sprintf("source=%s version=%d", rates.Source(), rates.CardSnapshot().Version))
+		}
+	}
+
+	// CBOM contract gate: /api/crypto/policy always advertises the crypto
+	// posture, so a missing/stale CBOM is a deployment defect, not an optional
+	// warning. The production image bakes /contracts/kubona-cbom.cdx.json.
+	if *checkCBOM {
+		path, detail, err := inspectCryptoCBOM()
+		if err != nil {
+			report("crypto cbom", false, err.Error())
+		} else {
+			report("crypto cbom", true, detail+" ("+path+")")
 		}
 	}
 
@@ -234,6 +247,57 @@ func notifyPreflight(failures []string) {
 	if err == nil {
 		_ = resp.Body.Close()
 	}
+}
+
+// resolvePreflightCBOM resolves the deployment CBOM path. An explicit env
+// override is authoritative (missing override fails instead of silently
+// falling back to another checkout's file).
+func resolvePreflightCBOM() string {
+	if v := strings.TrimSpace(os.Getenv("KUBONA_CBOM_PATH")); v != "" {
+		return v
+	}
+	if dir := strings.TrimSpace(os.Getenv("KUBONA_CONTRACTS_DIR")); dir != "" {
+		return filepath.Join(dir, "kubona-cbom.cdx.json")
+	}
+	candidates := []string{
+		filepath.Join("/contracts", "kubona-cbom.cdx.json"),
+		filepath.Join("contracts", "kubona-cbom.cdx.json"),
+		filepath.Join("..", "..", "..", "contracts", "kubona-cbom.cdx.json"),
+		filepath.Join("..", "..", "..", "..", "platform", "contracts", "kubona-cbom.cdx.json"),
+		filepath.Join("platform", "contracts", "kubona-cbom.cdx.json"),
+		filepath.Join("..", "contracts", "kubona-cbom.cdx.json"),
+	}
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return candidates[0]
+}
+
+// inspectCryptoCBOM validates the tracked deployment CBOM readability and
+// schema metadata before the daemon starts.
+func inspectCryptoCBOM() (path, detail string, err error) {
+	path = resolvePreflightCBOM()
+	raw, rerr := os.ReadFile(path)
+	if rerr != nil {
+		return path, "", fmt.Errorf("CBOM unreadable: %w", rerr)
+	}
+	var doc struct {
+		BOMFormat   string `json:"bomFormat"`
+		SpecVersion string `json:"specVersion"`
+		Components  []any  `json:"components"`
+	}
+	if jerr := json.Unmarshal(raw, &doc); jerr != nil {
+		return path, "", fmt.Errorf("CBOM malformed: %w", jerr)
+	}
+	if doc.BOMFormat != "CycloneDX" || doc.SpecVersion != "1.7" {
+		return path, "", fmt.Errorf("CBOM is %q %q; want CycloneDX 1.7", doc.BOMFormat, doc.SpecVersion)
+	}
+	if len(doc.Components) == 0 {
+		return path, "", fmt.Errorf("CBOM has 0 components; refusing an empty crypto posture")
+	}
+	return path, fmt.Sprintf("CycloneDX %s, %d assets", doc.SpecVersion, len(doc.Components)), nil
 }
 
 func checkForeignKeys(path string) error {

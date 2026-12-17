@@ -86,10 +86,12 @@ export function QecReceiptWidget({
         <div className="p-2.5 rounded-row bg-card border border-border">
           <dt className="text-muted text-caption">Logical error rate</dt>
           <dd data-metric className="font-mono text-body-strong font-semibold text-warning-ink">
-            {latest.logical_error_rate.toFixed(4)}
+            {latest.shots > 0 && typeof latest.logical_error_rate === 'number' ? latest.logical_error_rate.toFixed(4) : '—'}
           </dd>
           <dd className="text-caption text-faint font-mono">
-            [{latest.ci_low.toFixed(4)}, {latest.ci_high.toFixed(4)}]{pct(latest.ci_level) ? ` @ ${pct(latest.ci_level)}` : ''}
+            {latest.shots > 0 && typeof latest.ci_low === 'number' && typeof latest.ci_high === 'number'
+              ? `[${latest.ci_low.toFixed(4)}, ${latest.ci_high.toFixed(4)}]${pct(latest.ci_level) ? ` @ ${pct(latest.ci_level)}` : ''}`
+              : 'not applicable (no shots)'}
           </dd>
         </div>
         <div className="p-2.5 rounded-row bg-card border border-border">

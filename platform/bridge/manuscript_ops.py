@@ -1053,6 +1053,8 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         domain_buckets.add("manybody")
     if any("qaoa" in k for k in kinds_set):
         domain_buckets.add("qaoa")
+    if any("conjecture" in k for k in kinds_set):
+        domain_buckets.add("symbolic")
     default_title = (
         session_title
         if session_title and len(domain_buckets) > 1

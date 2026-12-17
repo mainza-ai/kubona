@@ -50,25 +50,31 @@ func staticAPITokenAllowed() bool {
 // cookie first, else the shared KUBONA_API_TOKEN bearer (machines/CI).
 // Response codes preserve the bearer contract exactly (503 unconfigured,
 // 401 mismatch); session failures surface as 401/403 with reasons.
+func (s *Server) writeBearerGateError(w http.ResponseWriter, r *http.Request, code int) {
+	switch code {
+	case http.StatusServiceUnavailable:
+		WriteAPIError(w, "server_misconfigured", "API token not configured: set KUBONA_API_TOKEN or log in", nil)
+	case http.StatusForbidden:
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
+			WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
+		} else if !staticAPITokenAllowed() {
+			WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use a session or opaque token, or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
+		} else {
+			WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+		}
+	default:
+		WriteAPIError(w, "unauthorized", "missing or invalid bearer token or session: log in or pass a bearer token", nil)
+	}
+}
+
 func (s *Server) requireBearer(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, _, code := s.checkAuth(r)
-		switch code {
-		case http.StatusOK:
-			next(w, r)
-		case http.StatusServiceUnavailable:
-			WriteAPIError(w, "server_misconfigured", "API token not configured: set KUBONA_API_TOKEN or log in", nil)
-		case http.StatusForbidden:
-			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
-				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
-			} else if !staticAPITokenAllowed() {
-				WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use a session or opaque token, or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
-			} else {
-				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
-			}
-		default:
-			WriteAPIError(w, "unauthorized", "missing or invalid bearer token or session: log in or pass a bearer token", nil)
+		if code != http.StatusOK {
+			s.writeBearerGateError(w, r, code)
+			return
 		}
+		next(w, r)
 	}
 }
 

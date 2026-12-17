@@ -94,13 +94,11 @@ async function signInIfPossible(page: Page): Promise<{ labId: string; sessionId:
   const labId = `live-audit-${Date.now().toString(36)}`;
   await page.getByLabel('New lab ID').fill(labId);
   await page.getByLabel('New lab display name').fill('Live audit lab');
-  await page.getByLabel('New lab operator token').fill(token);
   const labCreated = page.waitForResponse((r) => r.url().endsWith('/api/tenants') && r.request().method() === 'POST' && r.status() === 201);
-  const adminRegistered = page.waitForResponse((r) => r.url().includes('/api/tenants/admin-key') && r.request().method() === 'POST' && r.status() === 200);
   const autoLoggedIn = page.waitForResponse((r) => r.url().endsWith('/api/auth/login') && r.request().method() === 'POST' && r.status() === 200);
   await page.getByRole('button', { name: 'Create lab + register admin' }).click();
-  await labCreated;
-  await adminRegistered;
+  const createdBody = await (await labCreated).json() as { admin_pubkey_hex?: string };
+  expect(String(createdBody.admin_pubkey_hex || '')).toMatch(/^[0-9a-f]{64}$/);
   await autoLoggedIn;
   await expect(page.getByText(/not signed in/)).toHaveCount(0, { timeout: 15_000 });
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,3 +76,20 @@ def test_render_companion_html_has_no_latex_cell_or_prose_leaks() -> None:
     assert r"\raggedright" not in doc
     assert r"\mathrm" not in doc
     assert r"\begin{table" not in doc
+
+def test_companion_html_style_hash_matches_console_csp_allowlist() -> None:
+    doc = render_companion_html(
+        title="Style Hash Paper",
+        authors=["Alice"],
+        abstract="Abstract.",
+        doc_type="white_paper",
+        sections=[],
+        citations=[],
+    )
+    style = re.search(r"<style>(.*?)</style>", doc, re.S)
+    assert style is not None
+    digest = base64.b64encode(hashlib.sha256(style.group(1).encode("utf-8")).digest()).decode("ascii")
+    assert digest == "Os/plNdRwt5fPSMjT/VyFe4/HN6MbcmljepObqr28V0="
+    headers = (Path(__file__).resolve().parents[1] / "console/src/lib/securityHeaders.ts").read_text()
+    assert f"'sha256-{digest}'" in headers, "Console CSP style hash drifted from HTML5 reader <style>"
+    assert "style-src 'self' 'unsafe-inline'" not in headers

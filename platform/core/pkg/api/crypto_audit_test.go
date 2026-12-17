@@ -239,3 +239,47 @@ func TestCryptoAuditSignedPythonReportVerifiesCrossLanguage(t *testing.T) {
 		t.Fatalf("cross-language signed report POST = %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestCryptoPolicyUnavailableCBOMEmitsStableContractFields(t *testing.T) {
+	dir := t.TempDir()
+	policy := map[string]any{
+		"v": 1, "type": "kubona.crypto-policy-pack",
+		"policy_path": "docs/crypto/CRYPTO_POLICY.md", "policy_sha256": "sha256:abc123",
+		"approved":  map[string]any{"signatures": []string{"Ed25519"}},
+		"forbidden": []string{"MD5"}, "metadata_required": []string{"v", "alg"},
+		"migration_targets": map[string]any{"classical_signature_disallowed_after": "2030"},
+	}
+	raw, _ := json.Marshal(policy)
+	policyPath := filepath.Join(dir, "crypto-policy.v1.json")
+	if err := os.WriteFile(policyPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_CRYPTO_POLICY_PATH", policyPath)
+	t.Setenv("KUBONA_CBOM_PATH", filepath.Join(dir, "missing-cbom.cdx.json"))
+	srv, _, cleanup := replanHookTestServer(t, filepath.Join(t.TempDir(), "crypto_contract.db"))
+	defer cleanup()
+	req := httptest.NewRequest(http.MethodGet, "/api/crypto/policy", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("policy GET = %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		OK   bool           `json:"ok"`
+		CBOM map[string]any `json:"cbom"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || resp.CBOM["available"] != false {
+		t.Fatalf("expected unavailable CBOM posture, got %s", w.Body.String())
+	}
+	for _, key := range []string{"available", "error", "bom_format", "spec_version", "serial_number", "component_count", "quantum_status", "asset_types", "assets"} {
+		if _, present := resp.CBOM[key]; !present {
+			t.Errorf("unavailable CBOM posture omitted required key %q: %s", key, w.Body.String())
+		}
+	}
+	if assets, ok := resp.CBOM["assets"].([]any); !ok || len(assets) != 0 {
+		t.Errorf("unavailable CBOM assets must be an empty array, got %#v", resp.CBOM["assets"])
+	}
+}

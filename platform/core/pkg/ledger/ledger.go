@@ -119,10 +119,12 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // 26 = durable vault_leases registry (A-01: tenant-bound, restart-surviving).
 // ... 32 = discovery_claims summary; 33 = dual signatures + transparency log;
 // 34 = manuscript artifact at-rest envelope metadata (encoding/kid/plain_size);
-// 35 = optional SLH-DSA archival co-signature on transparency checkpoints.
+// 35 = optional SLH-DSA archival co-signature on transparency checkpoints;
+// 36 = qec_runs.logical_error_rate/ci_low/ci_high nullable (non-shot proofs
+// store NULL, never a fabricated zero; pre-36 tables rebuilt in place).
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 35
+const CurrentSchemaVersion = 36
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -865,6 +867,11 @@ func OpenLedgerWithOptions(dbPath string, opts Options) (*Ledger, error) {
 		db.Close()
 		releaseLock(lockFile)
 		return nil, err
+	}
+	if err := migrateQecRunNullableMetrics(db); err != nil {
+		db.Close()
+		releaseLock(lockFile)
+		return nil, fmt.Errorf("qec_runs nullable metrics migration: %w", err)
 	}
 	if err := ensureTransparencyLeaves(db); err != nil {
 		db.Close()

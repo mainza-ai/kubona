@@ -21,8 +21,16 @@ import (
 // and append-only typed campaign notebook (campaign_notebook).
 // Strict standard SQL behind ExperimentStore so a future pgx/PostgreSQL
 // implementation requires zero business-logic rewrite.
-const qecRunsSchema = `
-	CREATE TABLE IF NOT EXISTS qec_runs (
+// qecRunsTableDDL returns the qec_runs CREATE TABLE statement for tableName.
+// logical_error_rate/ci_low/ci_high are nullable: non-shot runs (algebraic
+// distance proofs, code evaluations) have no circuit-level LER and must store
+// NULL rather than a measured-looking 0.
+func qecRunsTableDDL(tableName string) string {
+	return `CREATE TABLE IF NOT EXISTS ` + tableName + ` (` + qecRunsTableBody + `
+	);`
+}
+
+const qecRunsTableBody = `
 		run_id TEXT PRIMARY KEY,
 		session_id TEXT NOT NULL DEFAULT '',
 		plan_id TEXT NOT NULL DEFAULT '',
@@ -56,9 +64,9 @@ const qecRunsSchema = `
 		cores INTEGER NOT NULL DEFAULT 0,
 		shots INTEGER NOT NULL DEFAULT 0,
 		errors INTEGER NOT NULL DEFAULT 0,
-		logical_error_rate REAL NOT NULL DEFAULT 0,
-		ci_low REAL NOT NULL DEFAULT 0,
-		ci_high REAL NOT NULL DEFAULT 0,
+		logical_error_rate REAL,
+		ci_low REAL,
+		ci_high REAL,
 		ci_level REAL NOT NULL DEFAULT 0.99,
 		runtime_s REAL NOT NULL DEFAULT 0,
 		cost_usd REAL NOT NULL DEFAULT 0,
@@ -73,8 +81,9 @@ const qecRunsSchema = `
 		experiment_key TEXT NOT NULL DEFAULT '',
 		version INTEGER NOT NULL DEFAULT 1,
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-	);
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`
+
+var qecRunsSchema = qecRunsTableDDL("qec_runs") + `
 	CREATE INDEX IF NOT EXISTS idx_qec_runs_exp_key ON qec_runs(experiment_key, created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_qec_runs_code_hash ON qec_runs(code_canonical_hash, p_physical);
 	CREATE INDEX IF NOT EXISTS idx_qec_runs_campaign ON qec_runs(campaign_id, created_at DESC);
@@ -182,6 +191,29 @@ type QecRunRecord struct {
 	Version              int     `json:"version"`
 	CreatedAt            string  `json:"created_at,omitempty"`
 	UpdatedAt            string  `json:"updated_at,omitempty"`
+}
+
+// MarshalJSON emits null LER/CI for non-shot runs (shots <= 0). The DB stores
+// SQL NULL for those columns; internal float fields remain 0 for callers that
+// expect numeric values, while the wire contract never reports 0 as a measured
+// logical error rate for an algebraic proof.
+func (rec QecRunRecord) MarshalJSON() ([]byte, error) {
+	type alias QecRunRecord
+	raw, err := json.Marshal(alias(rec))
+	if err != nil {
+		return nil, err
+	}
+	if rec.Shots > 0 {
+		return raw, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	fields["logical_error_rate"] = json.RawMessage("null")
+	fields["ci_low"] = json.RawMessage("null")
+	fields["ci_high"] = json.RawMessage("null")
+	return json.Marshal(fields)
 }
 
 // QecRunFilter bounds structured queries against qec_runs.
@@ -393,6 +425,10 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 	rec.CreatedAt = now
 	rec.UpdatedAt = now
 
+	var lerArg, ciLowArg, ciHighArg any
+	if rec.Shots > 0 {
+		lerArg, ciLowArg, ciHighArg = rec.LogicalErrorRate, rec.CILow, rec.CIHigh
+	}
 	_, err = l.db.Exec(`
 		INSERT INTO qec_runs (
 			run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
@@ -418,7 +454,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 		rec.CodeCanonicalHash, rec.CodeFamily, rec.N, rec.K, rec.DProved, rec.CircuitQubits, rec.DCirc, rec.GeneratorProgramHash, rec.ScheduleID,
 		rec.NoiseModel, rec.NoiseParamsJSON, rec.Decoder, rec.DecoderParamsJSON, rec.PPhysical, rec.Rounds, rec.Basis,
 		rec.GitSHA, rec.DirtyDiffHash, rec.EnvLockHash, rec.ContainerDigest, string(seedsRaw), rec.Host, rec.Cores,
-		rec.Shots, rec.Errors, rec.LogicalErrorRate, rec.CILow, rec.CIHigh, rec.CILevel, rec.RuntimeS, rec.CostUSD,
+		rec.Shots, rec.Errors, lerArg, ciLowArg, ciHighArg, rec.CILevel, rec.RuntimeS, rec.CostUSD,
 		rec.ArtifactManifestHash, rec.ExecutionStatus, rec.MeasurementStatus, rec.ScientificOutcome,
 		rec.ProvenanceTier, rec.JobID, rec.BaselineRunID,
 		rec.Notes, rec.ExperimentKey, rec.Version, rec.CreatedAt, rec.UpdatedAt,
@@ -440,6 +476,99 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 		}
 	}
 	return &rec, nil
+}
+
+// migrateQecRunNullableMetrics rebuilds a pre-36 qec_runs table whose
+// logical_error_rate/ci_low/ci_high columns were NOT NULL DEFAULT 0. Existing
+// shots=0 rows are rewritten to SQL NULL so non-shot proofs never read as a
+// measured zero LER. Fresh databases already have nullable columns (no-op).
+func migrateQecRunNullableMetrics(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(qec_runs)`)
+	if err != nil {
+		return fmt.Errorf("inspect qec_runs columns: %w", err)
+	}
+	needsRebuild := false
+	found := false
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			ctype     string
+			notnull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if strings.EqualFold(name, "logical_error_rate") {
+			found = true
+			needsRebuild = notnull == 1
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if !found || !needsRebuild {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DROP TABLE IF EXISTS qec_runs_new`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(qecRunsTableDDL("qec_runs_new")); err != nil {
+		return fmt.Errorf("create nullable qec_runs_new: %w", err)
+	}
+	copySQL := `INSERT INTO qec_runs_new (
+		run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
+		code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
+		noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
+		git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
+		shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
+		artifact_manifest_hash, execution_status, measurement_status, scientific_outcome,
+		provenance_tier, job_id, baseline_run_id,
+		notes, experiment_key, version, created_at, updated_at
+	) SELECT
+		run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
+		code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
+		noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
+		git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
+		shots, errors,
+		CASE WHEN shots > 0 THEN logical_error_rate ELSE NULL END,
+		CASE WHEN shots > 0 THEN ci_low ELSE NULL END,
+		CASE WHEN shots > 0 THEN ci_high ELSE NULL END,
+		ci_level, runtime_s, cost_usd,
+		artifact_manifest_hash, execution_status, measurement_status, scientific_outcome,
+		provenance_tier, job_id, baseline_run_id,
+		notes, experiment_key, version, created_at, updated_at
+	FROM qec_runs`
+	if _, err := tx.Exec(copySQL); err != nil {
+		return fmt.Errorf("copy qec_runs rows: %w", err)
+	}
+	if _, err := tx.Exec(`DROP TABLE qec_runs`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE qec_runs_new RENAME TO qec_runs`); err != nil {
+		return err
+	}
+	for _, idx := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_qec_runs_exp_key ON qec_runs(experiment_key, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_qec_runs_code_hash ON qec_runs(code_canonical_hash, p_physical)`,
+		`CREATE INDEX IF NOT EXISTS idx_qec_runs_campaign ON qec_runs(campaign_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_qec_runs_session ON qec_runs(session_id, created_at DESC)`,
+	} {
+		if _, err := tx.Exec(idx); err != nil {
+			return fmt.Errorf("recreate qec_runs index: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, error) {

@@ -7,9 +7,13 @@ the tracked tree. The list is curated from the audit notes in ../notes/ and
 ../02-crypto-inventory.md; every path is checked before writing the BOM.
 
 Usage:
-    python3 generate_cbom.py [--out kubona-cbom.cdx.json] [--check]
+    python3 generate_cbom.py [--out kubona-cbom.cdx.json] [--contracts-out ../../platform/contracts/kubona-cbom.cdx.json] [--check]
 
-Exit non-zero on a missing path or an out-of-range line.
+The tracked source copy lives at scripts/cbom/kubona-cbom.cdx.json; the
+deployment copy under platform/contracts/ is what kubonad/preflight read from
+/contracts. Both are written and checked together so they cannot drift.
+
+Exit non-zero on a missing path, out-of-range line, or stale copy.
 """
 from __future__ import annotations
 
@@ -901,19 +905,27 @@ def build() -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(HERE / "kubona-cbom.cdx.json"))
+    ap.add_argument("--contracts-out", default=str(REPO / "platform" / "contracts" / "kubona-cbom.cdx.json"))
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     bom = build()
     text = json.dumps(bom, indent=2, sort_keys=False) + "\n"
     out = Path(args.out)
+    contracts_out = Path(args.contracts_out)
     if args.check:
-        if not out.exists() or out.read_text() != text:
-            print(f"CBOM out of date: {out}", file=sys.stderr)
+        stale = []
+        for target in (out, contracts_out):
+            if not target.exists() or target.read_text() != text:
+                stale.append(str(target))
+        if stale:
+            print("CBOM out of date: " + ", ".join(stale), file=sys.stderr)
             return 1
-        print(f"CBOM up to date ({len(bom['components'])} assets): {out}")
+        print(f"CBOM up to date ({len(bom['components'])} assets): {out} + {contracts_out}")
         return 0
-    out.write_text(text)
-    print(f"wrote {out} ({len(bom['components'])} cryptographic assets)")
+    for target in (out, contracts_out):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        print(f"wrote {target} ({len(bom['components'])} cryptographic assets)")
     return 0
 
 

@@ -168,7 +168,7 @@ bar before it lands. "Works" is necessary and insufficient.
 - **Counts & contracts (generated authority):** Read live counts from `docs/repo-counts.md`
   (`python3 scripts/repo-counts.py --check`) and OpenAPI/contract surfaces via
   `scripts/contract-surfaces-check.sh`. `scripts/console-contract-inventory.py --check`
-  enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **35** (33 = dual signatures + Merkle transparency; 34 = manuscript artifact at-rest envelope metadata; 35 = optional SLH-DSA archival co-signature on checkpoints).
+  enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **36** (33 = dual signatures + Merkle transparency; 34 = manuscript artifact at-rest envelope metadata; 35 = optional SLH-DSA archival co-signature on checkpoints; 36 = nullable qec_runs LER/CI metrics so non-shot proofs store NULL, never 0).
 - **Runtime rails:** Go orchestrator (`pkg/api`, `pkg/ledger`, `pkg/jobs`, `pkg/research`
   `PRA-01`–`PRA-24`, `pkg/skills`, `pkg/evals`, `pkg/agents`, `pkg/llm`), Python quantum
   bridge (`kubona` + `bridge` with Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1, PySCF, Stim,

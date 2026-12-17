@@ -109,6 +109,48 @@ describe('ExperimentPanel in a real browser', () => {
     expect(polls(calls)[0].path).toBe('/api/jobs/job-spin-ui');
   });
 
+  it('explains optimizer budget status for a claimable VQE result', async () => {
+    const calls = installFetch({
+      submit: job('job-vqe-conv', 'vqe_run', 'JOB_STATUS_QUEUED'),
+      polls: [job('job-vqe-conv', 'vqe_run', 'JOB_STATUS_COMPLETED', {
+        energy: -1.138257, fci_exact_energy: -1.137270, delta_mha: 0.9866, ci95_mha: 1.3288,
+        claimable: true, chemical_accuracy: true, converged: false,
+        optimizer: { name: 'COBYLA', max_iterations: 80, evaluations: 80, success: false },
+        optimizer_status: 'max_iterations', optimizer_budget_reached: true, z_below_fci: 1.455,
+      })],
+    });
+    const screen = await render(<ExperimentPanel sessionId="s" />);
+    await expect.poll(() => calls.length).toBeGreaterThanOrEqual(0);
+    await screen.getByLabelText('Experiment kind').selectOptions('vqe');
+    await screen.getByRole('button', { name: /Run experiment/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 15000 })
+      .toContain('Optimizer budget reached (max iterations)');
+    const text = screen.container.textContent ?? '';
+    expect(text).toContain('stopped at optimizer budget');
+    expect(text).toContain('claimable chemical accuracy');
+    expect(text).toContain('80/80 evals');
+    expect(text).toContain('Statistical below-FCI flag: no');
+  });
+
+  it('surfaces the QEC hook-error warning and proved-distance linkage on a memory result', async () => {
+    const calls = installFetch({
+      submit: job('job-qec-hook', 'qec_memory_sim', 'JOB_STATUS_QUEUED'),
+      polls: [job('job-qec-hook', 'qec_memory_sim', 'JOB_STATUS_COMPLETED', {
+        ler: 0.025, ci_low: 0.0107, ci_high: 0.0572, d_circ: 5, linked_d_proved: 6,
+        decoder: 'bposd', decoder_latency_us: 19946,
+        hook_error_warning: 'hook_error_warning: circuit distance d_circ=5 < algebraic distance d_proved=6; schedule optimization (Campaign B) recommended',
+      })],
+    });
+    const screen = await render(<ExperimentPanel sessionId="s" />);
+    await expect.poll(() => calls.length).toBeGreaterThanOrEqual(0);
+    await screen.getByLabelText('Experiment kind').selectOptions('qec_memory_sim');
+    await screen.getByRole('button', { name: /Run experiment/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 15000 })
+      .toContain('d_circ=5 < algebraic distance d_proved=6');
+    const warning = screen.container.querySelector('[data-testid="qec-hook-error-warning"]');
+    expect(warning?.textContent ?? '').toContain('Campaign B');
+  });
+
   it('submits exact conjecture terms and labels the result as non-theorem', async () => {
     const calls = installFetch({
       submit: job('job-conj-ui', 'conjecture_run', 'JOB_STATUS_QUEUED'),

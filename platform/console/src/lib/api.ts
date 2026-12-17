@@ -4249,11 +4249,13 @@ async function postTenantMutation(
   }
 }
 
-// U1-b: tenant ceiling / suspend-resume / refund / admin-key bootstrap.
+// U1-b: tenant ceiling / suspend-resume / refund / admin-key rotation.
 // Each takes a minted AdminAction envelope (see lib/adminAction) — the
-// bearer token proves operator possession, the envelope proves lab-admin
-// authority over the exact parameters. Bootstrap (set_admin_key on a lab
-// with no registered admin) takes no envelope: first write wins.
+// bearer token (or lab session cookie) proves operator possession, the
+// envelope proves lab-admin authority over the exact parameters. First-admin
+// bootstrap (set_admin_key while the lab has no registered admin) is atomic
+// first-write-wins and needs no operator token; once an admin key exists,
+// rotation requires authority plus the current admin's envelope.
 export function setTenantCeiling(
   tenantId: string,
   ceilingUsd: number,
@@ -4308,13 +4310,16 @@ export function registerTenantAdminKey(
 export async function createLab(
   id: string,
   displayName: string,
-  operatorToken?: string,
+  adminPubkeyHex?: string,
 ): Promise<{ ok: true; tenant: Lab } | { ok: false; error: string; unknown?: boolean }> {
   try {
-    const trimmed = operatorToken?.trim();
+    const adminKey = adminPubkeyHex?.trim();
     const tenant = (await requestOperation('createLab', {
-      body: { id, display_name: displayName },
-      ...(trimmed ? { headers: { Authorization: `Bearer ${trimmed}` } } : {}),
+      body: {
+        id,
+        display_name: displayName,
+        ...(adminKey ? { admin_pubkey_hex: adminKey } : {}),
+      },
     })) as unknown as Lab;
     return { ok: true, tenant };
   } catch (err) {

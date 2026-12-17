@@ -322,7 +322,6 @@ func TestEdgeBearerOnAdjacentRoutes(t *testing.T) {
 	paths := []string{
 		"/api/grants/register",
 		"/api/grants/revoke",
-		"/api/tenants/admin-key",
 		"/api/tenants/ceiling",
 		"/api/tenants/autonomy",
 		"/api/tenants/revoke",
