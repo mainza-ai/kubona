@@ -22,6 +22,7 @@ import { hasOperatorBearer, useAuthPhase, useMultiLabAuthRequired } from '@/doma
 import { writeSettlementLabel } from '@/domain/write-settlement';
 import { Field, Select, Toggle } from '@/components/ui/Forms';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { publishInvalidation } from '@/domain/invalidation';
 
 export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
   const [harnesses, setHarnesses] = useState<AutoresearchHarness[]>([]);
@@ -81,6 +82,7 @@ export function AutoresearchPanel({ sessionId }: { sessionId: string }) {
     const out = await setSessionAgentic(sessionId, next);
     if (out.ok) {
       setAgentic({ enabled: out.state.agentic_enabled, locked: out.state.agentic_locked, stages: out.state.stages });
+      publishInvalidation(new Set(['approvals', 'cost', 'loops']));
       window.dispatchEvent(new Event('kubona:agentic-changed'));
       setNotice(next
         ? 'Auto agent on — loops may run under the session policy.'

@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchSessionAgentic, setSessionAgentic } from '@/domain/oversight';
 import { Button } from '@/components/ui/Button';
+import { publishInvalidation } from '@/domain/invalidation';
 
 type AgenticState = { enabled: boolean; locked: boolean; stages: Record<string, string> };
 
@@ -48,6 +49,7 @@ export function AgenticModeChip({ sessionId }: { sessionId?: string | null }) {
     const out = await setSessionAgentic(sessionId, !state.enabled);
     if (out.ok) {
       setState({ enabled: out.state.agentic_enabled, locked: out.state.agentic_locked, stages: out.state.stages });
+      publishInvalidation(new Set(['approvals', 'cost', 'loops']));
       window.dispatchEvent(new Event('kubona:agentic-changed'));
       return;
     }

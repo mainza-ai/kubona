@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import React from 'react';
 import { AutoresearchPanel } from './AutoresearchPanel';
+import { subscribeInvalidation } from '@/domain/invalidation';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -139,6 +140,8 @@ describe('AutoresearchPanel agentic master switch', () => {
       throw new Error(`unexpected ${url}`);
     }, { onPut: (body) => puts.push(body) });
     const screen = await render(<AutoresearchPanel sessionId="s1" />);
+    let invalidated = false;
+    const unsubscribe = subscribeInvalidation(['approvals'], () => { invalidated = true; });
     await harnessReady(screen);
     const toggle = screen.getByRole('switch', { name: 'Auto agent mode' });
     // The shared Toggle renders a native checkbox with role=switch: the
@@ -146,6 +149,8 @@ describe('AutoresearchPanel agentic master switch', () => {
     expect((toggle.element() as HTMLInputElement).checked).toBe(true);
     await toggle.click();
     await expect.poll(() => puts).toEqual(['{"enabled":false}']);
+    expect(invalidated).toBe(true);
+    unsubscribe();
     await expect.poll(() => screen.container.textContent).toContain('Manual mode');
     expect((screen.getByRole('button', { name: 'Start loop' }).element() as HTMLButtonElement).disabled).toBe(true);
   });
