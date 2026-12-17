@@ -217,14 +217,23 @@ def test_serve_gateway_configures_production_service_token(tmp_path, monkeypatch
     monkeypatch.setenv("KUBONA_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("KUBONA_ENV", "production")
     assert config.is_production()
-    run._configure_mcp_service_token()
-    token_file = outbound_auth.service_token_file()
-    assert os.environ.get("KUBONA_MCP_TOKEN_FILE") == str(token_file)
-    assert stat.S_IMODE(os.stat(token_file).st_mode) == 0o600
-    doc = json.loads(token_file.read_text())
-    assert doc["principal_id"] == "agp_mcp_gateway" and doc["token"].startswith("kbt_")
-    # Explicit operator token bypasses auto-provisioning entirely.
-    monkeypatch.setenv("KUBONA_MCP_TOKEN", "operator-token")
-    monkeypatch.delenv("KUBONA_MCP_TOKEN_FILE", raising=False)
-    run._configure_mcp_service_token()
-    assert "KUBONA_MCP_TOKEN_FILE" not in os.environ
+    # _configure_mcp_service_token mutates os.environ directly (needed in
+    # production with optional credential precedence), so restore it
+    # explicitly: monkeypatch only restores variables it tracked itself.
+    saved_token_file = os.environ.pop("KUBONA_MCP_TOKEN_FILE", None)
+    try:
+        run._configure_mcp_service_token()
+        token_file = outbound_auth.service_token_file()
+        assert os.environ.get("KUBONA_MCP_TOKEN_FILE") == str(token_file)
+        assert stat.S_IMODE(os.stat(token_file).st_mode) == 0o600
+        doc = json.loads(token_file.read_text())
+        assert doc["principal_id"] == "agp_mcp_gateway" and doc["token"].startswith("kbt_")
+        # Explicit operator token bypasses auto-provisioning entirely.
+        os.environ.pop("KUBONA_MCP_TOKEN_FILE", None)
+        monkeypatch.setenv("KUBONA_MCP_TOKEN", "operator-token")
+        run._configure_mcp_service_token()
+        assert "KUBONA_MCP_TOKEN_FILE" not in os.environ
+    finally:
+        os.environ.pop("KUBONA_MCP_TOKEN_FILE", None)
+        if saved_token_file is not None:
+            os.environ["KUBONA_MCP_TOKEN_FILE"] = saved_token_file
