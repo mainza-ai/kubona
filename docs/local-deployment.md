@@ -190,6 +190,14 @@ same Docker Compose stack inside a Linux VM:
   `KUBONA_SANDBOX_ALLOW_RUNC=1`); the runner remains read-only / network-none /
   cap-drop / seccomp-confined, but there is no gVisor kernel boundary. Never
   present that as production isolation.
+Check any host or VM before starting the sandbox profile:
+
+```bash
+scripts/sandbox-host-check.sh                 # require gVisor runsc
+scripts/sandbox-host-check.sh --smoke         # + hardened --network none smoke
+scripts/sandbox-host-check.sh --mode runc --smoke  # explicit dev fallback check
+```
+
 - **Apple `container` / Containerization** (macOS 26+, Apple Silicon) runs
   each OCI container in a lightweight VM, but has its own CLI/API rather than a
   Docker Engine socket/Compose engine; it is a candidate future `sandboxd`
