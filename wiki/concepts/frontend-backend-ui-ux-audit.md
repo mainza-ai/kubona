@@ -2,7 +2,7 @@
 type: concept
 name: Frontend–Backend–UI/UX Audit
 date: 2026-10-20
-updated: 2026-11-18
+updated: 2026-12-17
 tags: [ux, console, api, wiring, audit, planning, security]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-llm-circuit-codesign-2026]
 status: tracked
@@ -22,6 +22,12 @@ status: tracked
 >
 > Standing rule: console stays **read/approve-only** ([[ui-ux-vision]] §3.1,
 > hard rule #1). Nothing here proposes job submission from the browser.
+>
+> > ⚑ Current inventory (2026-12-17): console contracts are **283 modeled / 18
+> > client-only / 0 unmodeled** (`249` schemas; `234` OpenAPI paths / `280`
+> > operations); generated test counts live in `docs/repo-counts.md` (235 test
+> > files / 1,318 cases). The 2026-11-18 resolution update and 2026-10-20 findings
+> > below are retained as dated snapshots (including Strata-era default references).
 >
 > > ⚑ Resolution update (2026-11-18): Historical findings in this audit are
 > > retained below; contract coverage is now **191 modeled / 16 client-only / 0

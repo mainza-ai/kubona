@@ -2,7 +2,7 @@
 type: concept
 name: Quantum Error Mitigation
 date: 2026-08-16
-updated: 2026-11-28
+updated: 2026-12-17
 tags: [error-mitigation, noise]
 sources: [source-architecture-paper, source-gap-analysis-plan]
 status: adopted
@@ -130,8 +130,14 @@ universal QWC; and the Pre-Dispatch Power Gate with `mitigation="AUTO"`. Offline
 chemical accuracy on **18/20 (90%)** seeds (`mean |Δ| = 0.818 mHa` vs `14.294 mHa`
 raw), and `VD + M3` suppressed deep 13-CX error **11.6×** (`+38.6 → +3.33 mHa`).
 
-**Current claim state:** R2 is not achieved. No further QPU spend is authorized in
-this Open Plan period. The pre-registered next-cycle command is
+**Current claim state (updated 2026-12-17):** R2 is not achieved; strict
+consecutive single-job `≤ 1.6 mHa` reproduction remains **0.193 mHa** open. The
+2026-12-14 zero-spend live status probe confirmed **15 s / 0.326929 RU** remaining
+(the `0.384519 RU / 19 s` figure above is the 2026-11-29 historical balance), and
+no further QPU spend is authorized. The 2026-12-14 IBM Heron readiness program
+(`IBM-01`–`IBM-20`) added Frontier QEM hardware-rail wiring, `qec_hardware`,
+zero-spend status/preflight, and the 6-test `FakeMarrakesh` CI suite; see
+[[ibm-heron-hardware-readiness-2026-12-14]] and `docs/error-mitigation.md`. The pre-registered next-cycle command is
 `scripts/run_peer_reviewed_experiment.py --mode hardware --mitigation cdr --ansatz givens --target-shots 131072,98304 --shots 8192`.
 Full evidence: [[hardware-validation-r2-2026-11-25]] and
 [`docs/error-mitigation.md`](../../docs/error-mitigation.md).

@@ -43,8 +43,8 @@ arrives, place it here first and it will find its page.
 | [[roadmap]] | Phases 0–6 read as **acceptance criteria**, not progress: gates, dependencies, team loading. |
 | [[implementation-gaps]] | Prototype gap register: what the scaffold does vs. what production requires. Code facts only. |
 | [[production-completion-and-live-audit-2026-12-13]] | 2026-12-13 close-out (dated): Wave J closed all 13 partial items, Wave K records five open live-audit follow-ups, schema 32 at that date, and the authenticated 22-surface browser sweep (71/71 functional E2E, zero live errors). |
-| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-16: `200` routes / `234` OpenAPI paths / 280 operations, schema **35**, 9 MCP servers / 69 tools; the Mermaid diagram below is the dated 2026-11-29 view. Refresh after any service/port/store change. |
-| [[audit-topology-map]] | Deployment topology: current 2026-12-16 correction (200 routes / 234 OpenAPI paths / schema 35 / 9 MCP servers / 69 tools) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
+| [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-17: `200` routes / `234` OpenAPI paths / 280 operations, schema **36**, 9 MCP servers / 69 tools; the Mermaid diagram below was refreshed 2026-12-17. Refresh after any service/port/store change. |
+| [[audit-topology-map]] | Deployment topology: current 2026-12-17 correction (200 routes / 234 OpenAPI paths / schema 36 / 9 MCP servers / 69 tools; default services `bridge`/`preflight`/`kubonad`/`mcp`/`console` + opt-in profiles) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
 | [[cloudroom-adoption-plan]] | Ordered implementation plan for Cloudroom-mined patterns (S1–S8, all landed 2026-10-17). |
 | [[rea-adoption-plan]] | Updated Kubona × REA improvement report + production plan (R0–R6, all landed 2026-10-17). |
 | [[rea-conflicts-and-remediation]] | Conflicts vs the REA plan (C1–C6) with remediation decisions and landed slices (2026-10-17). |
@@ -218,9 +218,9 @@ Revisit only with a concrete claim that fits nowhere.
 | [[workflows-and-agent-authoring]] | User- and agent-created workflows & agents; triggers, gates, registry, safety rail |
 | [[science-data-integrations]] | Literature & domain data (arXiv, OpenAlex `external_novelty`, PySCF classical anchors; MPDS/EPO OPS gated) as governed MCP resources |
 | [[market-intelligence-capability]] | Gather→curate→store ecosystem intelligence (TQI-model report, 2026-10-11): entity schema, ER, tiered validation, versioned snapshots — `candidate` |
-| [[ui-ux-vision]] | Console/UX specification & measured science surfaces (semantic dark/light axes, Spatial Workbench auto-framing, `Cmd+E` drawer, `ResultsStudio` SVG charts, native `<dialog>`, 850 Console tests; manual AT pending) |
+| [[ui-ux-vision]] | Console/UX specification & measured science surfaces (semantic dark/light axes, Spatial Workbench auto-framing, `Cmd+E` drawer, `ResultsStudio` SVG charts, native `<dialog>`, generated console test counts in `docs/repo-counts.md`; manual AT pending) |
 | [[design-evolution]] | Comparison: what the paper got right vs. what the plan expanded |
-| [[risks]] | Risk register synced 2026-11-10 (public DCO/rulesets, export routing, calibration & anti-overclaim gates, scrubbed history) |
+| [[risks]] | Risk register (updated 2026-12-17): PQC, cross-platform sandbox host profile, lab-queue/copilot closures, export routing, calibration & anti-overclaim gates, scrubbed history |
 | [[quantum-advantage-realism]] | The anti-quantum-washing policy: never claim advantage; backend, classical anchor and interval travel with every artefact |
 | [[agentic-science-frontier-2026]] | Frontier research synthesis: what agent-led science can do, Kubona gaps, AG-1…AG-9 plan (`tracked`) |
 | [[five-ring-research-loop]] | The outer discovery loop as five rings (Observe → Hypothesise → Compute → Audit → Communicate) plus Ring 0's watchdog discipline |

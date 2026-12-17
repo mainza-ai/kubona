@@ -25,37 +25,37 @@ reproducible results (see [[science-discovery]]) — unifying [[qiskit]], [[penn
 [[google-cirq]], and the major quantum cloud providers behind a single, agent-native
 [[mcp-and-context-flooding|MCP]] interface (source-gap-analysis-plan).
 
-> ⚑ **Current state (2026-12-16, `994ebf84` on `origin/develop`):** ledger schema
-> **35**; generated counts live in `docs/repo-counts.md` (**200** HTTP route
-> patterns, **234** OpenAPI paths / **280** operations, **60** Go packages /
-> **1,543** tests, **269** Python test files (+10 bridge), **235** console test
-> files / **1,315** cases, **36** Rust tests, **9** MCP servers / **69** tools,
-> **210** wiki pages). Hosted CI (`49883522439`) and Console E2E (`49883522461`)
-> are green on `develop` at `994ebf84` (release dry-run + gVisor host smoke);
-> live `kubona-prod` is deployed at `994ebf84` on existing volumes with hybrid
-> `.kbenv` backups and ML-DSA-65 OAuth issuance + legacy EdDSA dual-verify
-> verified. The PQC program (policy, CBOM, facades, hybrid TLS/envelopes, dual
-> signatures/Merkle/witness/SLH-DSA, keyring, OAuth ML-DSA, provider leases,
-> crypto audit agent) is complete; public guide:
+> ⚑ **Current state (2026-12-17, `471c1457` on `origin/develop` and `origin/main`; documentation/wiki audit refresh follows):**
+> ledger schema **36**; generated counts live in `docs/repo-counts.md` (**200**
+> HTTP route patterns, **234** OpenAPI paths / **280** operations, **60** Go
+> packages / **1,553** Go tests, **269** Python test files (+10 bridge), **235**
+> console test files / **1,318** cases, **36** Rust tests, **9** MCP servers /
+> **69** tools, **211** wiki pages). Hosted CI `49986085194` and Console E2E
+> `49986085261` are green on `main` at `471c1457`; `develop` runs `49984342741` /
+> `49984342891` are also green, and live `kubona-prod` was verified healthy at
+> `471c1457` on existing volumes with hybrid `.kbenv` backups and ML-DSA-65
+> OAuth issuance + legacy EdDSA dual-verify verified. The 170-item production
+> program is fully closed (Wave K K-06..K-10 closed 2026-12-16) and the
+> PQC/security program is complete; public guide:
 > [`docs/crypto/PQC_GUIDE.md`](../../docs/crypto/PQC_GUIDE.md) and
-> [[post-quantum-cryptography-guide]]. The 170-item production program remains
-> 165 `[x]`, 5 `[ ]`, and the five Wave K follow-ups are still the open
-> execution items (see [[remaining-work]]); schema 32/counts in the dated blocks
-> below are historical snapshots. See
-> [[production-completion-and-live-audit-2026-12-13]].
->
-> ⚑ **Cross-platform update (2026-12-17):** gVisor `runsc` is Linux-only; the
-> supported macOS/Windows isolation profile runs the Compose stack inside a
-> Linux VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker
-> Engine + `runsc`. Docker Desktop direct is explicit development `runc`
-> fallback only (no gVisor boundary); `scripts/sandbox-host-check.sh` checks
-> the host and optional hardened smoke. Verified in the macOS Lima VM and host
-> fallback; Windows/WSL2 awaits Windows-user validation/reports. See
+> [[post-quantum-cryptography-guide]]. Cross-platform sandbox posture: Linux
+> host/VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker Engine +
+> gVisor `runsc`; Docker Desktop direct is explicit development `runc` fallback
+> only (no gVisor boundary); `scripts/sandbox-host-check.sh` checks host runtime
+> and optional hardened smoke, verified in the macOS Lima VM and host fallback;
+> Windows/WSL2 awaits Windows-user validation/reports. See
 > [[cross-platform-sandbox-hosts]], `docs/local-deployment.md`, and
-> `docs/testing.md` for the path-based Python fast/slow lane split (wiki now
-> **211 pages**). Local `develop` is ahead of `994ebf84`; live `kubona-prod`
-> is rebuilt at the current local HEAD (above `709cc7fd`) and healthy; hosted
-> CI was not rerun for these local commits.
+> `docs/testing.md` for the path-based Python fast/slow lane split. Earlier
+> dated blocks below are historical snapshots.
+>
+> ⚑ **Previous state (2026-12-16, `994ebf84` on `origin/develop`):** ledger
+> schema **35**; generated counts were 200 HTTP route patterns, 234 OpenAPI
+> paths / 280 operations, 60 Go packages / 1,543 tests, 269 Python (+10 bridge)
+> test files, 235 console test files / 1,315 cases, 36 Rust tests, 9 MCP servers
+> / 69 tools, 210 wiki pages. Hosted CI (`49883522439`) and Console E2E
+> (`49883522461`) were green on `develop` at `994ebf84`; live `kubona-prod` was
+> deployed at `994ebf84` with hybrid `.kbenv` backups and ML-DSA-65 OAuth
+> issuance + legacy EdDSA dual-verify verified. Historical.
 
 ## Settled v1 Scope & Negative Scope Boundary (Ruling 2026-10-26, Q-01)
 

@@ -74,7 +74,7 @@ status: living
 > **Update (2026-11-18):** `kubonad` serves **156** route patterns; console
 > contracts are **191** modeled / **16** client-only / **0** unmodeled across
 > **166** OpenAPI paths / **165** schemas; raw-palette debt is **0** and the
-> ledger schema was **15** at that snapshot (now **32**). The edge adds the oversight rail (`/approvals`,
+> ledger schema was **15** at that snapshot (now **36** as of 2026-12-17). The edge adds the oversight rail (`/approvals`,
 > `/tool-approvals`, `/receipts`, `/agentic/digest`,
 > `/autonomy/history|rollback`, `/tenants/agentic-default`) and the derived
 > notification inbox. The Lean comparator is **not a compose service**: it runs

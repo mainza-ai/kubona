@@ -294,11 +294,14 @@ flowchart TB
   compose file (`docker-compose.hindsight.yml`, `127.0.0.1:5432`).
 - **Local engines:** containers reach host-local engines through
   `host.docker.internal`: oMLX `:8787`, Ollama `:11434`, LM Studio `:1234`,
-  Strata `:47831`. With `KUBONA_LLM_PROVIDER` unset the default is
-  platform-aware (oMLX/MLX on macOS/Apple Silicon, Ollama/llama.cpp on
-  Windows/Linux, Strata fallback); an explicit provider/model env always wins.
-  Cloud LLM calls are opt-in BYOK and spend-gated; local embeddings use the
-  configured Ollama endpoint with lexical fallback.
+  Strata `:47831`. With `KUBONA_LLM_PROVIDER` unset the preference is
+  platform-aware (oMLX/MLX on macOS/Apple Silicon when `OMLX_MODEL` is set,
+  Ollama/llama.cpp on Windows/Linux when `OLLAMA_MODEL` is set, Strata fallback
+  when no preferred local model is configured); the stock `.env.example` sets
+  `STRATA_MODEL=iq3_s` and leaves other local models blank, so a fresh stack
+  starts on Strata. An explicit provider/model env always wins. Cloud LLM calls
+  are opt-in BYOK and spend-gated; local embeddings use the configured Ollama
+  endpoint with lexical fallback.
 - **State and volumes:** `kubona-state` holds `/home/kubona/.kubona/kubona.db`
   (SQLite WAL, single writer, schema **36**), agent tokens/principals, and
   sealed key material; `kubona-backups` holds verified hybrid `.kbenv`

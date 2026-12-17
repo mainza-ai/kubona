@@ -2,7 +2,7 @@
 type: concept
 name: Full-System Test Plan (diagram-complete)
 date: 2026-10-21
-updated: 2026-11-18
+updated: 2026-12-17
 tags: [testing, audit, plan, coverage, scenarios]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-llm-circuit-codesign-2026]
 status: candidate
@@ -19,8 +19,9 @@ status: candidate
 > basic → complex. Prior verified results are cited as the floor, never
 > re-proven on vibes.
 >
-> **Scenario method (LLM-assisted, human-verified).** Strata (local,
-> `iq3_s`) generates scenario *variants* per battery within fixed
+> **Scenario method (LLM-assisted, human-verified).** A configured local LLM
+> (platform-aware oMLX/Ollama with Strata fallback; see
+> `docs/local-deployment.md`) generates scenario *variants* per battery within fixed
 > contracts (shapes, budgets, refusal rules from the code). Strata never
 > judges outcomes: every assertion is mechanical (status code, ledger
 > row, pixel/screenshot, file hash). Deterministic seeds where the rail
@@ -72,7 +73,7 @@ error vs loading states distinguished, then the surface-specific battery:
   download tiny file + cancel, Laboratories tenant rows expand +
   ceiling/refund flows (admin envelope), Settings: test-model per role,
   save with/without token (honest refusal), revert.
-- **Copilot drawer:** send (Strata), search/export/regenerate/clear,
+- **Copilot drawer:** send (configured local LLM), search/export/regenerate/clear,
   attach file, session pills switch, SESSION MEMORY +, tribunal review
   pills (Launchit/Inspect/Tribunal review), mandate card display,
   command palette (⌘K) coverage, close shortcworks.
@@ -165,13 +166,13 @@ error vs loading states distinguished, then the surface-specific battery:
 ## 6. RUST + MCP + MEM + BRIDGE + BACKENDS + MODELS + SECRETS + CODESIGN
 
 - Rust: `cargo test` both crates; qir-core CLI golden vectors.
-- MCP: gateway boot via `build_gateway`, all six servers' tools
+- MCP: gateway boot via `build_gateway`, all nine servers / 69 tools
   callable through it (auth on/off), catalog digest match.
 - Memory: retain/recall round-trip per bank; tenant scoping;
   pgvector dormant-contract test (no live PG).
-- Bridge (all 19 RPCs, enumerated: `ExecuteCircuit`, `CutCircuit`,
+- Bridge (20 RPCs in `kubona.proto`; enumerated: `ExecuteCircuit`, `CutCircuit`,
   `ComputeClassicalAnchor`, `EvaluateWavefunction`, `GroundLiterature`,
-  `ExecuteQuantumKrylov`, `MitigateCircuit` — `platform/bridge/proto/kubona.proto` (19 RPCs)):
+  `ExecuteQuantumKrylov`, `MitigateCircuit` — `platform/bridge/proto/kubona.proto` (20 RPCs)):
   execute valid/invalid/oversize-RAM, cut (incl. kappa-cap + multi-q
   refusals), anchor per molecule + basis allowlist + variational guard,
   krylov H2 + non-H2 refusal corridor, mitigate ZNE/PEC/CDR +
@@ -239,7 +240,7 @@ battery only on a second approval:
 - **Copilot tool-call rounds** (`resolveWithTools` + `tool_called`
   attribution) — chat sends never exercise a tool-invoking turn.
 - **Env-var audit:** `.env.example` vs compose vs code defaults
-  consistency table (the Strata lesson, mechanized).
+  consistency table (the local-LLM-default lesson, mechanized).
 - **Codesign negatives:** `spec_table` truth-table variant, factory
   partial-spec refusal at every layer, packs-promotion refusal
   without ledger refs.

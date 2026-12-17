@@ -153,4 +153,4 @@ The repository count tool reports 51 Go package directories; the 51st is the tes
 
 ## How this inventory is used
 
-The report `docs/kubona-ultimate-enhancement-plan-2026-12-03.md` maps each workflow stage to the packages/functions above and names the gaps. This file is the completeness ledger: a function absent from the report's stage table is still in the JSON, and every stage names the packages that implement it so a reviewer can trace the path.
+The report `docs/kubona-ultimate-enhancement-plan-2026-12-04.md` maps each workflow stage to the packages/functions above and names the gaps. This file is the completeness ledger: a function absent from the report's stage table is still in the JSON, and every stage names the packages that implement it so a reviewer can trace the path.

@@ -186,8 +186,11 @@ bar before it lands. "Works" is necessary and insufficient.
   bridge (`kubona` + `bridge` with Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1, PySCF, Stim,
   RDKit, PennyLane, quimb), Rust `qir-core` + `ifc-core` (plus normalized Python QIR
   fallback), Next.js 16 / React 19 Observatory Console, and digest-pinned MCP servers.
-  Hybrid inference supports local oMLX/Ollama (`$0.00`) and opt-in cloud BYOK; local
-  `nomic-embed-text-v2-moe` serves 768-d embeddings with lexical fallback.
+  Hybrid inference supports local oMLX/Ollama/Strata (`$0.00`) and opt-in cloud BYOK;
+  with `KUBONA_LLM_PROVIDER` unset, kubonad prefers oMLX on macOS (when `OMLX_MODEL`
+  is set) or Ollama on Windows/Linux (when `OLLAMA_MODEL` is set) and falls back to
+  Strata when no preferred model is configured; local `nomic-embed-text-v2-moe`
+  serves 768-d embeddings with lexical fallback.
 - **IBM Quantum Heron readiness & R2 hardware honesty:** `IBM-01`–`IBM-20` landed with
   register-agnostic `SamplerV2` extraction, active-instance PAYG/Open billing, quota
   pre-spend guard, non-blocking hardware polling, calibration hot-reload, zero-spend

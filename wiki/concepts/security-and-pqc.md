@@ -2,7 +2,7 @@
 type: concept
 name: Security & PQC
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [security, pqc, oauth, mcp, cryptography, migration]
 sources: [source-gap-analysis-plan, source-architecture-paper]
 status: adopted
@@ -31,7 +31,8 @@ status: adopted
 > - **Dual Ed25519+ML-DSA-65 signatures** with trust-anchored verification,
 >   schema-33 Merkle transparency leaves/checkpoints, independent witness
 >   (rollback/equivocation refusal), and schema-35 SLH-DSA archival/release/
->   checkpoint co-signatures; legacy Ed25519 verification retained.
+>   checkpoint co-signatures; schema-36 makes non-shot `qec_runs` LER/CI
+>   nullable; legacy Ed25519 verification retained.
 > - **Key custody:** sealed `enc:v2` keys (0600, atomic, AAD), keyring rotation
 >   with active/verify-only/revoked states and public-key cross-checks; OpenBao
 >   provider credential leases; sealed browser recovery v2.

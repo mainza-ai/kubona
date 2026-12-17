@@ -17,8 +17,11 @@ Ollama/LM Studio, backup, provenance) works offline.
 
 - Docker Engine/Desktop with Compose v2 (verified with Docker 29.x).
 - ~8 GB free disk for images/state; 4 GB RAM is the compose floor.
-- A local LLM engine if you want LLM features (Strata is the compose default).
-  Without one, simulator/ledger features still work; LLM routes fail closed.
+- A local LLM engine if you want LLM features. The stock env defaults to
+  Strata (`:47831`); on Apple Silicon set `OMLX_MODEL` to select oMLX
+  (`:8787`), and on Windows/Linux set `OLLAMA_MODEL` to select Ollama/llama.cpp
+  (`:11434`). Without any local engine/model, simulator/ledger features still
+  work; LLM routes fail closed.
 - `openssl` (token generation) and `go` (only if you build/run `kubonad`
   locally for `keygen`).
 
@@ -344,21 +347,37 @@ by the tunnel.
 
 ## 4. Local LLM (default)
 
-The compose stack points kubonad at Strata on the host:
+Local engines run on the host and are reached through
+`host.docker.internal` (host loopback is not the container's loopback):
 
-- `STRATA_BASE_URL=http://host.docker.internal:47831/v1`
-- `STRATA_MODEL=iq3_s` (override in `.env`)
+- **Strata:** `STRATA_BASE_URL=http://host.docker.internal:47831/v1`,
+  `STRATA_MODEL=iq3_s` (the stock compose fallback).
+- **oMLX (macOS/Apple Silicon):** `OMLX_BASE_URL` defaults to
+  `http://host.docker.internal:8787/v1`; set `OMLX_MODEL` to an exact id from
+  the host's `/v1/models`.
+- **Ollama / llama.cpp (Windows/Linux):** `OLLAMA_BASE_URL` defaults to
+  `http://host.docker.internal:11434/v1`; set `OLLAMA_MODEL` to an exact id.
+- **LM Studio:** `LMSTUDIO_BASE_URL` defaults to
+  `http://host.docker.internal:1234/v1`; set `LMSTUDIO_MODEL`.
 
-Start Strata's serving panel, then verify from the console (LLM Settings →
-models) or:
+When `KUBONA_LLM_PROVIDER` is unset, kubonad prefers oMLX on macOS, Ollama on
+Windows/Linux, and falls back to Strata when the preferred engine has no model
+configured. An explicit `KUBONA_LLM_PROVIDER` always wins. The stock
+`.env.example` sets `STRATA_MODEL=iq3_s` and leaves the other local model vars
+blank, so a fresh stack starts on Strata until you configure `OMLX_MODEL` or
+`OLLAMA_MODEL`.
+
+Start the chosen engine (or Strata's serving panel), then verify from the
+console (LLM Settings → models). For Strata you can also probe:
 
 ```bash
 docker compose --env-file .env -f platform/docker/compose.prod.yml exec kubonad \
   curl -fsS http://host.docker.internal:47831/v1/models
 ```
 
-If Strata is not running, LLM features refuse rather than inventing output.
-The deterministic simulator, ledger, QPU bridge, and backup paths still work.
+If the configured local engine is not running or no model is configured, LLM
+features refuse rather than inventing output. The deterministic simulator,
+ledger, QPU bridge, and backup paths still work.
 
 ## 5. Cloud LLM (optional, BYOK)
 
@@ -381,8 +400,11 @@ Cloud LLM is an explicit exception, not a default.
 Persisted LLM settings override env defaults: the console **LLM Settings**
 is authoritative per user. Strata/oMLX/Ollama/LM Studio are local and need no
 cloud opt-in; cloud providers are BYOK and require `KUBONA_LLM_CLOUD=1` in
-production. A host showing `active=nvidia`/air-gap off is a development
-override, not the shipped default (fresh compose volumes start on Strata).
+production. With no explicit `KUBONA_LLM_PROVIDER`, routing uses the
+platform-aware preference above (oMLX on macOS, Ollama on Windows/Linux, Strata
+fallback when that optional engine has no model configured); the stock env
+starts on Strata. A host showing `active=nvidia`/air-gap off is an explicit
+operator opt-in, not the shipped default.
 
 Billing reality: the provider bills **your API key**. Kubona is not the payer
 and cannot see the real invoice. Kubona records an **estimate** (runtime

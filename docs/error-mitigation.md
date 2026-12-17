@@ -156,6 +156,8 @@ idle-slot leakage and `±1.65 mHa` shot-power ceilings), Kubona's mitigation pac
   non-unital error down to **`+3.33 mHa`** (**11.6×** reduction).
 - Universal QWC Pauli grouping (dropping `II...I`) is now enabled across raw VQE, VQE-loop,
   ZNE, hardware PES, and spin-chain hardware paths.
-- Hardware dispatch for the next Open Plan cycle (`0.384519 RU / 19 s` remain on the current
-  period) is pre-registered as:
+- Hardware dispatch for the next Open Plan cycle is pre-registered as follows
+  (`0.384519 RU / 19 s` was the 2026-11-29 balance; the 2026-12-14 zero-spend
+  status probe confirmed `15 s / 0.326929 RU` remaining, and **no further QPU
+  spend** is authorized):
   `scripts/run_peer_reviewed_experiment.py --mode hardware --mitigation cdr --ansatz givens --target-shots 131072,98304 --shots 8192`.

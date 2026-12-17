@@ -284,21 +284,21 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
       OPENCODE_MODEL: ${OPENCODE_MODEL:-}
-      # Audit 2026-10-21: Strata is the default provider (local, keyless),
-      # but the stack never configured its model — every LLM path refused
-      # with "no model configured" on a stock up. .env.example names iq3_s
-      # as the default; the compose default matches it (overridable via
-      # environment, never a rebuild).
+      # Local routing is platform-aware when KUBONA_LLM_PROVIDER is unset:
+      # oMLX when OMLX_MODEL is set on Apple Silicon, Ollama when OLLAMA_MODEL is
+      # set on Windows/Linux, otherwise this Strata fallback. The stock
+      # .env.example sets STRATA_MODEL=iq3_s and leaves the other local model
+      # vars blank, so a fresh stack resolves to Strata until a local model is
+      # configured or a provider is selected explicitly; env always wins.
       STRATA_MODEL: ${STRATA_MODEL:-iq3_s}
       # Strata serves on the HOST's loopback (serving panel default
       # 127.0.0.1:47831), which is not the container's loopback.
       # host.docker.internal resolves on Docker Desktop (Mac/Win) and via
-      # host-gateway on Linux (see extra_hosts below); verified live
-      # 2026-10-21 (models list answers through it). Point STRATA_BASE_URL
+      # host-gateway on Linux (see extra_hosts below). Point STRATA_BASE_URL
       # elsewhere only if Strata itself moves.
       STRATA_BASE_URL: ${STRATA_BASE_URL:-http://host.docker.internal:47831/v1}
-      # macOS/Apple Silicon prefers oMLX (MLX); Windows/Linux use Ollama or
-      # llama.cpp (GGUF). The host URL is not the container loopback.
+      # macOS/Apple Silicon can prefer oMLX (MLX); Windows/Linux can prefer
+      # Ollama or llama.cpp (GGUF). The host URL is not the container loopback.
       OMLX_MODEL: ${OMLX_MODEL:-}
       OMLX_BASE_URL: ${OMLX_BASE_URL:-http://host.docker.internal:8787/v1}
       # Local neural embeddings (R1b): Ollama /api/embeddings. Local-first,

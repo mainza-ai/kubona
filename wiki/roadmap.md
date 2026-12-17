@@ -17,31 +17,40 @@ status: living
 > `tracked` 73 · `reference` 12 · `source` 18 · `living` 10, **0 `open-question`**
 > ([[index]] §status legend). Read it as *decidedness*, never as completion.
 >
-> **Prototype state (2026-12-16, `994ebf84` on `develop`):** generated counts in
-> `docs/repo-counts.md` (200 HTTP route patterns, 234 OpenAPI paths / 280 operations,
-> 60 Go packages / 1,543 Go tests, 269 Python + 10 bridge test files, 235 console test
-> files / 1,315 cases, 36 Rust tests, 9 MCP servers / 69 tools, 210 wiki pages, ledger
-> schema 35). Hosted CI run `49883522439` and Console E2E run `49883522461` are green
-> on `develop` at `994ebf84` (release dry-run + gVisor host smoke + all console/E2E
-> gates); `main` remains untouched at `687b5889`, and live `kubona-prod` is deployed
-> at `994ebf84` on existing volumes with hybrid `.kbenv` backups and ML-DSA-65 OAuth
+> **Prototype state (2026-12-17, `471c1457` on `develop` and `main`; documentation/wiki audit refresh follows):**
+> generated counts in `docs/repo-counts.md` (200 HTTP route patterns, 234 OpenAPI
+> paths / 280 operations, 60 Go packages / 1,553 Go tests, 269 Python + 10 bridge
+> test files, 235 console test files / 1,318 cases, 36 Rust tests, 9 MCP servers /
+> 69 tools, 211 wiki pages, ledger schema 36). Hosted CI `49986085194` and Console
+> E2E `49986085261` are green on `main` at `471c1457`; `develop` runs
+> `49984342741` / `49984342891` are also green (release dry-run + gVisor host
+> smoke + all console/E2E gates), and live `kubona-prod` was verified healthy at
+> `471c1457` on existing volumes with hybrid `.kbenv` backups and ML-DSA-65 OAuth
 > issuance + legacy EdDSA dual-verify verified. The PQC/security program (policy,
-> CBOM, facades, hybrid TLS/envelopes, dual signatures/Merkle/witness/SLH-DSA, keyring,
-> OAuth ML-DSA, provider leases, crypto audit agent) is complete; see
-> [[security-and-pqc]], [[post-quantum-cryptography-guide]], and
-> `docs/crypto/PQC_GUIDE.md`. Remaining tracked residuals are the five Wave K items
-> below plus operator-owned hardware/R2 and third-party review. See
-> [[ibm-heron-hardware-readiness-2026-12-14]] and
+> CBOM, facades, hybrid TLS/envelopes, dual signatures/Merkle/witness/SLH-DSA,
+> keyring, OAuth ML-DSA, provider leases, crypto audit agent) is complete; the
+> 170-item production-completion program is fully closed (K-06..K-10 closed
+> 2026-12-16). Remaining tracked residuals are operator-owned hardware/R2 and
+> third-party review. See [[security-and-pqc]],
+> [[post-quantum-cryptography-guide]], `docs/crypto/PQC_GUIDE.md`,
+> [[ibm-heron-hardware-readiness-2026-12-14]], and
 > [[production-completion-and-live-audit-2026-12-13]].
 >
 > ⚑ Cross-platform & test-lane note (2026-12-17): the sandbox isolation
-> boundary is now documented and checked across hosts — Linux native or a Linux
-> VM (Lima/Colima on macOS, WSL2 on Windows) with Docker Engine + gVisor
-> `runsc`; Docker Desktop direct is explicit development `runc` fallback only.
-> See [[cross-platform-sandbox-hosts]], `docs/local-deployment.md`, and
-> `scripts/sandbox-host-check.sh`. Python exhaustive paper-scale tests are
-> split by path in CI and documented in `docs/testing.md`; heavy tests use
-> lazy `b.iter_ops()` rather than per-trajectory `b.emit()`.
+> boundary is documented and checked across hosts — Linux native or a Linux VM
+> (Lima/Colima on macOS, WSL2 on Windows) with Docker Engine + gVisor `runsc`;
+> Docker Desktop direct is explicit development `runc` fallback only. See
+> [[cross-platform-sandbox-hosts]], `docs/local-deployment.md`, and
+> `scripts/sandbox-host-check.sh`. Python exhaustive paper-scale tests are split
+> by path in CI and documented in `docs/testing.md`; heavy tests use lazy
+> `b.iter_ops()` rather than per-trajectory `b.emit()`.
+>
+> **Previous snapshot (2026-12-16, `994ebf84` on `develop`):** **200** route
+> patterns / **234** OpenAPI paths / **280** operations, **60** Go packages /
+> **1,543** Go tests, **269** Python + **10** bridge test files, **235** console
+> test files / **1,315** cases, **36** Rust tests, **9** MCP servers / **69**
+> tools, **210** wiki pages, ledger schema **35**; closed PQC program and same
+> release dry-run/gVisor smoke; `main` was still at `687b5889`. Historical.
 >
 > **Historical note.** The 2026-08/09 phase-status blocks below (including the
 > “159 Python + 3 Rust tests”, “1 settled against 25 adopted”, and “CI never green”
@@ -57,8 +66,9 @@ status: living
 > (P0 trust → P1 lifecycle/reliability → P2 prereg/FDR/baseline/novelty → P3
 > EIG/beliefs/review→tasks/taste → P4 real target + external benchmarks → P5
 > provenance-first UI → P6 paper mission/publication → P7 safety/ops). That plan
-> landed through 2026-12-13; current execution is the five Wave K follow-ups from
-> the live audit. Read this roadmap as historical sequencing.
+> landed through 2026-12-13; at that date the five Wave K follow-ups from the
+> live audit were open, and K-06..K-10 closed 2026-12-16. Read this roadmap as
+> historical sequencing.
 
 The working implementation plan for Kubona. Phase content, exit criteria, and team shape
 trace to §§7–8 of [[source-gap-analysis-plan]], with the §11.5 (autoresearch engine) and
@@ -271,17 +281,18 @@ layer** (maintainer synthesis).
 > implemented. Report: [[lean-4-36-migration-audit-2026-11-29]]; runbook:
 > `docs/lean-4.36-migration-runbook-2026-11-29.md`.
 
-## Current state (2026-12-13)
+## Current state (2026-12-17)
 
-The 170-item production-completion program is at **165 `[x]`, 5 `[ ]`,
-0 `[~]`**. All 13 items previously recorded as partial were closed by Wave J
-with acceptance tests; the five open items are Wave K live-audit follow-ups
-(durable queue executor coverage, per-type worker health, copilot
-retry-final-answer, hosted live sweep, and CI-only visual baselines). Ledger
-schema is **32**. The authenticated live browser audit passed 71/71 functional
-E2E, 22/22 surface/tab URLs with zero console/API errors, and 3/3 perf tests.
-Counts are generated in `docs/repo-counts.md`; see
-[[production-completion-and-live-audit-2026-12-13]] and [[remaining-work]].
+The 170-item production-completion program is fully closed (**170 `[x]`,
+0 `[ ]`, 0 `[~]`**: Wave J closed the 13 partial items and Wave K
+K-06..K-10 closed 2026-12-16). Ledger schema is **36**. The 2026-12-13
+authenticated live browser audit passed 71/71 functional E2E, 22/22 surface/tab
+URLs with zero console/API errors, and 3/3 perf tests. Counts are generated in
+`docs/repo-counts.md`; code/CI snapshot `471c1457` is green on `develop` and
+`main` (CI `49986085194`, Console E2E `49986085261` on main; develop
+`49984342741` / `49984342891`); live `kubona-prod` was verified healthy. See
+[[production-completion-and-live-audit-2026-12-13]], [[remaining-work]], and
+[[cross-platform-sandbox-hosts]].
 
 ## Phase 0 — Foundations (Weeks 1–4) → gate P0
 
@@ -379,7 +390,7 @@ from the Dart console.
 > (CLI + ledger + regression-catch test), provenance server as MCP resource
 > (`provenance://records`, `provenance://best` aggregation), console REST
 > `/api/provenance` + `/api/fleet`, Flutter web console now 4 tabs (builds),
-> `docs/security-review.md` package for the third-party review. **65 Python tests
+> `platform/docs/security-review.md` package for the third-party review. **65 Python tests
 > + 1 widget test green.** Real OAuth 2.1 IdP + gateway-wire ML-KEM + third-party
 > review execution remain (hardening/deployment + human gate).
 
@@ -407,7 +418,7 @@ one real provider-side regression **in staging** before it reaches an agent.
 > pipeline tested); **§13 meta-loop** (propose-only, shadow-tested, human-gated);
 > eval corpus (bell/ghz3/qft2 invariants) + agent-behavior evals (budget,
 > simulator-first, WBP-response); provider-registration SDK +
-> `docs/contribution-governance.md`. **84 Python tests + widget test green.**
+> `platform/docs/contribution-governance.md`. **84 Python tests + widget test green.**
 > Remaining Phase-4 gate items: human review (evals done: QuantumKatas 13 at 1.0, HumanEval 136 golden + 15 excluded-named, harness live-proven, PennyLang refused-named under Q-26 — 2026-10-10),
 > a first graded sidecar provider (SDK conformance suite built 2026-10-10: 9 checks, fail-closed grading — the Q-24 gate artifact), and the human review — plus the P4
 > stretch (GQE retraining pipeline via Unsloth) once a GPU/cloud host exists.

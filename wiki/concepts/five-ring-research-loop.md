@@ -3,7 +3,7 @@ name: The Five-Ring Research Loop
 type: concept
 tags: [frontier, autonomy, closed-loop, orchestration, architecture]
 date: 2026-09-27
-updated: 2026-11-18
+updated: 2026-12-17
 status: adopted
 sources: [source-frontier-repo-audit-2026, source-architecture-paper, source-gap-analysis-plan]
 ---
@@ -66,8 +66,8 @@ artifact, while uncollapsed ones may still be used as probes. One line governs t
 **an agent may propose anything and assert only what has collapsed.** Mechanism in
 [[claim-credibility-wavefunctions]]; stagnation detector in [[epistemic-curvature]].
 
-**Ring 2 — Instrumental.** `kubona/mcp/servers/{execution,compiler,control,cost,
-provenance,world}.py` (six servers; `world.py` is the sixth) expose
+**Ring 2 — Instrumental.** `kubona/mcp/servers/{compiler,control,cost,crypto_audit,
+execution,literature,provenance,science,world}.py` (9 servers / 69 tools; `literature` is default-off) expose
 `transpile_circuit`, `lower_circuit`, `write_record`, `query_records`; providers
 register through [[provider-capability-schema]]. Nothing new is required here.
 

@@ -2,13 +2,19 @@
 type: concept
 name: Agent UX & the Control Plane
 date: 2026-08-16
-updated: 2026-11-18
+updated: 2026-12-17
 tags: [ux, control-plane, hitl]
 sources: [source-gap-analysis-plan, source-openai-math-corpus]
 status: adopted
 ---
 
 # Agent UX & the Kubona Control Plane
+
+> ⚑ **Contract snapshot update (2026-12-17):** Console contract inventory is
+> **283 modeled / 18 client-only / 0 unmodeled** (`249` schemas; `234` OpenAPI
+> paths / `280` operations), per `scripts/console-contract-inventory.py --check`;
+> generated test counts live in `docs/repo-counts.md`. Earlier dated update
+> blocks below are historical snapshots.
 
 Kubona's UI sits at the intersection of two disciplines that rarely meet
 (source-gap-analysis-plan):
