@@ -10,17 +10,22 @@ status: living
 
 # Audit Topology & Live Verification Map
 
-> ⚑ **Correction (2026-12-16, `994ebf84` on `origin/develop`):** the current
-> edge is **200** route patterns / **234** OpenAPI paths / **280** operations on
-> ledger schema **35**, with **9** MCP servers / **69** tools (including
-> `crypto_audit` and default-off `literature`). Compose adds optional `openbao`,
-> `backup` (hybrid `.kbenv` default in live), `tls-proxy` (Caddy TLS 1.3),
-> `sandbox`, `qec-worker`, and Hindsight profiles. Hosted CI `49883522439` and
-> Console E2E `49883522461` are green at `994ebf84`; live `kubona-prod`
-> (kubonad/bridge/console/mcp/backup) is healthy on existing volumes with
-> hybrid backups and ML-DSA-65 OAuth issuance verified. The authenticated
-> 2026-12-13 live audit passed 71/71 functional E2E and 22/22 surface probes.
-> Topology details below remain the 2026-10-29 verified snapshot; see
+> ⚑ **Correction (2026-12-17, `471c1457` on `origin/develop` and
+> `origin/main`):** current edge is **200** route patterns / **234** OpenAPI
+> paths / **280** operations on ledger schema **36**, with **9** MCP servers /
+> **69** tools (including `crypto_audit` and default-off `literature`), **60**
+> Go packages / **1,553** Go tests, **269** Python + **10** bridge test files,
+> **235** console files / **1,318** cases, and **36** Rust tests. Default
+> compose services are `bridge`, `preflight`, `kubonad`, `mcp`, and `console`;
+> opt-in profiles are `backup`, `qec-worker`, `sandbox`, `tls-proxy`, and
+> `openbao`, with `compose.sandbox.yml` as the sandbox overlay and the dormant
+> pgvector sidecar in the separate `docker-compose.hindsight.yml`. The Mermaid
+> topology below was refreshed **2026-12-17**. Hosted CI `49986085194` and
+> Console E2E `49986085261` are green on `main`; develop `49984342741` /
+> `49984342891` are green at the same commit; live `kubona-prod` was verified
+> healthy at `471c1457` on existing volumes with hybrid `.kbenv` backups and
+> ML-DSA-65 OAuth issuance verified. The authenticated 2026-12-13 live audit passed
+> 71/71 functional E2E and 22/22 surface probes. See
 > [[production-completion-and-live-audit-2026-12-13]] and
 > [[post-quantum-cryptography-guide]].
 >
@@ -30,13 +35,22 @@ status: living
 > development `runc` fallback only and has no gVisor kernel boundary;
 > `scripts/sandbox-host-check.sh` reports runtime availability and OS-specific
 > remediation. See [[cross-platform-sandbox-hosts]].
+>
+> **Previous correction (2026-12-16, `994ebf84` on `origin/develop`):** the
+> edge was **200** route patterns / **234** OpenAPI paths / **280** operations
+> on ledger schema **35**, with **9** MCP servers / **69** tools. Compose added
+> optional `openbao`, `backup` (hybrid `.kbenv` default in live), `tls-proxy`
+> (Caddy TLS 1.3), `sandbox`, `qec-worker`, and Hindsight profiles. Hosted CI
+> `49883522439` and Console E2E `49883522461` were green at `994ebf84`;
+> live `kubona-prod` (kubonad/bridge/console/mcp/backup) was healthy on
+> existing volumes with hybrid backups and ML-DSA-65 OAuth issuance verified.
 
 > **What this page is.** The deployment topology as *verified live* on
 > 2026-10-29 — which process listens where, which rail executes which
 > language, what the browser can and cannot reach, and where the audit
 > proved failure. Companion to [[platform-architecture-diagram]] (the
-> design-side map, snapshot 2026-10-21): this page records the *wiring as
-> probed*, including the gaps. Refresh duty: re-verify after any
+> design-side map, current snapshot 2026-12-17): this page records the *wiring
+> as probed*, including the gaps. Refresh duty: re-verify after any
 > compose/Dockerfile/port/auth change — a stale map is worse than none.
 > Evidence class: live `curl` against the compose stack and isolated local
 > rails (`--db /tmp/…`, host bridge + UDS socket), plus the 2026-10-29
@@ -116,60 +130,77 @@ status: living
 ```mermaid
 flowchart TB
     subgraph BROWSER["Operator machine (browser)"]
-        UI["console :3000<br/>Next.js, baked NEXT_PUBLIC_API_URL"]
+        UI["console :3000<br/>Next.js 16 / React 19<br/>sessions, workbench, oversight surfaces"]
+        AGENT["External AI agents<br/>MCP Streamable HTTP :8123<br/>stdio or legacy /rpc"]
     end
 
-    subgraph DOCKER["compose.prod.yml (kubona-prod_*)"]
-        CONSOLE["console :3000<br/>static bundle, no secrets baked<br/>Blackboard Lab · QEC Discovery Studio<br/>Lab Claims Studio · Research Pipeline · Publication"]
-        KUBONAD["kubonad :8080<br/>200 routes (docs/repo-counts.md, 2026-12-16)<br/>bearer|session edge auth, schema 35, shared FidelityGate<br/>approvals, notifications, QEC/lab rails"]
-        BRIDGE["bridge UDS unix:///run/kubona/bridge.sock<br/>shared bridge-sock volume, NO TCP in prod<br/>QEM suite (CDR/VD/EV/M3/PEC/SQD/QSE), Stim QEC"]
-        VOL["kubona-state volume<br/>kubona.db (SQLite, single writer, schema 35)<br/>bridge-sock volume (UDS only)"]
-        LAB["M1–M4 QEC/lab stores (in kubonad SQLite)<br/>qec_runs · lab_claims/disputes · lab_tasks<br/>Blackboard · notebook · checkpoints"]
+    subgraph TLS["Optional tls-proxy profile (Caddy)"]
+        CADDY["Loopback TLS 1.3 only<br/>:8443 API · :3443 Console · :8444 MCP<br/>X25519MLKEM768 · operator certs"]
     end
 
-    subgraph LOCALDEV["Local dev / audit rail"]
-        KLOCAL["kubonad-local :18080<br/>--db /tmp/… --bridge 127.0.0.1:50051"]
-        VENV["platform/.venv python3<br/>kickmix, chemistry, whisper"]
-        HBRIDGE["bridge server.py :50051<br/>host-reachable gRPC"]
-        STRATA["Strata :47831/v1<br/>iq3_s, OpenAI-compat, ~36 tok/s"]
-        SQLITE["/tmp/*.db<br/>throwaway ledgers"]
+    subgraph DOCKER["compose.prod.yml — kubona-prod (default services)"]
+        CONSOLE["console :3000<br/>127.0.0.1:3000 static Next.js bundle<br/>no secrets baked"]
+        KUBONAD["kubonad :8080<br/>127.0.0.1:8080 · 200 routes · schema 36<br/>bearer/session/OAuth/opaque token auth<br/>jobs · governance · research · QEC/lab · missions<br/>ledger · transparency · dual signatures"]
+        BRIDGE["bridge UDS only<br/>unix:///run/kubona/bridge.sock<br/>no TCP listener in production<br/>Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1<br/>PySCF · PennyLane · Stim · RDKit · quimb · QEM"]
+        MCPGATE["mcp :8123<br/>127.0.0.1:8123 slim kubona/mcp:prod<br/>9 servers / 69 tools<br/>/mcp profiles + legacy /rpc"]
+        PREFLIGHT["preflight one-shot<br/>ledger chain/schema + backup + CBOM gate<br/>must exit 0 before kubonad"]
+        STATE["kubona-state volume<br/>kubona.db SQLite WAL schema 36<br/>tokens/principals · sealed keys"]
+        BACKUPVOL["kubona-backups volume<br/>hybrid .kbenv verified backups"]
+        SOCKVOL["bridge-sock and sandbox-sock volumes<br/>UDS IPC only"]
     end
 
-    subgraph TRUTH["Validity split (settled by construction)"]
-        GO["Go owns numbers<br/>TQ, frontier, ranking, spend math"]
-        PY["Python owns validity<br/>kickmix evaluator, anchors, proofs"]
+    subgraph OPT["Optional profiles / external rails"]
+        BACKUP["backup profile<br/>kubonad backup-loop"]
+        OPENBAO["openbao profile :8200<br/>PebbleDB · AppRole · KV-v2 leases"]
+        QECW["qec-worker profile<br/>kubona/qec-runner:prod network-none job"]
+        SANDBOX["sandbox profile or compose.sandbox.yml<br/>sandboxd broker -> Docker socket<br/>gVisor runsc kubona-quantum-runner:1.2.0<br/>Linux host/VM on macOS/Windows"]
+        LEAN["Lean sandbox outside compose<br/>default kubona-lean:4.34.1 comparator<br/>opt-in 4.36.0 comparator/check prover"]
+        WITNESS["optional external witness<br/>kubonad witness serve"]
+        PG["dormant pgvector sidecar<br/>docker-compose.hindsight.yml :5432"]
     end
 
-    UI -->|reads public, writes bearer| KUBONAD
-    UI -->|same origin /api/config| CONSOLE
-    CONSOLE -->|NEXT_PUBLIC_API_URL| KUBONAD
-    KUBONAD -->|gRPC unix:///run/kubona/bridge.sock| BRIDGE
-    KUBONAD -->|exec local venv python| VENV
-    KLOCAL -->|"gRPC 127.0.0.1:50051 (dev only)"| HBRIDGE
-    KLOCAL -->|exec ../.venv| VENV
-    KUBONAD & KLOCAL -->|chat/tribunal turns| STRATA
-    KUBONAD --> LAB
-    LAB --> VOL
-    KUBONAD --> VOL
-    KLOCAL --> SQLITE
-    BRIDGE & HBRIDGE --> VENV
-    KUBONAD & KLOCAL --> GO
-    VENV --> PY
+    subgraph EXT["External egress (explicit opt-in)"]
+        LOCAL["Local host engines via host.docker.internal<br/>oMLX :8787 · Ollama :11434 · LM Studio :1234 · Strata :47831"]
+        CLOUD["HTTPS egress<br/>IBM Quantum / Quantinuum QPU · BYOK cloud LLM<br/>Atlas · OpenAlex/Lacuna · Hugging Face · Zenodo · webhooks"]
+    end
 
-    F001["F-001 (RESOLVED 2026-10-26; reconfirmed 2026-11-18): codesign compute routes proxy<br/>to bridge Python, so no host python3 is needed in the kubonad image;<br/>chemistry ADMET & discovery run via Go + gRPC UDS bridge"]
-    F006["F-006 (RESOLVED): /api/fidelity calls<br/>EvaluateAdmissionFloorOnly with probe_run:false;<br/>Server & Runner share live FidelityGate"]
-    RADAR["Radar probes the bridge addr<br/>(flag removed 2026-10-29: kubonad<br/>dials KUBONA_BRIDGE_SOCKET unix<br/>socket, TCP refused in prod)"]
-    HF401["HF/agent rails: bearer-gated by<br/>design; console had no token →<br/>silent [] / silent null (fixed:<br/>throw + in-modal refusal)"]
-
-    KUBONAD -.-> F001
-    KUBONAD -.-> F006
-    KUBONAD -.-> RADAR
-    UI -.-> HF401
+    UI -->|HTTP/SSE loopback :8080| KUBONAD
+    UI -->|same-origin config| CONSOLE
+    AGENT -->|MCP Streamable HTTP :8123| MCPGATE
+    CADDY -.->|tls-proxy profile| KUBONAD
+    CADDY -.->|tls-proxy profile| CONSOLE
+    CADDY -.->|tls-proxy profile| MCPGATE
+    CONSOLE -->|NEXT_PUBLIC_API_URL loopback :8080| KUBONAD
+    MCPGATE -->|Go API with owner-bound service token| KUBONAD
+    MCPGATE -->|reads agent token store| STATE
+    KUBONAD -->|gRPC over UDS| BRIDGE
+    KUBONAD --> STATE
+    BRIDGE --> STATE
+    PREFLIGHT --> STATE
+    PREFLIGHT --> BACKUPVOL
+    PREFLIGHT -->|exit 0 gates boot| KUBONAD
+    BACKUP -->|profile backup| STATE
+    BACKUP -->|profile backup| BACKUPVOL
+    KUBONAD --> SOCKVOL
+    BRIDGE --> SOCKVOL
+    KUBONAD -.->|secret leases| OPENBAO
+    BRIDGE -.->|secret leases| OPENBAO
+    KUBONAD -.->|sandbox UDS| SANDBOX
+    KUBONAD -.->|local LLM/embedding calls| LOCAL
+    KUBONAD -.->|cloud LLM / Atlas / webhooks| CLOUD
+    BRIDGE -.->|QPU dispatch| CLOUD
+    LEAN -.->|signed attestation /api| KUBONAD
+    WITNESS -.->|checkpoint consistency| KUBONAD
+    PG -.->|not wired; separate compose| KUBONAD
 ```
 
-The Lean comparator runs outside this compose topology (Docker/Colima/Linux,
-one-shot, `--network none`); it enters only as a signed attestation through
-`/api/sessions/{id}/formal-verifications`.
+The Lean comparator runs outside this compose topology (Docker/Lima/WSL2/Linux,
+one-shot, `--network none`; default `kubona-lean:4.34.1`, opt-in 4.36.0); it
+enters only as a signed attestation through
+`/api/sessions/{id}/formal-verifications`. The sandboxd broker runs only under
+the opt-in `sandbox` profile or the `compose.sandbox.yml` overlay, requires a
+Linux host/VM with gVisor `runsc` for the production boundary, and reports the
+explicit weaker `runc` development fallback honestly.
 
 ## What the arrows proved (2026-10-29, live QPU probe + UDS cutover)
 
