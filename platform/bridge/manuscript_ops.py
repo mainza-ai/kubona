@@ -38,6 +38,7 @@ from manuscript_datasheet import (
     canonical_citations_for_campaign,
     normalize_doi,
     normalize_energy_delta,
+    qec_ler_latex,
 )
 
 _MAX_FIGURE_BYTES = 8 * 1024 * 1024
@@ -769,8 +770,9 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
                 detail_s = f"FOM {float(fom_v):.2f} ({d_kind})" if fom_v is not None else d_kind
             elif kind_l == "qec_memory_sim":
                 ler_v, ci_lo, ci_hi = row.get("ler"), row.get("ci_low"), row.get("ci_high")
-                metric_s = f"LER {float(ler_v):.4f}" if ler_v is not None else "--"
-                if ci_lo is not None and ci_hi is not None:
+                metric_s = f"LER {qec_ler_latex(ler_v, row.get('shots'))}" if ler_v is not None else "--"
+                zero_error = ler_v is not None and float(ler_v) <= 0.0 and int(row.get("shots") or 0) > 0
+                if not zero_error and ci_lo is not None and ci_hi is not None:
                     metric_s += f" [{float(ci_lo):.4f}, {float(ci_hi):.4f}]"
                 d_circ = row.get("d_circ")
                 lat_us = row.get("decoder_latency_us")
@@ -785,7 +787,7 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
                 detail_s = ", ".join(bits) if bits else "--"
             elif kind_l == "qec_campaign_b":
                 ler_v = row.get("ler", row.get("energy"))
-                metric_s = f"LER {float(ler_v):.4f}" if ler_v is not None else "--"
+                metric_s = f"LER {qec_ler_latex(ler_v, row.get('shots'))}" if ler_v is not None else "--"
                 p_val = row.get("p_physical", row.get("physical_error_rate"))
                 detail_s = f"$p={float(p_val):.4g}$" if p_val is not None else "schedule sweep"
             elif kind_l == "qec_campaign_a":

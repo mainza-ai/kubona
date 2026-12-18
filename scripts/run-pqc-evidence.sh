@@ -23,9 +23,10 @@ run_log() {
     echo "# cwd=$PWD"
     printf '# cmd='; printf '%q ' "$@"; echo
     "$@" 2>&1
-    echo "# exit=$?"
+    local ec=$?
+    printf '\n# exit=%s\n' "$ec"
   } >"$log" 2>&1
-  # capture the actual command exit (above prints $? before log redirection ends)
+  # capture the actual command exit from the terminating sentinel line
   local ec
   ec=$(tail -1 "$log" | sed 's/^# exit=//')
   if [ "$ec" != "0" ]; then FAIL=1; echo "FAIL $name exit=$ec"; else echo "PASS $name"; fi
@@ -37,10 +38,10 @@ run_log crypto_oauth_auth_python bash -lc "cd '$ROOT/platform' && .venv/bin/pyth
 run_log crypto_go bash -lc "cd '$ROOT/platform/core' && go test ./pkg/crypto ./pkg/mandates ./pkg/ledger ./pkg/tenants ./pkg/grants ./pkg/witness ./pkg/archivalsign ./pkg/verify ./pkg/cost ./pkg/secret ./pkg/keysource -count=1"
 run_log crypto_console bash -lc "cd '$ROOT/platform/console' && pnpm exec vitest run src/lib/crypto src/lib/adminAction.test.ts src/lib/mandates.test.ts src/lib/securityHeaders.test.ts src/lib/recovery.test.ts src/lib/custody.test.ts"
 run_log crypto_bench bash -lc "cd '$ROOT' && platform/.venv/bin/python scripts/crypto-bench.py --runs 3 --out '$OUT/crypto-bench.json'"
-run_log crypto_import_lint python3 scripts/crypto-import-lint.py --strict
-run_log crypto_policy_pack python3 scripts/crypto-policy-pack.py --check
-run_log cbom_generate_check python3 scripts/cbom/generate_cbom.py --check
-run_log cbom_validate python3 scripts/cbom/validate_cbom.py
+run_log crypto_import_lint platform/.venv/bin/python scripts/crypto-import-lint.py --strict
+run_log crypto_policy_pack platform/.venv/bin/python scripts/crypto-policy-pack.py --check
+run_log cbom_generate_check platform/.venv/bin/python scripts/cbom/generate_cbom.py --check
+run_log cbom_validate platform/.venv/bin/python scripts/cbom/validate_cbom.py
 run_log crypto_audit_cli platform/.venv/bin/python scripts/crypto-audit-agent.py --path platform/kubona/crypto --out "$OUT/crypto-audit-report.json" --markdown "$OUT/crypto-audit-report.md"
 run_log tls_negotiation bash scripts/pqc-tls-negotiation-check.sh
 run_log deployment_preflight docker exec kubona-prod-kubonad-1 kubonad preflight
