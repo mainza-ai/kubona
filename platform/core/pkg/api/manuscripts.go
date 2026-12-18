@@ -1747,7 +1747,7 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 		"energy", "energy_exact", "exact_energy", "fci_exact_energy", "active_space_fci_energy",
 		"ground_energy", "ground_energy_exact", "ground_state_energy",
 		"reaction_energy", "reaction_energy_exact",
-		"measured_cut", "optimal_cut", "approximation_ratio",
+		"measured_cut", "cut_value_exact", "optimal_cut", "approximation_ratio",
 		"delta_mha", "delta",
 		"energy_initial", "times", "quench_field",
 		"energy_per_site", "exact_energy_per_site", "max_bond_dim", "sizes",
