@@ -42,6 +42,12 @@ def test_pes_qaoa_qec_invariants_catch_audited_defects():
     assert mod.check_qec_distance_result({"n": 72, "k": 12, "d": 5, "d_kind": "proved"})
     assert mod.check_qec_memory_result({"ler": 0.025, "ci_low": 0.01, "ci_high": 0.05, "ci_level": 0.99, "d_circ": 5, "linked_d_proved": 6})
     assert mod.check_conjecture_result({"measured": True, "proof_status": "proved", "novelty_status": "novel"})
+    good_conj = {
+        "measured": False, "novelty_status": "known",
+        "known_oeis_match": "Fibonacci numbers (OEIS A000045)",
+        "candidates": [{"proof_status": "not-a-proof", "holdout_verified": True}],
+    }
+    assert mod.check_conjecture_result(good_conj) == []
 
 
 def test_qec_ledger_rows_reject_contradicts_against_non_measured_baseline():

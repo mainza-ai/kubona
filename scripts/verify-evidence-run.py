@@ -175,11 +175,15 @@ def check_conjecture_result(result: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if result.get("measured") is not False:
         errors.append("conjecture must have measured=false")
-    if result.get("proof_status") != "not-a-proof":
+    candidates = result.get("candidates") if isinstance(result.get("candidates"), list) else []
+    cand0 = candidates[0] if candidates and isinstance(candidates[0], dict) else {}
+    proof_status = result.get("proof_status", cand0.get("proof_status"))
+    holdout_verified = result.get("holdout_verified", cand0.get("holdout_verified"))
+    if proof_status != "not-a-proof":
         errors.append("conjecture proof_status must be not-a-proof")
     if result.get("novelty_status") != "known":
         errors.append("Fibonacci conjecture novelty_status must be known")
-    if result.get("holdout_verified") is not True or not result.get("known_oeis_match"):
+    if holdout_verified is not True or not result.get("known_oeis_match"):
         errors.append("conjecture missing holdout_verified/known_oeis_match")
     return errors
 
