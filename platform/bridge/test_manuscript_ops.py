@@ -676,6 +676,62 @@ def test_zero_error_qec_ler_never_rendered_as_measured_zero():
     assert r"0/500 logical errors, Rule-of-Three 95\% upper bound" in all_latex
 
 
+def test_manuscript_tables_and_narrative_honesty_for_pes_vqe_qaoa_and_qec_datasheet():
+    """EA-08/EA-01 residual regressions: Plot PES exact anchor must come from exact
+    FCI values, appendix PES label must show scan range, QEC memory rows must not
+    print [[n,k,?]], and VQE/QAOA body text must disclose non-claimable status."""
+    rows = [
+        {"job_id": "job-vqe-audit", "kind": "vqe", "molecule": "H2",
+         "energy": -1.1380477608940058, "fci_exact_energy": -1.1372701743753664,
+         "energy_exact": -1.1372701743753664, "delta_mha": 0.777586233102312,
+         "ci95_mha": 0.9379998390420474, "ci95_upper_delta_mha": 1.7155860721443594,
+         "converged": False, "optimizer_status": "max_iterations",
+         "optimizer_budget_reached": True, "claimable": False,
+         "chemical_accuracy": False, "chemical_accuracy_point_estimate": True,
+         "chemical_accuracy_statistically_bounded": False, "shots": 200000,
+         "seed": 7, "measured": True, "backend": "qiskit-aer-simulator"},
+        {"job_id": "job-pes-audit", "kind": "pes", "molecule": "H2",
+         "r_min": 0.7, "r_max": 1.8, "bond_distance": 0.7414,
+         "measured": True, "claimable": False, "backend": "qiskit-aer-simulator",
+         "points": [
+             {"bond_distance": 0.7, "energy": -1.1329810192222092,
+              "fci_exact_energy": -1.136189454065923, "delta_mha": 3.2084348437138033},
+             {"bond_distance": 1.0666666666666667, "energy": -1.0881698617373845,
+              "fci_exact_energy": -1.0866515505461494, "delta_mha": 1.5183111912351333},
+             {"bond_distance": 1.4333333333333333, "energy": -1.0082376392572652,
+              "fci_exact_energy": -1.0094107085884716, "delta_mha": 1.1730693312064222},
+             {"bond_distance": 1.8, "energy": -0.9602830742875457,
+              "fci_exact_energy": -0.9618169527925803, "delta_mha": 1.5338785050346138},
+         ]},
+        {"job_id": "job-qaoa-audit", "kind": "qaoa", "energy": 8.8681640625,
+         "energy_exact": 8.90137493820096, "cut_value": 8.8681640625,
+         "cut_value_exact": 8.90137493820096, "optimal_cut": 10,
+         "approximation_ratio": 0.88681640625, "ratio_ci95": [0.882837, 0.890796],
+         "converged": False, "optimizer_status": "max_iterations",
+         "optimizer": {"name": "COBYLA", "evaluations": 60, "max_iterations": 60, "status": "max_iterations"},
+         "optimizer_budget_reached": True, "shots": 4096, "measured": True,
+         "claimable": False, "backend": "qiskit-aer-simulator"},
+        {"job_id": "job-mem-audit", "kind": "qec_memory_sim", "code_name": "bravyi2024_bb_72_12_6",
+         "n": 72, "k": 12, "d_circ": 5, "decoder": "bposd", "basis": "Z",
+         "p_physical": 0.003, "rounds": 5, "shots": 200, "ler": 0.025,
+         "ci_low": 0.010725, "ci_high": 0.057178, "ci_level": 0.95,
+         "measured": True, "claimable": False, "backend": "stim+bposd"},
+    ]
+    resp = manuscript_ops.run(_req(campaign={"target_system": "H2", "experiments": rows}))
+    assert resp["ok"], resp
+    all_latex = resp["main_tex"] + "\n" + "\n".join(s.get("latex", "") for s in resp["sections"])
+    assert "-1.1362 Ha" in all_latex and "-1.1330" not in all_latex
+    assert "H2 PES (0.700-1.800 A, 4 pts)" in all_latex
+    assert "H2 R=0.741" not in all_latex
+    assert ",?]]" not in all_latex
+    assert "chemical-accuracy benchmark" not in all_latex
+    assert "point estimates within 1.6~mHa" in all_latex
+    assert "shot-sampled cut value 8.8682/10 over 4096 shots" in all_latex
+    assert "exact optimized-state expectation 8.9014" in all_latex
+    assert "optimizer did not converge (max_iterations 60/60 evaluations)" in all_latex
+    assert "shot-sampled 4096 sh; optimizer max_iterations 60/60" in all_latex
+
+
 def test_multi_domain_default_title_uses_session_title():
     campaign = _campaign()
     campaign["session_title"] = "Full-Stack Multi-Domain Campaign Title"

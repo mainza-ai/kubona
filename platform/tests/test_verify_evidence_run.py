@@ -77,7 +77,13 @@ def test_screenshot_duplicate_detection_and_stale_pdf_text():
     inv = [{"file": "a.png", "sha256": "h1"}, {"file": "b.png", "sha256": "h1"}]
     assert any("unexpected duplicate" in e for e in mod.check_screenshot_duplicates(inv, []))
     assert mod.check_screenshot_duplicates(inv, [{"file": "b.png", "alias_of": "a.png"}]) == []
+    near = [{"file": "a.png", "sha256": "h1"}, {"file": "b.png", "sha256": "h2"}]
+    errs = mod.check_screenshot_duplicates(near, [{"file": "b.png", "alias_of": "a.png"}])
+    assert any("not byte-identical" in e for e in errs)
+    assert any("missing inventory" in e for e in mod.check_screenshot_duplicates(near, [{"file": "c.png", "alias_of": "a.png"}]))
     assert mod.check_pdf_stale_text("surface_d3 LER 0.0000 [0.0000, ...]")
+    assert mod.check_pdf_stale_text("ad90f9d5 pes H2 R=0.741 sto-3g")
+    assert mod.check_pdf_stale_text("7ad688bb bravyi2024_bb_72_12_6 [[72,12,?]]")
     assert mod.check_pdf_stale_text("LER 0.0040 [0.0011, 0.0145]") == []
 
 

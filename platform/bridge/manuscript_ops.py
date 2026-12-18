@@ -36,6 +36,7 @@ from manuscript_datasheet import (
     CANONICAL_BY_DOI,
     CANONICAL_METHOD_REFERENCES,
     canonical_citations_for_campaign,
+    format_pes_scan_label,
     normalize_doi,
     normalize_energy_delta,
     qec_ler_latex,
@@ -559,28 +560,9 @@ def _format_system_target(row: Dict[str, Any]) -> str:
     kind_l = str(row.get("kind") or "").lower().strip()
     mol = str(row.get("molecule_label") or row.get("label") or row.get("molecule") or "").strip()
     if kind_l in ("pes", "hardware_pes"):
-        pts = [p for p in (row.get("points") or []) if isinstance(p, dict)]
-        dists: List[float] = []
-        for p in pts:
-            v = p.get("bond_distance")
-            if v is not None:
-                try:
-                    dists.append(float(v))
-                except (TypeError, ValueError):
-                    pass
-        if not dists:
-            for key in ("r_min", "r_max", "bond_distance"):
-                v = row.get(key)
-                if v is not None:
-                    try:
-                        dists.append(float(v))
-                    except (TypeError, ValueError):
-                        pass
-        if dists:
-            lo, hi = min(dists), max(dists)
-            n_pts = len(pts) if pts else len(dists)
-            base = mol or "PES"
-            return f"{base} PES ({lo:.3f}-{hi:.3f} A, {n_pts} pts)"
+        scan_label = format_pes_scan_label(row)
+        if scan_label:
+            return scan_label
         rmin, rmax = row.get("r_min"), row.get("r_max")
         try:
             if rmin is not None and rmax is not None:
@@ -689,11 +671,21 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
             measured_str, exact_str, delta_str = "--", "--", "--"
             if kind_l in ("hardware_pes", "pes") and isinstance(row.get("points"), list) and row["points"]:
                 pts = [p for p in row["points"] if isinstance(p, dict)]
-                energies = [float(p["energy"]) for p in pts if p.get("energy") is not None]
+                exact_energies: List[float] = []
+                for p in pts:
+                    for key in ("fci_exact_energy", "active_space_fci_energy", "energy_exact"):
+                        v = p.get(key)
+                        if v is not None:
+                            try:
+                                exact_energies.append(float(v))
+                            except (TypeError, ValueError):
+                                pass
+                            break
                 deltas = [float(p["delta_mha"]) for p in pts if p.get("delta_mha") is not None]
                 measured_str = f"{len(pts)} pts"
-                if energies:
-                    exact_str = f"{min(energies):.4f} Ha"
+                if exact_energies:
+                    # Exact Ref. must come from exact anchors, never measured energies.
+                    exact_str = f"{min(exact_energies):.4f} Ha"
                 if deltas:
                     delta_str = f"max {max(deltas):.2f} mHa"
             elif kind_l == "thermodynamic_limit":
@@ -840,7 +832,22 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
                 measured_str = _fmt(mv, 4)
                 exact_str = _fmt(ev, 4)
                 rv = row.get("approximation_ratio")
-                delta_str = f"{_fmt(rv, 4)} ratio" if rv is not None else "--"
+                if rv is not None:
+                    extras: List[str] = []
+                    if row.get("shots") is not None:
+                        extras.append(f"shot-sampled {int(row['shots'])} sh")
+                    opt = row.get("optimizer") if isinstance(row.get("optimizer"), dict) else {}
+                    opt_status = str(row.get("optimizer_status") or opt.get("status") or "")
+                    if row.get("converged") is False or opt_status == "max_iterations" or row.get("optimizer_budget_reached") is True:
+                        evals, maxit = opt.get("evaluations"), opt.get("max_iterations")
+                        if evals is not None and maxit is not None:
+                            extras.append(f"optimizer {opt_status or 'budget'} {int(evals)}/{int(maxit)}")
+                        else:
+                            extras.append(f"optimizer {opt_status or 'non-converged'}")
+                    suffix = f" ({'; '.join(extras)})" if extras else ""
+                    delta_str = f"{_fmt(rv, 4)} ratio{suffix}"
+                else:
+                    delta_str = "--"
             elif kind_l == "lattice_dynamics":
                 # AUD-06: report post-quench energy (or final-time energy), never pre-quench initial energy
                 post_e = row.get("energy_post_quench", row.get("post_quench_energy", row.get("energy_final")))
@@ -905,7 +912,7 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
         t += [
             r"\bottomrule",
             _table_env(venue, "", "")[1],
-            r"\caption{Combinatorial optimization (QAOA), non-equilibrium quench dynamics, circuit co-design, and symbolic conjecture benchmarks.}",
+            r"\caption{Combinatorial optimization (QAOA; primary cut values are shot-sampled over the recorded shots and the exact optimized-state expectation appears under Reference / Bound), non-equilibrium quench dynamics, circuit co-design, and symbolic conjecture benchmarks.}",
             r"\label{tab:results-other}",
             r"\end{table*}",
         ]
