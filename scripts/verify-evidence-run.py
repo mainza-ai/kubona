@@ -255,8 +255,8 @@ def check_publication(pub: dict[str, Any], base: Path) -> list[str]:
             if txt.returncode != 0:
                 errors.append(f"{doc}: pdftotext failed")
             else:
-                if re.search(r"LER\s*0\.0000\b", txt.stdout):
-                    errors.append(f"{doc}: PDF contains stale LER 0.0000")
+                for pdf_err in check_pdf_stale_text(txt.stdout):
+                    errors.append(f"{doc}: {pdf_err}")
     if rc_path and rc_path.is_file():
         try:
             rc = json.loads(rc_path.read_text())

@@ -119,3 +119,42 @@ def test_publication_validator_catches_missing_metadata_and_auto_publish(tmp_pat
     assert "verification counts invalid" in joined
     assert "deposit manifest not staged-only" in joined
     assert "PDF missing" in joined
+
+
+def test_publication_validator_rejects_stale_pdf_text_through_helper(tmp_path, monkeypatch):
+    mod = _load()
+    pdf = tmp_path / "probe.pdf"
+    pdf.write_bytes(b"%PDF-1.4 synthetic probe")
+    pub = {
+        "docType": "white_paper", "create_status": 201, "verify_status": 200,
+        "verify_summary": {"numbers_checked": 1, "citations_checked": 1, "blocking": 0},
+        "build_status": 200, "signoff_status": 200, "deposit_status": 200,
+        "deposit_manifest": {
+            "state": "staged-needs-human-upload", "auto_publish": False,
+            "requires_human_upload": True, "doi": None,
+        },
+        "pdf_file": "probe.pdf", "export_file": "missing.json",
+        "pdf_sha256": mod.sha256_file(pdf), "build_hash": mod.sha256_file(pdf),
+        "pdf_metadata": {"title": "T", "author": "A", "subject": "S", "pages": 1},
+    }
+    bad_text = (
+        "surface_d3 LER 0.0000 [0.0000, ...]\n"
+        "ad90f9d5 pes H2 R=0.741 sto-3g\n"
+        "7ad688bb bravyi2024_bb_72_12_6 [[72,12,?]]\n"
+    )
+    real_run = mod.subprocess.run
+
+    def fake_which(name):
+        return "/usr/bin/pdftotext" if name == "pdftotext" else None
+
+    def fake_run(cmd, *args, **kwargs):
+        if cmd and cmd[0] == "pdftotext":
+            return mod.subprocess.CompletedProcess(cmd, 0, stdout=bad_text, stderr="")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(mod.shutil, "which", fake_which)
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    joined = "\n".join(mod.check_publication(pub, tmp_path))
+    assert "PDF text contains stale LER 0.0000" in joined
+    assert "PDF PES datasheet row mislabelled" in joined
+    assert "unresolved distance placeholder" in joined
