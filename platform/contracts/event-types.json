@@ -1488,6 +1488,20 @@
         "warning"
       ]
     },
+    "qec_outcome_repaired": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Maintenance repaired a QEC run whose scientific outcome compared against an incompatible or non-measured baseline; baseline link cleared and outcome reset to not-assessed.",
+      "required": [
+        "run_id",
+        "session_id",
+        "previous_outcome",
+        "baseline_run_id",
+        "new_outcome",
+        "reason"
+      ]
+    },
     "session_created": {
       "emitters": [
         "go"

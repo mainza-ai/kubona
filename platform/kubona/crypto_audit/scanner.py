@@ -1,12 +1,15 @@
 """Deterministic crypto audit scanner + CBOM diff + advisory report."""
 from __future__ import annotations
 
+import ast
+import io
 import json
 import os
 import re
 import shutil
 import tarfile
 import tempfile
+import tokenize
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -96,6 +99,50 @@ RULES: list[tuple[str, str, str, re.Pattern[str], str]] = [
 
 CBOM_ALG_RE = re.compile(r"Ed25519|ML-KEM-768|X25519|AES-256-GCM|HMAC-SHA256|SHA-256|SHA-384|ML-DSA-65|SLH-DSA")
 
+# A file implementing/importing a hybrid or dual-signature stack legitimately
+# mentions classical components (X25519, Ed25519) alongside PQC counterparts.
+# CA003/CA004 are only actionable HIGH findings outside such context and outside
+# comments/docstrings; inside a hybrid context they are expected advisory info.
+HYBRID_CONTEXT_RE = re.compile(
+    r"ML-?KEM|MLKEM|ML-?DSA|MLDSA|SLH-?DSA|SLHDSA|X25519MLKEM768|hybrid",
+    re.I,
+)
+COMMENT_OR_DOCSTRING_RULES = frozenset({"CA003", "CA004"})
+
+
+def _docstring_lines(text: str) -> set[int]:
+    """Line numbers occupied by module/class/function docstrings (Python AST)."""
+    lines: set[int] = set()
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return lines
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = getattr(node, "body", None) or []
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+                    and isinstance(body[0].value.value, str):
+                start = getattr(body[0], "lineno", 0)
+                end = getattr(body[0], "end_lineno", start) or start
+                lines.update(range(start, end + 1))
+    return lines
+
+
+def _comment_lines(text: str) -> set[int]:
+    """Line numbers containing Python comments (tokenize, plus simple // / block fallback)."""
+    lines: set[int] = set()
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.COMMENT:
+                lines.add(tok.start[0])
+    except (tokenize.TokenError, IndentationError):
+        pass
+    for i, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith(("//", "#", "/*", "*")):
+            lines.add(i)
+    return lines
+
 
 def _sha256_bytes(data: bytes) -> str:
     return hexs(hash_sha256(data))
@@ -165,18 +212,32 @@ def scan_path(path: str | os.PathLike, *, max_files: int = 2000, max_bytes: int 
             continue
         for alg in CBOM_ALG_RE.findall(text):
             alg_hits.add(alg)
+        doc_lines = _docstring_lines(text)
+        comment_lines = _comment_lines(text)
+        hybrid_context = bool(HYBRID_CONTEXT_RE.search(text))
         for lineno, line in enumerate(text.splitlines(), 1):
             for rule_id, severity, rule, pattern, remediation in RULES:
                 if pattern.search(line):
-                    # CA006 must ignore URLs inside comments? Evidence still useful;
-                    # we keep deterministic finding and mark confidence.
+                    if rule_id in COMMENT_OR_DOCSTRING_RULES and (lineno in doc_lines or lineno in comment_lines):
+                        continue
+                    finding_severity = severity
+                    triage = ""
+                    finding_remediation = remediation
+                    if rule_id in COMMENT_OR_DOCSTRING_RULES and hybrid_context:
+                        finding_severity = "info"
+                        triage = "expected_hybrid_component"
+                        finding_remediation = (
+                            "Expected classical component of a hybrid/dual-signature implementation; "
+                            "verify every standalone classical-only path has a PQC counterpart."
+                        )
                     findings.append({
-                        "id": "", "rule_id": rule_id, "rule": rule, "severity": severity,
+                        "id": "", "rule_id": rule_id, "rule": rule, "severity": finding_severity,
                         "location": {"file": rel, "line": lineno},
                         "evidence": _redact_snippet(line),
                         "confidence": 0.9,
-                        "remediation": remediation,
+                        "remediation": finding_remediation,
                         "policy_ref": "docs/crypto/CRYPTO_POLICY.md",
+                        **({"triage": triage} if triage else {}),
                     })
     findings.sort(key=lambda f: (f["location"]["file"], f["location"]["line"], f["rule_id"]))
     for i, f in enumerate(findings, 1):

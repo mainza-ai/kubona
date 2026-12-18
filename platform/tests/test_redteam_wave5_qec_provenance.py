@@ -48,6 +48,37 @@ def test_rt19_and_new_p1_5_magic_state_emits_triorthogonality_in_both_branches()
     assert rand_ms["scientific_outcome"] == "inconclusive"
 
 
+def test_qec_campaign_a_seed42_promotes_and_unpromoted_is_invalid_degenerate():
+    out = _run_spec({
+        "kind": "qec_campaign_a",
+        "ell": 3, "m": 3, "generations": 1, "population": 2,
+        "max_weight": 5, "seed": 42, "shots": 64, "rounds": 2,
+    })
+    assert out["success"] is True
+    assert out["degenerate"] is False
+    assert out["n"] > 0 and out["k"] > 0 and out["d"] is not None
+    assert out["promoted"]
+    assert out["measurement_status"] == "valid"
+    assert out["scientific_outcome"] != "degenerate_k0"
+    # A parameter regime with no valid candidate promoted must fail closed as
+    # degenerate/invalid rather than reporting success (RPC ok=false).
+    svc = QuantumBridgeServicer()
+    spec = {
+        "kind": "qec_campaign_a",
+        "ell": 4, "m": 4, "generations": 1, "population": 2,
+        "max_weight": 5, "seed": 42, "shots": 64, "rounds": 2,
+    }
+    resp = svc.RunExperiment(SimpleNamespace(spec_json=json.dumps(spec), session_id="w5-qec"), None)
+    empty = json.loads(resp.result_json)
+    if not empty.get("promoted"):
+        assert resp.ok is False
+        assert empty["success"] is False
+        assert empty["degenerate"] is True
+        assert empty["n"] == 0 and empty["k"] == 0 and empty["d"] is None
+        assert empty["measurement_status"] == "invalid"
+        assert empty["scientific_outcome"] == "degenerate_k0"
+
+
 def test_new_p0_3_degenerate_k0_code_tagged_invalid_and_degenerate():
     # BB(2,2) with trivial full-rank checks yields k=0 (or custom CSS with k=0)
     # 2x2 identity Hx and empty Hz gives rank(Hx)=2, n=2 -> k=0

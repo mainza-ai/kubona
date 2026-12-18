@@ -849,7 +849,7 @@ export function ExperimentPanel({
             {kind === 'vqe' && (
               <p className="col-span-2 text-caption text-muted">
                 {molecule === 'H2'
-                  ? 'Statistical power guide: ≥73,000 shots targets 95% CI ≤ 1.6 mHa (claimable chemical accuracy) on H2 STO-3G.'
+                  ? 'Statistical power guide: ≥73,000 shots targets 95% CI ≤ 1.6 mHa for claimable VQE accuracy on H2 STO-3G.'
                   : molecule === 'H2O' || molecule === 'custom'
                     ? 'Active-space depth advisory: 8+ qubit CAS(4,4) circuits require ≥200 optimizer iterations for tight convergence.'
                     : 'Active-space VQE compares directly against exact PySCF CASCI and full-space FCI references.'}
@@ -1039,13 +1039,25 @@ export function ExperimentPanel({
               )}
             </div>
           )}
-          {statusLabel === 'COMPLETED' && jobKind === 'qec_campaign_a' && result != null && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span>Campaign A · {String(result.code_name ?? 'evolved')}</span>
-              {result.n != null && <span>· [[{String(result.n)},{String(result.k ?? '?')},{String(result.d ?? '?')}]]</span>}
-              {typeof result.evaluations === 'number' && <Badge tone="info">{result.evaluations} evals · archive {String(result.archive_size ?? '?')}</Badge>}
-            </div>
-          )}
+          {statusLabel === 'COMPLETED' && jobKind === 'qec_campaign_a' && result != null && (() => {
+            const degenerate = result.degenerate === true
+              || String(result.scientific_outcome ?? '').toLowerCase() === 'degenerate_k0'
+              || Number(result.k ?? 0) <= 0;
+            return (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span>Campaign A · {String(result.code_name ?? 'evolved')}</span>
+                {degenerate ? (
+                  <Badge tone="danger">Degenerate / invalid — no valid code promoted</Badge>
+                ) : (
+                  <>
+                    {result.n != null && <span>· [[{String(result.n)},{String(result.k ?? '?')},{String(result.d ?? '?')}]]</span>}
+                    {result.promoted ? <Badge tone="success">promoted</Badge> : null}
+                  </>
+                )}
+                {typeof result.evaluations === 'number' && <Badge tone="info">{result.evaluations} evals · archive {String(result.archive_size ?? '?')}</Badge>}
+              </div>
+            );
+          })()}
           {statusLabel === 'COMPLETED' && jobKind === 'qec_magic_state_search' && result != null && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>Magic-State · {String(result.code_name ?? qecMagicCode)}</span>
@@ -1070,6 +1082,12 @@ export function ExperimentPanel({
               : null;
             const zBelow = num(job, 'z_below_fci');
             const fciDelta = delta != null ? `Δ ${formatDecimal(delta, 3)} mHa` : null;
+            const ciUpper = num(job, 'ci95_upper_delta_mha');
+            const pointEstimateOk = result.chemical_accuracy_point_estimate === true
+              || (typeof result.chemical_accuracy_statistically_bounded === 'boolean'
+                ? result.chemical_accuracy_statistically_bounded === true
+                : claimable);
+            const statBounded = result.chemical_accuracy_statistically_bounded === true;
             const ratio = num(job, 'approximation_ratio');
             return (
               <div data-testid="optimizer-convergence-status" className="space-y-0.5">
@@ -1081,8 +1099,15 @@ export function ExperimentPanel({
                   {jobKind === 'vqe' && (
                     <span>
                       {budgetReached ? 'stopped at optimizer budget; ' : 'optimizer converged; '}
-                      {claimable ? 'claimable chemical accuracy' : 'not claimable'}
+                      {claimable
+                        ? 'claimable chemical accuracy'
+                        : pointEstimateOk && !statBounded
+                          ? 'point estimate only (95% CI crosses 1.6 mHa); not claimable'
+                          : pointEstimateOk
+                            ? 'point estimate within 1.6 mHa; not claimable'
+                            : 'not claimable'}
                       {fciDelta ? ` · ${fciDelta}` : ''}
+                      {ciUpper != null ? ` · 95% upper Δ ${formatDecimal(ciUpper, 3)} mHa` : ''}
                     </span>
                   )}
                   {jobKind === 'qaoa' && (

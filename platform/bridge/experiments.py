@@ -71,17 +71,18 @@ def _claimable_against_anchor(energy: float, anchor: float, uncertainty: float,
 
     A point below the anchor by more than three standard errors is a
     contradiction, not a pass: it must not be promoted to chemical accuracy
-    merely because |delta| is small. The 95% confidence half-width
-    (1.96 * uncertainty) must also fit inside the claim tolerance (NEW-P2-6).
+    merely because |delta| is small. The entire 95% confidence interval for
+    the discrepancy (|energy - anchor| + 1.96 * uncertainty) must fit inside
+    the claim tolerance -- a point estimate whose confidence interval crosses
+    the threshold is reported as point-estimate-only, not claimable.
     """
     if not all(math.isfinite(v) for v in (float(energy), float(anchor), float(uncertainty))):
         return False
     u = float(uncertainty)
     if u < 0.0:
         return False
-    if 1.96 * u > float(limit_ha):
-        return False
-    if abs(float(energy) - float(anchor)) > float(limit_ha):
+    delta = abs(float(energy) - float(anchor))
+    if delta + 1.96 * u > float(limit_ha):
         return False
     return float(energy) >= float(anchor) - 3.0 * u
 
@@ -3160,6 +3161,10 @@ def run_vqe(
     delta = abs(energy - fci)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     is_givens = fam in ("givens", "uccsd_compact")
+    converged = bool(opt.success)
+    point_estimate_ok = bool(delta <= 1.6e-3)
+    stat_claimable = _claimable_against_anchor(energy, fci, measured["uncertainty"])
+    claimable = bool(converged and stat_claimable)
     return {
         "success": True,
         "kind": "vqe",
@@ -3189,14 +3194,17 @@ def run_vqe(
         "fci_exact_energy": float(fci),
         "rhf_mean_field_energy": float(rhf),
         "delta_mha": float(delta * 1000.0),
-        "chemical_accuracy": _claimable_against_anchor(energy, fci, measured["uncertainty"]),
-        "claimable": _claimable_against_anchor(energy, fci, measured["uncertainty"]),
+        "ci95_upper_delta_mha": float(delta * 1000.0 + _ci95_mha(measured["uncertainty"])),
+        "chemical_accuracy": claimable,
+        "claimable": claimable,
+        "chemical_accuracy_point_estimate": point_estimate_ok,
+        "chemical_accuracy_statistically_bounded": bool(stat_claimable),
         "below_fci": bool(energy < fci - 3.0 * measured["uncertainty"]),
         "z_below_fci": (float((fci - energy) / measured["uncertainty"]) if measured["uncertainty"] > 0 and energy < fci else 0.0),
         "chemical_accuracy_limit_mha": 1.6,
-        "converged": bool(opt.success),
-        "optimizer_status": "converged" if opt.success else "max_iterations",
-        "optimizer_budget_reached": not bool(opt.success),
+        "converged": converged,
+        "optimizer_status": "converged" if converged else "max_iterations",
+        "optimizer_budget_reached": not converged,
         "trajectory": trajectory,
         "pauli_coefficients": coeffs,
         "backend": "qiskit-aer-simulator",

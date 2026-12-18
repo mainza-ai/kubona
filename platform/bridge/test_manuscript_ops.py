@@ -40,7 +40,12 @@ def _campaign(measured: bool = True) -> dict:
             "kind": "vqe",
             "energy": -1.1372 if measured else None,
             "energy_exact": -1.1370,
+            "fci_exact_energy": -1.1370,
             "delta": 0.2 if measured else None,
+            "delta_mha": 0.2 if measured else None,
+            "ci95_mha": 0.3 if measured else None,
+            "converged": True if measured else None,
+            "optimizer_status": "converged" if measured else None,
             "backend": "aer_simulator",
             "measured": measured,
             "claimable": True,
@@ -578,8 +583,13 @@ def test_conjecture_laws_unicode_thin_space_and_claimable_primary_point():
                 "energy": -1.137602,
                 "fci_exact_energy": -1.137306,
                 "delta_mha": 0.295,
+                "ci95_mha": 0.4,
+                "ci95_upper_delta_mha": 0.695,
                 "measured": True,
                 "claimable": True,
+                "chemical_accuracy_statistically_bounded": True,
+                "converged": True,
+                "optimizer_status": "converged",
                 "backend": "qiskit-aer-simulator",
             },
             {
@@ -661,3 +671,125 @@ def test_single_domain_default_title_uses_target_when_title_omitted():
     resp = manuscript_ops.run(req)
     assert resp["ok"], resp
     assert resp["title"].startswith("Measured results for ")
+
+
+def test_vqe_abstract_qualifies_nonclaimable_point_estimate_and_ci():
+    campaign = {
+        "target_system": "H2",
+        "experiments": [{
+            "job_id": "job-vqe-audit",
+            "kind": "vqe",
+            "molecule": "H2",
+            "energy": -1.138256737,
+            "fci_exact_energy": -1.137270175,
+            "delta_mha": 0.9865625,
+            "ci95_mha": 1.3288053,
+            "ci95_upper_delta_mha": 2.3153678,
+            "measured": True,
+            "claimable": False,
+            "chemical_accuracy": False,
+            "chemical_accuracy_point_estimate": True,
+            "chemical_accuracy_statistically_bounded": False,
+            "converged": False,
+            "optimizer_status": "max_iterations",
+            "backend": "qiskit-aer-simulator",
+        }],
+    }
+    resp = manuscript_ops.run(_req(campaign=campaign))
+    assert resp["ok"], resp
+    abstract = resp["abstract"]
+    assert "chemical accuracy is met" not in abstract
+    assert "point estimate within 1.6 mHa only; not claimable" in abstract
+    assert "CI +/-1.329 mHa" in abstract
+    assert "optimizer max_iterations" in abstract
+
+
+def test_abstract_separates_measured_and_non_measured_and_claim_filters():
+    campaign = _campaign()
+    campaign["experiments"].append({
+        "job_id": "job-conj-1",
+        "kind": "conjecture_run",
+        "measured": False,
+        "holdout_verified": True,
+        "status": "known",
+        "laws": [{"formula": "a(n) = 1*a(n-1) + 1*a(n-2)"}],
+    })
+    campaign["lab_claims"] = [
+        {
+            "claim_id": "c-fixture",
+            "subject": "browser-audit:test",
+            "predicate": "logical_error_rate",
+            "value": 0.0195,
+            "status": "accepted",
+            "provenance_tier": "client_proposed",
+            "conditions": {"test_fixture": True},
+        },
+        {
+            "claim_id": "c-backed",
+            "subject": "bravyi2024_bb_72_12_6",
+            "predicate": "logical_error_rate",
+            "value": 0.025,
+            "status": "accepted",
+            "provenance_tier": "ledger_verified",
+            "verified_run_ids": ["qec_run_1"],
+            "corroboration_count": 1,
+        },
+    ]
+    campaign["lab_disputes"] = []
+    resp = manuscript_ops.run(_req(campaign=campaign))
+    assert resp["ok"], resp
+    abstract = resp["abstract"]
+    assert "3 settled scientific record(s) (2 measured, 1 simulated/proved/conjectural/non-measured)" in abstract
+    assert "3 measured result(s)" not in abstract
+    stats = next(s for s in resp["sections"] if s["slug"] == "statistical_audit")["latex"]
+    assert "1 evidence-backed bitemporal scientific claim" in stats
+    assert "1 unsupported/fixture claim record(s) excluded" in stats
+
+
+def test_pes_table_uses_scan_range_label_not_session_bond_distance():
+    points = [
+        {"bond_distance": 0.7, "energy": -1.132, "delta_mha": 3.2},
+        {"bond_distance": 1.0667, "energy": -1.088, "delta_mha": 1.5},
+        {"bond_distance": 1.4333, "energy": -1.008, "delta_mha": 1.2},
+        {"bond_distance": 1.8, "energy": -0.97, "delta_mha": 5.0},
+    ]
+    campaign = {
+        "target_system": "H2",
+        "experiments": [{
+            "job_id": "job-pes-audit",
+            "kind": "pes",
+            "molecule": "H2",
+            "bond_distance": 0.7414,
+            "r_min": 0.7,
+            "r_max": 1.8,
+            "points": points,
+            "measured": True,
+            "backend": "qiskit-aer-simulator",
+        }],
+    }
+    resp = manuscript_ops.run(_req(campaign=campaign))
+    assert resp["ok"], resp
+    results = next(s for s in resp["sections"] if s["slug"] == "results")["latex"]
+    assert r"H2 \allowbreak{}PES" in results, results
+    assert r"0.\allowbreak{}700-\allowbreak{}1.\allowbreak{}800" in results, results
+    assert r"4 \allowbreak{}pts" in results, results
+    assert "0.741" not in results, results
+
+
+@requires_tex
+def test_built_pdf_embeds_title_author_subject_metadata(tmp_path):
+    req = _req(build=True, source_date_epoch=1700000000)
+    req["title"] = "Audit Metadata PDF Title"
+    req["authors"] = ["Kubona Operator"]
+    resp = manuscript_ops.run(req)
+    assert resp["ok"], resp
+    pdf_art = next(a for a in resp["build"]["artifacts"] if a["name"] == "main.pdf")
+    pdf_path = tmp_path / "main.pdf"
+    pdf_path.write_bytes(base64.b64decode(pdf_art["content_b64"]))
+    info = subprocess.run(["pdfinfo", str(pdf_path)], capture_output=True, text=True, timeout=30)
+    if info.returncode != 0:
+        pytest.skip("pdfinfo unavailable")
+    out = info.stdout
+    assert "Title:" in out and "Audit Metadata PDF Title" in out, out
+    assert "Author:" in out and "Kubona Operator" in out, out
+    assert "Subject:" in out and "ms_test" in out, out

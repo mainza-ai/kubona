@@ -20,6 +20,31 @@ def test_h2_vqe_is_measured_and_near_fci():
     assert abs(res["energy_exact"] - res["fci_exact_energy"]) < 2e-3
     assert res["uncertainty"] > 0
     assert res["trajectory"]
+    # Claimability requires both convergence and a 95% CI wholly inside 1.6 mHa.
+    assert res["chemical_accuracy_point_estimate"] == (res["delta_mha"] <= 1.6)
+    assert res["chemical_accuracy_statistically_bounded"] == (
+        res["delta_mha"] + res["ci95_mha"] <= 1.6
+    )
+    assert res["claimable"] == (
+        res["converged"] and res["chemical_accuracy_statistically_bounded"]
+    )
+    assert res["chemical_accuracy"] == res["claimable"]
+    assert res["ci95_upper_delta_mha"] == pytest.approx(res["delta_mha"] + res["ci95_mha"])
+
+
+def test_campaign_a_seed42_generations1_promotes_non_degenerate_code():
+    from kubona.qec.campaigns import run_campaign_a_joint_code_schedule_search
+
+    out = run_campaign_a_joint_code_schedule_search(
+        ell=3, m=3, weight_a=3, weight_b=2, generations=1, num_islands=2,
+        p=0.005, rounds=2, shots=64, seed=42,
+    )
+    prom = out.get("promoted") or {}
+    assert out["archive_size"] >= 1
+    assert prom.get("n", 0) > 0
+    assert prom.get("k", 0) > 0
+    assert prom.get("d_exact") is not None
+    assert prom.get("d_kind") in ("proved", "upper_bound")
 
 
 def test_unsupported_molecule_refuses():

@@ -409,6 +409,20 @@ class ScientificManuscript:
             r"\usepackage[colorlinks=true,linkcolor=kubonaNavy,"
             r"citecolor=kubonaTeal,urlcolor=kubonaTeal]{hyperref}"
         )
+        pdf_title = _escape_latex(str(self.title or self.manuscript_id))
+        pdf_authors = _escape_latex(", ".join(str(a) for a in self.authors if str(a).strip()) or "Kubona")
+        pdf_subject = _escape_latex(f"Kubona {doc_type} {self.manuscript_id}")
+        pdf_keywords = _escape_latex(", ".join(str(k) for k in self.keywords if str(k).strip()))
+        if pdf_keywords:
+            out.append(
+                r"\hypersetup{pdftitle={" + pdf_title + r"},pdfauthor={" + pdf_authors
+                + r"},pdfsubject={" + pdf_subject + r"},pdfkeywords={" + pdf_keywords + r"}}"
+            )
+        else:
+            out.append(
+                r"\hypersetup{pdftitle={" + pdf_title + r"},pdfauthor={" + pdf_authors
+                + r"},pdfsubject={" + pdf_subject + r"}}"
+            )
         out.append(r"\providecommand{\doi}[1]{\href{https://doi.org/#1}{\nolinkurl{doi:#1}}}")
         out.append(r"\captionsetup{font=small,labelfont=bf,skip=6pt}")
         out.append(r"\setlength{\parskip}{0.45em}")

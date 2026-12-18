@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata as _importlib_metadata
 import json
+import math
 import os
 import platform as _platform
 import re
@@ -316,36 +317,65 @@ def _row_status(row: Dict[str, Any]) -> str:
     return "inferred"
 
 
-def _primary_point(campaign: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
-    """Return (measured, exact_anchor, delta_mha) for the primary molecular point.
+def _primary_energy_row(campaign: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Return the primary measured VQE-family row (with its full honesty flags).
 
-    Prioritizes the campaign's best claimable molecular measurement (smallest
-    |ΔE| with an exact anchor) so a later low-shot exploratory mission step
-    never overrides a certified chemical-accuracy result in the Abstract.
-    Falls back to the notebook fold and measurement summary when no claimable
-    row exists.
+    Prefers claimable rows, then the smallest |delta| anchored row. The row is
+    returned intact so prose can state convergence, uncertainty, and the
+    reason a point estimate is or is not claimable.
     """
     from manuscript_sections import extract_anchor_energy
 
-    best_claimable: Optional[Tuple[float, float, float]] = None
+    best_row: Optional[Dict[str, Any]] = None
+    best_key: Optional[Tuple[int, float]] = None
     for row in _measured_rows(campaign):
         kind_l = str(row.get("kind") or "").lower().strip()
         if not (kind_l in ("vqe", "vqe_run", "geometry_optimization", "vqe_repeats") or "vqe" in kind_l):
-            continue
-        if not bool(row.get("claimable")):
             continue
         q = row.get("energy")
         if q is None:
             q = row.get("ground_energy", row.get("ground_state_energy"))
         c = extract_anchor_energy(row)
-        if q is None or c is None:
+        try:
+            if q is None or c is None:
+                continue
+            qf, cf = float(q), float(c)
+            if not (math.isfinite(qf) and math.isfinite(cf)):
+                continue
+        except (TypeError, ValueError):
             continue
         d = row.get("delta_mha")
-        delta = abs(float(d)) if d is not None else abs(float(q) - float(c)) * 1000.0
-        if best_claimable is None or delta < best_claimable[2]:
-            best_claimable = (float(q), float(c), delta)
-    if best_claimable is not None:
-        return best_claimable
+        try:
+            delta = abs(float(d)) if d is not None else abs(qf - cf) * 1000.0
+        except (TypeError, ValueError):
+            delta = abs(qf - cf) * 1000.0
+        key = (0 if bool(row.get("claimable")) else 1, delta)
+        if best_key is None or key < best_key:
+            best_key = key
+            best_row = row
+    return best_row
+
+
+def _primary_point(campaign: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
+    """Return (measured, exact_anchor, delta_mha) for the primary molecular point.
+
+    Prioritizes the campaign's claimable/best anchored molecular measurement so
+    a later low-shot exploratory mission step never overrides a certified
+    chemical-accuracy result in the Abstract. Falls back to the notebook fold
+    and measurement summary when no measured VQE-family row exists.
+    """
+    from manuscript_sections import extract_anchor_energy
+
+    row = _primary_energy_row(campaign)
+    if row is not None:
+        q = row.get("energy")
+        if q is None:
+            q = row.get("ground_energy", row.get("ground_state_energy"))
+        c = extract_anchor_energy(row)
+        if q is not None and c is not None:
+            d = row.get("delta_mha")
+            delta = abs(float(d)) if d is not None else abs(float(q) - float(c)) * 1000.0
+            return float(q), float(c), delta
 
     notebook = campaign.get("notebook") or {}
     if isinstance(notebook, dict):
@@ -398,6 +428,15 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
             "Sections below record the planned protocol and provenance requirements."
         )
     backends = sorted({_infer_row_backend(r) for r in reportable})
+    measured_n = sum(1 for r in reportable if bool(r.get("measured")))
+    non_measured_n = len(reportable) - measured_n
+    if non_measured_n > 0:
+        records_clause = (
+            f"{len(reportable)} settled scientific record(s) "
+            f"({measured_n} measured, {non_measured_n} simulated/proved/conjectural/non-measured)"
+        )
+    else:
+        records_clause = f"{measured_n} measured result(s)"
     domains: List[str] = []
     kinds = {str(r.get("kind") or "").lower() for r in reportable}
     if any(k in ("vqe", "pes", "hardware_pes", "excited_state", "geometry_optimization", "reaction", "reaction_energy") for k in kinds):
@@ -412,16 +451,51 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
         domains.append("symbolic conjecture testing")
     domain_s = ", ".join(domains) if domains else "quantum simulation"
     parts = [
-        f"This study reports {len(reportable)} measured result(s) for {target} spanning {domain_s}, "
+        f"This study reports {records_clause} for {target} spanning {domain_s}, "
         "recorded through the Ed25519 hash-chained Kubona ledger."
     ]
     if point is not None:
         energy, anchor, delta = point
-        parts.append(
-            f"The primary anchored energy is {energy:.6f} Ha against the exact classical reference "
-            f"{anchor:.6f} Ha (discrepancy {delta:.4f} mHa; chemical accuracy is "
-            f"{'met at this scale' if delta <= 1.6 else 'not met'})."
-        )
+        primary_row = _primary_energy_row(campaign)
+        if primary_row is not None:
+            try:
+                ci95 = float(primary_row["ci95_mha"]) if primary_row.get("ci95_mha") is not None else None
+            except (TypeError, ValueError):
+                ci95 = None
+            if not (ci95 is not None and math.isfinite(ci95)):
+                ci95 = None
+            converged = primary_row.get("converged") is True
+            optimizer_status = str(primary_row.get("optimizer_status") or ("converged" if converged else "unknown"))
+            stat_bounded = primary_row.get("chemical_accuracy_statistically_bounded")
+            if stat_bounded is None and ci95 is not None:
+                stat_bounded = (delta + ci95 <= 1.6)
+            point_ok = delta <= 1.6
+            ci_clause = (
+                f"95% shot-noise CI +/-{ci95:.3f} mHa (upper bound {delta + ci95:.3f} mHa)"
+                if ci95 is not None else "95% CI not recorded"
+            )
+            if bool(primary_row.get("claimable")) and converged and bool(stat_bounded) and point_ok:
+                qual = "chemical accuracy is met at this scale with the 95% CI inside the 1.6 mHa threshold; optimizer converged"
+            elif point_ok:
+                qual = (
+                    "point estimate within 1.6 mHa only; not claimable: "
+                    f"{ci_clause}; optimizer {optimizer_status}"
+                )
+            else:
+                qual = (
+                    "chemical accuracy is not met: "
+                    f"{ci_clause}; optimizer {optimizer_status}"
+                )
+            parts.append(
+                f"The primary anchored energy is {energy:.6f} Ha against the exact classical reference "
+                f"{anchor:.6f} Ha (discrepancy {delta:.4f} mHa; {qual})."
+            )
+        else:
+            parts.append(
+                f"The primary anchored energy is {energy:.6f} Ha against the exact classical reference "
+                f"{anchor:.6f} Ha (discrepancy {delta:.4f} mHa; "
+                f"{'point estimate within 1.6 mHa but no convergence/CI record; not claimable' if delta <= 1.6 else 'not met'})."
+            )
     qec_n = sum(1 for r in reportable if str(r.get("kind") or "").lower().startswith("qec_"))
     if qec_n > 0:
         # Exclude 0-shot MILP algebraic distance proofs from circuit-level LER;
@@ -473,6 +547,35 @@ def _format_system_target(row: Dict[str, Any]) -> str:
     """Concise human-readable system/target label for Table 1 (AUD-06)."""
     kind_l = str(row.get("kind") or "").lower().strip()
     mol = str(row.get("molecule_label") or row.get("label") or row.get("molecule") or "").strip()
+    if kind_l in ("pes", "hardware_pes"):
+        pts = [p for p in (row.get("points") or []) if isinstance(p, dict)]
+        dists: List[float] = []
+        for p in pts:
+            v = p.get("bond_distance")
+            if v is not None:
+                try:
+                    dists.append(float(v))
+                except (TypeError, ValueError):
+                    pass
+        if not dists:
+            for key in ("r_min", "r_max", "bond_distance"):
+                v = row.get(key)
+                if v is not None:
+                    try:
+                        dists.append(float(v))
+                    except (TypeError, ValueError):
+                        pass
+        if dists:
+            lo, hi = min(dists), max(dists)
+            n_pts = len(pts) if pts else len(dists)
+            base = mol or "PES"
+            return f"{base} PES ({lo:.3f}-{hi:.3f} A, {n_pts} pts)"
+        rmin, rmax = row.get("r_min"), row.get("r_max")
+        try:
+            if rmin is not None and rmax is not None:
+                return f"{mol or 'PES'} PES ({float(rmin):.3f}-{float(rmax):.3f} A)"
+        except (TypeError, ValueError):
+            pass
     if mol.lower() == "custom" and row.get("atom"):
         # Infer molecular formula from atom coordinates if custom label was unset
         syms = [tok.split()[0] for tok in str(row["atom"]).split(";") if tok.strip()]
