@@ -546,12 +546,13 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             if isinstance(ci, (list, tuple)) and len(ci) == 2:
                 bits.append(f"count-derived 95\\% ratio CI [{float(ci[0]):.4f}, {float(ci[1]):.4f}]")
             opt_obj = qr.get("optimizer") if isinstance(qr.get("optimizer"), dict) else {}
-            opt_status = str(qr.get("optimizer_status") or opt_obj.get("status") or "")
-            if qr.get("converged") is False or opt_status == "max_iterations" or qr.get("optimizer_budget_reached") is True:
+            opt_status_raw = str(qr.get("optimizer_status") or opt_obj.get("status") or "")
+            if qr.get("converged") is False or opt_status_raw == "max_iterations" or qr.get("optimizer_budget_reached") is True:
                 ev = opt_obj.get("evaluations")
                 maxit = opt_obj.get("max_iterations")
                 ev_s = f" {int(ev)}/{int(maxit)} evaluations" if ev is not None and maxit is not None else ""
-                bits.append(f"optimizer did not converge ({opt_status or 'budget reached'}{ev_s})")
+                opt_status = opt_status_raw.replace("_", " ") or "budget reached"
+                bits.append(f"optimizer did not converge ({opt_status}{ev_s})")
             elif qr.get("converged") is True:
                 bits.append("optimizer converged")
             q_body = "recorded " + "; ".join(bits) + "."
