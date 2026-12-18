@@ -566,7 +566,7 @@ def _format_system_target(row: Dict[str, Any]) -> str:
         rmin, rmax = row.get("r_min"), row.get("r_max")
         try:
             if rmin is not None and rmax is not None:
-                return f"{mol or 'PES'} PES ({float(rmin):.3f}-{float(rmax):.3f} A)"
+                return f"{mol or 'PES'} PES ({float(rmin):.3f} to {float(rmax):.3f} A)"
         except (TypeError, ValueError):
             pass
     if mol.lower() == "custom" and row.get("atom"):
@@ -837,13 +837,14 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
                     if row.get("shots") is not None:
                         extras.append(f"shot-sampled {int(row['shots'])} sh")
                     opt = row.get("optimizer") if isinstance(row.get("optimizer"), dict) else {}
-                    opt_status = str(row.get("optimizer_status") or opt.get("status") or "")
-                    if row.get("converged") is False or opt_status == "max_iterations" or row.get("optimizer_budget_reached") is True:
+                    opt_status_raw = str(row.get("optimizer_status") or opt.get("status") or "")
+                    if row.get("converged") is False or opt_status_raw == "max_iterations" or row.get("optimizer_budget_reached") is True:
+                        opt_status = opt_status_raw.replace("_", " ") or "non-converged"
                         evals, maxit = opt.get("evaluations"), opt.get("max_iterations")
                         if evals is not None and maxit is not None:
-                            extras.append(f"optimizer {opt_status or 'budget'} {int(evals)}/{int(maxit)}")
+                            extras.append(f"optimizer {opt_status} {int(evals)}/{int(maxit)}")
                         else:
-                            extras.append(f"optimizer {opt_status or 'non-converged'}")
+                            extras.append(f"optimizer {opt_status}")
                     suffix = f" ({'; '.join(extras)})" if extras else ""
                     delta_str = f"{_fmt(rv, 4)} ratio{suffix}"
                 else:

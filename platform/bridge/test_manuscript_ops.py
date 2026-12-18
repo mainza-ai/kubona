@@ -721,15 +721,17 @@ def test_manuscript_tables_and_narrative_honesty_for_pes_vqe_qaoa_and_qec_datash
     assert resp["ok"], resp
     all_latex = resp["main_tex"] + "\n" + "\n".join(s.get("latex", "") for s in resp["sections"])
     assert "-1.1362 Ha" in all_latex and "-1.1330" not in all_latex
-    assert "H2 PES (0.700-1.800 A, 4 pts)" in all_latex
+    assert "H2 PES (0.700 to 1.800 A, 4 pts)" in all_latex
+    assert "-1.800" not in all_latex
     assert "H2 R=0.741" not in all_latex
     assert ",?]]" not in all_latex
     assert "chemical-accuracy benchmark" not in all_latex
     assert "point estimates within 1.6~mHa" in all_latex
     assert "shot-sampled cut value 8.8682/10 over 4096 shots" in all_latex
     assert "exact optimized-state expectation 8.9014" in all_latex
-    assert "optimizer did not converge (max_iterations 60/60 evaluations)" in all_latex
-    assert "shot-sampled 4096 sh; optimizer max_iterations 60/60" in all_latex
+    assert "optimizer did not converge (max iterations 60/60 evaluations)" in all_latex
+    assert "max_iterations" not in all_latex
+    assert "shot-sampled 4096 sh; optimizer max iterations 60/60" in all_latex
 
 
 def test_multi_domain_default_title_uses_session_title():

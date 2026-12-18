@@ -621,7 +621,7 @@ def format_pes_scan_label(r: Dict[str, Any]) -> Optional[str]:
     if dists:
         lo, hi = min(dists), max(dists)
         n_pts = len(pts) if pts else len(dists)
-        return f"{mol} PES ({lo:.3f}-{hi:.3f} A, {n_pts} pts)"
+        return f"{mol} PES ({lo:.3f} to {hi:.3f} A, {n_pts} pts)"
     return None
 
 
