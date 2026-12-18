@@ -81,6 +81,24 @@ def test_screenshot_duplicate_detection_and_stale_pdf_text():
     assert mod.check_pdf_stale_text("LER 0.0040 [0.0011, 0.0145]") == []
 
 
+def test_console_error_allowlist_accepts_declared_preauth_probe_only():
+    mod = _load()
+    patterns = [
+        "static KUBONA_API_TOKEN is disabled in production",
+        "Failed to fetch loops",
+        "Failed to load resource: the server responded with a status of 403",
+    ]
+    assert mod.check_console_errors([
+        "Failed to fetch loops: OperationError: static KUBONA_API_TOKEN is disabled in production",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    ], patterns) == []
+    # A random 403 not declared must still be rejected.
+    errs = mod.check_console_errors([
+        "Failed to fetch something: HTTP 403 Forbidden",
+    ], patterns)
+    assert errs and "unexpected console error" in errs[0]
+
+
 def test_publication_validator_catches_missing_metadata_and_auto_publish(tmp_path):
     mod = _load()
     bad_pub = {

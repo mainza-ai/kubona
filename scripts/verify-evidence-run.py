@@ -292,6 +292,19 @@ def check_publication(pub: dict[str, Any], base: Path) -> list[str]:
     return errors
 
 
+def check_console_errors(console_errors: list[Any], expected_patterns: list[Any]) -> list[str]:
+    errors: list[str] = []
+    patterns = [str(p) for p in (expected_patterns or [])]
+    for ce in console_errors or []:
+        text_ce = str(ce)
+        allowed_401 = ("401" in text_ce) and (
+            "unauthorized" in text_ce.lower() or "Failed to fetch labs" in text_ce or "Failed to load resource" in text_ce
+        )
+        if not (allowed_401 or any(p and p in text_ce for p in patterns)):
+            errors.append(f"unexpected console error: {text_ce[:160]}")
+    return errors
+
+
 def check_extended_run(run: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     kind = str(run.get("kind") or "<unknown>")
@@ -368,9 +381,10 @@ def validate_results(doc: dict[str, Any], base: Path, *, require_remaining: bool
         if not any(he.get("status") == x.get("status") and (x.get("method") or he.get("method")) == he.get("method")
                    and str(he.get("url") or "").endswith(str(x.get("url_suffix") or "")) for x in expected_errs):
             errors.append(f"unexpected http error: {he!r}")
-    for ce in doc.get("console_errors") or []:
-        if not (("401" in str(ce)) and ("unauthorized" in str(ce).lower() or "Failed to fetch labs" in str(ce) or "Failed to load resource" in str(ce))):
-            errors.append(f"unexpected console error: {str(ce)[:160]}")
+    errors.extend(check_console_errors(
+        doc.get("console_errors") or [],
+        doc.get("expected_console_error_patterns") or [],
+    ))
     jobs = doc.get("jobs_summary") or []
     if len(jobs) != 18 or any(str(j.get("status")).lower() != "completed" for j in jobs):
         errors.append(f"jobs_summary expected 18 completed, got {len(jobs)}")
