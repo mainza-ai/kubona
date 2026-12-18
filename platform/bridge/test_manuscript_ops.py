@@ -8,6 +8,7 @@ receipts earn no credit, and the PDF build is byte-reproducible.
 from __future__ import annotations
 
 import base64
+import re
 import shutil
 import subprocess
 
@@ -783,13 +784,51 @@ def test_built_pdf_embeds_title_author_subject_metadata(tmp_path):
     req["authors"] = ["Kubona Operator"]
     resp = manuscript_ops.run(req)
     assert resp["ok"], resp
+    assert r"\hypersetup{pdftitle=" in resp["main_tex"]
     pdf_art = next(a for a in resp["build"]["artifacts"] if a["name"] == "main.pdf")
+    pdf_bytes = base64.b64decode(pdf_art["content_b64"])
     pdf_path = tmp_path / "main.pdf"
-    pdf_path.write_bytes(base64.b64decode(pdf_art["content_b64"]))
-    info = subprocess.run(["pdfinfo", str(pdf_path)], capture_output=True, text=True, timeout=30)
-    if info.returncode != 0:
-        pytest.skip("pdfinfo unavailable")
-    out = info.stdout
-    assert "Title:" in out and "Audit Metadata PDF Title" in out, out
-    assert "Author:" in out and "Kubona Operator" in out, out
-    assert "Subject:" in out and "ms_test" in out, out
+    pdf_path.write_bytes(pdf_bytes)
+
+    def _pdf_info_value(field: bytes) -> str:
+        m = re.search(rb"/" + field + rb"\(((?:\\.|[^\\)])*)\)", pdf_bytes)
+        if not m:
+            return ""
+        raw = m.group(1)
+        out = bytearray()
+        i = 0
+        while i < len(raw):
+            if raw[i:i + 1] == b"\\" and i + 1 < len(raw):
+                nxt = raw[i + 1:i + 2]
+                if nxt in b"01234567":
+                    j = i + 1
+                    while j < len(raw) and j < i + 4 and raw[j:j + 1] in b"01234567":
+                        j += 1
+                    out.append(int(raw[i + 1:j], 8))
+                    i = j
+                    continue
+                esc = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
+                out.extend(esc.get(nxt, nxt))
+                i += 2
+                continue
+            out.extend(raw[i:i + 1])
+            i += 1
+        data = bytes(out)
+        if data.startswith(b"\xfe\xff"):
+            return data[2:].decode("utf-16-be", "replace")
+        return data.decode("latin-1", "replace")
+
+    info = {
+        "title": _pdf_info_value(b"Title"),
+        "author": _pdf_info_value(b"Author"),
+        "subject": _pdf_info_value(b"Subject"),
+    }
+    assert "Audit Metadata PDF Title" in info["title"], info
+    assert "Kubona Operator" in info["author"], info
+    assert "ms_test" in info["subject"], info
+    if shutil.which("pdfinfo"):
+        proc = subprocess.run(["pdfinfo", str(pdf_path)], capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        assert "Title:" in proc.stdout and "Audit Metadata PDF Title" in proc.stdout, proc.stdout
+        assert "Author:" in proc.stdout and "Kubona Operator" in proc.stdout, proc.stdout
+        assert "Subject:" in proc.stdout and "ms_test" in proc.stdout, proc.stdout
