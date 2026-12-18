@@ -708,7 +708,7 @@ def test_manuscript_tables_and_narrative_honesty_for_pes_vqe_qaoa_and_qec_datash
          "cut_value_exact": 8.90137493820096, "optimal_cut": 10,
          "approximation_ratio": 0.88681640625, "ratio_ci95": [0.882837, 0.890796],
          "converged": False, "optimizer_status": "max_iterations",
-         "optimizer": {"name": "COBYLA", "evaluations": 60, "max_iterations": 60, "status": "max_iterations"},
+         "optimizer_evaluations": 60, "optimizer_max_iterations": 60,
          "optimizer_budget_reached": True, "shots": 4096, "measured": True,
          "claimable": False, "backend": "qiskit-aer-simulator"},
         {"job_id": "job-mem-audit", "kind": "qec_memory_sim", "code_name": "bravyi2024_bb_72_12_6",
@@ -731,7 +731,7 @@ def test_manuscript_tables_and_narrative_honesty_for_pes_vqe_qaoa_and_qec_datash
     assert "exact optimized-state expectation 8.9014" in all_latex
     assert "optimizer did not converge (max iterations 60/60 evaluations)" in all_latex
     assert "max_iterations" not in all_latex
-    assert "shot-sampled 4096 sh; optimizer max iterations 60/60" in all_latex
+    assert "shot-sampled 4096 sh; exact opt. 8.9014; optimizer max iterations 60/60" in all_latex
 
 
 def test_multi_domain_default_title_uses_session_title():

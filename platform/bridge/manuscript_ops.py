@@ -836,11 +836,14 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
                     extras: List[str] = []
                     if row.get("shots") is not None:
                         extras.append(f"shot-sampled {int(row['shots'])} sh")
+                    if row.get("cut_value_exact") is not None:
+                        extras.append(f"exact opt. {_fmt(row['cut_value_exact'], 4)}")
                     opt = row.get("optimizer") if isinstance(row.get("optimizer"), dict) else {}
                     opt_status_raw = str(row.get("optimizer_status") or opt.get("status") or "")
                     if row.get("converged") is False or opt_status_raw == "max_iterations" or row.get("optimizer_budget_reached") is True:
                         opt_status = opt_status_raw.replace("_", " ") or "non-converged"
-                        evals, maxit = opt.get("evaluations"), opt.get("max_iterations")
+                        evals = row.get("optimizer_evaluations", opt.get("evaluations"))
+                        maxit = row.get("optimizer_max_iterations", opt.get("max_iterations"))
                         if evals is not None and maxit is not None:
                             extras.append(f"optimizer {opt_status} {int(evals)}/{int(maxit)}")
                         else:
@@ -913,7 +916,7 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
         t += [
             r"\bottomrule",
             _table_env(venue, "", "")[1],
-            r"\caption{Combinatorial optimization (QAOA; primary cut values are shot-sampled over the recorded shots and the exact optimized-state expectation appears under Reference / Bound), non-equilibrium quench dynamics, circuit co-design, and symbolic conjecture benchmarks.}",
+            r"\caption{Combinatorial optimization (QAOA; primary cut values are shot-sampled over the recorded shots and Reference / Bound is the exact classical optimal cut, with exact optimized-state expectations and optimizer budgets reported in the Summary and narrative), non-equilibrium quench dynamics, circuit co-design, and symbolic conjecture benchmarks.}",
             r"\label{tab:results-other}",
             r"\end{table*}",
         ]

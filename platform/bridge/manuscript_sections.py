@@ -539,7 +539,7 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             if cut_v is not None and opt_cut is not None:
                 shot_s = f" over {int(qr['shots'])} shots" if qr.get("shots") is not None else ""
                 bits.append(f"a shot-sampled cut value {float(cut_v):.4f}/{float(opt_cut):g}{shot_s}")
-            cut_exact = qr.get("cut_value_exact", qr.get("energy_exact"))
+            cut_exact = qr.get("cut_value_exact")
             if cut_exact is not None:
                 bits.append(f"exact optimized-state expectation {float(cut_exact):.4f}")
             ci = qr.get("ratio_ci95")
@@ -548,8 +548,8 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             opt_obj = qr.get("optimizer") if isinstance(qr.get("optimizer"), dict) else {}
             opt_status_raw = str(qr.get("optimizer_status") or opt_obj.get("status") or "")
             if qr.get("converged") is False or opt_status_raw == "max_iterations" or qr.get("optimizer_budget_reached") is True:
-                ev = opt_obj.get("evaluations")
-                maxit = opt_obj.get("max_iterations")
+                ev = qr.get("optimizer_evaluations", opt_obj.get("evaluations"))
+                maxit = qr.get("optimizer_max_iterations", opt_obj.get("max_iterations"))
                 ev_s = f" {int(ev)}/{int(maxit)} evaluations" if ev is not None and maxit is not None else ""
                 opt_status = opt_status_raw.replace("_", " ") or "budget reached"
                 bits.append(f"optimizer did not converge ({opt_status}{ev_s})")

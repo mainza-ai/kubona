@@ -210,3 +210,15 @@ func TestEnrichJobFromParamsTreatsCountsByTermAsMultiTerm(t *testing.T) {
 		t.Fatalf("expected a 64-hex hash of the per-term map, got %q", h)
 	}
 }
+
+func TestEnrichJobFromParamsExposesQAOAExactCutAndOptimizerBudget(t *testing.T) {
+	row := map[string]any{"job_id": "job_qaoa_1"}
+	result := []byte(`{"cut_value_exact":8.90137493820096,"optimizer":{"evaluations":60,"max_iterations":60,"status":"max_iterations"}}`)
+	enrichJobFromParams(row, nil, result)
+	if v, ok := row["cut_value_exact"].(float64); !ok || v != 8.90137493820096 {
+		t.Fatalf("expected cut_value_exact preserved, got %#v", row["cut_value_exact"])
+	}
+	if row["optimizer_evaluations"] != 60 || row["optimizer_max_iterations"] != 60 {
+		t.Fatalf("expected optimizer budget 60/60, got evals=%#v max=%#v", row["optimizer_evaluations"], row["optimizer_max_iterations"])
+	}
+}

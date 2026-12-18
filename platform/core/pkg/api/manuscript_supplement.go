@@ -87,6 +87,14 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 	if len(resultJSON) > 0 {
 		var res map[string]any
 		if json.Unmarshal(resultJSON, &res) == nil && res != nil {
+			if opt, ok := res["optimizer"].(map[string]any); ok {
+				if v, ok := opt["evaluations"].(float64); ok {
+					row["optimizer_evaluations"] = int(v)
+				}
+				if v, ok := opt["max_iterations"].(float64); ok {
+					row["optimizer_max_iterations"] = int(v)
+				}
+			}
 			// AUD-06 / AUD-09: also extract QASM metadata (circuit_sha256,
 			// qasm_gate_lines, two_qubit_gate_count) from simulator results when
 			// not already present in params["qasm"].
@@ -112,7 +120,7 @@ func enrichJobFromParams(row map[string]any, paramsJSON, resultJSON []byte) {
 				"reaction_energy", "reaction_energy_exact",
 				"gap", "gap_exact", "exact_gap", "excitation_energy", "exact_excitation_energy",
 				"excited_energy", "excited_energy_exact", "exact_excited_energy", "gap_delta_mha",
-				"measured_cut", "cut_value", "optimal_cut", "molecule_label", "label",
+				"measured_cut", "cut_value", "cut_value_exact", "optimal_cut", "molecule_label", "label",
 			} {
 				if v, ok := res[rk]; ok && v != nil {
 					if cur, exists := row[rk]; !exists || cur == nil {
