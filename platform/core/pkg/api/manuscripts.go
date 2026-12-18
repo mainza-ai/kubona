@@ -1742,6 +1742,8 @@ func (s *Server) enrichCampaignWithSettledJobs(sessionID string, rawState []byte
 	richKeys := []string{
 		"molecule", "atom", "basis", "charge", "spin", "layers",
 		"ansatz_depth", "two_qubit_gate_count", "shots", "ci95_mha",
+		"ci95_upper_delta_mha", "converged", "optimizer_status", "optimizer_budget_reached",
+		"chemical_accuracy", "chemical_accuracy_point_estimate", "chemical_accuracy_statistically_bounded",
 		"energy", "energy_exact", "exact_energy", "fci_exact_energy", "active_space_fci_energy",
 		"ground_energy", "ground_energy_exact", "ground_state_energy",
 		"reaction_energy", "reaction_energy_exact",

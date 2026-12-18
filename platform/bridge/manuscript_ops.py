@@ -236,7 +236,7 @@ def _campaign_rows(campaign: Dict[str, Any]) -> List[Dict[str, Any]]:
             delta = None
             if exact is not None:
                 delta = abs(float(measurement["energy"]) - float(exact)) * 1000.0
-            out.append({
+            row = {
                 "job_id": job_id,
                 "kind": str(measurement.get("method") or "vqe"),
                 "energy": measurement.get("energy"),
@@ -246,7 +246,17 @@ def _campaign_rows(campaign: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "backend": measurement.get("backend") or measurement.get("measurement_backend"),
                 "measured": True,
                 "claimable": bool(measurement.get("claimable")),
-            })
+            }
+            for key in (
+                "fci_exact_energy", "ci95_mha", "ci95_upper_delta_mha", "converged",
+                "optimizer_status", "optimizer_budget_reached", "chemical_accuracy_point_estimate",
+                "chemical_accuracy_statistically_bounded", "shots", "seed",
+            ):
+                if measurement.get(key) is not None and key not in row:
+                    row[key] = measurement[key]
+            if "fci_exact_energy" not in row and exact is not None:
+                row["fci_exact_energy"] = exact
+            out.append(row)
     return out
 
 
@@ -471,7 +481,7 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
                 stat_bounded = (delta + ci95 <= 1.6)
             point_ok = delta <= 1.6
             ci_clause = (
-                f"95% shot-noise CI +/-{ci95:.3f} mHa (upper bound {delta + ci95:.3f} mHa)"
+                f"95% shot-noise CI half-width {ci95:.3f} mHa (upper bound {delta + ci95:.3f} mHa)"
                 if ci95 is not None else "95% CI not recorded"
             )
             if bool(primary_row.get("claimable")) and converged and bool(stat_bounded) and point_ok:
