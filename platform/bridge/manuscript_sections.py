@@ -25,6 +25,35 @@ def _plural(n: int, singular: str, plural: Optional[str] = None) -> str:
     return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
 
 
+def _scientific_claims(lab_claims: Any) -> Tuple[List[Dict[str, Any]], int]:
+    """Return evidence-backed scientific claims and count of unsupported/fixture notes.
+
+    A lab claim only counts as a scientific claim in a manuscript when it cites
+    at least one verified ledger run/job (``verified_run_ids``) or carries
+    ledger/server provenance, and is not explicitly marked as a test fixture.
+    Unsupported client-proposed claims (e.g., UI workflow exercises) remain in
+    the ledger but are surfaced separately instead of inflating claim counts.
+    """
+    if not isinstance(lab_claims, list):
+        return [], 0
+    backed: List[Dict[str, Any]] = []
+    excluded = 0
+    for c in lab_claims:
+        if not isinstance(c, dict):
+            continue
+        cond = c.get("conditions")
+        if isinstance(cond, dict) and (cond.get("test_fixture") is True or cond.get("fixture") is True):
+            excluded += 1
+            continue
+        tier = str(c.get("provenance_tier") or "").strip().lower()
+        verified = c.get("verified_run_ids") if isinstance(c.get("verified_run_ids"), list) else []
+        if verified or tier in ("ledger_verified", "server_measured"):
+            backed.append(c)
+        else:
+            excluded += 1
+    return backed, excluded
+
+
 def short_job_id(job_id: str) -> str:
     """Shorten 36-char UUIDs to 8 chars for table readability while keeping
     short human/test IDs (<=14 chars) intact."""
@@ -599,9 +628,10 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
     lab_claims = campaign.get("lab_claims")
     lab_disputes = campaign.get("lab_disputes")
     if isinstance(lab_claims, list) and lab_claims:
-        accepted_n = sum(1 for c in lab_claims if isinstance(c, dict) and str(c.get("status") or "").lower() in ("active", "accepted", "verified"))
-        contested = sum(1 for c in lab_claims if isinstance(c, dict) and str(c.get("status") or "").lower() == "contested")
-        corroborated = sum(1 for c in lab_claims if isinstance(c, dict) and int(c.get("corroboration_count") or 0) >= 2)
+        backed_claims, excluded_claims = _scientific_claims(lab_claims)
+        accepted_n = sum(1 for c in backed_claims if str(c.get("status") or "").lower() in ("active", "accepted", "verified"))
+        contested = sum(1 for c in backed_claims if str(c.get("status") or "").lower() == "contested")
+        corroborated = sum(1 for c in backed_claims if int(c.get("corroboration_count") or 0) >= 2)
         disp_open = (
             sum(1 for d in lab_disputes if isinstance(d, dict) and str(d.get("status") or "open").lower() == "open")
             if isinstance(lab_disputes, list) else 0
@@ -610,12 +640,17 @@ def build_statistical_audit_section(campaign: Dict[str, Any]) -> str:
             sum(1 for d in lab_disputes if isinstance(d, dict) and str(d.get("status") or "").lower() == "resolved")
             if isinstance(lab_disputes, list) else 0
         )
+        excluded_note = (
+            f" {excluded_claims} unsupported/fixture claim record(s) excluded from scientific claim counts."
+            if excluded_claims else ""
+        )
         parts.append(
             r"\subsection*{Bitemporal Lab Claims \& Contradiction Ledger}" + "\n"
-            + f"This campaign indexes {_plural(len(lab_claims), 'bitemporal scientific claim')} "
+            + f"This campaign indexes {_plural(len(backed_claims), 'evidence-backed bitemporal scientific claim')} "
             + f"({accepted_n} active/accepted, {corroborated} independently corroborated, {contested} contested; "
-            + f"{_plural(disp_resolved, 'resolved dispute')} and {_plural(disp_open, 'open dispute')}). "
-            + "Contradicting claims remain permanently visible rather than silently overwritten."
+            + f"{_plural(disp_resolved, 'resolved dispute')} and {_plural(disp_open, 'open dispute')})."
+            + excluded_note
+            + " Contradicting claims remain permanently visible rather than silently overwritten."
         )
 
     # 4-Agent Tribunal
@@ -665,7 +700,8 @@ def build_dossier_certification_section(rows: List[Dict[str, Any]], campaign: Di
     preregs = campaign.get("preregistrations") or []
     plans = campaign.get("plans") or []
     hyps = campaign.get("hypotheses") or []
-    claims = campaign.get("lab_claims") or []
+    raw_claims = campaign.get("lab_claims") or []
+    claims, excluded_claims = _scientific_claims(raw_claims)
     trib = campaign.get("tribunal") if isinstance(campaign.get("tribunal"), dict) else {}
     trib_status = str(trib.get("consensus") or trib.get("verdict") or "not attached")
     if trib_status == "not attached" and trib.get("turns"):
@@ -686,10 +722,10 @@ def build_dossier_certification_section(rows: List[Dict[str, Any]], campaign: Di
         r"\toprule",
         r"Audit Dimension & Measured Campaign Posture & Status \\",
         r"\midrule",
-        f"Settled Ledger Jobs & {len(rows)} reportable measurements ({claimable_n} claimable, {hw_n} hardware) & VERIFIED \\\\",
+        f"Settled Ledger Jobs & {len(rows)} settled records ({sum(1 for r in rows if bool(r.get('measured')))} measured; {claimable_n} claimable, {hw_n} hardware) & VERIFIED \\\\",
         f"Ed25519 Receipt Coverage & {len(resolved)} resolved, {len(unresolved)} unresolved ledger receipts & {'PASS' if len(unresolved) == 0 else 'ATTENTION'} \\\\",
         f"Hypothesis \\& Prediction Vault & {len(hyps)} hypotheses, {pred_summary} & RECORDED \\\\",
-        f"Bitemporal Claims \\& Tribunal & {len(claims)} lab claims; Tribunal consensus: \\texttt{{{latex_escape(trib_status)}}} & AUDITED \\\\",
+        f"Bitemporal Claims \\& Tribunal & {len(claims)} evidence-backed lab claim(s) ({excluded_claims} unsupported/fixture excluded); Tribunal consensus: \\texttt{{{latex_escape(trib_status)}}} & AUDITED \\\\",
         f"Formal Lean 4 Attestation & {'Live kernel proof verified (0 sorryAx)' if proof_ok else 'Empirical track (classical exact anchors + MILP)'} & {'PROVED' if proof_ok else 'ANCHORED'} \\\\",
         f"Realized Hardware Spend & \\${total_usd:.2f} USD across settled jobs (mandate-gated) & RECONCILED \\\\",
         r"\bottomrule",

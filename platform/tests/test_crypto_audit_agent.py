@@ -35,6 +35,25 @@ def test_scanner_finds_planted_issues_without_leaking_secret(tmp_path):
         json.dumps(report, sort_keys=True, separators=(",", ":"))
 
 
+def test_scanner_triages_hybrid_components_and_ignores_docstrings(tmp_path):
+    (tmp_path / "hybrid.py").write_text(
+        '"""Hybrid post-quantum transport X25519 + ML-KEM768."""\n'
+        "from cryptography.hazmat.primitives.asymmetric import mlkem, x25519\n"
+        "HYBRID_SUITE = 'X25519+MLKEM768'\n"
+        "key = x25519.X25519PrivateKey.generate()\n"
+    )
+    report = scan_path(tmp_path)
+    high = [f for f in report["findings"] if f["severity"] == "high"]
+    assert high == [], high
+    info = [f for f in report["findings"] if f.get("triage") == "expected_hybrid_component"]
+    assert info, report["findings"]
+    assert all(f["severity"] == "info" for f in info)
+    # A standalone classical-only file remains an actionable HIGH finding.
+    (tmp_path / "classical.py").write_text("key = X25519PrivateKey.generate()\n")
+    report2 = scan_path(tmp_path / "classical.py")
+    assert any(f["rule_id"] == "CA004" and f["severity"] == "high" for f in report2["findings"])
+
+
 def test_audit_report_dual_signs_and_verifies(tmp_path):
     (tmp_path / "app.go").write_text('package app\nimport "crypto/ed25519"\n')
     report = scan_path(tmp_path)

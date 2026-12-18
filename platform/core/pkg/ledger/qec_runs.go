@@ -713,6 +713,98 @@ func (l *Ledger) QueryQecRuns(f QecRunFilter) ([]QecRunRecord, error) {
 	return out, rows.Err()
 }
 
+// QecOutcomeRepair describes one row repaired from an invalid baseline link.
+type QecOutcomeRepair struct {
+	RunID           string `json:"run_id"`
+	SessionID       string `json:"session_id"`
+	PreviousOutcome string `json:"previous_outcome"`
+	BaselineRunID   string `json:"baseline_run_id"`
+	NewOutcome      string `json:"new_outcome"`
+	Reason          string `json:"reason"`
+}
+
+// RepairIncomparableQecOutcomes finds rows whose scientific_outcome claims
+// support/contradiction against a baseline that is missing, non-measured
+// (shots=0 / NULL LER/CI), invalid, or measured under incompatible conditions,
+// clears the invalid baseline link and sets outcome to not-assessed.
+//
+// Dry-run when apply is false; the repair is idempotent and appends one
+// qec_outcome_repaired ledger event per changed row when applied.
+func (l *Ledger) RepairIncomparableQecOutcomes(apply bool) ([]QecOutcomeRepair, error) {
+	if l == nil || l.db == nil {
+		return nil, errors.New("ledger not initialized")
+	}
+	const q = `
+SELECT r.run_id, r.session_id, r.scientific_outcome, r.baseline_run_id,
+       CASE
+         WHEN b.run_id IS NULL THEN 'baseline_missing'
+         WHEN b.shots <= 0 OR b.logical_error_rate IS NULL OR b.ci_low IS NULL OR b.ci_high IS NULL THEN 'baseline_non_measured'
+         WHEN b.measurement_status <> 'valid' OR b.provenance_tier <> 'server_measured' THEN 'baseline_invalid'
+         ELSE 'baseline_incompatible'
+       END AS reason
+FROM qec_runs r
+LEFT JOIN qec_runs b ON b.run_id = r.baseline_run_id
+WHERE r.baseline_run_id <> ''
+  AND r.scientific_outcome IN ('supports', 'contradicts')
+  AND (
+    b.run_id IS NULL
+    OR b.shots <= 0
+    OR b.logical_error_rate IS NULL OR b.ci_low IS NULL OR b.ci_high IS NULL
+    OR b.measurement_status <> 'valid' OR b.provenance_tier <> 'server_measured'
+    OR b.code_canonical_hash <> r.code_canonical_hash
+    OR (r.noise_model <> '' AND b.noise_model <> '' AND LOWER(b.noise_model) <> LOWER(r.noise_model))
+    OR (r.decoder <> '' AND b.decoder <> '' AND LOWER(b.decoder) <> LOWER(r.decoder))
+    OR (r.p_physical > 0 AND b.p_physical > 0 AND ABS(b.p_physical - r.p_physical) > 1e-12)
+    OR (r.rounds > 0 AND b.rounds > 0 AND b.rounds <> r.rounds)
+  )
+ORDER BY r.run_id`
+	rows, err := l.db.Query(q)
+	if err != nil {
+		return nil, err
+	}
+	repairs := make([]QecOutcomeRepair, 0)
+	for rows.Next() {
+		var r QecOutcomeRepair
+		if err := rows.Scan(&r.RunID, &r.SessionID, &r.PreviousOutcome, &r.BaselineRunID, &r.Reason); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		r.NewOutcome = "not-assessed"
+		repairs = append(repairs, r)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !apply || len(repairs) == 0 {
+		return repairs, nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, r := range repairs {
+		res, err := l.db.Exec(
+			`UPDATE qec_runs SET baseline_run_id = '', scientific_outcome = ?, updated_at = ?
+			 WHERE run_id = ? AND baseline_run_id = ? AND scientific_outcome = ?`,
+			r.NewOutcome, now, r.RunID, r.BaselineRunID, r.PreviousOutcome,
+		)
+		if err != nil {
+			return repairs, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue
+		}
+		if err := l.AppendEvent(r.SessionID, "qec_outcome_repaired", map[string]any{
+			"run_id": r.RunID, "session_id": r.SessionID,
+			"previous_outcome": r.PreviousOutcome, "baseline_run_id": r.BaselineRunID,
+			"new_outcome": r.NewOutcome, "reason": r.Reason,
+		}); err != nil {
+			return repairs, err
+		}
+	}
+	return repairs, nil
+}
+
 // HaveWeTried performs staged experiment deduplication & memory lookup:
 // Stage 1: Exact experiment_key match (includes failed & negative runs).
 // Stage 2: Structured near-match filters on code_canonical_hash with explicit diff annotations.

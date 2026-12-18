@@ -73,8 +73,11 @@ def test_new_p1_4_qaoa_hardware_routes_readout_mitigation_to_live_readout_cal(mo
 def test_new_p2_6_claimable_against_anchor_enforces_ci95_and_non_negative_se():
     # 1.0 mHa SE -> 1.96 mHa CI95 > 1.6 mHa tolerance -> NOT claimable!
     assert experiments._claimable_against_anchor(-1.1370, -1.1372, 0.0010, limit_ha=1.6e-3) is False
-    # 0.5 mHa SE -> 0.98 mHa CI95 <= 1.6 mHa and |delta|=0.2 mHa -> claimable!
+    # 0.5 mHa SE -> 0.98 mHa CI95 and |delta|=0.2 mHa -> combined 1.18 mHa <= 1.6 mHa -> claimable.
     assert experiments._claimable_against_anchor(-1.1370, -1.1372, 0.0005, limit_ha=1.6e-3) is True
+    # Point estimate inside 1.6 mHa but 95% CI crosses the threshold (0.73 + 0.98 = 1.71 mHa):
+    # point-estimate-only, not claimable.
+    assert experiments._claimable_against_anchor(-1.1380, -1.13727, 0.0005, limit_ha=1.6e-3) is False
     # Negative uncertainty must fail closed.
     assert experiments._claimable_against_anchor(-1.1372, -1.1372, -0.0001, limit_ha=1.6e-3) is False
 

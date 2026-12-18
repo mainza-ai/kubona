@@ -50,6 +50,9 @@ def test_surface_code_error_suppression_under_si1000():
     assert r5["ler"] < r3["ler"]
     assert r3["decoder_latency_us"] >= 0.0
     assert r3["ci_low"] <= r3["ler"] <= r3["ci_high"]
+    assert r3["ci_level"] == 0.95
+    assert r3["ci_low"] <= r3["ci_high"]
+    assert r3["ci99_low"] <= r3["ci99_high"]
 
 
 def test_steane_circuit_under_heron_r2_calibration_noise_and_baseline():

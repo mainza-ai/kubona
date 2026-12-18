@@ -2127,6 +2127,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     "ler": best_res["ler"],
                     "ci_low": best_res["ci_low"],
                     "ci_high": best_res["ci_high"],
+                    "ci_level": best_res.get("ci_level", 0.95),
                     "ci99_low": best_res["ci99_low"],
                     "ci99_high": best_res["ci99_high"],
                     "shots": best_res["shots"],
@@ -2147,33 +2148,49 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             elif kind == "qec_campaign_a":
                 from kubona.qec.campaigns import run_campaign_a_joint_code_schedule_search
 
+                max_weight = int(spec.get("max_weight", 5))
+                weight_b = int(spec.get("weight_b", 2))
+                weight_a = int(spec.get("weight_a", max(1, max_weight - weight_b)))
+                num_islands = int(spec.get("num_islands", spec.get("population", 2)))
+                generations = int(spec.get("generations", 2))
                 out = run_campaign_a_joint_code_schedule_search(
                     ell=int(spec.get("ell", 3)),
                     m=int(spec.get("m", 3)),
-                    weight_a=int(spec.get("weight_a", 3)),
-                    weight_b=int(spec.get("weight_b", 2)),
-                    generations=min(4, max(1, int(spec.get("generations", 2)))),
-                    num_islands=min(4, max(1, int(spec.get("num_islands", 2)))),
+                    weight_a=weight_a,
+                    weight_b=weight_b,
+                    generations=min(4, max(1, generations)),
+                    num_islands=min(4, max(1, num_islands)),
                     p=float(spec.get("physical_error_rate", 0.005)),
                     rounds=int(spec.get("rounds", 2)),
                     shots=int(spec.get("shots", 300)),
                     seed=int(spec.get("seed", 7)),
                 )
                 prom = out.get("promoted") or {}
+                n_val = int(prom.get("n") or 0)
+                k_val = int(prom.get("k") or 0)
+                d_val = prom.get("d_exact")
+                valid = bool(prom) and n_val > 0 and k_val > 0 and d_val is not None
                 result = {
                     "result_version": "experiment-result-v1",
-                    "success": True,
+                    "success": valid,
                     "kind": "qec_campaign_a",
                     "code_family": "weight5_bb_evolve",
                     "code_name": f"OpenEvolve-W5-BB({spec.get('ell', 3)},{spec.get('m', 3)})",
                     "code_canonical_hash": str(prom.get("program_hash") or f"campA_{spec.get('ell', 3)}_{spec.get('m', 3)}"),
-                    "n": int(prom.get("n") or 0),
-                    "k": int(prom.get("k") or 0),
-                    "d": prom.get("d_exact"),
+                    "n": n_val,
+                    "k": k_val,
+                    "d": d_val,
                     "d_kind": str(prom.get("d_kind") or "upper_bound"),
                     "evaluations": out["evaluations"],
                     "archive_size": out["archive_size"],
                     "promoted": prom,
+                    "generations": min(4, max(1, generations)),
+                    "num_islands": min(4, max(1, num_islands)),
+                    "weight_a": weight_a,
+                    "weight_b": weight_b,
+                    "degenerate": not valid,
+                    "measurement_status": "valid" if valid else "invalid",
+                    "scientific_outcome": "not-assessed" if valid else "degenerate_k0",
                     "seed": int(spec.get("seed", 7)),
                     "runtime_s": out["runtime_s"],
                     "measured": True,

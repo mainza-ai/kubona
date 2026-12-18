@@ -109,12 +109,15 @@ describe('ExperimentPanel in a real browser', () => {
     expect(polls(calls)[0].path).toBe('/api/jobs/job-spin-ui');
   });
 
-  it('explains optimizer budget status for a claimable VQE result', async () => {
+  it('explains optimizer budget status and refuses to call a CI-crossing VQE result claimable', async () => {
     const calls = installFetch({
       submit: job('job-vqe-conv', 'vqe_run', 'JOB_STATUS_QUEUED'),
       polls: [job('job-vqe-conv', 'vqe_run', 'JOB_STATUS_COMPLETED', {
         energy: -1.138257, fci_exact_energy: -1.137270, delta_mha: 0.9866, ci95_mha: 1.3288,
-        claimable: true, chemical_accuracy: true, converged: false,
+        ci95_upper_delta_mha: 2.3154,
+        claimable: false, chemical_accuracy: false,
+        chemical_accuracy_point_estimate: true, chemical_accuracy_statistically_bounded: false,
+        converged: false,
         optimizer: { name: 'COBYLA', max_iterations: 80, evaluations: 80, success: false },
         optimizer_status: 'max_iterations', optimizer_budget_reached: true, z_below_fci: 1.455,
       })],
@@ -127,9 +130,35 @@ describe('ExperimentPanel in a real browser', () => {
       .toContain('Optimizer budget reached (max iterations)');
     const text = screen.container.textContent ?? '';
     expect(text).toContain('stopped at optimizer budget');
-    expect(text).toContain('claimable chemical accuracy');
+    expect(text).toContain('point estimate only (95% CI crosses 1.6 mHa); not claimable');
+    expect(text).not.toContain('claimable chemical accuracy');
+    expect(text).toContain('95% upper Δ 2.315 mHa');
     expect(text).toContain('80/80 evals');
     expect(text).toContain('Statistical below-FCI flag: no');
+  });
+
+  it('shows claimable chemical accuracy only when converged and CI-bounded', async () => {
+    const calls = installFetch({
+      submit: job('job-vqe-ok', 'vqe_run', 'JOB_STATUS_QUEUED'),
+      polls: [job('job-vqe-ok', 'vqe_run', 'JOB_STATUS_COMPLETED', {
+        energy: -1.13720, fci_exact_energy: -1.137270, delta_mha: 0.070, ci95_mha: 0.4,
+        ci95_upper_delta_mha: 0.470,
+        claimable: true, chemical_accuracy: true,
+        chemical_accuracy_point_estimate: true, chemical_accuracy_statistically_bounded: true,
+        converged: true,
+        optimizer: { name: 'COBYLA', max_iterations: 200, evaluations: 120, success: true },
+        optimizer_status: 'converged', optimizer_budget_reached: false,
+      })],
+    });
+    const screen = await render(<ExperimentPanel sessionId="s" />);
+    await expect.poll(() => calls.length).toBeGreaterThanOrEqual(0);
+    await screen.getByLabelText('Experiment kind').selectOptions('vqe');
+    await screen.getByRole('button', { name: /Run experiment/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 15000 })
+      .toContain('Optimizer converged');
+    const text = screen.container.textContent ?? '';
+    expect(text).toContain('optimizer converged; claimable chemical accuracy');
+    expect(text).toContain('95% upper Δ 0.470 mHa');
   });
 
   it('surfaces the QEC hook-error warning and proved-distance linkage on a memory result', async () => {

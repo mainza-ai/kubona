@@ -383,7 +383,7 @@ class OpenEvolveQecSearch:
         generation: int,
         proposer_fn: Callable[[str, list[str]], tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]]] | None = None,
         *,
-        max_refine_retries: int = 2,
+        max_refine_retries: int = 3,
     ) -> list[EvolvedQecProgram]:
         """Run one evolutionary generation across all islands using verifier-in-the-loop refinement."""
         results: list[EvolvedQecProgram] = []

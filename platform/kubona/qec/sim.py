@@ -136,6 +136,7 @@ def simulate_memory_circuit(
         "ler": round(ler, 6),
         "ci_low": round(ci_lo, 6),
         "ci_high": round(ci_hi, 6),
+        "ci_level": 0.95,
         "ci99_low": round(ci99_lo, 6),
         "ci99_high": round(ci99_hi, 6),
         "ler_per_round": round(ler_per_round, 6),

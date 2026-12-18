@@ -1643,13 +1643,18 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	shots := int64(numField(res, "shots"))
 	errorsCnt := int64(numField(res, "errors", "logical_errors"))
 	ler, hasLER := hasNumField(res, "ler", "logical_error_rate")
-	ciLow, hasCILow := hasNumField(res, "ci99_low", "ci_low")
-	ciHigh, hasCIHigh := hasNumField(res, "ci99_high", "ci_high")
+	ciLow, hasCILow := hasNumField(res, "ci_low")
+	ciHigh, hasCIHigh := hasNumField(res, "ci_high")
 	ciLevel, hasCILevel := hasNumField(res, "ci_level")
-	if !hasCILevel || ciLevel <= 0 || ciLevel >= 1 {
-		if _, ok99 := res["ci99_low"]; ok99 {
+	if !hasCILow || !hasCIHigh {
+		ciLow, hasCILow = hasNumField(res, "ci99_low")
+		ciHigh, hasCIHigh = hasNumField(res, "ci99_high")
+		if !hasCILevel || ciLevel <= 0 || ciLevel >= 1 {
 			ciLevel = 0.99
-		} else if pLvl, okP := hasNumField(params, "ci_level"); okP && pLvl > 0 && pLvl < 1 {
+		}
+	}
+	if !hasCILevel || ciLevel <= 0 || ciLevel >= 1 {
+		if pLvl, okP := hasNumField(params, "ci_level"); okP && pLvl > 0 && pLvl < 1 {
 			ciLevel = pLvl
 		} else {
 			ciLevel = 0.95
@@ -1718,24 +1723,49 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	if baselineRunID == "" {
 		baselineRunID = strField(res, "baseline_run_id")
 	}
-	// AUD-13: Link qec_memory_sim / qec_campaign_b to prior proved algebraic
-	// distance d_proved and baseline_run_id in the same session via canonical hash or (family, n, k).
-	if (j.JobType == "qec_memory_sim" || j.JobType == "qec_campaign_b") && dProved == 0 && j.SessionID != "" {
-		if priorRuns, qerr := r.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: j.SessionID, Limit: 200}); qerr == nil {
+	// AUD-13: Inherit proved algebraic distance d_proved from a prior
+	// same-code run in this session, but never treat a non-LER distance proof
+	// (shots=0, NULL LER/CI) as a measurement baseline.
+	if j.SessionID != "" {
+		priorRuns, qerr := r.ledger.QueryQecRuns(ledger.QecRunFilter{SessionID: j.SessionID, Limit: 200})
+		if qerr != nil {
+			priorRuns = nil
+		}
+		sameRunCode := func(pr ledger.QecRunRecord) bool {
+			sameHash := codeHash != "" && pr.CodeCanonicalHash == codeHash
+			sameShape := codeN > 0 && pr.N == codeN && pr.K == kVal &&
+				strings.EqualFold(strings.TrimSpace(pr.CodeFamily), strings.TrimSpace(family))
+			return sameHash || sameShape
+		}
+		if (j.JobType == "qec_memory_sim" || j.JobType == "qec_campaign_b") && dProved == 0 {
 			for _, pr := range priorRuns {
-				if pr.DProved <= 0 {
+				if pr.DProved <= 0 || !sameRunCode(pr) {
 					continue
 				}
-				sameHash := codeHash != "" && pr.CodeCanonicalHash == codeHash
-				sameShape := codeN > 0 && pr.N == codeN && pr.K == kVal &&
-					strings.EqualFold(strings.TrimSpace(pr.CodeFamily), strings.TrimSpace(family))
-				if sameHash || sameShape {
-					dProved = pr.DProved
-					if baselineRunID == "" {
-						baselineRunID = pr.RunID
-					}
-					break
+				dProved = pr.DProved
+				break
+			}
+		}
+		if j.JobType == "qec_memory_sim" && baselineRunID == "" {
+			for _, pr := range priorRuns {
+				if !sameRunCode(pr) || pr.Shots <= 0 || pr.LogicalErrorRate < 0 ||
+					pr.MeasurementStatus != "valid" || pr.ProvenanceTier != "server_measured" {
+					continue
 				}
+				if noiseModel != "" && pr.NoiseModel != "" && !strings.EqualFold(pr.NoiseModel, noiseModel) {
+					continue
+				}
+				if decoder != "" && pr.Decoder != "" && !strings.EqualFold(pr.Decoder, decoder) {
+					continue
+				}
+				if pPhys > 0 && pr.PPhysical > 0 && math.Abs(pr.PPhysical-pPhys) > 1e-12 {
+					continue
+				}
+				if rounds > 0 && pr.Rounds > 0 && pr.Rounds != rounds {
+					continue
+				}
+				baselineRunID = pr.RunID
+				break
 			}
 		}
 	}
@@ -1762,7 +1792,9 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 			sciOutcome = "not-assessed"
 			ler, ciLow, ciHigh = 0, 0, 0
 		} else if baselineRunID != "" {
-			if base, bErr := r.ledger.GetQecRun(baselineRunID); bErr == nil && base != nil && base.MeasurementStatus == "valid" && base.ProvenanceTier == "server_measured" {
+			if base, bErr := r.ledger.GetQecRun(baselineRunID); bErr == nil && base != nil &&
+				base.MeasurementStatus == "valid" && base.ProvenanceTier == "server_measured" &&
+				base.Shots > 0 && base.LogicalErrorRate >= 0 {
 				if ciHigh < base.CILow {
 					sciOutcome = "supports"
 				} else if ciLow > base.CIHigh {
@@ -1771,7 +1803,10 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 					sciOutcome = "inconclusive"
 				}
 			} else {
-				sciOutcome = "inconclusive"
+				// A non-measured/incompatible baseline cannot classify a measured
+				// run as supporting or contradicting anything.
+				sciOutcome = "not-assessed"
+				baselineRunID = ""
 			}
 		} else {
 			sciOutcome = "not-assessed"
