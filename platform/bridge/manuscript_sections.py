@@ -429,16 +429,33 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             pes_pts += len(r["points"])
     if chem_deltas:
         below_chem = sum(1 for d in chem_deltas if d <= 1.6)
+        chem_anchor_rows = [
+            r for r in rows
+            if str(r.get("kind") or "").lower() in ("vqe", "geometry_optimization", "reaction", "reaction_energy", "excited_state")
+            and r.get("delta_mha") is not None
+        ]
+        claimable_chem = sum(1 for r in chem_anchor_rows if bool(r.get("claimable")))
+        ci_crossing = sum(
+            1 for r in chem_anchor_rows
+            if isinstance(r.get("delta_mha"), (int, float))
+            and isinstance(r.get("ci95_mha"), (int, float))
+            and abs(float(r["delta_mha"])) + float(r["ci95_mha"]) > 1.6
+        )
         span = (
             f"{chem_deltas[0]:.4f}~mHa"
             if len(chem_deltas) == 1
             else f"{min(chem_deltas):.4f}~mHa to {max(chem_deltas):.4f}~mHa"
         )
         pes_note = f" An additional {pes_pts}-point potential energy surface scan was recorded." if pes_pts else ""
+        qualifiers = (
+            f"{below_chem} of {len(chem_deltas)} point estimates within 1.6~mHa by point-estimate criterion only; "
+            f"{claimable_chem} claimable after 95\\% CI and optimizer-convergence gates"
+        )
+        if ci_crossing:
+            qualifiers += f"; {ci_crossing} 95\\% CI upper bound(s) exceed 1.6~mHa"
         paragraphs.append(
             f"\\textbf{{Quantum Chemistry Benchmarks.}} Among {_plural(len(chem_deltas), 'energy-anchored molecular run')}, "
-            f"absolute discrepancy against the exact PySCF anchor spans {span}, with "
-            f"{below_chem} of {len(chem_deltas)} within the 1.6~mHa chemical-accuracy benchmark.{pes_note}"
+            f"absolute discrepancy against the exact PySCF anchor spans {span} ({qualifiers}).{pes_note}"
         )
 
     # 2. Hardware Raw vs Mitigated
@@ -511,16 +528,41 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             )
 
     # 5. QAOA Combinatorial Optimization
-    qaoa_ratios = [float(r["approximation_ratio"]) for r in rows if "qaoa" in str(r.get("kind") or "").lower() and r.get("approximation_ratio") is not None]
+    qaoa_rows = [r for r in rows if "qaoa" in str(r.get("kind") or "").lower() and r.get("approximation_ratio") is not None]
+    qaoa_ratios = [float(r["approximation_ratio"]) for r in qaoa_rows]
     if qaoa_ratios:
-        r_span = (
-            f"an approximation ratio of {qaoa_ratios[0]:.4f}"
-            if len(qaoa_ratios) == 1
-            else f"approximation ratios from {min(qaoa_ratios):.4f} to {max(qaoa_ratios):.4f}"
-        )
+        if len(qaoa_rows) == 1:
+            qr = qaoa_rows[0]
+            bits = [f"an approximation ratio of {qaoa_ratios[0]:.4f} relative to the exact classical cut"]
+            cut_v = qr.get("cut_value", qr.get("energy"))
+            opt_cut = qr.get("optimal_cut")
+            if cut_v is not None and opt_cut is not None:
+                shot_s = f" over {int(qr['shots'])} shots" if qr.get("shots") is not None else ""
+                bits.append(f"a shot-sampled cut value {float(cut_v):.4f}/{float(opt_cut):g}{shot_s}")
+            cut_exact = qr.get("cut_value_exact", qr.get("energy_exact"))
+            if cut_exact is not None:
+                bits.append(f"exact optimized-state expectation {float(cut_exact):.4f}")
+            ci = qr.get("ratio_ci95")
+            if isinstance(ci, (list, tuple)) and len(ci) == 2:
+                bits.append(f"count-derived 95\\% ratio CI [{float(ci[0]):.4f}, {float(ci[1]):.4f}]")
+            opt_obj = qr.get("optimizer") if isinstance(qr.get("optimizer"), dict) else {}
+            opt_status = str(qr.get("optimizer_status") or opt_obj.get("status") or "")
+            if qr.get("converged") is False or opt_status == "max_iterations" or qr.get("optimizer_budget_reached") is True:
+                ev = opt_obj.get("evaluations")
+                maxit = opt_obj.get("max_iterations")
+                ev_s = f" {int(ev)}/{int(maxit)} evaluations" if ev is not None and maxit is not None else ""
+                bits.append(f"optimizer did not converge ({opt_status or 'budget reached'}{ev_s})")
+            elif qr.get("converged") is True:
+                bits.append("optimizer converged")
+            q_body = "recorded " + "; ".join(bits) + "."
+        else:
+            q_body = (
+                f"recorded approximation ratios from {min(qaoa_ratios):.4f} to {max(qaoa_ratios):.4f} "
+                "relative to the exact classical cut."
+            )
         paragraphs.append(
             f"\\textbf{{Combinatorial Optimization.}} QAOA MaxCut evaluation ({_plural(len(qaoa_ratios), 'run')}) "
-            f"recorded {r_span} relative to the exact classical cut."
+            + q_body
         )
 
     # 6. ADMET / PAINS table if hydrated
@@ -777,11 +819,14 @@ def build_discussion_section(rows: List[Dict[str, Any]], campaign: Dict[str, Any
         deltas = [abs(float(r["delta_mha"])) for r in chem_rows if r.get("delta_mha") is not None]
         if deltas:
             passed = sum(1 for d in deltas if d <= 1.6)
+            claimable_chem = sum(1 for r in chem_rows if bool(r.get("claimable")))
             notes.append(
                 f"\\textbf{{Variational Accuracy \\& Classical Reference Gap.}} Across {_plural(len(deltas), 'molecular run')}, "
-                f"discrepancies ranged from {min(deltas):.2f}~mHa to {max(deltas):.2f}~mHa ({passed}/{len(deltas)} within 1.6~mHa). "
-                "Residual errors above chemical accuracy under shallow ansatz depths reflect finite-shot sampling "
-                "variance and ansatz expressibility bounds rather than uncalibrated reference drift."
+                f"absolute discrepancies ranged from {min(deltas):.2f}~mHa to {max(deltas):.2f}~mHa "
+                f"({passed}/{len(deltas)} point estimates within 1.6~mHa; {claimable_chem} claimable after 95\\% CI and "
+                "optimizer-convergence gating). Point-estimate agreement alone does not establish chemical accuracy "
+                "when a 95\\% confidence interval crosses 1.6~mHa or the optimizer reaches its iteration budget; "
+                "both conditions are reported explicitly rather than inferred from the point estimate."
             )
     qec_mem = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_memory_sim", "qec_campaign_b") and r.get("ler") is not None]
     qec_codes = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_code_eval", "qec_distance", "qec_campaign_a") and r.get("n") is not None]

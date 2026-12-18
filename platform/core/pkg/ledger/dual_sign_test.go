@@ -137,8 +137,18 @@ func TestTransparencyInclusionConsistencyAndAnchor(t *testing.T) {
 		t.Fatalf("checkpoint anchor must verify after append-only growth: %v", err)
 	}
 	// A forged checkpoint claim over a different root/size must refuse.
+	// Pick a replacement prefix that is guaranteed to differ (a random root
+	// starts with "00" about 1/256 of the time, which previously made the
+	// "forged" root identical and made this test flaky).
 	forged := *cp
-	forged.Root = "00" + cp.Root[2:]
+	repl := "00"
+	if len(cp.Root) >= 2 && cp.Root[:2] == "00" {
+		repl = "ff"
+	}
+	forged.Root = repl + cp.Root[2:]
+	if forged.Root == cp.Root {
+		t.Fatal("test setup failed to forge a different root")
+	}
 	if err := l.VerifyTransparencyAnchor(&forged); err == nil {
 		t.Fatal("forged anchor root must refuse")
 	}

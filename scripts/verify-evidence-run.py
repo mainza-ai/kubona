@@ -26,11 +26,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -333,15 +331,29 @@ def check_extended_run(run: dict[str, Any]) -> list[str]:
 
 
 def check_pdf_stale_text(text: str) -> list[str]:
-    return ["PDF text contains stale LER 0.0000"] if re.search(r"LER\s*0\.0000\b", text) else []
+    errors: list[str] = []
+    if re.search(r"LER\s*0\.0000\b", text):
+        errors.append("PDF text contains stale LER 0.0000")
+    if re.search(r"(?m)^\s*[0-9a-f]{8}\s+pes\s+H2 R=", text):
+        errors.append("PDF PES datasheet row mislabelled with a single bond distance instead of scan range")
+    if re.search(r"\[\[\d+,\s*\d+,\s*\?\]\]", text):
+        errors.append("PDF QEC target contains unresolved distance placeholder [[n,k,?]]")
+    return errors
 
 
 def check_screenshot_duplicates(inventory: list[dict[str, Any]], expected_aliases: list[dict[str, Any]]) -> list[str]:
     errors: list[str] = []
+    by_file = {str(item.get("file")): str(item.get("sha256")) for item in (inventory or [])}
     allowed = set()
     for alias in expected_aliases or []:
-        pair = sorted([str(alias.get("file")), str(alias.get("alias_of"))])
-        allowed.add(tuple(pair))
+        file_s = str(alias.get("file"))
+        of_s = str(alias.get("alias_of"))
+        pair = tuple(sorted([file_s, of_s]))
+        allowed.add(pair)
+        if file_s not in by_file or of_s not in by_file:
+            errors.append(f"declared screenshot alias targets missing inventory entry: {file_s} -> {of_s}")
+        elif by_file[file_s] != by_file[of_s]:
+            errors.append(f"declared screenshot alias is not byte-identical: {file_s} != {of_s}")
     by_sha: dict[str, str] = {}
     for item in inventory or []:
         name = str(item.get("file"))

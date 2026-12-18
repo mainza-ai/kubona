@@ -590,10 +590,48 @@ def _breakable_path(path: str) -> str:
     return rf"\texttt{{{escaped}}}"
 
 
+def format_pes_scan_label(r: Dict[str, Any]) -> Optional[str]:
+    """Shared PES target label derived from the scan range/points, never a default geometry."""
+    kind_l = str(r.get("kind") or "").lower().strip()
+    if kind_l not in ("pes", "hardware_pes"):
+        return None
+    mol = str(r.get("molecule_label") or r.get("label") or r.get("molecule") or "PES").strip() or "PES"
+    pts = [p for p in (r.get("points") or []) if isinstance(p, dict)]
+    dists: List[float] = []
+    for p in pts:
+        v = p.get("bond_distance")
+        if v is not None:
+            try:
+                dists.append(float(v))
+            except (TypeError, ValueError):
+                pass
+    if not dists:
+        for key in ("r_min", "r_max"):
+            v = r.get(key)
+            if v is not None:
+                try:
+                    dists.append(float(v))
+                except (TypeError, ValueError):
+                    pass
+    if not dists and r.get("bond_distance") is not None:
+        try:
+            dists.append(float(r["bond_distance"]))
+        except (TypeError, ValueError):
+            pass
+    if dists:
+        lo, hi = min(dists), max(dists)
+        n_pts = len(pts) if pts else len(dists)
+        return f"{mol} PES ({lo:.3f}-{hi:.3f} A, {n_pts} pts)"
+    return None
+
+
 def _format_qec_target_label(r: Dict[str, Any]) -> str:
     """Format a QEC or model target without duplicate [[n,k,d]] suffixes or mid-token slicing (RT-05)."""
     kind_l = str(r.get("kind") or "").lower()
     is_qec = kind_l.startswith("qec_")
+    pes_label = format_pes_scan_label(r)
+    if pes_label:
+        return latex_escape(pes_label)
     tgt_s = str(r.get("code_name") or r.get("molecule") or r.get("model") or r.get("kind") or "--").strip()
     if r.get("bond_distance") is not None:
         tgt_s += f" R={float(r['bond_distance']):.3f}"
@@ -601,8 +639,8 @@ def _format_qec_target_label(r: Dict[str, Any]) -> str:
         tgt_s += f" n={int(r['n_sites'])}"
     elif is_qec and r.get("n") is not None and "[[" not in tgt_s:
         d_val = r.get("d")
-        d_str = str(int(d_val)) if isinstance(d_val, (int, float)) and int(d_val) > 0 else "?"
-        tgt_s += f" [[{int(r['n'])},{int(r.get('k') or 0)},{d_str}]]"
+        if isinstance(d_val, (int, float)) and int(d_val) > 0:
+            tgt_s += f" [[{int(r['n'])},{int(r.get('k') or 0)},{int(d_val)}]]"
     escaped = latex_escape(tgt_s).replace(r"\_", r"\_\allowbreak ")
     return re.sub(
         r"([A-Za-z])\\textasciicircum\{\}(\d+)",
