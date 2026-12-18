@@ -780,7 +780,7 @@ def test_pes_table_uses_scan_range_label_not_session_bond_distance():
 @requires_tex
 def test_built_pdf_embeds_title_author_subject_metadata(tmp_path):
     req = _req(build=True, source_date_epoch=1700000000)
-    req["title"] = "Audit Metadata PDF Title"
+    req["title"] = "Audit Metadata & PDF Title"
     req["authors"] = ["Kubona Operator"]
     resp = manuscript_ops.run(req)
     assert resp["ok"], resp
@@ -823,12 +823,12 @@ def test_built_pdf_embeds_title_author_subject_metadata(tmp_path):
         "author": _pdf_info_value(b"Author"),
         "subject": _pdf_info_value(b"Subject"),
     }
-    assert "Audit Metadata PDF Title" in info["title"], info
+    assert "Audit Metadata & PDF Title" in info["title"], info
     assert "Kubona Operator" in info["author"], info
     assert "ms_test" in info["subject"], info
     if shutil.which("pdfinfo"):
         proc = subprocess.run(["pdfinfo", str(pdf_path)], capture_output=True, text=True, timeout=30)
         assert proc.returncode == 0, proc.stderr
-        assert "Title:" in proc.stdout and "Audit Metadata PDF Title" in proc.stdout, proc.stdout
+        assert "Title:" in proc.stdout and "Audit Metadata & PDF Title" in proc.stdout, proc.stdout
         assert "Author:" in proc.stdout and "Kubona Operator" in proc.stdout, proc.stdout
         assert "Subject:" in proc.stdout and "ms_test" in proc.stdout, proc.stdout
