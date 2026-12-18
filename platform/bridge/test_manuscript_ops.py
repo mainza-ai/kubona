@@ -855,7 +855,7 @@ def test_pes_table_uses_scan_range_label_not_session_bond_distance():
     assert resp["ok"], resp
     results = next(s for s in resp["sections"] if s["slug"] == "results")["latex"]
     assert r"H2 \allowbreak{}PES" in results, results
-    assert r"0.\allowbreak{}700-\allowbreak{}1.\allowbreak{}800" in results, results
+    assert r"0.\allowbreak{}700 \allowbreak{}to \allowbreak{}1.\allowbreak{}800" in results, results
     assert r"4 \allowbreak{}pts" in results, results
     assert "0.741" not in results, results
 
