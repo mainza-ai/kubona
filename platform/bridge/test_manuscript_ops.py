@@ -701,7 +701,7 @@ def test_vqe_abstract_qualifies_nonclaimable_point_estimate_and_ci():
     abstract = resp["abstract"]
     assert "chemical accuracy is met" not in abstract
     assert "point estimate within 1.6 mHa only; not claimable" in abstract
-    assert "CI +/-1.329 mHa" in abstract
+    assert "CI half-width 1.329 mHa" in abstract
     assert "optimizer max_iterations" in abstract
 
 
