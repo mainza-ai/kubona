@@ -651,6 +651,31 @@ def test_brw01_abstract_ler_upper_bound_and_brw02_qec_pareto():
     out = manuscript_figures._render_qec_code_pareto(rows)
     assert out is not None and out[0] == "fig_qec_code_pareto.png" and out[1].startswith(b"\x89PNG")
 
+def test_zero_error_qec_ler_never_rendered_as_measured_zero():
+    """Zero logical errors on finite shots is reported as a 95% Rule-of-Three
+    upper bound in datasheet tables and narrative, never as measured LER 0.0000."""
+    import manuscript_datasheet
+
+    assert manuscript_datasheet.qec_ler_display(0.0, 500) == "< 0.0060 (0/500, 95% CL)"
+    assert manuscript_datasheet.qec_ler_display(0.025, 200) == "0.0250"
+    assert manuscript_datasheet.qec_ler_display(None, 500) == "--"
+    assert manuscript_datasheet.qec_ler_latex(0.0, 500) == r"\textless{} 0.0060 (0/500, 95\% CL)"
+    rows = [
+        {"job_id": "b869350a", "kind": "qec_memory_sim", "code_name": "surface_d3",
+         "n": 9, "k": 1, "d": 3, "ler": 0.0, "shots": 500,
+         "ci_low": 0.0, "ci_high": 0.0076, "measured": True},
+        {"job_id": "c4803c49", "kind": "qec_memory_sim", "code_name": "bravyi2024_bb_72_12_6",
+         "n": 72, "k": 12, "d": 6, "ler": 0.025, "shots": 200,
+         "ci_low": 0.010725, "ci_high": 0.057178, "measured": True},
+    ]
+    resp = manuscript_ops.run(_req(campaign={"target_system": "H2", "experiments": rows}))
+    assert resp["ok"], resp
+    all_latex = resp["main_tex"] + "\n" + "\n".join(s.get("latex", "") for s in resp["sections"])
+    assert not re.search(r"LER\s*0\.0000\b", all_latex), "stale LER 0.0000 in manuscript"
+    assert r"LER \textless{} 0.0060 (0/500, 95\% CL)" in all_latex
+    assert r"0/500 logical errors, Rule-of-Three 95\% upper bound" in all_latex
+
+
 def test_multi_domain_default_title_uses_session_title():
     campaign = _campaign()
     campaign["session_title"] = "Full-Stack Multi-Domain Campaign Title"

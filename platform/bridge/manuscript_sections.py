@@ -21,6 +21,28 @@ def latex_escape(text: str) -> str:
     return _escape_latex(text)
 
 
+def _qec_ler_displays(rows):
+    """Distinct QEC LER displays ordered by numeric scale (zero-error uses Rule-of-Three bound)."""
+    from manuscript_datasheet import qec_ler_latex
+
+    entries = []
+    seen = set()
+    for r in rows:
+        disp = qec_ler_latex(r.get("ler"), r.get("shots"))
+        if disp in seen:
+            continue
+        seen.add(disp)
+        try:
+            lf = float(r.get("ler"))
+            li = int(r.get("shots") or 0)
+        except (TypeError, ValueError):
+            lf, li = 0.0, 0
+        sort_value = (3.0 / li) if (lf <= 0.0 and li > 0) else lf
+        entries.append((sort_value, disp))
+    entries.sort(key=lambda t: t[0])
+    return [d for _, d in entries]
+
+
 def _plural(n: int, singular: str, plural: Optional[str] = None) -> str:
     return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
 
@@ -441,9 +463,14 @@ def build_results_narrative(rows: List[Dict[str, Any]], campaign: Dict[str, Any]
             fom_s = f" (peak figure of merit $kd^2/n = {best_fom:.2f}$)" if best_fom is not None else ""
             qbits.append(f"{_plural(len(qec_codes), 'stabilizer code evaluation')} ({len(proved)} exact MILP distance-proved{fom_s})")
         if qec_mem:
-            lers = [float(r["ler"]) for r in qec_mem]
-            ler_s = f"{lers[0]:.4f}" if len(lers) == 1 else f"{min(lers):.4f} to {max(lers):.4f}"
-            qbits.append(f"{_plural(len(qec_mem), 'circuit-level memory benchmark')} with logical error rate spanning {ler_s}")
+            ler_parts = _qec_ler_displays(qec_mem)
+            if len(ler_parts) == 1:
+                qbits.append(f"1 circuit-level memory benchmark with logical error rate {ler_parts[0]}")
+            else:
+                qbits.append(
+                    f"{_plural(len(qec_mem), 'circuit-level memory benchmark')} with logical error rates "
+                    f"including {', '.join(ler_parts)}"
+                )
         if qec_magic:
             ver_m = [r for r in qec_magic if r.get("verified")]
             gammas = [float(r["gamma"]) for r in qec_magic if r.get("gamma") is not None]
@@ -759,14 +786,16 @@ def build_discussion_section(rows: List[Dict[str, Any]], campaign: Dict[str, Any
     qec_mem = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_memory_sim", "qec_campaign_b") and r.get("ler") is not None]
     qec_codes = [r for r in rows if str(r.get("kind") or "").lower() in ("qec_code_eval", "qec_distance", "qec_campaign_a") and r.get("n") is not None]
     if qec_mem or qec_codes:
-        best_ler = min((float(r["ler"]) for r in qec_mem), default=None)
-        worst_ler = max((float(r["ler"]) for r in qec_mem), default=None)
-        ler_clause = (
-            f" Circuit-level decoding spanned logical error rates from {best_ler:.4f} to {worst_ler:.4f}, "
-            "highlighting sensitivity to syndrome-extraction schedule ordering and decoder degeneracy."
-            if best_ler is not None and worst_ler is not None and best_ler != worst_ler
-            else (f" Circuit-level decoding measured a logical error rate of {best_ler:.4f}." if best_ler is not None else "")
-        )
+        unique_lers = _qec_ler_displays(qec_mem)
+        if len(unique_lers) > 1:
+            ler_clause = (
+                f" Circuit-level decoding reported logical error rates including {', '.join(unique_lers)}, "
+                "highlighting sensitivity to syndrome-extraction schedule ordering and decoder degeneracy."
+            )
+        elif len(unique_lers) == 1:
+            ler_clause = f" Circuit-level decoding measured a logical error rate of {unique_lers[0]}."
+        else:
+            ler_clause = ""
         notes.append(
             "\\textbf{QEC Encoding Rate vs. Fault-Tolerant Decoding Trade-Offs.} "
             "Combining exact MILP code-distance certification with circuit-level Stim decoding separates "

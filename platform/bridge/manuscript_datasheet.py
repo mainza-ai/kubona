@@ -399,6 +399,35 @@ def _to_float_or_none(val: Any) -> Optional[float]:
         return None
 
 
+def qec_ler_display(ler: Any, shots: Any) -> str:
+    """Format a QEC memory logical error rate for honest zero-error handling.
+
+    A zero-error finite-shot run must not be printed as the measured-looking
+    value ``0.0000``: report the 95% Rule-of-Three upper bound and zero count
+    (``< 0.0060 (0/500, 95% CL)``) instead.
+    """
+    if ler is None:
+        return "--"
+    try:
+        lf = float(ler)
+        li = int(shots or 0)
+    except (TypeError, ValueError):
+        return str(ler)
+    if lf <= 0.0 and li > 0:
+        return f"< {3.0 / li:.4f} (0/{li}, 95% CL)"
+    return f"{lf:.4f}"
+
+
+def qec_ler_latex(ler: Any, shots: Any) -> str:
+    """LaTeX-safe QEC LER display (escapes the Rule-of-Three upper-bound sign)."""
+    return (
+        qec_ler_display(ler, shots)
+        .replace("<", r"\textless{}")
+        .replace(">", r"\textgreater{}")
+        .replace("%", r"\%")
+    )
+
+
 def normalize_energy_delta(r: Dict[str, Any]) -> Tuple[Optional[float], Optional[float], Optional[float], str]:
     """Single source of truth for (measured_value, anchor_value, delta_value, unit)
     shared across Table 1, Table 4, Figure 1, and supplement datasheets (AUD-02).
@@ -830,15 +859,19 @@ def build_zne_and_uncertainty_section(rows: List[Dict[str, Any]]) -> str:
             cstatus = str(r.get("counts_status") or "")
             if r.get("ler") is not None:
                 ler = float(r["ler"])
+                shots = int(r.get("shots") or 0)
+                zero_error = ler <= 0.0 and shots > 0
                 ci_lo = r.get("ci_low")
                 ci_hi = r.get("ci_high")
-                if ci_lo is not None and ci_hi is not None:
+                if zero_error:
+                    ci_s = f"0/{shots} logical errors, Rule-of-Three 95\\% upper bound"
+                elif ci_lo is not None and ci_hi is not None:
                     ci_s = f"[{float(ci_lo):.4f}, {float(ci_hi):.4f}] (Wilson CI)"
                 else:
                     ci_s = r"\texttt{point estimate}"
                 ref_s = latex_escape(str(r.get("code_name") or r.get("best_schedule") or "QEC"))
                 lines.append(
-                    f"{jid} & {kind} & {mode} & {ler:.4f} & {ref_s} & LER & {ci_s} \\\\"
+                    f"{jid} & {kind} & {mode} & {qec_ler_latex(ler, shots)} & {ref_s} & LER & {ci_s} \\\\"
                 )
                 continue
             if r.get("approximation_ratio") is not None:
