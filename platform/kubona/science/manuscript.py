@@ -409,10 +409,26 @@ class ScientificManuscript:
             r"\usepackage[colorlinks=true,linkcolor=kubonaNavy,"
             r"citecolor=kubonaTeal,urlcolor=kubonaTeal]{hyperref}"
         )
-        pdf_title = _escape_latex(str(self.title or self.manuscript_id))
-        pdf_authors = _escape_latex(", ".join(str(a) for a in self.authors if str(a).strip()) or "Kubona")
-        pdf_subject = _escape_latex(f"Kubona {doc_type} {self.manuscript_id}")
-        pdf_keywords = _escape_latex(", ".join(str(k) for k in self.keywords if str(k).strip()))
+        def _pdf_metadata_field(value: str) -> str:
+            """Normalize a possibly already-LaTeX-escaped field and escape once.
+
+            Compose passes ``title``/``authors`` already escaped while keywords
+            and direct constructors are plain; double-escaping leaves literal
+            ``\\&`` in the PDF Info dictionary. Decode existing escapes first.
+            """
+            text = str(value)
+            for escaped, plain in (
+                (r"\textbackslash{}", "\\"), (r"\textasciitilde{}", "~"),
+                (r"\textasciicircum{}", "^"), (r"\&", "&"), (r"\%", "%"),
+                (r"\_", "_"), (r"\#", "#"), (r"\$", "$"), (r"\{", "{"), (r"\}", "}"),
+            ):
+                text = text.replace(escaped, plain)
+            return _escape_latex(text)
+
+        pdf_title = _pdf_metadata_field(str(self.title or self.manuscript_id))
+        pdf_authors = _pdf_metadata_field(", ".join(str(a) for a in self.authors if str(a).strip()) or "Kubona")
+        pdf_subject = _pdf_metadata_field(f"Kubona {doc_type} {self.manuscript_id}")
+        pdf_keywords = _pdf_metadata_field(", ".join(str(k) for k in self.keywords if str(k).strip()))
         if pdf_keywords:
             out.append(
                 r"\hypersetup{pdftitle={" + pdf_title + r"},pdfauthor={" + pdf_authors
