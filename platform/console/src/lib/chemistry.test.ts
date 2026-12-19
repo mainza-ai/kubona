@@ -77,6 +77,26 @@ describe('chemistry studio model fail-closed contracts', () => {
       success: true, kind: 'qec_chemistry', claimable: false, measured: true, hardware: true,
       provenance_schema: 'kubona.chemistry.provenance/v1',
     }).ok).toBe(false);
+    // New solver kinds require provenance and reject advisory overclaims.
+    for (const kind of [
+      'chemistry_nmr', 'periodic_pbc_dft', 'plane_wave_dft', 'embedding_offline',
+      'vibrational_analysis', 'chemistry_sqdrift', 'chemistry_aimd', 'chemistry_qpe',
+      'qec_chemistry',
+    ]) {
+      expect(decodeChemistryResult(kind, {
+        success: true, kind, claimable: false, measured: false, hardware: false,
+      }).ok, `${kind} missing provenance`).toBe(false);
+      expect(decodeChemistryResult(kind, {
+        success: true, kind, claimable: true, measured: false, hardware: false,
+        provenance_schema: 'kubona.chemistry.provenance/v1',
+      }).ok, `${kind} overclaim`).toBe(false);
+      const good = decodeChemistryResult(kind, {
+        success: true, kind, claimable: false, measured: false, hardware: false,
+        provenance_schema: 'kubona.chemistry.provenance/v1', energy: -1.0,
+        deterministic_result_sha256: '9'.repeat(64),
+      });
+      expect(good.ok, `${kind} valid`).toBe(true);
+    }
   });
 
   it('compares runs descriptively without claim inference', () => {

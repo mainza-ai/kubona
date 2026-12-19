@@ -195,6 +195,25 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     }
   }, [built, recordDecoded]);
 
+  const runEmbedding = useCallback(async () => {
+    if (!built.ok) { setError(built.error); return; }
+    const raw = fragmentAtoms.trim();
+    const parts = raw.split(',').map((part) => part.trim());
+    if (raw === '' || parts.some((part) => !/^\d+$/.test(part))) {
+      setError('Fragment atom indices must be comma-separated non-negative integers (e.g. 0 or 1,2)');
+      return;
+    }
+    const indices = Array.from(new Set(parts.map((part) => Number(part))));
+    if (indices.some((idx) => !Number.isSafeInteger(idx))) {
+      setError('Fragment atom indices must be safe non-negative integers');
+      return;
+    }
+    await runDirect('/api/chemistry/embedding', 'embedding_offline', {
+      embedding_scheme: 'dmet', dmet_mode: 'one_shot', impurity_solver: 'fci',
+      fragment_atoms: indices,
+    }, 'DMET embedding');
+  }, [built, fragmentAtoms, runDirect]);
+
   const runChemBio = useCallback(async () => {
     setBusy('chem-bio'); setError(null); setNotice(null);
     try {
@@ -289,6 +308,16 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
               <Button disabled={!sessionId || !built.ok || busy !== null} variant="secondary" onClick={() => runExperimentJob('sqd_offline', { shots: 512, max_iterations: 20, sqd_iterations: 3, subspace_method: 'ext' }, 'Offline SQD')}>
                 Run offline SQD (ExtSQD)
               </Button>
+              <p className="text-caption text-muted">DMET embedding uses the fragment atom indices above (comma-separated 0-based indices) with the canonical geometry; bounded gas-phase one-shot FCI impurity.</p>
+              <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => void runEmbedding()}>
+                Run DMET embedding
+              </Button>
+              {selected && selected.kind === 'embedding_offline' && (
+                <div className="text-body space-y-1">
+                  <p>DMET {String(selected.payload.embedding_scheme ?? '—')} · energy {formatHartree(typeof selected.payload.total_energy_hartree === 'number' ? selected.payload.total_energy_hartree : selected.payload.energy as number | null)}</p>
+                  <p>Full-FCI delta: {formatMha(typeof selected.payload.delta_vs_full_fci_mha === 'number' ? selected.payload.delta_vs_full_fci_mha : null)} · solver {String(selected.payload.solver ?? '—')}</p>
+                </div>
+              )}
             </div>
           )}
           {tab === 'active-space' && (
@@ -470,11 +499,22 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                 <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/vibrational', 'vibrational_analysis', { displacement_angstrom: 0.005 }, 'Vibrational analysis')}>
                   Vibrational analysis
                 </Button>
+                <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/nmr', 'chemistry_nmr', {}, 'NMR shielding')}>
+                  GIAO-RHF NMR shielding
+                </Button>
               </div>
               {selected && selected.kind === 'chemistry_export' && (
                 <div className="text-body space-y-1">
                   <p>Format: {String(selected.payload.format)} · size {String(selected.payload.size_bytes)} bytes</p>
                   <p className="break-all text-caption">content sha256: {String(selected.payload.content_sha256 ?? '—')}</p>
+                </div>
+              )}
+              {selected && selected.kind === 'chemistry_nmr' && (
+                <div className="text-body space-y-1">
+                  <p>Isotropic shielding (ppm): {Array.isArray(selected.payload.shielding_isotropic_ppm)
+                    ? (selected.payload.shielding_isotropic_ppm as number[]).map((x) => formatDecimal(x, 3)).join(', ')
+                    : '—'}</p>
+                  <p className="text-caption text-muted">GIAO-RHF gas-phase tensors; absolute shielding is not a chemical shift or experimental spectrum.</p>
                 </div>
               )}
             </div>

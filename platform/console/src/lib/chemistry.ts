@@ -120,17 +120,32 @@ export function decodeChemistryResult(expectedKind: string, payload: unknown): {
   if (expectedKind && kind !== expectedKind) {
     return { ok: false, error: `result kind ${kind} does not match expected ${expectedKind}` };
   }
-  // Strict provenance markers for all new chemistry contract results.
+  // Strict provenance markers for all chemistry contract results that carry
+  // solver provenance. Newer solver kinds are included explicitly so a
+  // stripped/unprovenanced payload cannot pass the browser decoder.
   const provenanceSchema = typeof rec.provenance_schema === 'string' ? rec.provenance_schema : null;
-  const requiresProvenance = ['qse_offline', 'sqd_offline', 'periodic_band_gap', 'chem_bio_lead', 'chemistry_active_space', 'classical_challenger', 'chemistry_skqd', 'chemistry_qpe', 'chemistry_aimd', 'chemistry_pbc_dft', 'pes'].includes(kind);
-  if (requiresProvenance && provenanceSchema !== 'kubona.chemistry.provenance/v1') {
+  const requiresProvenance = new Set([
+    'qse_offline', 'sqd_offline', 'periodic_band_gap', 'chem_bio_lead',
+    'chemistry_active_space', 'classical_challenger', 'chemistry_skqd',
+    'chemistry_sqdrift', 'chemistry_qpe', 'chemistry_aimd', 'chemistry_nmr',
+    'periodic_pbc_dft', 'chemistry_pbc_dft', 'plane_wave_dft',
+    'embedding_offline', 'vibrational_analysis', 'qec_chemistry', 'pes',
+  ]);
+  if (requiresProvenance.has(kind) && provenanceSchema !== 'kubona.chemistry.provenance/v1') {
     return { ok: false, error: `${kind} result lacks provenance schema` };
   }
   const claimable = rec.claimable === true;
   const measured = rec.measured === true;
   const hardware = rec.hardware === true;
-  // Fail-closed overclaim lock: no advisory/classical/offline kind may claim claimable=true.
-  const advisoryKinds = new Set(['classical_challenger', 'chemistry_active_space', 'periodic_band_gap', 'sqd_offline', 'qse_offline', 'chemistry_export', 'chem_bio_lead', 'chemistry_qpe', 'chemistry_aimd', 'chemistry_pbc_dft']);
+  // Fail-closed overclaim lock: no advisory/classical/offline solver kind may
+  // claim claimable=true (including DMET/SQD/QSE/QPE/AIMD/NMR/PBC/plane-wave).
+  const advisoryKinds = new Set([
+    'classical_challenger', 'chemistry_active_space', 'periodic_band_gap',
+    'sqd_offline', 'qse_offline', 'chemistry_export', 'chem_bio_lead',
+    'chemistry_qpe', 'chemistry_aimd', 'chemistry_sqdrift', 'chemistry_nmr',
+    'periodic_pbc_dft', 'chemistry_pbc_dft', 'plane_wave_dft',
+    'embedding_offline', 'vibrational_analysis', 'qec_chemistry',
+  ]);
   if (advisoryKinds.has(kind) && claimable) {
     return { ok: false, error: `${kind} overclaim rejected: claimable=true is not permitted for this evidence class` };
   }

@@ -322,4 +322,48 @@ describe('ChemistryStudio in a real browser', () => {
     expect(experiments[1]?.orbital_index).toBe(2);
     expect(experiments[1]?.orbital_grid_dim).toBe(9);
   });
+
+
+  it('runs DMET embedding and GIAO-RHF NMR direct flows with fail-closed validation', async () => {
+    const calls: Call[] = [];
+    const calls2 = installFetch((call) => {
+      if (call.method === 'POST' && call.path === '/api/chemistry/embedding') {
+        calls.push(call);
+        return json({
+          success: true, kind: 'embedding_offline', measured: false, hardware: false, claimable: false,
+          provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: '7'.repeat(64),
+          embedding_scheme: 'dmet_oneshot_fci_v1', solver: 'exact_fci_impurity',
+          total_energy_hartree: -1.13727, delta_vs_full_fci_mha: 0.001,
+        });
+      }
+      if (call.method === 'POST' && call.path === '/api/chemistry/nmr') {
+        calls.push(call);
+        return json({
+          success: true, kind: 'chemistry_nmr', measured: false, hardware: false, claimable: false,
+          provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: '8'.repeat(64),
+          shielding_isotropic_ppm: [25.1, -3.2], cphf_converged: true,
+        });
+      }
+      return json({ message: 'not found' }, 404);
+    });
+    const screen = await render(<ChemistryStudio sessionId="s1" />);
+    await screen.getByRole('button', { name: /Load H2 example/ }).click();
+    await screen.getByLabelText('Fragment atom indices').fill('bad');
+    await screen.getByRole('button', { name: /Run DMET embedding/ }).click();
+    expect(screen.container.textContent ?? '').toContain('Fragment atom indices must be comma-separated non-negative integers');
+    expect(calls).toHaveLength(0);
+    await screen.getByLabelText('Fragment atom indices').fill('0');
+    await screen.getByRole('button', { name: /Run DMET embedding/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('DMET dmet_oneshot_fci_v1');
+    expect(screen.container.textContent ?? '').toContain('1.137270 Ha');
+    expect(screen.container.textContent ?? '').toContain('0.001 mHa');
+    expect(calls.find((c) => c.path === '/api/chemistry/embedding')?.body?.fragment_atoms).toEqual([0]);
+    expect(calls.find((c) => c.path === '/api/chemistry/embedding')?.body?.embedding_scheme).toBe('dmet');
+
+    await screen.getByRole('tab', { name: /Export & provenance/ }).click();
+    await screen.getByRole('button', { name: /GIAO-RHF NMR shielding/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('25.100, -3.200');
+    expect(screen.container.textContent ?? '').toContain('absolute shielding is not a chemical shift');
+    expect(calls2.filter((c) => c.path === '/api/chemistry/nmr')).toHaveLength(1);
+  });
 });
