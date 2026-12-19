@@ -3835,9 +3835,9 @@ def run_generic_vqe(
     and at most 12 active-space qubits. ``ansatz_family`` is ``uccsd``
     (default) or ``adapt`` (active-space/full-space ADAPT-VQE with a CEO pool
     and explicit operator/time limits; no hidden fallback to named H2).
-    ``full_space=True`` requires ``ansatz_family='adapt'`` and closed-shell
-    spin=0 with no explicit ncas/nelecas; it is bounded to <=6 spatial orbitals
-    (12 qubits).
+    ``full_space=True`` requires ``ansatz_family='adapt'`` with no explicit
+    ncas/nelecas; it is bounded to <=6 spatial orbitals (12 qubits) and
+    supports closed-shell and open-shell (spin>0) PySCF/UHF drivers.
     """
     if not HAS_NATURE or not HAS_QISKIT:
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing generic VQE"}
@@ -3865,8 +3865,6 @@ def run_generic_vqe(
     if full_space:
         if family_early != "adapt":
             return {"success": False, "error": "generic full-space VQE requires ansatz_family='adapt'"}
-        if spin_i != 0:
-            return {"success": False, "error": "generic full-space ADAPT currently supports closed-shell spin=0 only"}
         if ncas is not None or nelecas is not None:
             return {"success": False, "error": "full_space=true must not also supply ncas/nelecas"}
         ncas = nelecas = None

@@ -165,8 +165,8 @@ def test_generic_full_space_adapt_and_refusals():
     assert lih["active_space"]["full_space"] is True and lih["qubit_count"] == 12
     assert lih["anchor_mode"] == "full_fci"
     assert lih["fci_exact_energy"] == pytest.approx(lih["active_space_fci_energy"])
-    # Refusals: full-space requires adapt, no explicit ncas/nelecas, closed-shell,
-    # and stays under the 12-qubit cap (H2O STO-3G has 7 spatial -> 14 qubits).
+    # Refusals: full-space requires adapt, no explicit ncas/nelecas, and stays
+    # under the 12-qubit cap (H2O STO-3G has 7 spatial -> 14 qubits).
     bad_family = run_generic_vqe(
         atom="H 0 0 0; H 0 0 0.7414", full_space=True, ansatz_family="uccsd",
         shots=128, max_iterations=2,
@@ -177,11 +177,19 @@ def test_generic_full_space_adapt_and_refusals():
         ncas=2, nelecas=2, shots=128, max_iterations=2,
     )
     assert explicit["success"] is False and "ncas/nelecas" in explicit["error"]
+    # Open-shell full-space ADAPT is supported when the full electron/spin
+    # sector fits the 12-qubit cap; H2+ (1 electron, 2 spatial orbitals) uses 4.
     opened = run_generic_vqe(
-        atom="O 0 0 0; H 0 0 0.97", full_space=True, ansatz_family="adapt",
-        spin=1, shots=128, max_iterations=2,
+        atom="H 0 0 0; H 0 0 1.06", charge=1, spin=1, full_space=True,
+        ansatz_family="adapt", shots=128, max_iterations=4, seed=7,
     )
-    assert opened["success"] is False and "closed-shell" in opened["error"]
+    assert opened["success"] is True, opened
+    assert opened["spin"] == 1 and opened["qubit_count"] == 4
+    assert opened["active_space"] == {"ncas": 2, "nelecas": 1, "spatial_orbitals": 2, "full_space": True}
+    assert opened["anchor_mode"] == "full_fci"
+    assert opened["fci_exact_energy"] == pytest.approx(-0.582696559794708, abs=1e-8)
+    assert opened["provenance"]["active_space_policy"]["selection_method"] == "full_space"
+    assert opened["measured"] is True and opened["hardware"] is False and opened["claimable"] is False
     too_big = run_generic_vqe(
         atom="O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0",
         full_space=True, ansatz_family="adapt", shots=128, max_iterations=2,
