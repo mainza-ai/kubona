@@ -1,6 +1,6 @@
 {
   "schema": "kubona.chemistry.qem_matrix_config/v1",
-  "description": "Fixed offline no-spend QEM matrix: real ZNE/NONE density-matrix executions plus real readout-bitflip Aer M3 executions on bounded circuits, and pre-dispatch statistical-power estimates for the wider method set. Estimates are labeled estimate_only and are never claimed as measured hardware results.",
+  "description": "Fixed offline no-spend QEM matrix: real NONE/ZNE density-matrix executions, real readout-bitflip Aer M3/PEA/PEC, and real Aer noisy-simulation CDR/VNCDR/VD/EV on bounded circuits; QSE/SQD are energy benchmarks tracked in their executable chemistry lanes and remain estimate_only_not_executed here. Never claimed as measured hardware results.",
   "shots": 4096,
   "scales": [
     1,
@@ -14,7 +14,7 @@
     {
       "id": "h2_prep_one_z",
       "regime": "H2/Givens-like single-qubit Z observable",
-      "qasm": "OPENQASM 2.0;\nqreg q[1];\ncreg c[1];\nx q[0];\nmeasure q -> c;",
+      "qasm": "OPENQASM 2.0;\nqreg q[1];\ncreg c[1];\nry(3.141592653589793) q[0];\nmeasure q -> c;",
       "observable": "z",
       "qubit": 0,
       "true_value": -1.0
@@ -36,15 +36,15 @@
   "executed_methods": [
     "NONE",
     "ZNE",
-    "M3"
-  ],
-  "estimated_methods": [
+    "M3",
     "CDR",
     "VNCDR",
     "VD",
     "EV",
     "PEA",
-    "PEC",
+    "PEC"
+  ],
+  "estimated_methods": [
     "QSE",
     "SQD"
   ]

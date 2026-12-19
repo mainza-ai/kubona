@@ -10,8 +10,9 @@ from .consistency import apply_active_space_policy, check_active_space_consisten
 from .cost import break_even_gate_v2, compare_classical_to_qpu, estimate_classical_cost, estimate_qpu_cost
 from .constants import *  # noqa: F401,F403
 from .datasets import DatasetRegisterError, approved_entries, assert_local_dataset_allowed, load_register, validate_register
-from .dynamics import run_vibrational_analysis
+from .dynamics import run_aimd, run_vibrational_analysis
 from .embedding import run_fragment_embedding
+from .dmet import DMET_SCHEMA, run_dmet_embedding
 from .export import (
     build_pyscf_mf,
     dump_json_export,
@@ -45,18 +46,29 @@ from .problem import (
     normalize_problem,
     problem_hash,
     require_supported_problem,
+    require_supported_periodic_problem,
     sha256_hex,
 )
 from .literature import build_chemistry_query, evaluate_chemistry_grounding, search_chemistry_grounding
 from .mlip import canonical_graph_hash, fit_and_predict_chem_mlip, graph_from_problem, predict_with_optional_external_worker, run_active_learning_loop, validate_graph
 from .optional_adapters import OPTIONAL_ADAPTERS, OptionalAdapterUnavailable, optional_adapter_status, require_optional_adapter
 from .periodic import PeriodicModelError, run_periodic_band_gap
+from .pbc import PBC_DFT_SCHEMA, run_pbc_dft
 from .qem_adaptive import evaluate_adaptive_qem_selector
 from .qem_guards import calibrate_power_gate_from_matrix, pre_dispatch_qem_guard
 from .qem_matrix import DEFAULT_MATRIX_CONFIG, record_qem_budget, run_qem_matrix
-from .publication import PublicationBundleError, build_chemistry_publication_bundle, verify_chemistry_publication_bundle
+from .publication import (
+    PublicationBundleError,
+    SIGNED_PUBLICATION_SCHEMA,
+    build_chemistry_publication_bundle,
+    publication_signature_domain,
+    publication_signature_payload,
+    verify_chemistry_publication_bundle,
+    verify_signed_chemistry_publication_bundle,
+)
 from .qec_chemistry import QEC_CHEMISTRY_SCHEMA, run_qec_chemistry
 from .qse import run_active_space_qse
+from .qpe import QPE_SCHEMA, run_qpe
 from .provenance import attach_provenance, build_provenance, deterministic_result_sha256
 from .resource_estimator import estimate_qpe_resources, estimate_sqd_resources, estimate_vqe_resources
 from .skqd import SKQD_SCHEMA, SQDRIFT_SCHEMA, run_skqd, run_sqdrift
@@ -104,13 +116,15 @@ __all__ = [
     "ProblemValidationError", "active_space_policy", "active_space_policy_hash",
     "build_environment_manifest",
     "estimate_qpe_resources", "estimate_sqd_resources", "estimate_vqe_resources",
-    "PeriodicModelError", "run_periodic_band_gap", "run_active_space_qse", "run_offline_sqd", "run_sqd_frontier",
+    "PeriodicModelError", "run_periodic_band_gap", "PBC_DFT_SCHEMA", "run_pbc_dft", "run_active_space_qse", "run_offline_sqd", "run_sqd_frontier",
+    "QPE_SCHEMA", "run_qpe",
     "OPTIONAL_ADAPTERS", "OptionalAdapterUnavailable", "optional_adapter_status", "require_optional_adapter",
     "SQDRIFT_SCHEMA", "run_sqdrift", "SKQD_SCHEMA", "run_skqd",
     "DEFAULT_MATRIX_CONFIG", "record_qem_budget", "run_qem_matrix",
     "calibrate_power_gate_from_matrix", "pre_dispatch_qem_guard", "evaluate_adaptive_qem_selector",
     "QEC_CHEMISTRY_SCHEMA", "run_qec_chemistry",
-    "PublicationBundleError", "build_chemistry_publication_bundle", "verify_chemistry_publication_bundle",
+    "PublicationBundleError", "SIGNED_PUBLICATION_SCHEMA", "build_chemistry_publication_bundle", "verify_chemistry_publication_bundle",
+    "publication_signature_domain", "publication_signature_payload", "verify_signed_chemistry_publication_bundle",
     "DatasetRegisterError", "approved_entries", "assert_local_dataset_allowed",
     "load_register", "validate_register",
     "build_chemistry_query", "evaluate_chemistry_grounding", "search_chemistry_grounding",
@@ -121,7 +135,7 @@ __all__ = [
     "predict_with_optional_external_worker", "run_active_learning_loop", "validate_graph",
     "ALLOWED_AUTOMATION_MODES", "SAFETY_POLICY_VERSION", "ChemistrySafetyError",
     "assert_automation_mode", "require_chemistry_safety", "screen_chemistry_request", "canonical_json_bytes", "environment_hash",
-    "normalize_problem", "problem_hash", "require_supported_problem", "sha256_hex",
+    "normalize_problem", "problem_hash", "require_supported_problem", "require_supported_periodic_problem", "sha256_hex",
     "attach_provenance", "build_provenance", "deterministic_result_sha256",
     "ReplayError", "assert_replay_matches", "load_problem_from_manifest", "replay_from_manifest", "replay_result_from_manifest",
     "UnitError", "convert_energy", "convert_length", "hartree_to_mha", "mha_to_hartree",
@@ -130,7 +144,7 @@ __all__ = [
     "build_pyscf_mf", "dump_json_export", "export_fcidump",
     "export_qcschema_projection", "validate_fcidump_roundtrip",
     "NAMED_MOLECULES", "atom_from_geometry", "atom_from_problem", "named_geometry_atom",
-    "run_vibrational_analysis", "run_fragment_embedding",
+    "run_vibrational_analysis", "run_aimd", "run_fragment_embedding", "DMET_SCHEMA", "run_dmet_embedding",
     "import_fcidump_content", "import_qcschema_projection",
     "ChemistryWorkerInterface", "LocalChemistryWorker", "MAX_WORKER_DIM", "MAX_WORKER_NCAS",
     "MAX_WORKER_REQUEST_BYTES", "WORKER_ERROR_CODES", "WORKER_SCHEMA",

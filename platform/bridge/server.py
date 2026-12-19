@@ -1325,6 +1325,20 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
         if not isinstance(spec, dict):
             return kubona_pb2.ExperimentResponse(
                 ok=False, error_message="experiment spec must be a JSON object", result_json="")
+        # Go edge injects the authenticated tenant scope as a reserved internal
+        # field; pop it before any compute handler and bind the artifact store.
+        _chem_tenant_id = spec.pop("_kubona_tenant_id", None)
+        if _chem_tenant_id is not None and (
+            not isinstance(_chem_tenant_id, str) or not _chem_tenant_id
+            or len(_chem_tenant_id) > 64
+            or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-" for ch in _chem_tenant_id)
+            or _chem_tenant_id in (".", "..")
+        ):
+            return kubona_pb2.ExperimentResponse(
+                ok=False, error_message="invalid tenant scope marker", result_json="")
+        def _chem_store():
+            from kubona.chemistry.artifacts import ArtifactStore
+            return ArtifactStore(tenant_id=_chem_tenant_id) if _chem_tenant_id else ArtifactStore()
         kind = str(spec.get("kind") or "").strip().lower()
         _HARDWARE_EXPERIMENT_KINDS = {
             "vqe_hardware",
@@ -1488,10 +1502,10 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 )
             elif kind == "classical_challenger":
                 from kubona.chemistry.challenger import run_classical_challenger
-                result = run_classical_challenger(spec)
+                result = run_classical_challenger(spec, store=_chem_store())
             elif kind == "chemistry_active_space":
                 from kubona.chemistry.active_space import run_active_space_selection
-                result = run_active_space_selection(spec)
+                result = run_active_space_selection(spec, store=_chem_store())
             elif kind == "chemistry_export":
                 import base64 as _b64
                 from kubona.chemistry.artifacts import ArtifactStore
@@ -1535,7 +1549,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "error_code": "unsupported_input",
                         }
                     if result is None:
-                        store_entry = ArtifactStore().put_bytes(
+                        store_entry = _chem_store().put_bytes(
                             content_bytes,
                             kind=f"export_{fmt}",
                             media_type="chemical/x-fcidump" if fmt == "fcidump" else "application/json",
@@ -1573,7 +1587,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 import base64 as _b64
                 from kubona.chemistry.artifacts import ArtifactError, ArtifactStore
                 try:
-                    raw = ArtifactStore().get_bytes(str(spec.get("sha256") or ""))
+                    raw = _chem_store().get_bytes(str(spec.get("sha256") or ""))
                     result = {
                         "success": True, "kind": "chemistry_artifact_get",
                         "sha256": str(spec.get("sha256") or "").lower(),
@@ -1586,7 +1600,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             elif kind == "chemistry_artifact_bundle":
                 import base64 as _b64
                 from kubona.chemistry.artifacts import (
-                    ArtifactError, ArtifactStore, normalize_manifest,
+                    ArtifactError, normalize_manifest,
                 )
                 try:
                     manifest = spec.get("manifest")
@@ -1606,7 +1620,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     clean, digest = normalize_manifest(manifest)
                     if expected_hash and str(expected_hash).lower() != digest:
                         raise ArtifactError("replay_mismatch", "manifest digest does not match expected_manifest_hash")
-                    store = ArtifactStore()
+                    store = _chem_store()
                     store.verify_manifest(clean)
                     entries = []
                     total = 0
@@ -1654,7 +1668,10 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 result = {"kind": "chemistry_protocol_check", **consistency}
             elif kind == "periodic_band_gap":
                 from kubona.chemistry.periodic import run_periodic_band_gap
-                result = run_periodic_band_gap(spec)
+                result = run_periodic_band_gap(spec, store=_chem_store())
+            elif kind == "chemistry_pbc_dft":
+                from kubona.chemistry.pbc import run_pbc_dft
+                result = run_pbc_dft(spec, store=_chem_store())
             elif kind == "sqd_offline":
                 from kubona.chemistry.sqd_pipeline import run_offline_sqd
                 result = run_offline_sqd(
@@ -1666,6 +1683,58 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     max_subspace_dim=int(spec.get("max_subspace_dim", 256)),
                     seed=int(spec.get("seed", 7)),
                     subspace_method=str(spec.get("subspace_method") or "score"),
+                    state_prep=str(spec.get("state_prep") or "uccsd"),
+                    lucj_reps=int(spec.get("lucj_reps", 1)),
+                    store=_chem_store(),
+                )
+            elif kind == "chemistry_publication_build":
+                from kubona.chemistry.publication import (
+                    PublicationBundleError, build_chemistry_publication_bundle,
+                )
+                try:
+                    bundle = build_chemistry_publication_bundle(
+                        spec.get("result"), spec.get("problem"),
+                        title=str(spec.get("title") or ""),
+                        description=str(spec.get("description") or ""),
+                    )
+                    result = {
+                        "success": True, "kind": "chemistry_publication_build",
+                        "bundle": bundle, "bundle_sha256": bundle["bundle_sha256"],
+                        "signed": False, "verified": False,
+                    }
+                except PublicationBundleError as exc:
+                    result = {"success": False, "kind": "chemistry_publication_build",
+                              "error": str(exc), "error_code": exc.code}
+                except Exception as exc:  # noqa: BLE001
+                    result = {"success": False, "kind": "chemistry_publication_build",
+                              "error": f"publication build failed: {type(exc).__name__}: {exc}",
+                              "error_code": "invalid_problem"}
+            elif kind == "chemistry_publication_verify":
+                from kubona.chemistry.publication import (
+                    verify_chemistry_publication_bundle, verify_signed_chemistry_publication_bundle,
+                )
+                signed_in = spec.get("signed_bundle")
+                if isinstance(signed_in, dict):
+                    out = verify_signed_chemistry_publication_bundle(signed_in)
+                else:
+                    out = verify_chemistry_publication_bundle(spec.get("bundle"))
+                    out.setdefault("signature_verified", False)
+                result = {
+                    "success": bool(out.get("ok")),
+                    "kind": "chemistry_publication_verify",
+                    **out,
+                }
+                if not out.get("ok"):
+                    result["error"] = "; ".join(str(e) for e in (out.get("errors") or ["publication verification failed"]))
+                    result["error_code"] = out.get("error_code") or "invalid_problem"
+            elif kind == "chemistry_qpe":
+                from kubona.chemistry.qpe import run_qpe
+                result = run_qpe(
+                    spec,
+                    n_eval=spec.get("n_eval"),
+                    shots=int(spec.get("shots", 2048)),
+                    seed=int(spec.get("seed", 7)),
+                    store=_chem_store(),
                 )
             elif kind == "chemistry_qse":
                 from kubona.chemistry.qse import run_active_space_qse
@@ -1674,19 +1743,31 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     max_operators=int(spec.get("max_operators", 48)),
                     n_roots=int(spec.get("n_roots", 4)),
                     s_min=float(spec.get("s_min", 1e-8)),
+                    store=_chem_store(),
                 )
             elif kind == "chemistry_embedding":
                 from kubona.chemistry.embedding import run_fragment_embedding
-                result = run_fragment_embedding(spec)
+                result = run_fragment_embedding(spec, store=_chem_store())
             elif kind == "chemistry_vibrational":
                 from kubona.chemistry.dynamics import run_vibrational_analysis
                 result = run_vibrational_analysis(
                     spec,
                     displacement_angstrom=float(spec.get("displacement_angstrom", 0.005)),
+                    store=_chem_store(),
+                )
+            elif kind == "chemistry_aimd":
+                from kubona.chemistry.dynamics import run_aimd
+                result = run_aimd(
+                    spec,
+                    steps=spec.get("steps", 4),
+                    timestep_fs=spec.get("timestep_fs", 0.25),
+                    temperature_k=spec.get("temperature_k", 300.0),
+                    seed=spec.get("seed", 7),
+                    store=_chem_store(),
                 )
             elif kind == "chemistry_chem_bio":
                 from kubona.chemistry.chembio import run_chem_bio_lead
-                result = run_chem_bio_lead(spec)
+                result = run_chem_bio_lead(spec, store=_chem_store())
             elif kind == "chemistry_mlip_screen":
                 from kubona.chemistry.mlip import fit_and_predict_chem_mlip
                 result = fit_and_predict_chem_mlip(
@@ -1695,6 +1776,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     spec.get("candidate_graphs") or [],
                     hidden=int(spec.get("hidden", 16)),
                     seed=int(spec.get("seed", 7)),
+                    model=str(spec.get("model") or "graph_mlip"),
+                    n_qubits=int(spec.get("n_qubits", 4)),
+                    ridge=float(spec.get("ridge", 1e-6)),
                 )
             elif kind == "chemistry_harness":
                 from kubona.chemistry.harness import execute_draft_plan
@@ -1703,13 +1787,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     plan_in,
                     goal_text=str(spec.get("goal_text") or ""),
                     expected_plan_hash=spec.get("expected_plan_hash") or None,
+                    store=_chem_store(),
                 )
             elif kind == "chemistry_qec":
                 from kubona.chemistry.qec_chemistry import run_qec_chemistry
-                result = run_qec_chemistry(spec)
+                result = run_qec_chemistry(spec, store=_chem_store())
             elif kind == "chemistry_sqdrift":
                 from kubona.chemistry.skqd import run_sqdrift
-                result = run_sqdrift(spec)
+                result = run_sqdrift(spec, store=_chem_store())
             elif kind == "chemistry_skqd":
                 from kubona.chemistry.skqd import run_skqd
                 result = run_skqd(
@@ -1719,15 +1804,15 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     time_values=spec.get("time_values"),
                     trotter_reps=int(spec.get("trotter_reps", 1)),
                     max_subspace_dim=int(spec.get("max_subspace_dim", 256)),
+                    store=_chem_store(),
                 )
             elif kind == "chemistry_circuit_audit":
                 from kubona.chemistry.adversarial import audit_vqe_circuit_result
                 result = audit_vqe_circuit_result(spec)
             elif kind == "chemistry_replay":
                 from kubona.chemistry.replay import ReplayError, replay_result_from_manifest
-                from kubona.chemistry.artifacts import ArtifactStore
                 try:
-                    summary = replay_result_from_manifest(spec.get("recorded_result"), store=ArtifactStore())
+                    summary = replay_result_from_manifest(spec.get("recorded_result"), store=_chem_store())
                     result = {**summary, "success": True, "kind": "chemistry_replay", "replayed_kind": summary.get("kind")}
                 except ReplayError as exc:
                     result = {"success": False, "kind": "chemistry_replay",

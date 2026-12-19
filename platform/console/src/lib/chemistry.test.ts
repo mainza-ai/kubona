@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildChemistryProblemDraft,
+  buildLegacyPesSpec,
+  buildLegacyReactionSpec,
+  pesChartPoints,
   claimLadder,
   compareChemistryRuns,
   decodeChemistryResult,
@@ -172,5 +175,40 @@ describe('postChemistryJson response branches', () => {
     expect((await postChemistryJson('/api/chemistry/x', {})).payload).toEqual({});
     vi.stubGlobal('fetch', async () => { throw new Error('network down'); });
     expect((await postChemistryJson('/api/chemistry/x', {})).error).toContain('network down');
+  });
+});
+
+describe('chemistry frontier legacy specs and PES chart', () => {
+  it('builds governing PES/reaction specs from a diatomic draft and refuses invalid inputs', () => {
+    const draft = sampleChemistryDraft();
+    const pes = buildLegacyPesSpec(draft, '0.6', '2.0', '3');
+    expect(pes.ok).toBe(true);
+    if (pes.ok) {
+      expect(pes.spec.atom).toBe('H 0 0 0; H 0 0 {r}');
+      expect(pes.spec.r_min).toBe(0.6);
+      expect(pes.spec.ncas).toBe(2);
+    }
+    expect(buildLegacyPesSpec({ ...draft, geometryData: 'H 0 0 0' }, '0.6', '2.0', '3').ok).toBe(false);
+    expect(buildLegacyPesSpec({ ...draft, geometryData: 'H 0 0 0; H 0 0 1; H 1 0 0' }, '0.6', '2.0', '3').ok).toBe(false);
+    expect(buildLegacyPesSpec({ ...draft, geometryFormat: 'xyz' }, '0.6', '2.0', '3').ok).toBe(false);
+    expect(buildLegacyPesSpec(draft, '2.0', '0.6', '3').ok).toBe(false);
+    expect(buildLegacyPesSpec(draft, '0.6', '2.0', '1').ok).toBe(false);
+    expect(buildLegacyPesSpec({ ...draft, nelecas: '5' }, '0.6', '2.0', '3').ok).toBe(false);
+    const reaction = buildLegacyReactionSpec(draft, '2.0');
+    expect(reaction.ok).toBe(true);
+    if (reaction.ok) {
+      expect(reaction.spec.reactant_atom).toContain('0.741400');
+      expect(reaction.spec.product_atom).toContain('2.000000');
+    }
+    expect(buildLegacyReactionSpec(draft, '0.1').ok).toBe(false);
+    expect(buildLegacyReactionSpec(draft, 'abc').ok).toBe(false);
+    expect(buildLegacyReactionSpec({ ...draft, geometryData: 'H 0 0 0; H 0 0 20' }, '2.0').ok).toBe(false);
+    expect(buildLegacyReactionSpec({ ...draft, geometryFormat: 'xyz' }, '2.0').ok).toBe(false);
+    expect(buildLegacyReactionSpec({ ...draft, geometryData: 'H 0 0 0' }, '2.0').ok).toBe(false);
+    expect(pesChartPoints([{ bond_distance: 0.6, energy: -1.0 }, { bond_distance: 2.0, energy: -0.8 }])).toContain('190.0,10.0');
+    expect(pesChartPoints([{ bond_distance: 0.6, energy: -1.0 }])).toBe('');
+    expect(pesChartPoints([{ bond_distance: 0.6, energy: 'bad' }, { bond_distance: 2.0, energy: -0.8 }])).toBe('');
+    // Same-value range uses the fallback denominators without NaN.
+    expect(pesChartPoints([{ bond_distance: 0.6, energy: -1.0 }, { bond_distance: 0.6, energy: -1.0 }])).not.toContain('NaN');
   });
 });

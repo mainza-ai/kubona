@@ -2159,6 +2159,19 @@
         "go"
       ],
       "payload": "Portable experiment export emitted (export_version, jobs, payload_sha256, signed, dual_signed; v2 adds encrypted, recipient_kid, envelope_id)."
+    },
+    "chemistry_publication_signed": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Detached dual Ed25519+ML-DSA-65 signature over a verified deterministic chemistry publication bundle hash.",
+      "required": [
+        "bundle_sha256",
+        "signature_domain",
+        "kid",
+        "signer_ed25519_pubkey_hex",
+        "signer_mldsa65_pubkey_hex"
+      ]
     }
   },
   "version": 1

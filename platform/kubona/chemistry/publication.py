@@ -167,8 +167,107 @@ def importable_result_kind_forbidden_claim(bundle: dict[str, Any]) -> bool:
     }
 
 
+
+
+# ---------------------------------------------------------------------------
+# Signed publication envelope verification (Go reviewer key signs the bundle)
+# ---------------------------------------------------------------------------
+
+SIGNED_PUBLICATION_SCHEMA = "kubona.chemistry.signed_publication_bundle/v1"
+PUBLICATION_SIGNATURE_PAYLOAD_PREFIX = "kubona:chemistry_publication:v1:"
+PUBLICATION_SIGNATURE_DOMAIN_PREFIX = "kubona.chemistry.publication.v1:"
+
+
+def publication_signature_payload(bundle_sha256: str) -> bytes:
+    sha = str(bundle_sha256 or "").strip().lower()
+    if len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
+        raise PublicationBundleError("invalid_problem", "bundle_sha256 must be 64 lowercase hex characters")
+    return (PUBLICATION_SIGNATURE_PAYLOAD_PREFIX + sha).encode("utf-8")
+
+
+def publication_signature_domain(mldsa_pubkey_hex: str) -> str:
+    ml = str(mldsa_pubkey_hex or "").strip().lower()
+    if not ml or any(ch not in "0123456789abcdef" for ch in ml):
+        raise PublicationBundleError("invalid_problem", "mldsa_pubkey_hex must be non-empty lowercase hex")
+    return PUBLICATION_SIGNATURE_DOMAIN_PREFIX + ml
+
+
+def verify_signed_chemistry_publication_bundle(signed_bundle: dict[str, Any]) -> dict[str, Any]:
+    """Verify the deterministic bundle and its detached dual Ed25519+ML-DSA-65 signature.
+
+    Signature payload is ``bundle_sha256`` bound through the canonical domain
+    string; the Go ledger/reviewer rail signs it with ``crypto.SignDual`` and
+    the envelope carries the raw signer public keys for offline verification.
+    """
+    errors: list[str] = []
+    if not isinstance(signed_bundle, dict):
+        return {"ok": False, "verified": False, "error_code": "invalid_problem",
+                "errors": ["signed_bundle must be an object"], "signed": False,
+                "signature_verified": False}
+    if signed_bundle.get("schema") != SIGNED_PUBLICATION_SCHEMA:
+        errors.append("unsupported signed bundle schema")
+    bundle = signed_bundle.get("bundle")
+    bundle_verify = verify_chemistry_publication_bundle(bundle if isinstance(bundle, dict) else {})
+    if not bundle_verify.get("ok"):
+        errors.extend(str(e) for e in (bundle_verify.get("errors") or ["bundle verification failed"]))
+    bundle = bundle if isinstance(bundle, dict) else {}
+    expected_sha = str(bundle.get("bundle_sha256") or "")
+    if str(signed_bundle.get("bundle_sha256") or "").lower() != expected_sha.lower():
+        errors.append("signed_bundle bundle_sha256 mismatch")
+    ml_pub_hex = str(signed_bundle.get("signer_mldsa65_pubkey_hex") or "").strip().lower()
+    ed_pub_hex = str(signed_bundle.get("signer_ed25519_pubkey_hex") or "").strip().lower()
+    domain = str(signed_bundle.get("signature_domain") or "")
+    signature = signed_bundle.get("signature")
+    if not isinstance(signature, dict):
+        errors.append("signature envelope missing")
+        signature = {}
+    try:
+        expected_domain = publication_signature_domain(ml_pub_hex)
+        if domain != expected_domain:
+            errors.append("signature_domain does not bind signer ML-DSA-65 key")
+        payload = publication_signature_payload(expected_sha)
+    except PublicationBundleError as exc:
+        errors.append(str(exc))
+        expected_domain = domain
+        payload = b""
+    if not ed_pub_hex or not ml_pub_hex:
+        errors.append("signer public keys missing")
+    signature_verified = False
+    if not errors:
+        try:
+            from kubona.crypto import verify_dual_raw
+            ed_raw = bytes.fromhex(ed_pub_hex)
+            ml_raw = bytes.fromhex(ml_pub_hex)
+            if len(ed_raw) != 32 or not ml_raw:
+                raise ValueError("invalid signer public key lengths")
+            verify_dual_raw(signature, payload, ed_raw, ml_raw)
+            signature_verified = True
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"dual signature verification failed: {exc}")
+    ok = len(errors) == 0 and signature_verified
+    return {
+        "ok": ok,
+        "verified": ok,
+        "error_code": None if ok else ("bundle_hash_mismatch" if any("mismatch" in e for e in errors) else "invalid_bundle"),
+        "errors": errors,
+        "schema": signed_bundle.get("schema"),
+        "bundle_sha256": expected_sha,
+        "bundle_verified": bool(bundle_verify.get("ok")),
+        "signature_verified": signature_verified,
+        "signature_domain": domain,
+        "signed": signed_bundle.get("signed", False),
+        "kid": str(signed_bundle.get("kid") or ""),
+    }
+
+
 __all__ = [
     "PublicationBundleError",
+    "SIGNED_PUBLICATION_SCHEMA",
+    "PUBLICATION_SIGNATURE_PAYLOAD_PREFIX",
+    "PUBLICATION_SIGNATURE_DOMAIN_PREFIX",
     "build_chemistry_publication_bundle",
     "verify_chemistry_publication_bundle",
+    "publication_signature_payload",
+    "publication_signature_domain",
+    "verify_signed_chemistry_publication_bundle",
 ]

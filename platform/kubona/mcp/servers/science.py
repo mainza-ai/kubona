@@ -534,8 +534,10 @@ def run_fragment_embedding(
     problem: dict[str, Any],
     fragment_atoms: list[int],
     solvent: str | None = None,
+    embedding_scheme: str = "fragment_boys_localized",
+    solver: str = "casci",
 ) -> dict:
-    """Fragment-localized active-space embedding CASCI (closed-shell v1; no DMET bath claim)."""
+    """Fragment-localized embedding (Boys CASCI/CCSD, or opt-in one-shot DMET-FCI)."""
     if not isinstance(problem, dict):
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
     if not isinstance(fragment_atoms, list) or not fragment_atoms:
@@ -543,6 +545,10 @@ def run_fragment_embedding(
     payload: dict[str, Any] = {**problem, "fragment_atoms": fragment_atoms}
     if solvent:
         payload["solvent"] = solvent
+    if embedding_scheme and embedding_scheme != "fragment_boys_localized":
+        payload["embedding_scheme"] = embedding_scheme
+    if solver and solver != "casci":
+        payload["solver"] = solver
     return _request("POST", "/api/chemistry/embedding", payload=payload, timeout=120)
 
 
@@ -588,8 +594,11 @@ def fit_chemistry_mlip(
     candidate_graphs: list[dict[str, Any]],
     hidden: int = 16,
     seed: int = 7,
+    model: str = "graph_mlip",
+    n_qubits: int = 4,
+    ridge: float = 1e-6,
 ) -> dict:
-    """Pure-NumPy GraphMLIP screening; predictions are advisory until anchored."""
+    """GraphMLIP or bounded quantum-kernel QML screening; advisory until anchored."""
     if not isinstance(train_graphs, list) or not train_graphs:
         return {"ok": False, "error_code": "bad_request", "error": "train_graphs must be a non-empty list"}
     if not isinstance(train_energies, list) or len(train_energies) != len(train_graphs):
@@ -599,6 +608,7 @@ def fit_chemistry_mlip(
     return _request("POST", "/api/chemistry/mlip-screen", payload={
         "train_graphs": train_graphs, "train_energies": train_energies,
         "candidate_graphs": candidate_graphs, "hidden": int(hidden), "seed": int(seed),
+        "model": model, "n_qubits": int(n_qubits), "ridge": float(ridge),
     }, timeout=120)
 
 
@@ -714,6 +724,69 @@ def replay_chemistry_result(recorded_result: dict) -> dict:
     if not isinstance(recorded_result, dict) or not recorded_result:
         return {"ok": False, "error_code": "bad_request", "error": "recorded_result must be a non-empty object"}
     return _request("POST", "/api/chemistry/replay", payload={"recorded_result": recorded_result}, timeout=180)
+
+
+def run_chemistry_qpe(
+    problem: dict[str, Any],
+    n_eval: int = 10,
+    shots: int = 2048,
+    seed: int = 7,
+) -> dict:
+    """Executable bounded active-space QPE circuit simulation (Gershgorin phase window, exact unitary synthesis, Aer)."""
+    if not isinstance(problem, dict) or not problem:
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
+    payload: dict[str, Any] = {**problem, "n_eval": int(n_eval), "shots": int(shots), "seed": int(seed)}
+    return _request("POST", "/api/chemistry/qpe", payload=payload, timeout=180)
+
+
+def run_chemistry_aimd(
+    problem: dict[str, Any],
+    steps: int = 4,
+    timestep_fs: float = 0.25,
+    temperature_k: float = 300.0,
+    seed: int = 7,
+) -> dict:
+    """Bounded gas-phase Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, 2-3 atoms, <=16 steps)."""
+    if not isinstance(problem, dict) or not problem:
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
+    payload: dict[str, Any] = {**problem, "steps": int(steps), "timestep_fs": float(timestep_fs),
+                               "temperature_k": float(temperature_k), "seed": int(seed)}
+    return _request("POST", "/api/chemistry/aimd", payload=payload, timeout=180)
+
+
+def run_chemistry_pbc_dft(problem: dict[str, Any]) -> dict:
+    """Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave)."""
+    if not isinstance(problem, dict) or not problem:
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
+    return _request("POST", "/api/chemistry/pbc-dft", payload={**problem}, timeout=180)
+
+
+def build_chemistry_publication(
+    result: dict[str, Any],
+    problem: dict[str, Any],
+    title: str = "",
+    description: str = "",
+) -> dict:
+    """Build a deterministic chemistry publication bundle with provenance/anchor/overclaim checks."""
+    if not isinstance(result, dict) or not result:
+        return {"ok": False, "error_code": "bad_request", "error": "result must be a non-empty object"}
+    if not isinstance(problem, dict) or not problem:
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty object"}
+    return _request("POST", "/api/chemistry/publication/build", payload={
+        "result": result, "problem": problem, "title": str(title or ""), "description": str(description or ""),
+    }, timeout=120)
+
+
+def verify_chemistry_publication(
+    bundle: dict[str, Any] | None = None,
+    signed_bundle: dict[str, Any] | None = None,
+) -> dict:
+    """Verify a publication bundle or detached dual-signed publication envelope (Ed25519+ML-DSA-65)."""
+    if isinstance(signed_bundle, dict) and signed_bundle:
+        return _request("POST", "/api/chemistry/publication/verify", payload={"signed_bundle": signed_bundle}, timeout=60)
+    if isinstance(bundle, dict) and bundle:
+        return _request("POST", "/api/chemistry/publication/verify", payload={"bundle": bundle}, timeout=60)
+    return {"ok": False, "error_code": "bad_request", "error": "bundle or signed_bundle object is required"}
 
 
 def estimate_chemistry_resources(
@@ -915,6 +988,31 @@ mcp.add_tool(
     replay_chemistry_result,
     name="replay_chemistry_result",
     description="Replay a recorded chemistry result from its stored canonical problem artifact and verify integrity/values; refuses tamper or unsupported kinds.",
+)
+mcp.add_tool(
+    run_chemistry_qpe,
+    name="run_chemistry_qpe",
+    description="Executable bounded active-space QPE circuit simulation (<=4 system qubits, <=12 evaluation qubits, Aer; simulator only).",
+)
+mcp.add_tool(
+    run_chemistry_aimd,
+    name="run_chemistry_aimd",
+    description="Bounded gas-phase Born-Oppenheimer NVE AIMD with analytic RHF gradients (2-3 atoms, <=16 steps; classical simulation only).",
+)
+mcp.add_tool(
+    run_chemistry_pbc_dft,
+    name="run_chemistry_pbc_dft",
+    description="Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave).",
+)
+mcp.add_tool(
+    build_chemistry_publication,
+    name="build_chemistry_publication",
+    description="Build a deterministic chemistry publication bundle (provenance/method/anchor/overclaim checks) from result+problem.",
+)
+mcp.add_tool(
+    verify_chemistry_publication,
+    name="verify_chemistry_publication",
+    description="Verify a chemistry publication bundle or detached dual Ed25519+ML-DSA-65 signed envelope.",
 )
 mcp.add_tool(
     run_classical_challenger,

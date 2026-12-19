@@ -3,11 +3,14 @@ package api_test
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 func chemAuthReq(method, path, body string) *http.Request {
@@ -133,9 +136,12 @@ func TestChemistryOperationRoutesForwardInternalKinds(t *testing.T) {
 		body string
 		kind string
 	}{
+		{"/api/chemistry/qpe", `{"system":{},"method":{}}`, "chemistry_qpe"},
 		{"/api/chemistry/qse", `{"system":{},"method":{},"n_roots":2}`, "chemistry_qse"},
 		{"/api/chemistry/embedding", `{"system":{},"method":{},"fragment_atoms":[0]}`, "chemistry_embedding"},
 		{"/api/chemistry/vibrational", `{"system":{},"method":{}}`, "chemistry_vibrational"},
+		{"/api/chemistry/aimd", `{"system":{},"method":{}}`, "chemistry_aimd"},
+		{"/api/chemistry/pbc-dft", `{"system":{},"method":{}}`, "chemistry_pbc_dft"},
 		{"/api/chemistry/chem-bio", `{"structure":"x","ligand_smiles":"CCO"}`, "chemistry_chem_bio"},
 		{"/api/chemistry/mlip-screen", `{"train_graphs":[{"id":"a"}],"train_energies":[-1.0]}`, "chemistry_mlip_screen"},
 		{"/api/chemistry/harness", `{"plan":{"schema":"kubona.chemistry.draft_plan/v1","stages":[]}}`, "chemistry_harness"},
@@ -236,5 +242,68 @@ func TestChemistryMetricsExposeOperationCounters(t *testing.T) {
 	h.ServeHTTP(w, req)
 	if !strings.Contains(w.Body.String(), `kubona_chemistry_operations_total{kind="chemistry_qse",outcome="error"}`) {
 		t.Fatalf("chemistry error counter missing:\n%s", w.Body.String())
+	}
+}
+
+func TestChemistryRoutesInjectAuthenticatedTenantScope(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+
+	// Operator bearer: no tenant scope marker is injected and any
+	// caller-supplied marker is stripped (never trusted).
+	fake.runJSON = `{"success":true,"kind":"chemistry_export","format":"qcschema","content":"{}","content_sha256":"` + strings.Repeat("a", 64) + `"}`
+	w := httptest.NewRecorder()
+	h := srv.Handler()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/export",
+		`{"format":"qcschema","problem":{},"_kubona_tenant_id":"spoofed-tenant"}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("operator export = %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(fake.lastSpec, "_kubona_tenant_id") {
+		t.Fatalf("operator bearer must not carry tenant marker: %s", fake.lastSpec)
+	}
+
+	// Lab session: authenticated tenant id is injected and overrides spoof.
+	pub, priv, err := kcrypto.GenerateEd25519Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubHex := hex.EncodeToString(pub)
+	authTestSetup(t, srv, pubHex)
+	nonce, _ := authChallenge(t, srv)
+	loginW, cookie := authLogin(t, srv, "lab-auth", pubHex, priv, nonce)
+	if loginW.Code != http.StatusOK || cookie == "" {
+		t.Fatalf("login failed: %d %s", loginW.Code, loginW.Body.String())
+	}
+	fake.runJSON = `{"success":true,"kind":"chemistry_cost","estimated":true}`
+	req := httptest.NewRequest(http.MethodPost, "/api/chemistry/cost",
+		strings.NewReader(`{"classical_cpu_seconds":10,"qpu_shots":100,"qpu_seconds_per_shot":0.001,"_kubona_tenant_id":"other-lab"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "kubona_session", Value: cookie})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("session chemistry op = %d: %s", w.Code, w.Body.String())
+	}
+	var spec map[string]any
+	if err := json.Unmarshal([]byte(fake.lastSpec), &spec); err != nil {
+		t.Fatalf("bridge spec not JSON: %v (%s)", err, fake.lastSpec)
+	}
+	if spec["_kubona_tenant_id"] != "lab-auth" {
+		t.Fatalf("session tenant marker = %v, want lab-auth (spec=%s)", spec["_kubona_tenant_id"], fake.lastSpec)
+	}
+
+	// Artifact GET also carries the same tenant marker.
+	fake.runJSON = `{"success":true,"kind":"chemistry_artifact_get","sha256":"` + strings.Repeat("b", 64) + `","content_b64":"` + base64.StdEncoding.EncodeToString([]byte("x")) + `"}`
+	req = httptest.NewRequest(http.MethodGet, "/api/chemistry/artifacts/"+strings.Repeat("b", 64), nil)
+	req.AddCookie(&http.Cookie{Name: "kubona_session", Value: cookie})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("session artifact GET = %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(fake.lastSpec, `"_kubona_tenant_id":"lab-auth"`) {
+		t.Fatalf("artifact GET missing tenant marker: %s", fake.lastSpec)
 	}
 }

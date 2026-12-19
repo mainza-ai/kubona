@@ -164,6 +164,8 @@ def _dispatch_replay_runner(recorded: dict[str, Any], problem: dict[str, Any], s
             max_subspace_dim=int(recorded.get("max_subspace_dim") or 256),
             seed=int(recorded.get("seed") or 7),
             subspace_method=str(recorded.get("subspace_method") or "score"),
+            state_prep=str(recorded.get("state_prep_method") or "uccsd"),
+            lucj_reps=int(recorded.get("lucj_reps") or 1),
             store=store,
         )
     if kind == "chemistry_skqd":

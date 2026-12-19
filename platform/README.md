@@ -26,7 +26,7 @@ Go orchestrator `kubonad` (:8080, 127.0.0.1 default)
    │  PySCF 2.15.0, PennyLane, Stim, RDKit, quimb, manuscript/TeX pipeline
    ├─ HTTP (loopback; optional TLS listeners/proxy)
    │     ▼
-   │  Python MCP gateway (:8123, 9 servers / 88 tools; unified stdio + Streamable HTTP /mcp + legacy /rpc)
+   │  Python MCP gateway (:8123, 9 servers / 93 tools; unified stdio + Streamable HTTP /mcp + legacy /rpc)
    └─ HTTPS egress → IBM/other QPU providers, LLM APIs (opt-in BYOK), Atlas (opt-in),
       Hugging Face, Zenodo, OpenAlex/EPO/Lacuna sidecars, alert webhooks
 ```
@@ -82,7 +82,7 @@ uv sync --locked --extra dev --extra qiskit --extra chemistry --extra qec
 
 ## MCP and external agents
 
-Kubona mounts **9 reviewed MCP servers / 88 tools** (`contracts/mcp-catalog.json`): `compiler`, `execution`, `cost`, `provenance`, `control`, `science`, `world`, `crypto_audit`, and default-off read-only `literature`.
+Kubona mounts **9 reviewed MCP servers / 93 tools** (`contracts/mcp-catalog.json`): `compiler`, `execution`, `cost`, `provenance`, `control`, `science`, `world`, `crypto_audit`, and default-off read-only `literature`.
 
 - Standard Streamable HTTP: `http://127.0.0.1:8123/mcp?profile=science` (`read-only|science|governance|ops|world|all`).
 - Unified stdio: `platform/.venv/bin/python -m kubona.run serve-mcp --profile science`.

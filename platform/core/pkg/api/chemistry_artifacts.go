@@ -24,7 +24,15 @@ var chemistrySHA256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // chemistryInternalCall forwards one bounded internal request to the bridge's
 // RunExperiment RPC and returns the decoded JSON result envelope.
+//
+// Route-level tenant binding: the authenticated caller's tenant scope is
+// resolved from the same checkAuth decision that guarded the route and is
+// injected as a reserved internal field (overwriting any caller-supplied
+// value). Session/opaque-token callers are confined to their own tenant
+// artifact namespace; operator bearer callers (tenant "") retain the global
+// store. The Python bridge maps the field to ArtifactStore(tenant_id=...).
 func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, spec map[string]any, timeout time.Duration) (out map[string]any, ok bool) {
+	const tenantField = "_kubona_tenant_id"
 	kind := chemistryString(spec["kind"])
 	defer func() {
 		outcome := "success"
@@ -33,6 +41,16 @@ func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, s
 		}
 		recordChemistryOperation(kind, outcome)
 	}()
+	tenantID, _, authCode := s.checkAuth(r)
+	if authCode != http.StatusOK {
+		s.writeBearerGateError(w, r, authCode)
+		return nil, false
+	}
+	// Never trust or forward a caller-supplied tenant marker.
+	delete(spec, tenantField)
+	if tenantID != "" {
+		spec[tenantField] = tenantID
+	}
 	bridge := s.bridgeClient()
 	if bridge == nil {
 		WriteAPIError(w, "bridge_unavailable", "quantum bridge unavailable for chemistry request", nil)
@@ -95,7 +113,7 @@ func writeChemistryRefusal(w http.ResponseWriter, out map[string]any) {
 	switch code {
 	case "artifact_missing":
 		WriteAPIError(w, "not_found", msg, map[string]any{"code": code})
-	case "artifact_corrupt", "replay_mismatch", "protocol_diff_unapproved":
+	case "artifact_corrupt", "replay_mismatch", "protocol_diff_unapproved", "bundle_hash_mismatch", "hash_mismatch":
 		WriteAPIError(w, "request_conflict", msg, map[string]any{"code": code})
 	default:
 		WriteAPIError(w, "bad_request", msg, map[string]any{"code": code})

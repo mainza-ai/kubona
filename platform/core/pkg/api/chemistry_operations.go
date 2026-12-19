@@ -47,6 +47,10 @@ func (s *Server) chemistryOp(w http.ResponseWriter, r *http.Request, internalKin
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) handleChemistryQPE(w http.ResponseWriter, r *http.Request) {
+	s.chemistryOp(w, r, "chemistry_qpe", []string{"system", "method"})
+}
+
 func (s *Server) handleChemistryQSE(w http.ResponseWriter, r *http.Request) {
 	s.chemistryOp(w, r, "chemistry_qse", []string{"system", "method"})
 }
@@ -57,6 +61,14 @@ func (s *Server) handleChemistryEmbedding(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleChemistryVibrational(w http.ResponseWriter, r *http.Request) {
 	s.chemistryOp(w, r, "chemistry_vibrational", []string{"system", "method"})
+}
+
+func (s *Server) handleChemistryAIMD(w http.ResponseWriter, r *http.Request) {
+	s.chemistryOp(w, r, "chemistry_aimd", []string{"system", "method"})
+}
+
+func (s *Server) handleChemistryPBCDFT(w http.ResponseWriter, r *http.Request) {
+	s.chemistryOp(w, r, "chemistry_pbc_dft", []string{"system", "method"})
 }
 
 func (s *Server) handleChemistryChemBio(w http.ResponseWriter, r *http.Request) {

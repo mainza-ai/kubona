@@ -149,6 +149,7 @@ var KnownEventTypes = map[string]bool{
 	"manuscript_verified":               true,
 	"manuscript_bundle_verified":        true,
 	"manuscript_signed":                 true,
+	"chemistry_publication_signed":      true,
 	"memory_retracted":                  true,
 	"metasearch_applied":                true,
 	"molecular_admet_profiled":          true,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from kubona.chemistry import (
@@ -127,3 +129,40 @@ def test_external_mlip_worker_present_is_bounded_and_stays_advisory(monkeypatch,
     monkeypatch.setenv("KUBONA_CHEMISTRY_MLIP_WORKER_CMD", f"{sys.executable} -c 'import sys; sys.exit(3)'")
     failed = predict_with_optional_external_worker({"schema": "kubona.chemistry.mlip_worker/v1"}, timeout_s=10)
     assert failed["ok"] is False and failed["error_code"] == "worker_failed"
+
+
+def test_quantum_kernel_qml_lane_is_bounded_advisory_and_deterministic():
+    pytest.importorskip("qiskit")
+    graphs = [_h2_graph(0.6), _h2_graph(0.8), _h2_graph(1.0), _h2_graph(1.2)]
+    energies = [-0.98, -1.10, -1.12, -1.07]
+    res = fit_and_predict_chem_mlip(
+        graphs, energies, [_h2_graph(0.9), _h2_graph(1.4)],
+        model="quantum_kernel", n_qubits=4, seed=7, ridge=1e-6,
+    )
+    assert res["ok"] is True, res
+    assert res["model"] == "quantum_kernel_qml_v1"
+    assert res["advisory_only"] is True and res["anchored"] is False
+    assert res["claimable"] is False and res["measured"] is False and res["hardware"] is False
+    assert len(res["model_hash"]) == 64
+    assert len(res["predictions"]) == 2
+    assert all(p["advisory"] and not p["anchored"] for p in res["predictions"])
+    assert all(math.isfinite(p["predicted_energy_hartree"]) for p in res["predictions"])
+    assert all(p["uncertainty_hartree"] >= 0.0 for p in res["predictions"])
+    qk = res["quantum_kernel"]
+    assert qk["feature_map"] == "ZZ_feature_map"
+    assert qk["n_qubits"] == 4 and qk["training_count"] == 4
+    assert qk["condition_number"] > 0 and "statevector" in qk["fidelity_kernel"]
+    assert "not executed on quantum hardware" in res["limitations"].lower()
+    res2 = fit_and_predict_chem_mlip(
+        graphs, energies, [_h2_graph(0.9), _h2_graph(1.4)],
+        model="quantum_kernel", n_qubits=4, seed=7, ridge=1e-6,
+    )
+    assert res2["model_hash"] == res["model_hash"]
+    assert res2["predictions"] == res["predictions"]
+    # Bounds and validation refuse explicitly.
+    assert fit_and_predict_chem_mlip(graphs, energies, [], model="quantum_kernel", n_qubits=7)["ok"] is False
+    assert fit_and_predict_chem_mlip(graphs, energies, [], model="quantum_kernel", ridge=0.0)["ok"] is False
+    assert fit_and_predict_chem_mlip(graphs, energies, [], model="made-up")["ok"] is False
+    many = [_h2_graph(0.6 + 0.01 * i) for i in range(33)]
+    out = fit_and_predict_chem_mlip(many, [0.0] * len(many), [], model="quantum_kernel")
+    assert out["ok"] is False and out["error_code"] == "resource_constraint"

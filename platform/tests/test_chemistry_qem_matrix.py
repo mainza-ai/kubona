@@ -20,9 +20,22 @@ def test_offline_qem_matrix_executes_real_zne_and_labels_estimates(tmp_path, mon
     executed = [r for r in res["runs"] if r["status"] == "executed_noisy_simulation"]
     estimates = [r for r in res["runs"] if r["status"] == "estimate_only_not_executed"]
     assert executed and estimates
-    assert {r["method"] for r in executed} <= {"NONE", "ZNE", "M3"}
-    assert {"NONE", "ZNE", "M3"} <= {r["method"] for r in executed}
-    assert all(r["method"] in {"CDR", "VNCDR", "VD", "EV", "PEA", "PEC", "QSE", "SQD"} for r in estimates)
+    assert {r["method"] for r in executed} <= {"NONE", "ZNE", "M3", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC"}
+    assert {"NONE", "ZNE", "M3", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC"} <= {r["method"] for r in executed}
+    assert all(r["method"] in {"QSE", "SQD"} for r in estimates)
+    assert res["failure_modes"] == []
+    for method in ("CDR", "VNCDR", "VD", "EV"):
+        rows = [r for r in executed if r["method"] == method]
+        assert len(rows) == 2 * 3 * 1
+        assert all(r["device"] == "aer-depolarizing-readout-simulator" for r in rows)
+        assert all("raw_value" in r and "uncertainty" in r and "model_adequate" in r for r in rows)
+    pea = [r for r in executed if r["method"] == "PEA"]
+    pec = [r for r in executed if r["method"] == "PEC"]
+    assert len(pea) == 6 and len(pec) == 6
+    assert all(r["device"] == "aer-readout-bitflip-simulator" for r in pea + pec)
+    assert all(r["details"]["extrapolator"] == "linear" and len(r["details"]["scales"]) == 3 for r in pea if r["noise_rate"] > 0)
+    assert all(r["details"]["sampling_overhead"] >= 1.0 for r in pec)
+    assert res["estimated_methods"] == ["QSE", "SQD"]
     assert all(r["estimate_only"] is True and r["measured"] is False for r in estimates)
     assert all(r["claim_verdict"] == "estimate_only_not_claimable" for r in estimates)
     assert all(r["hardware"] is False for r in res["runs"])

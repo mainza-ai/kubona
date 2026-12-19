@@ -137,3 +137,32 @@ def test_sqd_optional_ai_recovery_absent_and_present_worker(tmp_path, monkeypatc
     assert fallback["ai_recovery"]["used"] is False
     assert "network_used=true" in fallback["ai_recovery"]["error"]
     assert fallback["energy"] == pytest.approx(base["energy"], abs=1e-12)
+
+
+def test_offline_sqd_lucj_state_prep_reaches_active_space_anchor(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    pytest.importorskip("qiskit_nature")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    problem = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.7414"}},
+        "method": {"driver": "vqe", "basis": "sto-3g",
+                   "active_space": {"ncas": 2, "nelecas": 2}},
+    }
+    res = run_offline_sqd(problem, shots=512, max_iterations=40, sqd_iterations=2,
+                          seed=7, state_prep="lucj", lucj_reps=2)
+    assert res["success"] is True, res
+    assert res["state_prep_method"] == "lucj" and res["lucj_reps"] == 2
+    assert "LUCJ reps=2" in res["state_prep"]["ansatz"]
+    assert res["state_prep"]["num_parameters"] == 16
+    assert res["state_prep"]["optimizer"].startswith("BFGS")
+    assert res["state_prep"]["energy_statevector"] < -1.13
+    assert res["state_prep"]["energy_statevector"] >= res["energy_exact"] - 1e-6
+    assert "LUCJ" in res["method"]
+    assert res["counts"]
+    assert res["delta_mha"] <= 1.6 and res["chemical_accuracy"] is True
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    # Invalid state-prep / reps refuse before optimization.
+    assert run_offline_sqd(problem, state_prep="made-up")["error_code"] == "invalid_problem"
+    assert run_offline_sqd(problem, state_prep="lucj", lucj_reps=4)["error_code"] == "invalid_problem"

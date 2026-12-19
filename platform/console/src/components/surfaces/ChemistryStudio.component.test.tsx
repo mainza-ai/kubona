@@ -148,4 +148,94 @@ describe('ChemistryStudio in a real browser', () => {
     expect((screen.getByRole('button', { name: /Run QSE spectrum/ }).element() as HTMLButtonElement).disabled).toBe(true);
     expect(calls.filter((c) => c.path === '/api/chemistry/qse').length).toBe(1);
   });
+
+
+  it('runs PES, reaction, QPE and AIMD frontier views with fail-closed validation', async () => {
+    const calls: Call[] = [];
+    let pollIndex = 0;
+    const experiments: Array<Record<string, unknown>> = [];
+    const qpePayload = {
+      success: true, kind: 'chemistry_qpe', measured: false, simulated: true, hardware: false, claimable: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: '1'.repeat(64),
+      energy_estimate_hartree: -1.137, casci_anchor_hartree: -1.1374, delta_mha: 0.4,
+      phase_bits: '0001001010', modal_probability: 0.86, evidence_class: 'qpe_circuit_simulation',
+    };
+    const aimdPayload = {
+      success: true, kind: 'chemistry_aimd', measured: false, hardware: false, claimable: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: '2'.repeat(64),
+      total_energy_drift_mha: 0.012, temperature_final_kelvin: 127.5, steps: 2,
+      evidence_class: 'born_oppenheimer_aimd_rhf_gradients',
+    };
+    const pesPayload = {
+      success: true, kind: 'pes', measured: true, hardware: false, claimable: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1',
+      points: [{ bond_distance: 0.6, energy: -1.08, delta_mha: 2.1 }, { bond_distance: 2.0, energy: -0.93, delta_mha: 1.3 }],
+    };
+    const reactionPayload = {
+      success: true, kind: 'reaction', measured: true, hardware: false, claimable: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1',
+      reaction_energy: 0.15, reaction_energy_exact: 0.149,
+    };
+    const jobFor = (id: string, kind: string, result: Record<string, unknown>) => ({
+      id, session_id: 's1', status: 'COMPLETED', job_type: kind, params_json: {},
+      result_json: result, created_at: '', completed_at: '',
+    });
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url), 'http://localhost');
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path: parsed.pathname, body });
+      if (method === 'POST' && parsed.pathname === '/api/chemistry/qpe') return json(qpePayload);
+      if (method === 'POST' && parsed.pathname === '/api/chemistry/aimd') return json(aimdPayload);
+      if (method === 'POST' && parsed.pathname === '/api/experiments') {
+        const spec = (body?.spec ?? {}) as Record<string, unknown>;
+        experiments.push(spec);
+        const kind = String(spec.kind || '');
+        const id = kind === 'pes' ? 'pes-1' : 'rxn-1';
+        return json({ job: { id, session_id: 's1', status: 'QUEUED', job_type: kind, params_json: {} } });
+      }
+      if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
+        pollIndex += 1;
+        const id = parsed.pathname.split('/').pop() ?? '';
+        const isPes = id === 'pes-1';
+        return json({ job: jobFor(id, isPes ? 'pes' : 'reaction', isPes ? pesPayload : reactionPayload) });
+      }
+      return json({ message: 'not found' }, 404);
+    });
+    const screen = await render(<ChemistryStudio sessionId="s1" />);
+    await screen.getByRole('button', { name: /Load H2 example/ }).click();
+    await screen.getByRole('tab', { name: /PES · reaction · frontier/ }).click();
+    // PES invalid range refuses without dispatching an experiment.
+    await screen.getByLabelText('PES r max (Å)').fill('0.5');
+    await screen.getByRole('button', { name: /Run PES scan/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('0.3 <= r min < r max <= 10');
+    expect(experiments).toHaveLength(0);
+    await screen.getByLabelText('PES r max (Å)').fill('2.0');
+    await screen.getByRole('button', { name: /Run PES scan/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('R 0.6000 Å');
+    expect(screen.getByLabelText('PES profile')).toBeTruthy();
+    expect(screen.container.textContent ?? '').toContain('R 0.6000 Å');
+    expect(String(experiments[0]?.atom)).toContain('{r}');
+    expect(experiments[0]?.r_min).toBe(0.6);
+    expect(experiments[0]?.ncas).toBe(2);
+    // Reaction invalid product distance refuses; valid submits endpoints.
+    await screen.getByLabelText('Product distance (Å)').fill('0.1');
+    await screen.getByRole('button', { name: /Run reaction energy/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('product distance must be in [0.3,10]');
+    expect(experiments).toHaveLength(1);
+    await screen.getByLabelText('Product distance (Å)').fill('2.0');
+    await screen.getByRole('button', { name: /Run reaction energy/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Reaction ΔE');
+    expect(experiments).toHaveLength(2);
+    expect(String(experiments[1]?.reactant_atom)).toContain('0.741400');
+    expect(String(experiments[1]?.product_atom)).toContain('2.000000');
+    // Direct QPE and AIMD routes expose bounded frontier results.
+    await screen.getByRole('button', { name: /Run QPE circuit/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('phase bits 0001001010');
+    expect(calls.find((c) => c.path === '/api/chemistry/qpe')?.body?.n_eval).toBe(8);
+    await screen.getByRole('button', { name: /Run AIMD NVE/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('AIMD drift');
+    expect(calls.find((c) => c.path === '/api/chemistry/aimd')?.body?.steps).toBe(2);
+    expect(pollIndex).toBeGreaterThan(0);
+  });
 });

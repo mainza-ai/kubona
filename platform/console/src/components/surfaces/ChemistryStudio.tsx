@@ -9,6 +9,9 @@ import { fetchJob, runExperiment } from '@/domain/research';
 import {
   CHEMISTRY_BASES,
   buildChemistryProblemDraft,
+  buildLegacyPesSpec,
+  buildLegacyReactionSpec,
+  pesChartPoints,
   claimLadder,
   compareChemistryRuns,
   decodeChemistryResult,
@@ -24,7 +27,7 @@ import {
 } from '@/lib/chemistry';
 import type { Job } from '@/types';
 
-type StudioTab = 'problem' | 'active-space' | 'spectrum' | 'export' | 'chem-bio';
+type StudioTab = 'problem' | 'active-space' | 'spectrum' | 'frontier' | 'export' | 'chem-bio';
 
 function isTerminal(job: Job): boolean {
   return ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(String(job.status));
@@ -43,6 +46,10 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [ligandSmiles, setLigandSmiles] = useState('');
   const [ligandName, setLigandName] = useState('');
   const [cutoff, setCutoff] = useState('4.5');
+  const [rMin, setRMin] = useState('0.6');
+  const [rMax, setRMax] = useState('2.0');
+  const [pesSteps, setPesSteps] = useState('3');
+  const [productDistance, setProductDistance] = useState('2.0');
 
   const built = useMemo(() => buildChemistryProblemDraft(draft), [draft]);
   const preview = useMemo(() => parseGeometryPreview(draft), [draft]);
@@ -91,6 +98,39 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
       setBusy(null);
     }
   }, [built, recordDecoded, sessionId]);
+
+  const runLegacyExperimentJob = useCallback(async (kind: string, legacySpec: Record<string, unknown>, label: string) => {
+    if (!sessionId) { setError('Select or create a session before running experiments.'); return; }
+    setBusy(kind); setError(null); setNotice(null);
+    try {
+      const submit = await runExperiment(sessionId, { kind, ...legacySpec }, `chem-${kind}-${Date.now()}`);
+      if (!submit.ok || !submit.job) { setError(submit.error || 'experiment submission failed'); return; }
+      let job: Job | null = submit.job;
+      for (let i = 0; i < 80 && job && !isTerminal(job); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        job = await fetchJob(job.id, sessionId);
+      }
+      if (!job) { setError('job disappeared while polling'); return; }
+      if (String(job.status) !== 'COMPLETED') { setError(`job ${job.id.slice(0, 8)} ended ${String(job.status)}`); return; }
+      recordDecoded(kind, job.result_json, label);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }, [recordDecoded, sessionId]);
+
+  const runPesScan = useCallback(async () => {
+    const builtSpec = buildLegacyPesSpec(draft, rMin, rMax, pesSteps);
+    if (!builtSpec.ok) { setError(builtSpec.error); return; }
+    await runLegacyExperimentJob('pes', builtSpec.spec, 'PES scan');
+  }, [draft, pesSteps, rMax, rMin, runLegacyExperimentJob]);
+
+  const runReactionEnergy = useCallback(async () => {
+    const builtSpec = buildLegacyReactionSpec(draft, productDistance);
+    if (!builtSpec.ok) { setError(builtSpec.error); return; }
+    await runLegacyExperimentJob('reaction', builtSpec.spec, 'Reaction energy');
+  }, [draft, productDistance, runLegacyExperimentJob]);
 
   const runDirect = useCallback(async (path: string, kind: string, extra: Record<string, unknown>, label: string) => {
     if (!built.ok) { setError(built.error); return; }
@@ -143,6 +183,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
           ['problem', 'Problem & challenger'],
           ['active-space', 'Active space'],
           ['spectrum', 'QSE spectrum'],
+          ['frontier', 'PES · reaction · frontier'],
           ['export', 'Export & provenance'],
           ['chem-bio', 'Chem-bio lead'],
         ] as Array<[StudioTab, string]>).map(([id, label]) => (
@@ -235,6 +276,54 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                 <div className="text-body space-y-1">
                   <p>SKQD {formatHartree(selected.payload.energy as number)} vs CASCI {formatHartree(selected.payload.energy_exact as number)} · Δ {formatMha(selected.payload.delta_mha as number)}</p>
                   <p>Times: {Array.isArray(selected.payload.time_values) ? (selected.payload.time_values as number[]).join(', ') : '—'} · unique bitstrings {String(selected.payload.unique_sampled_bitstrings ?? '—')} · simulator only</p>
+                </div>
+              )}
+            </div>
+          )}
+          {tab === 'frontier' && (
+            <div className="space-y-3">
+              <h3 className="font-medium flex items-center gap-2"><Activity className="h-4 w-4" /> PES, reaction & frontier circuits</h3>
+              <p className="text-caption text-muted">Runs governed generic active-space experiments from a two-atom geometry or direct bounded frontier routes; every result keeps its provenance and claimable flag.</p>
+              <div className="grid grid-cols-3 gap-2">
+                <Field label="PES r min (Å)" value={rMin} onChange={(e) => setRMin(e.target.value)} />
+                <Field label="PES r max (Å)" value={rMax} onChange={(e) => setRMax(e.target.value)} />
+                <Field label="PES steps" value={pesSteps} onChange={(e) => setPesSteps(e.target.value)} />
+              </div>
+              <Button disabled={busy !== null} onClick={() => void runPesScan()}>Run PES scan</Button>
+              <Field label="Product distance (Å)" value={productDistance} onChange={(e) => setProductDistance(e.target.value)} />
+              <Button disabled={busy !== null} variant="secondary" onClick={() => void runReactionEnergy()}>Run reaction energy</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/qpe', 'chemistry_qpe', { n_eval: 8, shots: 512, seed: 7 }, 'QPE circuit')}>Run QPE circuit</Button>
+                <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/aimd', 'chemistry_aimd', { steps: 2, timestep_fs: 0.25, temperature_k: 300, seed: 7 }, 'AIMD NVE')}>Run AIMD NVE</Button>
+              </div>
+              {selected && selected.kind === 'pes' && Array.isArray(selected.payload.points) && (
+                <div className="text-body space-y-1">
+                  {(selected.payload.points as Array<Record<string, unknown>>).map((p, idx) => (
+                    <p key={idx}>R {formatDecimal(Number(p.bond_distance), 4)} Å · E {formatHartree(typeof p.energy === 'number' ? p.energy : null)} · Δ {formatMha(typeof p.delta_mha === 'number' ? p.delta_mha : null)}</p>
+                  ))}
+                  {pesChartPoints(selected.payload.points as Array<Record<string, unknown>>) && (
+                    <svg viewBox="0 0 200 100" className="w-full h-24" role="img" aria-label="PES profile">
+                      <polyline fill="none" stroke="var(--color-info)" strokeWidth="2" points={pesChartPoints(selected.payload.points as Array<Record<string, unknown>>)} />
+                    </svg>
+                  )}
+                </div>
+              )}
+              {selected && selected.kind === 'reaction' && (
+                <div className="text-body space-y-1">
+                  <p>Reaction ΔE {formatHartree(typeof selected.payload.reaction_energy === 'number' ? selected.payload.reaction_energy : null)} · exact {formatHartree(typeof selected.payload.reaction_energy_exact === 'number' ? selected.payload.reaction_energy_exact : null)}</p>
+                  <p className="text-caption text-muted">Two-endpoint active-space VQE; classical anchors reported separately.</p>
+                </div>
+              )}
+              {selected && selected.kind === 'chemistry_qpe' && (
+                <div className="text-body space-y-1">
+                  <p>QPE {formatHartree(typeof selected.payload.energy_estimate_hartree === 'number' ? selected.payload.energy_estimate_hartree : null)} vs CASCI {formatHartree(typeof selected.payload.casci_anchor_hartree === 'number' ? selected.payload.casci_anchor_hartree : null)} · Δ {formatMha(typeof selected.payload.delta_mha === 'number' ? selected.payload.delta_mha : null)}</p>
+                  <p className="text-caption text-muted">phase bits {String(selected.payload.phase_bits ?? '—')} · modal {String(selected.payload.modal_probability ?? '—')} · simulator only</p>
+                </div>
+              )}
+              {selected && selected.kind === 'chemistry_aimd' && (
+                <div className="text-body space-y-1">
+                  <p>AIMD drift {formatMha(typeof selected.payload.total_energy_drift_mha === 'number' ? selected.payload.total_energy_drift_mha : null)} · final T {String(selected.payload.temperature_final_kelvin ?? '—')} K · steps {String(selected.payload.steps ?? '—')}</p>
+                  <p className="text-caption text-muted">Born-Oppenheimer NVE classical nuclei; simulator only.</p>
                 </div>
               )}
             </div>

@@ -122,7 +122,7 @@ export function decodeChemistryResult(expectedKind: string, payload: unknown): {
   }
   // Strict provenance markers for all new chemistry contract results.
   const provenanceSchema = typeof rec.provenance_schema === 'string' ? rec.provenance_schema : null;
-  const requiresProvenance = ['qse_offline', 'sqd_offline', 'periodic_band_gap', 'chem_bio_lead', 'chemistry_active_space', 'classical_challenger', 'chemistry_skqd'].includes(kind);
+  const requiresProvenance = ['qse_offline', 'sqd_offline', 'periodic_band_gap', 'chem_bio_lead', 'chemistry_active_space', 'classical_challenger', 'chemistry_skqd', 'chemistry_qpe', 'chemistry_aimd', 'chemistry_pbc_dft', 'pes'].includes(kind);
   if (requiresProvenance && provenanceSchema !== 'kubona.chemistry.provenance/v1') {
     return { ok: false, error: `${kind} result lacks provenance schema` };
   }
@@ -130,7 +130,7 @@ export function decodeChemistryResult(expectedKind: string, payload: unknown): {
   const measured = rec.measured === true;
   const hardware = rec.hardware === true;
   // Fail-closed overclaim lock: no advisory/classical/offline kind may claim claimable=true.
-  const advisoryKinds = new Set(['classical_challenger', 'chemistry_active_space', 'periodic_band_gap', 'sqd_offline', 'qse_offline', 'chemistry_export', 'chem_bio_lead']);
+  const advisoryKinds = new Set(['classical_challenger', 'chemistry_active_space', 'periodic_band_gap', 'sqd_offline', 'qse_offline', 'chemistry_export', 'chem_bio_lead', 'chemistry_qpe', 'chemistry_aimd', 'chemistry_pbc_dft']);
   if (advisoryKinds.has(kind) && claimable) {
     return { ok: false, error: `${kind} overclaim rejected: claimable=true is not permitted for this evidence class` };
   }
@@ -185,6 +185,108 @@ export function compareChemistryRuns(a: ChemistryRunRecord, b: ChemistryRunRecor
     bothClaimable: a.claimable && b.claimable,
     note: 'Comparison is descriptive only; no improvement/advantage claim is inferred.',
   };
+}
+
+function atomPairFromDraft(draft: ChemistryDraft): { ok: true; a: GeometryPoint; b: GeometryPoint } | { ok: false; error: string } {
+  if (draft.geometryFormat !== 'atom') {
+    return { ok: false, error: 'PES/reaction frontier view requires two-atom atom-format geometry' };
+  }
+  const points = parseGeometryPreview(draft).points;
+  if (points.length !== 2) {
+    return { ok: false, error: 'PES/reaction frontier view requires exactly two atoms in the atom geometry' };
+  }
+  return { ok: true, a: points[0], b: points[1] };
+}
+
+function diatomicBase(draft: ChemistryDraft) {
+  const built = buildChemistryProblemDraft(draft);
+  if (!built.ok) return built;
+  const problem = built.problem as {
+    system: { charge: number; spin: number };
+    method: { basis: string; active_space: { ncas: number; nelecas: number } };
+  };
+  return {
+    ok: true as const,
+    basis: problem.method.basis,
+    charge: problem.system.charge,
+    spin: problem.system.spin,
+    ncas: problem.method.active_space.ncas,
+    nelecas: problem.method.active_space.nelecas,
+  };
+}
+
+/** Build a governed generic active-space PES experiment spec from a diatomic draft. */
+export function buildLegacyPesSpec(
+  draft: ChemistryDraft,
+  rMin: string,
+  rMax: string,
+  steps: string,
+): { ok: true; spec: Record<string, unknown> } | { ok: false; error: string } {
+  const pair = atomPairFromDraft(draft);
+  if (!pair.ok) return pair;
+  const base = diatomicBase(draft);
+  if (!base.ok) return base;
+  const lo = Number(rMin), hi = Number(rMax), n = Number(steps);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(lo >= 0.3 && lo < hi && hi <= 10)) {
+    return { ok: false, error: 'PES requires 0.3 <= r min < r max <= 10 Å' };
+  }
+  if (!Number.isInteger(n) || n < 2 || n > 21) {
+    return { ok: false, error: 'PES steps must be an integer in [2,21]' };
+  }
+  return {
+    ok: true,
+    spec: {
+      atom: `${pair.a.symbol} 0 0 0; ${pair.b.symbol} 0 0 {r}`,
+      basis: base.basis, charge: base.charge, spin: base.spin,
+      ncas: base.ncas, nelecas: base.nelecas,
+      r_min: lo, r_max: hi, steps: n,
+      layers: 1, shots: 512, max_iterations: 20, seed: 7,
+    },
+  };
+}
+
+/** Build a governed generic active-space two-endpoint reaction spec from a diatomic draft. */
+export function buildLegacyReactionSpec(
+  draft: ChemistryDraft,
+  productDistance: string,
+): { ok: true; spec: Record<string, unknown> } | { ok: false; error: string } {
+  const pair = atomPairFromDraft(draft);
+  if (!pair.ok) return pair;
+  const base = diatomicBase(draft);
+  if (!base.ok) return base;
+  const d0 = Math.hypot(pair.b.x - pair.a.x, pair.b.y - pair.a.y, pair.b.z - pair.a.z);
+  const d1 = Number(productDistance);
+  if (!(d0 >= 0.3 && d0 <= 10)) return { ok: false, error: 'reactant distance must be in [0.3,10] Å' };
+  if (!Number.isFinite(d1) || !(d1 >= 0.3 && d1 <= 10)) {
+    return { ok: false, error: 'product distance must be in [0.3,10] Å' };
+  }
+  return {
+    ok: true,
+    spec: {
+      reactant_atom: `${pair.a.symbol} 0 0 0; ${pair.b.symbol} 0 0 ${formatDecimal(d0, 6)}`,
+      product_atom: `${pair.a.symbol} 0 0 0; ${pair.b.symbol} 0 0 ${formatDecimal(d1, 6)}`,
+      basis: base.basis, charge: base.charge, spin: base.spin,
+      ncas: base.ncas, nelecas: base.nelecas,
+      layers: 1, shots: 512, max_iterations: 20, seed: 7,
+    },
+  };
+}
+
+export function pesChartPoints(points: Array<Record<string, unknown>>): string {
+  const coords: Array<{ r: number; e: number }> = [];
+  for (const p of points) {
+    const r = typeof p.bond_distance === 'number' ? p.bond_distance : null;
+    const e = typeof p.energy === 'number' ? p.energy : null;
+    if (r !== null && e !== null && Number.isFinite(r) && Number.isFinite(e)) coords.push({ r, e });
+  }
+  if (coords.length < 2) return '';
+  const rMin = Math.min(...coords.map((c) => c.r));
+  const rMax = Math.max(...coords.map((c) => c.r));
+  const eMin = Math.min(...coords.map((c) => c.e));
+  const eMax = Math.max(...coords.map((c) => c.e));
+  const rx = (r: number) => 10 + ((r - rMin) / (rMax - rMin || 1)) * 180;
+  const ey = (e: number) => 90 - ((e - eMin) / (eMax - eMin || 1)) * 80;
+  return coords.map((c) => `${formatDecimal(rx(c.r), 1)},${formatDecimal(ey(c.e), 1)}`).join(' ');
 }
 
 export function formatHartree(value: number | null): string {

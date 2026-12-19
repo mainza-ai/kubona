@@ -13,7 +13,6 @@ Provides:
 
 from __future__ import annotations
 
-import math
 from typing import Any, Sequence
 
 import numpy as np
@@ -71,9 +70,12 @@ def build_lucj_ansatz(
         raise ValueError(f"invalid particle counts ({na}, {nb}) for {norb} spatial orbitals")
 
     n_qubits = 2 * norb
-    # Parameters per rep: (norb - 1) alpha Givens + (norb - 1) beta Givens + norb same-spatial Jastrow
-    # + (norb - 1) adjacent-alpha Jastrow + (norb - 1) adjacent-beta Jastrow
-    per_rep = 2 * (norb - 1) + norb + 2 * (norb - 1)
+    # Parameters per rep:
+    #   - 2*(norb-1) nearest-neighbor spin-preserving Givens rotations
+    #   - norb same-spatial alpha-beta diagonal Jastrow terms
+    #   - 2*(norb-1) adjacent same-spin diagonal Jastrow terms
+    #   - 2*(norb-1) nearest-neighbor cross-spin diagonal Jastrow terms
+    per_rep = 2 * (norb - 1) + norb + 4 * (norb - 1)
     total_params = r * per_rep
     if params is None:
         # Small non-zero symmetry-preserving initialization that populates
@@ -103,6 +105,15 @@ def build_lucj_ansatz(
         circ.cx(q0, q1)
         circ.h(q0)
 
+    def _jastrow_np_nq(p: int, q: int, coupling: float) -> None:
+        # exp(i J n_p n_q) = global * exp(-i J/4 Z_p) exp(-i J/4 Z_q) exp(+i J/4 Z_p Z_q)
+        # Qiskit rz(phi)=exp(-i phi/2 Z), rzz(theta)=exp(-i theta/2 Z_p Z_q).
+        if abs(coupling) < 1e-12:
+            return
+        qc.rzz(-0.5 * coupling, p, q)
+        qc.rz(0.5 * coupling, p)
+        qc.rz(0.5 * coupling, q)
+
     cursor = 0
     for _ in range(r):
         # 1. Alpha nearest-neighbor orbital rotations
@@ -113,23 +124,24 @@ def build_lucj_ansatz(
         for p in range(norb - 1):
             _givens_2q(qc, norb + p, norb + p + 1, float(p_arr[cursor]))
             cursor += 1
-        # 3. Same-spatial alpha-beta Jastrow ZZ interactions
+        # 3. Same-spatial alpha-beta Jastrow interactions
         for p in range(norb):
-            ang = float(p_arr[cursor])
+            _jastrow_np_nq(p, norb + p, float(p_arr[cursor]))
             cursor += 1
-            if abs(ang) > 1e-12:
-                qc.rzz(ang, p, norb + p)
-        # 4. Adjacent alpha-alpha & beta-beta Jastrow ZZ interactions
+        # 4. Adjacent alpha-alpha & beta-beta Jastrow interactions
         for p in range(norb - 1):
-            ang = float(p_arr[cursor])
+            _jastrow_np_nq(p, p + 1, float(p_arr[cursor]))
             cursor += 1
-            if abs(ang) > 1e-12:
-                qc.rzz(ang, p, p + 1)
         for p in range(norb - 1):
-            ang = float(p_arr[cursor])
+            _jastrow_np_nq(norb + p, norb + p + 1, float(p_arr[cursor]))
             cursor += 1
-            if abs(ang) > 1e-12:
-                qc.rzz(ang, norb + p, norb + p + 1)
+        # 5. Nearest-neighbor cross-spin Jastrow interactions (local alpha-beta coupling)
+        for p in range(norb - 1):
+            _jastrow_np_nq(p, norb + p + 1, float(p_arr[cursor]))
+            cursor += 1
+        for p in range(norb - 1):
+            _jastrow_np_nq(p + 1, norb + p, float(p_arr[cursor]))
+            cursor += 1
 
     return qc
 

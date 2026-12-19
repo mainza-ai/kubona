@@ -73,3 +73,79 @@ def test_fragment_embedding_pcm_and_refusals(tmp_path, monkeypatch):
     assert open_shell["success"] is False and open_shell["error_code"] == "unsupported_input"
     bad_frag = run_fragment_embedding(_water(fragment_atoms=[9]))
     assert bad_frag["success"] is False and bad_frag["error_code"] == "invalid_problem"
+
+
+def test_dmet_oneshot_fci_embedding_on_water_and_exact_h2(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    water = _water(embedding_scheme="dmet_oneshot")
+    res = run_fragment_embedding(water)
+    assert res["success"] is True, res
+    assert res["kind"] == "embedding_offline"
+    assert res["embedding_scheme"] == "dmet_oneshot_fci_v1"
+    assert res["solver"] == "exact_fci_impurity"
+    assert res["evidence_class"] == "dmet_oneshot_fci"
+    assert res["dmet"]["mode"] == "one_shot"
+    assert res["dmet"]["n_fragment_orbitals"] == 2
+    assert res["dmet"]["n_bath_orbitals"] == 2
+    assert res["dmet"]["n_core_orbitals"] == 3
+    assert res["dmet"]["n_impurity_orbitals"] == 4
+    assert res["dmet"]["impurity_electrons"] == 4
+    assert res["selected_orbitals"]["bath_occupations"] == [
+        pytest.approx(0.5504390944, abs=1e-6), pytest.approx(0.5762176996, abs=1e-6)
+    ]
+    assert res["fragment_energy_hartree"] == pytest.approx(res["dmet"]["impurity_energy_hartree"])
+    assert res["fragment_energy_hartree"] < res["dmet"]["rhf_energy_hartree"]
+    assert res["full_system_fci_energy_hartree"] is not None
+    assert res["delta_vs_full_fci_mha"] <= 15.0
+    assert res["canonical_active_space_energy_hartree"] is not None
+    assert res["delta_vs_canonical_mha"] >= 0.0
+    assert res["measured"] is False and res["hardware"] is False and res["claimable"] is False
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    assert "one-shot" in res["limitations"].lower()
+    # H2 split into one atomic fragment recovers exact full-system FCI.
+    h2 = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.7414"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+        "fragment_atoms": [0],
+        "embedding_scheme": "dmet",
+    }
+    h2res = run_fragment_embedding(h2)
+    assert h2res["success"] is True, h2res
+    assert h2res["dmet"]["n_bath_orbitals"] == 1 and h2res["dmet"]["n_impurity_orbitals"] == 2
+    assert h2res["fragment_energy_hartree"] == pytest.approx(h2res["full_system_fci_energy_hartree"], abs=1e-8)
+    assert h2res["delta_vs_full_fci_mha"] < 1e-6
+    # Refusals: open-shell/solvent DMET and unknown scheme/solver.
+    oh = dict(h2)
+    oh["system"] = {"formula": "OH", "charge": 0, "spin": 1,
+                    "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}}
+    assert run_fragment_embedding(oh)["error_code"] == "unsupported_input"
+    solv = dict(h2)
+    solv["method"] = {"driver": "rhf", "basis": "sto-3g", "solvent": "water"}
+    assert run_fragment_embedding(solv)["error_code"] == "unsupported_input"
+    badscheme = _water(embedding_scheme="not-a-scheme")
+    assert run_fragment_embedding(badscheme)["error_code"] == "unsupported_method"
+    badsolver = _water(solver="not-a-solver")
+    assert run_fragment_embedding(badsolver)["error_code"] == "unsupported_method"
+
+
+def test_ccsd_active_space_fragment_embedding(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    res = run_fragment_embedding(_water(solver="ccsd"))
+    assert res["success"] is True, res
+    assert res["embedding_scheme"] == "fragment_boys_localized_active_space_ccsd_v1"
+    assert res["solver"] == "ccsd_active_space_frozen_environment"
+    assert res["fragment_ccsd_energy_hartree"] is not None
+    assert res["fragment_ccsd_correlation_hartree"] is not None
+    assert res["fragment_ccsd_correlation_hartree"] < 0.0
+    assert res["fragment_energy_hartree"] == pytest.approx(res["fragment_ccsd_energy_hartree"])
+    assert res["fragment_casci_energy_hartree"] is not None
+    assert abs(res["fragment_energy_hartree"] - res["fragment_casci_energy_hartree"]) * 1000.0 < 1.0
+    assert res["canonical_active_space_energy_hartree"] is not None
+    assert res["full_system_fci_energy_hartree"] is not None
+    assert res["measured"] is False and res["claimable"] is False
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    assert "ccsd" in res["evidence_class"].lower() or "embedding" in res["evidence_class"].lower()

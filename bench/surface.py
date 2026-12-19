@@ -52,9 +52,15 @@ import sys
 # of headroom. Future growth still fails until deliberately justified.
 # 2026-12-19 composition at 38,310 bytes (9 servers / 88 tools): added
 # run_skqd, audit_chemistry_circuit, and replay_chemistry_result (1,262 bytes)
-# to close the remaining circuit-sampling/adversarial/replay MCP gaps. Still
-# under the unchanged 38 KB ceiling with 602 bytes headroom; no further raise.
-SURFACE_BUDGET_BYTES = 38 * 1024
+# to close the remaining circuit-sampling/adversarial/replay MCP gaps.
+# 2026-12-19 composition at 40,227 bytes (9 servers / 93 tools, deliberate
+# raise from 38 KB to 42 KB): added five reviewed chemistry tools exposing the
+# new executable QPE, AIMD, k-point PBC DFT, publication build, and publication
+# verification lanes (+1,917 bytes; no existing description inflated). These
+# are the governed entry points for the new bounded research lanes, and the
+# 42 KB ceiling leaves 2,781 bytes headroom. Future growth still fails until
+# deliberately justified the same way.
+SURFACE_BUDGET_BYTES = 42 * 1024
 
 
 def _schema(fn) -> dict:

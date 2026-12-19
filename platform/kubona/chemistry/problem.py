@@ -278,6 +278,30 @@ def require_supported_problem(problem: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def require_supported_periodic_problem(problem: dict[str, Any]) -> dict[str, Any]:
+    """Validate a canonical periodic problem for the bounded k-point PBC lane.
+
+    ``require_supported_problem`` remains fail-closed for molecular solvers
+    (periodic/cell input is refused there); this entry point explicitly admits
+    closed-shell PBC DFT/HF problems carrying ``system.periodic.cell``.
+    """
+    normalized = normalize_problem(problem)
+    periodic = normalized["system"].get("periodic")
+    if not isinstance(periodic, dict) or periodic.get("cell") is None:
+        raise ProblemValidationError(
+            "invalid_problem",
+            "periodic lane requires system.periodic with a 3x3 cell",
+            field="system.periodic",
+        )
+    if normalized["method"]["driver"] not in ("dft", "rhf"):
+        raise ProblemValidationError(
+            "unsupported_method",
+            f"periodic lane supports driver 'dft' or 'rhf' only, got {normalized['method']['driver']!r}",
+            field="method.driver",
+        )
+    return normalized
+
+
 def canonical_json_bytes(obj: Any) -> bytes:
     """Deterministic JSON encoding used for content identity/hashes."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("utf-8")

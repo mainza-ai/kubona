@@ -259,4 +259,250 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
                 "error_code": getattr(exc, "code", "internal")}
 
 
-__all__ = ["run_vibrational_analysis"]
+# ---------------------------------------------------------------------------
+# Born-Oppenheimer ab initio molecular dynamics (AIMD) — bounded NVE lane
+# ---------------------------------------------------------------------------
+
+_AUTIME_FS = 0.024188843265857     # 1 atomic time unit in femtoseconds
+_KB_HARTREE_PER_K = 3.166811563e-6  # Boltzmann constant in Hartree/K
+_AMU_TO_ME = 1822.888486209        # atomic mass unit in electron masses
+
+
+def run_aimd(
+    spec: dict[str, Any],
+    *,
+    steps: int = 4,
+    timestep_fs: float = 0.25,
+    temperature_k: float = 300.0,
+    seed: int = 7,
+    store: Any | None = None,
+) -> dict[str, Any]:
+    """Bounded Born-Oppenheimer NVE AIMD using analytic RHF/ROHF gradients.
+
+    Velocity-Verlet integration in atomic units over 2-3 atoms. Initial
+    velocities are Maxwell-Boltzmann samples (deterministic seed, COM removed);
+    each step runs a converged SCF and analytic nuclear gradient. No thermostat,
+    no nuclear quantum sampling, no excited-state/nonadiabatic dynamics, and no
+    auto-relaxation of the input structure.
+    """
+    import time as _time
+    t0 = _time.perf_counter()
+    if not isinstance(spec, dict):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "AIMD spec must be a JSON object", "error_code": "invalid_problem"}
+    try:
+        norm = require_supported_problem(spec)
+        basis = norm["method"]["basis"]
+        if basis not in BASIS_ALLOWLIST_V1:
+            raise ProblemValidationError("unsupported_basis", f"basis {basis!r} not allowlisted")
+        charge = int(norm["system"]["charge"])
+        spin = int(norm["system"]["spin"])
+        if not (-2 <= charge <= 2):
+            raise ProblemValidationError("unsupported_input", "AIMD supports charge in [-2,2]")
+        if not (0 <= spin <= 4):
+            raise ProblemValidationError("unsupported_input", "AIMD supports spin in [0,4]")
+        if norm["method"].get("solvent") is not None:
+            raise ProblemValidationError(
+                "unsupported_input",
+                "AIMD currently supports gas-phase models only; solvent/PCM gradients are not implemented",
+            )
+        _, atom = atom_from_problem(norm)
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "chemistry_aimd", "error": str(exc), "error_code": exc.code}
+
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 2 or steps > 16:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "steps must be an integer in [2,16]", "error_code": "invalid_problem"}
+    try:
+        dt_fs = float(timestep_fs)
+        temp_k = float(temperature_k)
+    except (TypeError, ValueError):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "timestep_fs and temperature_k must be numeric", "error_code": "invalid_problem"}
+    if not math.isfinite(dt_fs) or dt_fs < 0.05 or dt_fs > 2.0:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "timestep_fs must be in [0.05,2.0]", "error_code": "invalid_problem"}
+    if not math.isfinite(temp_k) or temp_k < 0.0 or temp_k > 1000.0:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "temperature_k must be in [0,1000]", "error_code": "invalid_problem"}
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "seed must be an integer", "error_code": "invalid_problem"}
+
+    try:
+        import numpy as np
+        from pyscf import gto, grad, scf
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"AIMD dependencies unavailable: {type(exc).__name__}: {exc}",
+                "error_code": "unsupported_method"}
+
+    try:
+        mol0 = gto.M(atom=atom, basis=basis, charge=charge, spin=spin, verbose=0)
+        symbols = [str(mol0.atom_pure_symbol(i)) for i in range(mol0.natm)]
+        if not (2 <= len(symbols) <= 3):
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": f"AIMD supports 2..3 atoms, got {len(symbols)}",
+                    "error_code": "unsupported_input"}
+        masses_amu = np.asarray(_masses_for_symbols(symbols), dtype=float)
+        masses_me = masses_amu * _AMU_TO_ME
+        coords0_ang = np.asarray(mol0.atom_coords(unit="Angstrom"), dtype=float)
+        if coords0_ang.shape != (len(symbols), 3) or not np.all(np.isfinite(coords0_ang)):
+            raise ProblemValidationError("invalid_problem", "geometry contains invalid coordinates")
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "chemistry_aimd", "error": str(exc), "error_code": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"PySCF geometry preparation failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    def encode(coords_ang: np.ndarray) -> str:
+        return "; ".join(
+            f"{symbols[i]} {float(coords_ang[i, 0]):.10f} {float(coords_ang[i, 1]):.10f} {float(coords_ang[i, 2]):.10f}"
+            for i in range(len(symbols))
+        )
+
+    def scf_energy_gradient(coords_ang: np.ndarray) -> tuple[float, np.ndarray, bool]:
+        m = gto.M(atom=encode(coords_ang), basis=basis, charge=charge, spin=spin, verbose=0)
+        mf = scf.RHF(m) if spin == 0 else scf.ROHF(m)
+        mf.conv_tol = 1e-10
+        mf.max_cycle = 200
+        mf.kernel()
+        if not mf.converged:
+            return float("nan"), np.full((len(symbols), 3), float("nan")), False
+        g_cls = grad.RHF if spin == 0 else grad.ROHF
+        g_ha_bohr = np.asarray(g_cls(mf).kernel(), dtype=float).reshape(len(symbols), 3)
+        if not np.all(np.isfinite(g_ha_bohr)):
+            return float("nan"), g_ha_bohr, False
+        return float(mf.e_tot), g_ha_bohr, True
+
+    # Atomic units: Bohr, Hartree, electron mass, atomic time.
+    bohr_per_ang = 1.0 / 0.529177210903
+    pos = coords0_ang * bohr_per_ang
+    dt_au = dt_fs / _AUTIME_FS
+    rng = np.random.default_rng(int(seed))
+    if temp_k > 0.0:
+        sigma = np.sqrt(_KB_HARTREE_PER_K * temp_k / masses_me)[:, None]
+        vel = rng.normal(0.0, 1.0, size=(len(symbols), 3)) * sigma
+        # Remove center-of-mass translation.
+        com_v = np.sum(masses_me[:, None] * vel, axis=0) / float(np.sum(masses_me))
+        vel = vel - com_v[None, :]
+    else:
+        vel = np.zeros((len(symbols), 3), dtype=float)
+
+    def kinetic_energy(v: np.ndarray) -> float:
+        return float(0.5 * np.sum(masses_me[:, None] * v * v))
+
+    def temperature_from_ke(ke: float) -> float:
+        # 3N Cartesian degrees of freedom (momentum-conserving COM constraint ignored for reporting).
+        dof = 3 * len(symbols)
+        return float(2.0 * ke / (dof * _KB_HARTREE_PER_K))
+
+    trajectory: list[dict[str, Any]] = []
+    try:
+        e0, g0, conv0 = scf_energy_gradient(pos / bohr_per_ang)
+        if not conv0:
+            raise RuntimeError("initial SCF/gradient did not converge")
+        f0 = -g0
+        ke0 = kinetic_energy(vel)
+        total0 = e0 + ke0
+        trajectory.append({
+            "step": 0, "time_fs": 0.0,
+            "positions_angstrom": [[round(float(x), 8) for x in row] for row in (pos / bohr_per_ang)],
+            "potential_energy_hartree": float(e0), "kinetic_energy_hartree": float(ke0),
+            "total_energy_hartree": float(total0), "temperature_kelvin": temperature_from_ke(ke0),
+            "max_force_hartree_per_bohr": float(np.max(np.abs(f0))),
+            "max_displacement_angstrom": 0.0,
+        })
+        prev_pos = pos.copy()
+        for step in range(1, int(steps) + 1):
+            vel = vel + 0.5 * dt_au * f0 / masses_me[:, None]
+            pos = pos + dt_au * vel
+            e_new, g_new, conv = scf_energy_gradient(pos / bohr_per_ang)
+            if not conv:
+                raise RuntimeError(f"SCF/gradient did not converge at MD step {step}")
+            f_new = -g_new
+            vel = vel + 0.5 * dt_au * f_new / masses_me[:, None]
+            ke = kinetic_energy(vel)
+            total = e_new + ke
+            disp = float(np.max(np.linalg.norm(pos - prev_pos, axis=1)) / bohr_per_ang)
+            trajectory.append({
+                "step": int(step), "time_fs": float(step * dt_fs),
+                "positions_angstrom": [[round(float(x), 8) for x in row] for row in (pos / bohr_per_ang)],
+                "potential_energy_hartree": float(e_new), "kinetic_energy_hartree": float(ke),
+                "total_energy_hartree": float(total), "temperature_kelvin": temperature_from_ke(ke),
+                "max_force_hartree_per_bohr": float(np.max(np.abs(f_new))),
+                "max_displacement_angstrom": float(disp),
+            })
+            prev_pos = pos.copy()
+            f0 = f_new
+        final = trajectory[-1]
+        drift = float(final["total_energy_hartree"] - total0)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"AIMD integration failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "chemistry_aimd",
+        "result_version": "experiment-result-v1",
+        "molecule": norm["system"].get("formula") or "custom",
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": spin,
+        "n_atoms": len(symbols),
+        "symbols": symbols,
+        "masses_amu": [round(float(x), 8) for x in masses_amu],
+        "method": f"Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, velocity Verlet, {basis})",
+        "integrator": "velocity_verlet_nve",
+        "timestep_fs": float(dt_fs),
+        "steps": int(steps),
+        "temperature_target_kelvin": float(temp_k),
+        "seed": int(seed),
+        "initial_geometry_angstrom": [[round(float(x), 8) for x in row] for row in coords0_ang],
+        "final_geometry_angstrom": final["positions_angstrom"],
+        "total_energy_initial_hartree": float(total0),
+        "total_energy_final_hartree": float(final["total_energy_hartree"]),
+        "total_energy_drift_hartree": drift,
+        "total_energy_drift_mha": drift * 1000.0,
+        "temperature_initial_kelvin": float(trajectory[0]["temperature_kelvin"]),
+        "temperature_final_kelvin": float(final["temperature_kelvin"]),
+        "max_force_hartree_per_bohr": float(max(t["max_force_hartree_per_bohr"] for t in trajectory)),
+        "max_displacement_angstrom": float(max(t["max_displacement_angstrom"] for t in trajectory)),
+        "trajectory": trajectory,
+        "measured": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": "born_oppenheimer_aimd_rhf_gradients",
+        "limitations": (
+            "Bounded gas-phase Born-Oppenheimer NVE AIMD (2-3 atoms, <=16 steps) with classical "
+            "Maxwell-Boltzmann initial velocities and analytic RHF/ROHF gradients; no thermostat, "
+            "nuclear quantum/SQD sampling, solvent/PCM, excited-state/nonadiabatic dynamics, or "
+            "auto-relaxation. Energy drift is reported, not assumed zero."
+        ),
+        "execution_time_ms": (_time.perf_counter() - t0) * 1000.0,
+        "error_message": "",
+    }
+    try:
+        return attach_provenance(
+            out, norm, store=store,
+            payloads={"aimd_summary": {
+                "n_atoms": len(symbols), "integrator": "velocity_verlet_nve",
+                "timestep_fs": float(dt_fs), "steps": int(steps),
+                "temperature_target_kelvin": float(temp_k), "seed": int(seed),
+                "initial_geometry_angstrom": out["initial_geometry_angstrom"],
+                "final_geometry_angstrom": out["final_geometry_angstrom"],
+                "total_energy_initial_hartree": float(total0),
+                "total_energy_final_hartree": float(final["total_energy_hartree"]),
+                "total_energy_drift_mha": drift * 1000.0,
+            }},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal")}
+
+
+__all__ = ["run_vibrational_analysis", "run_aimd"]

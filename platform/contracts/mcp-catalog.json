@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "22e8d671bbd540b4c8f06af3f174c95a11d8b8a72568f9b0498b8144fc838ee7",
+  "digest": "3744c782cb2a5d95d5700799acf015d19a677974d8183e3cf093db1044188128",
   "tools": [
     {
       "name": "compile_circuit",
@@ -2283,6 +2283,49 @@
       ]
     },
     {
+      "name": "build_chemistry_publication",
+      "description": "Build a deterministic chemistry publication bundle (provenance/method/anchor/overclaim checks) from result+problem.",
+      "inputSchema": {
+        "properties": {
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "problem"
+        ],
+        "title": "build_chemistry_publicationArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Deterministic chemistry publication bundle builder with provenance/method/anchor/overclaim checks; no signing in this tool.",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
       "name": "check_active_space_consistency",
       "description": "Check active-space policy hashes across a sweep/campaign; emits protocol_diff and blocks unapproved changes.",
       "inputSchema": {
@@ -2550,6 +2593,21 @@
             "default": 7,
             "title": "Seed",
             "type": "integer"
+          },
+          "model": {
+            "default": "graph_mlip",
+            "title": "Model",
+            "type": "string"
+          },
+          "n_qubits": {
+            "default": 4,
+            "title": "N Qubits",
+            "type": "integer"
+          },
+          "ridge": {
+            "default": 1e-06,
+            "title": "Ridge",
+            "type": "number"
           }
         },
         "required": [
@@ -3027,6 +3085,53 @@
       ]
     },
     {
+      "name": "run_chemistry_aimd",
+      "description": "Bounded gas-phase Born-Oppenheimer NVE AIMD with analytic RHF gradients (2-3 atoms, <=16 steps; classical simulation only).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "steps": {
+            "default": 4,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "timestep_fs": {
+            "default": 0.25,
+            "title": "Timestep Fs",
+            "type": "number"
+          },
+          "temperature_k": {
+            "default": 300.0,
+            "title": "Temperature K",
+            "type": "number"
+          },
+          "seed": {
+            "default": 7,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_chemistry_aimdArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded gas-phase Born-Oppenheimer NVE AIMD with analytic RHF/ROHF gradients (2-3 atoms, <=16 steps); classical simulation only, claimable=false.",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
       "name": "run_chemistry_harness",
       "description": "Validate and execute a bounded deterministic chemistry DraftPlan (<=3 stages, closed action vocabulary, drift/safety refusal).",
       "inputSchema": {
@@ -3056,6 +3161,75 @@
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded deterministic DraftPlan DAG (<=3 stages, closed actions), plan-hash drift refusal, safety screen, provenance aggregation; zero LLM calls/QPU spend",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_chemistry_pbc_dft",
+      "description": "Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_chemistry_pbc_dftArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave); claimable=false.",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_chemistry_qpe",
+      "description": "Executable bounded active-space QPE circuit simulation (<=4 system qubits, <=12 evaluation qubits, Aer; simulator only).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "n_eval": {
+            "default": 10,
+            "title": "N Eval",
+            "type": "integer"
+          },
+          "shots": {
+            "default": 2048,
+            "title": "Shots",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 7,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_chemistry_qpeArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Executable bounded active-space QPE circuit simulation (<=4 system qubits, <=12 evaluation qubits, Gershgorin phase window, exact unitary synthesis + Aer); simulator only, claimable=false.",
       "error_codes": [
         "bad_request",
         "unauthorized",
@@ -3296,6 +3470,16 @@
             ],
             "default": null,
             "title": "Solvent"
+          },
+          "embedding_scheme": {
+            "default": "fragment_boys_localized",
+            "title": "Embedding Scheme",
+            "type": "string"
+          },
+          "solver": {
+            "default": "casci",
+            "title": "Solver",
+            "type": "string"
           }
         },
         "required": [
@@ -3597,6 +3781,51 @@
       "server": "science",
       "verdict": "keep",
       "trust_property": "Deterministic MP2-NO/canonical frontier candidates + policy hash + rationale; advisory only, never auto-applies to caller problem",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "verify_chemistry_publication",
+      "description": "Verify a chemistry publication bundle or detached dual Ed25519+ML-DSA-65 signed envelope.",
+      "inputSchema": {
+        "properties": {
+          "bundle": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bundle"
+          },
+          "signed_bundle": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Signed Bundle"
+          }
+        },
+        "title": "verify_chemistry_publicationArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Verifies deterministic chemistry publication bundles and detached dual Ed25519+ML-DSA-65 signed envelopes; refuses tamper/invalid signatures.",
       "error_codes": [
         "bad_request",
         "unauthorized",

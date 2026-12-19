@@ -15,6 +15,7 @@ explicitly. Solvent uses the shared IEF-PCM allowlist when supplied.
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any
 
@@ -26,9 +27,25 @@ from .provenance import attach_provenance
 
 
 def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
-    """Run fragment-localized active-space embedding CASCI."""
+    """Run fragment-localized active-space embedding (Boys CASCI or opt-in DMET/CCSD)."""
     if not isinstance(spec, dict):
         return {"success": False, "kind": "embedding_offline", "error": "embedding spec must be a JSON object", "error_code": "invalid_problem"}
+    scheme_req = str(spec.get("embedding_scheme") or spec.get("scheme") or "").strip().lower()
+    if scheme_req in ("dmet", "dmet_oneshot", "dmet_fci", "dmet_oneshot_fci", "dmet_oneshot_fci_v1"):
+        from .dmet import run_dmet_embedding
+        return run_dmet_embedding(spec, store=store)
+    if scheme_req and scheme_req not in (
+        "fragment_boys_localized", "fragment_boys_localized_active_space_v1",
+        "fragment_boys_localized_active_space_ccsd_v1",
+    ):
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"unsupported embedding scheme {scheme_req!r}; allowed: fragment_boys_localized, dmet",
+                "error_code": "unsupported_method"}
+    solver_req = str(spec.get("solver") or spec.get("embedding_solver") or "casci").strip().lower()
+    if solver_req not in ("casci", "ccsd"):
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"unsupported embedding solver {solver_req!r}; allowed: casci, ccsd",
+                "error_code": "unsupported_method"}
     try:
         norm = require_supported_problem(spec)
         basis = norm["method"]["basis"]
@@ -126,18 +143,42 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
         return {"success": False, "kind": "embedding_offline",
                 "error": f"fragment orbital selection failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
+    ccsd_energy: float | None = None
+    ccsd_corr: float | None = None
     try:
         cas_frag = mcscf.CASCI(mf, ncas, nelecas)
         cas_frag.mo_coeff = mo_custom
         e_frag = float(cas_frag.kernel()[0])
+        e_casci_frag = e_frag
         e_canon = float(mcscf.CASCI(mf, ncas, nelecas).kernel()[0])
         e_full: float | None = None
         if norb <= 8:
             e_full = float(fci.FCI(mf).kernel()[0])
+        if solver_req == "ccsd":
+            from pyscf import cc as pyscf_cc
+            mf_cc = copy.copy(mf)
+            mf_cc.mo_coeff = mo_custom
+            mf_cc.mo_occ = np.asarray([2.0] * nocc + [0.0] * (norb - nocc), dtype=float)
+            mycc = pyscf_cc.CCSD(mf_cc)
+            # Freeze environment occupied (0..ncore-1) and environment virtual
+            # (after active virtual orbitals) so correlation lives in the
+            # fragment-localized active space against the HF environment.
+            env_frozen = list(range(ncore)) + list(range(nocc + k_vir, norb))
+            mycc.frozen = env_frozen
+            mycc.conv_tol = 1e-8
+            mycc.max_cycle = 100
+            mycc.kernel()
+            if not mycc.converged:
+                return {"success": False, "kind": "embedding_offline",
+                        "error": "active-space CCSD solver did not converge", "error_code": "numerical_error"}
+            ccsd_energy = float(mycc.e_tot)
+            ccsd_corr = float(mycc.e_corr)
+            e_frag = ccsd_energy
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "embedding_offline",
-                "error": f"fragment CASCI solve failed: {type(exc).__name__}: {exc}",
+                "error": f"fragment CASCI/CCSD solve failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
+    short_scheme = "fragment_boys_localized_active_space_ccsd_v1" if solver_req == "ccsd" else "fragment_boys_localized_active_space_v1"
     out: dict[str, Any] = {
         "success": True,
         "kind": "embedding_offline",
@@ -151,7 +192,11 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
         "solvent": solvent["name"] if solvent else None,
         "environment_model": ("IEF-PCM" if solvent else "gas_phase"),
         "active_space": {"ncas": ncas, "nelecas": nelecas, "full_space": False},
-        "embedding_scheme": "fragment_boys_localized_active_space_v1",
+        "embedding_scheme": short_scheme,
+        "solver": "ccsd_active_space_frozen_environment" if solver_req == "ccsd" else "casci_fragment_active_space",
+        "fragment_casci_energy_hartree": float(e_casci_frag),
+        "fragment_ccsd_energy_hartree": ccsd_energy,
+        "fragment_ccsd_correlation_hartree": ccsd_corr,
         "selected_orbitals": {
             "occupied": sel_occ, "virtual": sel_vir,
             "occupied_fragment_weights": [round(float(occ_weights[i]), 6) for i in sel_occ],
@@ -168,7 +213,7 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
         "active_space_fci_energy": e_canon,
         "fci_exact_energy": e_full,
         "anchor_mode": "full_fci" if e_full is not None else "casci_active_space",
-        "method": "Fragment-localized Boys active-space embedding CASCI",
+        "method": ("Fragment-localized Boys active-space embedding CCSD (frozen environment)" if solver_req == "ccsd" else "Fragment-localized Boys active-space embedding CASCI"),
         "measured": False,
         "hardware": False,
         "claimable": False,
@@ -193,6 +238,9 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
                 "fragment_energy_hartree": e_frag,
                 "canonical_energy_hartree": e_canon,
                 "full_fci_energy_hartree": e_full,
+                "solver": out["solver"],
+                "fragment_casci_energy_hartree": e_casci_frag,
+                "fragment_ccsd_energy_hartree": ccsd_energy,
             }},
         )
     except Exception as exc:  # noqa: BLE001

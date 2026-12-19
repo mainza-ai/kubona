@@ -90,6 +90,115 @@ def graph_from_problem(problem: dict[str, Any]) -> dict[str, Any]:
                            "coords": coords, "charges": charges})
 
 
+def _qml_descriptor(graph: dict[str, Any]) -> list[float]:
+    """Rotation/translation-invariant four-feature descriptor for the QML kernel."""
+    import numpy as np
+    coords = np.asarray(graph["coords"], dtype=float)
+    charges = np.asarray(graph.get("charges", [1] * len(coords)), dtype=float)
+    n = len(coords)
+    if n >= 2:
+        diff = coords[:, None, :] - coords[None, :, :]
+        dists = np.linalg.norm(diff, axis=2)
+        iu = np.triu_indices(n, k=1)
+        pair = dists[iu]
+        mean_d = float(np.mean(pair))
+        min_d = float(np.min(pair))
+        max_d = float(np.max(pair))
+    else:
+        mean_d = min_d = max_d = 0.0
+    # Fifth-style scalar folded into the fourth slot: total nuclear charge scaled by atom count.
+    mean_charge = float(np.mean(charges)) if n else 0.0
+    return [mean_d, min_d, max_d, mean_charge]
+
+
+def _qml_feature_states(features: Any, n_qubits: int) -> list[Any]:
+    """Build ZZ-feature-map states on ``n_qubits`` and evaluate their fidelities."""
+    from qiskit import QuantumCircuit
+    from qiskit.quantum_info import Statevector
+    import numpy as np
+    states = []
+    for row in features:
+        theta = [float(v) for v in row[:n_qubits]]
+        while len(theta) < n_qubits:
+            theta.append(0.0)
+        qc = QuantumCircuit(n_qubits)
+        for i, ang in enumerate(theta):
+            qc.ry(ang, i)
+        for i in range(n_qubits):
+            for j in range(i + 1, n_qubits):
+                qc.rzz(0.5 * theta[i] * theta[j], i, j)
+        qc.rz(0.25 * theta[0], 0)
+        states.append(np.asarray(Statevector.from_instruction(qc).data, dtype=complex))
+    return states
+
+
+def _fit_quantum_kernel_qml(
+    trains: list[dict[str, Any]],
+    ys: list[float],
+    cands: list[dict[str, Any]],
+    *,
+    n_qubits: int = 4,
+    seed: int = 7,
+    ridge: float = 1e-6,
+) -> dict[str, Any]:
+    """Bounded quantum-kernel ridge regression (ZZ feature map + fidelity kernel)."""
+    import numpy as np
+    d = int(n_qubits)
+    if d < 2 or d > 6:
+        raise ValueError("quantum kernel n_qubits must be in [2,6]")
+    if not math.isfinite(float(ridge)) or float(ridge) <= 0 or float(ridge) > 1.0:
+        raise ValueError("quantum kernel ridge must be finite in (0,1]")
+    train_raw = np.asarray([_qml_descriptor(g) for g in trains], dtype=float)
+    # Center/scale each feature using training statistics; bounded angle clipping.
+    mean_f = train_raw.mean(axis=0)
+    std_f = train_raw.std(axis=0)
+    std_f = np.where(std_f > 1e-9, std_f, 1.0)
+    def scale(rows: np.ndarray) -> np.ndarray:
+        z = (rows - mean_f) / std_f
+        return np.clip(z, -3.0, 3.0) * (math.pi / 3.0)
+    train_feat = scale(train_raw)
+    cand_raw = np.asarray([_qml_descriptor(g) for g in cands], dtype=float) if cands else np.zeros((0, 4))
+    cand_feat = scale(cand_raw) if len(cand_raw) else np.zeros((0, 4))
+    tr_states = _qml_feature_states(train_feat, d)
+    ca_states = _qml_feature_states(cand_feat, d) if cands else []
+    def fidelity(a: Any, b: Any) -> float:
+        return float(abs(np.vdot(a, b)) ** 2)
+    n = len(tr_states)
+    K = np.empty((n, n), dtype=float)
+    for i in range(n):
+        for j in range(i, n):
+            v = fidelity(tr_states[i], tr_states[j])
+            K[i, j] = K[j, i] = v
+    # Kernel ridge regression in centered/normalized energy space.
+    y = np.asarray(ys, dtype=float)
+    y_mean, y_std = float(y.mean()), float(y.std() or 1.0)
+    yn = (y - y_mean) / y_std
+    A = K + float(ridge) * np.eye(n)
+    try:
+        alpha = np.linalg.solve(A, yn)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError(f"quantum kernel ridge system singular: {exc}") from exc
+    # Posterior variance proxy (bounded; advisory uncertainty): leverage complement.
+    A_inv = np.linalg.inv(A)
+    preds = []
+    for idx, st in enumerate(ca_states):
+        ks = np.asarray([fidelity(st, tst) for tst in tr_states], dtype=float)
+        mean_norm = float(ks @ alpha)
+        mean = mean_norm * y_std + y_mean
+        leverage = float(ks @ A_inv @ ks)
+        unc = float(y_std * math.sqrt(max(0.0, 1.0 + float(ridge) - leverage)))
+        preds.append({
+            "id": cands[idx]["id"], "predicted_energy_hartree": float(mean),
+            "uncertainty_hartree": max(0.0, unc), "advisory": True, "anchored": False,
+        })
+    return {"predictions": preds, "mean": [p["predicted_energy_hartree"] for p in preds],
+            "unc": [p["uncertainty_hartree"] for p in preds],
+            "quantum_kernel": {"feature_map": "ZZ_feature_map", "n_qubits": d,
+                               "fidelity_kernel": "statevector_overlap_squared",
+                               "ridge": float(ridge), "training_count": n,
+                               "condition_number": float(np.linalg.cond(A))}}
+
+
 def fit_and_predict_chem_mlip(
     train_graphs: list[dict[str, Any]],
     train_energies: list[float],
@@ -97,8 +206,17 @@ def fit_and_predict_chem_mlip(
     *,
     hidden: int = 16,
     seed: int = 7,
+    model: str = "graph_mlip",
+    n_qubits: int = 4,
+    ridge: float = 1e-6,
 ) -> dict[str, Any]:
-    """Fit the pinned pure-NumPy GraphMLIP surrogate and return advisory predictions."""
+    """Fit a bounded MLIP/QML surrogate and return advisory predictions.
+
+    ``model='graph_mlip'`` (default) is the pure-NumPy GCN/random-feature
+    surrogate; ``model='quantum_kernel'`` runs bounded statevector quantum
+    kernel ridge regression (ZZ feature map, fidelity kernel, <=6 qubits).
+    Both remain advisory until reference-anchored.
+    """
     from kubona.research.gnn_mlip import GraphMLIP
 
     if not isinstance(train_graphs, list) or not train_graphs:
@@ -113,9 +231,47 @@ def fit_and_predict_chem_mlip(
     ys = [float(y) for y in train_energies]
     if not all(math.isfinite(y) for y in ys) or len(ys) < 2:
         return {"ok": False, "error_code": "invalid_problem", "error": "need >=2 finite train energies"}
+    model_req = str(model or "graph_mlip").strip().lower()
+    if model_req in ("qml", "quantum_kernel_qml_v1", "quantum_kernel"):
+        if len(trains) > 32 or len(cands) > 32:
+            return {"ok": False, "error_code": "resource_constraint",
+                    "error": "quantum kernel model is capped at 32 training and 32 candidate graphs"}
+        try:
+            qml = _fit_quantum_kernel_qml(
+                trains, ys, cands, n_qubits=int(n_qubits), seed=int(seed), ridge=float(ridge),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error_code": "numerical_error", "error": f"{type(exc).__name__}: {exc}"}
+        qml_hash = sha256_hex(json.dumps({
+            "surrogate": "quantum_kernel_qml_v1", "n_qubits": int(n_qubits), "ridge": float(ridge),
+            "train": [{"id": g["id"], "graph_sha256": canonical_graph_hash(g), "energy": y}
+                      for g, y in zip(trains, ys)],
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+        return {
+            "ok": True,
+            "kind": "chemistry_mlip_screening",
+            "model": "quantum_kernel_qml_v1",
+            "model_hash": qml_hash,
+            "training_count": len(trains),
+            "predictions": qml["predictions"],
+            "quantum_kernel": qml["quantum_kernel"],
+            "advisory_only": True,
+            "anchored": False,
+            "measured": False,
+            "hardware": False,
+            "claimable": False,
+            "limitations": (
+                "Bounded statevector quantum-kernel ridge regression (ZZ feature map, fidelity kernel, "
+                "<=6 qubits, <=32 training graphs); advisory only, not an anchored MLIP/QML claim and "
+                "not executed on quantum hardware."
+            ),
+        }
+    if model_req not in ("graph_mlip", "random_feature_graph_mlip_v1"):
+        return {"ok": False, "error_code": "invalid_problem",
+                "error": f"unsupported MLIP model {model!r}; allowed: graph_mlip, quantum_kernel"}
     try:
-        model = GraphMLIP(hidden=int(hidden), seed=int(seed)).fit(trains, ys)
-        mean, unc = model.predict(cands) if cands else ([], [])
+        model_obj = GraphMLIP(hidden=int(hidden), seed=int(seed)).fit(trains, ys)
+        mean, unc = model_obj.predict(cands) if cands else ([], [])
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error_code": "numerical_error", "error": f"{type(exc).__name__}: {exc}"}
     preds = [

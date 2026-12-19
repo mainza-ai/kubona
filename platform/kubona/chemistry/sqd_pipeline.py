@@ -117,6 +117,8 @@ def run_offline_sqd(
     seed: int = 7,
     store: Any | None = None,
     subspace_method: str = "score",
+    state_prep: str = "uccsd",
+    lucj_reps: int = 1,
 ) -> dict[str, Any]:
     """Run bounded SQD on an active-space chemistry problem (simulator only).
 
@@ -171,6 +173,13 @@ def run_offline_sqd(
     if sub_method not in ("score", "base", "ext", "trim"):
         return {"success": False, "kind": "sqd_offline",
                 "error": "subspace_method must be score|base|ext|trim", "error_code": "invalid_problem"}
+    prep_method = str(state_prep or "uccsd").strip().lower()
+    if prep_method not in ("uccsd", "lucj"):
+        return {"success": False, "kind": "sqd_offline",
+                "error": "state_prep must be uccsd or lucj", "error_code": "invalid_problem"}
+    if isinstance(lucj_reps, bool) or not isinstance(lucj_reps, int) or lucj_reps < 1 or lucj_reps > 3:
+        return {"success": False, "kind": "sqd_offline",
+                "error": "lucj_reps must be an integer in [1,3]", "error_code": "invalid_problem"}
     try:
         import numpy as np
         from pyscf import ao2mo, gto, mcscf, scf
@@ -223,34 +232,85 @@ def run_offline_sqd(
         mapper = mapped["mapper"]
         qop = mapped["qubit_op"]
         constants = float(mapped["constants"])
-        hf_state = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
-        ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper,
-                       reps=1, initial_state=hf_state)
+        if prep_method == "lucj":
+            from kubona.mitigation.ansatz import build_lucj_ansatz
+            n_alpha_p, n_beta_p = (nelecas + spin) // 2, (nelecas - spin) // 2
+            ansatz = None
+            hf_state = None
+            lucj_parameter_count = int((7 * int(reduced.num_spatial_orbitals) - 6) * int(lucj_reps))
+        else:
+            hf_state = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
+            ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper,
+                           reps=1, initial_state=hf_state)
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "sqd_offline",
-                "error": f"UCCSD state-preparation construction refused: {type(exc).__name__}: {exc}",
+                "error": f"state-preparation construction refused: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
     if int(qop.num_qubits) != 2 * ncas:
         return {"success": False, "kind": "sqd_offline",
                 "error": f"state-preparation circuit has {qop.num_qubits} qubits but active space expects {2 * ncas}",
                 "error_code": "numerical_error"}
 
-    def objective(x: Any) -> float:
-        sv = Statevector.from_instruction(ansatz.assign_parameters(x))
-        return float(np.real(sv.expectation_value(qop)) + constants)
-
-    opt = minimize(
-        objective, np.zeros(int(ansatz.num_parameters), dtype=float),
-        method="COBYLA",
-        options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8},
-    )
-    theta = np.asarray(opt.x if opt.x is not None else np.zeros(int(ansatz.num_parameters)), dtype=float)
+    if prep_method == "uccsd":
+        def objective(x: Any) -> float:
+            sv = Statevector.from_instruction(ansatz.assign_parameters(x))
+            return float(np.real(sv.expectation_value(qop)) + constants)
+        opt = minimize(
+            objective, np.zeros(int(ansatz.num_parameters), dtype=float),
+            method="COBYLA",
+            options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8},
+        )
+        theta = np.asarray(opt.x if opt.x is not None else np.zeros(int(ansatz.num_parameters)), dtype=float)
+        bound_ansatz = ansatz.assign_parameters(theta)
+        opt_evals = int(opt.nfev)
+        opt_success = bool(opt.success)
+        num_params = int(ansatz.num_parameters)
+        ansatz_label = "UCCSD reps=1 (Jordan-Wigner)"
+        optimizer_label = "COBYLA"
+        theta_list = [float(v) for v in theta]
+        n_lucj = None
+    else:
+        # Multi-start deterministic BFGS over the spin-conserving LUCJ circuit
+        # (orbital Givens rotations + local diagonal Jastrow). A few starts
+        # avoid the HF stationary point (Brillouin) while remaining bounded.
+        def _lucj_obj(x: Any) -> float:
+            from kubona.mitigation.ansatz import build_lucj_ansatz
+            sv = Statevector.from_instruction(build_lucj_ansatz(
+                int(reduced.num_spatial_orbitals), n_alpha_p, n_beta_p, x, reps=int(lucj_reps),
+            ))
+            return float(np.real(sv.expectation_value(qop)) + constants)
+        best_x = np.zeros(lucj_parameter_count, dtype=float)
+        best_e = float("inf")
+        total_nfev = 0
+        for trial in range(3):
+            rng = np.random.default_rng(int(seed) + trial)
+            x0 = rng.normal(0.0, 0.15, size=lucj_parameter_count)
+            opt_t = minimize(
+                _lucj_obj, x0, method="BFGS",
+                options={"maxiter": max(10, min(60, int(max_iterations)))},
+            )
+            total_nfev += int(opt_t.nfev)
+            if opt_t.fun < best_e:
+                best_e = float(opt_t.fun)
+                best_x = np.asarray(opt_t.x, dtype=float)
+        theta = np.asarray(best_x, dtype=float)
+        from kubona.mitigation.ansatz import build_lucj_ansatz
+        bound_ansatz = build_lucj_ansatz(
+            int(reduced.num_spatial_orbitals), n_alpha_p, n_beta_p, theta, reps=int(lucj_reps),
+        )
+        opt_evals = total_nfev
+        opt_success = bool(math.isfinite(best_e))
+        num_params = int(lucj_parameter_count)
+        ansatz_label = f"LUCJ reps={int(lucj_reps)} (Jordan-Wigner; Givens + Jastrow)"
+        optimizer_label = "BFGS (3 deterministic starts)"
+        theta_list = [float(v) for v in theta]
+        n_lucj = int(lucj_reps)
     state_prep_energy = float(np.real(
-        Statevector.from_instruction(ansatz.assign_parameters(theta)).expectation_value(qop) + constants
+        Statevector.from_instruction(bound_ansatz).expectation_value(qop) + constants
     ))
     try:
         bound = transpile(
-            ansatz.assign_parameters(theta),
+            bound_ansatz,
             basis_gates=["u1", "u2", "u3", "cx"],
             optimization_level=0,
             seed_transpiler=int(seed),
@@ -353,17 +413,19 @@ def run_offline_sqd(
         "basis": basis,
         "charge": charge,
         "spin": spin,
-        "method": "Offline SQD (UCCSD state prep + S-CORE configuration recovery)",
+        "method": (f"Offline SQD ({'LUCJ' if prep_method == 'lucj' else 'UCCSD'} state prep + {'S-CORE' if sub_method == 'score' else sub_method.upper()} subspace recovery)"),
         "active_space": {"ncas": ncas, "nelecas": nelecas, "full_space": False},
+        "state_prep_method": prep_method,
+        "lucj_reps": n_lucj,
         "state_prep": {
-            "ansatz": "UCCSD reps=1 (Jordan-Wigner)",
-            "optimizer": "COBYLA",
+            "ansatz": ansatz_label,
+            "optimizer": optimizer_label,
             "max_iterations": int(max_iterations),
-            "evaluations": int(opt.nfev),
-            "success": bool(opt.success),
-            "num_parameters": int(ansatz.num_parameters),
+            "evaluations": int(opt_evals),
+            "success": bool(opt_success),
+            "num_parameters": int(num_params),
             "energy_statevector": state_prep_energy,
-            "theta": [float(v) for v in theta],
+            "theta": theta_list,
         },
         "shots": int(shots),
         "seed": int(seed),
@@ -406,9 +468,12 @@ def run_offline_sqd(
             "note": "Clean-room S-CORE pipeline; optional upstream packages absent or deliberately not required.",
         },
         "limitations": (
-            "Bounded offline simulator SQD with UCCSD state preparation and clean-room S-CORE; "
-            "active-space CASCI is the reference (not full-molecule FCI). "
-            "No hardware execution and no claim of quantum advantage or frontier LUCJ sampling."
+            "Bounded offline simulator SQD with "
+            + ("opt-in LUCJ (Givens + local Jastrow) state preparation" if prep_method == "lucj"
+               else "UCCSD state preparation")
+            + " and clean-room S-CORE/frontier subspace recovery; active-space CASCI is the "
+            "reference (not full-molecule FCI). Simulator only: no hardware execution, no "
+            "quantum-advantage claim, and no claim of optimized LUCJ hardware/frontier advantage."
         ),
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
