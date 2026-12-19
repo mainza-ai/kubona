@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { userEvent } from 'vitest/browser';
-import React from 'react';
+import React, { act } from 'react';
 import type { CampaignState, Job, Loop, Need, Task } from '@/types';
 import type { ObligationRow } from '@/lib/api';
 import { Workbench, type WorkbenchHandle } from './Workbench';
@@ -578,36 +578,47 @@ describe('Workbench in a real browser', () => {
   });
 
   it('suppresses Unavailable placeholder cards during initial hydration window', async () => {
-    const calls = installFetch((call) => {
-      if (call.method === 'GET' && call.path === '/api/workbench/layout') {
-        return ok({
-          session_id: 's1',
-          revision: 2,
-          document: {
-            version: 2,
+    // Control the hydration-window timer so the initial suppression assertion
+    // is deterministic even when the browser page is CPU-contended.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const calls = installFetch((call) => {
+        if (call.method === 'GET' && call.path === '/api/workbench/layout') {
+          return ok({
             session_id: 's1',
-            objects: [
-              { id: 'missing-loop', kind: 'agent_run', ref: { domain: 'loop', id: 'l-missing' }, position: { x: 0, y: 0 }, pinned: true },
-              { id: 'stale-job', kind: 'job', ref: { domain: 'job', id: '9001d28a-b88' }, position: { x: 400, y: 0 }, pinned: true },
-            ],
-            links: [],
-            areas: [],
-            hidden: [],
-          },
-        });
-      }
-      return undefined;
-    });
-    const screen = await render(<Workbench campaign={campaign} sessionId="s1" />);
-    expect(calls.some((call) => call.path === '/api/workbench/layout')).toBe(true);
-    expect(screen.container.textContent).not.toContain('Unavailable');
+            revision: 2,
+            document: {
+              version: 2,
+              session_id: 's1',
+              objects: [
+                { id: 'missing-loop', kind: 'agent_run', ref: { domain: 'loop', id: 'l-missing' }, position: { x: 0, y: 0 }, pinned: true },
+                { id: 'stale-job', kind: 'job', ref: { domain: 'job', id: '9001d28a-b88' }, position: { x: 400, y: 0 }, pinned: true },
+              ],
+              links: [],
+              areas: [],
+              hidden: [],
+            },
+          });
+        }
+        return undefined;
+      });
+      const screen = await render(<Workbench campaign={campaign} sessionId="s1" />);
+      expect(calls.some((call) => call.path === '/api/workbench/layout')).toBe(true);
+      expect(screen.container.textContent).not.toContain('Unavailable');
 
-    await expect.poll(() => screen.container.textContent, { timeout: 3000 }).toContain('Unavailable');
-    expect(screen.container.textContent).not.toContain('9001d28a-b88');
-    const removeStale = buttonText(screen.container, 'Remove stale ref');
-    expect(removeStale).toBeDefined();
-    await click(removeStale);
-    expect(screen.container.textContent).not.toContain('Unavailable');
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      vi.useRealTimers();
+      await expect.poll(() => screen.container.textContent, { timeout: 3000 }).toContain('Unavailable');
+      expect(screen.container.textContent).not.toContain('9001d28a-b88');
+      const removeStale = buttonText(screen.container, 'Remove stale ref');
+      expect(removeStale).toBeDefined();
+      await click(removeStale);
+      expect(screen.container.textContent).not.toContain('Unavailable');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cycles edge visibility (hybrid -> all -> off -> focus) and routes orthogonal edges capped at 6 in focus mode', async () => {

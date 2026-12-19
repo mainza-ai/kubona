@@ -8413,3 +8413,8 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 - Added `ParallelChemistryWorker` (bounded local multi-subprocess batch, <=16 requests, <=8 workers, typed isolated failures, order preserved) and `HpcCommandWorker` (optional `KUBONA_CHEMISTRY_HPC_WORKER_CMD` stdin/stdout adapter, fail-closed absent/timeout/malformed) with `/api/chemistry/worker-batch` + MCP `run_chemistry_worker_batch`.
 - Added `plane_wave.py::run_plane_wave_dft`: real local-pseudopotential plane-wave Kohn-Sham LDA band-structure solver (arbitrary 3x3 cells, <=4 atoms, <=8 k-points, empty-core/Gaussian pseudopotentials, FFT Hartree + Slater/PZ LDA XC, bounded SCF; free-electron gap matches analytic limit to <1e-6 Ha; total energy/Ewald explicitly null) with `/api/chemistry/plane-wave-dft` + MCP `run_chemistry_plane_wave_dft`.
 - MCP surface is 95 reviewed tools at 41,062 bytes within the unchanged 42 KB budget; README/platform/docs/skills counts synchronized. No QPU/cloud spend; R2 hardware remains 0.193 mHa open; remaining frontiers updated in `docs/quantum-chemistry-program.md` §8-9 (plane-wave total energy/Ewald/spin/pseudopotential DB, NMR/nonadiabatic dynamics, true cluster transport, external datasets/tier-2 benchmarks, external deposit, Studio orbital/3D/app a11y sweep, first-in-history evidence).
+
+## [2026-12-19] verification | deterministic Workbench hydration-window test
+
+- Hardened `Workbench.component.test.tsx` hydration-window suppression test with fake `setTimeout`/`clearTimeout` control and explicit timer advance so the initial no-placeholder assertion cannot race a slow/contended browser page. No production behavior or assertions weakened; full Workbench browser file passes 34/34.
+
