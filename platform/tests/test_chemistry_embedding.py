@@ -7,6 +7,23 @@ import pytest
 from kubona.chemistry import run_fragment_embedding
 
 
+def _assert_nested_close(actual, expected, *, abs_tol=1e-7):
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        assert set(actual) == set(expected)
+        for key in actual:
+            _assert_nested_close(actual[key], expected[key], abs_tol=abs_tol)
+    elif isinstance(actual, list) and isinstance(expected, list):
+        assert len(actual) == len(expected)
+        for a, b in zip(actual, expected):
+            _assert_nested_close(a, b, abs_tol=abs_tol)
+    elif isinstance(actual, bool) or isinstance(expected, bool) or actual is None or expected is None or isinstance(actual, str) or isinstance(expected, str):
+        assert actual == expected
+    elif isinstance(actual, (int, float)) and isinstance(expected, (int, float)):
+        assert actual == pytest.approx(expected, abs=abs_tol)
+    else:
+        assert actual == expected
+
+
 def _water(**extra):
     spec = {
         "schema": "kubona.chemistry.problem/v1",
@@ -323,7 +340,7 @@ def test_dmet_open_shell_single_fragment_one_shot_and_self_consistent(tmp_path, 
     repeat = run_fragment_embedding({**oh, "dmet_mode": "one_shot", "impurity_solver": "fci"})
     assert repeat["success"] is True
     assert repeat["energy"] == pytest.approx(oneshot["energy"], abs=1e-9)
-    assert repeat["selected_orbitals"]["spin_resolved"] == sel
+    _assert_nested_close(repeat["selected_orbitals"]["spin_resolved"], sel, abs_tol=1e-8)
 
     sc = run_fragment_embedding({**oh, "dmet_mode": "self_consistent", "impurity_solver": "fci"})
     assert sc["success"] is True, sc

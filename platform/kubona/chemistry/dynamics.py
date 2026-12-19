@@ -357,6 +357,69 @@ def _sa_casscf_properties(
         if g.shape != (len(symbols), 3) or not np.all(np.isfinite(g)):
             raise RuntimeError(f"SA-CASSCF state {state} nuclear gradient is invalid")
         gradients.append(g)
+    # Canonicalize MO column signs on both the converged CASSCF object and
+    # its RHF reference, and transform active-space CI coefficients to keep
+    # the many-electron states physically unchanged when an active orbital
+    # flips sign. LAPACK may return either sign for an eigenvector between
+    # adjacent geometries; without this gauge fixing PySCF NAC signs flip and
+    # corrupt FSSH electronic propagation and replay determinism.
+    ncore_orb = int(mc.ncore)
+    ncas_orb = int(mc.ncas)
+    mo_cols = [int(C.shape[1]) for C in (np.asarray(mc.mo_coeff), np.asarray(mc._scf.mo_coeff))]
+    if len(set(mo_cols)) != 1 or mo_cols[0] < ncore_orb + ncas_orb:
+        raise RuntimeError("SA-CASSCF MO coefficient dimensions are inconsistent")
+    flipped_active: list[int] = []
+    for obj in (mc, mc._scf):
+        C = np.array(obj.mo_coeff, dtype=float, copy=True)
+        for col in range(mo_cols[0]):
+            col_arr = C[:, col]
+            lead = int(np.argmax(np.abs(col_arr)))
+            if float(col_arr[lead]) < 0.0:
+                C[:, col] = -col_arr
+                if obj is mc and ncore_orb <= col < ncore_orb + ncas_orb:
+                    flipped_active.append(col - ncore_orb)
+        obj.mo_coeff = C
+    ci_list = list(mc.ci) if not isinstance(mc.ci, list) else mc.ci
+    if len(ci_list) < int(n_states):
+        raise RuntimeError("SA-CASSCF returned fewer CI roots than requested")
+    if flipped_active:
+        from pyscf.fci import cistring
+        from pyscf.fci.direct_spin1 import _unpack_nelec
+        na_cas, nb_cas = _unpack_nelec(mc.nelecas)
+        str_a = cistring.gen_occslst(range(ncas_orb), int(na_cas))
+        str_b = cistring.gen_occslst(range(ncas_orb), int(nb_cas))
+        sign_a = np.asarray([
+            -1.0 if (sum(1 for k in flipped_active if k in occ) % 2) else 1.0
+            for occ in str_a
+        ], dtype=float)
+        sign_b = np.asarray([
+            -1.0 if (sum(1 for k in flipped_active if k in occ) % 2) else 1.0
+            for occ in str_b
+        ], dtype=float)
+        for state in range(int(n_states)):
+            ci_arr = np.asarray(ci_list[state])
+            if ci_arr.shape != (len(str_a), len(str_b)):
+                raise RuntimeError(f"SA-CASSCF state {state} CI shape {ci_arr.shape} does not match active strings")
+            ci_list[state] = ci_arr * sign_a[:, None] * sign_b[None, :]
+    # Canonicalize each CI root's remaining arbitrary global sign (largest
+    # magnitude coefficient positive) in the now-canonical MO basis.
+    for state in range(int(n_states)):
+        ci_arr = np.asarray(ci_list[state])
+        flat = ci_arr.reshape(-1)
+        if flat.size == 0:
+            raise RuntimeError(f"SA-CASSCF state {state} has an empty CI vector")
+        lead = int(np.argmax(np.abs(flat)))
+        lead_val = complex(flat[lead])
+        if abs(lead_val) <= 1e-14:
+            raise RuntimeError(f"SA-CASSCF state {state} has a zero CI vector")
+        if lead_val.real < 0.0:
+            ci_list[state] = -ci_arr
+    mc.ci = ci_list
+    ci_gauge_lead_signs = [
+        int(np.sign(float(np.real(np.asarray(ci_list[s]).reshape(-1)[int(np.argmax(np.abs(np.asarray(ci_list[s]).reshape(-1))))]))))
+        for s in range(int(n_states))
+    ]
+    mo_gauge_active_flips = [int(x) for x in flipped_active]
     # Electron translation factors omit the CSF translation contribution so
     # derivative couplings are orthogonal to uniform nuclear translation and
     # conserve total electron+nuclear momentum (Fatehi & Subotnik 2012).
@@ -373,7 +436,9 @@ def _sa_casscf_properties(
                 raise RuntimeError(f"SA-CASSCF derivative coupling ({i},{j}) is non-finite")
             nac[(i, j)] = v
             nac[(j, i)] = -v
-    return {"energies": energies, "gradients": gradients, "nac": nac, "spin_squared": spin_squared}
+    return {"energies": energies, "gradients": gradients, "nac": nac,
+            "spin_squared": spin_squared, "ci_gauge_lead_signs": ci_gauge_lead_signs,
+            "mo_gauge_active_flips": mo_gauge_active_flips}
 
 
 def _coupling_matrix(v: Any, nac: dict[tuple[int, int], Any], n_states: int) -> Any:

@@ -352,12 +352,12 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                   {geometry3d.atoms.length > 0 ? (
                     <svg viewBox="0 0 260 220" role="img" aria-label="3D projected molecular geometry" className="w-full h-52">
                       {geometry3d.bonds.map((b, idx) => (
-                        <line key={`bond-${idx}`} x1={b.x1.toFixed(1)} y1={b.y1.toFixed(1)} x2={b.x2.toFixed(1)} y2={b.y2.toFixed(1)} stroke="var(--color-muted)" strokeWidth="2" />
+                        <line key={`bond-${idx}`} x1={formatDecimal(b.x1, 1)} y1={formatDecimal(b.y1, 1)} x2={formatDecimal(b.x2, 1)} y2={formatDecimal(b.y2, 1)} stroke="var(--color-muted)" strokeWidth="2" />
                       ))}
                       {geometry3d.atoms.slice().sort((a, b) => a.depth - b.depth).map((a, idx) => (
                         <g key={`atom-${idx}`}>
-                          <circle cx={a.sx.toFixed(1)} cy={a.sy.toFixed(1)} r={a.radius.toFixed(1)} fill={a.symbol === 'O' ? 'var(--color-danger)' : a.symbol === 'N' ? 'var(--color-info)' : a.symbol === 'C' ? 'var(--color-text)' : 'var(--color-warning)'} fillOpacity="0.88" stroke="var(--color-border)" strokeWidth="1" />
-                          <text x={(a.sx + a.radius + 2).toFixed(1)} y={(a.sy + 3).toFixed(1)} fontSize="10" fill="var(--color-text)">{a.symbol}</text>
+                          <circle cx={formatDecimal(a.sx, 1)} cy={formatDecimal(a.sy, 1)} r={formatDecimal(a.radius, 1)} fill={a.symbol === 'O' ? 'var(--color-danger)' : a.symbol === 'N' ? 'var(--color-info)' : a.symbol === 'C' ? 'var(--color-text)' : 'var(--color-warning)'} fillOpacity="0.88" stroke="var(--color-border)" strokeWidth="1" />
+                          <text x={formatDecimal(a.sx + a.radius + 2, 1)} y={formatDecimal(a.sy + 3, 1)} fontSize="10" fill="var(--color-text)">{a.symbol}</text>
                         </g>
                       ))}
                     </svg>
@@ -371,7 +371,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                     <>
                       <svg viewBox="0 0 260 220" role="img" aria-label={`Real orbital ${orbitalView.orbitalIndex} normalized grid point cloud`} className="w-full h-52">
                         {projectedCloud.slice().sort((a, b) => a.depth - b.depth).map((p, idx) => (
-                          <circle key={`orb-${idx}`} cx={p.sx.toFixed(1)} cy={p.sy.toFixed(1)} r={p.radius.toFixed(2)} fill={p.value >= 0 ? 'var(--color-info)' : 'var(--color-warning)'} fillOpacity={Math.min(0.9, 0.15 + Math.abs(p.value) * 0.75).toFixed(2)} />
+                          <circle key={`orb-${idx}`} cx={formatDecimal(p.sx, 1)} cy={formatDecimal(p.sy, 1)} r={formatDecimal(p.radius, 2)} fill={p.value >= 0 ? 'var(--color-info)' : 'var(--color-warning)'} fillOpacity={formatDecimal(Math.min(0.9, 0.15 + Math.abs(p.value) * 0.75), 2)} />
                         ))}
                       </svg>
                       <figcaption className="text-caption text-muted">
@@ -401,8 +401,8 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                     <line x1="70" y1="122" x2="190" y2="122" stroke="var(--color-border)" strokeWidth="1" />
                     {energyLadder.points.map((p) => (
                       <g key={`level-${p.index}`}>
-                        <line x1="70" y1={p.y.toFixed(1)} x2="190" y2={p.y.toFixed(1)} stroke={p.highlight ? 'var(--color-info)' : p.occupied ? 'var(--color-success)' : 'var(--color-muted)'} strokeWidth={p.highlight ? 3 : 2} />
-                        <text x="194" y={(p.y + 3).toFixed(1)} fontSize="9" fill="var(--color-text)">{p.index}</text>
+                        <line x1="70" y1={formatDecimal(p.y, 1)} x2="190" y2={formatDecimal(p.y, 1)} stroke={p.highlight ? 'var(--color-info)' : p.occupied ? 'var(--color-success)' : 'var(--color-muted)'} strokeWidth={p.highlight ? 3 : 2} />
+                        <text x="194" y={formatDecimal(p.y + 3, 1)} fontSize="9" fill="var(--color-text)">{p.index}</text>
                       </g>
                     ))}
                     <text x="8" y="22" fontSize="9" fill="var(--color-muted)">{formatHartree(energyLadder.maxHartree)}</text>
