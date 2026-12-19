@@ -8446,3 +8446,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Extended `bridge/experiments.py` `run_vqe`/`run_generic_vqe` with `full_space=true` + `ansatz_family=adapt` for closed-shell caller atom/smiles/xyz geometries (no explicit active space), bounded to <=6 spatial orbitals/12 qubits; uses all electrons/orbitals, full-FCI anchor, `selection_method=full_space` provenance and explicit refusals for non-adapt/conflicting ncas/open-shell/>12-qubit cases. Tests verify generic H2 and LiH (6 orbitals/12 qubits) full-space ADAPT runs.
 
+## [2026-12-19] decision | Multi-fragment closed-shell DMET with democratic energy
+
+- Extended `kubona/chemistry/dmet.py` with `fragment_groups`/`fragments` for disjoint complete closed-shell partitions (<=4 fragments), supporting one-shot and per-fragment-block self-consistent correlation potentials with FCI/CCSD impurity RDMs. Total energy uses the democratic interacting-bath Eq. (28) expression; H2 two-atom partition reproduces full FCI (<1e-7 Ha) in FCI/CCSD/SC modes, H2O atomic partition beats RHF and is <15 mHa from FCI, and full partition recovers FCI/CCSD limits. Exposed through `/api/chemistry/embedding` and MCP `run_fragment_embedding`; incomplete/overlapping partitions and self-consistency caps fail closed.
+

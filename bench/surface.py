@@ -62,9 +62,10 @@ import sys
 # 41,062 bytes (9 servers / 95 tools): added run_chemistry_worker_batch and
 # run_chemistry_plane_wave_dft (+835 bytes; no existing description changed).
 # Later chemistry continuations widened run_chemistry_aimd (PCM + adiabatic
-# excited-state options) and added run_chemistry_nmr (96 tools; 41,479 bytes,
-# 1,529 bytes headroom) within the unchanged ceiling. Future growth still
-# fails until deliberately justified.
+# excited-state options), added run_chemistry_nmr (96 tools) and widened
+# run_fragment_embedding for multi-fragment DMET (41,502 bytes, 1,506 bytes
+# headroom) within the unchanged ceiling. Future growth still fails until
+# deliberately justified.
 SURFACE_BUDGET_BYTES = 42 * 1024
 
 

@@ -56,7 +56,36 @@ func (s *Server) handleChemistryQSE(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChemistryEmbedding(w http.ResponseWriter, r *http.Request) {
-	s.chemistryOp(w, r, "chemistry_embedding", []string{"system", "method", "fragment_atoms"})
+	body, ok := decodeChemistryBody(w, r)
+	if !ok {
+		return
+	}
+	for _, key := range []string{"system", "method"} {
+		if _, present := body[key]; !present {
+			WriteAPIError(w, "bad_request", "chemistry_embedding request requires "+key, nil)
+			return
+		}
+	}
+	if _, hasAtoms := body["fragment_atoms"]; !hasAtoms {
+		if _, hasGroups := body["fragment_groups"]; !hasGroups {
+			if _, hasFragments := body["fragments"]; !hasFragments {
+				WriteAPIError(w, "bad_request", "chemistry_embedding request requires fragment_atoms or fragment_groups", nil)
+				return
+			}
+		}
+	}
+	spec := map[string]any{"kind": "chemistry_embedding"}
+	for k, v := range body {
+		if k == "kind" {
+			continue
+		}
+		spec[k] = v
+	}
+	out, ok := s.chemistryInternalCall(w, r, spec, 120*time.Second)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleChemistryVibrational(w http.ResponseWriter, r *http.Request) {

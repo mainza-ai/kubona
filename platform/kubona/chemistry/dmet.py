@@ -37,6 +37,8 @@ DMET_SCHEMA = "kubona.chemistry.dmet/v1"
 MAX_DMET_AO = 12
 MAX_DMET_IMPURITY_ORBITALS = 10
 MAX_DMET_SC_FRAGMENT_ORBITALS = 4
+MAX_DMET_FRAGMENTS = 4
+MAX_DMET_MULTI_SC_PARAMS = 24
 DMET_SC_TOL = 1e-5
 
 
@@ -234,12 +236,14 @@ def _solve_impurity(imp: dict[str, Any], solver: str) -> dict[str, Any]:
         e_imp, ci = fci.direct_spin1.kernel(
             h_imp, eri_imp, nimp, (nocc, nocc), ecore=e_const,
         )
-        dm1 = np.asarray(
-            fci.direct_spin1.make_rdm1(ci, nimp, (nocc, nocc)), dtype=float,
-        ) / 2.0
+        dm1_total, dm2_total = fci.direct_spin1.make_rdm12(ci, nimp, (nocc, nocc))
+        dm1_total = np.asarray(dm1_total, dtype=float)
+        dm2_total = np.asarray(dm2_total, dtype=float)
         return {
             "energy": float(e_imp),
-            "dm1_spin": dm1,
+            "dm1_spin": dm1_total / 2.0,
+            "dm1_total": dm1_total,
+            "rdm2_total": dm2_total,
             "extra": {
                 "impurity_hf_energy_hartree": None,
                 "impurity_correlation_energy_hartree": None,
@@ -280,11 +284,13 @@ def _solve_impurity(imp: dict[str, Any], solver: str) -> dict[str, Any]:
     mycc.kernel()
     if not bool(getattr(mycc, "converged", False)):
         raise RuntimeError("impurity CCSD did not converge")
-    dm1_mo = np.asarray(mycc.make_rdm1(), dtype=float) / 2.0
-    dm1 = cmo @ dm1_mo @ cmo.T
+    dm1_total = np.asarray(mycc.make_rdm1(ao_repr=True), dtype=float)
+    dm2_total = np.asarray(mycc.make_rdm2(ao_repr=True), dtype=float)
     return {
         "energy": float(mycc.e_tot),
-        "dm1_spin": dm1,
+        "dm1_spin": dm1_total / 2.0,
+        "dm1_total": dm1_total,
+        "rdm2_total": dm2_total,
         "extra": {
             "impurity_hf_energy_hartree": float(e_hf),
             "impurity_correlation_energy_hartree": float(mycc.e_corr),
@@ -310,6 +316,332 @@ def _pack_symmetric(matrix: Any, nfrag: int) -> Any:
     return np.asarray(vals, dtype=float)
 
 
+def _fragment_democratic_energy(*, hcore: Any, imp: dict[str, Any], solved: dict[str, Any], nfrag: int) -> float:
+    """Democratic fragment energy Eq. (28) of Wouters et al., JCTC 2016."""
+    import numpy as np
+
+    c_imp = imp["C_imp"]
+    t_imp = c_imp.T @ hcore @ c_imp
+    h_imp = imp["h_imp"]
+    eri_imp = imp["eri_imp"]
+    r1 = solved["dm1_total"]
+    r2 = solved["rdm2_total"]
+    energy = 0.0
+    for p in range(int(nfrag)):
+        energy += 0.5 * float(np.dot(t_imp[p] + h_imp[p], r1[:, p]))
+        energy += 0.5 * float(np.einsum("qrs,qrs->", eri_imp[p], r2[p]))
+    return float(energy)
+
+
+def _run_multifragment_dmet(
+    *,
+    norm: dict[str, Any],
+    mol: Any,
+    mf: Any,
+    atom: str,
+    nao: int,
+    sh: Any,
+    invsh: Any,
+    hcore: Any,
+    eri_ao: Any,
+    enuc: float,
+    basis: str,
+    charge: int,
+    fragment_groups: list[list[int]],
+    dmet_mode: str,
+    impurity_solver: str,
+    store: Any | None,
+) -> dict[str, Any]:
+    """Bounded multi-fragment closed-shell DMET with democratic total energy."""
+    import numpy as np
+    from pyscf import fci, mcscf
+    from pyscf.scf import hf as scf_hf
+
+    ao_atoms = [int(lab.split()[0]) for lab in mol.ao_labels()]
+    fragments: list[dict[str, Any]] = []
+    try:
+        for grp in fragment_groups:
+            atoms = sorted(int(a) for a in grp)
+            frag_aos = [i for i, a in enumerate(ao_atoms) if a in set(atoms)]
+            env_aos = [i for i, a in enumerate(ao_atoms) if a not in set(atoms)]
+            if not frag_aos:
+                raise ProblemValidationError("invalid_problem", f"fragment atoms {atoms} have no basis functions")
+            nfrag_i = len(frag_aos)
+            if dmet_mode == "self_consistent" and nfrag_i > MAX_DMET_SC_FRAGMENT_ORBITALS:
+                raise ProblemValidationError(
+                    "unsupported_active_space",
+                    f"self-consistent DMET caps each fragment at {MAX_DMET_SC_FRAGMENT_ORBITALS} AOs (fragment {atoms} has {nfrag_i})",
+                )
+            fragments.append({"atoms": atoms, "F": frag_aos, "E": env_aos, "nfrag": nfrag_i})
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
+    n_sc_params = sum(f["nfrag"] * (f["nfrag"] + 1) // 2 for f in fragments)
+    if dmet_mode == "self_consistent" and n_sc_params > MAX_DMET_MULTI_SC_PARAMS:
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"multi-fragment self-consistent DMET parameter count {n_sc_params} exceeds cap {MAX_DMET_MULTI_SC_PARAMS}",
+                "error_code": "resource_constraint"}
+
+    def solve_fragments(dm_global: Any) -> list[dict[str, Any]]:
+        solved_list: list[dict[str, Any]] = []
+        for fr in fragments:
+            imp = _build_impurity(
+                dm_total=dm_global, F=fr["F"], E=fr["E"], nao=nao, invsh=invsh, sh=sh,
+                hcore=hcore, eri_ao=eri_ao, enuc=enuc, scf_hf=scf_hf, mol=mol,
+            )
+            solved = _solve_impurity(imp, impurity_solver)
+            e_frag = _fragment_democratic_energy(
+                hcore=hcore, imp=imp, solved=solved, nfrag=fr["nfrag"],
+            )
+            solved_list.append({"imp": imp, "solved": solved, "fragment_energy": e_frag})
+        return solved_list
+
+    try:
+        sc_meta: dict[str, Any] = {}
+        u_fragments = [np.zeros((fr["nfrag"], fr["nfrag"]), dtype=float) for fr in fragments]
+        if dmet_mode == "one_shot":
+            dm_global = np.asarray(mf.make_rdm1(), dtype=float)
+            solved_results = solve_fragments(dm_global)
+            sc_residual = 0.0
+            sc_evals = 1
+        else:
+            from scipy.optimize import least_squares
+
+            class _DMETMultiRHF(scf_hf.RHF):
+                def __init__(self, mol_in: Any, u_ao: Any):
+                    super().__init__(mol_in)
+                    self.u_ao = np.asarray(u_ao, dtype=float)
+
+                def get_hcore(self, mol: Any = None) -> Any:
+                    return scf_hf.get_hcore(mol if mol is not None else self.mol) + self.u_ao
+
+            cache: dict[str, Any] = {"results": None, "u": None}
+
+            def _split(vector: Any) -> list[Any]:
+                out = []
+                k = 0
+                for fr in fragments:
+                    npar = fr["nfrag"] * (fr["nfrag"] + 1) // 2
+                    out.append(_reconstruct_symmetric(vector[k:k + npar], fr["nfrag"]))
+                    k += npar
+                return out
+
+            def _to_ao(us: list[Any]) -> Any:
+                u_total = np.zeros((nao, nao), dtype=float)
+                for fr, u_frag in zip(fragments, us):
+                    u_loc = np.zeros((nao, nao), dtype=float)
+                    for a, i in enumerate(fr["F"]):
+                        for b, j in enumerate(fr["F"]):
+                            u_loc[i, j] = u_frag[a, b]
+                    u_total += sh @ u_loc @ sh
+                return u_total
+
+            def evaluate(x: Any) -> Any:
+                us = _split(x)
+                mfu = _DMETMultiRHF(mol, _to_ao(us))
+                mfu.conv_tol = 1e-10
+                mfu.max_cycle = 200
+                mfu.verbose = 0
+                mfu.kernel()
+                if not mfu.converged:
+                    raise RuntimeError("global RHF with multi-fragment correlation potentials did not converge")
+                dm = np.asarray(mfu.make_rdm1(), dtype=float)
+                results_i = solve_fragments(dm)
+                resids = []
+                for fr, item in zip(fragments, results_i):
+                    g_glob = item["imp"]["gamma_spin"][np.ix_(fr["F"], fr["F"])]
+                    g_imp = item["solved"]["dm1_spin"][:fr["nfrag"], :fr["nfrag"]]
+                    resids.append(_pack_symmetric(g_glob - g_imp, fr["nfrag"]))
+                cache["results"] = results_i
+                cache["u"] = us
+                return np.concatenate(resids)
+
+            try:
+                result = least_squares(
+                    evaluate, np.zeros(n_sc_params, dtype=float), method="lm",
+                    xtol=1e-9, ftol=1e-9, gtol=1e-9, max_nfev=max(24, 8 * n_sc_params),
+                )
+            except Exception as exc:  # noqa: BLE001
+                return {"success": False, "kind": "embedding_offline",
+                        "error": f"multi-fragment self-consistent DMET evaluation failed: {type(exc).__name__}: {exc}",
+                        "error_code": "numerical_error"}
+            final_resid = np.asarray(result.fun, dtype=float)
+            sc_residual = float(np.linalg.norm(final_resid))
+            sc_evals = int(getattr(result, "nfev", 0))
+            if not bool(getattr(result, "success", False)) or sc_residual > DMET_SC_TOL:
+                return {"success": False, "kind": "embedding_offline",
+                        "error": f"multi-fragment self-consistent DMET did not converge: residual {sc_residual:.3e} (tol {DMET_SC_TOL:.1e}, nfev {sc_evals})",
+                        "error_code": "numerical_error"}
+            if cache["results"] is None or cache["u"] is None:
+                evaluate(result.x)
+            solved_results = cache["results"]
+            u_fragments = cache["u"]
+            sc_meta = {
+                "converged": True,
+                "residual_frobenius": float(sc_residual),
+                "tolerance": float(DMET_SC_TOL),
+                "evaluations": int(sc_evals),
+                "n_parameters": int(n_sc_params),
+                "correlation_potentials_fragment_hartree": [
+                    [[float(v) for v in row] for row in u] for u in u_fragments
+                ],
+            }
+        total_energy = float(enuc + sum(item["fragment_energy"] for item in solved_results))
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"multi-fragment DMET impurity solve failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    full_fci: float | None = None
+    canonical_casci: float | None = None
+    active_out: dict[str, Any] | None = None
+    try:
+        if nao <= 8:
+            full_fci = float(fci.FCI(mf).kernel()[0])
+        active = norm["method"].get("active_space")
+        if isinstance(active, dict):
+            ncas = int(active.get("ncas"))
+            nelecas = int(active.get("nelecas"))
+            if 1 <= ncas <= 6 and 0 < nelecas <= 2 * ncas and nelecas % 2 == 0:
+                canonical_casci = float(mcscf.CASCI(mf, ncas, nelecas).kernel()[0])
+                active_out = {"ncas": ncas, "nelecas": nelecas, "full_space": False,
+                              "selection_method": active.get("selection_method", "manual"),
+                              "orbitals": active.get("orbitals", "canonical")}
+    except Exception:  # noqa: BLE001
+        pass
+
+    delta_canon = abs(total_energy - canonical_casci) * 1000.0 if canonical_casci is not None else None
+    delta_full = abs(total_energy - full_fci) * 1000.0 if full_fci is not None else None
+    scheme_name = f"dmet_multifragment_{dmet_mode}_{impurity_solver}_v1"
+    solver_label = "exact_fci_impurity" if impurity_solver == "fci" else "ccsd_impurity"
+    fragments_out: list[dict[str, Any]] = []
+    for fr, item, u_frag in zip(fragments, solved_results, u_fragments):
+        imp = item["imp"]
+        solved = item["solved"]
+        row = {
+            "atoms": fr["atoms"],
+            "fragment_ao_indices": fr["F"],
+            "environment_ao_indices": fr["E"],
+            "n_fragment_orbitals": int(fr["nfrag"]),
+            "n_bath_orbitals": int(imp["nbath"]),
+            "n_core_orbitals": len(imp["core_vecs"]),
+            "n_impurity_orbitals": int(imp["nimp"]),
+            "impurity_electrons_raw": float(imp["impurity_elec_raw"]),
+            "impurity_electrons": int(imp["n_imp_elec"]),
+            "impurity_determinant_dim": int(imp["imp_dim"]),
+            "core_constant_energy_hartree": float(imp["e_const"]),
+            "core_effective_potential_energy_hartree": float(imp["veff_core_energy"]),
+            "bath_occupations": [round(x, 10) for x in imp["frac_evals"]],
+            "environment_1rdm_eigenvalues": [round(float(x), 10) for x in imp["env_eigs"]],
+            "fragment_energy_hartree": float(item["fragment_energy"]),
+            "impurity_energy_hartree": float(solved["energy"]),
+        }
+        if dmet_mode == "self_consistent":
+            row["correlation_potential_fragment_hartree"] = [
+                [float(v) for v in r] for r in u_frag
+            ]
+        fragments_out.append(row)
+    first = fragments_out[0]
+    first_imp = solved_results[0]["imp"]
+    extra_solver = solved_results[0]["solved"]["extra"]
+    rhf_energy = float(mf.e_tot)
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "embedding_offline",
+        "result_version": "experiment-result-v1",
+        "schema_version": DMET_SCHEMA,
+        "molecule": norm["system"].get("formula") or "custom",
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": 0,
+        "fragment_atoms": sorted(a for grp in fragment_groups for a in grp),
+        "fragment_groups": [sorted(int(a) for a in grp) for grp in fragment_groups],
+        "n_fragments": len(fragments_out),
+        "solvent": None,
+        "environment_model": "gas_phase",
+        "active_space": active_out or {"ncas": int(first_imp["nimp"]), "nelecas": int(first_imp["n_imp_elec"]), "full_space": False},
+        "embedding_scheme": scheme_name,
+        "solver": solver_label,
+        "selected_orbitals": {
+            "fragment_ao_indices": first["fragment_ao_indices"],
+            "environment_ao_indices": first["environment_ao_indices"],
+            "n_core_orbitals": first["n_core_orbitals"],
+            "n_bath_orbitals": first["n_bath_orbitals"],
+            "n_impurity_orbitals": first["n_impurity_orbitals"],
+            "bath_occupations": first["bath_occupations"],
+            "environment_1rdm_eigenvalues": first["environment_1rdm_eigenvalues"],
+            "n_fragments": len(fragments_out),
+        },
+        "dmet": {
+            "mode": dmet_mode,
+            "impurity_solver": solver_label,
+            "n_fragments": len(fragments_out),
+            "energy_expression": "democratic_interacting_bath_eq28",
+            "fragments": fragments_out,
+            "n_fragment_orbitals": first["n_fragment_orbitals"],
+            "n_bath_orbitals": first["n_bath_orbitals"],
+            "n_core_orbitals": first["n_core_orbitals"],
+            "n_impurity_orbitals": first["n_impurity_orbitals"],
+            "impurity_electrons_raw": first["impurity_electrons_raw"],
+            "impurity_electrons": first["impurity_electrons"],
+            "impurity_determinant_dim": first["impurity_determinant_dim"],
+            "core_constant_energy_hartree": first["core_constant_energy_hartree"],
+            "core_effective_potential_energy_hartree": first["core_effective_potential_energy_hartree"],
+            "impurity_energy_hartree": first["impurity_energy_hartree"],
+            "rhf_energy_hartree": rhf_energy,
+            **extra_solver,
+            **({"self_consistency": sc_meta} if dmet_mode == "self_consistent" else {}),
+        },
+        "fragment_energy_hartree": float(total_energy),
+        "total_energy_hartree": float(total_energy),
+        "canonical_active_space_energy_hartree": canonical_casci,
+        "full_system_fci_energy_hartree": full_fci,
+        "delta_vs_canonical_mha": delta_canon,
+        "delta_vs_full_fci_mha": delta_full,
+        "energy": float(total_energy),
+        "energy_exact": full_fci if full_fci is not None else (canonical_casci if canonical_casci is not None else rhf_energy),
+        "active_space_fci_energy": canonical_casci,
+        "fci_exact_energy": full_fci,
+        "anchor_mode": "full_fci" if full_fci is not None else ("casci_active_space" if canonical_casci is not None else "rhf"),
+        "method": (
+            f"Multi-fragment ({len(fragments_out)}) DMET democratic embedding with "
+            f"{'exact FCI' if impurity_solver == 'fci' else 'CCSD'} impurity solver"
+        ),
+        "measured": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": f"dmet_multifragment_{dmet_mode}_{impurity_solver}",
+        "limitations": (
+            "Bounded gas-phase closed-shell multi-fragment DMET with a complete disjoint atom partition "
+            "(<=4 fragments), Lowdin Schmidt bath/core construction per fragment, "
+            f"{'exact FCI' if impurity_solver == 'fci' else 'restricted CCSD'} impurity solver, "
+            "and democratic Eq. (28) total energy (non-variational; correlation potential acts on each "
+            "fragment block). Self-consistency caps each fragment at <=4 AOs and <=24 total parameters. "
+            "No open-shell/PCM/periodic cells or hardware/QPU claim; full-system FCI anchor only <=8 AOs."
+        ),
+        "execution_time_ms": 0.0,
+        "error_message": "",
+    }
+    try:
+        return attach_provenance(
+            out, norm, store=store,
+            payloads={"dmet_summary": {
+                "fragment_groups": out["fragment_groups"],
+                "fragments": out["dmet"]["fragments"],
+                "dmet": {k: v for k, v in out["dmet"].items() if k != "fragments"},
+                "total_energy_hartree": float(total_energy),
+                "canonical_casci_hartree": canonical_casci,
+                "full_fci_hartree": full_fci,
+            }},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal")}
+
+
 def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
     """Run bounded single-fragment DMET (one-shot or self-consistent) with FCI/CCSD impurity."""
     if not isinstance(spec, dict):
@@ -330,13 +662,30 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
         if raw_solvent is not None:
             resolve_solvent(raw_solvent)
             raise ProblemValidationError("unsupported_input", "DMET currently supports gas-phase cells only; solvent/PCM is not implemented")
-        fragment_atoms = spec.get("fragment_atoms")
-        if not isinstance(fragment_atoms, list) or not fragment_atoms or any(
-            isinstance(x, bool) or not isinstance(x, int) for x in fragment_atoms
-        ):
-            raise ProblemValidationError("invalid_problem", "fragment_atoms must be a non-empty list of integer atom indices")
-        if len(set(fragment_atoms)) != len(fragment_atoms):
-            raise ProblemValidationError("invalid_problem", "fragment_atoms must not contain duplicates")
+        raw_groups = spec.get("fragment_groups")
+        if raw_groups is None and spec.get("fragments") is not None:
+            raw_groups = spec.get("fragments")
+        fragment_groups: list[list[int]] | None = None
+        if raw_groups is not None:
+            if not isinstance(raw_groups, list) or not raw_groups or len(raw_groups) > MAX_DMET_FRAGMENTS:
+                raise ProblemValidationError("invalid_problem", f"fragment_groups must be a list of 1..{MAX_DMET_FRAGMENTS} atom-index lists")
+            checked_groups: list[list[int]] = []
+            for grp in raw_groups:
+                if not isinstance(grp, list) or not grp or any(isinstance(x, bool) or not isinstance(x, int) for x in grp):
+                    raise ProblemValidationError("invalid_problem", "each fragment_groups entry must be a non-empty list of integer atom indices")
+                if len(set(grp)) != len(grp):
+                    raise ProblemValidationError("invalid_problem", "each fragment_groups entry must not contain duplicates")
+                checked_groups.append(list(grp))
+            fragment_groups = checked_groups
+            fragment_atoms = []
+        else:
+            fragment_atoms = spec.get("fragment_atoms")
+            if not isinstance(fragment_atoms, list) or not fragment_atoms or any(
+                isinstance(x, bool) or not isinstance(x, int) for x in fragment_atoms
+            ):
+                raise ProblemValidationError("invalid_problem", "fragment_atoms must be a non-empty list of integer atom indices")
+            if len(set(fragment_atoms)) != len(fragment_atoms):
+                raise ProblemValidationError("invalid_problem", "fragment_atoms must not contain duplicates")
         scheme_hint = str(spec.get("embedding_scheme") or spec.get("scheme") or "").strip().lower()
         mode_raw = spec.get("dmet_mode") or spec.get("mode")
         if mode_raw is None:
@@ -378,7 +727,16 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
     try:
         mol = gto.M(atom=atom, basis=basis, charge=charge, spin=0, verbose=0)
         natm = int(mol.natm)
-        if any(x < 0 or x >= natm for x in fragment_atoms):
+        if fragment_groups is not None:
+            flat = [a for grp in fragment_groups for a in grp]
+            if any(a < 0 or a >= natm for a in flat):
+                raise ProblemValidationError("invalid_problem", f"fragment_groups indices must be in [0,{natm - 1}]")
+            if len(set(flat)) != len(flat) or sorted(flat) != list(range(natm)):
+                raise ProblemValidationError(
+                    "invalid_problem",
+                    f"fragment_groups must form a disjoint complete partition of atom indices 0..{natm - 1}",
+                )
+        elif any(x < 0 or x >= natm for x in fragment_atoms):
             raise ProblemValidationError("invalid_problem", f"fragment_atoms indices must be in [0,{natm - 1}]")
         norb_ao = int(mol.nao_nr())
         if norb_ao > MAX_DMET_AO:
@@ -397,11 +755,15 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
         nocc_global = int(mol.nelectron) // 2
         if nocc_global < 1 or nocc_global >= nao:
             raise ProblemValidationError("unsupported_active_space", "DMET requires both occupied and virtual orbitals")
-        ao_atoms = [int(lab.split()[0]) for lab in mol.ao_labels()]
-        F = [i for i, a in enumerate(ao_atoms) if a in set(fragment_atoms)]
-        E = [i for i, a in enumerate(ao_atoms) if a not in set(fragment_atoms)]
-        if not F:
-            raise ProblemValidationError("invalid_problem", "fragment atoms have no basis functions in this molecule")
+        if fragment_groups is not None:
+            F: list[int] = []
+            E: list[int] = []
+        else:
+            ao_atoms = [int(lab.split()[0]) for lab in mol.ao_labels()]
+            F = [i for i, a in enumerate(ao_atoms) if a in set(fragment_atoms)]
+            E = [i for i, a in enumerate(ao_atoms) if a not in set(fragment_atoms)]
+            if not F:
+                raise ProblemValidationError("invalid_problem", "fragment atoms have no basis functions in this molecule")
         S = np.asarray(mol.intor("int1e_ovlp"), dtype=float)
         evals_s, evecs_s = np.linalg.eigh(S)
         if float(np.min(evals_s)) <= 1e-10:
@@ -417,6 +779,14 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
         return {"success": False, "kind": "embedding_offline",
                 "error": f"DMET reference/integral preparation failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
+
+    if fragment_groups is not None:
+        return _run_multifragment_dmet(
+            norm=norm, mol=mol, mf=mf, atom=atom, nao=nao, sh=sh, invsh=invsh, hcore=hcore,
+            eri_ao=eri_ao, enuc=enuc, basis=basis, charge=charge,
+            fragment_groups=fragment_groups, dmet_mode=dmet_mode,
+            impurity_solver=impurity_solver, store=store,
+        )
 
     nfrag = len(F)
     if dmet_mode == "self_consistent" and nfrag > MAX_DMET_SC_FRAGMENT_ORBITALS:
@@ -658,5 +1028,6 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
 
 __all__ = [
     "DMET_SCHEMA", "MAX_DMET_AO", "MAX_DMET_IMPURITY_ORBITALS",
-    "MAX_DMET_SC_FRAGMENT_ORBITALS", "DMET_SC_TOL", "run_dmet_embedding",
+    "MAX_DMET_SC_FRAGMENT_ORBITALS", "MAX_DMET_FRAGMENTS", "MAX_DMET_MULTI_SC_PARAMS",
+    "DMET_SC_TOL", "run_dmet_embedding",
 ]

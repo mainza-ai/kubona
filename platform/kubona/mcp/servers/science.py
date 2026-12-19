@@ -533,19 +533,25 @@ def run_chemistry_qse(
 
 def run_fragment_embedding(
     problem: dict[str, Any],
-    fragment_atoms: list[int],
+    fragment_atoms: list[int] | None = None,
     solvent: str | None = None,
     embedding_scheme: str = "fragment_boys_localized",
     solver: str = "casci",
     dmet_mode: str = "",
     impurity_solver: str = "",
 ) -> dict:
-    """Fragment-localized embedding (Boys CASCI/CCSD, or opt-in one-shot/self-consistent DMET with FCI/CCSD impurity)."""
+    """Fragment-localized embedding (Boys CASCI/CCSD, opt-in DMET with FCI/CCSD impurity, or multi-fragment DMET via fragment_groups/fragments in the problem)."""
     if not isinstance(problem, dict):
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
-    if not isinstance(fragment_atoms, list) or not fragment_atoms:
-        return {"ok": False, "error_code": "bad_request", "error": "fragment_atoms must be a non-empty list"}
-    payload: dict[str, Any] = {**problem, "fragment_atoms": fragment_atoms}
+    has_groups = problem.get("fragment_groups") is not None or problem.get("fragments") is not None
+    if fragment_atoms is not None:
+        if not isinstance(fragment_atoms, list) or not fragment_atoms:
+            return {"ok": False, "error_code": "bad_request", "error": "fragment_atoms must be a non-empty list"}
+        payload: dict[str, Any] = {**problem, "fragment_atoms": fragment_atoms}
+    elif has_groups:
+        payload = {**problem}
+    else:
+        return {"ok": False, "error_code": "bad_request", "error": "fragment_atoms must be a non-empty list unless problem supplies fragment_groups/fragments"}
     if solvent:
         payload["solvent"] = solvent
     if embedding_scheme and embedding_scheme != "fragment_boys_localized":
@@ -1015,7 +1021,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_fragment_embedding,
     name="run_fragment_embedding",
-    description="Fragment-localized Boys active-space embedding CASCI (closed-shell v1, capping active dimension 64, solvent allowlist).",
+    description="Fragment-localized Boys embedding CASCI/CCSD or closed-shell one-shot/self-consistent single-/multi-fragment DMET with FCI/CCSD impurity (bounded caps; gas phase or IEF-PCM).",
 )
 mcp.add_tool(
     run_vibrational_analysis,

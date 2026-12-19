@@ -31,6 +31,9 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
     if not isinstance(spec, dict):
         return {"success": False, "kind": "embedding_offline", "error": "embedding spec must be a JSON object", "error_code": "invalid_problem"}
     scheme_req = str(spec.get("embedding_scheme") or spec.get("scheme") or "").strip().lower()
+    if spec.get("fragment_groups") is not None or spec.get("fragments") is not None:
+        from .dmet import run_dmet_embedding
+        return run_dmet_embedding(spec, store=store)
     if scheme_req in (
         "dmet", "dmet_oneshot", "dmet_fci", "dmet_oneshot_fci", "dmet_oneshot_fci_v1",
         "dmet_oneshot_ccsd", "dmet_self_consistent", "dmet_self_consistent_fci",

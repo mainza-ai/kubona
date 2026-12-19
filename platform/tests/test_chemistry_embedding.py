@@ -197,3 +197,77 @@ def test_dmet_ccsd_impurity_and_self_consistent_modes(tmp_path, monkeypatch):
     big_fragment = _water(fragment_atoms=[0], embedding_scheme="dmet_self_consistent_fci")
     out = run_fragment_embedding(big_fragment)
     assert out["success"] is False and out["error_code"] == "unsupported_active_space"
+
+
+def test_dmet_multifragment_closed_shell_one_shot_and_self_consistent(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    h2 = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.7414"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+        "fragment_groups": [[0], [1]],
+    }
+    fci = run_fragment_embedding({**h2, "embedding_scheme": "dmet", "dmet_mode": "one_shot", "impurity_solver": "fci"})
+    assert fci["success"] is True, fci
+    assert fci["n_fragments"] == 2 and fci["fragment_groups"] == [[0], [1]]
+    assert fci["embedding_scheme"] == "dmet_multifragment_one_shot_fci_v1"
+    assert fci["evidence_class"] == "dmet_multifragment_one_shot_fci"
+    assert fci["dmet"]["energy_expression"] == "democratic_interacting_bath_eq28"
+    assert len(fci["dmet"]["fragments"]) == 2
+    assert fci["total_energy_hartree"] == fci["fragment_energy_hartree"] == fci["energy"]
+    assert fci["full_system_fci_energy_hartree"] is not None
+    assert abs(fci["total_energy_hartree"] - fci["full_system_fci_energy_hartree"]) < 1e-7
+    assert fci["delta_vs_full_fci_mha"] < 1e-5
+    assert all(fr["fragment_energy_hartree"] < 0.0 for fr in fci["dmet"]["fragments"])
+    assert sum(fr["fragment_energy_hartree"] for fr in fci["dmet"]["fragments"]) + 0.7137539936876182 == pytest.approx(
+        fci["total_energy_hartree"], abs=1e-8)
+    assert fci["provenance_schema"] == "kubona.chemistry.provenance/v1"
+
+    ccsd = run_fragment_embedding({**h2, "embedding_scheme": "dmet", "dmet_mode": "one_shot", "impurity_solver": "ccsd"})
+    assert ccsd["success"] is True, ccsd
+    assert ccsd["embedding_scheme"] == "dmet_multifragment_one_shot_ccsd_v1"
+    assert ccsd["dmet"]["impurity_solver"] == "ccsd_impurity"
+    assert abs(ccsd["total_energy_hartree"] - ccsd["full_system_fci_energy_hartree"]) < 1e-6
+
+    sc = run_fragment_embedding({**h2, "embedding_scheme": "dmet", "dmet_mode": "self_consistent", "impurity_solver": "fci"})
+    assert sc["success"] is True, sc
+    assert sc["embedding_scheme"] == "dmet_multifragment_self_consistent_fci_v1"
+    assert sc["dmet"]["self_consistency"]["converged"] is True
+    assert sc["dmet"]["self_consistency"]["residual_frobenius"] <= sc["dmet"]["self_consistency"]["tolerance"]
+    assert len(sc["dmet"]["self_consistency"]["correlation_potentials_fragment_hartree"]) == 2
+    assert sc["dmet"]["self_consistency"]["n_parameters"] == 2
+    assert abs(sc["total_energy_hartree"] - sc["full_system_fci_energy_hartree"]) < 1e-7
+
+    water = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2O", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+        "fragment_groups": [[0], [1], [2]],
+    }
+    w1 = run_fragment_embedding({**water, "embedding_scheme": "dmet", "dmet_mode": "one_shot", "impurity_solver": "fci"})
+    assert w1["success"] is True, w1
+    assert w1["n_fragments"] == 3 and len(w1["dmet"]["fragments"]) == 3
+    assert w1["total_energy_hartree"] < w1["dmet"]["rhf_energy_hartree"] - 0.01
+    assert 0.0 < w1["delta_vs_full_fci_mha"] < 15.0
+    full = run_fragment_embedding({**water, "fragment_groups": [[0, 1, 2]],
+                                   "embedding_scheme": "dmet", "dmet_mode": "one_shot", "impurity_solver": "fci"})
+    assert full["success"] is True, full
+    assert full["n_fragments"] == 1
+    assert abs(full["total_energy_hartree"] - full["full_system_fci_energy_hartree"]) < 1e-5
+    full_cc = run_fragment_embedding({**water, "fragment_groups": [[0, 1, 2]],
+                                      "embedding_scheme": "dmet", "dmet_mode": "one_shot", "impurity_solver": "ccsd"})
+    assert full_cc["success"] is True, full_cc
+    assert abs(full_cc["total_energy_hartree"] - full_cc["full_system_fci_energy_hartree"]) * 1000.0 < 1.0
+
+    # Refusals fail closed: incomplete/overlapping/out-of-range partitions,
+    # malformed groups, and self-consistent per-fragment AO cap.
+    for bad_groups in ([[0], [2]], [[0, 1], [1, 2]], [[0], [3]], [], [[0], "x"]):
+        out = run_fragment_embedding({**water, "fragment_groups": bad_groups,
+                                      "embedding_scheme": "dmet"})
+        assert out["success"] is False and out["error_code"] == "invalid_problem", (bad_groups, out)
+    cap = run_fragment_embedding({**water, "embedding_scheme": "dmet",
+                                  "dmet_mode": "self_consistent", "impurity_solver": "fci"})
+    assert cap["success"] is False and cap["error_code"] == "unsupported_active_space"

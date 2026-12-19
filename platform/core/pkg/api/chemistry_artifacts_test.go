@@ -369,3 +369,25 @@ func TestChemistryPlaneWaveRouteValidatesAndForwards(t *testing.T) {
 		t.Fatalf("empty plane-wave body must 400, got %d", w.Code)
 	}
 }
+
+func TestChemistryEmbeddingAcceptsFragmentGroupsAlternative(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+	fake.runJSON = `{"success":true,"kind":"embedding_offline","total_energy_hartree":-1.137}`
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/embedding",
+		`{"system":{},"method":{},"fragment_groups":[[0],[1]]}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("embedding with fragment_groups = %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(fake.lastSpec, `"kind":"chemistry_embedding"`) || !strings.Contains(fake.lastSpec, `"fragment_groups":[[0],[1]]`) {
+		t.Fatalf("embedding groups not forwarded: %s", fake.lastSpec)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/embedding", `{"system":{},"method":{}}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("embedding without fragment selector must 400, got %d: %s", w.Code, w.Body.String())
+	}
+}

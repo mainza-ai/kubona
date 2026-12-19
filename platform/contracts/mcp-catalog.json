@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "aafa192c74706a17fa371376aa11777e754cfd7c6218006436c580c18e18a5fa",
+  "digest": "0f04231da4f6b6b8a381e04c7b98e37641558f030505e08a933e13e269e97fba",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3553,7 +3553,7 @@
     },
     {
       "name": "run_fragment_embedding",
-      "description": "Fragment-localized Boys active-space embedding CASCI (closed-shell v1, capping active dimension 64, solvent allowlist).",
+      "description": "Fragment-localized Boys embedding CASCI/CCSD or closed-shell one-shot/self-consistent single-/multi-fragment DMET with FCI/CCSD impurity (bounded caps; gas phase or IEF-PCM).",
       "inputSchema": {
         "properties": {
           "problem": {
@@ -3562,11 +3562,19 @@
             "type": "object"
           },
           "fragment_atoms": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Fragment Atoms",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fragment Atoms"
           },
           "solvent": {
             "anyOf": [
@@ -3602,15 +3610,14 @@
           }
         },
         "required": [
-          "problem",
-          "fragment_atoms"
+          "problem"
         ],
         "title": "run_fragment_embeddingArguments",
         "type": "object"
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Fragment-localized Boys active-space embedding CASCI; closed-shell v1; compared to canonical CASCI/full FCI; no DMET bath claim",
+      "trust_property": "Fragment-localized Boys embedding CASCI/CCSD or closed-shell single-/multi-fragment DMET (one-shot/self-consistent; FCI/CCSD impurity; democratic energy; bounded caps; no open-shell/PCM claim).",
       "error_codes": [
         "bad_request",
         "unauthorized",
