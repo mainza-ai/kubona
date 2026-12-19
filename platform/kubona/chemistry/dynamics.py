@@ -1,10 +1,12 @@
 """Finite-difference vibrational analysis for small molecules (C2.8, bounded).
 
-Uses exact analytic RHF/ROHF nuclear gradients evaluated by PySCF at
-displaced Cartesian geometries to build the Cartesian Hessian. Rigid-body
-translation/rotation modes are projected out before mass-weighting, then
-harmonic frequencies are reported in cm^-1. The geometry is NOT auto-relaxed:
-the input gradient norm is reported so a non-stationary input is visible.
+Uses exact analytic RHF/ROHF nuclear gradients (gas phase or IEF-PCM
+reaction-field solvation from the shared solvent allowlist) evaluated by
+PySCF at displaced Cartesian geometries to build the Cartesian Hessian.
+Rigid-body translation/rotation modes are projected out before
+mass-weighting, then harmonic frequencies are reported in cm^-1. The geometry
+is NOT auto-relaxed: the input gradient norm is reported so a non-stationary
+input is visible.
 
 Caps: 2-3 atoms, allowlisted basis, charge in [-2,2], spin in [0,4]. This is
 a harmonic, single-reference Born-Oppenheimer model in the stated basis, not
@@ -16,6 +18,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .challenger import resolve_solvent
 from .constants import MOLECULAR_BASIS_ALLOWLIST_V1
 from .geometry import atom_from_problem
 from .problem import ProblemValidationError, require_supported_problem
@@ -97,8 +100,8 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
             raise ProblemValidationError("unsupported_input", "vibrational analysis supports charge in [-2,2]")
         if not (0 <= spin <= 4):
             raise ProblemValidationError("unsupported_input", "vibrational analysis supports spin in [0,4]")
-        if norm["method"].get("solvent") is not None:
-            raise ProblemValidationError("unsupported_input", "vibrational analysis currently supports gas-phase models only; solvent/PCM Hessians are not implemented")
+        raw_solvent = spec.get("solvent") if spec.get("solvent") is not None else norm["method"].get("solvent")
+        solvent = resolve_solvent(raw_solvent)
         _, atom = atom_from_problem(norm)
     except ProblemValidationError as exc:
         return {"success": False, "kind": "vibrational_analysis", "error": str(exc), "error_code": exc.code}
@@ -134,17 +137,20 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
         )
 
     def scf_and_gradient(coords_ang: np.ndarray) -> tuple[float, np.ndarray]:
-        from pyscf import gto, grad, scf
+        from pyscf import gto, scf
 
         m = gto.M(atom=encode(coords_ang), basis=basis, charge=charge, spin=spin, verbose=0)
         mf = scf.RHF(m) if spin == 0 else scf.ROHF(m)
+        if solvent is not None:
+            mf = mf.PCM()
+            mf.with_solvent.method = str(solvent.get("pcm_method") or "IEF-PCM")
+            mf.with_solvent.eps = float(solvent["eps"])
         mf.conv_tol = 1e-10
         mf.max_cycle = 200
         mf.kernel()
         if not mf.converged:
             raise RuntimeError("SCF did not converge")
-        g_cls = grad.RHF if spin == 0 else grad.ROHF
-        g_ang = np.asarray(g_cls(mf).kernel(), dtype=float) * (1.0 / 0.529177210903)  # Ha / Angstrom
+        g_ang = np.asarray(mf.nuc_grad_method().kernel(), dtype=float) * (1.0 / 0.529177210903)  # Ha / Angstrom
         if not np.all(np.isfinite(g_ang)):
             raise RuntimeError("non-finite nuclear gradient")
         return float(mf.e_tot), g_ang.reshape(-1)
@@ -223,6 +229,9 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
         "nuclear_repulsion_energy_hartree": float(mol0.energy_nuc()),
         "electronic_energy_hartree": float(e0),
         "total_energy_hartree": float(e0),
+        "environment_model": ("IEF-PCM" if solvent else "gas_phase"),
+        "solvent": solvent["name"] if solvent else None,
+        "solvent_eps": float(solvent["eps"]) if solvent else None,
         "gradient_norm_hartree_per_angstrom": float(np.linalg.norm(grad0)),
         "max_gradient_hartree_per_angstrom": max_grad,
         "stationary_geometry": bool(max_grad <= 1e-3),
@@ -231,15 +240,23 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
         "real_frequencies_cm1": real_freqs,
         "imaginary_frequencies_cm1": imag_freqs,
         "modes": modes,
-        "method": f"Harmonic finite-difference RHF/ROHF/{basis} analytic-gradient Hessian",
+        "method": (
+            f"Harmonic finite-difference RHF/ROHF/{basis} analytic-gradient Hessian"
+            + (f" in IEF-PCM ({solvent['name']}, eps={float(solvent['eps']):g})" if solvent else " (gas phase)")
+        ),
         "measured": False,
         "hardware": False,
         "claimable": False,
         "evidence_class": "vibrational_harmonic_finite_difference",
         "limitations": (
             "Harmonic single-reference RHF/ROHF finite-difference Hessian in the stated basis for 2-3 atoms; "
-            "input geometry is not relaxed (see gradient norm); no anharmonicity, solvent, or quantum dynamics. "
-            "Frequencies in cm^-1 are model harmonic values, not an experimental spectrum or hardware result."
+            "input geometry is not relaxed (see gradient norm); no anharmonicity or quantum dynamics. "
+            + (
+                "IEF-PCM is an implicit equilibrium reaction-field continuum with the stated static dielectric "
+                "constant (no explicit solvent molecules or dynamics). "
+                if solvent else "Gas-phase model only. "
+            )
+            + "Frequencies in cm^-1 are model harmonic values, not an experimental spectrum or hardware result."
         ),
         "execution_time_ms": 0.0,
         "error_message": "",
@@ -251,6 +268,9 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
                 "frequencies_cm1": out["frequencies_cm1"],
                 "gradient_norm_hartree_per_angstrom": out["gradient_norm_hartree_per_angstrom"],
                 "displacement_angstrom": disp_ang,
+                "environment_model": out["environment_model"],
+                "solvent": out["solvent"],
+                "solvent_eps": out["solvent_eps"],
             }},
         )
     except Exception as exc:  # noqa: BLE001
@@ -279,7 +299,8 @@ def run_aimd(
 ) -> dict[str, Any]:
     """Bounded Born-Oppenheimer NVE AIMD using analytic RHF/ROHF gradients.
 
-    Velocity-Verlet integration in atomic units over 2-3 atoms. Initial
+    Velocity-Verlet integration in atomic units over 2-3 atoms, gas phase or
+    IEF-PCM reaction-field solvation from the shared solvent allowlist. Initial
     velocities are Maxwell-Boltzmann samples (deterministic seed, COM removed);
     each step runs a converged SCF and analytic nuclear gradient. No thermostat,
     no nuclear quantum sampling, no excited-state/nonadiabatic dynamics, and no
@@ -301,11 +322,8 @@ def run_aimd(
             raise ProblemValidationError("unsupported_input", "AIMD supports charge in [-2,2]")
         if not (0 <= spin <= 4):
             raise ProblemValidationError("unsupported_input", "AIMD supports spin in [0,4]")
-        if norm["method"].get("solvent") is not None:
-            raise ProblemValidationError(
-                "unsupported_input",
-                "AIMD currently supports gas-phase models only; solvent/PCM gradients are not implemented",
-            )
+        raw_solvent = spec.get("solvent") if spec.get("solvent") is not None else norm["method"].get("solvent")
+        solvent = resolve_solvent(raw_solvent)
         _, atom = atom_from_problem(norm)
     except ProblemValidationError as exc:
         return {"success": False, "kind": "chemistry_aimd", "error": str(exc), "error_code": exc.code}
@@ -331,7 +349,7 @@ def run_aimd(
 
     try:
         import numpy as np
-        from pyscf import gto, grad, scf
+        from pyscf import gto, scf
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "chemistry_aimd",
                 "error": f"AIMD dependencies unavailable: {type(exc).__name__}: {exc}",
@@ -365,13 +383,16 @@ def run_aimd(
     def scf_energy_gradient(coords_ang: np.ndarray) -> tuple[float, np.ndarray, bool]:
         m = gto.M(atom=encode(coords_ang), basis=basis, charge=charge, spin=spin, verbose=0)
         mf = scf.RHF(m) if spin == 0 else scf.ROHF(m)
+        if solvent is not None:
+            mf = mf.PCM()
+            mf.with_solvent.method = str(solvent.get("pcm_method") or "IEF-PCM")
+            mf.with_solvent.eps = float(solvent["eps"])
         mf.conv_tol = 1e-10
         mf.max_cycle = 200
         mf.kernel()
         if not mf.converged:
             return float("nan"), np.full((len(symbols), 3), float("nan")), False
-        g_cls = grad.RHF if spin == 0 else grad.ROHF
-        g_ha_bohr = np.asarray(g_cls(mf).kernel(), dtype=float).reshape(len(symbols), 3)
+        g_ha_bohr = np.asarray(mf.nuc_grad_method().kernel(), dtype=float).reshape(len(symbols), 3)
         if not np.all(np.isfinite(g_ha_bohr)):
             return float("nan"), g_ha_bohr, False
         return float(mf.e_tot), g_ha_bohr, True
@@ -455,7 +476,13 @@ def run_aimd(
         "n_atoms": len(symbols),
         "symbols": symbols,
         "masses_amu": [round(float(x), 8) for x in masses_amu],
-        "method": f"Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, velocity Verlet, {basis})",
+        "environment_model": ("IEF-PCM" if solvent else "gas_phase"),
+        "solvent": solvent["name"] if solvent else None,
+        "solvent_eps": float(solvent["eps"]) if solvent else None,
+        "method": (
+            f"Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, velocity Verlet, {basis}"
+            + (f", IEF-PCM {solvent['name']} eps={float(solvent['eps']):g})" if solvent else ", gas phase)")
+        ),
         "integrator": "velocity_verlet_nve",
         "timestep_fs": float(dt_fs),
         "steps": int(steps),
@@ -477,10 +504,15 @@ def run_aimd(
         "claimable": False,
         "evidence_class": "born_oppenheimer_aimd_rhf_gradients",
         "limitations": (
-            "Bounded gas-phase Born-Oppenheimer NVE AIMD (2-3 atoms, <=16 steps) with classical "
+            "Bounded Born-Oppenheimer NVE AIMD (2-3 atoms, <=16 steps) with classical "
             "Maxwell-Boltzmann initial velocities and analytic RHF/ROHF gradients; no thermostat, "
-            "nuclear quantum/SQD sampling, solvent/PCM, excited-state/nonadiabatic dynamics, or "
-            "auto-relaxation. Energy drift is reported, not assumed zero."
+            "nuclear quantum/SQD sampling, excited-state/nonadiabatic dynamics, or auto-relaxation. "
+            + (
+                "IEF-PCM is an implicit equilibrium reaction-field continuum with the stated static "
+                "dielectric constant (no explicit solvent molecules/dynamics). "
+                if solvent else "Gas-phase model only. "
+            )
+            + "Energy drift is reported, not assumed zero."
         ),
         "execution_time_ms": (_time.perf_counter() - t0) * 1000.0,
         "error_message": "",
@@ -492,6 +524,8 @@ def run_aimd(
                 "n_atoms": len(symbols), "integrator": "velocity_verlet_nve",
                 "timestep_fs": float(dt_fs), "steps": int(steps),
                 "temperature_target_kelvin": float(temp_k), "seed": int(seed),
+                "environment_model": out["environment_model"],
+                "solvent": out["solvent"], "solvent_eps": out["solvent_eps"],
                 "initial_geometry_angstrom": out["initial_geometry_angstrom"],
                 "final_geometry_angstrom": out["final_geometry_angstrom"],
                 "total_energy_initial_hartree": float(total0),

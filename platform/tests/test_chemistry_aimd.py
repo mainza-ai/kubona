@@ -58,7 +58,7 @@ def test_aimd_h2_runs_conservative_velocity_verlet_with_provenance(tmp_path, mon
     assert res2["total_energy_initial_hartree"] == res["total_energy_initial_hartree"]
 
 
-def test_aimd_refuses_bounds_and_solvent(tmp_path, monkeypatch):
+def test_aimd_refuses_bounds_and_invalid_solvent(tmp_path, monkeypatch):
     monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
     spec = _h2_spec()
     assert run_aimd(spec, steps=1)["error_code"] == "invalid_problem"
@@ -68,9 +68,9 @@ def test_aimd_refuses_bounds_and_solvent(tmp_path, monkeypatch):
     assert run_aimd(spec, temperature_k=-1.0)["error_code"] == "invalid_problem"
     assert run_aimd(spec, temperature_k=2000.0)["error_code"] == "invalid_problem"
     solv = _h2_spec()
-    solv["method"]["solvent"] = "water"
+    solv["method"]["solvent"] = "unobtainium"
     out = run_aimd(solv)
-    assert out["success"] is False and out["error_code"] in ("unsupported_input", "invalid_problem")
+    assert out["success"] is False and out["error_code"] == "unsupported_input"
     four = {
         "schema": "kubona.chemistry.problem/v1",
         "system": {"formula": "H4", "charge": 0, "spin": 0,
@@ -78,3 +78,38 @@ def test_aimd_refuses_bounds_and_solvent(tmp_path, monkeypatch):
         "method": {"driver": "vqe", "basis": "sto-3g"},
     }
     assert run_aimd(four)["error_code"] == "unsupported_input"
+
+
+def _water_spec():
+    return {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2O", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+    }
+
+
+def test_aimd_ief_pcm_water_conserves_energy_against_gas_phase(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    gas = run_aimd(_water_spec(), steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
+    aqueous_spec = _water_spec()
+    aqueous_spec["method"]["solvent"] = "water"
+    aqueous = run_aimd(aqueous_spec, steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
+    assert gas["success"] is True and aqueous["success"] is True, (gas, aqueous)
+    assert gas["environment_model"] == "gas_phase" and gas["solvent"] is None
+    assert aqueous["environment_model"] == "IEF-PCM"
+    assert aqueous["solvent"] == "water" and aqueous["solvent_eps"] == pytest.approx(78.3553)
+    assert "IEF-PCM" in aqueous["method"] and "IEF-PCM" in aqueous["limitations"]
+    assert len(aqueous["trajectory"]) == 3
+    assert aqueous["total_energy_initial_hartree"] < gas["total_energy_initial_hartree"] - 1e-4
+    # Velocity-Verlet on the PCM gradient conserves the total energy over 0.5 fs.
+    assert abs(aqueous["total_energy_drift_mha"]) < 5.0
+    for row in aqueous["trajectory"]:
+        assert math.isfinite(row["potential_energy_hartree"])
+        assert math.isfinite(row["total_energy_hartree"])
+    assert aqueous["provenance"]["normalized_method"]["basis"] == "sto-3g"
+    assert aqueous["measured"] is False and aqueous["hardware"] is False and aqueous["claimable"] is False
+    # Deterministic repeat for the same seed/geometry.
+    repeat = run_aimd(aqueous_spec, steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
+    assert repeat["success"] is True and repeat["trajectory"] == aqueous["trajectory"]

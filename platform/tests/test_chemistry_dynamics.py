@@ -68,7 +68,52 @@ def test_vibrational_refusals_are_explicit():
         "method": {"driver": "rhf", "basis": "sto-3g"},
     })
     assert too_many["success"] is False and too_many["error_code"] == "unsupported_input"
-    solvent = run_vibrational_analysis(_h2(method={"driver": "rhf", "basis": "sto-3g", "solvent": "water"}))
-    assert solvent["success"] is False and solvent["error_code"] == "unsupported_input"
+    bad_solvent = run_vibrational_analysis(_h2(method={"driver": "rhf", "basis": "sto-3g", "solvent": "unobtainium"}))
+    assert bad_solvent["success"] is False and bad_solvent["error_code"] == "unsupported_input"
+    bad_eps = run_vibrational_analysis(_h2(
+        method={"driver": "rhf", "basis": "sto-3g", "solvent": {"eps": 1.0}}))
+    assert bad_eps["success"] is False and bad_eps["error_code"] == "unsupported_input"
     bad_basis = run_vibrational_analysis(_h2(method={"driver": "rhf", "basis": "made-up"}))
     assert bad_basis["success"] is False and bad_basis["error_code"] == "unsupported_basis"
+
+
+def _water_spec(**extra):
+    spec = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2O", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+    }
+    spec.update(extra)
+    return spec
+
+
+def test_vibrational_analysis_ief_pcm_water_and_custom_solvent():
+    pytest.importorskip("pyscf")
+    gas = run_vibrational_analysis(_water_spec(), displacement_angstrom=0.005)
+    aqueous = run_vibrational_analysis(
+        _water_spec(method={"driver": "rhf", "basis": "sto-3g", "solvent": "water"}),
+        displacement_angstrom=0.005,
+    )
+    assert gas["success"] is True and aqueous["success"] is True, (gas, aqueous)
+    assert gas["environment_model"] == "gas_phase" and gas["solvent"] is None and gas["solvent_eps"] is None
+    assert aqueous["environment_model"] == "IEF-PCM"
+    assert aqueous["solvent"] == "water" and aqueous["solvent_eps"] == pytest.approx(78.3553)
+    assert "IEF-PCM" in aqueous["method"] and "water" in aqueous["method"]
+    assert "IEF-PCM" in aqueous["limitations"]
+    # Reaction-field solvation stabilizes the polar solute at the same geometry.
+    assert aqueous["total_energy_hartree"] < gas["total_energy_hartree"] - 1e-4
+    assert len(aqueous["frequencies_cm1"]) == 3
+    assert all(w == w and abs(w) < 1e9 for w in aqueous["frequencies_cm1"])
+    assert aqueous["frequencies_cm1"] != gas["frequencies_cm1"]
+    assert aqueous["provenance"]["normalized_method"]["basis"] == "sto-3g"
+    assert aqueous["measured"] is False and aqueous["hardware"] is False and aqueous["claimable"] is False
+    # Explicit custom dielectric constant follows the same shared solvent contract.
+    custom = run_vibrational_analysis(_water_spec(
+        method={"driver": "rhf", "basis": "sto-3g", "solvent": {"eps": 2.0}}),
+        displacement_angstrom=0.005,
+    )
+    assert custom["success"] is True
+    assert custom["environment_model"] == "IEF-PCM"
+    assert custom["solvent"] == "custom" and custom["solvent_eps"] == 2.0
+    assert aqueous["total_energy_hartree"] < custom["total_energy_hartree"] < gas["total_energy_hartree"]

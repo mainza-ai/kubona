@@ -8422,3 +8422,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Added manuscript `signoff` and `deposit` to `LONG_TIMEOUT_PATH_RE` (240 s) so signoff, which re-runs citation verification against the live literature resolver, cannot be aborted by the 15 s default transport timeout (previously surfaced as a `signal timed out` alert and no `/signoff` response). Added a `apiTransport` regression test pinning build/verify/signoff/deposit to `API_LONG_TIMEOUT_MS` and ordinary routes to `API_TIMEOUT_MS`.
 
+## [2026-12-19] decision | IEF-PCM vibrational analysis and AIMD via shared solvent allowlist
+
+- Extended `kubona/chemistry/dynamics.py` so harmonic finite-difference vibrational analysis and Born-Oppenheimer NVE AIMD accept the shared IEF-PCM solvent allowlist/custom dielectric contract (`environment_model`, `solvent`, `solvent_eps`, provenance payloads) and use PySCF analytic PCM RHF/ROHF gradients. H2O/STO-3G tests verify aqueous stabilization, frequency shifts, custom `eps`, invalid-solvent refusal, deterministic PCM AIMD trajectory and total-energy drift under 5 mHa over 0.5 fs; no explicit solvent molecules or nuclear quantum/nonadiabatic claim.
+

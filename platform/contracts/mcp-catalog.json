@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "7f98f3ddc9d3d514fc6763ae8fa8aba21f51b6897cbccb7ba88bb79df4a3cc74",
+  "digest": "e09e7c50b4658482495ab52ab08a564b50fc6b1abc3efae7c39d71490009ebae",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3086,7 +3086,7 @@
     },
     {
       "name": "run_chemistry_aimd",
-      "description": "Bounded gas-phase Born-Oppenheimer NVE AIMD with analytic RHF gradients (2-3 atoms, <=16 steps; classical simulation only).",
+      "description": "Bounded Born-Oppenheimer NVE AIMD with analytic RHF/ROHF gradients (gas phase or IEF-PCM solvent, 2-3 atoms, <=16 steps; classical simulation only).",
       "inputSchema": {
         "properties": {
           "problem": {
@@ -3773,7 +3773,7 @@
     },
     {
       "name": "run_vibrational_analysis",
-      "description": "Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase, model frequencies in cm^-1).",
+      "description": "Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase or IEF-PCM solvent, model frequencies in cm^-1).",
       "inputSchema": {
         "properties": {
           "problem": {

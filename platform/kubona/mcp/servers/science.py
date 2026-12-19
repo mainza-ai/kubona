@@ -994,7 +994,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_vibrational_analysis,
     name="run_vibrational_analysis",
-    description="Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase, model frequencies in cm^-1).",
+    description="Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase or IEF-PCM solvent, model frequencies in cm^-1).",
 )
 mcp.add_tool(
     run_chem_bio_lead,
@@ -1049,7 +1049,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_aimd,
     name="run_chemistry_aimd",
-    description="Bounded gas-phase Born-Oppenheimer NVE AIMD with analytic RHF gradients (2-3 atoms, <=16 steps; classical simulation only).",
+    description="Bounded Born-Oppenheimer NVE AIMD with analytic RHF/ROHF gradients (gas phase or IEF-PCM solvent, 2-3 atoms, <=16 steps; classical simulation only).",
 )
 mcp.add_tool(
     run_chemistry_pbc_dft,
