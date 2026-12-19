@@ -297,6 +297,233 @@ export function formatMha(value: number | null): string {
   return value === null ? '—' : `${formatDecimal(value, 3)} mHa`;
 }
 
+// ---------------------------------------------------------------------------
+// 3D geometry/orbital view pure helpers (real coordinates/amplitudes only)
+// ---------------------------------------------------------------------------
+
+export interface ViewAngles { yawDeg: number; pitchDeg: number; }
+export interface ProjectedAtom extends GeometryPoint { sx: number; sy: number; depth: number; radius: number; }
+export interface ProjectedBond { a: number; b: number; x1: number; y1: number; x2: number; y2: number; depth: number; }
+export interface ProjectedMolecularGeometry {
+  atoms: ProjectedAtom[];
+  bonds: ProjectedBond[];
+  truncated: boolean;
+  totalAtoms: number;
+}
+
+const COVALENT_RADII: Record<string, number> = {
+  H: 0.31, He: 0.28, Li: 1.28, Be: 0.96, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57, Ne: 0.58,
+  Na: 1.66, Mg: 1.41, Al: 1.21, Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, Ar: 1.06,
+  K: 2.03, Ca: 1.76, Br: 1.20, I: 1.39,
+};
+const ATOM_RADIUS: Record<string, number> = { H: 4.2, He: 4.0, Li: 7.5, Be: 6.2, B: 6.4, C: 6.8, N: 6.5, O: 6.6, F: 6.2, Na: 8.5, Mg: 8.0, Si: 7.8, P: 7.6, S: 7.6, Cl: 7.4, Br: 8.4, I: 9.0 };
+
+export function project3DPoint(x: number, y: number, z: number, angles: ViewAngles): { x: number; y: number; depth: number } {
+  const yaw = (angles.yawDeg * Math.PI) / 180;
+  const pitch = (angles.pitchDeg * Math.PI) / 180;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const x1 = x * cy + z * sy;
+  const z1 = -x * sy + z * cy;
+  const y2 = y * cp - z1 * sp;
+  const z2 = y * sp + z1 * cp;
+  return { x: x1, y: -y2, depth: z2 };
+}
+
+/** Project real parsed geometry points into an SVG viewport without inventing coordinates. */
+export function projectMolecularGeometry(
+  points: GeometryPoint[],
+  angles: ViewAngles,
+  width = 260,
+  height = 220,
+  margin = 28,
+): ProjectedMolecularGeometry {
+  const all = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z));
+  const shown = all.slice(0, 32);
+  if (shown.length === 0) return { atoms: [], bonds: [], truncated: false, totalAtoms: all.length };
+  const cx = shown.reduce((s, p) => s + p.x, 0) / shown.length;
+  const cy = shown.reduce((s, p) => s + p.y, 0) / shown.length;
+  const cz = shown.reduce((s, p) => s + p.z, 0) / shown.length;
+  const rotated = shown.map((p) => {
+    const r = project3DPoint(p.x - cx, p.y - cy, p.z - cz, angles);
+    return { p, ...r };
+  });
+  const xs = rotated.map((r) => r.x);
+  const ys = rotated.map((r) => r.y);
+  const spanX = Math.max(1e-6, Math.max(...xs) - Math.min(...xs));
+  const spanY = Math.max(1e-6, Math.max(...ys) - Math.min(...ys));
+  const scale = Math.min((width - 2 * margin) / spanX, (height - 2 * margin) / spanY);
+  const midX = (Math.max(...xs) + Math.min(...xs)) / 2;
+  const midY = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const atoms: ProjectedAtom[] = rotated.map((r) => ({
+    ...r.p,
+    sx: width / 2 + (r.x - midX) * scale,
+    sy: height / 2 + (r.y - midY) * scale,
+    depth: r.depth,
+    radius: ATOM_RADIUS[r.p.symbol] ?? 6.0,
+  }));
+  const bonds: ProjectedBond[] = [];
+  const maxBonds = 64;
+  for (let i = 0; i < atoms.length && bonds.length < maxBonds; i += 1) {
+    for (let j = i + 1; j < atoms.length && bonds.length < maxBonds; j += 1) {
+      const d = Math.hypot(atoms[i].x - atoms[j].x, atoms[i].y - atoms[j].y, atoms[i].z - atoms[j].z);
+      const r1 = COVALENT_RADII[atoms[i].symbol] ?? 0.8;
+      const r2 = COVALENT_RADII[atoms[j].symbol] ?? 0.8;
+      const cutoff = 1.25 * (r1 + r2);
+      if (d > 0.1 && d <= cutoff) {
+        bonds.push({
+          a: i, b: j,
+          x1: atoms[i].sx, y1: atoms[i].sy, x2: atoms[j].sx, y2: atoms[j].sy,
+          depth: (atoms[i].depth + atoms[j].depth) / 2,
+        });
+      }
+    }
+  }
+  bonds.sort((a, b) => a.depth - b.depth);
+  return { atoms, bonds, truncated: all.length > shown.length, totalAtoms: all.length };
+}
+
+export interface ParsedOrbitalView {
+  orbitalIndex: number;
+  orbitalEnergyHartree: number;
+  orbitalOccupation: number;
+  occupied: boolean;
+  gridShape: [number, number, number];
+  originAngstrom: [number, number, number];
+  spacingAngstrom: [number, number, number];
+  maxAbsAmplitude: number;
+  valuesNormalized: number[];
+}
+
+function finiteVec3(value: unknown): value is [number, number, number] {
+  return Array.isArray(value) && value.length === 3 && value.every((v) => typeof v === 'number' && Number.isFinite(v));
+}
+
+/** Fail-closed validation of the backend orbital grid payload. */
+export function parseOrbitalView(payload: unknown): ParsedOrbitalView | null {
+  const rec = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
+  if (!rec || rec.normalized_by_max_abs !== true) return null;
+  if (typeof rec.orbital_index !== 'number' || !Number.isInteger(rec.orbital_index) || rec.orbital_index < 0) return null;
+  if (typeof rec.orbital_energy_hartree !== 'number' || !Number.isFinite(rec.orbital_energy_hartree)) return null;
+  if (typeof rec.orbital_occupation !== 'number' || !Number.isFinite(rec.orbital_occupation) || rec.orbital_occupation < 0) return null;
+  if (typeof rec.max_abs_amplitude !== 'number' || !Number.isFinite(rec.max_abs_amplitude) || rec.max_abs_amplitude <= 0) return null;
+  if (!finiteVec3(rec.origin_angstrom) || !finiteVec3(rec.spacing_angstrom)) return null;
+  if (rec.spacing_angstrom.some((v) => !(v > 0))) return null;
+  const shape = rec.grid_shape;
+  if (!Array.isArray(shape) || shape.length !== 3 || shape.some((v) => typeof v !== 'number' || !Number.isInteger(v) || v < 2 || v > 15)) return null;
+  const [nx, ny, nz] = shape as [number, number, number];
+  const expected = nx * ny * nz;
+  if (expected > 2197) return null;
+  const vals = rec.values_normalized;
+  if (!Array.isArray(vals) || vals.length !== expected) return null;
+  let maxAbs = 0;
+  for (const v of vals) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < -1.000001 || v > 1.000001) return null;
+    maxAbs = Math.max(maxAbs, Math.abs(v));
+  }
+  if (maxAbs <= 0 || Math.abs(maxAbs - 1) > 1e-4) return null;
+  return {
+    orbitalIndex: rec.orbital_index,
+    orbitalEnergyHartree: rec.orbital_energy_hartree,
+    orbitalOccupation: rec.orbital_occupation,
+    occupied: rec.occupied === true,
+    gridShape: [nx, ny, nz],
+    originAngstrom: rec.origin_angstrom,
+    spacingAngstrom: rec.spacing_angstrom,
+    maxAbsAmplitude: rec.max_abs_amplitude,
+    valuesNormalized: vals as number[],
+  };
+}
+
+export interface OrbitalCloudPoint { x: number; y: number; z: number; value: number; }
+/** Select the strongest real orbital-grid points for an SVG point-cloud rendering. */
+export function orbitalCloudPoints(view: ParsedOrbitalView, limit = 96, minAbs = 0.05): OrbitalCloudPoint[] {
+  const [ny, nz] = [view.gridShape[1], view.gridShape[2]];
+  const picked: Array<{ i: number; v: number }> = [];
+  for (let i = 0; i < view.valuesNormalized.length; i += 1) {
+    const v = view.valuesNormalized[i];
+    if (Math.abs(v) >= minAbs) picked.push({ i, v });
+  }
+  picked.sort((a, b) => Math.abs(b.v) - Math.abs(a.v) || a.i - b.i);
+  return picked.slice(0, Math.max(1, Math.min(limit, 256))).map(({ i, v }) => {
+    const ix = Math.floor(i / (ny * nz));
+    const rem = i % (ny * nz);
+    const iy = Math.floor(rem / nz);
+    const iz = rem % nz;
+    return {
+      x: view.originAngstrom[0] + ix * view.spacingAngstrom[0],
+      y: view.originAngstrom[1] + iy * view.spacingAngstrom[1],
+      z: view.originAngstrom[2] + iz * view.spacingAngstrom[2],
+      value: v,
+    };
+  });
+}
+
+export interface OrbitalEnergyLevel { index: number; energyHartree: number; occupation: number; occupied: boolean; }
+/** Parse real canonical orbital energies/occupations from active-space diagnostics. */
+export function orbitalEnergyLevels(diagnostics: unknown): OrbitalEnergyLevel[] {
+  const rec = diagnostics && typeof diagnostics === 'object' && !Array.isArray(diagnostics) ? diagnostics as Record<string, unknown> : null;
+  if (!rec) return [];
+  const energies = rec.orbital_energies_hartree;
+  const occ = rec.orbital_occupations;
+  if (!Array.isArray(energies) || !Array.isArray(occ) || energies.length !== occ.length || energies.length === 0 || energies.length > 64) return [];
+  const nOcc = typeof rec.n_occupied_spatial_orbitals === 'number' ? rec.n_occupied_spatial_orbitals : 0;
+  const levels: OrbitalEnergyLevel[] = [];
+  for (let i = 0; i < energies.length; i += 1) {
+    const e = energies[i], o = occ[i];
+    if (typeof e !== 'number' || !Number.isFinite(e) || typeof o !== 'number' || !Number.isFinite(o) || o < 0 || o > 2.000001) return [];
+    levels.push({ index: i, energyHartree: e, occupation: o, occupied: o > 0.5 || (o === 0 && i < nOcc) });
+  }
+  return levels;
+}
+
+export interface ProjectedCloudPoint { sx: number; sy: number; depth: number; radius: number; value: number; }
+/** Project real orbital-grid cloud points into the same SVG viewport style. */
+export function projectOrbitalCloud3D(
+  points: OrbitalCloudPoint[],
+  angles: ViewAngles,
+  width = 260,
+  height = 220,
+  margin = 24,
+): ProjectedCloudPoint[] {
+  if (points.length === 0) return [];
+  const rotated = points.map((p) => ({ ...p, ...project3DPoint(p.x, p.y, p.z, angles) }));
+  const xs = rotated.map((r) => r.x);
+  const ys = rotated.map((r) => r.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const spanX = Math.max(1e-6, maxX - minX), spanY = Math.max(1e-6, maxY - minY);
+  const scale = Math.min((width - 2 * margin) / spanX, (height - 2 * margin) / spanY);
+  const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+  return rotated.map((r) => ({
+    sx: width / 2 + (r.x - midX) * scale,
+    sy: height / 2 + (r.y - midY) * scale,
+    depth: r.depth,
+    radius: 1.6 + 4.4 * Math.abs(r.value),
+    value: r.value,
+  }));
+}
+
+export interface EnergyLadderPoint { index: number; energyHartree: number; occupation: number; occupied: boolean; x: number; y: number; highlight: boolean; }
+export function orbitalEnergyLadder(
+  levels: OrbitalEnergyLevel[],
+  highlightIndex: number | null,
+  width = 260,
+  height = 140,
+  margin = 18,
+): { points: EnergyLadderPoint[]; minHartree: number; maxHartree: number } | null {
+  if (levels.length === 0) return null;
+  const energies = levels.map((l) => l.energyHartree);
+  const minHartree = Math.min(...energies), maxHartree = Math.max(...energies);
+  const span = Math.max(1e-6, maxHartree - minHartree);
+  const points = levels.map((l) => ({
+    index: l.index, energyHartree: l.energyHartree, occupation: l.occupation, occupied: l.occupied,
+    x: width / 2,
+    y: height - margin - ((l.energyHartree - minHartree) / span) * (height - 2 * margin),
+    highlight: highlightIndex !== null && l.index === highlightIndex,
+  }));
+  return { points, minHartree, maxHartree };
+}
+
 
 export interface GeometryPoint { symbol: string; x: number; y: number; z: number; }
 

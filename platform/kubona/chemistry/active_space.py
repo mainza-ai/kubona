@@ -9,6 +9,7 @@ no candidate is silently substituted for a caller-supplied active space.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 import json
 
@@ -349,6 +350,94 @@ def _casscf_candidate(
         return None, {"available": False, "reason": f"CASSCF diagnostic failed: {type(exc).__name__}: {exc}"}
 
 
+def _orbital_grid_view(
+    mf: Any,
+    mol: Any,
+    norb: int,
+    n_occ_orb: int,
+    *,
+    orbital_index_raw: Any,
+    grid_dim_raw: Any,
+    spin: int,
+    basis: str,
+) -> dict[str, Any]:
+    """Evaluate a real canonical MO on a bounded Cartesian grid for 3D visualization.
+
+    Uses PySCF GTO evaluation at grid points around the molecular bounding box
+    (margin 2.0 Angstrom) in Bohr coordinates. Values are returned normalized
+    by their measured max |psi| (never synthetic); metadata preserves the
+    normalization factor, orbital energy/occupation and exact grid geometry.
+    """
+    import numpy as np
+    from .units import ANGSTROM_TO_BOHR
+
+    if grid_dim_raw is None:
+        grid_dim = 9
+    elif isinstance(grid_dim_raw, bool) or not isinstance(grid_dim_raw, int) or not (5 <= grid_dim_raw <= 11):
+        raise ProblemValidationError("invalid_problem", "orbital_grid_dim must be an integer in [5,11]")
+    else:
+        grid_dim = int(grid_dim_raw)
+    if orbital_index_raw is None:
+        idx = max(0, min(norb - 1, n_occ_orb - 1))
+    elif isinstance(orbital_index_raw, bool) or not isinstance(orbital_index_raw, int) or not (0 <= orbital_index_raw < norb):
+        raise ProblemValidationError("invalid_problem", f"orbital_index must be an integer in [0,{norb - 1}]")
+    else:
+        idx = int(orbital_index_raw)
+    coords_ang = np.asarray(mol.atom_coords(unit="Angstrom"), dtype=float)
+    if coords_ang.ndim != 2 or coords_ang.shape[1] != 3 or coords_ang.shape[0] == 0 or not np.all(np.isfinite(coords_ang)):
+        raise RuntimeError("molecular coordinates for orbital grid are invalid")
+    margin_ang = 2.0
+    lo = np.min(coords_ang, axis=0) - margin_ang
+    hi = np.max(coords_ang, axis=0) + margin_ang
+    for axis in range(3):
+        if float(hi[axis] - lo[axis]) < 1e-3:
+            lo[axis] -= 0.5
+            hi[axis] += 0.5
+    axes = [np.linspace(float(lo[i]), float(hi[i]), grid_dim) for i in range(3)]
+    X, Y, Z = np.meshgrid(axes[0], axes[1], axes[2], indexing="ij")
+    coords_ang_grid = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
+    coords_bohr = coords_ang_grid * float(ANGSTROM_TO_BOHR)
+    ao = np.asarray(mol.eval_gto("GTOval_sph", coords_bohr), dtype=float)
+    mo_coeff_raw = np.asarray(mf.mo_coeff)
+    if mo_coeff_raw.ndim != 2 or mo_coeff_raw.shape[0] != ao.shape[1] or mo_coeff_raw.shape[1] <= idx:
+        raise RuntimeError("MO coefficient matrix is incompatible with the AO grid")
+    coeff = mo_coeff_raw[:, idx]
+    vals = ao @ coeff
+    if np.iscomplexobj(vals):
+        if float(np.max(np.abs(np.imag(vals)))) > 1e-8:
+            raise RuntimeError("orbital grid evaluation produced unexpected imaginary amplitudes")
+        vals = np.real(vals)
+    vals = np.asarray(vals, dtype=float)
+    max_abs = float(np.max(np.abs(vals)))
+    if not math.isfinite(max_abs) or max_abs <= 1e-15:
+        raise ProblemValidationError("invalid_problem", "orbital grid amplitude is zero; choose another orbital or grid")
+    mo_energy = np.asarray(mf.mo_energy, dtype=float).reshape(-1)
+    mo_occ = np.asarray(mf.mo_occ, dtype=float).reshape(-1)
+    energy = float(mo_energy[idx])
+    occ_val = float(mo_occ[idx])
+    return {
+        "orbital_index": int(idx),
+        "orbital_energy_hartree": energy,
+        "orbital_occupation": occ_val,
+        "occupied": bool(occ_val > 0.5),
+        "spin": int(spin),
+        "basis": basis,
+        "grid_shape": [int(grid_dim), int(grid_dim), int(grid_dim)],
+        "grid_points": int(vals.size),
+        "origin_angstrom": [float(lo[0]), float(lo[1]), float(lo[2])],
+        "upper_angstrom": [float(hi[0]), float(hi[1]), float(hi[2])],
+        "spacing_angstrom": [
+            float((hi[i] - lo[i]) / float(grid_dim - 1)) if grid_dim > 1 else 0.0 for i in range(3)
+        ],
+        "bounds_margin_angstrom": float(margin_ang),
+        "eval_units": "bohr",
+        "amplitude_unit": "bohr^-3/2",
+        "normalized_by_max_abs": True,
+        "max_abs_amplitude": max_abs,
+        "values_normalized": [round(float(v / max_abs), 6) for v in vals],
+    }
+
+
 def run_active_space_selection(
     spec: dict[str, Any],
     *,
@@ -400,7 +489,8 @@ def run_active_space_selection(
         import numpy as np
 
         mo_energy = [float(x) for x in np.asarray(mf.mo_energy, dtype=float).reshape(-1)]
-        n_occ_orb = int(round(sum(float(x) for x in np.asarray(mf.mo_occ, dtype=float)) / 2.0))
+        mo_occ = [float(x) for x in np.asarray(mf.mo_occ, dtype=float).reshape(-1)]
+        n_occ_orb = int(round(sum(mo_occ) / 2.0))
         homo = mo_energy[max(0, n_occ_orb - 1)] if norb else None
         lumo = mo_energy[n_occ_orb] if 0 <= n_occ_orb < norb else None
         gap = float(lumo - homo) if homo is not None and lumo is not None else None
@@ -412,6 +502,7 @@ def run_active_space_selection(
             "reference_driver": "rhf" if int(spin) == 0 else "rohf",
             "scf_energy_hartree": float(mf.e_tot),
             "orbital_energies_hartree": [round(x, 8) for x in mo_energy],
+            "orbital_occupations": [round(x, 8) for x in mo_occ],
             "homo_energy_hartree": homo,
             "lumo_energy_hartree": lumo,
             "homo_lumo_gap_hartree": gap,
@@ -459,6 +550,21 @@ def run_active_space_selection(
                 "homo_lumo_gap_hartree": gap,
                 "n_orbital_energies": len(mo_energy),
             }
+        requested_orbital_view = bool(
+            spec.get("include_orbital_grid", active.get("include_orbital_grid", False))
+        )
+        orbital_view: dict[str, Any] | None = None
+        if requested_orbital_view:
+            try:
+                orbital_view = _orbital_grid_view(
+                    mf, mol, norb, n_occ_orb,
+                    orbital_index_raw=spec.get("orbital_index", active.get("orbital_index")),
+                    grid_dim_raw=spec.get("orbital_grid_dim", active.get("orbital_grid_dim")),
+                    spin=int(spin), basis=basis,
+                )
+            except ProblemValidationError as exc:
+                return {"success": False, "kind": "chemistry_active_space",
+                        "error": str(exc), "error_code": exc.code}
         recommended = candidates[0]
         active_obj = {
             "ncas": recommended["ncas"],
@@ -502,18 +608,21 @@ def run_active_space_selection(
             ),
             "execution_time_ms": 0.0,
         }
+        if orbital_view is not None:
+            out["orbital_view"] = orbital_view
         try:
+            diagnostics_payload = {
+                "system": diagnostics,
+                "candidates": [
+                    {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale", "localized_occupied_indices", "localized_virtual_indices", "casscf_invariants_sha256", "casscf_energy_hartree")}
+                    for c in candidates
+                ],
+            }
+            if orbital_view is not None:
+                diagnostics_payload["orbital_view"] = orbital_view
             return _attach(
                 out, norm, store=store, active_space=active_obj,
-                payloads={
-                    "active_space_diagnostics": {
-                        "system": diagnostics,
-                        "candidates": [
-                            {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale", "localized_occupied_indices", "localized_virtual_indices", "casscf_invariants_sha256", "casscf_energy_hartree")}
-                            for c in candidates
-                        ],
-                    }
-                },
+                payloads={"active_space_diagnostics": diagnostics_payload},
             )
         except Exception as exc:  # noqa: BLE001
             return {

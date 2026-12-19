@@ -18,8 +18,14 @@ import {
   emptyChemistryDraft,
   formatHartree,
   formatMha,
+  orbitalCloudPoints,
+  orbitalEnergyLadder,
+  orbitalEnergyLevels,
   parseGeometryPreview,
+  parseOrbitalView,
   postChemistryJson,
+  projectMolecularGeometry,
+  projectOrbitalCloud3D,
   sampleChemistryDraft,
   type ChemistryBasis,
   type ChemistryDraft,
@@ -27,7 +33,7 @@ import {
 } from '@/lib/chemistry';
 import type { Job } from '@/types';
 
-type StudioTab = 'problem' | 'active-space' | 'spectrum' | 'frontier' | 'export' | 'chem-bio';
+type StudioTab = 'problem' | 'active-space' | 'orbital-3d' | 'spectrum' | 'frontier' | 'export' | 'chem-bio';
 
 function isTerminal(job: Job): boolean {
   return ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(String(job.status));
@@ -50,10 +56,38 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [rMax, setRMax] = useState('2.0');
   const [pesSteps, setPesSteps] = useState('3');
   const [productDistance, setProductDistance] = useState('2.0');
+  const [yawDeg, setYawDeg] = useState(24);
+  const [pitchDeg, setPitchDeg] = useState(-16);
+  const [orbitalIndex, setOrbitalIndex] = useState('');
+  const [orbitalGridDim, setOrbitalGridDim] = useState('9');
 
   const built = useMemo(() => buildChemistryProblemDraft(draft), [draft]);
   const preview = useMemo(() => parseGeometryPreview(draft), [draft]);
   const selected = runs.find((r) => r.id === selectedRunId) ?? runs[runs.length - 1] ?? null;
+  const geometry3d = useMemo(
+    () => projectMolecularGeometry(preview.points, { yawDeg, pitchDeg }),
+    [preview.points, yawDeg, pitchDeg],
+  );
+  const orbitalView = useMemo(
+    () => (selected?.kind === 'chemistry_active_space' ? parseOrbitalView(selected.payload.orbital_view) : null),
+    [selected],
+  );
+  const orbitalLevels = useMemo(
+    () => (selected?.kind === 'chemistry_active_space' ? orbitalEnergyLevels(selected.payload.diagnostics) : []),
+    [selected],
+  );
+  const orbitalCloud = useMemo(
+    () => (orbitalView ? orbitalCloudPoints(orbitalView) : []),
+    [orbitalView],
+  );
+  const projectedCloud = useMemo(
+    () => projectOrbitalCloud3D(orbitalCloud, { yawDeg, pitchDeg }),
+    [orbitalCloud, yawDeg, pitchDeg],
+  );
+  const energyLadder = useMemo(
+    () => orbitalEnergyLadder(orbitalLevels, orbitalView ? orbitalView.orbitalIndex : null),
+    [orbitalLevels, orbitalView],
+  );
 
   const update = useCallback(<K extends keyof ChemistryDraft>(key: K, value: ChemistryDraft[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -132,6 +166,23 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     await runLegacyExperimentJob('reaction', builtSpec.spec, 'Reaction energy');
   }, [draft, productDistance, runLegacyExperimentJob]);
 
+  const runOrbitalView = useCallback(async () => {
+    if (!built.ok) { setError(built.error); return; }
+    const extra: Record<string, unknown> = {
+      include_orbital_grid: true,
+      orbital_grid_dim: Number(orbitalGridDim),
+    };
+    const rawIdx = orbitalIndex.trim();
+    if (rawIdx !== '') {
+      if (!/^\d+$/.test(rawIdx) || !Number.isSafeInteger(Number(rawIdx))) {
+        setError('orbital_index must be a non-negative integer (or blank for HOMO)');
+        return;
+      }
+      extra.orbital_index = Number(rawIdx);
+    }
+    await runExperimentJob('chemistry_active_space', extra, '3D orbital view');
+  }, [built, orbitalGridDim, orbitalIndex, runExperimentJob]);
+
   const runDirect = useCallback(async (path: string, kind: string, extra: Record<string, unknown>, label: string) => {
     if (!built.ok) { setError(built.error); return; }
     setBusy(label); setError(null); setNotice(null);
@@ -182,6 +233,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
         {([
           ['problem', 'Problem & challenger'],
           ['active-space', 'Active space'],
+          ['orbital-3d', '3D & orbitals'],
           ['spectrum', 'QSE spectrum'],
           ['frontier', 'PES · reaction · frontier'],
           ['export', 'Export & provenance'],
@@ -252,6 +304,83 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                     {String((selected.payload.suggested_active_space as Record<string, unknown>)?.ncas ?? '?')}) via {String((selected.payload.suggested_active_space as Record<string, unknown>)?.selection_method ?? '?')}</p>
                   <p className="break-all text-caption">policy hash: {String(selected.payload.active_space_policy_hash ?? '—')}</p>
                 </div>
+              )}
+            </div>
+          )}
+          {tab === 'orbital-3d' && (
+            <div className="space-y-3">
+              <h3 className="font-medium">3D geometry & orbital view</h3>
+              <p className="text-caption text-muted">The geometry viewport projects the real parsed coordinates. The orbital cloud renders real PySCF canonical MO amplitudes evaluated on a bounded grid and normalized by their measured max |ψ|; no synthetic molecular graphics are drawn.</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="3D view rotation controls">
+                <Button type="button" size="compact" variant="secondary" onClick={() => setYawDeg((v) => (v + 30) % 360)}>Rotate yaw +30°</Button>
+                <Button type="button" size="compact" variant="secondary" onClick={() => setYawDeg((v) => (v + 330) % 360)}>Rotate yaw −30°</Button>
+                <Button type="button" size="compact" variant="secondary" onClick={() => setPitchDeg((v) => Math.min(80, v + 20))}>Pitch up</Button>
+                <Button type="button" size="compact" variant="secondary" onClick={() => setPitchDeg((v) => Math.max(-80, v - 20))}>Pitch down</Button>
+                <Button type="button" size="compact" variant="secondary" onClick={() => { setYawDeg(24); setPitchDeg(-16); }}>Reset view</Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <figure className="rounded border p-2 space-y-1" aria-label="3D molecular geometry viewport">
+                  {geometry3d.atoms.length > 0 ? (
+                    <svg viewBox="0 0 260 220" role="img" aria-label="3D projected molecular geometry" className="w-full h-52">
+                      {geometry3d.bonds.map((b, idx) => (
+                        <line key={`bond-${idx}`} x1={b.x1.toFixed(1)} y1={b.y1.toFixed(1)} x2={b.x2.toFixed(1)} y2={b.y2.toFixed(1)} stroke="var(--color-muted)" strokeWidth="2" />
+                      ))}
+                      {geometry3d.atoms.slice().sort((a, b) => a.depth - b.depth).map((a, idx) => (
+                        <g key={`atom-${idx}`}>
+                          <circle cx={a.sx.toFixed(1)} cy={a.sy.toFixed(1)} r={a.radius.toFixed(1)} fill={a.symbol === 'O' ? 'var(--color-danger)' : a.symbol === 'N' ? 'var(--color-info)' : a.symbol === 'C' ? 'var(--color-text)' : 'var(--color-warning)'} fillOpacity="0.88" stroke="var(--color-border)" strokeWidth="1" />
+                          <text x={(a.sx + a.radius + 2).toFixed(1)} y={(a.sy + 3).toFixed(1)} fontSize="10" fill="var(--color-text)">{a.symbol}</text>
+                        </g>
+                      ))}
+                    </svg>
+                  ) : (
+                    <p className="text-caption text-muted p-2" role="status">No parsed coordinates yet. Enter an atom or XYZ geometry; SMILES coordinates are resolved on the bridge and are not fabricated here.</p>
+                  )}
+                  <figcaption className="text-caption text-muted">{preview.note}{geometry3d.truncated ? ` Showing first 32 of ${geometry3d.totalAtoms} atoms.` : ''} yaw {yawDeg}° · pitch {pitchDeg}°</figcaption>
+                </figure>
+                <figure className="rounded border p-2 space-y-1" aria-label="Orbital grid point cloud">
+                  {orbitalView && projectedCloud.length > 0 ? (
+                    <>
+                      <svg viewBox="0 0 260 220" role="img" aria-label={`Real orbital ${orbitalView.orbitalIndex} normalized grid point cloud`} className="w-full h-52">
+                        {projectedCloud.slice().sort((a, b) => a.depth - b.depth).map((p, idx) => (
+                          <circle key={`orb-${idx}`} cx={p.sx.toFixed(1)} cy={p.sy.toFixed(1)} r={p.radius.toFixed(2)} fill={p.value >= 0 ? 'var(--color-info)' : 'var(--color-warning)'} fillOpacity={Math.min(0.9, 0.15 + Math.abs(p.value) * 0.75).toFixed(2)} />
+                        ))}
+                      </svg>
+                      <figcaption className="text-caption text-muted">
+                        MO {orbitalView.orbitalIndex} · {formatHartree(orbitalView.orbitalEnergyHartree)} · occ {formatDecimal(orbitalView.orbitalOccupation, 2)} · max|ψ| {formatDecimal(orbitalView.maxAbsAmplitude, 4)} bohr⁻³ᐟ² · {orbitalView.gridShape.join('×')} grid · {projectedCloud.length} strongest real grid points (≥ 0.05 |ψ|max); blue + phase, amber − phase.
+                      </figcaption>
+                    </>
+                  ) : (
+                    <p className="text-caption text-muted p-2" role="status">
+                      {selected?.kind === 'chemistry_active_space' && selected.payload.orbital_view != null
+                        ? 'The returned orbital_view payload failed validation and was not rendered.'
+                        : 'No orbital grid loaded. Run the bounded active-space orbital view to fetch real PySCF MO amplitudes; nothing is pre-filled.'}
+                    </p>
+                  )}
+                </figure>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Orbital index (blank = HOMO)" value={orbitalIndex} onChange={(e) => { setOrbitalIndex(e.target.value); setError(null); }} />
+                <Select label="Orbital grid dim" value={orbitalGridDim} options={[
+                  { value: '5', label: '5³ (fast)' }, { value: '7', label: '7³' }, { value: '9', label: '9³' }, { value: '11', label: '11³' },
+                ]} onChange={(e) => setOrbitalGridDim(e.target.value)} />
+                <Button disabled={!built.ok || busy !== null} onClick={() => void runOrbitalView()}>Run active-space orbital view</Button>
+              </div>
+              {energyLadder && (
+                <figure className="rounded border p-2 space-y-1" aria-label="Canonical orbital energy ladder">
+                  <svg viewBox="0 0 260 140" role="img" aria-label={`Canonical orbital energy ladder with MO ${orbitalView ? orbitalView.orbitalIndex : ''} highlighted`} className="w-full h-36">
+                    <line x1="70" y1="18" x2="190" y2="18" stroke="var(--color-border)" strokeWidth="1" />
+                    <line x1="70" y1="122" x2="190" y2="122" stroke="var(--color-border)" strokeWidth="1" />
+                    {energyLadder.points.map((p) => (
+                      <g key={`level-${p.index}`}>
+                        <line x1="70" y1={p.y.toFixed(1)} x2="190" y2={p.y.toFixed(1)} stroke={p.highlight ? 'var(--color-info)' : p.occupied ? 'var(--color-success)' : 'var(--color-muted)'} strokeWidth={p.highlight ? 3 : 2} />
+                        <text x="194" y={(p.y + 3).toFixed(1)} fontSize="9" fill="var(--color-text)">{p.index}</text>
+                      </g>
+                    ))}
+                    <text x="8" y="22" fontSize="9" fill="var(--color-muted)">{formatHartree(energyLadder.maxHartree)}</text>
+                    <text x="8" y="122" fontSize="9" fill="var(--color-muted)">{formatHartree(energyLadder.minHartree)}</text>
+                  </svg>
+                  <figcaption className="text-caption text-muted">Canonical orbital energies from solver diagnostics; green occupied, grey virtual, highlighted selected MO. Levels are indexed on the right; energies span the full MO list.</figcaption>
+                </figure>
               )}
             </div>
           )}

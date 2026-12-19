@@ -10,8 +10,14 @@ import {
   emptyChemistryDraft,
   formatHartree,
   formatMha,
+  orbitalCloudPoints,
+  orbitalEnergyLadder,
+  orbitalEnergyLevels,
   parseGeometryPreview,
+  parseOrbitalView,
   postChemistryJson,
+  projectMolecularGeometry,
+  projectOrbitalCloud3D,
   sampleChemistryDraft,
 } from './chemistry';
 import type { ChemistryBasis } from './chemistry';
@@ -210,5 +216,93 @@ describe('chemistry frontier legacy specs and PES chart', () => {
     expect(pesChartPoints([{ bond_distance: 0.6, energy: 'bad' }, { bond_distance: 2.0, energy: -0.8 }])).toBe('');
     // Same-value range uses the fallback denominators without NaN.
     expect(pesChartPoints([{ bond_distance: 0.6, energy: -1.0 }, { bond_distance: 0.6, energy: -1.0 }])).not.toContain('NaN');
+  });
+});
+
+describe('chemistry 3D geometry and orbital view helpers', () => {
+  const viewPayload = {
+    orbital_index: 1, orbital_energy_hartree: -0.5, orbital_occupation: 2.0, occupied: true,
+    grid_shape: [2, 2, 2], grid_points: 8,
+    origin_angstrom: [-1, -1, -1], upper_angstrom: [1, 1, 1], spacing_angstrom: [2, 2, 2],
+    normalized_by_max_abs: true, max_abs_amplitude: 0.25,
+    values_normalized: [0, 0.25, -0.5, 0.1, 0.75, -1, 0.2, -0.4],
+  };
+
+  it('projects real geometry points and builds bonds/depths without inventing atoms', () => {
+    const geom = projectMolecularGeometry([
+      { symbol: 'O', x: 0, y: 0, z: 0 },
+      { symbol: 'H', x: 0.757, y: 0.586, z: 0 },
+      { symbol: 'H', x: -0.757, y: 0.586, z: 0 },
+    ], { yawDeg: 0, pitchDeg: 0 });
+    expect(geom.atoms).toHaveLength(3);
+    expect(geom.bonds).toHaveLength(2);
+    expect(geom.truncated).toBe(false);
+    expect(geom.atoms.every((a) => Number.isFinite(a.sx) && Number.isFinite(a.sy) && Number.isFinite(a.depth))).toBe(true);
+    const rotated = projectMolecularGeometry([
+      { symbol: 'O', x: 0, y: 0, z: 0 },
+      { symbol: 'H', x: 0.757, y: 0.586, z: 0 },
+      { symbol: 'H', x: -0.757, y: 0.586, z: 0 },
+    ], { yawDeg: 90, pitchDeg: 20 });
+    expect(rotated.atoms[1].sx).not.toBeCloseTo(geom.atoms[1].sx, 3);
+    expect(projectMolecularGeometry([], { yawDeg: 0, pitchDeg: 0 })).toEqual({ atoms: [], bonds: [], truncated: false, totalAtoms: 0 });
+    const many = Array.from({ length: 40 }, (_, i) => ({ symbol: 'H', x: i * 0.01, y: 0, z: 0 }));
+    const truncated = projectMolecularGeometry(many, { yawDeg: 0, pitchDeg: 0 });
+    expect(truncated.atoms).toHaveLength(32);
+    expect(truncated.truncated).toBe(true);
+    expect(truncated.totalAtoms).toBe(40);
+  });
+
+  it('validates real orbital grids fail-closed and extracts cloud/levels deterministically', () => {
+    const parsed = parseOrbitalView(viewPayload);
+    expect(parsed).not.toBeNull();
+    if (!parsed) return;
+    expect(parsed.gridShape).toEqual([2, 2, 2]);
+    expect(parseOrbitalView({ ...viewPayload, normalized_by_max_abs: false })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, max_abs_amplitude: 0 })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, grid_shape: [2, 2, 3] })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, grid_shape: [2, 2, 22] })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, values_normalized: viewPayload.values_normalized.map((v) => v * 2) })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, values_normalized: [0, 0, 0, 0, 0, 0, 0, 0] })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, spacing_angstrom: [2, 0, 2] })).toBeNull();
+    expect(parseOrbitalView({ ...viewPayload, orbital_index: -1 })).toBeNull();
+    expect(parseOrbitalView(null)).toBeNull();
+    const cloud = orbitalCloudPoints(parsed, 3, 0.05);
+    expect(cloud).toHaveLength(3);
+    expect(cloud[0].value).toBe(-1);
+    expect(cloud[1].value).toBe(0.75);
+    expect(cloud[2].value).toBe(-0.5);
+    // Flat index 5 in [2,2,2] = (ix=1, iy=0, iz=1): origin(-1,-1,-1) + (2,0,2) = (1,-1,1).
+    expect(cloud[0]).toEqual({ x: 1, y: -1, z: 1, value: -1 });
+    const projected = projectOrbitalCloud3D(cloud, { yawDeg: 30, pitchDeg: -20 });
+    expect(projected).toHaveLength(3);
+    expect(projected[0].radius).toBeGreaterThan(projected[2].radius);
+    expect(projectOrbitalCloud3D([], { yawDeg: 0, pitchDeg: 0 })).toEqual([]);
+
+    const levels = orbitalEnergyLevels({
+      orbital_energies_hartree: [-1.0, -0.5, 0.2], orbital_occupations: [2, 2, 0],
+      n_occupied_spatial_orbitals: 2,
+    });
+    expect(levels).toEqual([
+      { index: 0, energyHartree: -1, occupation: 2, occupied: true },
+      { index: 1, energyHartree: -0.5, occupation: 2, occupied: true },
+      { index: 2, energyHartree: 0.2, occupation: 0, occupied: false },
+    ]);
+    expect(orbitalEnergyLevels({ orbital_energies_hartree: [-1], orbital_occupations: [] })).toEqual([]);
+    expect(orbitalEnergyLevels({ orbital_energies_hartree: ['x'], orbital_occupations: [2] })).toEqual([]);
+    expect(orbitalEnergyLevels(null)).toEqual([]);
+    const ladder = orbitalEnergyLadder(levels, 1);
+    expect(ladder).not.toBeNull();
+    if (ladder) {
+      expect(ladder.minHartree).toBe(-1);
+      expect(ladder.maxHartree).toBe(0.2);
+      expect(ladder.points[1].highlight).toBe(true);
+      expect(ladder.points[2].y).toBeLessThan(ladder.points[0].y);
+    }
+    expect(orbitalEnergyLadder([], null)).toBeNull();
+    const flatLadder = orbitalEnergyLadder([
+      { index: 0, energyHartree: 0, occupation: 2, occupied: true },
+      { index: 1, energyHartree: 0, occupation: 2, occupied: true },
+    ], null);
+    expect(flatLadder?.points.every((p) => Number.isFinite(p.y))).toBe(true);
   });
 });

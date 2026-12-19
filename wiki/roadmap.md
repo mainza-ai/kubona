@@ -106,7 +106,8 @@ status: living
 > tools; plane-wave total energy/Ewald explicitly null). Subsequent slices add
 > IEF-PCM vibrational/AIMD support, adiabatic TDA/TDHF excited-state AIMD,
 > GIAO-RHF NMR shielding, neutral-cell plane-wave Ewald total/free energy,
-> and open-shell single-/multi-fragment DMET (96 MCP tools). No “first-in-history” claim is made
+> open-shell single-/multi-fragment DMET, and a validated 3D geometry/real
+> MO-grid orbital view in Chemistry Studio (96 MCP tools). No “first-in-history” claim is made
 > until its evidence gates pass. Read this block as an addition to
 > the existing phases, not a repeal of [[quantum-advantage-realism]] or the
 > P0–P6 gates below.

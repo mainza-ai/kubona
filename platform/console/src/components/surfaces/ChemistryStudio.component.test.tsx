@@ -238,4 +238,88 @@ describe('ChemistryStudio in a real browser', () => {
     expect(calls.find((c) => c.path === '/api/chemistry/aimd')?.body?.steps).toBe(2);
     expect(pollIndex).toBeGreaterThan(0);
   });
+
+
+  it('renders 3D geometry and validated orbital grid/energy ladder from an active-space result', async () => {
+    const calls: Call[] = [];
+    const experiments: Array<Record<string, unknown>> = [];
+    const values = Array<number>(125).fill(0);
+    values[0] = 1; values[63] = -0.8; values[124] = 0.4;
+    const result = {
+      success: true, kind: 'chemistry_active_space', measured: false, hardware: false, claimable: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: 'e'.repeat(64),
+      suggested_active_space: { ncas: 2, nelecas: 2, selection_method: 'canonical_frontier' },
+      diagnostics: {
+        orbital_energies_hartree: [-1.0, -0.5, 0.2],
+        orbital_occupations: [2, 2, 0],
+        n_occupied_spatial_orbitals: 2,
+      },
+      orbital_view: {
+        orbital_index: 1, orbital_energy_hartree: -0.5, orbital_occupation: 2, occupied: true,
+        spin: 0, basis: 'sto-3g', grid_shape: [5, 5, 5], grid_points: 125,
+        origin_angstrom: [-2.5, -2.5, -2.5], upper_angstrom: [2.5, 2.5, 2.5],
+        spacing_angstrom: [1.25, 1.25, 1.25], bounds_margin_angstrom: 2,
+        normalized_by_max_abs: true, max_abs_amplitude: 0.42,
+        values_normalized: values,
+      },
+    };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url), 'http://localhost');
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path: parsed.pathname, body });
+      if (method === 'POST' && parsed.pathname === '/api/experiments') {
+        const spec = (body?.spec ?? {}) as Record<string, unknown>;
+        experiments.push(spec);
+        return json({ job: { id: 'orb-1', session_id: 's1', status: 'QUEUED', job_type: 'chemistry_active_space', params_json: {} } });
+      }
+      if (method === 'GET' && parsed.pathname === '/api/jobs/orb-1') {
+        return json({
+          job: {
+            id: 'orb-1', session_id: 's1', status: 'COMPLETED', job_type: 'chemistry_active_space',
+            params_json: {}, result_json: result, created_at: '', completed_at: '',
+          },
+        });
+      }
+      return json({ message: 'not found' }, 404);
+    });
+    const screen = await render(<ChemistryStudio sessionId="s1" />);
+    await screen.getByRole('button', { name: /Load H2 example/ }).click();
+    await screen.getByRole('tab', { name: /3D & orbitals/ }).click();
+    const geometry = screen.container.querySelector('svg[aria-label="3D projected molecular geometry"]');
+    expect(geometry).toBeTruthy();
+    expect(geometry!.querySelectorAll('circle')).toHaveLength(2);
+    expect(geometry!.querySelectorAll('line')).toHaveLength(1);
+    expect(screen.container.textContent ?? '').toContain('yaw 24° · pitch -16°');
+    await screen.getByRole('button', { name: /Rotate yaw \+30°/ }).click();
+    expect(screen.container.textContent ?? '').toContain('yaw 54° · pitch -16°');
+    await screen.getByRole('button', { name: /Reset view/ }).click();
+    expect(screen.container.textContent ?? '').toContain('yaw 24° · pitch -16°');
+    expect(screen.container.textContent ?? '').toContain('No orbital grid loaded');
+
+    await screen.getByRole('button', { name: /Run active-space orbital view/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('MO 1');
+    expect(experiments).toHaveLength(1);
+    expect(experiments[0]?.kind).toBe('chemistry_active_space');
+    expect(experiments[0]?.include_orbital_grid).toBe(true);
+    expect(experiments[0]?.orbital_grid_dim).toBe(9);
+    expect(experiments[0]?.orbital_index).toBeUndefined();
+    const cloud = screen.container.querySelector('svg[aria-label="Real orbital 1 normalized grid point cloud"]');
+    expect(cloud).toBeTruthy();
+    expect(cloud!.querySelectorAll('circle')).toHaveLength(3);
+    expect(screen.container.textContent ?? '').toContain('max|ψ| 0.4200');
+    expect(screen.getByRole('img', { name: /Canonical orbital energy ladder/ })).toBeTruthy();
+    expect(screen.container.textContent ?? '').toContain('Canonical orbital energies from solver diagnostics');
+
+    // Invalid orbital index refuses before dispatching.
+    await screen.getByLabelText('Orbital index (blank = HOMO)').fill('-1');
+    await screen.getByRole('button', { name: /Run active-space orbital view/ }).click();
+    expect(screen.container.textContent ?? '').toContain('orbital_index must be a non-negative integer');
+    expect(experiments).toHaveLength(1);
+    await screen.getByLabelText('Orbital index (blank = HOMO)').fill('2');
+    await screen.getByRole('button', { name: /Run active-space orbital view/ }).click();
+    await expect.poll(() => experiments.length, { timeout: 5000 }).toBe(2);
+    expect(experiments[1]?.orbital_index).toBe(2);
+    expect(experiments[1]?.orbital_grid_dim).toBe(9);
+  });
 });

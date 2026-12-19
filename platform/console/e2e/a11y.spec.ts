@@ -64,4 +64,13 @@ test('WCAG 2 A/AA automated audit on core surfaces', async ({ page }) => {
   await page.goto('/?surface=proofs&tab=missions');
   await expect(page.getByRole('heading', { name: 'Mission Control' })).toBeVisible();
   await audit(page, 'mission-control');
+
+  // Chemistry Studio (including the 3D/orbital view) is part of the WCAG 2.1 A/AA sweep.
+  await page.goto('/?surface=chemistry');
+  await expect(page.getByRole('heading', { name: /Chemistry Studio/ })).toBeVisible();
+  await audit(page, 'chemistry-studio');
+  await page.getByRole('tab', { name: /3D & orbitals/ }).click();
+  await expect(page.getByText(/No parsed coordinates yet/)).toBeVisible();
+  await expect(page.getByText(/No orbital grid loaded/)).toBeVisible();
+  await audit(page, 'chemistry-studio-3d');
 });

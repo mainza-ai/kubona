@@ -168,3 +168,55 @@ def test_boys_localized_and_casscf_candidates_are_real_and_deterministic(tmp_pat
     assert oh["diagnostics"]["boys_localized"]["available"] is False
     assert oh["diagnostics"]["casscf"]["available"] is False
     assert "closed-shell" in oh["diagnostics"]["casscf"]["reason"]
+
+
+def test_active_space_orbital_grid_view_real_amplitudes_and_refusals(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    import numpy as np
+    from pyscf import gto, scf
+    from kubona.chemistry.units import ANGSTROM_TO_BOHR
+
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2O", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0",
+                                "units": "angstrom"}},
+        "method": {"driver": "rhf", "basis": "sto-3g", "active_space": {"ncas": 4, "nelecas": 4}},
+        "include_orbital_grid": True, "orbital_grid_dim": 5, "orbital_index": 3,
+    }
+    res = run_active_space_selection(spec)
+    assert res["success"] is True, res
+    view = res["orbital_view"]
+    assert view["orbital_index"] == 3 and view["grid_shape"] == [5, 5, 5]
+    assert view["grid_points"] == 125 and len(view["values_normalized"]) == 125
+    assert view["occupied"] is True and view["orbital_occupation"] == pytest.approx(2.0)
+    assert view["orbital_energy_hartree"] == pytest.approx(
+        res["diagnostics"]["orbital_energies_hartree"][3], abs=1e-8)
+    assert view["normalized_by_max_abs"] is True and view["max_abs_amplitude"] > 0
+    assert max(view["values_normalized"]) == pytest.approx(1.0, abs=1e-6)
+    assert min(view["values_normalized"]) >= -1.0
+    assert len(set(view["values_normalized"])) > 10  # real spatially varying MO, not constant
+    # Independently re-evaluate one boundary grid point with PySCF and verify the stored normalized value.
+    mol = gto.M(atom=spec["system"]["geometry"]["data"], basis="sto-3g", charge=0, spin=0, verbose=0)
+    mf = scf.RHF(mol)
+    mf.conv_tol = 1e-10
+    mf.kernel()
+    origin = np.asarray(view["origin_angstrom"], dtype=float)
+    spacing = np.asarray(view["spacing_angstrom"], dtype=float)
+    point_ang = origin + np.asarray([4, 2, 1], dtype=float) * spacing
+    ao = np.asarray(mol.eval_gto("GTOval_sph", (point_ang * ANGSTROM_TO_BOHR).reshape(1, 3)), dtype=float)
+    raw = float((ao @ np.asarray(mf.mo_coeff)[:, 3]).reshape(-1)[0])
+    idx = int(np.ravel_multi_index((4, 2, 1), (5, 5, 5)))
+    assert raw / view["max_abs_amplitude"] == pytest.approx(view["values_normalized"][idx], abs=2e-6)
+    assert "payload_active_space_diagnostics" in {a["kind"] for a in res["artifact_manifest"]}
+    # Default without include_orbital_grid adds no orbital_view; invalid index/dim refuse.
+    plain = run_active_space_selection({k: v for k, v in spec.items()
+                                        if k not in ("include_orbital_grid", "orbital_grid_dim", "orbital_index")})
+    assert plain["success"] is True and "orbital_view" not in plain
+    bad_index = run_active_space_selection({**spec, "orbital_index": 99})
+    assert bad_index["success"] is False and bad_index["error_code"] == "invalid_problem"
+    bad_dim = run_active_space_selection({**spec, "orbital_grid_dim": 13})
+    assert bad_dim["success"] is False and bad_dim["error_code"] == "invalid_problem"
+    bad_bool = run_active_space_selection({**spec, "orbital_index": True})
+    assert bad_bool["success"] is False and bad_bool["error_code"] == "invalid_problem"
