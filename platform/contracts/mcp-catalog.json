@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "6abc0687eb227c95309de2cc680dd312617c4191d36677da6a67ed8137d00c60",
+  "digest": "70f6bb6ba95aaf6f2b2cd14c92111683e3f593e8fc5ed15144fdd33ce708c040",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3086,7 +3086,7 @@
     },
     {
       "name": "run_chemistry_aimd",
-      "description": "Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state, 2-3 atoms, <=16 steps).",
+      "description": "Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state; opt-in gas-phase closed-shell SA-CASSCF FSSH surface hopping with explicit active space; 2-3 atoms, <=16 steps).",
       "inputSchema": {
         "properties": {
           "problem": {
@@ -3123,6 +3123,21 @@
             "default": "tda",
             "title": "Excitation Method",
             "type": "string"
+          },
+          "surface_hopping": {
+            "default": false,
+            "title": "Surface Hopping",
+            "type": "boolean"
+          },
+          "n_states": {
+            "default": 2,
+            "title": "N States",
+            "type": "integer"
+          },
+          "initial_state": {
+            "default": 0,
+            "title": "Initial State",
+            "type": "integer"
           }
         },
         "required": [
@@ -3133,7 +3148,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded gas-phase Born-Oppenheimer NVE AIMD with analytic RHF/ROHF gradients (2-3 atoms, <=16 steps); classical simulation only, claimable=false.",
+      "trust_property": "Bounded gas-phase NVE AIMD (RHF/ROHF, adiabatic TDA/TDHF, or closed-shell singlet SA-CASSCF FSSH surface hopping with derivative couplings/ETFs and energy-conserving hops; classic simulation only, claimable=false).",
       "error_codes": [
         "bad_request",
         "unauthorized",

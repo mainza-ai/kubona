@@ -288,6 +288,491 @@ _KB_HARTREE_PER_K = 3.166811563e-6  # Boltzmann constant in Hartree/K
 _AMU_TO_ME = 1822.888486209        # atomic mass unit in electron masses
 _MAX_AIMD_EXCITED_STATE = 4
 _HARTREE_TO_EV = 27.211386245988
+_BOHR_PER_ANGSTROM = 1.0 / 0.529177210903
+_MAX_SURFACE_HOPPING_STATES = 3
+_MAX_SURFACE_HOPPING_CAS_DIM = 36
+_MAX_SURFACE_HOPPING_TEMPERATURE_K = 5000.0
+
+
+def _sa_casscf_properties(
+    coords_ang: Any,
+    *,
+    symbols: list[str],
+    basis: str,
+    charge: int,
+    ncas: int,
+    nelecas: int,
+    n_states: int,
+) -> dict[str, Any]:
+    """Compute SA-CASSCF state energies, state gradients and derivative couplings."""
+    import numpy as np
+    from pyscf import gto, mcscf, scf
+    from pyscf.nac.sacasscf import NonAdiabaticCouplings
+
+    def encode(coords: Any) -> str:
+        return "; ".join(
+            f"{symbols[i]} {float(coords[i, 0]):.10f} {float(coords[i, 1]):.10f} {float(coords[i, 2]):.10f}"
+            for i in range(len(symbols))
+        )
+
+    mol = gto.M(atom=encode(coords_ang), basis=basis, charge=int(charge), spin=0, verbose=0)
+    mf = scf.RHF(mol)
+    mf.conv_tol = 1e-10
+    mf.max_cycle = 200
+    mf.verbose = 0
+    mf.kernel()
+    if not mf.converged:
+        raise RuntimeError("SA-CASSCF reference RHF did not converge")
+    mc = mcscf.CASSCF(mf, int(ncas), int(nelecas))
+    # Keep the state-averaged manifold on the closed-shell singlet surface;
+    # otherwise PySCF's spin-averaged roots can mix low-lying triplet Ms=0
+    # states whose derivative couplings vanish by spin symmetry.
+    mc.fix_spin_(shift=0.5, ss=0)
+    mc.state_average_([1.0 / float(n_states)] * int(n_states))
+    mc.conv_tol = 1e-9
+    mc.max_cycle_macro = 100
+    mc.verbose = 0
+    mc.kernel()
+    if not bool(getattr(mc, "converged", False)):
+        raise RuntimeError("state-averaged CASSCF did not converge")
+    energies = np.asarray(mc.e_states, dtype=float).reshape(-1)
+    if energies.size != int(n_states) or not np.all(np.isfinite(energies)):
+        raise RuntimeError("SA-CASSCF returned invalid state energies")
+    from pyscf.fci import spin_op
+    spin_squared = []
+    for state in range(int(n_states)):
+        try:
+            ss_val = float(spin_op.spin_square0(np.asarray(mc.ci[state]), int(ncas), mc.nelecas)[0])
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"could not evaluate SA-CASSCF state {state} spin expectation: {exc}") from exc
+        if not math.isfinite(ss_val) or abs(ss_val) > 1e-3:
+            raise RuntimeError(
+                f"SA-CASSCF state {state} spin expectation S^2={ss_val:.6f} is not a closed-shell singlet"
+            )
+        spin_squared.append(ss_val)
+    grad_obj = mc.nuc_grad_method()
+    gradients = []
+    for state in range(int(n_states)):
+        g = np.asarray(grad_obj.kernel(state=state), dtype=float)
+        if g.shape != (len(symbols), 3) or not np.all(np.isfinite(g)):
+            raise RuntimeError(f"SA-CASSCF state {state} nuclear gradient is invalid")
+        gradients.append(g)
+    # Electron translation factors omit the CSF translation contribution so
+    # derivative couplings are orthogonal to uniform nuclear translation and
+    # conserve total electron+nuclear momentum (Fatehi & Subotnik 2012).
+    nac_obj = NonAdiabaticCouplings(mc, use_etfs=True)
+    nac: dict[tuple[int, int], Any] = {}
+    for i in range(int(n_states)):
+        nac[(i, i)] = np.zeros((len(symbols), 3), dtype=float)
+        for j in range(i + 1, int(n_states)):
+            v = np.asarray(nac_obj.kernel(state=(i, j)), dtype=float)
+            if v.size != 3 * len(symbols):
+                raise RuntimeError(f"SA-CASSCF derivative coupling ({i},{j}) has invalid shape {v.shape}")
+            v = v.reshape(len(symbols), 3)
+            if not np.all(np.isfinite(v)):
+                raise RuntimeError(f"SA-CASSCF derivative coupling ({i},{j}) is non-finite")
+            nac[(i, j)] = v
+            nac[(j, i)] = -v
+    return {"energies": energies, "gradients": gradients, "nac": nac, "spin_squared": spin_squared}
+
+
+def _coupling_matrix(v: Any, nac: dict[tuple[int, int], Any], n_states: int) -> Any:
+    """Velocity-dot-derivative-coupling matrix D_ij = v . <i|grad j>.
+
+    PySCF's NAC kernel for state=(i, j) returns <j|grad i> = -d_ij, so the
+    physical matrix element d_ij uses the negative dot product.
+    """
+    import numpy as np
+
+    mat = np.zeros((int(n_states), int(n_states)), dtype=float)
+    for i in range(int(n_states)):
+        for j in range(i + 1, int(n_states)):
+            val = -float(np.sum(np.asarray(v, dtype=float) * np.asarray(nac[(i, j)], dtype=float)))
+            mat[i, j] = val
+            mat[j, i] = -val
+    return mat
+
+
+def _fssh_hop_probabilities(
+    active: int,
+    c: Any,
+    d_matrix: Any,
+    dt_au: float,
+) -> dict[int, float]:
+    """Tully fewest-switches leaving probabilities from the electronic flux."""
+    import numpy as np
+
+    c_arr = np.asarray(c, dtype=complex)
+    d_mat = np.asarray(d_matrix, dtype=float)
+    denom = max(float(abs(c_arr[int(active)]) ** 2), 1e-15)
+    probs: dict[int, float] = {}
+    for target in range(d_mat.shape[0]):
+        if target == int(active):
+            continue
+        # d|c_k|^2/dt = -2 sum_j D_kj Re(c_k^* c_j); leaving flux = +2 Re(...) D_kj.
+        flux = 2.0 * float(np.real(np.conj(c_arr[int(active)]) * c_arr[target])) * float(d_mat[int(active), target])
+        probs[int(target)] = min(1.0, max(0.0, flux * float(dt_au)) / denom)
+    return probs
+
+
+def _fssh_attempt_hop(
+    *,
+    active: int,
+    probabilities: dict[int, float],
+    draw: float,
+    step: int,
+    energies: Any,
+    velocity_new_pre: Any,
+    nac_new: dict[tuple[int, int], Any],
+    masses_me: Any,
+) -> tuple[int, Any, dict[str, Any] | None]:
+    """Select one FSSH hop target and apply energy-conserving velocity rescaling."""
+    import numpy as np
+
+    chosen = None
+    acc = 0.0
+    for target in sorted(probabilities):
+        acc += float(probabilities[target])
+        if float(draw) < acc:
+            chosen = int(target)
+            break
+    if chosen is None:
+        return int(active), velocity_new_pre, None
+    e_new = np.asarray(energies, dtype=float)
+    delta_ke_req = float(e_new[int(active)] - e_new[chosen])
+    v_hop, mu, refusal = _rescale_velocity_after_hop(
+        velocity_new_pre, nac_new[(int(active), chosen)], masses_me, delta_ke_req,
+    )
+    decision: dict[str, Any] = {
+        "step": int(step), "from_state": int(active), "to_state": int(chosen),
+        "energy_gap_hartree": float(e_new[chosen] - e_new[int(active)]),
+        "draw": float(draw), "probabilities": {str(k): float(v) for k, v in probabilities.items()},
+    }
+    if v_hop is None:
+        decision.update({"accepted": False, "reason": refusal})
+        return int(active), velocity_new_pre, decision
+    decision.update({
+        "accepted": True, "reason": "energy_rescaled", "velocity_rescale_mu": float(mu),
+        "kinetic_before_hartree": float(0.5 * np.sum(masses_me[:, None] * velocity_new_pre * velocity_new_pre)),
+        "kinetic_after_hartree": float(0.5 * np.sum(masses_me[:, None] * v_hop * v_hop)),
+    })
+    return chosen, v_hop, decision
+
+
+def _electronic_propagate(
+    c: Any,
+    *,
+    e0: Any,
+    e1: Any,
+    d0: Any,
+    d1: Any,
+    dt_au: float,
+    n_substeps: int = 4,
+) -> Any:
+    """Unitary integration of i dc/dt = E c - i D c with linear endpoint interpolation.
+
+    Uses a midpoint exponential propagator ``exp(-i H_eff dt/n)`` on n<=4
+    substeps per nuclear step. This is unconditionally norm-preserving for
+    large nuclear timesteps where explicit RK4 is unstable due to electronic
+    eigenphase differences.
+    """
+    import numpy as np
+    from scipy.linalg import expm
+
+    c_cur = np.asarray(c, dtype=complex)
+    h = float(dt_au) / float(max(1, int(n_substeps)))
+    for sub in range(int(max(1, int(n_substeps)))):
+        t_mid = (float(sub) + 0.5) / float(max(1, int(n_substeps)))
+        e_mid = (1.0 - t_mid) * np.asarray(e0, dtype=float) + t_mid * np.asarray(e1, dtype=float)
+        d_mid = (1.0 - t_mid) * np.asarray(d0, dtype=float) + t_mid * np.asarray(d1, dtype=float)
+        h_eff = np.diag(e_mid.astype(complex)) - 1j * d_mid
+        c_cur = expm(-1j * h_eff * h) @ c_cur
+    norm = float(np.linalg.norm(c_cur))
+    if not math.isfinite(norm) or abs(norm - 1.0) > 1e-8:
+        raise RuntimeError(f"electronic amplitude norm drifted to {norm:.3e} during propagation")
+    return c_cur
+
+
+def _rescale_velocity_after_hop(
+    v: Any,
+    d_vec: Any,
+    masses_me: Any,
+    delta_ke_required: float,
+) -> tuple[Any | None, float, str | None]:
+    """Scale velocity along the derivative-coupling direction to conserve energy.
+
+    Uses v' = v + mu * d / m per nuclear DOF and solves the exact quadratic
+    kinetic-energy condition for the smaller-|mu| root. Returns (v_new, mu,
+    refusal_reason) where refusal_reason is non-None when no classically allowed
+    hop exists or the coupling direction is numerically zero.
+    """
+    import numpy as np
+
+    v_arr = np.asarray(v, dtype=float)
+    d_arr = np.asarray(d_vec, dtype=float)
+    m = np.asarray(masses_me, dtype=float)[:, None]
+    c_coeff = float(np.sum((d_arr * d_arr) / m))
+    if not math.isfinite(c_coeff) or c_coeff <= 1e-24:
+        return None, 0.0, "zero_derivative_coupling"
+    b_coeff = float(np.sum(v_arr * d_arr))
+    disc = b_coeff * b_coeff + 2.0 * c_coeff * float(delta_ke_required)
+    if disc < 0.0 or not math.isfinite(disc):
+        return None, 0.0, "insufficient_kinetic_energy"
+    root = math.sqrt(max(0.0, disc))
+    if abs(b_coeff) <= 1e-18:
+        if delta_ke_required < 0.0:
+            return None, 0.0, "insufficient_kinetic_energy"
+        mu = root / c_coeff
+    else:
+        mu = (-b_coeff + math.copysign(root, b_coeff)) / c_coeff
+    v_new = v_arr + mu * (d_arr / m)
+    ke_before = 0.5 * float(np.sum(m * v_arr * v_arr))
+    ke_after = 0.5 * float(np.sum(m * v_new * v_new))
+    if abs((ke_after - ke_before) - float(delta_ke_required)) > 1e-6 * max(1.0, abs(delta_ke_required)):
+        return None, 0.0, "velocity_rescale_energy_mismatch"
+    return v_new, float(mu), None
+
+
+def _run_surface_hopping_aimd(
+    *,
+    norm: dict[str, Any],
+    atom: str,
+    symbols: list[str],
+    masses_amu: Any,
+    coords0_ang: Any,
+    basis: str,
+    charge: int,
+    steps: int,
+    timestep_fs: float,
+    temperature_k: float,
+    seed: int,
+    n_states: int,
+    initial_state: int,
+    ncas: int,
+    nelecas: int,
+    store: Any | None,
+) -> dict[str, Any]:
+    """Bounded FSSH with SA-CASSCF energies/gradients/derivative couplings (gas phase, 2-3 atoms)."""
+    import time as _time
+    import numpy as np
+
+    t0 = _time.perf_counter()
+    masses_me = np.asarray(masses_amu, dtype=float) * _AMU_TO_ME
+    dt_au = float(timestep_fs) / _AUTIME_FS
+    rng = np.random.default_rng(int(seed))
+    natm = len(symbols)
+    pos = np.asarray(coords0_ang, dtype=float) * _BOHR_PER_ANGSTROM
+
+    def kinetic_energy(v: Any) -> float:
+        return 0.5 * float(np.sum(masses_me[:, None] * v * v))
+
+    def temperature_from_ke(ke: float) -> float:
+        dof = 3 * natm
+        return float(2.0 * ke / (dof * _KB_HARTREE_PER_K))
+
+    def props(coords_ang: Any) -> dict[str, Any]:
+        return _sa_casscf_properties(
+            coords_ang, symbols=symbols, basis=basis, charge=charge,
+            ncas=ncas, nelecas=nelecas, n_states=n_states,
+        )
+
+    if temperature_k > 0.0:
+        sigma = np.sqrt(_KB_HARTREE_PER_K * float(temperature_k) / masses_me)[:, None]
+        vel = rng.normal(0.0, 1.0, size=(natm, 3)) * sigma
+        com_v = np.sum(masses_me[:, None] * vel, axis=0) / float(np.sum(masses_me))
+        vel = vel - com_v[None, :]
+    else:
+        vel = np.zeros((natm, 3), dtype=float)
+    c = np.zeros(int(n_states), dtype=complex)
+    c[int(initial_state)] = 1.0
+    active = int(initial_state)
+    hop_events: list[dict[str, Any]] = []
+    trajectory: list[dict[str, Any]] = []
+    try:
+        props_old = props(pos / _BOHR_PER_ANGSTROM)
+        e_old = props_old["energies"]
+        g_old = props_old["gradients"]
+        nac_old = props_old["nac"]
+        ke0 = kinetic_energy(vel)
+        e_active0 = float(e_old[active])
+        total0 = e_active0 + ke0
+        trajectory.append({
+            "step": 0, "time_fs": 0.0,
+            "positions_angstrom": [[round(float(x), 8) for x in row] for row in (pos / _BOHR_PER_ANGSTROM)],
+            "potential_energy_hartree": e_active0,
+            "kinetic_energy_hartree": float(ke0),
+            "total_energy_hartree": float(total0),
+            "temperature_kelvin": temperature_from_ke(ke0),
+            "max_force_hartree_per_bohr": float(np.max(np.abs(g_old[active]))),
+            "max_displacement_angstrom": 0.0,
+            "active_state": int(active),
+            "state_energies_hartree": [float(x) for x in e_old],
+            "state_spin_squared": [float(x) for x in props_old["spin_squared"]],
+            "populations": [float(abs(x) ** 2) for x in c],
+            "hop_probabilities": {},
+            "hop": None,
+        })
+        for step in range(1, int(steps) + 1):
+            prev_pos = pos.copy()
+            f_old = -g_old[active]
+            v_half = vel + 0.5 * float(dt_au) * f_old / masses_me[:, None]
+            pos = pos + float(dt_au) * v_half
+            coords_ang = pos / _BOHR_PER_ANGSTROM
+            props_new = props(coords_ang)
+            e_new = props_new["energies"]
+            g_new = props_new["gradients"]
+            nac_new = props_new["nac"]
+            # Velocity Verlet final kick on the pre-hop active surface.
+            v_new_pre = v_half + 0.5 * float(dt_au) * (-g_new[active] / masses_me[:, None])
+            d_old_mat = _coupling_matrix(vel, nac_old, n_states)
+            d_new_mat = _coupling_matrix(v_new_pre, nac_new, n_states)
+            c_new = _electronic_propagate(
+                c, e0=e_old, e1=e_new, d0=d_old_mat, d1=d_new_mat, dt_au=float(dt_au), n_substeps=4,
+            )
+            # Hop probabilities from the electronic flux using midpoint coupling/velocity.
+            d_mid_mat = 0.5 * (d_old_mat + d_new_mat)
+            probs = _fssh_hop_probabilities(active, c_new, d_mid_mat, float(dt_au))
+            hop_decision: dict[str, Any] | None = None
+            if probs:
+                draw = float(rng.random())
+                chosen_state, v_after_hop, hop_decision = _fssh_attempt_hop(
+                    active=active, probabilities=probs, draw=draw, step=int(step),
+                    energies=e_new, velocity_new_pre=v_new_pre,
+                    nac_new=nac_new, masses_me=masses_me,
+                )
+                if hop_decision is not None:
+                    if hop_decision.get("accepted"):
+                        active = int(chosen_state)
+                        v_new_pre = v_after_hop
+                    hop_events.append(hop_decision)
+            vel = v_new_pre
+            c = c_new
+            ke = kinetic_energy(vel)
+            e_active = float(e_new[active])
+            total = e_active + ke
+            disp = float(np.max(np.linalg.norm(pos - prev_pos, axis=1)) / _BOHR_PER_ANGSTROM)
+            trajectory.append({
+                "step": int(step), "time_fs": float(step * timestep_fs),
+                "positions_angstrom": [[round(float(x), 8) for x in row] for row in coords_ang],
+                "potential_energy_hartree": e_active,
+                "kinetic_energy_hartree": float(ke),
+                "total_energy_hartree": float(total),
+                "temperature_kelvin": temperature_from_ke(ke),
+                "max_force_hartree_per_bohr": float(np.max(np.abs(g_new[active]))),
+                "max_displacement_angstrom": disp,
+                "active_state": int(active),
+                "state_energies_hartree": [float(x) for x in e_new],
+                "state_spin_squared": [float(x) for x in props_new["spin_squared"]],
+                "populations": [float(abs(x) ** 2) for x in c],
+                "hop_probabilities": {str(k): float(v) for k, v in probs.items()},
+                "hop": hop_decision,
+            })
+            props_old = props_new
+            e_old = e_new
+            g_old = g_new
+            nac_old = nac_new
+        final = trajectory[-1]
+        drift = float(final["total_energy_hartree"] - total0)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"surface-hopping AIMD failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    active_hops = [h for h in hop_events if h.get("accepted")]
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "chemistry_aimd",
+        "result_version": "experiment-result-v1",
+        "molecule": norm["system"].get("formula") or "custom",
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": 0,
+        "n_atoms": len(symbols),
+        "symbols": symbols,
+        "masses_amu": [round(float(x), 8) for x in masses_amu],
+        "environment_model": "gas_phase",
+        "solvent": None,
+        "solvent_eps": None,
+        "electronic_state": 0,
+        "excitation_method": None,
+        "method": (
+            f"Surface-hopping nonadiabatic NVE AIMD (FSSH, SA-CASSCF({n_states} states, "
+            f"CAS({nelecas},{ncas})), midpoint unitary electronic propagator, velocity Verlet; {basis}, gas phase)"
+        ),
+        "integrator": "velocity_verlet_fssh_sa_casscf",
+        "surface_hopping": True,
+        "n_states": int(n_states),
+        "initial_state": int(initial_state),
+        "final_active_state": int(final["active_state"]),
+        "state_spin_squared_initial": [float(x) for x in trajectory[0]["state_spin_squared"]],
+        "state_spin_squared_final": [float(x) for x in final["state_spin_squared"]],
+        "spin_penalty_shift": 0.5,
+        "spin_target_s_squared": 0.0,
+        "active_space": {"ncas": int(ncas), "nelecas": int(nelecas), "full_space": False},
+        "timestep_fs": float(timestep_fs),
+        "steps": int(steps),
+        "temperature_target_kelvin": float(temperature_k),
+        "seed": int(seed),
+        "initial_geometry_angstrom": [[round(float(x), 8) for x in row] for row in coords0_ang],
+        "final_geometry_angstrom": final["positions_angstrom"],
+        "total_energy_initial_hartree": float(total0),
+        "total_energy_final_hartree": float(final["total_energy_hartree"]),
+        "total_energy_drift_hartree": drift,
+        "total_energy_drift_mha": drift * 1000.0,
+        "temperature_initial_kelvin": float(trajectory[0]["temperature_kelvin"]),
+        "temperature_final_kelvin": float(final["temperature_kelvin"]),
+        "max_force_hartree_per_bohr": float(max(t["max_force_hartree_per_bohr"] for t in trajectory)),
+        "max_displacement_angstrom": float(max(t["max_displacement_angstrom"] for t in trajectory)),
+        "trajectory": trajectory,
+        "hop_events": hop_events,
+        "accepted_hop_count": len(active_hops),
+        "frustrated_hop_count": len([h for h in hop_events if not h.get("accepted")]),
+        "state_populations_final": [float(x) for x in final["populations"]],
+        "measured": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": "surface_hopping_sa_casscf_fssh",
+        "limitations": (
+            "Bounded gas-phase FSSH nonadiabatic NVE AIMD on 2-3 atoms with explicit SA-CASSCF active space "
+            f"(ncas<={ncas}, determinant dim<= {_MAX_SURFACE_HOPPING_CAS_DIM}); closed-shell singlet spin-penalty "
+            "restricted SA-CASSCF state energies with S^2 verification, analytic state gradients and PySCF "
+            "derivative-coupling vectors with electron translation factors, unitary midpoint-exponential electronic "
+            "propagator (4 substeps), Tully fewest-switches "
+            "hop probabilities and velocity rescaling along the derivative coupling to conserve energy. Single "
+            "stochastic trajectory with deterministic seed, not an ensemble or state-resolved experiment; no "
+            "PCM solvent, nuclear quantum/SQD sampling, thermostat, or hardware/QPU claim; state ordering may change "
+            "near crossings and excited-state SA-CASSCF gradients are limited to the chosen active space."
+        ),
+        "execution_time_ms": (_time.perf_counter() - t0) * 1000.0,
+        "error_message": "",
+    }
+    try:
+        return attach_provenance(
+            out, norm, store=store,
+            payloads={"aimd_summary": {
+                "n_atoms": len(symbols), "integrator": out["integrator"],
+                "surface_hopping": True, "n_states": int(n_states),
+                "initial_state": int(initial_state), "final_active_state": int(final["active_state"]),
+                "active_space": out["active_space"],
+                "spin_penalty_shift": out["spin_penalty_shift"],
+                "state_spin_squared_initial": out["state_spin_squared_initial"],
+                "state_spin_squared_final": out["state_spin_squared_final"],
+                "timestep_fs": float(timestep_fs), "steps": int(steps),
+                "temperature_target_kelvin": float(temperature_k), "seed": int(seed),
+                "initial_geometry_angstrom": out["initial_geometry_angstrom"],
+                "final_geometry_angstrom": out["final_geometry_angstrom"],
+                "total_energy_initial_hartree": float(total0),
+                "total_energy_final_hartree": float(final["total_energy_hartree"]),
+                "total_energy_drift_mha": drift * 1000.0,
+                "hop_events": hop_events,
+                "state_populations_final": out["state_populations_final"],
+            }},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal")}
 
 
 def run_aimd(
@@ -299,9 +784,14 @@ def run_aimd(
     seed: int = 7,
     electronic_state: int = 0,
     excitation_method: str = "tda",
+    surface_hopping: bool = False,
+    n_states: int = 2,
+    initial_state: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
     store: Any | None = None,
 ) -> dict[str, Any]:
-    """Bounded Born-Oppenheimer NVE AIMD using analytic RHF/ROHF/TDA/TDHF gradients.
+    """Bounded Born-Oppenheimer NVE AIMD using analytic RHF/ROHF/TDA/TDHF/SA-CASSCF gradients.
 
     Velocity-Verlet integration in atomic units over 2-3 atoms. Ground-state
     trajectories use RHF/ROHF gradients and support gas phase or IEF-PCM
@@ -310,14 +800,21 @@ def run_aimd(
     excited-state gradients (gas phase only; PySCF PCM-TDDFT gradients are
     unavailable). Initial velocities are Maxwell-Boltzmann samples (deterministic
     seed, COM removed); each step runs a converged electronic structure solve and
-    analytic nuclear gradient. Adiabatic only: no nonadiabatic hopping/coupling,
-    no thermostat, no nuclear quantum sampling, and no auto-relaxation.
+    analytic nuclear gradient. Adiabatic only by default: no nonadiabatic
+    hopping/coupling, no thermostat, no nuclear quantum sampling, and no
+    auto-relaxation. `surface_hopping=True` enables bounded gas-phase FSSH with
+    state-averaged CASSCF energies/gradients/derivative couplings (2-3 states,
+    closed-shell, 2-3 atoms, explicit CAS active space) and energy-conserving
+    velocity rescaling along derivative couplings.
     """
     import time as _time
     t0 = _time.perf_counter()
     if not isinstance(spec, dict):
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "AIMD spec must be a JSON object", "error_code": "invalid_problem"}
+    if not isinstance(surface_hopping, bool):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "surface_hopping must be a boolean", "error_code": "invalid_problem"}
     try:
         norm = require_supported_problem(spec)
         basis = norm["method"]["basis"]
@@ -347,9 +844,10 @@ def run_aimd(
     if not math.isfinite(dt_fs) or dt_fs < 0.05 or dt_fs > 2.0:
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "timestep_fs must be in [0.05,2.0]", "error_code": "invalid_problem"}
-    if not math.isfinite(temp_k) or temp_k < 0.0 or temp_k > 1000.0:
+    temp_cap = _MAX_SURFACE_HOPPING_TEMPERATURE_K if surface_hopping else 1000.0
+    if not math.isfinite(temp_k) or temp_k < 0.0 or temp_k > temp_cap:
         return {"success": False, "kind": "chemistry_aimd",
-                "error": "temperature_k must be in [0,1000]", "error_code": "invalid_problem"}
+                "error": f"temperature_k must be in [0,{temp_cap:g}]", "error_code": "invalid_problem"}
     if isinstance(seed, bool) or not isinstance(seed, int):
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "seed must be an integer", "error_code": "invalid_problem"}
@@ -362,6 +860,48 @@ def run_aimd(
     if method_norm not in ("tda", "tdhf"):
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "excitation_method must be tda or tdhf", "error_code": "invalid_problem"}
+    if surface_hopping:
+        if electronic_state != 0 or method_norm != "tda":
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": "surface_hopping uses initial_state (0-based); leave electronic_state=0 and excitation_method='tda'",
+                    "error_code": "invalid_problem"}
+        if spin != 0:
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": "surface-hopping AIMD supports closed-shell spin=0 only",
+                    "error_code": "unsupported_input"}
+        if solvent is not None:
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": "surface-hopping AIMD is gas-phase only; PCM SA-CASSCF gradients/NACs are not implemented",
+                    "error_code": "unsupported_input"}
+        if isinstance(n_states, bool) or not isinstance(n_states, int) or not (2 <= n_states <= _MAX_SURFACE_HOPPING_STATES):
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": f"n_states must be an integer in [2,{_MAX_SURFACE_HOPPING_STATES}]",
+                    "error_code": "invalid_problem"}
+        if isinstance(initial_state, bool) or not isinstance(initial_state, int) or not (0 <= initial_state < n_states):
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": "initial_state must be an integer in [0,n_states-1]",
+                    "error_code": "invalid_problem"}
+        active_space = norm["method"].get("active_space") if isinstance(norm["method"].get("active_space"), dict) else {}
+        ncas_raw = ncas if ncas is not None else active_space.get("ncas")
+        nelecas_raw = nelecas if nelecas is not None else active_space.get("nelecas")
+        if isinstance(ncas_raw, bool) or not isinstance(ncas_raw, int) or isinstance(nelecas_raw, bool) or not isinstance(nelecas_raw, int):
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": "surface_hopping requires explicit integer ncas and nelecas (via active_space or arguments)",
+                    "error_code": "invalid_problem"}
+        if not (2 <= ncas_raw <= 4) or nelecas_raw < 2 or nelecas_raw > 2 * ncas_raw or nelecas_raw % 2 != 0:
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": "surface_hopping requires 2<=ncas<=4 and even nelecas in [2,2*ncas]",
+                    "error_code": "unsupported_active_space"}
+        cas_dim = math.comb(int(ncas_raw), int(nelecas_raw) // 2) ** 2
+        if cas_dim > _MAX_SURFACE_HOPPING_CAS_DIM:
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": f"surface_hopping CAS determinant dimension {cas_dim} exceeds cap {_MAX_SURFACE_HOPPING_CAS_DIM}",
+                    "error_code": "unsupported_active_space"}
+        ncas_use = int(ncas_raw)
+        nelecas_use = int(nelecas_raw)
+    else:
+        ncas_use = 0
+        nelecas_use = 0
     if electronic_state > 0 and spin != 0:
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "excited-state AIMD currently supports closed-shell spin=0 only",
@@ -397,6 +937,15 @@ def run_aimd(
         return {"success": False, "kind": "chemistry_aimd",
                 "error": f"PySCF geometry preparation failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
+
+    if surface_hopping:
+        return _run_surface_hopping_aimd(
+            norm=norm, atom=atom, symbols=symbols, masses_amu=masses_amu,
+            coords0_ang=coords0_ang, basis=basis, charge=charge,
+            steps=int(steps), timestep_fs=float(dt_fs), temperature_k=float(temp_k),
+            seed=int(seed), n_states=int(n_states), initial_state=int(initial_state),
+            ncas=int(ncas_use), nelecas=int(nelecas_use), store=store,
+        )
 
     def encode(coords_ang: np.ndarray) -> str:
         return "; ".join(

@@ -177,3 +177,182 @@ def test_aimd_adiabatic_excited_state_tda_tdhf_and_refusals(tmp_path, monkeypatc
     pcm_excited = _h2_spec()
     pcm_excited["method"]["solvent"] = "water"
     assert run_aimd(pcm_excited, electronic_state=1)["error_code"] == "unsupported_input"
+
+
+def _h2o_active_spec():
+    return {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2O", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom",
+                                "data": "O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0",
+                                "units": "angstrom"}},
+        "method": {"driver": "rhf", "basis": "sto-3g",
+                   "active_space": {"ncas": 2, "nelecas": 2}},
+    }
+
+
+def test_surface_hopping_helpers_conserve_energy_and_flux_sign():
+    pytest.importorskip("numpy")
+    import numpy as np
+    from kubona.chemistry.dynamics import (
+        _coupling_matrix, _electronic_propagate, _fssh_attempt_hop,
+        _fssh_hop_probabilities, _rescale_velocity_after_hop,
+    )
+
+    # Unitary midpoint propagator with large eigenphases stays norm-preserving.
+    c = _electronic_propagate(
+        np.asarray([1.0, 0.0], dtype=complex),
+        e0=np.asarray([1.0, 2.0]), e1=np.asarray([1.0, 2.0]),
+        d0=np.zeros((2, 2)), d1=np.zeros((2, 2)), dt_au=40.0, n_substeps=2,
+    )
+    assert np.linalg.norm(c) == pytest.approx(1.0, abs=1e-12)
+    assert c[0].real == pytest.approx(math.cos(40.0), abs=1e-10)
+    assert c[0].imag == pytest.approx(-math.sin(40.0), abs=1e-10)
+    assert abs(c[1]) < 1e-12
+    # PySCF NAC state=(i,j) is <j|grad i>; D_ij = v . <i|grad j> is the negative dot product.
+    nac = {(0, 1): np.asarray([[0.0, 0.0, 2.0]]), (1, 0): np.asarray([[0.0, 0.0, -2.0]])}
+    dmat = _coupling_matrix(np.asarray([[0.0, 0.0, 1.0]]), nac, 2)
+    assert dmat[0, 1] == pytest.approx(-2.0) and dmat[1, 0] == pytest.approx(2.0)
+
+    # Fewest-switches leaving flux matches the analytic decay rate.
+    amp = np.asarray([math.sqrt(0.7), math.sqrt(0.3)], dtype=complex)
+    d_syn = np.asarray([[0.0, 0.1], [-0.1, 0.0]])
+    probs = _fssh_hop_probabilities(0, amp, d_syn, 2.0)
+    expected = 2.0 * math.sqrt(0.7 * 0.3) * 0.1 * 2.0 / 0.7
+    assert probs[1] == pytest.approx(expected, abs=1e-15)
+    assert probs[1] > 0.2
+
+    # Energy-conserving velocity rescaling solves the exact kinetic-energy condition.
+    masses = np.asarray([1836.0])
+    vel = np.asarray([[0.0, 0.0, 0.01]])
+    dvec = np.asarray([[0.0, 0.0, 1.0]])
+    v_hop, mu, refusal = _rescale_velocity_after_hop(vel, dvec, masses, 0.001)
+    assert refusal is None and v_hop is not None and math.isfinite(mu)
+    ke_delta = 0.5 * float(np.sum(masses[:, None] * (v_hop * v_hop - vel * vel)))
+    assert ke_delta == pytest.approx(0.001, abs=1e-9)
+    assert v_hop[0, 2] > vel[0, 2]
+    assert _rescale_velocity_after_hop(vel, np.zeros((1, 3)), masses, 0.001)[2] == "zero_derivative_coupling"
+    # Upward hop needs 0.1 Ha of kinetic energy but only 0.0918 Ha is available.
+    assert _rescale_velocity_after_hop(vel, dvec, masses, -0.1)[2] == "insufficient_kinetic_energy"
+    # Hop attempt: no selected target, accepted downward/upward, and frustrated upward.
+    nac_hop = {(0, 1): dvec, (1, 0): -dvec}
+    st, v_same, dec_none = _fssh_attempt_hop(
+        active=0, probabilities={1: 0.1}, draw=0.5, step=1,
+        energies=np.asarray([-1.0, -0.9999]), velocity_new_pre=vel,
+        nac_new=nac_hop, masses_me=masses,
+    )
+    assert st == 0 and dec_none is None and np.array_equal(v_same, vel)
+    st, v_acc, dec_acc = _fssh_attempt_hop(
+        active=0, probabilities={1: 0.9}, draw=0.5, step=2,
+        energies=np.asarray([-1.0, -1.0001]), velocity_new_pre=vel,
+        nac_new=nac_hop, masses_me=masses,
+    )
+    assert st == 1 and dec_acc and dec_acc["accepted"] is True
+    assert dec_acc["reason"] == "energy_rescaled"
+    assert dec_acc["kinetic_after_hartree"] == pytest.approx(
+        dec_acc["kinetic_before_hartree"] + 0.0001, abs=1e-9)
+    st, v_fr, dec_fr = _fssh_attempt_hop(
+        active=0, probabilities={1: 0.9}, draw=0.5, step=3,
+        energies=np.asarray([-1.0, -0.9]), velocity_new_pre=vel,
+        nac_new=nac_hop, masses_me=masses,
+    )
+    assert st == 0 and dec_fr and dec_fr["accepted"] is False
+    assert dec_fr["reason"] == "insufficient_kinetic_energy"
+    assert np.array_equal(v_fr, vel)
+
+
+def test_surface_hopping_aimd_sa_casscf_couplings_and_refusals(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = _h2o_active_spec()
+    res = run_aimd(
+        spec, steps=2, timestep_fs=0.5, temperature_k=3000.0, seed=7,
+        surface_hopping=True, n_states=3, initial_state=0, ncas=2, nelecas=2,
+    )
+    assert res["success"] is True, res
+    assert res["kind"] == "chemistry_aimd" and res["surface_hopping"] is True
+    assert res["integrator"] == "velocity_verlet_fssh_sa_casscf"
+    assert res["n_states"] == 3 and res["initial_state"] == 0 and res["final_active_state"] == 0
+    assert res["evidence_class"] == "surface_hopping_sa_casscf_fssh"
+    assert res["active_space"] == {"ncas": 2, "nelecas": 2, "full_space": False}
+    assert "FSSH" in res["method"] and "SA-CASSCF(3 states" in res["method"]
+    assert res["spin_penalty_shift"] == 0.5 and res["spin_target_s_squared"] == 0.0
+    assert len(res["state_spin_squared_initial"]) == 3
+    assert all(abs(x) < 1e-3 for x in res["state_spin_squared_initial"])
+    assert all(abs(x) < 1e-3 for x in res["state_spin_squared_final"])
+    assert res["accepted_hop_count"] == 0 and res["frustrated_hop_count"] == 0
+    assert res["hop_events"] == []
+    assert len(res["trajectory"]) == 3
+    assert res["trajectory"][0]["step"] == 0 and res["trajectory"][0]["hop_probabilities"] == {}
+    saw_positive_probability = False
+    for row in res["trajectory"]:
+        assert row["time_fs"] == pytest.approx(row["step"] * 0.5)
+        assert len(row["state_energies_hartree"]) == 3
+        assert len(row["state_spin_squared"]) == 3
+        assert all(abs(x) < 1e-3 for x in row["state_spin_squared"])
+        assert sum(row["populations"]) == pytest.approx(1.0, abs=1e-6)
+        # State 0 and state 1 are coupled by PySCF derivative couplings with ETFs.
+        if row["step"] > 0:
+            assert set(row["hop_probabilities"]) == {"1", "2"}
+            assert all(0.0 <= p <= 1.0 for p in row["hop_probabilities"].values())
+            saw_positive_probability = saw_positive_probability or row["hop_probabilities"]["1"] > 0.0
+        assert math.isfinite(row["potential_energy_hartree"])
+        assert math.isfinite(row["kinetic_energy_hartree"])
+        assert math.isfinite(row["total_energy_hartree"])
+    assert saw_positive_probability
+    assert abs(res["total_energy_drift_mha"]) < 5.0
+    assert res["total_energy_initial_hartree"] == pytest.approx(
+        res["trajectory"][0]["total_energy_hartree"], abs=1e-12)
+    assert res["total_energy_final_hartree"] == pytest.approx(
+        res["trajectory"][-1]["total_energy_hartree"], abs=1e-12)
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    from kubona.chemistry.artifacts import ArtifactStore
+    summary_entry = next(e for e in res["artifact_manifest"] if e["kind"] == "payload_aimd_summary")
+    summary = ArtifactStore().get_json(summary_entry["sha256"])
+    assert summary["surface_hopping"] is True and summary["n_states"] == 3
+    assert summary["initial_state"] == 0 and summary["final_active_state"] == 0
+    assert summary["hop_events"] == []
+    assert summary["total_energy_drift_mha"] == pytest.approx(res["total_energy_drift_mha"], abs=1e-12)
+    assert res["measured"] is False and res["hardware"] is False and res["claimable"] is False
+    assert "electron translation factors" in res["limitations"].lower()
+    assert "single stochastic trajectory" in res["limitations"].lower()
+
+    # Deterministic replay for same seed produces matching nuclear/electronic observables.
+    repeat = run_aimd(
+        spec, steps=2, timestep_fs=0.5, temperature_k=3000.0, seed=7,
+        surface_hopping=True, n_states=3, initial_state=0, ncas=2, nelecas=2,
+    )
+    assert repeat["success"] is True
+    assert repeat["final_active_state"] == res["final_active_state"]
+    assert len(repeat["trajectory"]) == len(res["trajectory"])
+    for a, b in zip(repeat["trajectory"], res["trajectory"]):
+        assert a["active_state"] == b["active_state"]
+        assert a["populations"] == pytest.approx(b["populations"], abs=1e-7)
+        assert a["potential_energy_hartree"] == pytest.approx(b["potential_energy_hartree"], abs=1e-7)
+        assert a["kinetic_energy_hartree"] == pytest.approx(b["kinetic_energy_hartree"], abs=1e-7)
+        assert a["total_energy_hartree"] == pytest.approx(b["total_energy_hartree"], abs=1e-7)
+        assert a["hop_probabilities"] == pytest.approx(b["hop_probabilities"], abs=1e-9)
+
+    # Refusals are fail-closed and occur before heavy dynamics.
+    no_cas = _h2o_active_spec()
+    no_cas["method"].pop("active_space")
+    assert run_aimd(no_cas, surface_hopping=True)["error_code"] == "invalid_problem"
+    assert run_aimd(spec, surface_hopping="yes")["error_code"] == "invalid_problem"
+    assert run_aimd(spec, surface_hopping=True, n_states=4)["error_code"] == "invalid_problem"
+    assert run_aimd(spec, surface_hopping=True, n_states=2, initial_state=2)["error_code"] == "invalid_problem"
+    assert run_aimd(spec, surface_hopping=True, electronic_state=1)["error_code"] == "invalid_problem"
+    assert run_aimd(spec, surface_hopping=True, ncas=2, nelecas=2, temperature_k=5001.0)["error_code"] == "invalid_problem"
+    pcm = _h2o_active_spec()
+    pcm["method"]["solvent"] = "water"
+    assert run_aimd(pcm, surface_hopping=True)["error_code"] == "unsupported_input"
+    oh = {"schema": "kubona.chemistry.problem/v1",
+          "system": {"formula": "OH", "charge": 0, "spin": 1,
+                     "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}},
+          "method": {"driver": "rhf", "basis": "sto-3g", "active_space": {"ncas": 2, "nelecas": 2}}}
+    assert run_aimd(oh, surface_hopping=True)["error_code"] == "unsupported_input"
+    big_cas = _h2o_active_spec()
+    big_cas["method"]["active_space"] = {"ncas": 5, "nelecas": 2}
+    assert run_aimd(big_cas, surface_hopping=True)["error_code"] == "unsupported_active_space"
+    odd_cas = _h2o_active_spec()
+    odd_cas["method"]["active_space"] = {"ncas": 2, "nelecas": 3}
+    assert run_aimd(odd_cas, surface_hopping=True)["error_code"] == "unsupported_active_space"

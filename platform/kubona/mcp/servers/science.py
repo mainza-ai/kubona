@@ -767,12 +767,21 @@ def run_chemistry_aimd(
     seed: int = 7,
     electronic_state: int = 0,
     excitation_method: str = "tda",
+    surface_hopping: bool = False,
+    n_states: int = 2,
+    initial_state: int = 0,
 ) -> dict:
-    """Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF excited state, 2-3 atoms, <=16 steps, gas phase or IEF-PCM ground state)."""
+    """Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF, adiabatic TDA/TDHF root 1-4, or gas-phase closed-shell SA-CASSCF FSSH surface hopping; 2-3 atoms, <=16 steps)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
+    if not isinstance(surface_hopping, bool):
+        return {"ok": False, "error_code": "bad_request", "error": "surface_hopping must be a boolean"}
     if isinstance(electronic_state, bool) or not isinstance(electronic_state, int) or not (0 <= electronic_state <= 4):
         return {"ok": False, "error_code": "bad_request", "error": "electronic_state must be an integer in [0,4]"}
+    if isinstance(n_states, bool) or not isinstance(n_states, int) or not (2 <= n_states <= 3):
+        return {"ok": False, "error_code": "bad_request", "error": "n_states must be an integer in [2,3]"}
+    if isinstance(initial_state, bool) or not isinstance(initial_state, int) or not (0 <= initial_state <= 2):
+        return {"ok": False, "error_code": "bad_request", "error": "initial_state must be an integer in [0,2]"}
     method_norm = str(excitation_method or "tda").strip().lower()
     if method_norm not in ("tda", "tdhf"):
         return {"ok": False, "error_code": "bad_request", "error": "excitation_method must be tda or tdhf"}
@@ -789,7 +798,10 @@ def run_chemistry_aimd(
     payload: dict[str, Any] = {**problem, "steps": steps_i, "timestep_fs": timeout_f,
                                "temperature_k": temp_f, "seed": int(seed),
                                "electronic_state": int(electronic_state),
-                               "excitation_method": method_norm}
+                               "excitation_method": method_norm,
+                               "surface_hopping": bool(surface_hopping),
+                               "n_states": int(n_states),
+                               "initial_state": int(initial_state)}
     return _request("POST", "/api/chemistry/aimd", payload=payload, timeout=180)
 
 
@@ -1086,7 +1098,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_aimd,
     name="run_chemistry_aimd",
-    description="Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state, 2-3 atoms, <=16 steps).",
+    description="Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state; opt-in gas-phase closed-shell SA-CASSCF FSSH surface hopping with explicit active space; 2-3 atoms, <=16 steps).",
 )
 mcp.add_tool(
     run_chemistry_pbc_dft,

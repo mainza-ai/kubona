@@ -1799,6 +1799,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     seed=spec.get("seed", 7),
                     electronic_state=spec.get("electronic_state", 0),
                     excitation_method=spec.get("excitation_method", "tda"),
+                    surface_hopping=spec.get("surface_hopping", False),
+                    n_states=spec.get("n_states", 2),
+                    initial_state=spec.get("initial_state", 0),
+                    ncas=spec.get("ncas"),
+                    nelecas=spec.get("nelecas"),
                     store=_chem_store(),
                 )
             elif kind == "chemistry_nmr":
