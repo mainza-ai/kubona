@@ -28,6 +28,8 @@ def test_n2_active_space_candidates_and_policy_hash(tmp_path, monkeypatch):
     assert res["diagnostics"]["mp2_natural_orbitals"]["available"] is True
     assert res["diagnostics"]["fractional_orbital_count"] >= 1 if "fractional_orbital_count" in res["diagnostics"] else True
     assert len(res["candidates"]) >= 2
+    assert res["diagnostics"]["casscf"]["available"] is False
+    assert "not requested" in res["diagnostics"]["casscf"]["reason"]
     methods = [c["selection_method"] for c in res["candidates"]]
     assert "mp2_natural_orbital" in methods
     assert "canonical_frontier" in methods
@@ -129,7 +131,7 @@ def test_boys_localized_and_casscf_candidates_are_real_and_deterministic(tmp_pat
         "system": {"formula": "H2O", "charge": 0, "spin": 0,
                    "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0.757 0.586; H 0 -0.757 0.586"}},
         "method": {"driver": "rhf", "basis": "sto-3g"},
-        "ncas": 4, "nelecas": 4,
+        "ncas": 4, "nelecas": 4, "include_casscf": True,
     }
     res = run_active_space_selection(spec)
     assert res["success"] is True, res

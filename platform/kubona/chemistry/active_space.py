@@ -428,9 +428,17 @@ def run_active_space_selection(
             mf, mol, norb, nelec, int(spin), ncas, nelecas,
         )
         diagnostics["boys_localized"] = boys_diag
-        casscf_candidate, casscf_diag = _casscf_candidate(
-            mf, norb, nelec, int(spin), ncas, nelecas,
-        )
+        include_casscf = bool(spec.get("include_casscf", active.get("include_casscf", False)))
+        if include_casscf:
+            casscf_candidate, casscf_diag = _casscf_candidate(
+                mf, norb, nelec, int(spin), ncas, nelecas,
+            )
+        else:
+            casscf_candidate = None
+            casscf_diag = {
+                "available": False,
+                "reason": "CASSCF candidate not requested; set include_casscf=true (bounded closed-shell optimization)",
+            }
         diagnostics["casscf"] = casscf_diag
         candidates = [_frontier_candidate(mf, norb, nelec, int(spin), ncas, nelecas)]
         if casscf_candidate is not None:

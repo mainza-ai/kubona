@@ -11,6 +11,7 @@ import {
   postChemistryJson,
   sampleChemistryDraft,
 } from './chemistry';
+import type { ChemistryBasis } from './chemistry';
 
 describe('chemistry studio model fail-closed contracts', () => {
   it('builds a canonical problem and refuses parity/fields errors', () => {
@@ -18,13 +19,13 @@ describe('chemistry studio model fail-closed contracts', () => {
     const built = buildChemistryProblemDraft(sampleChemistryDraft());
     expect(built.ok).toBe(true);
     if (!built.ok) return;
-    const problem = built.problem as Record<string, any>;
+    const problem = built.problem as { schema: string; system: { geometry: { format: string } }; method: { active_space: unknown } };
     expect(problem.schema).toBe('kubona.chemistry.problem/v1');
     expect(problem.system.geometry.format).toBe('atom');
     expect(problem.method.active_space).toMatchObject({ ncas: 2, nelecas: 2, selection_method: 'manual' });
     expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), nelecas: '5' }).ok).toBe(false);
     expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), charge: '9' }).ok).toBe(false);
-    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), basis: 'made-up' as any }).ok).toBe(false);
+    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), basis: 'made-up' as ChemistryBasis }).ok).toBe(false);
     expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), geometryFormat: 'smiles', geometryData: 'CCO' }).ok).toBe(true);
   });
 
@@ -76,7 +77,9 @@ describe('chemistry studio model fail-closed contracts', () => {
       deterministic_result_sha256: 'b'.repeat(64),
     });
     if (!a.ok || !b.ok) throw new Error('decode failed');
-    const cmp = compareChemistryRuns(a.record, b.record) as Record<string, any>;
+    const cmp = compareChemistryRuns(a.record, b.record);
+    expect(cmp).not.toBeNull();
+    if (!cmp) throw new Error('comparison missing');
     expect(cmp.energyDeltaHartree).toBeCloseTo(-0.007);
     expect(cmp.bothClaimable).toBe(false);
     expect(String(cmp.note)).toContain('no improvement');
