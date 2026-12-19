@@ -21,7 +21,9 @@ def _assert_trajectories_close(actual, expected, *, abs_tol=1e-8):
         assert a["temperature_kelvin"] == pytest.approx(b["temperature_kelvin"], abs=1e-6)
         assert a["max_force_hartree_per_bohr"] == pytest.approx(b["max_force_hartree_per_bohr"], abs=1e-7)
         assert a["max_displacement_angstrom"] == pytest.approx(b["max_displacement_angstrom"], abs=1e-7)
-        assert a["positions_angstrom"] == pytest.approx(b["positions_angstrom"], abs=1e-7)
+        assert len(a["positions_angstrom"]) == len(b["positions_angstrom"])
+        for row_a, row_b in zip(a["positions_angstrom"], b["positions_angstrom"]):
+            assert row_a == pytest.approx(row_b, abs=1e-7)
         assert a["vertical_excitation_energy_ev"] == pytest.approx(b["vertical_excitation_energy_ev"], abs=1e-6)
 
 
