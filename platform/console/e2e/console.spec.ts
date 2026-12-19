@@ -78,7 +78,7 @@ async function ensureOperatorLoggedIn(
   if (!createdSessionId) throw new Error('operator session creation returned no id');
   await page.goto('/');
   await expectReady(page);
-  const workbench = page.getByTestId('workbench');
+  const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
   await expect.poll(async () => Number(await workbench.getAttribute('data-object-count')), { timeout: 30_000 }).toBeGreaterThan(0);
   return createdSessionId;

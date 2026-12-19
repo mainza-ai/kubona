@@ -253,7 +253,7 @@ test('CommandDock ModelPicker browses providers/models and shows the auth gate, 
   const { getSavedPayloads } = await installLLMHandlers(page);
 
   await page.goto('/');
-  await expect(page.getByTestId('workbench')).toBeVisible();
+  await expect(page.locator('[data-testid="workbench"]:visible').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Quick switch model' }).click();
   const picker = page.getByRole('region', { name: 'Quick model switcher' });

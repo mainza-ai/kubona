@@ -51,7 +51,7 @@ async function measureWorkbench(page: Page, counts: { loops: number; jobs: numbe
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockApi(page, counts);
   await page.goto('/');
-  const workbench = page.getByTestId('workbench');
+  const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
   await expect.poll(async () => Number(await workbench.getAttribute('data-object-count')), { timeout: 20_000 }).toBeGreaterThanOrEqual(minObjects);
   const objectCount = Number(await workbench.getAttribute('data-object-count'));

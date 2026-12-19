@@ -20,7 +20,8 @@ test('dense workbench canvas and list remain WCAG A/AA clean and ship worker-src
   expect(response).not.toBeNull();
   const csp = response!.headers()['content-security-policy'] ?? '';
   expect(csp).toContain("worker-src 'self'");
-  const workbench = page.getByTestId('workbench');
+  // Target the visible workbench: Next.js may retain a hidden Activity copy in the DOM.
+  const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
   await expect.poll(async () => Number(await workbench.getAttribute('data-object-count')), { timeout: 20_000 }).toBeGreaterThanOrEqual(300);
   await audit(page, 'workbench-canvas-dark');
@@ -33,7 +34,7 @@ test('dense workbench canvas and list remain WCAG A/AA clean and ship worker-src
 test('accessibility axes (light, high contrast, compact, reduced motion) remain WCAG A/AA clean', async ({ page }) => {
   await mockApi(page, { loops: 4, jobs: 4, obligations: 2 });
   await page.goto('/');
-  const workbench = page.getByTestId('workbench');
+  const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
 
   await page.evaluate(() => {
@@ -98,7 +99,7 @@ test('Light theme inversion, hover opacity invariance, zero card overlap, and zo
 
   await mockApi(page, { loops: 4, jobs: 4, obligations: 2 });
   await page.goto('/');
-  const workbench = page.getByTestId('workbench');
+  const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
 
   const cards = workbench.locator('.k-workbench-card');
@@ -255,7 +256,7 @@ test('Workbench auto-frames off-screen saved cameras and Fit keeps top cards ins
     },
   });
   await page.goto('/');
-  const workbench = page.getByTestId('workbench');
+  const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
 
   await expect.poll(async () => workbench.evaluate((root) => {
