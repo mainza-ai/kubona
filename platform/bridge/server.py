@@ -1710,6 +1710,32 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             elif kind == "chemistry_sqdrift":
                 from kubona.chemistry.skqd import run_sqdrift
                 result = run_sqdrift(spec)
+            elif kind == "chemistry_skqd":
+                from kubona.chemistry.skqd import run_skqd
+                result = run_skqd(
+                    spec,
+                    shots=int(spec.get("shots", 512)),
+                    seed=int(spec.get("seed", 7)),
+                    time_values=spec.get("time_values"),
+                    trotter_reps=int(spec.get("trotter_reps", 1)),
+                    max_subspace_dim=int(spec.get("max_subspace_dim", 256)),
+                )
+            elif kind == "chemistry_circuit_audit":
+                from kubona.chemistry.adversarial import audit_vqe_circuit_result
+                result = audit_vqe_circuit_result(spec)
+            elif kind == "chemistry_replay":
+                from kubona.chemistry.replay import ReplayError, replay_result_from_manifest
+                from kubona.chemistry.artifacts import ArtifactStore
+                try:
+                    summary = replay_result_from_manifest(spec.get("recorded_result"), store=ArtifactStore())
+                    result = {**summary, "success": True, "kind": "chemistry_replay", "replayed_kind": summary.get("kind")}
+                except ReplayError as exc:
+                    result = {"success": False, "kind": "chemistry_replay",
+                              "error": str(exc), "error_code": exc.code}
+                except Exception as exc:  # noqa: BLE001
+                    result = {"success": False, "kind": "chemistry_replay",
+                              "error": f"replay failed: {type(exc).__name__}: {exc}",
+                              "error_code": "replay_mismatch"}
             elif kind == "calibration":
                 from kubona.providers.qiskit_provider import QiskitProvider
                 from kubona.schema import load_provider

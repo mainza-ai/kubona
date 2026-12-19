@@ -94,6 +94,9 @@ TOOL_SCOPES: dict[str, str] = {
     "science/run_chemistry_harness": "science:read",
     "science/run_qec_chemistry": "science:read",
     "science/run_sqdrift": "science:read",
+    "science/run_skqd": "science:read",
+    "science/audit_chemistry_circuit": "science:read",
+    "science/replay_chemistry_result": "science:read",
     # literature sidecar (Lacuna read-only, default-off under air-gap, Q-70)
     "crypto_audit/scan_repo": "crypto:read",
     "crypto_audit/verify_report": "crypto:read",

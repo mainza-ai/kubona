@@ -78,3 +78,34 @@ func (s *Server) handleChemistryQEC(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleChemistrySqDrift(w http.ResponseWriter, r *http.Request) {
 	s.chemistryOp(w, r, "chemistry_sqdrift", []string{"pauli_coefficients", "n_qubits"})
 }
+
+func (s *Server) handleChemistrySKQD(w http.ResponseWriter, r *http.Request) {
+	s.chemistryOp(w, r, "chemistry_skqd", []string{"system", "method"})
+}
+
+func (s *Server) handleChemistryCircuitAudit(w http.ResponseWriter, r *http.Request) {
+	s.chemistryOp(w, r, "chemistry_circuit_audit", []string{"qasm", "pauli_coefficients"})
+}
+
+func (s *Server) handleChemistryReplay(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeChemistryBody(w, r)
+	if !ok {
+		return
+	}
+	recorded, okRec := body["recorded_result"].(map[string]any)
+	if !okRec || len(recorded) == 0 {
+		WriteAPIError(w, "bad_request", "replay request requires recorded_result object", nil)
+		return
+	}
+	spec := map[string]any{"kind": "chemistry_replay", "recorded_result": recorded}
+	for _, key := range []string{"tolerance"} {
+		if v, present := body[key]; present && v != nil {
+			spec[key] = v
+		}
+	}
+	out, okOut := s.chemistryInternalCall(w, r, spec, 120*time.Second)
+	if !okOut {
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}

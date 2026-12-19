@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "3c264ef5b15cca526d4d740fd67ae0f8e8ea4ac1446b7266724e98cd8fd3631e",
+  "digest": "22e8d671bbd540b4c8f06af3f174c95a11d8b8a72568f9b0498b8144fc838ee7",
   "tools": [
     {
       "name": "compile_circuit",
@@ -2210,6 +2210,79 @@
       ]
     },
     {
+      "name": "audit_chemistry_circuit",
+      "description": "Adversarial static audit of an OpenQASM 2.0 VQE circuit + Hamiltonian: opaque/measure/reset refusal, spectral bounds, anchor/claim consistency.",
+      "inputSchema": {
+        "properties": {
+          "qasm": {
+            "title": "Qasm",
+            "type": "string"
+          },
+          "pauli_coefficients": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Pauli Coefficients",
+            "type": "object"
+          },
+          "energy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Energy"
+          },
+          "energy_exact": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Energy Exact"
+          },
+          "claimable": {
+            "default": false,
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "default": true,
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "default": false,
+            "title": "Hardware",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "qasm",
+          "pauli_coefficients"
+        ],
+        "title": "audit_chemistry_circuitArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Adversarial static audit only: unitary QASM directive refusals, spectral bounds, classical anchor match, and claim consistency; no QPU execution",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
       "name": "check_active_space_consistency",
       "description": "Check active-space policy hashes across a sweep/campaign; emits protocol_diff and blocks unapproved changes.",
       "inputSchema": {
@@ -2833,6 +2906,33 @@
       ]
     },
     {
+      "name": "replay_chemistry_result",
+      "description": "Replay a recorded chemistry result from its stored canonical problem artifact and verify integrity/values; refuses tamper or unsupported kinds.",
+      "inputSchema": {
+        "properties": {
+          "recorded_result": {
+            "additionalProperties": true,
+            "title": "Recorded Result",
+            "type": "object"
+          }
+        },
+        "required": [
+          "recorded_result"
+        ],
+        "title": "replay_chemistry_resultArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Manifest-verified deterministic replay of recorded bounded chemistry results from stored canonical problem artifacts; refuses tamper, mismatches, and unsupported kinds",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
       "name": "retain_memory",
       "description": "Persist a verified scientific fact into tenant-scoped session memory.",
       "inputSchema": {
@@ -3277,6 +3377,68 @@
       "server": "science",
       "verdict": "keep",
       "trust_property": "Stim repetition-code logical-vs-physical energy simulation; offline simulation only, claimable=false, no hardware claim",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_skqd",
+      "description": "Bounded offline SKQD: Lie-Trotter active-space evolution from HF, computational-basis sampling, S-CORE diagonalization; <=8 qubits, no hardware.",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "shots": {
+            "default": 512,
+            "title": "Shots",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 7,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "time_values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Values"
+          },
+          "trotter_reps": {
+            "default": 1,
+            "title": "Trotter Reps",
+            "type": "integer"
+          },
+          "max_subspace_dim": {
+            "default": 256,
+            "title": "Max Subspace Dim",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_skqdArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded offline circuit-level SKQD (<=8 qubits, <=512 Pauli terms, Lie-Trotter time evolution from HF + S-CORE diagonalization) with explicit CASCI anchor and measured/hardware/claimable semantics; simulator only",
       "error_codes": [
         "bad_request",
         "unauthorized",

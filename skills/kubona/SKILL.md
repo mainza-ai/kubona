@@ -26,7 +26,7 @@ code regardless of what this file claims.
   `kubona://skills` for this skill suite and `kubona://contracts/error-catalog`
   for exact error recovery.
 - Use **profiled MCP connections** (`?profile=science|read-only|governance|ops|world`)
-  to avoid context flooding across all 85 tools.
+  to avoid context flooding across all 88 tools.
 - Never touch live `~/.kubona` state during local experiments: override with
   `KUBONA_STATE_DIR=$(mktemp -d)`.
 - Never `cat` append-only ledgers (`ledger.jsonl`, `jobs.jsonl`); slice the

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -47,11 +48,36 @@ def _default_root() -> Path:
     return p
 
 
-class ArtifactStore:
-    """Bounded content-addressed JSON/binary store."""
+_TENANT_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
-    def __init__(self, root: str | Path | None = None, max_bytes: int = MAX_ARTIFACT_BYTES):
-        self.root = Path(root).expanduser().resolve() if root is not None else _default_root()
+
+def _tenant_root(base: Path, tenant_id: str) -> Path:
+    if not isinstance(tenant_id, str) or not _TENANT_RE.match(tenant_id) or tenant_id in (".", ".."):
+        raise ArtifactError("invalid_problem", f"invalid tenant id {tenant_id!r} for artifact namespace")
+    root = (base / "tenants" / tenant_id).resolve()
+    base_resolved = base.resolve()
+    if root != base_resolved and base_resolved not in root.parents:
+        raise ArtifactError("invalid_problem", "tenant artifact root escapes base directory")
+    return root
+
+
+class ArtifactStore:
+    """Bounded content-addressed JSON/binary store.
+
+    When ``tenant_id`` is supplied the store lives under
+    ``base/tenants/<tenant_id>`` with the same content-address/quota rules;
+    tenant ids are sanitized and path traversal is refused. ``root`` remains
+    the base directory and can also be scoped by deployment env.
+    """
+
+    def __init__(self, root: str | Path | None = None, max_bytes: int = MAX_ARTIFACT_BYTES,
+                 tenant_id: str | None = None):
+        base = Path(root).expanduser().resolve() if root is not None else _default_root()
+        if base == Path("/"):
+            raise ArtifactError("invalid_problem", "chemistry artifact root must not be '/'")
+        self.base_root = base
+        self.tenant_id = str(tenant_id) if tenant_id is not None else None
+        self.root = _tenant_root(base, self.tenant_id) if self.tenant_id is not None else base
         if self.root == Path("/"):
             raise ArtifactError("invalid_problem", "chemistry artifact root must not be '/'")
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -120,6 +146,111 @@ class ArtifactStore:
             raise
         except Exception as exc:
             raise ArtifactError("artifact_corrupt", f"artifact {sha} is not valid JSON: {exc}") from exc
+
+    def collect_garbage(
+        self,
+        referenced_shas: Any,
+        *,
+        dry_run: bool = True,
+        max_age_seconds: float = 0.0,
+        max_delete_bytes: int | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Delete unreferenced artifact blobs older than ``max_age_seconds``.
+
+        ``referenced_shas`` must be supplied explicitly (a set/list of hex
+        digests) so GC can never guess from a partial manifest and break a
+        referenced result. Symlinks/directories under digest paths are
+        ignored, digests are validated, and the operation is bounded. Dry-run
+        is the default; callers opt in to deletion explicitly.
+        """
+        if not isinstance(referenced_shas, (set, frozenset, list, tuple)):
+            raise ArtifactError("invalid_problem", "collect_garbage requires an explicit referenced_shas set/list")
+        refs: set[str] = set()
+        for raw in referenced_shas:
+            sha = str(raw).strip().lower()
+            if not _SHA_RE.match(sha):
+                raise ArtifactError("invalid_problem", f"invalid referenced artifact digest {raw!r}")
+            refs.add(sha)
+        if not isinstance(max_age_seconds, (int, float)) or isinstance(max_age_seconds, bool) \
+                or not (0.0 <= float(max_age_seconds) <= 10 * 365 * 86400):
+            raise ArtifactError("invalid_problem", "max_age_seconds must be in [0, 315360000]")
+        if max_delete_bytes is not None and (isinstance(max_delete_bytes, bool) or not isinstance(max_delete_bytes, int)
+                                             or max_delete_bytes < 0):
+            raise ArtifactError("invalid_problem", "max_delete_bytes must be non-negative int or omitted")
+        ts = float(now) if now is not None else time.time()
+        candidates: list[dict[str, Any]] = []
+        removed: list[dict[str, Any]] = []
+        skipped_referenced = 0
+        skipped_recent = 0
+        skipped_symlink = 0
+        skipped_invalid = 0
+        total_deleted = 0
+        if not self.root.exists():
+            return {"ok": True, "dry_run": bool(dry_run), "deleted": [], "candidates": [],
+                    "deleted_count": 0, "deleted_bytes": 0, "skipped": {"referenced": 0, "recent": 0, "symlink": 0, "invalid": 0}}
+        # Only two-hex subdirectories of valid digest files are in scope.
+        for prefix_dir in sorted(self.root.iterdir()):
+            if not prefix_dir.is_dir() or prefix_dir.is_symlink():
+                continue
+            prefix = prefix_dir.name
+            if not re.match(r"^[0-9a-f]{2}$", prefix):
+                continue
+            for entry in sorted(prefix_dir.iterdir()):
+                name = entry.name
+                if name.endswith(".tmp") or ".tmp." in name:
+                    continue
+                if not _SHA_RE.match(name) or not name.startswith(prefix):
+                    skipped_invalid += 1
+                    continue
+                if entry.is_symlink() or not entry.is_file():
+                    skipped_symlink += 1
+                    continue
+                if name in refs:
+                    skipped_referenced += 1
+                    continue
+                try:
+                    st = entry.stat()
+                    size = int(st.st_size)
+                    age = max(0.0, ts - float(st.st_mtime))
+                except OSError:
+                    skipped_invalid += 1
+                    continue
+                if size > self.max_bytes:
+                    skipped_invalid += 1
+                    continue
+                if age < float(max_age_seconds):
+                    skipped_recent += 1
+                    continue
+                item = {"sha256": name, "size_bytes": size, "age_seconds": round(age, 3)}
+                candidates.append(item)
+                if dry_run:
+                    continue
+                if max_delete_bytes is not None and total_deleted + size > max_delete_bytes:
+                    continue
+                try:
+                    entry.unlink()
+                except OSError:
+                    skipped_invalid += 1
+                    continue
+                total_deleted += size
+                removed.append(item)
+        return {
+            "ok": True,
+            "dry_run": bool(dry_run),
+            "deleted": removed,
+            "candidates": candidates,
+            "deleted_count": len(removed),
+            "deleted_bytes": total_deleted,
+            "candidate_count": len(candidates),
+            "candidate_bytes": sum(int(x["size_bytes"]) for x in candidates),
+            "skipped": {"referenced": skipped_referenced, "recent": skipped_recent,
+                        "symlink": skipped_symlink, "invalid": skipped_invalid},
+            "max_age_seconds": float(max_age_seconds),
+            "max_delete_bytes": max_delete_bytes,
+            "scope_root": str(self.root),
+            "tenant_id": self.tenant_id,
+        }
 
     def verify_manifest(self, manifest: Any) -> None:
         if manifest is None:

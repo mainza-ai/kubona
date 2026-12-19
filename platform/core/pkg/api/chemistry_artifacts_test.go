@@ -141,6 +141,8 @@ func TestChemistryOperationRoutesForwardInternalKinds(t *testing.T) {
 		{"/api/chemistry/harness", `{"plan":{"schema":"kubona.chemistry.draft_plan/v1","stages":[]}}`, "chemistry_harness"},
 		{"/api/chemistry/qec", `{"code":"repetition","distance":3,"error_rate":0.02}`, "chemistry_qec"},
 		{"/api/chemistry/sqdrift", `{"pauli_coefficients":{"Z":1},"n_qubits":1}`, "chemistry_sqdrift"},
+		{"/api/chemistry/skqd", `{"system":{},"method":{},"shots":128}`, "chemistry_skqd"},
+		{"/api/chemistry/circuit-audit", `{"qasm":"OPENQASM 2.0; qreg q[1];","pauli_coefficients":{"Z":1}}`, "chemistry_circuit_audit"},
 	}
 	for _, tc := range cases {
 		fake.runJSON = `{"success":true,"kind":"` + tc.kind + `"}`
@@ -165,5 +167,74 @@ func TestChemistryOperationRoutesForwardInternalKinds(t *testing.T) {
 	h.ServeHTTP(w, anon)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous chemistry op must 401, got %d", w.Code)
+	}
+}
+
+func TestChemistryReplayRouteValidatesBodyAndForwards(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+	// Missing recorded_result refuses before bridge dispatch.
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/replay", `{}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty replay must 400, got %d: %s", w.Code, w.Body.String())
+	}
+	fake.runJSON = `{"success":true,"kind":"chemistry_replay","ok":true,"exact_deterministic_hash_match":true,"kind":"chemistry_active_space"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/replay", `{"recorded_result":{"kind":"chemistry_active_space","artifact_manifest":[]}}`))
+	if w.Code != http.StatusOK || !strings.Contains(fake.lastSpec, `"kind":"chemistry_replay"`) {
+		t.Fatalf("replay route did not forward: code=%d body=%s spec=%s", w.Code, w.Body.String(), fake.lastSpec)
+	}
+	// Refusal status mapping: replay_mismatch is 409 request_conflict.
+	fake.runJSON = `{"success":false,"kind":"chemistry_replay","error_code":"replay_mismatch","error":"recorded energy changed"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/replay", `{"recorded_result":{"kind":"chemistry_active_space"}}`))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("replay mismatch must 409, got %d: %s", w.Code, w.Body.String())
+	}
+	// Real bridge shape: gRPC ok=false WITH typed result_json must preserve 409.
+	fake.runNotOk = true
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/replay", `{"recorded_result":{"kind":"chemistry_active_space"}}`))
+	fake.runNotOk = false
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "replay_mismatch") {
+		t.Fatalf("bridge ok=false typed refusal must map 409, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestChemistryMetricsExposeOperationCounters(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+	fake.runJSON = `{"success":true,"kind":"chemistry_qse","roots":[]}`
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/qse", `{"system":{},"method":{}}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("qse route = %d: %s", w.Code, w.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer chem-test-token")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	body := w.Body.String()
+	if !strings.Contains(body, `kubona_chemistry_operations_total{kind="chemistry_qse",outcome="success"}`) {
+		t.Fatalf("chemistry operation counter missing:\n%s", body)
+	}
+	// Error outcome also counted (bridge refusal).
+	fake.runJSON = `{"success":false,"error_code":"invalid_problem","error":"bad spec"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/qse", `{"system":{},"method":{}}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bad qse route = %d: %s", w.Code, w.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer chem-test-token")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if !strings.Contains(w.Body.String(), `kubona_chemistry_operations_total{kind="chemistry_qse",outcome="error"}`) {
+		t.Fatalf("chemistry error counter missing:\n%s", w.Body.String())
 	}
 }

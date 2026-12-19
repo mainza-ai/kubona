@@ -178,6 +178,140 @@ def _avas_candidate(
         return None, {"available": False, "reason": f"AVAS diagnostic failed: {type(exc).__name__}: {exc}"}
 
 
+def _boys_localized_candidate(
+    mf: Any, mol: Any, norb: int, nelec: int, spin: int, ncas: int, nelecas: int,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Deterministic Boys-localized frontier candidate (closed-shell v1)."""
+    if int(spin) != 0:
+        return None, {"available": False, "reason": "Boys localized-orbital candidate is closed-shell RHF only in v1"}
+    if norb > 60:
+        return None, {"available": False, "reason": f"Boys localization capped at 60 orbitals (got {norb})"}
+    try:
+        from pyscf import lo
+        import numpy as np
+        from .problem import sha256_hex
+        n_occ = int(nelec) // 2
+        n_vir = int(norb) - n_occ
+        k_occ = int(nelecas) // 2
+        k_vir = int(ncas) - k_occ
+        if k_occ < 0 or k_occ > n_occ or k_vir < 0 or k_vir > n_vir:
+            return None, {
+                "available": False,
+                "reason": f"requested CAS({nelecas},{ncas}) incompatible with {n_occ} occupied/{n_vir} virtual orbitals",
+            }
+        occ_loc = np.asarray(lo.Boys(mol, mf.mo_coeff[:, :n_occ]).kernel(), dtype=float)
+        vir_loc = np.asarray(lo.Boys(mol, mf.mo_coeff[:, n_occ:]).kernel(), dtype=float)
+        fock = np.asarray(mf.get_fock(), dtype=float)
+        occ_diag = [float(x) for x in np.diag(occ_loc.T @ fock @ occ_loc)]
+        vir_diag = [float(x) for x in np.diag(vir_loc.T @ fock @ vir_loc)]
+        if not all(np.isfinite(x) for x in occ_diag + vir_diag):
+            return None, {"available": False, "reason": "non-finite localized Fock diagonal"}
+        # Frontier localized orbitals: highest occupied, lowest virtual (index tie-break).
+        chosen_occ = sorted(sorted(range(n_occ), key=lambda i: (-occ_diag[i], i))[:k_occ])
+        chosen_vir = sorted(sorted(range(n_vir), key=lambda i: (vir_diag[i], i))[:k_vir])
+        selected = [int(i) for i in chosen_occ] + [int(n_occ + j) for j in chosen_vir]
+        candidate = {
+            "candidate_id": f"boys_localized_{ncas}o_{nelecas}e",
+            "selection_method": "boys_localized_frontier",
+            "orbital_source": "boys_localized",
+            "ncas": int(ncas),
+            "nelecas": int(nelecas),
+            "selected_mo_indices": sorted(selected),
+            "localized_occupied_indices": [int(i) for i in chosen_occ],
+            "localized_virtual_indices": [int(j) for j in chosen_vir],
+            "localized_fock_diagonal_hartree": {
+                "occupied": [occ_diag[i] for i in chosen_occ],
+                "virtual": [vir_diag[j] for j in chosen_vir],
+            },
+            "localized_mo_coeff_sha256": sha256_hex(
+                np.ascontiguousarray(np.column_stack([occ_loc, vir_loc]), dtype=np.float64).tobytes()
+            ),
+            "rationale": (
+                f"Boys-localize occupied and virtual RHF orbitals separately, then take the {k_occ} highest-Fock "
+                f"occupied and {k_vir} lowest-Fock virtual localized orbitals for CAS({nelecas},{ncas}); indices refer "
+                "to the localized basis (occupied block then virtual block), not canonical MOs."
+            ),
+        }
+        return candidate, {
+            "available": True,
+            "n_occupied_localized": n_occ,
+            "n_virtual_localized": n_vir,
+            "localized_fock_diagonal_hartree": {
+                "occupied": [round(x, 8) for x in occ_diag],
+                "virtual": [round(x, 8) for x in vir_diag],
+            },
+            "selected_localized_indices": sorted(selected),
+        }
+    except Exception as exc:  # noqa: BLE001 — optional diagnostic reports failure honestly
+        return None, {"available": False, "reason": f"Boys localization diagnostic failed: {type(exc).__name__}: {exc}"}
+
+
+def _casscf_candidate(
+    mf: Any, norb: int, nelec: int, spin: int, ncas: int, nelecas: int,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Bounded CASSCF orbital optimization candidate (closed-shell v1)."""
+    if int(spin) != 0:
+        return None, {"available": False, "reason": "CASSCF candidate is closed-shell RHF only in v1; open-shell refused"}
+    if ncas > 6 or norb > 30:
+        return None, {"available": False, "reason": f"CASSCF candidate capped at ncas<=6 and norb<=30 (got ncas={ncas}, norb={norb})"}
+    try:
+        from pyscf import mcscf
+        import numpy as np
+        from .problem import sha256_hex
+        mc = mcscf.CASSCF(mf, int(ncas), int(nelecas))
+        mc.max_cycle = 100
+        mc.conv_tol = 1e-8
+        out = mc.kernel()
+        energy = float(out[0] if isinstance(out, (tuple, list)) else out)
+        converged = bool(mc.converged)
+        if not converged:
+            return None, {
+                "available": False,
+                "reason": f"CASSCF({nelecas},{ncas}) did not converge within {mc.max_cycle} cycles; no optimized orbitals proposed",
+                "casscf_energy_hartree": energy,
+                "converged": False,
+            }
+        ncore = int(getattr(mc, "ncore", max(0, int(nelec) // 2 - int(nelecas) // 2)))
+        mo_coeff = np.asarray(mc.mo_coeff, dtype=float)
+        if mo_coeff.ndim != 2 or mo_coeff.shape != (norb, norb):
+            return None, {"available": False, "reason": f"unexpected CASSCF MO matrix shape {mo_coeff.shape}"}
+        selected = list(range(ncore, min(ncore + int(ncas), norb)))
+        if len(selected) != int(ncas):
+            return None, {"available": False, "reason": f"CASSCF active column range {ncore}:{ncore + ncas} exceeds {norb} orbitals"}
+        dm1_active = np.asarray(mc.fcisolver.make_rdm1(mc.ci, mc.ncas, mc.nelecas), dtype=float)
+        if dm1_active.shape != (ncas, ncas) or not np.all(np.isfinite(dm1_active)):
+            return None, {"available": False, "reason": "CASSCF active-space 1-RDM diagnostics unavailable/malformed"}
+        nat_occ = [float(x) for x in sorted(np.linalg.eigvalsh(0.5 * (dm1_active + dm1_active.T)), reverse=True)]
+        candidate = {
+            "candidate_id": f"casscf_{ncas}o_{nelecas}e",
+            "selection_method": "casscf_optimized",
+            "orbital_source": "casscf",
+            "ncas": int(ncas),
+            "nelecas": int(nelecas),
+            "selected_mo_indices": selected,
+            "ncore": ncore,
+            "natural_occupations": nat_occ,
+            "casscf_energy_hartree": energy,
+            "casscf_converged": True,
+            "mo_coeff_sha256": sha256_hex(np.ascontiguousarray(mo_coeff, dtype=np.float64).tobytes()),
+            "rationale": (
+                f"Converged CASSCF({nelecas},{ncas}) optimization from the RHF reference produced these optimized "
+                f"orbitals (active columns {ncore}:{ncore + ncas}); natural occupations sum to {sum(nat_occ):.4f}. "
+                "Shell occupations are rotated; verify the active space before adopting."
+            ),
+        }
+        return candidate, {
+            "available": True,
+            "converged": True,
+            "casscf_energy_hartree": energy,
+            "ncore": ncore,
+            "active_natural_occupations": [round(x, 6) for x in nat_occ],
+            "mo_coeff_sha256": candidate["mo_coeff_sha256"],
+        }
+    except Exception as exc:  # noqa: BLE001 — optional solver reports failure honestly
+        return None, {"available": False, "reason": f"CASSCF diagnostic failed: {type(exc).__name__}: {exc}"}
+
+
 def run_active_space_selection(
     spec: dict[str, Any],
     *,
@@ -257,7 +391,19 @@ def run_active_space_selection(
             mf, avas_labels, avas_threshold, ncas, nelecas, norb, nelec,
         )
         diagnostics["avas"] = avas_diag
+        boys_candidate, boys_diag = _boys_localized_candidate(
+            mf, mol, norb, nelec, int(spin), ncas, nelecas,
+        )
+        diagnostics["boys_localized"] = boys_diag
+        casscf_candidate, casscf_diag = _casscf_candidate(
+            mf, norb, nelec, int(spin), ncas, nelecas,
+        )
+        diagnostics["casscf"] = casscf_diag
         candidates = [_frontier_candidate(mf, norb, nelec, int(spin), ncas, nelecas)]
+        if casscf_candidate is not None:
+            candidates.insert(0, casscf_candidate)
+        if boys_candidate is not None:
+            candidates.insert(0, boys_candidate)
         if mp2_candidate is not None:
             candidates.insert(0, mp2_candidate)
         if avas_candidate is not None:
@@ -318,7 +464,7 @@ def run_active_space_selection(
                     "active_space_diagnostics": {
                         "system": diagnostics,
                         "candidates": [
-                            {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale")}
+                            {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale", "localized_occupied_indices", "localized_virtual_indices", "mo_coeff_sha256", "casscf_energy_hartree")}
                             for c in candidates
                         ],
                     }

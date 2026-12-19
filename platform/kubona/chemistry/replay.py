@@ -56,7 +56,9 @@ def _close(a: Any, b: Any, tol: float) -> bool:
 _CORE_FIELDS = (
     "kind", "energy", "energy_exact", "energy_measured", "uncertainty",
     "fci_exact_energy", "active_space_fci_energy", "delta_mha", "theta",
-    "ground_energy", "excited_energy", "gap",
+    "ground_energy", "excited_energy", "gap", "reaction_energy",
+    "reaction_energy_exact", "primary_energy_hartree", "counts",
+    "recommended", "chemical_accuracy", "claimable", "measured",
 )
 
 
@@ -123,3 +125,91 @@ __all__ = [
     "load_problem_from_manifest",
     "replay_from_manifest",
 ]
+
+
+def _dispatch_replay_runner(recorded: dict[str, Any], problem: dict[str, Any], store: ArtifactStore) -> dict[str, Any]:
+    """Select the deterministic chemistry runner for a recorded result kind.
+
+    Only bounded offline runners whose full input is captured in the canonical
+    problem artifact (plus explicit recorded run parameters) are replayable;
+    anything else refuses with ``unsupported_method`` rather than guessing.
+    """
+    kind = str(recorded.get("kind") or "").strip()
+    if kind == "chemistry_active_space":
+        from .active_space import run_active_space_selection
+        return run_active_space_selection(problem, store=store)
+    if kind == "classical_challenger":
+        from .challenger import run_classical_challenger
+        spec = dict(problem)
+        methods = []
+        for entry in recorded.get("methods") or []:
+            if isinstance(entry, dict) and isinstance(entry.get("method"), str):
+                methods.append(entry["method"])
+        if methods:
+            spec["methods"] = methods
+        for key in ("dft_functional", "dft_xc", "method_name"):
+            if recorded.get(key) is not None:
+                spec[key] = recorded[key]
+        if isinstance(recorded.get("solvent"), str) and recorded.get("solvent"):
+            spec["solvent"] = recorded["solvent"]
+        return run_classical_challenger(spec, store=store)
+    if kind == "sqd_offline":
+        from .sqd_pipeline import run_offline_sqd
+        return run_offline_sqd(
+            problem,
+            shots=int(recorded.get("shots") or 2048),
+            max_iterations=int((recorded.get("state_prep") or {}).get("max_iterations") or 40),
+            sqd_iterations=int(recorded.get("sqd_iterations") or 5),
+            n_batches=int(recorded.get("n_batches") or 4),
+            max_subspace_dim=int(recorded.get("max_subspace_dim") or 256),
+            seed=int(recorded.get("seed") or 7),
+            subspace_method=str(recorded.get("subspace_method") or "score"),
+            store=store,
+        )
+    if kind == "chemistry_skqd":
+        from .skqd import run_skqd
+        return run_skqd(
+            problem,
+            shots=int(recorded.get("shots_per_time") or 512),
+            seed=int(recorded.get("seed") or 7),
+            time_values=list(recorded.get("time_values") or [0.35, 0.75, 1.25]),
+            trotter_reps=int(recorded.get("trotter_reps") or 1),
+            max_subspace_dim=int(recorded.get("max_subspace_dim") or 256),
+            store=store,
+        )
+    raise ReplayError(
+        "unsupported_method",
+        f"result kind {kind!r} has no deterministic manifest replay runner; refusing",
+    )
+
+
+def replay_result_from_manifest(
+    recorded: dict[str, Any],
+    *,
+    store: ArtifactStore | None = None,
+    tolerance: float = 1e-9,
+) -> dict[str, Any]:
+    """Replay a recorded chemistry result via its stored problem artifact and verify it."""
+    if not isinstance(recorded, dict):
+        raise ReplayError("invalid_problem", "recorded_result must be an object")
+    manifest = recorded.get("artifact_manifest")
+    if not isinstance(manifest, list) or not manifest:
+        raise ReplayError("artifact_missing", "recorded result has no artifact_manifest")
+    st = store or ArtifactStore()
+    problem = load_problem_from_manifest(st, manifest)
+    replayed = _dispatch_replay_runner(recorded, problem, st)
+    if not isinstance(replayed, dict) or replayed.get("success") is not True:
+        raise ReplayError(
+            "replay_mismatch",
+            f"replay runner failed: {replayed.get('error') if isinstance(replayed, dict) else replayed!r}",
+        )
+    summary = assert_replay_matches(recorded, replayed, tolerance=tolerance)
+    return {
+        **summary,
+        "kind": str(recorded.get("kind") or ""),
+        "replayed_energy": replayed.get("energy", replayed.get("primary_energy_hartree")),
+        "replayed_deterministic_result_sha256": replayed.get("deterministic_result_sha256"),
+    }
+
+
+__all__ += ["replay_result_from_manifest"]

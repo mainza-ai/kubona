@@ -37,6 +37,7 @@ type fakeChemBridge struct {
 	runJSON   string
 	runErr    string
 	lastSpec  string
+	runNotOk  bool
 }
 
 func (f *fakeChemBridge) RunExperiment(_ context.Context, req *pb.ExperimentRequest) (*pb.ExperimentResponse, error) {
@@ -48,7 +49,7 @@ func (f *fakeChemBridge) RunExperiment(_ context.Context, req *pb.ExperimentRequ
 	if body == "" {
 		body = `{"success":true,"kind":"chemistry_test"}`
 	}
-	return &pb.ExperimentResponse{Ok: true, ResultJson: body}, nil
+	return &pb.ExperimentResponse{Ok: !f.runNotOk, ResultJson: body}, nil
 }
 
 func (f *fakeChemBridge) EvaluateMolecularADMET(_ context.Context, req *pb.ChemistryADMETRequest) (*pb.ChemistryADMETResponse, error) {

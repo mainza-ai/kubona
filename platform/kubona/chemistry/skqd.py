@@ -173,3 +173,235 @@ def run_sqdrift(
 
 
 __all__ = ["SQDRIFT_SCHEMA", "run_sqdrift"]
+
+
+# ---------------------------------------------------------------------------
+# Sample-based Krylov Quantum Diagonalization (SKQD) circuit sampling (C2.4)
+# ---------------------------------------------------------------------------
+
+SKQD_SCHEMA = "kubona.chemistry.skqd/v1"
+
+
+def run_skqd(
+    spec: dict[str, Any],
+    *,
+    shots: int = 512,
+    seed: int = 7,
+    time_values: list[float] | None = None,
+    trotter_reps: int = 1,
+    max_subspace_dim: int = 256,
+    store: Any | None = None,
+) -> dict[str, Any]:
+    """Run bounded circuit-level SKQD sampling on an active-space problem.
+
+    Prepares the Jordan-Wigner active-space Hamiltonian as a Qiskit
+    ``SparsePauliOp``, starts from the exact Hartree-Fock state, applies a
+    Lie-Trotter time-evolution circuit for each requested time, samples
+    computational-basis bitstrings on Aer, and diagonalizes the recovered
+    determinant subspace with S-CORE. The exact active-space CASCI energy is
+    the classical reference. No hardware execution or advantage claim.
+    """
+    if not isinstance(spec, dict):
+        return {"success": False, "kind": "chemistry_skqd", "error": "SKQD spec must be a JSON object", "error_code": "invalid_problem"}
+    try:
+        from .problem import ProblemValidationError, require_supported_problem
+        norm = require_supported_problem(spec)
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "chemistry_skqd", "error": str(exc), "error_code": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"invalid problem: {exc}", "error_code": "invalid_problem"}
+    active = norm["method"].get("active_space") or {}
+    ncas = active.get("ncas") if active.get("ncas") is not None else spec.get("ncas")
+    nelecas = active.get("nelecas") if active.get("nelecas") is not None else spec.get("nelecas")
+    if ncas is None or nelecas is None:
+        return {"success": False, "kind": "chemistry_skqd", "error": "SKQD requires explicit ncas and nelecas", "error_code": "unsupported_active_space"}
+    try:
+        ncas, nelecas = int(ncas), int(nelecas)
+        charge = int(norm["system"]["charge"])
+        spin = int(norm["system"]["spin"])
+        basis = str(norm["method"]["basis"])
+    except (TypeError, ValueError) as exc:
+        return {"success": False, "kind": "chemistry_skqd", "error": f"parameter conversion failed: {exc}", "error_code": "invalid_problem"}
+    if ncas < 1 or nelecas < 1 or nelecas >= 2 * ncas:
+        return {"success": False, "kind": "chemistry_skqd", "error": "SKQD requires 1<=ncas and 1<=nelecas<2*ncas", "error_code": "unsupported_active_space"}
+    if 2 * ncas > min(8, 2 * 4):
+        return {"success": False, "kind": "chemistry_skqd", "error": f"bounded SKQD circuit simulation supports <=8 qubits (2*ncas), got {2 * ncas}", "error_code": "unsupported_active_space"}
+    if spin < 0 or spin > 4 or (nelecas - spin) % 2 != 0 or nelecas < spin:
+        return {"success": False, "kind": "chemistry_skqd", "error": f"nelecas={nelecas} incompatible with spin={spin}", "error_code": "unsupported_active_space"}
+    if isinstance(shots, bool) or not isinstance(shots, int) or shots < 128 or shots > 20000:
+        return {"success": False, "kind": "chemistry_skqd", "error": "shots must be an integer in [128,20000]", "error_code": "invalid_problem"}
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        return {"success": False, "kind": "chemistry_skqd", "error": "seed must be an integer", "error_code": "invalid_problem"}
+    if isinstance(trotter_reps, bool) or not isinstance(trotter_reps, int) or trotter_reps < 1 or trotter_reps > 4:
+        return {"success": False, "kind": "chemistry_skqd", "error": "trotter_reps must be an integer in [1,4]", "error_code": "invalid_problem"}
+    if isinstance(max_subspace_dim, bool) or not isinstance(max_subspace_dim, int) or max_subspace_dim < 2 or max_subspace_dim > 1024:
+        return {"success": False, "kind": "chemistry_skqd", "error": "max_subspace_dim must be an integer in [2,1024]", "error_code": "invalid_problem"}
+    if time_values is None:
+        time_values = [0.35, 0.75, 1.25]
+    if not isinstance(time_values, list) or not (1 <= len(time_values) <= 6):
+        return {"success": False, "kind": "chemistry_skqd", "error": "time_values must be a list of 1..6 finite numbers in [0.05,5.0]", "error_code": "invalid_problem"}
+    times: list[float] = []
+    for raw_t in time_values:
+        if isinstance(raw_t, bool) or not isinstance(raw_t, (int, float)):
+            return {"success": False, "kind": "chemistry_skqd", "error": "time_values entries must be numeric", "error_code": "invalid_problem"}
+        t = float(raw_t)
+        if not math.isfinite(t) or t < 0.05 or t > 5.0:
+            return {"success": False, "kind": "chemistry_skqd", "error": "time_values entries must be finite in [0.05,5.0]", "error_code": "invalid_problem"}
+        times.append(t)
+    try:
+        from .geometry import atom_from_problem
+        _, atom = atom_from_problem(norm)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"geometry resolution failed: {exc}", "error_code": "invalid_problem"}
+    try:
+        from pyscf import ao2mo, gto, mcscf, scf
+        import numpy as np
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"SKQD dependencies unavailable: {exc}", "error_code": "unsupported_method"}
+    try:
+        mol = gto.M(atom=atom, basis=basis, charge=charge, spin=spin, verbose=0)
+        norb = int(mol.nao_nr())
+        if ncas > norb:
+            return {"success": False, "kind": "chemistry_skqd", "error": f"ncas {ncas} exceeds molecule orbitals {norb}", "error_code": "unsupported_active_space"}
+        mf = scf.RHF(mol) if spin == 0 else scf.ROHF(mol)
+        mf.conv_tol = 1e-10
+        mf.max_cycle = 200
+        mf.kernel()
+        if not mf.converged:
+            return {"success": False, "kind": "chemistry_skqd", "error": "reference SCF did not converge", "error_code": "numerical_error"}
+        nelecas_spec: Any = nelecas if spin == 0 else ((nelecas + spin) // 2, (nelecas - spin) // 2)
+        cas = mcscf.CASCI(mf, ncas, nelecas_spec)
+        e_ref = float(cas.kernel()[0])
+        h1, e_core = cas.get_h1eff()
+        eri = ao2mo.restore(1, cas.get_h2eff(), ncas)
+        h1 = np.asarray(h1, dtype=float)
+        eri = np.asarray(eri, dtype=float)
+        e_core = float(e_core)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"active-space integral preparation failed: {type(exc).__name__}: {exc}", "error_code": "numerical_error"}
+    try:
+        from qiskit import QuantumCircuit, transpile
+        from qiskit.circuit.library import PauliEvolutionGate
+        from qiskit.synthesis import LieTrotter
+        from qiskit_aer import AerSimulator
+        from qiskit_nature.second_q.circuit.library import HartreeFock
+        from qiskit_nature.second_q.drivers import PySCFDriver
+        from qiskit_nature.second_q.transformers import ActiveSpaceTransformer
+        from kubona.mitigation.ansatz import taper_fermionic_hamiltonian
+        from kubona.mitigation.sqd import run_sqd_from_counts
+        qproblem = PySCFDriver(atom=atom, basis=basis, charge=charge, spin=spin).run()
+        as_nelec: Any = ((nelecas + spin) // 2, (nelecas - spin) // 2) if spin != 0 else nelecas
+        reduced = ActiveSpaceTransformer(num_electrons=as_nelec, num_spatial_orbitals=ncas).transform(qproblem)
+        mapped = taper_fermionic_hamiltonian(reduced, mode="jordan_wigner")
+        mapper = mapped["mapper"]
+        qop = mapped["qubit_op"]
+        n_qubits = int(qop.num_qubits)
+        if n_qubits != 2 * ncas:
+            return {"success": False, "kind": "chemistry_skqd", "error": f"Jordan-Wigner operator has {n_qubits} qubits, expected {2 * ncas}", "error_code": "numerical_error"}
+        term_count = int(len(qop))
+        if term_count > 512:
+            return {"success": False, "kind": "chemistry_skqd", "error": f"active-space Hamiltonian has {term_count} Pauli terms (>512 cap); bounded SKQD refuses", "error_code": "unsupported_active_space"}
+        hf_state = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"SKQD circuit construction refused: {type(exc).__name__}: {exc}", "error_code": "numerical_error"}
+    merged_counts: dict[str, int] = {}
+    per_time: list[dict[str, Any]] = []
+    t0 = __import__("time").perf_counter()
+    try:
+        sim = AerSimulator()
+        for idx, t in enumerate(times):
+            qc = QuantumCircuit(n_qubits)
+            qc.compose(hf_state, inplace=True)
+            evolution = PauliEvolutionGate(qop, time=float(t), synthesis=LieTrotter(reps=int(trotter_reps)))
+            qc.append(evolution, range(n_qubits))
+            qc.measure_all()
+            bound = transpile(qc, basis_gates=["u1", "u2", "u3", "cx"], optimization_level=0, seed_transpiler=int(seed) + idx)
+            counts_raw = sim.run(bound, shots=int(shots), seed_simulator=int(seed) + 101 * idx).result().get_counts()
+            counts_t = {str(k).replace(" ", ""): int(v) for k, v in counts_raw.items() if int(v) > 0}
+            for bs, cnt in counts_t.items():
+                merged_counts[bs] = merged_counts.get(bs, 0) + cnt
+            per_time.append({"time": float(t), "shots": int(shots), "unique_bitstrings": len(counts_t), "counts": counts_t})
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"SKQD circuit sampling failed: {type(exc).__name__}: {exc}", "error_code": "numerical_error"}
+    try:
+        n_alpha, n_beta = (nelecas + spin) // 2, (nelecas - spin) // 2
+        sqd_res = run_sqd_from_counts(
+            merged_counts, h1, eri, e_core, n_alpha=n_alpha, n_beta=n_beta,
+            n_iterations=4, n_batches=1, max_subspace_dim=int(max_subspace_dim), seed=int(seed),
+        )
+        energy = float(sqd_res["energy"])
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"SKQD subspace diagonalization failed: {type(exc).__name__}: {exc}", "error_code": "numerical_error"}
+    delta = abs(energy - e_ref)
+    chemical_accuracy = bool(math.isfinite(energy) and delta <= 1.6e-3)
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "chemistry_skqd",
+        "result_version": "experiment-result-v1",
+        "schema_version": SKQD_SCHEMA,
+        "molecule": norm["system"].get("formula") or "custom",
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": spin,
+        "method": "Circuit-level SKQD: Lie-Trotter active-space evolution from HF, computational-basis sampling, S-CORE subspace diagonalization",
+        "active_space": {"ncas": ncas, "nelecas": nelecas, "full_space": False},
+        "time_values": times,
+        "trotter_reps": int(trotter_reps),
+        "shots_per_time": int(shots),
+        "total_shots": int(shots) * len(times),
+        "seed": int(seed),
+        "pauli_term_count": int(term_count),
+        "unique_sampled_bitstrings": len(merged_counts),
+        "samples_by_time": [{"time": x["time"], "shots": x["shots"], "unique_bitstrings": x["unique_bitstrings"]} for x in per_time],
+        "counts": merged_counts,
+        "energy": energy,
+        "energy_exact": e_ref,
+        "active_space_fci_energy": e_ref,
+        "fci_exact_energy": None,
+        "anchor_mode": "casci_active_space",
+        "delta_mha": delta * 1000.0,
+        "chemical_accuracy": chemical_accuracy,
+        "chemical_accuracy_limit_mha": 1.6,
+        "claimable": bool(chemical_accuracy),
+        "subspace": {
+            "method": "skqd_time_evolution_samples",
+            "energy": energy,
+            "subspace_dim": sqd_res.get("subspace_dim"),
+            "total_shots": sqd_res.get("total_shots"),
+            "raw_valid_fraction": sqd_res.get("raw_valid_fraction"),
+            "iterations": sqd_res.get("iterations"),
+        },
+        "measured": True,
+        "simulated": True,
+        "hardware": False,
+        "backend": "qiskit-aer-simulator",
+        "provider": "qiskit-aer-simulator",
+        "evidence_class": "skqd_circuit_sampling",
+        "limitations": (
+            "Bounded offline SKQD circuit sampling (<=8 qubits, <=512 Pauli terms, 1..6 Lie-Trotter times) "
+            "with S-CORE diagonalization and exact active-space CASCI anchor; simulator only, no hardware "
+            "execution, no LUCJ frontier sampling and no quantum-advantage claim."
+        ),
+        "execution_time_ms": (__import__("time").perf_counter() - t0) * 1000.0,
+        "error_message": "",
+    }
+    try:
+        from .provenance import attach_provenance
+        return attach_provenance(
+            out, norm, store=store,
+            payloads={
+                "skqd_summary": {
+                    "active_space": out["active_space"], "time_values": times,
+                    "trotter_reps": int(trotter_reps), "shots_per_time": int(shots),
+                    "seed": int(seed), "energy": energy, "energy_exact": e_ref,
+                    "delta_mha": out["delta_mha"], "unique_sampled_bitstrings": len(merged_counts),
+                },
+                "skqd_counts": merged_counts,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "chemistry_skqd", "error": f"provenance/artifact store failed: {exc}", "error_code": getattr(exc, "code", "internal")}
+
+
+__all__ += ["SKQD_SCHEMA", "run_skqd"]

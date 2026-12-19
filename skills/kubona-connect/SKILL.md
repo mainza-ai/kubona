@@ -25,7 +25,7 @@ Pass `?profile=<name>` on `/mcp` or `--profile <name>` on `serve-mcp`:
 - `governance` — `cost/*`, `control/*`, `provenance/*`, session autonomy, cancel/close.
 - `ops` — `control/*`, job status/cancel, provider registry, burn rate, provenance read.
 - `world` — `world/*` Observatory tools + provenance read.
-- `all` — all 85 tools across all 9 servers (`compiler`, `control`, `cost`, `crypto_audit`, `execution`, `provenance`, `science`, `world`, `literature`).
+- `all` — all 88 tools across all 9 servers (`compiler`, `control`, `cost`, `crypto_audit`, `execution`, `provenance`, `science`, `world`, `literature`).
 - Crypto audit/inventory tools live on the `crypto_audit` server under scope `crypto:read`; OAuth2 JWTs accept legacy EdDSA and RFC 9964 ML-DSA-65 (dual-verify rollout), while opaque `kbt_` tokens remain the primary agent credential.
 
 Unknown profile names fail closed with HTTP `400`.
@@ -49,7 +49,7 @@ platform/.venv/bin/python -m kubona.run mcp-config --client antigravity --transp
 - `GET /health` on `:8123` — minimal gateway liveness probe (`{"ok": true, "service": "kubona-http-gateway"}`).
 
 ## Coverage Boundary (MCP vs HTTP)
-The MCP gateway exposes **85 reviewed tools across 9 servers**. Several newer
+The MCP gateway exposes **88 reviewed tools across 9 servers**. Several newer
 rails are HTTP-only today: the research-evidence kernel (`/api/research/*`),
 QEC/lab evidence (`/api/qec/*`, `/api/lab/*`), server-owned missions
 (`/api/sessions/{sessionId}/missions`), and the literature sidecar. Call them

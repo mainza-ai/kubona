@@ -200,7 +200,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
           {tab === 'active-space' && (
             <div className="space-y-3">
               <h3 className="font-medium">Deterministic active-space workbench</h3>
-              <p className="text-xs text-muted-foreground">Returns deterministic MP2 natural-orbital and canonical-frontier candidates with policy hash; advisory only, never auto-applied.</p>
+              <p className="text-xs text-muted-foreground">Returns deterministic MP2 natural-orbital, AVAS, Boys-localized, CASSCF and canonical-frontier candidates with diagnostics and policy hash; advisory only, never auto-applied.</p>
               <Button disabled={!sessionId || !built.ok || busy !== null} onClick={() => runExperimentJob('chemistry_active_space', {}, 'Active-space selection')}>
                 Select active space
               </Button>

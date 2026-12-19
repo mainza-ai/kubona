@@ -104,6 +104,9 @@ def build_gateway(*, require_auth: bool = True, auth: Any | None = None,
         "run_chemistry_harness": science.run_chemistry_harness,
         "run_qec_chemistry": science.run_qec_chemistry,
         "run_sqdrift": science.run_sqdrift,
+        "run_skqd": science.run_skqd,
+        "audit_chemistry_circuit": science.audit_chemistry_circuit,
+        "replay_chemistry_result": science.replay_chemistry_result,
     })
     gw.mount("crypto_audit", {
         "scan_repo": crypto_audit.scan_repo,

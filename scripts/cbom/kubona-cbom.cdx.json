@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:aab7cd3d-984e-5696-933a-d29cd3cc26f4",
+  "serialNumber": "urn:uuid:03213128-5a2b-5086-a66c-9192fca73f0b",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "77c5a4af7418",
+      "version": "7fd2dce34c6a",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:77c5a4af74189548791751af37af7f062bb4ca6486e5f7eaccd12d780fb2f336"
+        "value": "sha256:7fd2dce34c6ad57cc5b8e1d05980db5ac064e9ca42a540f5d211be5756d30b0d"
       },
       {
         "name": "kubona:method",

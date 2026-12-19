@@ -668,6 +668,54 @@ def run_sqdrift(
     return _request("POST", "/api/chemistry/sqdrift", payload=payload, timeout=120)
 
 
+def run_skqd(
+    problem: dict,
+    shots: int = 512,
+    seed: int = 7,
+    time_values: list[float] | None = None,
+    trotter_reps: int = 1,
+    max_subspace_dim: int = 256,
+) -> dict:
+    """Bounded offline circuit-level SKQD time-evolution sampling + S-CORE subspace diagonalization (<=8 qubits, no hardware)."""
+    if not isinstance(problem, dict) or not problem:
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
+    payload: dict[str, Any] = {
+        "problem": problem, "shots": int(shots), "seed": int(seed),
+        "trotter_reps": int(trotter_reps), "max_subspace_dim": int(max_subspace_dim),
+    }
+    if time_values is not None:
+        payload["time_values"] = time_values
+    return _request("POST", "/api/chemistry/skqd", payload=payload, timeout=180)
+
+
+def audit_chemistry_circuit(
+    qasm: str,
+    pauli_coefficients: dict[str, float],
+    energy: float | None = None,
+    energy_exact: float | None = None,
+    claimable: bool = False,
+    measured: bool = True,
+    hardware: bool = False,
+) -> dict:
+    """Adversarial static audit of an OpenQASM 2.0 VQE circuit and Hamiltonian claims (no QPU spend)."""
+    payload: dict[str, Any] = {
+        "qasm": str(qasm or ""), "pauli_coefficients": pauli_coefficients if isinstance(pauli_coefficients, dict) else {},
+        "claimable": bool(claimable), "measured": bool(measured), "hardware": bool(hardware),
+    }
+    if energy is not None:
+        payload["energy"] = energy
+    if energy_exact is not None:
+        payload["energy_exact"] = energy_exact
+    return _request("POST", "/api/chemistry/circuit-audit", payload=payload, timeout=60)
+
+
+def replay_chemistry_result(recorded_result: dict) -> dict:
+    """Replay a recorded chemistry result via its artifact manifest + canonical problem and verify hashes/values."""
+    if not isinstance(recorded_result, dict) or not recorded_result:
+        return {"ok": False, "error_code": "bad_request", "error": "recorded_result must be a non-empty object"}
+    return _request("POST", "/api/chemistry/replay", payload={"recorded_result": recorded_result}, timeout=180)
+
+
 def estimate_chemistry_resources(
     algorithm: str,
     n_qubits: int = 4,
@@ -852,6 +900,21 @@ mcp.add_tool(
     run_sqdrift,
     name="run_sqdrift",
     description="Bounded SqDRIFT stochastic compilation trajectory sampling for <=4-qubit Pauli Hamiltonians; offline simulation, not claimable.",
+)
+mcp.add_tool(
+    run_skqd,
+    name="run_skqd",
+    description="Bounded offline SKQD: Lie-Trotter active-space evolution from HF, computational-basis sampling, S-CORE diagonalization; <=8 qubits, no hardware.",
+)
+mcp.add_tool(
+    audit_chemistry_circuit,
+    name="audit_chemistry_circuit",
+    description="Adversarial static audit of an OpenQASM 2.0 VQE circuit + Hamiltonian: opaque/measure/reset refusal, spectral bounds, anchor/claim consistency.",
+)
+mcp.add_tool(
+    replay_chemistry_result,
+    name="replay_chemistry_result",
+    description="Replay a recorded chemistry result from its stored canonical problem artifact and verify integrity/values; refuses tamper or unsupported kinds.",
 )
 mcp.add_tool(
     run_classical_challenger,

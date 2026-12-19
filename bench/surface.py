@@ -50,6 +50,10 @@ import sys
 # omitted from the MCP schema without breaking external agent callers; no
 # existing tool description was inflated and the 38 KB ceiling keeps 840 bytes
 # of headroom. Future growth still fails until deliberately justified.
+# 2026-12-19 composition at 38,310 bytes (9 servers / 88 tools): added
+# run_skqd, audit_chemistry_circuit, and replay_chemistry_result (1,262 bytes)
+# to close the remaining circuit-sampling/adversarial/replay MCP gaps. Still
+# under the unchanged 38 KB ceiling with 602 bytes headroom; no further raise.
 SURFACE_BUDGET_BYTES = 38 * 1024
 
 

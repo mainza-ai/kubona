@@ -1,6 +1,7 @@
 """Kubona chemistry contracts, units, provenance, artifact storage and exports."""
 
 from .active_space import run_active_space_selection
+from .adversarial import ADVERSARIAL_SCHEMA, audit_vqe_circuit_result
 from .artifacts import ArtifactError, ArtifactStore, MAX_ARTIFACT_BYTES, normalize_manifest
 from .benchmark_registry import BenchmarkRegistryError, load_registry, run_registry, run_registry_entry, validate_registry
 from .challenger import CLASSICAL_METHODS, DFT_FUNCTIONALS, SOLVENT_ALLOWLIST, resolve_solvent, run_classical_challenger
@@ -58,7 +59,7 @@ from .qec_chemistry import QEC_CHEMISTRY_SCHEMA, run_qec_chemistry
 from .qse import run_active_space_qse
 from .provenance import attach_provenance, build_provenance, deterministic_result_sha256
 from .resource_estimator import estimate_qpe_resources, estimate_sqd_resources, estimate_vqe_resources
-from .skqd import SQDRIFT_SCHEMA, run_sqdrift
+from .skqd import SKQD_SCHEMA, SQDRIFT_SCHEMA, run_skqd, run_sqdrift
 from .sqd_frontier import run_sqd_frontier
 from .sqd_pipeline import run_offline_sqd
 from .safety import (
@@ -70,6 +71,7 @@ from .replay import (
     assert_replay_matches,
     load_problem_from_manifest,
     replay_from_manifest,
+    replay_result_from_manifest,
 )
 from .worker import (
     ChemistryWorkerInterface, LocalChemistryWorker, MAX_WORKER_DIM, MAX_WORKER_NCAS,
@@ -95,7 +97,7 @@ __all__ = [
     "ArtifactError", "ArtifactStore", "MAX_ARTIFACT_BYTES", "normalize_manifest",
     "CLASSICAL_METHODS", "DFT_FUNCTIONALS", "SOLVENT_ALLOWLIST", "resolve_solvent", "run_classical_challenger",
     "BenchmarkRegistryError", "load_registry", "run_registry", "run_registry_entry", "validate_registry",
-    "run_active_space_selection",
+    "run_active_space_selection", "ADVERSARIAL_SCHEMA", "audit_vqe_circuit_result",
     "apply_active_space_policy", "check_active_space_consistency", "policy_from_problem",
     "break_even_gate_v2", "compare_classical_to_qpu", "estimate_classical_cost", "estimate_qpu_cost",
     "PROBLEM_SCHEMA_VERSION", "PROVENANCE_SCHEMA_VERSION", "SUPPORTED_DRIVERS",
@@ -104,7 +106,7 @@ __all__ = [
     "estimate_qpe_resources", "estimate_sqd_resources", "estimate_vqe_resources",
     "PeriodicModelError", "run_periodic_band_gap", "run_active_space_qse", "run_offline_sqd", "run_sqd_frontier",
     "OPTIONAL_ADAPTERS", "OptionalAdapterUnavailable", "optional_adapter_status", "require_optional_adapter",
-    "SQDRIFT_SCHEMA", "run_sqdrift",
+    "SQDRIFT_SCHEMA", "run_sqdrift", "SKQD_SCHEMA", "run_skqd",
     "DEFAULT_MATRIX_CONFIG", "record_qem_budget", "run_qem_matrix",
     "calibrate_power_gate_from_matrix", "pre_dispatch_qem_guard", "evaluate_adaptive_qem_selector",
     "QEC_CHEMISTRY_SCHEMA", "run_qec_chemistry",
@@ -121,7 +123,7 @@ __all__ = [
     "assert_automation_mode", "require_chemistry_safety", "screen_chemistry_request", "canonical_json_bytes", "environment_hash",
     "normalize_problem", "problem_hash", "require_supported_problem", "sha256_hex",
     "attach_provenance", "build_provenance", "deterministic_result_sha256",
-    "ReplayError", "assert_replay_matches", "load_problem_from_manifest", "replay_from_manifest",
+    "ReplayError", "assert_replay_matches", "load_problem_from_manifest", "replay_from_manifest", "replay_result_from_manifest",
     "UnitError", "convert_energy", "convert_length", "hartree_to_mha", "mha_to_hartree",
     "hartree_to_kcal", "canonical_units", "CANONICAL_ENERGY_UNIT", "CANONICAL_LENGTH_UNIT",
     "HARTREE_TO_KCAL_PER_MOL", "HARTREE_TO_EV", "BOHR_TO_ANGSTROM", "ANGSTROM_TO_BOHR",

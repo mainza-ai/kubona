@@ -119,3 +119,50 @@ def test_avas_candidate_matches_target_or_reports_mismatch(tmp_path, monkeypatch
     assert res2["diagnostics"]["avas"]["available"] is False
     assert "!= target CAS(4,4)" in res2["diagnostics"]["avas"]["reason"]
     assert not any(c["selection_method"] == "avas" for c in res2["candidates"])
+
+
+def test_boys_localized_and_casscf_candidates_are_real_and_deterministic(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2O", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0.757 0.586; H 0 -0.757 0.586"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+        "ncas": 4, "nelecas": 4,
+    }
+    res = run_active_space_selection(spec)
+    assert res["success"] is True, res
+    assert res["diagnostics"]["boys_localized"]["available"] is True
+    assert res["diagnostics"]["casscf"]["available"] is True
+    assert res["diagnostics"]["casscf"]["converged"] is True
+    assert res["diagnostics"]["casscf"]["casscf_energy_hartree"] < 0
+    methods = [c["selection_method"] for c in res["candidates"]]
+    assert "boys_localized_frontier" in methods
+    assert "casscf_optimized" in methods
+    boys = next(c for c in res["candidates"] if c["selection_method"] == "boys_localized_frontier")
+    casscf = next(c for c in res["candidates"] if c["selection_method"] == "casscf_optimized")
+    assert len(boys["selected_mo_indices"]) == 4 and len(set(boys["selected_mo_indices"])) == 4
+    assert boys["localized_mo_coeff_sha256"] and len(boys["localized_mo_coeff_sha256"]) == 64
+    assert len(casscf["selected_mo_indices"]) == 4 and len(set(casscf["selected_mo_indices"])) == 4
+    assert casscf["casscf_converged"] is True and casscf["casscf_energy_hartree"] < 0
+    assert len(casscf["natural_occupations"]) == 4
+    assert 0.0 <= min(casscf["natural_occupations"]) and max(casscf["natural_occupations"]) <= 2.0 + 1e-6
+    assert sum(casscf["natural_occupations"]) == pytest.approx(4.0, abs=1e-5)
+    assert casscf["mo_coeff_sha256"] and len(casscf["mo_coeff_sha256"]) == 64
+    res2 = run_active_space_selection(spec)
+    assert [(c["selection_method"], c["selected_mo_indices"], c.get("mo_coeff_sha256")) for c in res2["candidates"]] == [
+        (c["selection_method"], c["selected_mo_indices"], c.get("mo_coeff_sha256")) for c in res["candidates"]
+    ]
+    # Open-shell: both closed-shell-only candidates report unavailable honestly.
+    oh = run_active_space_selection({
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "OH", "charge": 0, "spin": 1,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}},
+        "method": {"driver": "rohf", "basis": "sto-3g"},
+        "ncas": 2, "nelecas": 2,
+    })
+    assert oh["success"] is True, oh
+    assert oh["diagnostics"]["boys_localized"]["available"] is False
+    assert oh["diagnostics"]["casscf"]["available"] is False
+    assert "closed-shell" in oh["diagnostics"]["casscf"]["reason"]

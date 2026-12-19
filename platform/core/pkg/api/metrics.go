@@ -124,6 +124,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	s.renderProcessMetrics(w)
 	s.renderMemoryStoreMetrics(w)
 	s.renderOpsMetrics(w)
+	s.renderChemistryMetrics(w)
 }
 
 // renderProcessMetrics exposes the runtime and cgroup numbers an operator

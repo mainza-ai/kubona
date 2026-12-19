@@ -24,7 +24,15 @@ var chemistrySHA256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // chemistryInternalCall forwards one bounded internal request to the bridge's
 // RunExperiment RPC and returns the decoded JSON result envelope.
-func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, spec map[string]any, timeout time.Duration) (map[string]any, bool) {
+func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, spec map[string]any, timeout time.Duration) (out map[string]any, ok bool) {
+	kind := chemistryString(spec["kind"])
+	defer func() {
+		outcome := "success"
+		if !ok {
+			outcome = "error"
+		}
+		recordChemistryOperation(kind, outcome)
+	}()
 	bridge := s.bridgeClient()
 	if bridge == nil {
 		WriteAPIError(w, "bridge_unavailable", "quantum bridge unavailable for chemistry request", nil)
@@ -49,6 +57,17 @@ func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, s
 		return nil, false
 	}
 	if !resp.Ok {
+		// The bridge sets ok=false whenever result.success=false but still
+		// populates result_json with the typed refusal (error_code/error).
+		// Decode that first so replay_mismatch/artifact_corrupt keep their
+		// 409/404 mapping instead of collapsing to a generic 400.
+		var refused map[string]any
+		if strings.TrimSpace(resp.ResultJson) != "" && json.Unmarshal([]byte(resp.ResultJson), &refused) == nil {
+			if success, has := refused["success"].(bool); has && !success {
+				writeChemistryRefusal(w, refused)
+				return nil, false
+			}
+		}
 		msg := strings.TrimSpace(resp.ErrorMessage)
 		if msg == "" {
 			msg = "chemistry bridge refused the request"
@@ -56,28 +75,31 @@ func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, s
 		WriteAPIError(w, "bad_request", msg, nil)
 		return nil, false
 	}
-	var out map[string]any
 	if err := json.Unmarshal([]byte(resp.ResultJson), &out); err != nil {
 		WriteAPIError(w, "internal", "chemistry bridge returned an unparseable result", nil)
 		return nil, false
 	}
 	if success, ok := out["success"].(bool); ok && !success {
-		code := strings.TrimSpace(chemistryString(out["error_code"]))
-		msg := strings.TrimSpace(chemistryString(out["error"]))
-		if msg == "" {
-			msg = "chemistry request refused"
-		}
-		switch code {
-		case "artifact_missing":
-			WriteAPIError(w, "not_found", msg, map[string]any{"code": code})
-		case "artifact_corrupt", "replay_mismatch", "protocol_diff_unapproved":
-			WriteAPIError(w, "request_conflict", msg, map[string]any{"code": code})
-		default:
-			WriteAPIError(w, "bad_request", msg, map[string]any{"code": code})
-		}
+		writeChemistryRefusal(w, out)
 		return nil, false
 	}
 	return out, true
+}
+
+func writeChemistryRefusal(w http.ResponseWriter, out map[string]any) {
+	code := strings.TrimSpace(chemistryString(out["error_code"]))
+	msg := strings.TrimSpace(chemistryString(out["error"]))
+	if msg == "" {
+		msg = "chemistry request refused"
+	}
+	switch code {
+	case "artifact_missing":
+		WriteAPIError(w, "not_found", msg, map[string]any{"code": code})
+	case "artifact_corrupt", "replay_mismatch", "protocol_diff_unapproved":
+		WriteAPIError(w, "request_conflict", msg, map[string]any{"code": code})
+	default:
+		WriteAPIError(w, "bad_request", msg, map[string]any{"code": code})
+	}
 }
 
 func chemistryString(v any) string {
