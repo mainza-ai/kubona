@@ -137,3 +137,53 @@ def test_generic_geometry_optimization_accepts_smiles():
     assert res["generic"] is True
     assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
     assert res["optimized_atom"]
+
+
+def test_generic_full_space_adapt_and_refusals():
+    pytest.importorskip("pyscf")
+    from experiments import run_vqe, run_generic_vqe
+    res = run_vqe(
+        molecule="custom", atom="H 0 0 0; H 0 0 0.7414",
+        full_space=True, ansatz_family="adapt", shots=128, max_iterations=4, seed=7,
+    )
+    assert res["success"] is True, res
+    assert res["generic"] is True and res["ansatz_family"] == "adapt"
+    assert res["active_space"] == {"ncas": 2, "nelecas": 2, "spatial_orbitals": 2, "full_space": True}
+    assert res["qubit_count"] == 4
+    assert res["anchor_mode"] == "full_fci"
+    assert res["fci_exact_energy"] == pytest.approx(res["active_space_fci_energy"])
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    assert res["provenance"]["active_space_policy"]["selection_method"] == "full_space"
+    assert "full-space ADAPT-VQE" in res["method"] and "full-space" in res["ansatz"]
+    # LiH (6 spatial orbitals / 12 qubits) is the full-space cap boundary.
+    lih = run_generic_vqe(
+        atom="Li 0 0 0; H 0 0 1.5957", full_space=True, ansatz_family="adapt",
+        shots=128, max_iterations=1, seed=7,
+    )
+    assert lih["success"] is True, lih
+    assert lih["active_space"]["ncas"] == 6 and lih["active_space"]["nelecas"] == 4
+    assert lih["active_space"]["full_space"] is True and lih["qubit_count"] == 12
+    assert lih["anchor_mode"] == "full_fci"
+    assert lih["fci_exact_energy"] == pytest.approx(lih["active_space_fci_energy"])
+    # Refusals: full-space requires adapt, no explicit ncas/nelecas, closed-shell,
+    # and stays under the 12-qubit cap (H2O STO-3G has 7 spatial -> 14 qubits).
+    bad_family = run_generic_vqe(
+        atom="H 0 0 0; H 0 0 0.7414", full_space=True, ansatz_family="uccsd",
+        shots=128, max_iterations=2,
+    )
+    assert bad_family["success"] is False and "adapt" in bad_family["error"]
+    explicit = run_generic_vqe(
+        atom="H 0 0 0; H 0 0 0.7414", full_space=True, ansatz_family="adapt",
+        ncas=2, nelecas=2, shots=128, max_iterations=2,
+    )
+    assert explicit["success"] is False and "ncas/nelecas" in explicit["error"]
+    opened = run_generic_vqe(
+        atom="O 0 0 0; H 0 0 0.97", full_space=True, ansatz_family="adapt",
+        spin=1, shots=128, max_iterations=2,
+    )
+    assert opened["success"] is False and "closed-shell" in opened["error"]
+    too_big = run_generic_vqe(
+        atom="O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0",
+        full_space=True, ansatz_family="adapt", shots=128, max_iterations=2,
+    )
+    assert too_big["success"] is False and "12" in too_big["error"]

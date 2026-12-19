@@ -8442,3 +8442,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Extended `kubona/chemistry/plane_wave.py` with optional `smearing_hartree` (0..1 Ha) Fermi-Dirac occupations using per-channel bisection for fixed electron counts, reported `fermi_levels_hartree`, `electronic_entropy_kb`, metallic null gaps (`gap_type=smeared_metal`) when fractional occupations exist, and preserved gapped gap reporting for tiny smearing. Fractional occupations integrate to the channel electron count; free/total energy and Ewald remain explicitly null. Tests cover gapped tiny-smearing, metallic spin-unpolarized and spin-polarized H, determinism and invalid input refusal.
 
+## [2026-12-19] decision | Generic full-space ADAPT-VQE for caller geometries
+
+- Extended `bridge/experiments.py` `run_vqe`/`run_generic_vqe` with `full_space=true` + `ansatz_family=adapt` for closed-shell caller atom/smiles/xyz geometries (no explicit active space), bounded to <=6 spatial orbitals/12 qubits; uses all electrons/orbitals, full-FCI anchor, `selection_method=full_space` provenance and explicit refusals for non-adapt/conflicting ncas/open-shell/>12-qubit cases. Tests verify generic H2 and LiH (6 orbitals/12 qubits) full-space ADAPT runs.
+

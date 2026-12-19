@@ -3130,6 +3130,7 @@ def run_vqe(
             ncas=ncas, nelecas=nelecas, layers=int(layers), shots=int(shots), seed=int(seed),
             max_iterations=int(max_iterations), mapper_mode=str(mapper_mode or "jordan_wigner"),
             ansatz_family=str(ansatz_family or "uccsd"),
+            full_space=bool(full_space),
             smiles=str(smiles or ""), xyz=str(xyz or ""),
             label=str(label or molecule_label or ("" if str(molecule or "").strip().lower() in ("", "h2", "custom") else molecule)),
             cancel_event=cancel_event,
@@ -3825,14 +3826,18 @@ def run_generic_vqe(
     molecule_label: str = "",
     cancel_event: Any = None,
     ansatz_family: str = "uccsd",
+    full_space: bool = False,
 ) -> dict[str, Any]:
-    """Run a real active-space VQE/ADAPT for a caller-supplied PySCF geometry.
+    """Run a real active-space or full-space VQE/ADAPT for a caller-supplied PySCF geometry.
 
     Bounded: charge in [-2, 2], spin in [0, 4], allowlisted basis, at most 14
     spatial orbitals, 1..4 UCCSD reps (or ADAPT operator budget from layers),
     and at most 12 active-space qubits. ``ansatz_family`` is ``uccsd``
-    (default) or ``adapt`` (active-space ADAPT-VQE with a CEO pool and
-    explicit operator/time limits; no hidden fallback to named H2).
+    (default) or ``adapt`` (active-space/full-space ADAPT-VQE with a CEO pool
+    and explicit operator/time limits; no hidden fallback to named H2).
+    ``full_space=True`` requires ``ansatz_family='adapt'`` and closed-shell
+    spin=0 with no explicit ncas/nelecas; it is bounded to <=6 spatial orbitals
+    (12 qubits).
     """
     if not HAS_NATURE or not HAS_QISKIT:
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing generic VQE"}
@@ -3856,21 +3861,31 @@ def run_generic_vqe(
     reps = int(layers)
     if reps < 1 or reps > 4:
         return {"success": False, "error": f"generic VQE layers (UCCSD reps) {reps} outside [1, 4]"}
-    if ncas is None or nelecas is None:
-        return {"success": False, "error": "generic VQE requires explicit ncas and nelecas"}
-    ncas, nelecas = int(ncas), int(nelecas)
-    if ncas < 1 or nelecas < 1 or nelecas >= 2 * ncas:
-        return {
-            "success": False,
-            "error": "generic VQE requires 1<=ncas and 1<=nelecas<2*ncas (at least one virtual orbital for UCCSD)",
-        }
-    if (nelecas - spin_i) % 2 != 0 or nelecas < spin_i:
-        return {
-            "success": False,
-            "error": f"parity_error: nelecas={nelecas} is incompatible with spin={spin_i}",
-        }
-    if 2 * ncas > 12:
-        return {"success": False, "error": f"generic active space needs {2 * ncas} qubits; the local cap is 12"}
+    family_early = str(ansatz_family or "uccsd").strip().lower()
+    if full_space:
+        if family_early != "adapt":
+            return {"success": False, "error": "generic full-space VQE requires ansatz_family='adapt'"}
+        if spin_i != 0:
+            return {"success": False, "error": "generic full-space ADAPT currently supports closed-shell spin=0 only"}
+        if ncas is not None or nelecas is not None:
+            return {"success": False, "error": "full_space=true must not also supply ncas/nelecas"}
+        ncas = nelecas = None
+    else:
+        if ncas is None or nelecas is None:
+            return {"success": False, "error": "generic VQE requires explicit ncas and nelecas"}
+        ncas, nelecas = int(ncas), int(nelecas)
+        if ncas < 1 or nelecas < 1 or nelecas >= 2 * ncas:
+            return {
+                "success": False,
+                "error": "generic VQE requires 1<=ncas and 1<=nelecas<2*ncas (at least one virtual orbital for UCCSD)",
+            }
+        if (nelecas - spin_i) % 2 != 0 or nelecas < spin_i:
+            return {
+                "success": False,
+                "error": f"parity_error: nelecas={nelecas} is incompatible with spin={spin_i}",
+            }
+        if 2 * ncas > 12:
+            return {"success": False, "error": f"generic active space needs {2 * ncas} qubits; the local cap is 12"}
     atom = str(atom or "").strip()
     if not atom or len(atom) > 2000 or ";" not in atom:
         return {"success": False, "error": "generic VQE requires an explicit PySCF atom geometry string"}
@@ -3907,10 +3922,15 @@ def run_generic_vqe(
     if spatial > 14:
         return {"success": False, "error": f"generic active-space VQE needs {spatial} spatial orbitals; local cap is 14"}
     compute_full_fci = spatial <= 8
-    if ncas > spatial:
-        return {"success": False, "error": f"ncas {ncas} exceeds the molecule's {spatial} spatial orbitals"}
     electrons = problem.num_particles
     total_electrons = int(sum(electrons) if isinstance(electrons, (tuple, list)) else electrons)
+    if full_space:
+        ncas = int(spatial)
+        nelecas = int(total_electrons)
+        if 2 * ncas > 12:
+            return {"success": False, "error": f"generic full-space ADAPT needs {2 * ncas} qubits; the local cap is 12"}
+    if ncas > spatial:
+        return {"success": False, "error": f"ncas {ncas} exceeds the molecule's {spatial} spatial orbitals"}
     if nelecas > total_electrons:
         return {"success": False, "error": f"nelecas {nelecas} exceeds the molecule's {total_electrons} electrons"}
     t0 = time.perf_counter()
@@ -3974,15 +3994,21 @@ def run_generic_vqe(
             "basis": basis_norm,
             "charge": charge_i,
             "spin": spin_i,
-            "method": f"Generic active-space ADAPT-VQE ({pool.upper()} pool), COBYLA",
-            "ansatz": f"ADAPT-VQE active-space {ncas} orbitals, {len(ares.selected)} selected operators",
+            "method": (
+                f"Generic {'full-space' if full_space else 'active-space'} ADAPT-VQE "
+                f"({pool.upper()} pool), COBYLA"
+            ),
+            "ansatz": (
+                f"ADAPT-VQE {'full-space' if full_space else 'active-space'} {ncas} orbitals, "
+                f"{len(ares.selected)} selected operators"
+            ),
             "ansatz_family": "adapt",
             "qubit_count": int(adapt_qop.num_qubits),
             "active_space": {"ncas": ncas, "nelecas": nelecas,
-                             "spatial_orbitals": spatial, "full_space": False},
+                             "spatial_orbitals": spatial, "full_space": bool(full_space)},
             "layers": reps,
             "num_parameters": int(len(ares.theta)),
-            "anchor_mode": "casci_active_space",
+            "anchor_mode": ("full_fci" if full_space else "casci_active_space"),
             "shots": int(shots),
             "seed": int(seed),
             "optimizer": {"name": "COBYLA", "max_iterations": int(max_iterations) * 2,
@@ -4026,9 +4052,15 @@ def run_generic_vqe(
             "measurement_backend": "qiskit-aer-simulator",
             "measured": True,
             "limitations": (
-                "Caller-supplied geometry active-space ADAPT-VQE; operator pool, time limit, "
-                "and operator cap are explicit. Anchor is the active-space CASCI energy; "
-                "full-molecule FCI is reported only when within the local orbital cap."
+                "Caller-supplied geometry "
+                + ("full-space" if full_space else "active-space")
+                + " ADAPT-VQE; operator pool, time limit, and operator cap are explicit. "
+                + (
+                    "Anchor is the full-molecule FCI energy on the complete orbital space (<=12 qubits); "
+                    if full_space else
+                    "Anchor is the active-space CASCI energy; full-molecule FCI is reported only when within the local orbital cap. "
+                )
+                + "No hardware or quantum-advantage claim is made."
             ),
             "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
             "error_message": "",
@@ -4039,10 +4071,12 @@ def run_generic_vqe(
                 "molecule": mol_field, "atom": atom, "basis": basis_norm,
                 "charge": charge_i, "spin": spin_i, "method": "vqe",
                 "ncas": ncas, "nelecas": nelecas,
-                "active_space_selection": "manual", "label": inferred_label,
+                "active_space_selection": "full_space" if full_space else "manual",
+                "label": inferred_label,
             },
             active_space={"ncas": ncas, "nelecas": nelecas,
-                          "selection_method": "manual", "orbitals": "canonical"},
+                          "selection_method": "full_space" if full_space else "manual",
+                          "orbitals": "canonical"},
             payloads={
                 "hamiltonian": {"pauli_coefficients": {
                     str(p.to_label()): float(np.real(c))
