@@ -9,9 +9,10 @@ never a claim of experimental validation or discovery.
 
 from __future__ import annotations
 
-import hashlib
 import math
 from typing import Any
+
+from kubona.crypto import hash_sha256_hex
 
 from .align import AlignmentResult, align_chains
 from .structure import (
@@ -224,11 +225,11 @@ def run_bio_align(spec: dict[str, Any]) -> dict[str, Any]:
     for rank, hit in enumerate(chosen, start=1):
         hit["rank"] = rank
 
-    input_digest = hashlib.sha256()
-    input_digest.update(query_entry["data"].encode("utf-8"))
+    digest_parts = [query_entry["data"].encode("utf-8")]
     for entry in target_entries:
-        input_digest.update(b"\0")
-        input_digest.update(entry["data"].encode("utf-8"))
+        digest_parts.append(b"\0")
+        digest_parts.append(entry["data"].encode("utf-8"))
+    input_sha256 = hash_sha256_hex(b"".join(digest_parts))
 
     query_meta = _structure_meta(query_entry, query_struct, query_chain, query_mask)
     target_metas = [
@@ -272,7 +273,7 @@ def run_bio_align(spec: dict[str, Any]) -> dict[str, Any]:
         "best": chosen[0],
         "hit_count_total": len(hits),
         "top_k": top_k if mode == "search" else 1,
-        "input_sha256": input_digest.hexdigest(),
+        "input_sha256": input_sha256,
         "limitations": limitations,
     }
     return result

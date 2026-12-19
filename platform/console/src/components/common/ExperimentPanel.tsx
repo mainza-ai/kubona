@@ -1337,7 +1337,7 @@ export function ExperimentPanel({
           {statusLabel === 'COMPLETED' && cut != null && <div>classical optimum {cut}</div>}
           {statusLabel === 'COMPLETED' && result != null && jobKind === 'classical_challenger' && (
             <div className="space-y-0.5">
-              <div>primary {String(result.primary_method ?? '—')} · {typeof result.primary_energy_hartree === 'number' ? `${result.primary_energy_hartree.toFixed(6)} Ha` : '—'} · {Array.isArray(result.methods) ? `${result.methods.length} methods requested` : ''}</div>
+              <div>primary {String(result.primary_method ?? '—')} · {typeof result.primary_energy_hartree === 'number' ? `${formatDecimal(result.primary_energy_hartree, 6)} Ha` : '—'} · {Array.isArray(result.methods) ? `${result.methods.length} methods requested` : ''}</div>
               <div className="text-caption text-muted">classical evidence only · claimable=false</div>
             </div>
           )}
@@ -1352,13 +1352,13 @@ export function ExperimentPanel({
           })()}
           {statusLabel === 'COMPLETED' && result != null && jobKind === 'periodic_band_gap' && (
             <div className="space-y-0.5">
-              <div>{String(result.model ?? 'model')} · sites {String(result.sites ?? '?')} · charge gap {typeof result.interacting_charge_gap_hartree === 'number' ? `${result.interacting_charge_gap_hartree.toFixed(6)} Ha` : '—'}</div>
+              <div>{String(result.model ?? 'model')} · sites {String(result.sites ?? '?')} · charge gap {typeof result.interacting_charge_gap_hartree === 'number' ? `${formatDecimal(result.interacting_charge_gap_hartree, 6)} Ha` : '—'}</div>
               <div className="text-caption text-muted">exact diagonalization toy model · not DFT · claimable=false</div>
             </div>
           )}
           {statusLabel === 'COMPLETED' && result != null && jobKind === 'sqd_offline' && (
             <div className="space-y-0.5">
-              <div>offline SQD {typeof result.energy === 'number' ? `${result.energy.toFixed(6)} Ha` : '—'} vs active-space CASCI {typeof result.active_space_fci_energy === 'number' ? `${result.active_space_fci_energy.toFixed(6)} Ha` : '—'} · {String(result.subspace_method ?? 'score')}</div>
+              <div>offline SQD {typeof result.energy === 'number' ? `${formatDecimal(result.energy, 6)} Ha` : '—'} vs active-space CASCI {typeof result.active_space_fci_energy === 'number' ? `${formatDecimal(result.active_space_fci_energy, 6)} Ha` : '—'} · {String(result.subspace_method ?? 'score')}</div>
               <div className="text-caption text-muted">simulator only · claimable={String(Boolean(result.claimable))}</div>
             </div>
           )}

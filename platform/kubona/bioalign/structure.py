@@ -8,13 +8,14 @@ retained for structure alignment.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 import numpy as np
+
+from kubona.crypto import hash_sha256_hex
 
 
 MAX_STRUCTURE_BYTES = 512 * 1024
@@ -113,7 +114,7 @@ class _AtomSite:
 
 
 def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hash_sha256_hex(text.encode("utf-8"))
 
 
 def _finite_float(raw: str, what: str) -> float:

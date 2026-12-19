@@ -1,4 +1,5 @@
 import { asRecord } from '@/lib/guards';
+import { formatDecimal } from '@/lib/format-science';
 import type { Job } from '@/types';
 
 // Per-job measured summary, shared by Results Studio and the Preview Gallery.
@@ -245,14 +246,14 @@ export function summarizeJob(job: Job): string | null {
       const tm = num(best.tm_score);
       if (tm === null) return null;
       const rmsd = num(best.rmsd), aligned = num(best.aligned_residues);
-      return `BioAlign ${str(r.mode) || 'align'} · best ${str(best.target_id) || '?'} · TM ${tm.toFixed(4)}${rmsd !== null ? ` · RMSD ${rmsd.toFixed(3)} Å` : ''}${aligned !== null ? ` · ${aligned} aligned` : ''} · computational only, not claimable · job ${short}`;
+      return `BioAlign ${str(r.mode) || 'align'} · best ${str(best.target_id) || '?'} · TM ${formatDecimal(tm, 4)}${rmsd !== null ? ` · RMSD ${formatDecimal(rmsd, 3)} Å` : ''}${aligned !== null ? ` · ${aligned} aligned` : ''} · computational only, not claimable · job ${short}`;
     }
     case 'classical_challenger': {
       const primary = str(r.primary_method), e = num(r.primary_energy_hartree);
       if (!primary || e === null) return null;
       const methods = Array.isArray(r.methods) ? r.methods.map((m) => asRecord(m)) : [];
       const ok = methods.filter((m) => m.success === true).length;
-      return `classical challenger ${primary} ${e.toFixed(6)} Ha · ${ok}/${methods.length} methods · classical, not claimable · job ${short}`;
+      return `classical challenger ${primary} ${formatDecimal(e, 6)} Ha · ${ok}/${methods.length} methods · classical, not claimable · job ${short}`;
     }
     case 'chemistry_active_space': {
       const rec = asRecord(r.recommended ?? asRecord(r.suggested_active_space));
@@ -265,14 +266,14 @@ export function summarizeJob(job: Job): string | null {
       const gap = num(r.interacting_charge_gap_hartree);
       if (gap === null) return null;
       const sites = num(r.sites);
-      return `periodic ${str(r.model) || 'model'}${sites !== null ? ` sites=${sites}` : ''} · charge gap ${gap.toFixed(6)} Ha · exact diagonalization toy model, not DFT · job ${short}`;
+      return `periodic ${str(r.model) || 'model'}${sites !== null ? ` sites=${sites}` : ''} · charge gap ${formatDecimal(gap, 6)} Ha · exact diagonalization toy model, not DFT · job ${short}`;
     }
     case 'sqd_offline': {
       const e = num(r.energy), exact = num(r.active_space_fci_energy) ?? num(r.energy_exact);
       if (e === null || exact === null) return null;
       const delta = num(r.delta_mha);
       const method = str(asRecord(r.sqd).subspace_method) || str(r.subspace_method) || 'score';
-      return `offline SQD ${e.toFixed(6)} Ha vs active-space CASCI ${exact.toFixed(6)}${delta !== null ? ` · Δ ${delta.toFixed(3)} mHa` : ''} · ${method} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
+      return `offline SQD ${formatDecimal(e, 6)} Ha vs active-space CASCI ${formatDecimal(exact, 6)}${delta !== null ? ` · Δ ${formatDecimal(delta, 3)} mHa` : ''} · ${method} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
     }
     default:
       return null;

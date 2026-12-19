@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Atom, Beaker, Check, FlaskConical, Play } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
+import { formatDecimal } from '@/lib/format-science';
 import { fetchJob, runExperiment } from '@/domain/research';
 import {
   CHEMISTRY_BASES,
@@ -226,8 +227,8 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
               {selected && selected.kind === 'qse_offline' && (
                 <div className="text-sm space-y-1">
                   <p>Ground {formatHartree(selected.payload.ground_energy as number)} · gap {formatHartree(selected.payload.gap_hartree as number | null)}</p>
-                  <p>Exact energies: {Array.isArray(selected.payload.exact_energies_hartree) ? (selected.payload.exact_energies_hartree as number[]).map((e) => e.toFixed(6)).join(', ') : '—'}</p>
-                  <p>Root errors (mHa): {Array.isArray(selected.payload.root_errors_mha) ? (selected.payload.root_errors_mha as number[]).map((e) => e.toFixed(4)).join(', ') : '—'}</p>
+                  <p>Exact energies: {Array.isArray(selected.payload.exact_energies_hartree) ? (selected.payload.exact_energies_hartree as number[]).map((e) => formatDecimal(e, 6)).join(', ') : '—'}</p>
+                  <p>Root errors (mHa): {Array.isArray(selected.payload.root_errors_mha) ? (selected.payload.root_errors_mha as number[]).map((e) => formatDecimal(e, 4)).join(', ') : '—'}</p>
                 </div>
               )}
               {selected && selected.kind === 'chemistry_skqd' && (

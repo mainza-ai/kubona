@@ -7,10 +7,11 @@ with a verified licence and (once present) a content SHA-256 before local use.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
+
+from kubona.crypto import hash_sha256_hex
 
 
 class DatasetRegisterError(ValueError):
@@ -64,7 +65,7 @@ def validate_register(doc: Any) -> dict[str, Any]:
                 full = local if local.is_absolute() else repo_root / local
                 if not full.exists():
                     raise DatasetRegisterError(f"entry {did}: approved local_path {e['local_path']!r} does not exist")
-                digest = hashlib.sha256(full.read_bytes()).hexdigest()
+                digest = hash_sha256_hex(full.read_bytes())
                 if e.get("content_sha256") and e["content_sha256"] != digest:
                     raise DatasetRegisterError(f"entry {did}: content_sha256 does not match local file")
         else:
@@ -94,7 +95,7 @@ def assert_local_dataset_allowed(dataset_id: str, local_path: str | Path | None 
         p = Path(local_path)
         if not p.exists():
             raise DatasetRegisterError(f"dataset file missing: {p}")
-        digest = hashlib.sha256(p.read_bytes()).hexdigest()
+        digest = hash_sha256_hex(p.read_bytes())
         if entry.get("content_sha256") and digest != entry["content_sha256"]:
             raise DatasetRegisterError(f"dataset {dataset_id!r} content hash mismatch")
     return dict(entry)

@@ -8,12 +8,13 @@ the same problem (and environment) share a stable identity.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import platform
 import re
 from typing import Any
+
+from kubona.crypto import hash_sha256_hex
 
 from .constants import (
     BASIS_ALLOWLIST_V1,
@@ -283,7 +284,7 @@ def canonical_json_bytes(obj: Any) -> bytes:
 
 
 def sha256_hex(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+    return hash_sha256_hex(data)
 
 
 def problem_hash(problem: Any) -> str:

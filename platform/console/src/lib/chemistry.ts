@@ -1,4 +1,5 @@
 import { apiFetch, authHeaders } from '@/lib/api';
+import { formatDecimal } from '@/lib/format-science';
 
 // Chemistry Studio pure model/decoder helpers. Fail-closed: advisory results
 // can never render as claimable quantum/hardware claims, and missing
@@ -187,11 +188,11 @@ export function compareChemistryRuns(a: ChemistryRunRecord, b: ChemistryRunRecor
 }
 
 export function formatHartree(value: number | null): string {
-  return value === null ? '—' : `${value.toFixed(6)} Ha`;
+  return value === null ? '—' : `${formatDecimal(value, 6)} Ha`;
 }
 
 export function formatMha(value: number | null): string {
-  return value === null ? '—' : `${value.toFixed(3)} mHa`;
+  return value === null ? '—' : `${formatDecimal(value, 3)} mHa`;
 }
 
 
