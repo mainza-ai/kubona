@@ -307,13 +307,17 @@ def _casscf_candidate(
         if dm1_active.shape != (ncas, ncas) or not np.all(np.isfinite(dm1_active)):
             return None, {"available": False, "reason": "CASSCF active-space 1-RDM diagnostics unavailable/malformed"}
         nat_occ = [float(x) for x in sorted(np.linalg.eigvalsh(0.5 * (dm1_active + dm1_active.T)), reverse=True)]
-        invariants = {
-            "selected_mo_indices": selected, "ncore": ncore, "ncas": int(ncas), "nelecas": int(nelecas),
-            "casscf_energy_hartree_2dp": round(energy, 2),
-            "natural_occupations_2dp": [round(x, 2) for x in nat_occ],
+        # Hash only the stable candidate-selection invariants; CASSCF solver
+        # convergence can vary within tolerance across BLAS/thread schedules, so
+        # optimizer outputs are reported as numeric diagnostics, not hashed.
+        selection_invariants = {
+            "selection_method": "casscf_optimized",
+            "selected_mo_indices": selected,
+            "ncore": ncore, "ncas": int(ncas), "nelecas": int(nelecas),
+            "reference_driver": "rhf",
         }
         invariants_sha256 = sha256_hex(
-            json.dumps(invariants, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            json.dumps(selection_invariants, sort_keys=True, separators=(",", ":")).encode("utf-8")
         )
         candidate = {
             "candidate_id": f"casscf_{ncas}o_{nelecas}e",
