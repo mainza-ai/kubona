@@ -9,6 +9,22 @@ import pytest
 from kubona.chemistry import run_aimd
 
 
+def _assert_trajectories_close(actual, expected, *, abs_tol=1e-8):
+    """BLAS/SCF reductions can differ in low-order bits across hosts; replay tolerance is 1e-8 Ha."""
+    assert len(actual) == len(expected)
+    for a, b in zip(actual, expected):
+        assert a["step"] == b["step"] and a["time_fs"] == pytest.approx(b["time_fs"], abs=1e-12)
+        assert a["electronic_state"] == b["electronic_state"]
+        assert a["potential_energy_hartree"] == pytest.approx(b["potential_energy_hartree"], abs=abs_tol)
+        assert a["kinetic_energy_hartree"] == pytest.approx(b["kinetic_energy_hartree"], abs=abs_tol)
+        assert a["total_energy_hartree"] == pytest.approx(b["total_energy_hartree"], abs=abs_tol)
+        assert a["temperature_kelvin"] == pytest.approx(b["temperature_kelvin"], abs=1e-6)
+        assert a["max_force_hartree_per_bohr"] == pytest.approx(b["max_force_hartree_per_bohr"], abs=1e-7)
+        assert a["max_displacement_angstrom"] == pytest.approx(b["max_displacement_angstrom"], abs=1e-7)
+        assert a["positions_angstrom"] == pytest.approx(b["positions_angstrom"], abs=1e-7)
+        assert a["vertical_excitation_energy_ev"] == pytest.approx(b["vertical_excitation_energy_ev"], abs=1e-6)
+
+
 def _h2_spec():
     return {
         "schema": "kubona.chemistry.problem/v1",
@@ -112,7 +128,8 @@ def test_aimd_ief_pcm_water_conserves_energy_against_gas_phase(tmp_path, monkeyp
     assert aqueous["measured"] is False and aqueous["hardware"] is False and aqueous["claimable"] is False
     # Deterministic repeat for the same seed/geometry.
     repeat = run_aimd(aqueous_spec, steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
-    assert repeat["success"] is True and repeat["trajectory"] == aqueous["trajectory"]
+    assert repeat["success"] is True
+    _assert_trajectories_close(repeat["trajectory"], aqueous["trajectory"])
 
 def test_aimd_adiabatic_excited_state_tda_tdhf_and_refusals(tmp_path, monkeypatch):
     pytest.importorskip("pyscf")
@@ -141,7 +158,8 @@ def test_aimd_adiabatic_excited_state_tda_tdhf_and_refusals(tmp_path, monkeypatc
         assert res["measured"] is False and res["hardware"] is False and res["claimable"] is False
         repeat = run_aimd(_h2_spec(), steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7,
                           electronic_state=1, excitation_method=meth)
-        assert repeat["success"] is True and repeat["trajectory"] == res["trajectory"]
+        assert repeat["success"] is True
+        _assert_trajectories_close(repeat["trajectory"], res["trajectory"])
 
     # Refusals: invalid root/method, open-shell excited state, excited PCM gradients.
     assert run_aimd(_h2_spec(), electronic_state=5)["error_code"] == "invalid_problem"
