@@ -35,9 +35,71 @@
         "qec_memory_sim",
         "qec_campaign_b",
         "qec_campaign_a",
-        "qec_magic_state_search"
+        "qec_magic_state_search",
+        "classical_challenger",
+        "chemistry_active_space",
+        "periodic_band_gap",
+        "sqd_offline",
+        "bio_align"
       ]
     },
+    "mode": { "type": "string", "enum": ["align", "search"] },
+    "algorithm": { "type": "object" },
+    "evidence_class": { "type": "string" },
+    "experimental_validation": { "type": "string", "enum": ["not_assessed"] },
+    "epistemic_note": { "type": "string" },
+    "discovery_claim": { "const": false },
+    "input_sha256": { "type": "string" },
+    "query": { "type": "object" },
+    "targets": { "type": "array", "items": { "type": "object" } },
+    "hits": { "type": "array", "items": { "type": "object" } },
+    "best": { "type": "object" },
+    "hit_count_total": { "type": "integer", "minimum": 1 },
+    "top_k": { "type": "integer", "minimum": 1, "maximum": 50 },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "methods": { "type": "array", "items": { "type": "object" } },
+    "succeeded_methods": { "type": "array", "items": { "type": "string" } },
+    "primary_method": { "type": "string" },
+    "primary_energy_hartree": { "type": "number" },
+    "primary_energy_kind": { "type": "string" },
+    "diagnostics": { "type": "object" },
+    "candidates": { "type": "array", "items": { "type": "object" } },
+    "recommended": { "type": "object" },
+    "suggested_active_space": { "type": "object" },
+    "model": { "type": "string" },
+    "sites": { "type": "integer", "minimum": 2, "maximum": 6 },
+    "interacting_charge_gap_hartree": { "type": "number" },
+    "active_space_policy": { "type": "object" },
+    "provenance_schema": { "const": "kubona.chemistry.provenance/v1" },
+    "problem_schema": { "const": "kubona.chemistry.problem/v1" },
+    "problem_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "active_space_policy_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "environment_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "artifact_manifest_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "artifact_manifest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sha256", "kind"],
+        "properties": {
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "kind": { "type": "string" },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "media_type": { "type": "string" }
+        }
+      }
+    },
+    "environment": { "type": "object" },
+    "units": {
+      "type": "object",
+      "required": ["energy", "length"],
+      "properties": {
+        "energy": { "type": "string" },
+        "length": { "type": "string" }
+      }
+    },
+    "provenance": { "type": "object" },
+    "deterministic_result_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "n": { "type": "integer", "minimum": 1 },
     "k": { "type": "integer", "minimum": 0 },
     "d": { "type": ["integer", "null"], "minimum": 1 },

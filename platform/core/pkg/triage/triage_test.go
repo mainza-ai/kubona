@@ -50,8 +50,11 @@ func TestQuantumTriageEngine(t *testing.T) {
 	if d2.RequiresQPU {
 		t.Errorf("expected RequiresQPU=false for active space <= 50")
 	}
-	if d2.FamilyID != 278 {
-		t.Errorf("expected Family 278, got %d", d2.FamilyID)
+	if d2.FamilyID != 265 {
+		t.Errorf("expected Family 265 for classically tractable multireference hint, got %d", d2.FamilyID)
+	}
+	if d2.HeuristicClassification != "moderate_multireference_hint" || !d2.AdvisoryOnly || d2.DispatchAuthorized {
+		t.Errorf("unexpected multireference hint shape: %+v", d2)
 	}
 
 	// 3. Strongly correlated cluster with large active space (e.g. FeMoco active space 54) -> Federated QPU
@@ -75,8 +78,14 @@ func TestQuantumTriageEngine(t *testing.T) {
 	if !d3.RequiresQPU {
 		t.Errorf("expected RequiresQPU=true for active space > 50")
 	}
-	if d3.AlgorithmRecommendation != "Quantum_Krylov_Subspace_Diagonalization" {
-		t.Errorf("expected Quantum_Krylov_Subspace_Diagonalization, got %s", d3.AlgorithmRecommendation)
+	if d3.AlgorithmRecommendation != "Quantum_Subspace_Diagonalization_candidate" {
+		t.Errorf("expected Quantum_Subspace_Diagonalization_candidate, got %s", d3.AlgorithmRecommendation)
+	}
+	if !d3.AdvisoryOnly || d3.DispatchAuthorized {
+		t.Errorf("triage must be advisory-only and never dispatch-authorized: %+v", d3)
+	}
+	if d3.HeuristicClassification != "large_multireference_active_space_hint" {
+		t.Errorf("expected heuristic classification, got %s", d3.HeuristicClassification)
 	}
 	if len(d3.ReceiptHash) != 64 {
 		t.Errorf("expected valid SHA256 receipt hash, got %s", d3.ReceiptHash)

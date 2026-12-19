@@ -32,6 +32,8 @@ describe('CommandPalette in a real browser', () => {
     await expect.element(screen.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
     const text = screen.container.textContent ?? '';
     expect(text).toContain('Active Research Arena');
+    expect(text).toContain('BioAlign Studio');
+    expect(text).toContain('Chemistry Studio');
     expect(text).toContain('4D Flight Recorder');
     expect(text).toContain('Epistemic Manifold');
     expect(text).toContain('Quantum Fleet Radar');

@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { BadgeCheck, Inbox, LayoutDashboard, Lock, Network, Settings, Bell } from 'lucide-react';
+import { BadgeCheck, Dna, FlaskConical, Inbox, LayoutDashboard, Lock, Network, Settings, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
-export type ShellMode = 'workbench' | 'evidence' | 'operations' | 'settings';
+export type ShellMode = 'workbench' | 'bio' | 'chemistry' | 'evidence' | 'operations' | 'settings';
 
 const MODES: Array<{
   id: ShellMode;
@@ -14,6 +14,8 @@ const MODES: Array<{
   testId: string;
 }> = [
   { id: 'workbench', label: 'Workbench', description: 'Campaign canvas, runs, measurements', icon: LayoutDashboard, testId: 'dock-arena' },
+  { id: 'bio', label: 'Bio', description: 'Structure-led biology and conjecture desk', icon: Dna, testId: 'dock-bio' },
+  { id: 'chemistry', label: 'Chemistry', description: 'Canonical chemistry problems, challenger ladder, active spaces, spectra', icon: FlaskConical, testId: 'dock-chemistry' },
   { id: 'evidence', label: 'Evidence', description: 'Proofs, manuscripts, tribunal, codesign', icon: BadgeCheck, testId: 'dock-proofs' },
   { id: 'operations', label: 'Operations', description: 'Fleet, mesh, guardrails, models, labs', icon: Network, testId: 'dock-mesh' },
   { id: 'settings', label: 'Settings', description: 'Model, quantum, vault, and system settings', icon: Settings, testId: 'dock-settings' },

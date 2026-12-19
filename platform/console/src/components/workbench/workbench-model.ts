@@ -733,6 +733,11 @@ export const REPEATABLE_JOB_TYPES = new Set([
   'qec_campaign_a',
   'qec_campaign_b',
   'qec_magic_state_search',
+  'bio_align',
+  'classical_challenger',
+  'chemistry_active_space',
+  'periodic_band_gap',
+  'sqd_offline',
   'mission_step',
 ]);
 
@@ -1465,6 +1470,11 @@ export function buildWorkbench(
       }
       if (jt === 'qec_campaign_a') return 'OpenEvolve + MAP-Elites';
       if (jt === 'qec_magic_state_search') return 'Exact Stabilizer Verifier';
+      if (jt === 'bio_align') return 'NumPy C-alpha structural alignment';
+      if (jt === 'classical_challenger') return 'PySCF classical challenger ladder';
+      if (jt === 'chemistry_active_space') return 'Deterministic active-space workbench';
+      if (jt === 'periodic_band_gap') return '1D Hubbard/tight-binding ED';
+      if (jt === 'sqd_offline') return 'UCCSD + S-CORE SQD (offline)';
       if (jt === 'lattice_dynamics') return 'Exact ED (Krylov)';
       if (jt === 'thermodynamic_limit') return 'MPS / DMRG';
       if (jt === 'conjecture_run') return 'Exact Rational PSLQ';

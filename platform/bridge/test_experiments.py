@@ -643,3 +643,58 @@ def test_geometry_forwards_layers_to_final_vqe():
     )
     assert res["success"] is True, res
     assert res["final_vqe"]["layers"] == 3
+
+
+def test_named_uccsd_layers_reach_the_ansatz():
+    """C0.2: named active-space VQE must not silently ignore `layers`."""
+    from experiments import run_vqe
+
+    one = run_vqe(molecule="LiH", bond_distance=1.5, layers=1, shots=128,
+                  seed=7, max_iterations=1, full_space=False)
+    two = run_vqe(molecule="LiH", bond_distance=1.5, layers=2, shots=128,
+                  seed=7, max_iterations=1, full_space=False)
+    assert one["success"] is True, one
+    assert two["success"] is True, two
+    assert one["ansatz"].endswith("reps=1")
+    assert two["ansatz"].endswith("reps=2")
+    assert one["num_parameters"] > 0
+    assert two["num_parameters"] > one["num_parameters"]
+    assert two["layers"] == 2
+
+
+def test_named_excited_state_forwards_layers():
+    """C0.2: active-space deflation VQE must pass layers into UCCSD."""
+    from experiments import run_excited_state
+
+    one = run_excited_state("LiH", 1.5957, layers=1, shots=128, seed=7,
+                            max_iterations=1, penalty=10)
+    two = run_excited_state("LiH", 1.5957, layers=2, shots=128, seed=7,
+                            max_iterations=1, penalty=10)
+    assert one["success"] is True, one
+    assert two["success"] is True, two
+    assert one["layers"] == 1 and two["layers"] == 2
+    assert two["num_parameters"] > one["num_parameters"]
+
+
+def test_non_h2_hardware_vqe_refuses_implicit_h2_anchor():
+    """C0.3: non-H2 hardware VQE cannot fall back to the H2 FCI/Pauli values."""
+    import experiments
+
+    qasm = (
+        'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\ncreg c[2];\n'
+        "h q[0];\ncx q[0], q[1];"
+    )
+    missing_anchor = experiments.run_vqe_hardware(
+        ansatz_qasm=qasm, pauli_coefficients={"II": -1.0, "ZZ": 0.25},
+        molecule="LiH", fci_exact_energy=None, shots=512, seed=7,
+        backend="ibm-test", enforce_power_gate=False,
+    )
+    assert missing_anchor["success"] is False
+    assert "fci_exact_energy" in missing_anchor["error"]
+    missing_coeffs = experiments.run_vqe_hardware(
+        ansatz_qasm=qasm, pauli_coefficients={},
+        molecule="LiH", fci_exact_energy=-7.0, shots=512, seed=7,
+        backend="ibm-test", enforce_power_gate=False,
+    )
+    assert missing_coeffs["success"] is False
+    assert "pauli_coefficients" in missing_coeffs["error"]

@@ -31,7 +31,8 @@ func experimentExportKind(jobType string) bool {
 		"lattice_dynamics", "conjecture_run", "hardware_experiment", "hardware_pes",
 		"qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json",
 		"qec_code_eval", "qec_distance", "qec_memory_sim", "qec_campaign_a",
-		"qec_campaign_b", "qec_magic_state_search":
+		"qec_campaign_b", "qec_magic_state_search", "classical_challenger",
+		"chemistry_active_space", "periodic_band_gap", "sqd_offline", "bio_align":
 		return true
 	default:
 		return false

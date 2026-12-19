@@ -404,7 +404,8 @@ func (s *Server) recordFailedJobResult(j *jobs.Job) {
 	switch j.JobType {
 	case "vqe_run", "geometry_optimization", "vqe_repeats", "vqe_pes", "qaoa_run", "excited_state", "reaction",
 		"spin_chain", "thermodynamic_limit", "conjecture_run", "lattice_dynamics", "hardware_experiment",
-		"hardware_pes", "qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json":
+		"hardware_pes", "qaoa_hardware", "spin_chain_hardware", "krylov_json", "mitigate_json",
+		"classical_challenger", "chemistry_active_space", "periodic_band_gap", "sqd_offline", "bio_align":
 	default:
 		return
 	}

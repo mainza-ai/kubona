@@ -80,6 +80,16 @@ func screenMissionDualUse(objective string, doc map[string]any) (string, string)
 	if dec.Level == "high" && level == "low" {
 		return "high", strings.Join(dec.Reasons, "; ")
 	}
+	// Domain-specific chemistry hazard/action/precursor gate (shared contract
+	// with Python/MCP). Blocks operational/acquisition intent; escalates dual-use
+	// hazard topics rather than silently treating them as benign.
+	chem := safety.ScreenChemistryRequest(text, "")
+	if chem.Decision == "block" {
+		return "prohibited", chem.Rationale
+	}
+	if chem.Decision == "escalate" && level == "low" {
+		return "high", chem.Rationale
+	}
 	return level, reason
 }
 

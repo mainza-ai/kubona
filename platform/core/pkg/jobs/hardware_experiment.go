@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/mainza-ai/kubona/core/pkg/chemistryproblem"
 	"github.com/mainza-ai/kubona/core/pkg/mandates"
 )
 
@@ -57,6 +58,14 @@ type HardwareExperimentParams struct {
 	Loop                 bool               `json:"loop,omitempty"`
 	MaxIterations        int                `json:"max_iterations,omitempty"`
 	AnsatzQPY            string             `json:"ansatz_qpy,omitempty"`
+	SQDBatches           int                `json:"sqd_batches,omitempty"`
+	SQDMaxSubspaceDim    int                `json:"sqd_max_subspace_dim,omitempty"`
+	SQDIterations        int                `json:"sqd_iterations,omitempty"`
+	SQDIntegrals         map[string]any     `json:"sqd_integrals,omitempty"`
+	SQDBasis             string             `json:"sqd_basis,omitempty"`
+	SQDCharge            int                `json:"sqd_charge,omitempty"`
+	SQDSpin              int                `json:"sqd_spin,omitempty"`
+	SQDAtom              string             `json:"sqd_atom,omitempty"`
 	OptimalCut           int                `json:"optimal_cut"`
 	EnergyExact          float64            `json:"energy_exact"`
 	Nodes                int                `json:"nodes"`
@@ -119,6 +128,14 @@ func CanonicalHardwareJobBinding(jobType, sessionID string, p HardwareExperiment
 		Loop                 bool               `json:"loop,omitempty"`
 		MaxIterations        int                `json:"max_iterations,omitempty"`
 		AnsatzQPY            string             `json:"ansatz_qpy,omitempty"`
+		SQDBatches           int                `json:"sqd_batches,omitempty"`
+		SQDMaxSubspaceDim    int                `json:"sqd_max_subspace_dim,omitempty"`
+		SQDIterations        int                `json:"sqd_iterations,omitempty"`
+		SQDIntegrals         map[string]any     `json:"sqd_integrals,omitempty"`
+		SQDBasis             string             `json:"sqd_basis,omitempty"`
+		SQDCharge            int                `json:"sqd_charge,omitempty"`
+		SQDSpin              int                `json:"sqd_spin,omitempty"`
+		SQDAtom              string             `json:"sqd_atom,omitempty"`
 		OptimalCut           int                `json:"optimal_cut"`
 		EnergyExact          float64            `json:"energy_exact"`
 		Nodes                int                `json:"nodes"`
@@ -142,6 +159,9 @@ func CanonicalHardwareJobBinding(jobType, sessionID string, p HardwareExperiment
 		QWCGrouping:          p.QWCGrouping,
 		EnforcePowerGate:     p.EnforcePowerGate,
 		Loop:                 p.Loop, MaxIterations: p.MaxIterations, AnsatzQPY: p.AnsatzQPY,
+		SQDBatches: p.SQDBatches, SQDMaxSubspaceDim: p.SQDMaxSubspaceDim,
+		SQDIterations: p.SQDIterations, SQDIntegrals: p.SQDIntegrals,
+		SQDBasis: p.SQDBasis, SQDCharge: p.SQDCharge, SQDSpin: p.SQDSpin, SQDAtom: p.SQDAtom,
 		OptimalCut: p.OptimalCut, EnergyExact: p.EnergyExact,
 		Nodes: p.Nodes, Edges: p.Edges,
 	}
@@ -173,6 +193,9 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 		// any molecule beyond H2 is admitted when it supplies a valid unitary ansatz QASM.
 		if molUpper != "H2" && strings.TrimSpace(p.QASM) == "" {
 			return "", 0, fmt.Errorf("hardware_experiment for %s requires the optimized active-space ansatz QASM", p.Molecule)
+		}
+		if molUpper != "H2" && (math.IsNaN(p.FCIExactEnergy) || math.IsInf(p.FCIExactEnergy, 0) || p.FCIExactEnergy == 0) {
+			return "", 0, fmt.Errorf("hardware_experiment for %s requires a finite non-zero fci_exact_energy anchor", p.Molecule)
 		}
 		if strings.Contains(strings.ToLower(p.QASM), "reset") {
 			return "", 0, fmt.Errorf("hardware_experiment refuses ansatz QASM containing reset")
@@ -310,6 +333,38 @@ func (r *Runner) planHardwareExperiment(tenantID, sessionID, jobType string, par
 		case "PEA", "PEC", "QSE", "SQD":
 			if jobType != "hardware_experiment" {
 				return "", 0, fmt.Errorf("%s mitigation is supported for hardware_experiment VQE only, not %q", mitUpper, jobType)
+			}
+			if mitUpper == "SQD" {
+				if p.SQDBatches < 0 || p.SQDBatches > 16 {
+					return "", 0, fmt.Errorf("sqd_batches %d must be in [0,16] (0 uses default 4)", p.SQDBatches)
+				}
+				if p.SQDMaxSubspaceDim != 0 && (p.SQDMaxSubspaceDim < 4 || p.SQDMaxSubspaceDim > 2048) {
+					return "", 0, fmt.Errorf("sqd_max_subspace_dim %d must be in [4,2048]", p.SQDMaxSubspaceDim)
+				}
+				if p.SQDIterations != 0 && (p.SQDIterations < 1 || p.SQDIterations > 20) {
+					return "", 0, fmt.Errorf("sqd_iterations %d must be in [1,20]", p.SQDIterations)
+				}
+				if p.SQDBasis != "" {
+					basis := strings.ToLower(strings.TrimSpace(p.SQDBasis))
+					if !chemistryproblem.BasisAllow[basis] {
+						return "", 0, fmt.Errorf("sqd_basis %q is not in the chemistry basis allowlist", p.SQDBasis)
+					}
+				}
+				if p.SQDCharge < -2 || p.SQDCharge > 2 {
+					return "", 0, fmt.Errorf("sqd_charge must be in [-2,2]")
+				}
+				if p.SQDSpin < 0 || p.SQDSpin > 4 {
+					return "", 0, fmt.Errorf("sqd_spin must be in [0,4]")
+				}
+				if len(p.SQDAtom) > 2000 {
+					return "", 0, fmt.Errorf("sqd_atom exceeds 2000 characters")
+				}
+				if len(p.SQDIntegrals) > 0 {
+					raw, err := json.Marshal(p.SQDIntegrals)
+					if err != nil || len(raw) > 4*1024*1024 {
+						return "", 0, fmt.Errorf("sqd_integrals exceeds the 4 MiB bounded integral payload cap")
+					}
+				}
 			}
 		default:
 			return "", 0, fmt.Errorf("hardware_experiment mitigation %q is unsupported (use ZNE, CDR, VNCDR, VD, EV, M3, CVAR, PEA, PEC, QSE, SQD, or AUTO)", p.Mitigation)

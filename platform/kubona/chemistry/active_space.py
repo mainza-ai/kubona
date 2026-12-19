@@ -1,0 +1,340 @@
+"""Deterministic active-space workbench (diagnostics + candidate proposals).
+
+Produces bounded, reproducible active-space candidates (canonical frontier and
+MP2 natural-orbital selection when available) with occupancy/gap diagnostics,
+a policy hash, and rationale text. It is advisory: applying a chosen orbital
+rotation to a solver happens only when a caller explicitly adopts the policy;
+no candidate is silently substituted for a caller-supplied active space.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .geometry import atom_from_problem
+from .problem import (
+    ProblemValidationError,
+    active_space_policy_hash,
+    normalize_problem,
+    require_supported_problem,
+)
+from .provenance import attach_provenance
+
+
+def _choose_nelecas(nelec: int, spin: int, ncas: int, requested: int | None) -> int:
+    if requested is not None:
+        ne = int(requested)
+    else:
+        ne = min(4, int(nelec))
+    # parity constraint: ne - spin must be even and >= 0
+    if ne < int(spin) or (ne - int(spin)) % 2 != 0:
+        ne = max(int(spin), ne - 1)
+        if (ne - int(spin)) % 2 != 0:
+            ne -= 1
+        if ne < 1:
+            ne = max(1, int(spin) if spin % 2 else 2)
+            while (ne - int(spin)) % 2 != 0:
+                ne += 1
+    # at least one virtual orbital if possible for correlated solvers
+    while ne >= 2 * ncas and ne > 1:
+        ne -= 2
+    if ne < 1:
+        ne = 1
+    return int(ne)
+
+
+def _frontier_candidate(
+    mf: Any,
+    norb: int,
+    nelec: int,
+    spin: int,
+    ncas: int,
+    nelecas: int,
+) -> dict[str, Any]:
+    import numpy as np
+
+    energies = [float(x) for x in np.asarray(mf.mo_energy, dtype=float).reshape(-1)]
+    n_occ_total = int((nelec + spin) // 2) if spin == 0 else int((nelec + spin) // 2)
+    # For restricted orbitals, occupied count is nelec//2; clamp to [0, norb].
+    n_occ_orb = max(0, min(norb, int(nelec + spin) // 2 if spin == 0 else int((nelec + spin) // 2)))
+    # If odd/ROHF, keep nelecas//2 occupied spatial orbitals as a bounded choice.
+    n_active_occ = max(0, min(ncas, int(round(nelecas / 2.0))))
+    if spin != 0:
+        n_active_occ = max(0, min(ncas, (nelecas + spin) // 2))
+    n_active_occ = min(n_active_occ, n_occ_orb, ncas)
+    n_active_virt = max(0, ncas - n_active_occ)
+    occ_indices = list(range(max(0, n_occ_orb - n_active_occ), n_occ_orb))
+    virt_indices = list(range(n_occ_orb, min(norb, n_occ_orb + n_active_virt)))
+    selected = sorted(set(occ_indices + virt_indices))
+    # If selection short (e.g., very few virtuals), fill from sorted energy order around HOMO.
+    if len(selected) < ncas:
+        order = sorted(range(norb), key=lambda i: abs(energies[i] - energies[min(norb - 1, max(0, n_occ_orb - 1))]))
+        for i in order:
+            if i not in selected:
+                selected.append(i)
+                if len(selected) >= ncas:
+                    break
+    selected = sorted(selected[:ncas])
+    return {
+        "candidate_id": f"canonical_frontier_{ncas}o_{nelecas}e",
+        "selection_method": "canonical_frontier",
+        "orbital_source": "canonical_hf",
+        "ncas": int(ncas),
+        "nelecas": int(nelecas),
+        "selected_mo_indices": [int(i) for i in selected],
+        "orbital_energies_hartree": [energies[i] for i in selected],
+        "rationale": (
+            f"Select canonical-HF frontier orbitals around the HOMO (occupied={len(occ_indices)}, "
+            f"virtual={len(virt_indices)}) for CAS({nelecas},{ncas}); deterministic heuristic, inspect diagnostics before use."
+        ),
+    }
+
+
+def _mp2_natural_candidate(
+    mf: Any, norb: int, spin: int, ncas: int, nelecas: int,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if int(spin) != 0:
+        return None, {"available": False, "reason": "MP2 natural orbitals currently computed for closed-shell RHF only"}
+    if norb > 30:
+        return None, {"available": False, "reason": f"MP2 natural-orbital diagnostic capped at 30 orbitals (got {norb})"}
+    try:
+        from pyscf import mp
+        import numpy as np
+
+        mp2 = mp.MP2(mf)
+        mp2.kernel()
+        dm1 = mp2.make_rdm1()  # MO-basis spin-traced 1-RDM (trace = nelec)
+        if getattr(dm1, "ndim", 0) != 2 or dm1.shape != (norb, norb):
+            return None, {"available": False, "reason": f"unexpected MP2 1-RDM shape {getattr(dm1, 'shape', None)}"}
+        occ, vecs = np.linalg.eigh(np.asarray(dm1, dtype=float))
+        occ = [float(x) for x in occ]
+        if not all(np.isfinite(x) for x in occ):
+            return None, {"available": False, "reason": "non-finite MP2 natural occupation numbers"}
+        # Fractional / near-degenerate orbitals are the correlation-active ones.
+        ranking = sorted(range(norb), key=lambda i: (-abs(occ[i] - 1.0), i))
+        selected = sorted(ranking[:ncas])
+        energies = [float(x) for x in np.asarray(mf.mo_energy, dtype=float).reshape(-1)]
+        return {
+            "candidate_id": f"mp2_natural_{ncas}o_{nelecas}e",
+            "selection_method": "mp2_natural_orbital",
+            "orbital_source": "mp2_natural_orbital",
+            "ncas": int(ncas),
+            "nelecas": int(nelecas),
+            "selected_mo_indices": [int(i) for i in selected],
+            "natural_occupations": [occ[i] for i in selected],
+            "orbital_energies_hartree": [energies[i] for i in selected],
+            "rationale": (
+                f"Rank MP2 natural orbitals by |occupation - 1| (fractional correlation character) and select "
+                f"{ncas} orbitals for CAS({nelecas},{ncas}); inspect occupations and rerun if near-degenerate states are omitted."
+            ),
+        }, {
+            "available": True,
+            "natural_occupations_all": [round(x, 6) for x in occ],
+            "fractional_orbital_count": int(sum(1 for x in occ if 0.05 < x < 1.95)),
+        }
+    except Exception as exc:  # noqa: BLE001 — diagnostic failure is reported, never invented
+        return None, {"available": False, "reason": f"MP2 natural-orbital diagnostic failed: {type(exc).__name__}: {exc}"}
+
+
+def _avas_candidate(
+    mf: Any, labels: str, threshold: float, target_ncas: int, target_nelecas: int,
+    norb: int, nelec: int,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Optional AVAS active-space candidate; reports mismatch instead of substituting."""
+    if not isinstance(labels, str) or not labels.strip():
+        return None, {"available": False, "reason": "avas_labels not provided"}
+    try:
+        from pyscf.mcscf import avas
+        ncas_out, nelecas_out, mo_coeff = avas.avas(
+            mf, labels.strip(), threshold=float(threshold), with_iao=False,
+            canonicalize=True, verbose=0,
+        )
+        ncas_out, nelecas_out = int(ncas_out), int(nelecas_out)
+        if ncas_out != target_ncas or nelecas_out != target_nelecas:
+            return None, {
+                "available": False,
+                "reason": f"AVAS selected CAS({nelecas_out},{ncas_out}) != target CAS({target_nelecas},{target_ncas})",
+                "avas_ncas": ncas_out, "avas_nelecas": nelecas_out,
+            }
+        ncore = max(0, (int(nelec) - target_nelecas) // 2)
+        selected = list(range(ncore, min(int(mo_coeff.shape[1]), ncore + ncas_out)))
+        candidate = {
+            "candidate_id": f"avas_{ncas_out}o_{nelecas_out}e",
+            "selection_method": "avas",
+            "orbital_source": "avas",
+            "ncas": ncas_out,
+            "nelecas": nelecas_out,
+            "selected_mo_indices": selected,
+            "avas_labels": labels.strip(),
+            "avas_threshold": float(threshold),
+            "rationale": (
+                f"AVAS projection on AO labels {labels.strip()!r} at threshold {float(threshold):g} selected "
+                f"CAS({nelecas_out},{ncas_out}); inspect projected orbitals before using."
+            ),
+        }
+        return candidate, {
+            "available": True, "avas_labels": labels.strip(),
+            "avas_threshold": float(threshold), "avas_ncas": ncas_out,
+            "avas_nelecas": nelecas_out, "ncore": ncore,
+        }
+    except Exception as exc:  # noqa: BLE001 — optional diagnostic reports failure honestly
+        return None, {"available": False, "reason": f"AVAS diagnostic failed: {type(exc).__name__}: {exc}"}
+
+
+def run_active_space_selection(
+    spec: dict[str, Any],
+    *,
+    store: Any | None = None,
+) -> dict[str, Any]:
+    """Generate deterministic active-space candidates and diagnostics."""
+    if not isinstance(spec, dict):
+        return {"success": False, "error": "active-space spec must be a JSON object", "error_code": "invalid_problem"}
+    try:
+        probe = dict(spec)
+        if isinstance(probe.get("method"), dict):
+            probe["method"] = dict(probe["method"])
+            if not probe["method"].get("active_space") and (spec.get("ncas") is not None or spec.get("nelecas") is not None):
+                probe["method"]["active_space"] = {
+                    "ncas": spec.get("ncas"), "nelecas": spec.get("nelecas"),
+                    "selection_method": spec.get("active_space_selection") or "manual",
+                    "orbitals": spec.get("orbital_source") or "canonical",
+                }
+        elif not isinstance(probe.get("method"), dict):
+            probe["method"] = "rhf"
+        norm = require_supported_problem(probe)
+        _, atom = atom_from_problem(norm)
+        active = norm["method"].get("active_space") or {}
+        target_ncas = active.get("ncas") if active.get("ncas") is not None else spec.get("target_ncas")
+        target_nelecas = active.get("nelecas") if active.get("nelecas") is not None else spec.get("target_nelecas")
+        basis = norm["method"]["basis"]
+        charge = norm["system"]["charge"]
+        spin = norm["system"]["spin"]
+    except ProblemValidationError as exc:
+        return {"success": False, "error": str(exc), "error_code": exc.code}
+    try:
+        from pyscf import gto, scf
+
+        mol = gto.M(atom=atom, basis=basis, charge=int(charge), spin=int(spin), verbose=0)
+        norb = int(mol.nao_nr())
+        nelec = int(mol.nelectron)
+        ncas = int(target_ncas) if target_ncas is not None else min(4, norb)
+        if ncas < 1 or ncas > min(12, norb):
+            return {"success": False, "error": f"target ncas {ncas} outside [1,{min(12, norb)}]", "error_code": "unsupported_active_space"}
+        nelecas = _choose_nelecas(nelec, int(spin), ncas, int(target_nelecas) if target_nelecas is not None else None)
+        if nelecas < 1 or nelecas > min(nelec, 2 * ncas):
+            return {"success": False, "error": "target nelecas incompatible with molecule/spin", "error_code": "unsupported_active_space"}
+        mf = scf.RHF(mol) if int(spin) == 0 else scf.ROHF(mol)
+        mf.conv_tol = 1e-10
+        mf.max_cycle = 200
+        mf.kernel()
+        if not mf.converged:
+            return {"success": False, "error": "reference SCF did not converge", "error_code": "numerical_error"}
+        import numpy as np
+
+        mo_energy = [float(x) for x in np.asarray(mf.mo_energy, dtype=float).reshape(-1)]
+        n_occ_orb = int(round(sum(float(x) for x in np.asarray(mf.mo_occ, dtype=float)) / 2.0))
+        homo = mo_energy[max(0, n_occ_orb - 1)] if norb else None
+        lumo = mo_energy[n_occ_orb] if 0 <= n_occ_orb < norb else None
+        gap = float(lumo - homo) if homo is not None and lumo is not None else None
+        diagnostics: dict[str, Any] = {
+            "n_orbitals": norb,
+            "n_electrons": nelec,
+            "spin": int(spin),
+            "charge": int(charge),
+            "reference_driver": "rhf" if int(spin) == 0 else "rohf",
+            "scf_energy_hartree": float(mf.e_tot),
+            "orbital_energies_hartree": [round(x, 8) for x in mo_energy],
+            "homo_energy_hartree": homo,
+            "lumo_energy_hartree": lumo,
+            "homo_lumo_gap_hartree": gap,
+            "n_occupied_spatial_orbitals": n_occ_orb,
+        }
+        mp2_candidate, mp2_diag = _mp2_natural_candidate(mf, norb, int(spin), ncas, nelecas)
+        diagnostics["mp2_natural_orbitals"] = mp2_diag
+        avas_labels = str(spec.get("avas_labels") or active.get("avas_labels") or "").strip()
+        try:
+            avas_threshold = float(spec.get("avas_threshold", active.get("avas_threshold", 0.3)))
+        except (TypeError, ValueError):
+            avas_threshold = 0.3
+        avas_candidate, avas_diag = _avas_candidate(
+            mf, avas_labels, avas_threshold, ncas, nelecas, norb, nelec,
+        )
+        diagnostics["avas"] = avas_diag
+        candidates = [_frontier_candidate(mf, norb, nelec, int(spin), ncas, nelecas)]
+        if mp2_candidate is not None:
+            candidates.insert(0, mp2_candidate)
+        if avas_candidate is not None:
+            candidates.insert(0, avas_candidate)
+        for idx, c in enumerate(candidates):
+            c["recommended"] = idx == 0
+            c["diagnostics"] = {
+                "homo_lumo_gap_hartree": gap,
+                "n_orbital_energies": len(mo_energy),
+            }
+        recommended = candidates[0]
+        active_obj = {
+            "ncas": recommended["ncas"],
+            "nelecas": recommended["nelecas"],
+            "selection_method": recommended["selection_method"],
+            "orbitals": recommended["orbital_source"],
+            "candidate_id": recommended["candidate_id"],
+            "rationale": recommended["rationale"],
+            "candidates": [
+                {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "orbital_source", "ncas", "nelecas", "recommended")}
+                for c in candidates
+            ],
+        }
+        from .provenance import attach_provenance as _attach
+
+        out: dict[str, Any] = {
+            "success": True,
+            "kind": "chemistry_active_space",
+            "result_version": "experiment-result-v1",
+            "molecule": norm["system"].get("formula") or "custom",
+            "basis": basis,
+            "charge": int(charge),
+            "spin": int(spin),
+            "atom": atom,
+            "diagnostics": diagnostics,
+            "candidates": candidates,
+            "recommended": recommended,
+            "suggested_active_space": active_obj,
+            "active_space_policy": {
+                k: active_obj.get(k)
+                for k in ("ncas", "nelecas", "selection_method", "orbitals", "candidate_id")
+            },
+            "active_space_policy_hash": active_space_policy_hash(active_obj),
+            "measured": False,
+            "hardware": False,
+            "claimable": False,
+            "evidence_class": "computational_active_space_selection",
+            "limitations": (
+                "Advisory active-space candidate selection; orbital coefficients are not rotated into the solver automatically in this phase. "
+                "Inspect diagnostics and use an explicit active-space policy; no active space is silently applied to a caller problem."
+            ),
+            "execution_time_ms": 0.0,
+        }
+        try:
+            return _attach(
+                out, norm, store=store, active_space=active_obj,
+                payloads={
+                    "active_space_diagnostics": {
+                        "system": diagnostics,
+                        "candidates": [
+                            {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale")}
+                            for c in candidates
+                        ],
+                    }
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "success": False, "kind": "chemistry_active_space",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal"),
+            }
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": f"{type(exc).__name__}: {exc}", "error_code": "numerical_error"}
+
+
+__all__ = ["run_active_space_selection"]

@@ -55,6 +55,12 @@ released, and verified — not the history of how it got there.
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
 | [`circuit-codesign.md`](circuit-codesign.md) | Evaluator-guided circuit co-design rail: code map, APIs, cost MCP tools, circuit-claim verification |
 | [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **36**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
+| [`bio-align.md`](bio-align.md) | BioAlign governed protein-structure C-alpha alignment/search and BioAlign Studio linked-view Console workbench: PDB/mmCIF parsing, predicted-model pLDDT masking, TM-align-style metrics, Discovery Ladder/validation handoff, formal experimental-validation disclaimer, and fail-closed epistemic gates |
+| [`quantum-chemistry-program.md`](quantum-chemistry-program.md) | 2026-12-18 quantum chemistry frontier audit and six-phase implementation plan (C0–C5): current code-truth matrix, 32-gap register, classical-challenger/active-space/SQD/QEM/QEC/data/agent/safety roadmap, first-in-history evidence gates, and open decisions Q-141…Q-148 |
+| [`chemistry-threat-model.md`](chemistry-threat-model.md) | Chemistry threat model and refusal taxonomy (C0.11): parsers, artifacts, provenance, MCP/bridge boundaries, privacy/logging, and stable error-code mapping |
+| [`chemistry-dependency-register.md`](chemistry-dependency-register.md) | Chemistry dependency/licence/SBOM register (C0.12): pinned Pyscf/RDKit/Qiskit stack, absent optional packages fail-closed, adoption policy |
+| [`chemistry-observability.md`](chemistry-observability.md) | Chemistry observability/performance baseline (C0.13): caps, local timing baseline, no external telemetry, slow-test guidance |
+| [`chemistry-compatibility-rollback.md`](chemistry-compatibility-rollback.md) | Chemistry compatibility/rollout/rollback checklist (C0.14): legacy result readability, unknown-kind refusal, artifact/protocol recovery, test map |
 
 ## Verification and historical records (dated)
 

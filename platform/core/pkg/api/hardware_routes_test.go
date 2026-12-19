@@ -14,7 +14,8 @@ func TestExperimentKindMappingCoversHardwareAndScienceKinds(t *testing.T) {
 		"vqe_repeats": "vqe_repeats", "pes": "vqe_pes", "qaoa": "qaoa_run",
 		"excited_state": "excited_state", "reaction": "reaction",
 		"spin_chain": "spin_chain", "thermodynamic_limit": "thermodynamic_limit", "lattice_dynamics": "lattice_dynamics",
-		"conjecture": "conjecture_run",
+		"conjecture": "conjecture_run", "classical_challenger": "classical_challenger",
+		"chemistry_active_space": "chemistry_active_space", "periodic_band_gap": "periodic_band_gap", "sqd_offline": "sqd_offline", "bio_align": "bio_align",
 	}
 	for kind, want := range cases {
 		if got, ok := experimentJobType(kind); !ok || got != want {

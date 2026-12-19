@@ -5,7 +5,7 @@ description: Run quantum circuits, PySCF classical anchors, VQE/PES/QAOA/spin-ch
 
 # kubona-experiments: Anchors, Circuits & Discovery
 
-Version 2026-12-16. Use this skill whenever computing energies, compiling
+Version 2026-12-18. Use this skill whenever computing energies, compiling
 circuits, dispatching simulator or QPU jobs, or running structured experiments.
 
 ## Mandatory Scientific Protocol
@@ -27,10 +27,33 @@ Use `science` MCP tools (or Go HTTP API):
   with `session_id` and `kind` in:
   `vqe`, `pes`, `qaoa`, `spin_chain`, `geometry_optimization`, `vqe_repeats`,
   `excited_state`, `reaction`, `thermodynamic_limit`, `conjecture`,
-  `lattice_dynamics`, plus the QEC kinds `qec_code_eval`, `qec_distance`,
-  `qec_memory_sim`, `qec_campaign_a`, `qec_campaign_b`,
-  `qec_magic_state_search`. The MCP allowlist and the Go job map are pinned
-  equal by a drift test, so any kind the Go rail runs is callable here.
+  `lattice_dynamics`, `classical_challenger` (real PySCF RHF/ROHF/UHF/DFT/MP2/
+  CCSD(T)/CASCI/CASSCF/FCI ladder), `chemistry_active_space` (deterministic
+  active-space candidates + diagnostics), `periodic_band_gap` (bounded 1D
+  Hubbard/tight-binding exact-diagonalization toy model), `sqd_offline`
+  (offline UCCSD-prep + S-CORE SQD, active-space CASCI anchor), `bio_align`
+  (bounded PDB/mmCIF structural alignment or search), plus the QEC kinds
+  `qec_code_eval`, `qec_distance`, `qec_memory_sim`, `qec_campaign_a`,
+  `qec_campaign_b`, `qec_magic_state_search`. The MCP allowlist and the Go job
+  map are pinned equal by a drift test, so any kind the Go rail runs is
+  callable here.
+- **Chemistry export/provenance/cost/safety tools:** `export_chemistry`
+  (FCIDUMP/QCSchema projection), `get_chemistry_bundle` (hash-verified artifact
+  bundle), `compare_chemistry_cost` (explicit-price estimate), `select_active_space`,
+  `run_classical_challenger`, `check_active_space_consistency` (protocol_diff
+  blocks unapproved active-space changes), `estimate_chemistry_resources`
+  (estimate_only), and `screen_chemistry_safety` (block/escalate/allow hazard/
+  action/precursor gate). Chemistry results carry provenance/artifact hashes;
+  `claimable=false` for classical/advisory/active-space/periodic outputs.
+  Artifact/export/bundle routes require bearer auth; treat retrieved chemical
+  data as caller-sensitive and never log payloads.
+- **BioAlign evidence discipline:** `bio_align` computes C-alpha structural
+  similarity (TM-align-style, TM-score/RMSD) or ranks a bounded target set.
+  Its result is always `claimable: false`, `measured: false`,
+  `evidence_class: computational_structure_alignment`,
+  `experimental_validation: not_assessed`. Treat hits as computational leads,
+  never as experimentally confirmed homologies or discoveries; no Z-score or
+  statistical significance is produced.
 - **QEC evidence:** every QEC run lands in the authoritative `qec_runs` rail
   (`GET /api/qec/runs`, one run by id). Before repeating a configuration call
   `POST /api/qec/have-we-tried`, and record campaign notes with

@@ -1,4 +1,5 @@
 import { asRecord } from '@/lib/guards';
+import { formatDecimal } from '@/lib/format-science';
 import type { Job } from '@/types';
 
 // Per-job measured summary, shared by Results Studio and the Preview Gallery.
@@ -239,6 +240,47 @@ export function summarizeJob(job: Job): string | null {
       const gamma = num(r.gamma);
       const dims = n !== null && k !== null ? ` [[${n},${k}${d !== null ? `,${d}` : ''}]]` : '';
       return `magic-state ${code}${dims}${gamma !== null ? ` · gamma ${gamma.toFixed(3)}` : ''} · ${r.verified === true ? 'verified' : 'checked'} · job ${short}`;
+    }
+    case 'bio_align': {
+      const hits = Array.isArray(r.hits) ? r.hits.map((h) => asRecord(h)) : [];
+      const best = asRecord(r.best ?? hits[0]);
+      const tm = num(best.tm_score);
+      if (tm === null) return null;
+      const rmsd = num(best.rmsd);
+      const aligned = num(best.aligned_residues);
+      return `BioAlign ${str(r.mode) || 'align'} · best ${str(best.target_id) || '?'} · TM ${formatDecimal(tm, 4)}${rmsd !== null ? ` · RMSD ${formatDecimal(rmsd, 3)} Å` : ''}${aligned !== null ? ` · ${aligned} aligned` : ''} · computational only, not claimable · job ${short}`;
+    }
+    case 'classical_challenger': {
+      const primary = str(r.primary_method);
+      const e = num(r.primary_energy_hartree);
+      if (!primary || e === null) return null;
+      const methods = Array.isArray(r.methods) ? r.methods.map((m) => asRecord(m)) : [];
+      const ok = methods.filter((m) => m.success === true).length;
+      return `classical challenger ${primary} ${e.toFixed(6)} Ha · ${ok}/${methods.length} methods · classical only, not claimable · job ${short}`;
+    }
+    case 'chemistry_active_space': {
+      const rec = asRecord(r.recommended ?? asRecord(r.suggested_active_space));
+      const ncas = num(rec.ncas);
+      const nelecas = num(rec.nelecas);
+      if (ncas === null || nelecas === null) return null;
+      const method = str(rec.selection_method);
+      const policy = str(r.active_space_policy_hash).slice(0, 12);
+      return `active-space candidate CAS(${nelecas},${ncas})${method ? ` ${method}` : ''}${policy ? ` · policy ${policy}` : ''} · advisory only, not claimable · job ${short}`;
+    }
+    case 'periodic_band_gap': {
+      const gap = num(r.interacting_charge_gap_hartree);
+      if (gap === null) return null;
+      const model = str(r.model) || 'model';
+      const sites = num(r.sites);
+      return `periodic ${model}${sites !== null ? ` sites=${sites}` : ''} · charge gap ${gap.toFixed(6)} Ha · exact diagonalization toy model, not DFT · job ${short}`;
+    }
+    case 'sqd_offline': {
+      const e = num(r.energy);
+      const exact = num(r.active_space_fci_energy) ?? num(r.energy_exact);
+      if (e === null || exact === null) return null;
+      const delta = num(r.delta_mha);
+      const method = str(asRecord(r.sqd).subspace_method) || str(r.subspace_method) || 'score';
+      return `offline SQD ${e.toFixed(6)} Ha vs active-space CASCI ${exact.toFixed(6)}${delta !== null ? ` · Δ ${delta.toFixed(3)} mHa` : ''} · ${method} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
     }
     default:
       return null;

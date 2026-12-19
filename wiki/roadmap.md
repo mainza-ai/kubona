@@ -1,7 +1,7 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [kubona, plan, lean4]
 sources: [source-gap-analysis-plan, source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 status: living
@@ -69,6 +69,40 @@ status: living
 > landed through 2026-12-13; at that date the five Wave K follow-ups from the
 > live audit were open, and K-06..K-10 closed 2026-12-16. Read this roadmap as
 > historical sequencing.
+>
+> ⚑ **Quantum chemistry frontier plan update (2026-12-18; refined for review):**
+> a code audit plus online/Lacuna research (dossier
+> `dev-docs/quantum-chemistry-2026-12-18/`, durable summary
+> [`docs/quantum-chemistry-program.md`](../docs/quantum-chemistry-program.md))
+> found the chemistry rail is real but narrow: four named molecules for
+> VQE/PES/excited/reaction/geometry, manual active spaces in generic VQE, a
+> 256-determinant S-CORE SQD prototype, mostly H₂-scale QEM evidence (R2 still
+> 0.193 mHa open), IBM-only live hardware, no chemistry-level provenance/
+> QCSchema/TREXIO artifacts, and no Chemistry Studio. The frontier moved to
+> SQD/SKQD quantum-centric supercomputing, embedding/active-space automation,
+> early-FT/QEC chemistry, periodic materials and dynamics, with strong classical/
+> ML challengers. The refined six-phase plan (C0–C5) adds: chemistry contracts/
+> provenance/replay; general molecule/PES/excited/reaction/geometry paths +
+> classical challenger ladder + active-space workbench; frontier SQD/SKQD/
+> embedding/environment/periodic/dynamics/resource estimation; QEM benchmark
+> matrix + break-even cost gate + modality/QEC-chemistry decision; chemistry
+> data/ML/deterministic agent harness/safety; Chemistry Studio + publication +
+> public benchmark/capability matrix. Review gate: scope/non-goals and decisions
+> **D-01…D-08** (Q-141…Q-148) were **approved 2026-12-18** with no live QPU
+> spend in C0–C2; execution is in progress in the working tree (C0 contracts +
+> C1 core landed; partial C2/C4 slices: offline SQD N2 active-space test,
+> periodic toy-model `periodic_band_gap`, resource estimator, benchmark
+> registry, chemistry safety screen; further bounded C2–C4 pass adds ExtSQD/
+> TrimSQD, offline QSE multi-root, fragment embedding, vibrational Hessian,
+> QEC-chemistry simulation, worker protocol, offline QEM matrix/archive/guards,
+> dataset register, MLIP active learning, bounded harness/templates, chem-bio
+> lead, shared chemistry safety contract wired into Go missions, hardware SQD
+> parent fields, 84 MCP tools). Full traceability/threat-model/rollback/
+> readiness appendix is local dossier `08`; implemented-vs-remaining state is
+> `docs/quantum-chemistry-program.md` §8. No “first-in-history” claim is made
+> until its evidence gates pass. Read this block as an addition to the existing
+> phases, not a repeal of [[quantum-advantage-realism]] or the P0–P6 gates
+> below.
 
 The working implementation plan for Kubona. Phase content, exit criteria, and team shape
 trace to §§7–8 of [[source-gap-analysis-plan]], with the §11.5 (autoresearch engine) and

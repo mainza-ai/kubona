@@ -1,0 +1,445 @@
+# Quantum chemistry program — frontier audit and implementation plan
+
+**Date:** 2026-12-18 · **Baseline:** `39869a46` (`develop`) + uncommitted BioAlign work
+**Status:** **approved 2026-12-18 — execution in progress (Phase 0 contracts + Phase 1 core implemented in working tree; no QPU spend)**
+**Companion docs:** [`bio-align.md`](bio-align.md) · [`error-mitigation.md`](error-mitigation.md) · [`ibm-hardware-readiness.md`](ibm-hardware-readiness.md) · [`../../wiki/roadmap.md`](../wiki/roadmap.md)
+
+This page is the durable operator-facing summary of the 2026-12-18 quantum
+chemistry research and planning pass. The full dossier (online research, Lacuna
+synthesis, code audit, 32-gap register, target architecture, phased plan,
+traceability/decision register/threat model, and source register) lives in the
+local scratch folder `dev-docs/quantum-chemistry-2026-12-18/`; this page records
+the current state, the decisions needed, and the updated implementation plan.
+
+> **Review gate (cleared).** The reviewer approved the scope, assumptions,
+> non-goals and decisions **D-01…D-08** (mapping Q-141…Q-148), including the
+> **no-QPU-spend rule for C0–C2**, and execution started 2026-12-18. The
+> detailed 32-gap traceability matrix, decisions, threat model,
+> compatibility/rollout rules and sign-off checklist remain in
+> `dev-docs/quantum-chemistry-2026-12-18/08-plan-review-traceability-and-appendix.md`.
+> Current implementation status is recorded in §8 below and must not be read as
+> completion of every C0–C5 task.
+
+> **Scope note.** The task referenced “the following Report”, but no separate
+> report text was attached. This plan is grounded in the current repository,
+> in-tree audits/wiki, and external 2025–2026 research retrieved on 2026-12-18.
+> The original research pass changed no code; the approved execution pass now
+> lands the C0/C1 core listed in §8.
+
+## 1. Executive summary
+
+- **What is real today.** Kubona executes genuine shot-sampled VQE (H₂, LiH,
+  BeH₂, H₂O), live PySCF RHF/FCI/CASCI anchors, a bounded generic active-space
+  VQE for arbitrary atom/SMILES/XYZ inputs (explicit `ncas`/`nelecas`, ≤12
+  active-space qubits), VQE/PES/QAOA/QEC hardware rails with mandate, budget,
+  fidelity, settlement and signed receipts, a broad QEM suite (CDR/vnCDR, VD, EV,
+  M3, PEA/PEC, SQD S-CORE, QSE, RDM purification, power gate/AUTO), QSE/QKSD
+  helpers, QEC rails, and a substantial agent/mission/provenance/claim stack.
+- **What is narrow.** Named chemistry experiment kinds are effectively four
+  molecules in STO-3G with fixed geometry templates; generic VQE requires manual
+  active-space selection and has no generic PES/excited/reaction/geometry path.
+  There is no CCSD(T)/DFT/CASSCF/CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC/PCM/periodic
+  classical ladder, no embedding, no periodic materials, no SQD beyond a
+  256-determinant S-CORE prototype, no QPE/IQPE/resource estimator, no modern
+  MLIP worker, and no Chemistry Studio.
+- **Frontier shift (2025–2026).** The field moved to quantum-centric
+  supercomputing and sampling-based diagonalization: SQD/SKQD on N₂ and Fe–S up
+  to 77 qubits (IBM Heron + Fugaku), 80-qubit surface-reaction SQD, open-shell
+  SQD–IEF-PCM, 12,635-atom embedded protein–ligand HQC, 760-molecule SQD
+  benchmarks, error-corrected QPE on H₂ (Quantinuum H₂-2, 0.001(13) Ha
+  uncertainty still above chemical accuracy), NMR/OTOC and vibrational/AIMD
+  workflows, periodic band-gap SQD, and strong classical/ML challengers
+  (PySCF 2.15, QDK/Chemistry, OMol25, SHCI/TrimCI). VQE remains useful but is not
+  the sole frontier path.
+- **The honest economic boundary.** A 2026 preprint estimates classical
+  SHCI/TrimCI is cheaper than fault-tolerant resource estimates for six of seven
+  benchmark systems even at an assumed $7,000 per whole-QPU hour (FeMoco
+  sensitive to assumptions). Kubona must turn `quantum-advantage-realism` into an
+  executable classical-challenger/break-even gate.
+- **The first-in-history opportunity.** No surveyed platform combines open,
+  local-private, MCP-native agent governance; classical-challenger/cost gating;
+  modular simulator/QPU execution with QEM/SQD/QSE/QKSD/QEC; a single claim
+  grammar across chemistry/materials/QEC/optimization/bio/math; dual-PQC signed
+  receipts with reproducible artifacts; and autonomous missions where negative
+  results are first-class. That integrated evidence stack is the defensible
+  novelty; “first” must remain a testable target until verified.
+
+## 2. Current chemistry capability matrix (code truth)
+
+| Capability | Current state | Limits |
+|---|---|---|
+| Classical anchors | Legacy `/api/chemistry/anchor` PySCF RHF+FCI/CASCI; new `classical_challenger` kind runs RHF/ROHF/UHF, DFT allowlist, MP2, CCSD/CCSD(T), CASCI/CASSCF, FCI with convergence/errors/costs/spin diagnostics + IEF-PCM solvent allowlist (`kubona/chemistry/challenger.py`) | Closed-shell legacy anchor path still RHF only; CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC/PBC not installed (refuse/not listed); challenger is classical evidence (`measured=false`) |
+| VQE (simulator) | Named H₂/LiH/BeH₂/H₂O active-space UCCSD (named `layers` now passed as `reps` with validation 1..8 + tests); generic active-space UCCSD for atom/SMILES/XYZ with provenance/artifacts; generic active-space ADAPT (`ansatz_family=adapt`, bounded pool/time) | Generic needs explicit `ncas`/`nelecas`, ≤12 active qubits; named remain STO-3G fixed templates; non-H₂ hardware refuses without explicit anchor/Pauli coefficients |
+| Full-space ADAPT | H₂/LiH/BeH₂/H₂O (`uccsd`/`ceo` pools) | Not available for generic caller molecules |
+| PES / excited / reaction / geometry / repeats | Named rails plus generic active-space paths: PES atom template `{r}` with per-point policy hash/provenance/consistency check; generic excited-state deflation (≤8 qubits, active-space sector spectrum); two-endpoint generic reaction (`reactant_*`/`product_*`); geometry optimization accepts atom/SMILES/XYZ (2–6 atoms BFGS); generic repeated VQE with provenance | Named PES/geometry still one bond coordinate; generic reaction is two supplied endpoints (no path/barrier/relaxation); generic excited-state ansatz is UCCSD and can miss states (claimable reflects anchor); no vibrational/dynamics |
+| Hardware VQE/PES/QAOA/QEC | IBM Heron governed rail, mandate/budget/fidelity/settlement, deferred polling, quota guard, calibration, FakeMarrakesh CI | IBM only; QEM live evidence mostly H₂/2q; R2 strict ≤1.6 mHa is 0.193 mHa open; ZNE invalid on current data |
+| QEM/QSE/SQD | CDR/vnCDR, VD, EV, M3, PEA/PEC, QSE, SQD S-CORE, McWeeny 1/2-RDM, power gate/AUTO | SQD capped at 256 determinants, S-CORE only; no TrimSQD/ExtSQD/SKQD/AI recovery; QSE basis small; no broad live validation |
+| Krylov | Classical `expm` emulation (active-space ≤64 determinants); circuit Hadamard QKSD for ≤6 qubits/≤8 vectors; non-H₂ heuristic refuses by default | Not part of direct `/api/experiments`/MCP allowed kinds; not a HPC-scale solver |
+| Provenance/claims | `ChemistryProblem v1` schema + Python/Go validation; canonical hashes (`problem_hash`, `active_space_policy_hash`, `environment_hash`, `artifact_manifest_hash`, `deterministic_result_sha256`); content-addressed bounded `ArtifactStore`; replay harness; FCIDUMP round-trip + QCSchema projection exports; bearer-gated artifact/export/bundle/cost/protocol-check API + 6 new chemistry MCP tools; campaign protocol-diff fold guard | TREXIO/qcelemental absent → explicit refusal; artifact store is content-addressed but not yet tenant-directory-isolated; artifact GC/retention policy still planned |
+| MCP / Console | `get_classical_anchor`, `run_experiment` (18 kinds); ExperimentPanel chemistry canvas/ADMET/PES | No hardware/QEM/active-space/SQD/resource/ADMET/docking/benchmark tools; custom molecule UI limited to VQE/geometry; no Chemistry Studio |
+| ML / literature / sampler / QEC / bio | Pure-NumPy GraphMLIP/Coulomb surrogate; default-off Lacuna sidecar; sampler atoms include molecules; rich QEC rails; BioAlign Studio | MLIP not frontier-competitive/no active learning; Lacuna not chemistry-eval-gated/wired; no chem-bio coupling; QEC not linked to chemistry resource estimates |
+| Safety | Generic mission dual-use screen, PQC, sandbox, IFC | No chemistry-specific hazard/action/precursor screening, no lab-automation gate, no adversarial VQE/circuit-backdoor suite |
+
+## 3. Key external findings (2025–2026)
+
+- **SQD / quantum-centric supercomputing is the leading near-term chemistry
+  lane:** N₂/[2Fe-2S]/[4Fe-4S] on Heron+Fugaku (77 qubits, *Science Advances* 2025);
+  surface-reaction Ext-SQD at 80 qubits (*Scientific Reports* 2026); LASSQD
+  (*PNAS* 2026); DMET-SQD (*JCP* 2026); open-shell SQD-IEF-PCM (*arXiv* 2026);
+  SQD-AIMD/vibrational (*JACS* 2026); 12,635-atom protein–ligand HQC (*SC26*);
+  760-molecule AI-recovery benchmark (*arXiv* 2612.18880, Dec 2026).
+- **Error-corrected chemistry exists but is not yet chemically accurate:**
+  Quantinuum H₂-2 QPE with [[7,1,3]] color code + Steane QEC achieved
+  `E − E_FCI = 0.001(13) Ha` (*PRX Quantum* 2026); uncertainty still above
+  1.6 mHa; memory noise dominant.
+- **VQE remains valid but needs scoped claims:** adaptive/selected ansätze,
+  orbital optimization/embedding, excited-state challenges, and adversarial
+  robustness (`VQE-AdvBench`, 2026) are active.
+- **QEM is empirical and overhead-limited:** PEC can increase error in small
+  benchmarks due to sampling overhead; ZNE can fail under non-unital noise;
+  MoSAIC/EMRE aim at overhead; no consensus benchmark. Kubona's QEM suite needs
+  a controlled matrix + calibrating gates, not more methods.
+- **Cost/advantage realism:** *The Price of Quantum Advantage in Computational
+  Chemistry* (2026 preprint) finds classical cheaper in 6/7 systems at
+  $7,000/QPU-hr; orbital choice strongly affects trial-state support; no clear
+  useful quantum advantage yet (*Utility-scale quantum computational chemistry*,
+  2026).
+- **Software/interop:** QDK/Chemistry (MIT), PySCF 2.15, QCSchema/TREXIO/BSE,
+  `qiskit-addon-sqd`/`qiskit-sqd` 0.15 (renamed Dec 2026), Qiskit Fermions, ffsim,
+  QPUBench. Kubona pins Qiskit Nature 0.8.0 and has none of the 2026
+  fermionic/SQD ecosystem.
+- **Agentic chemistry + safety:** Q-Planner/CASPER/El Agente Quntur/SQD-Agent
+  show deterministic DAG + bounded planning and active-space reasoning work;
+  OPCW 2026/RAND/ChemGuard-MS/ChemMat-AgentSafetyBench show real dual-use and
+  long-horizon agent risks.
+
+## 4. Gap register summary (32 gaps; see local dossier for full evidence)
+
+**P0 (fix before scaling):**
+- `QC-G01` General molecule/problem scope beyond 4 named molecules/STO-3G.
+- `QC-G02` Active-space selection/orbital optimization/multireference consistency/provenance.
+- `QC-G03` Real classical challenger ladder (MP2/CCSD(T)/DFT/CASSCF/CASPT2/NEVPT2/selected-CI etc.); retire heuristic triage.
+- `QC-G04` Frontier SQD (Trim/Ext/AI recovery, LUCJ, SKQD, HPC/Go contract parity).
+- `QC-G05` Early-FT/hybrid portfolio (QPE/resource, QSE-enabled excited/embedding, periodic, dynamics, QC-AFQMC adapter).
+- `QC-G06` QEM benchmark matrix, calibrated power/overhead/claim gates, R2 closure or honest block.
+- `QC-G07` Chemistry-level provenance/artifacts/replay.
+- `QC-G08` MCP/API/skills gaps for chemistry workflows.
+- `QC-G09` Chemistry Studio UI/UX.
+- `QC-G10` Chemistry-specific safety/action/adversarial VQE/circuit-backdoor governance.
+
+**P1:** `QC-G11` open-shell/TM/solvation; `QC-G12` periodic materials; `QC-G13`
+excited/dynamics/spectroscopy; `QC-G14` embedding; `QC-G15` MLIP/QML/active
+learning; `QC-G16` benchmark registry; `QC-G17` QCSchema/TREXIO interop;
+`QC-G18` modality/QEC-chemistry; `QC-G19` resource/cost/break-even; `QC-G20`
+Qiskit/QDK/ffsim adapter lifecycle; `QC-G21` HPC/distributed diagonalization;
+`QC-G22` deterministic agent harness/literature/negative results; `QC-G23`
+chem-bio coupling; `QC-G24` publication artifacts.
+
+**P2:** `QC-G25` reporting/a11y/visual regression; `QC-G26` dataset licence/local
+store; `QC-G27` Lean chemistry identities; `QC-G28` cross-domain missions;
+`QC-G29` mission templates/oversight; `QC-G30` units/precision; `QC-G31`
+supply-chain/SBOM/model hashes; `QC-G32` doc/claim drift.
+
+## 5. Updated implementation plan (condensed)
+
+### Phase 0 — Truth, contracts, provenance (2–3 weeks)
+- Publish capability matrix; sync README/docs/MCP/skills.
+- Fix/verify named UCCSD `layers`; require explicit non-H₂ hardware anchor;
+  retire/label advisory triage.
+- Security/privacy threat model + refusal/error taxonomy; dependency/licence/
+  SBOM register; observability/performance baseline; compatibility/rollout/
+  rollback checklist.
+- Define `ChemistryProblem v1` + unit/precision module; add chemistry provenance
+  fields (`problem_hash`, `active_space_policy_hash`, `environment_hash`,
+  `artifact_manifest_hash`); content-addressed chemistry artifacts; deterministic
+  replay test; first QCSchema/TREXIO/FCIDUMP export.
+- **Exit:** no contradicted claim; replay passes; artifact bundle verifies offline;
+  threat model, refusal taxonomy, licence register and rollback checklist approved.
+
+### Phase 1 — General chemistry + classical challenger + active spaces (4–5 weeks)
+- Generic paths for VQE/PES/excited/reaction/geometry/repeats with charge/spin/
+  basis/XYZ/SMILES and no silent fallback.
+- PySCF classical ladder (RHF/ROHF/UHF, DFT, MP2, CCSD/CCSD(T), CASCI/CASSCF,
+  CASPT2/NEVPT2/optional SHCI/TrimCI/DMRG/AFQMC adapters) with method/basis/
+  convergence/cost/uncertainty; open-shell/PCM hooks (tested or explicit refusal).
+- Active-space workbench: MP2 NO/AVAS/localized/CASSCF candidates, diagnostics,
+  policy hash, PES/reaction consistency/protocol diff, optional bounded agent
+  critic; generic ADAPT.
+- New result kinds + Go decode/fold/MCP/console parity; cost baseline.
+- **Exit:** arbitrary molecule/open-shell workflows through API+MCP with
+  active-space policy and classical challenger.
+
+### Phase 2 — SQD/SKQD, embedding, periodic, dynamics, QPE/resources (6–8 weeks)
+- Dependency/integration spike for Qiskit Fermions/ffsim/qiskit-sqd/QDK-Chemistry
+  with licence/SBOM review (decide D-04 before edits).
+- Frontier SQD adapter (LUCJ CCSD-informed, S-CORE + TrimSQD/ExtSQD, batch/
+  merge, optional pinned AI recovery worker) and Go hardware SQD contract.
+- SKQD/SqDRIFT governed experiment; generic QSE excited states.
+- Embedding/environment lane (DMET minimal, LASSCF/EWF optional, IEF-PCM/solvent
+  hooks), periodic model + band-gap lane, SQD-AIMD/vibrational/NMR/nonadiabatic
+  prototypes, optional QDK/QC-AFQMC adapter, QPE/resource estimator (classical-
+  only, clearly an estimate), HPC/worker interface scaffold.
+- **Exit:** SQD chemical accuracy vs active-space reference on N₂ (+open-shell/
+  periodic/dynamics case); all new kinds fully contract-tested; HPC/worker
+  absent/present fail-closed paths pass.
+
+### Phase 3 — QEM matrix, cost/resource, modality/QEC chemistry (4–6 weeks)
+- Fixed QEM benchmark matrix across molecules/ansätze/devices; calibrate power
+  gate; pre-dispatch overhead/shot guards; evaluate MoSAIC/EMRE/adaptive only on
+  measured uplift; R2 pre-registered attempt or honest blocked status.
+- Break-even resource/cost gate v2 (`classical_sufficient`, etc.); explicit
+  operator decision on second modality/QEC hardware; QEC-chemistry simulation;
+  QEM evidence archive + budget/claim register with negative results preserved.
+- **Exit:** published QEM matrix + calibrated gates; R2 closed/blocked; modality
+  decision recorded; QEC-chemistry small demo; budget/evidence archive verified.
+
+### Phase 4 — Data/ML, deterministic agents, chem-bio, safety (5–7 weeks)
+- Dataset/licence/local-data governance inventory; benchmark registry (tiers 0–2
+  + negative controls); QCSchema/TREXIO round-trip.
+- Optional pinned MLIP/QML worker + active learning; anchored/advisory only.
+- Deterministic chemistry harness (bounded LLM plan → validated DAG → evidence),
+  ≥10 chemistry MCP tools + skills, Lacuna chemistry retrieval eval, BioAlign×
+  chemistry lead workflow, chemistry-side formalization.
+- Chemistry safety gate (hazard/action/precursor + versioned data + human
+  escalation) and red-team suite; chemistry mission templates.
+- **Exit:** end-to-end governed chemistry mission + independent replay + safety
+  tests pass.
+
+### Phase 5 — Chemistry Studio, publication, first-in-history evidence (4–6 weeks)
+- Chemistry Studio (problem/active-space builder, 3D/orbital/PES/reaction/SQD/
+  QEM views, provenance/claim ladder, comparison/export) with browser/a11y/
+  bundle gates; reporting/a11y/visual regression/retention.
+- Chemistry publication bundles/RO-Crate/verifier; public benchmark registry
+  and capability matrix; cross-domain flagship missions; N-01…N-06 evidence;
+  optional Lean chemistry identity pack (or written descope).
+- **Exit:** real stack publication + independent reproduction; all “first”
+  claims only if verified; P0 gaps closed or waived in writing.
+
+**Rough effort:** ~25–35 person-weeks across one senior full-stack pair, one
+quantum-chemistry specialist, and part-time UI/DevOps; Phase 0–2 first (~12–16
+weeks) before broad modality/ML expansion. Planning ranges, not commitments;
+hardware spend excluded and gated.
+
+## 6. Review decisions D-01…D-08 (recommended defaults; tracked Q-141…Q-148)
+
+1. **D-01 (Q-141) Record standard:** keep Kubona envelope as authority; add
+   QCSchema/TREXIO/FCIDUMP export/import + QPUBench-compatible adapter.
+2. **D-02 (Q-142) Active space:** deterministic selection/diagnostics default;
+   optional bounded LLM critic only proposes; explicit protocol-diff approval.
+3. **D-03 (Q-143) Classical ladder:** core PySCF RHF/ROHF/UHF, DFT allowlist, MP2,
+   CCSD/CCSD(T), CASCI/CASSCF; CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC optional
+   fail-closed adapters.
+4. **D-04 (Q-144) SQD source:** timeboxed spike comparing pinned Apache-2.0
+   qiskit-sqd/ffsim/Qiskit Fermions vs extending clean-room SQD; prefer
+   upstream-maintained optional integration if licence/SBOM/contract tests pass;
+   keep independent math regression tests.
+5. **D-05 (Q-145) Second modality:** keep IBM-only live QPU for C0–C2; add
+   QEC-chemistry simulator + resource estimator; defer live second provider to
+   C3.7 operator decision.
+6. **D-06 (Q-146) MLIP/QML:** optional separate worker/sidecar, pinned model hash/
+   licence/SBOM, no default network, no Torch in core/bridge; advisory until
+   anchored.
+7. **D-07 (Q-147) Safety:** chemistry-specific hazard/action/precursor screen +
+   human escalation; default-block high-risk operational/acquisition requests;
+   coordinate shared policy service with BioAlign R-04; no wet-lab automation.
+8. **D-08 (Q-148) Hardware budget:** no live QPU spend in C0–C2 (FakeMarrakesh/
+   offline validation); C3 requires pre-registered budget, quota check and
+   operator sign-off; R2 attempt only with authorized quota or recorded blocked.
+
+## 7. Immediate next 10 work items (after reviewer sign-off)
+
+1. Approve scope/assumptions/non-goals and decisions D-01…D-08 (and record any
+   amendments in the wiki log).
+2. Capability matrix + README/MCP/Console/skill reconciliation.
+3. Threat model/refusal taxonomy, dependency/licence/SBOM register, observability
+   baseline, compatibility/rollback checklist.
+4. Fix/verify named UCCSD `layers`; add test.
+5. Require explicit non-H₂ hardware anchor; regression test.
+6. Label/remove advisory triage/credits claim.
+7. Define `ChemistryProblem v1` + shared units/precision module; add chemistry
+   provenance fields/artifact hashing (start VQE + SQD).
+8. Add deterministic chemistry replay test (H₂/LiH/N₂) and ship one vertical
+   generic slice: N₂ PES with explicit active space through API → bridge →
+   result fold → ResultsStudio/MCP.
+9. Build classical challenger ladder rung 0–2 (RHF/ROHF, DFT, MP2, CCSD/CCSD(T))
+   plus open-shell/PCM hooks.
+10. Run C2.0 dependency spike and stand up offline SQD benchmark (qiskit-sqd/
+    ffsim vs S-CORE) on N₂ against CASCI with deterministic seeds and CI.
+
+## 8. Sources and evidence
+
+Primary external references: 2026 Annual Review beyond-ground-state survey
+(arXiv:2509.19709); EFTQC survey (arXiv:2502.02139); 25–100 logical-qubit
+perspective (arXiv:2506.19337, JCTC 2025); SQD on Heron+Fugaku (Science Advances
+2025, doi:10.1126/sciadv.adu9991); Quantinuum QEC QPE H₂ (PRX Quantum 2026;
+arXiv:2505.09133); SQD surface reactions (Scientific Reports 2026), LASSQD
+(PNAS 2026), DMET-SQD (JCP 2026), open-shell SQD-IEF-PCM (arXiv:2607.16389),
+SQD-AIMD (JACS 2026), protein-ligand HQC (arXiv:2605.01138), periodic band gap
+SQD (npj Comput. Mater. 2026); AI-enhanced SQD (arXiv:2612.18880); VQE review
+(arXiv:2602.11384); VQE-AdvBench (arXiv:2607.19318); QEM survey (ACM Comput.
+Surv. 2025) and WERQSHOP 2025; price of quantum advantage (arXiv:2611.34889);
+PySCF 10-year review (arXiv:2603.14155) and PySCF 2.15; QDK/Chemistry
+(arXiv:2601.15253, MIT); OMol25 (arXiv:2505.08762); QCSchema/TREXIO/ffsim/
+qiskit-sqd/QPUBench docs; agentic chemistry/safety papers (CASPER arXiv:2611.29902;
+El Agente Quntur arXiv:2610.38145; Q-Planner ACS Omega 2026; OPCW 2026; RAND
+RRA2990-1; ChemGuard-MS arXiv:2611.37991; ChemMat-AgentSafetyBench arXiv:2609.11952).
+Full source table, URLs, retrieval notes and Lacuna canonical URLs are in the
+local dossier `dev-docs/quantum-chemistry-2026-12-18/sources-and-retrieval.md`.
+
+
+## 8. Execution status (2026-12-18, approved plan)
+
+No commit/push was requested; all changes remain in the shared working tree
+alongside the preserved uncommitted BioAlign/UI work. No live QPU/cloud spend
+occurred.
+
+### Landed in this pass (with tests)
+
+- **C0.1 (partial):** capability matrix/docs updated honestly; skill/doc sync
+  tracked as remaining.
+- **C0.2:** named VQE/excited-state `layers` → UCCSD `reps` (validated 1..8)
+  with parameter/depth tests.
+- **C0.3:** non-H₂ hardware VQE anchor fail-closed in bridge and Go job
+  planner (`hardware_anchor_test.go`).
+- **C0.4:** heuristic triage now advisory-only (`advisory_only`, no
+  credits/QMA/complexity claim) in Python and Go.
+- **C0.5:** `kubona.chemistry.problem/v1` schema, Python validator/normalizer,
+  Go `pkg/chemistryproblem` validator, wired into Go experiment validation for
+  new chemistry kinds.
+- **C0.6/C0.9:** shared constants/units/precision module; provenance
+  builder/attacher; result schema/Go decoder validation when
+  `provenance_schema` present (legacy fixtures remain readable); H2/named/
+  generic VQE, generic PES/repeated/geometry/excited/reaction, active-space
+  workbench and challenger attach provenance/artifacts/deterministic hash.
+- **C0.7/C0.10:** content-addressed bounded artifact store (tamper/missing/
+  path/cap refusal); FCIDUMP export + round-trip FCI validation; QCSchema
+  projection export (Bohr conversion); TREXIO explicit refusal when absent;
+  Go bearer-gated `/api/chemistry/{export,artifacts/,bundle,cost,protocol-check}`
+  handlers + tests.
+- **C0.8:** deterministic replay harness with corruption/mismatch refusal
+  (`test_chemistry_replay.py`).
+- **C0.11–C0.14:** docs added: `chemistry-threat-model.md`,
+  `chemistry-dependency-register.md`, `chemistry-observability.md`,
+  `chemistry-compatibility-rollback.md`.
+- **C1.2:** real PySCF classical challenger ladder (RHF/ROHF/UHF, DFT
+  allowlist, MP2, CCSD/CCSD(T), CASCI/CASSCF, FCI), per-method convergence/
+  error/cost entries, H2/OH/CH3/O2 tests.
+- **C1.1/C1.3 (core):** generic active-space VQE already existed; added generic
+  PES (atom template), generic excited-state deflation, generic two-endpoint
+  reaction, generic geometry optimization with SMILES/XYZ; bridge server
+  dispatch + Go validation/schema decoder updated; tests in
+  `test_chemistry_generic_paths.py`.
+- **C1.4:** deterministic active-space workbench (MO-basis MP2 natural
+  occupations + canonical frontier candidates, diagnostics, policy hash,
+  bounded cap; tests on N2/H2O/OH).
+- **C1.5:** active-space protocol consistency/diff checker in Python and Go
+  (`pkg/chemistryprotocol`), wired into campaign replan fold: unapproved change
+  is recorded as `protocol_diff` and blocks silent mixing; matching recorded
+  approval allows transition.
+- **C1.6:** generic active-space ADAPT-VQE opt-in (`ansatz_family=adapt`) with
+  explicit pool/operator/time caps and provenance; no hidden H2 fallback.
+- **C1.7:** new kinds `classical_challenger`, `chemistry_active_space`,
+  `periodic_band_gap`, and `sqd_offline` wired through experiment kind
+  mapping, Go jobs/result decoder/export/fold, result schema, and MCP
+  allowlist/catalog (84 MCP tools total).
+- **C1.8:** deterministic classical cost + first-pass QPU break-even model
+  (`kubona/chemistry/cost.py`) with explicit fixture tests.
+- **C1.9:** open-shell ROHF/UHF/CASCI on OH/CH3/O2 with spin-squared and
+  spin-contamination diagnostics; IEF-PCM solvent allowlist with unsupported/
+  invalid-solvent refusal and explicit gas-phase/IEF-PCM labels.
+
+### Bounded Phase 2/4 slices landed after the C1 core
+
+- **C2.1 (bounded offline first pass):** `sqd_offline` kind runs UCCSD state
+  preparation on Qiskit Aer, samples computational-basis bitstrings, and
+  diagonalizes with clean-room S-CORE (`kubona/chemistry/sqd_pipeline.py`).
+  N2 active-space CASCI test reaches chemical accuracy (≤1.6 mHa) with
+  provenance/policy hash; optional `qiskit-addon-sqd`/`ffsim`/Qiskit Fermions
+  are reported absent and not required. No hardware path change; not LUCJ
+  frontier sampling.
+- **C2.7 (toy model):** `periodic_band_gap` exact-diagonalizes a bounded 1D
+  extended Hubbard/tight-binding chain (sites 2..6) with interacting charge
+  gap + non-interacting tight-binding anchor; explicitly not plane-wave DFT
+  or a crystal material calculation.
+- **C2.10:** classical-only QPE/VQE/SQD resource estimator
+  (`kubona/chemistry/resource_estimator.py`) with explicit formulas and
+  assumptions; exposed as MCP `estimate_chemistry_resources`; estimate_only,
+  never a runtime measurement.
+- **C4.1:** benchmark registry v1 at `benchmarks/chemistry/registry.json` with
+  tier-0 H2/OH reference entries and negative controls, validated/executed by
+  `kubona/chemistry/benchmark_registry.py` (`test_chemistry_benchmark_registry.py`).
+- **C3.6:** deterministic break-even gate v2
+  (`kubona.chemistry.cost.break_even_gate_v2`) classifying
+  `classical_sufficient|quantum_benchmark_only|quantum_plausible|blocked` from
+  explicit costs/evidence flags with assumptions and tests.
+- **C4.2 (partial):** FCIDUMP content import (with optional independent FCI
+  validation) and QCSchema-projection import back to canonical Angstrom
+  geometry; TREXIO remains absent → explicit refusal.
+- **C4.9 (gate module + MCP tool):** `kubona/chemistry/safety.py` screens
+  requests for hazardous substances, operational/acquisition intent, and
+  controlled precursors: blocks high-risk operational/acquisition, escalates
+  dual-use hazard topics, allows benign computational chemistry, refuses
+  wet-lab automation; exposed as MCP `screen_chemistry_safety`. Mission-stage
+  wiring and any chemistry agent harness remain planned.
+
+### Further execution pass (2026-12-18, second continuation)
+
+- **C2.1 frontier subspace selectors:** `kubona/chemistry/sqd_frontier.py` implements bounded **ExtSQD** (first-order CI-to-external determinant coupling expansion) and **TrimSQD** (CI-weight pruning) plus `base` on exact Slater-Condon determinant matrices; `sqd_offline` now accepts `subspace_method` (`score|base|ext|trim`) through bridge server. Tests: ExtSQD from an HF-only count expands to exact H2 FCI; TrimSQD retains the dominant determinant pair; H2 offline integration passes.
+- **C2.5 generic offline QSE:** `kubona/chemistry/qse.py` builds exact active-space determinant Hamiltonians, applies a deterministic singles/doubles expansion basis to the ground state, solves the regularized generalized eigenproblem, and reports multi-root energies, exact CASCI spectrum, gaps, and per-root errors (H2 all 4 roots + open-shell OH; bounded ncas≤4). Routed via bridge/Go `/api/chemistry/qse` + MCP `run_chemistry_qse`.
+- **C2.6 fragment active-space embedding:** `kubona/chemistry/embedding.py` performs Boys-localized occupied/virtual orbital selection by fragment AO weight, frozen-core CASCI, comparison against same-size canonical CASCI and full-system FCI, and IEF-PCM solvent allowlist (closed-shell v1; open-shell explicitly refused). Routed via `/api/chemistry/embedding` + MCP `run_fragment_embedding`.
+- **C2.8 vibrational analysis:** `kubona/chemistry/dynamics.py` computes a harmonic Hessian from analytic RHF/ROHF gradients finite-differenced in Cartesian coordinates, projects rigid-body translation/rotation modes, reports cm⁻¹ frequencies, imaginary modes, gradient/stationarity, and provenance (2–3 atoms, gas phase; no auto-relax). Routed via `/api/chemistry/vibrational` + MCP `run_vibrational_analysis`.
+- **C2.3 hardware SQD contract:** Go `HardwareExperimentParams` + parent-binding spec + `hardwareVQEIntent` now carry `sqd_batches`, `sqd_max_subspace_dim`, `sqd_iterations`, `sqd_integrals`, `sqd_basis`, `sqd_charge`, `sqd_spin`, `sqd_atom`; validated fail-closed under `mitigation=SQD` and included in canonical parent binding and idempotency hash (`hardware_sqd_test.go`). No live QPU spend.
+- **C2.11 worker interface:** `kubona/chemistry/worker.py` defines versioned `ChemistryWorkerInterface` + bounded local subprocess worker (diagonalizes N2 CASCI active space; caps request bytes/dim; timeout/invalid/absent interpreter fail-closed; core path independent). Tests pass.
+- **C3.1/C3.9 offline QEM matrix + archive:** `benchmarks/qem/matrix_v1.json`, `kubona/chemistry/qem_matrix.py`, `scripts/run_qem_matrix.py` execute real noisy density-matrix NONE/ZNE entries across circuits/noise rates/seeds, report raw/mitigated values, errors, CI95, conditioning, failure modes, explicit estimate-only rows for CDR/VNCDR/VD/EV/M3/PEA/PEC/QSE/SQD (marked not executed), archive content-addressed report, and local hash-chained QEM budget/spend register. No QPU spend; no method fabricated as executed.
+- **C3.2/C3.3 guards:** `kubona/chemistry/qem_guards.py` implements pre-dispatch shot/RU/USD/power guard and matrix-based power-gate calibration report (does not auto-mutate thresholds; reports insufficient sample count honestly).
+- **C3.8 QEC-chemistry simulation:** `kubona/chemistry/qec_chemistry.py` runs Stim bit-flip repetition-code (d=3/5) logical vs physical energy simulation with majority decoding, resource accounting, and provenance; routed via `/api/chemistry/qec` + MCP `run_qec_chemistry`; simulation/hardware=false/claimable=false.
+- **C4.0 dataset governance:** `benchmarks/chemistry/datasets.json` + `kubona/chemistry/datasets.py` catalogue QM9/tmQM/OMol25 unapproved/default-off and require verified licence + local hash before access; tier-0 smoke dataset adopted in-repo.
+- **C4.3/C4.4 MLIP + active learning:** `kubona/chemistry/mlip.py` wraps pure-NumPy GraphMLIP for advisory screening (no Torch/network), optional external worker off by default fail-closed, and deterministic uncertainty+diversity active-learning loop with leakage refusal, anchoring callable, dataset/model registry hashes; routed via `/api/chemistry/mlip-screen` + MCP `fit_chemistry_mlip`.
+- **C4.5/C4.10 deterministic harness + templates:** `kubona/chemistry/harness.py` validates bounded DraftPlans (≤3 stages, closed actions, injection/extra-key/dependency/safety/plan-hash drift refusal) and executes them as a deterministic DAG (handlers for challenger/active-space/SQD/QSE/periodic/cost/export/chem-bio), with versioned mission templates (`chemistry_benchmark`, `active_space_audit`, `qem_benchmark`, `materials_band_gap`, `chem_bio_lead`); routed via `/api/chemistry/harness` + MCP `run_chemistry_harness`.
+- **C4.7 chemistry literature grounding:** `kubona/chemistry/literature.py` query builder, default-off sidecar wrapper, canonical URL/ID requirement, and local precision/recall/citation eval rejecting TLDR-only items.
+- **C4.8 chem-bio lead integration:** `kubona/chemistry/chembio.py` parses bounded PDB heavy atoms (or mmCIF C-alpha via BioAlign), embeds ligand SMILES via RDKit, computes distance contacts, reuses the bridge ADMET heuristic profile, applies safety screen, and locks binding/activity claims to `not_assessed` with `claimable=false`; routed via `/api/chemistry/chem-bio` + MCP `run_chem_bio_lead`; included in `chem_bio_lead` harness template.
+- **C4.9 safety wiring:** chemistry safety terms moved to shared contract `platform/contracts/chemistry-safety-rules-v1.json` loaded by both Python `kubona/chemistry/safety.py` and Go `pkg/safety/chemistry.go`; Go mission/step dual-use screening now applies the chemistry hazard/action/precursor gate (block operational/acquisition, escalate dual-use hazard topics).
+- **C5.1/C5.2 Chemistry Studio (first functional slice):** `platform/console/src/components/surfaces/ChemistryStudio.tsx` + `lib/chemistry.ts` add a dedicated Chemistry mode/surface (`?surface=chemistry`, dock/palette/route tests), canonical problem builder with geometry preview, classical challenger/SQD jobs through the governed experiment rail, synchronous QSE/export/vibrational/chem-bio calls, run history + fail-closed claim ladder (rejects overclaimed advisory results), descriptive comparison, provenance hashes, and chem-bio contact/overclaim panel; browser tests cover real calls and overclaim refusal.
+- **C5.3 chemistry publication bundle:** `kubona/chemistry/publication.py` builds deterministic RO-Crate-like publication manifest JSON from result + canonical problem (method/basis/active space/anchor/uncertainty/provenance hashes) and `verify_chemistry_publication_bundle` rejects tamper, missing provenance, or advisory-kind claimable=true; signing/deposit stays with the ledger/manuscript pipeline.
+- **C5.4/C5.7 docs & capability sync:** README/platform docs and skills updated (84 MCP tools; Chemistry Studio; QEM/QEC/MLIP/harness/chem-bio/safety honest limits); wiki log/overview/roadmap updated. `docs/repo-counts.md`, `wiki-lint --strict`, skill lint and contract-surface checks remain the landing gates.
+- **Second continuation additions (2026-12-18):** C2.4 bounded **SqDRIFT** stochastic compilation (`kubona/chemistry/skqd.py`, `/api/chemistry/sqdrift` + MCP `run_sqdrift`; explicit trajectories/steps/seed and exact reference; SKQD circuit sampling still planned). C2.2 optional **SQD AI-recovery worker** protocol in `sqd_pipeline.py` (`KUBONA_CHEMISTRY_SQD_AI_WORKER_CMD`; absent falls back to S-CORE, network_used=true refused, worker energy must preserve/improve S-CORE variational energy, model/method/license provenance recorded; tests absent/present/refusal). C2.9 optional adapter feature detection (`optional_adapters.py`; QDK/AFQMC/TREXIO/qcelemental/upstream SQD absent/unwired fail closed, core requires none). C1.4 optional **AVAS** candidate in active-space workbench when `avas_labels` supplied and result matches target size (mismatch reported honestly). C3.4 **adaptive QEM selector evaluation** (`qem_adaptive.py`) on archived equal-shot NONE/ZNE evidence without peeking at true values; adopts only on measured uplift, records negative results otherwise. C5.2 **ExperimentPanel** now exposes new chemistry kinds (classical_challenger, chemistry_active_space, periodic_band_gap, sqd_offline) with canonical problem inputs, basis/charge/spin/active space/SQD subspace selection, and honest result labels; existing scenario suite passes.
+- **C2.9/C2.4(SKQD circuit)/C3.5/C3.7/C5.5/C5.6/C5.8/C5.9 remaining planned/deferred** (see §8 caveats below); FCIDUMP/QCSchema import round-trips and break-even gate v2 remain landed from the previous pass.
+- **C3.7/C3.5/C5.9 explicit deferral record:** second hardware modalities remain unwired/deferred pending operator decision under D-05; R2 strict `≤1.6 mHa` remains `0.193 mHa` open with **no additional live QPU spend** (offline/blocked record); optional Lean chemistry identity pack is descoped for this pass with trigger to reopen when a chemistry-specific kernel-checked identity is prioritized.
+- **MCP catalog now 85 reviewed tools** (all unreviewed verdicts filled); `/api/chemistry/*` has 11 bearer-gated operation/export/artifact routes.
+
+### Still to do (do not overclaim)
+
+- C0: skill/README/Console inventory sync; chemistry-specific counters in
+  `/metrics` (current observability is via ledger/result envelopes); artifact
+  store tenant-directory isolation and GC; wire replay bundle verification
+  through API/MCP end-to-end with a live bridge test.
+- C1: optional CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC adapters (absent packages
+  fail closed); AVAS/localized/CASSCF active-space candidates beyond MP2-NO +
+  canonical frontier; generic full-space ADAPT for caller molecules (active-
+  space ADAPT landed); Console custom chemistry flows; System-title coupling
+  of new kinds to console inventory.
+- C2–C5 beyond the bounded slices above remain planned: frontier SQD/LUCJ/AI
+  recovery, SKQD/SqDRIFT, embedding/DMET, plane-wave/periodic materials,
+  dynamics/NMR, generic QSE; QEM matrix/gates/R2; data/ML/active learning,
+  deterministic harness, chem-bio integration, mission safety-stage wiring;
+  Chemistry Studio, publication, public benchmarks and first-in-history
+  evidence. No N-01…N-06 claim is made.
+
+### Verification commands used
+
+```bash
+cd platform
+.venv/bin/python -m pytest tests/test_chemistry_contract.py   tests/test_chemistry_replay.py tests/test_chemistry_challenger.py   tests/test_chemistry_active_space.py tests/test_chemistry_consistency.py   tests/test_chemistry_cost.py tests/test_chemistry_generic_paths.py \
+  tests/test_chemistry_resource_estimator.py tests/test_chemistry_periodic.py \
+  tests/test_chemistry_safety.py tests/test_chemistry_benchmark_registry.py \
+  tests/test_chemistry_sqd.py -q
+.venv/bin/python -m pytest bridge/test_experiments.py -q -k 'generic or excited or reaction or geometry or repeats or pes'
+.venv/bin/python -m pytest tests/test_triage.py tests/test_mcp_catalog.py -q
+cd core && go test ./pkg/chemistryproblem ./pkg/chemistryprotocol   ./pkg/experimentresult ./pkg/jobs ./pkg/agents ./pkg/api -run '...'
+```
+
+## 9. Policy/deferral records (2026-12-18 execution pass)
+
+- **C3.7 second-modality policy (deferred, D-05):** live hardware remains **IBM-only**. Trapped-ion Quantinuum and neutral-atom providers stay unwired/fail-closed: `pytket-quantinuum` is intentionally not pinned to a suite-verified version, neutral-atom `pulser` is not wired, no credentials are provisioned, and no chemistry-specific cost/quota model or live QA suite exists. Reopen only after an operator signs a spend envelope, credentials are provisioned through the vault/lease rail, and the provider passes adapter/calibration/fidelity tests. No second-modality claim is made.
+- **C3.5 R2 status (blocked without new spend):** the strict consecutive single-job `≤1.6 mHa` reproduction remains **0.193 mHa open**; the last recorded window left **19 s / 0.384519 RU** (see `wiki/roadmap.md` and `errors`/hardware readiness records). No additional live QPU/cloud spend occurred in this pass; offline QEM evidence is archived with `budget_spend: 0` and any future live attempt requires a pre-registered budget, quota check, and operator sign-off.
+- **C5.9 optional Lean chemistry identity pack (descoped this pass):** no kernel-checked chemistry identity was added; Lean 4.34.1/4.36.0 rails are unchanged. Reopen trigger: a prioritized chemistry identity (e.g. Pauli/tapering or symmetry-sector preservation lemma) with a statement corpus, kernel acceptance tests, and an operator-approved scope. Statement-only corpora are never labeled proofs.

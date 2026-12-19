@@ -206,6 +206,8 @@ describe('Home shell routing', () => {
 
 describe('Home shell deep links', () => {
   const routes = [
+    '?surface=bio',
+    '?surface=chemistry',
     '?surface=proofs&tab=manuscripts',
     '?surface=proofs&tab=gallery&widget=receipts',
     '?surface=proofs&tab=qec',
@@ -284,6 +286,8 @@ describe('Home shell interactions', () => {
     await settle(screen);
     const targets = [
       'Active Research Arena',
+      'BioAlign Studio',
+      'Chemistry Studio',
       '4D Flight Recorder',
       'Epistemic Manifold',
       'Quantum Fleet Radar',

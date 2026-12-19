@@ -50,6 +50,48 @@ describe('summarizeJob QEC coverage', () => {
     expect(magic).toContain('verified');
   });
 
+  it('summarizes BioAlign hits with the computational-only disclosure', () => {
+    const text = summarizeJob(job('bio_align', {
+      mode: 'search', claimable: false, experimental_validation: 'not_assessed',
+      best: { target_id: 'near', tm_score: 0.7901, rmsd: 1.979, aligned_residues: 139 },
+      hits: [{ target_id: 'near', tm_score: 0.7901, rmsd: 1.979, aligned_residues: 139 }],
+    }));
+    expect(text).toContain('BioAlign search');
+    expect(text).toContain('best near');
+    expect(text).toContain('TM 0.7901');
+    expect(text).toContain('RMSD 1.979');
+    expect(text).toContain('139 aligned');
+    expect(text).toContain('computational only, not claimable');
+    expect(summarizeJob(job('bio_align', { mode: 'align' }))).toBeNull();
+  });
+
+  it('summarizes new chemistry job kinds with their evidence disclosures', () => {
+    const cc = summarizeJob(job('classical_challenger', {
+      primary_method: 'fci', primary_energy_hartree: -1.13727, claimable: false,
+      methods: [{ method: 'rhf', success: true }, { method: 'fci', success: true }],
+    }));
+    expect(cc).toContain('classical challenger fci -1.137270 Ha');
+    expect(cc).toContain('2/2 methods');
+    expect(cc).toContain('not claimable');
+    const as = summarizeJob(job('chemistry_active_space', {
+      recommended: { ncas: 4, nelecas: 4, selection_method: 'mp2_natural_orbital' },
+      active_space_policy_hash: 'abcdef1234567890',
+    }));
+    expect(as).toContain('CAS(4,4)');
+    expect(as).toContain('policy abcdef123456');
+    expect(as).toContain('advisory only');
+    const pb = summarizeJob(job('periodic_band_gap', { model: 'hubbard_1d', sites: 4, interacting_charge_gap_hartree: 0.5 }));
+    expect(pb).toContain('periodic hubbard_1d sites=4');
+    expect(pb).toContain('not DFT');
+    const sqd = summarizeJob(job('sqd_offline', {
+      energy: -1.1372, active_space_fci_energy: -1.13727, delta_mha: 0.07,
+      subspace_method: 'ext', claimable: true, sqd: { subspace_method: 'ext' },
+    }));
+    expect(sqd).toContain('offline SQD');
+    expect(sqd).toContain('ext');
+    expect(sqd).toContain('claimable');
+  });
+
   it('returns null when the required measurement is absent', () => {
     expect(summarizeJob(job('qec_memory_sim', { code_name: 'x' }))).toBeNull();
     expect(summarizeJob(job('unknown_kind', {}))).toBeNull();

@@ -1416,6 +1416,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     full_space=bool(spec.get("full_space", False)),
                     full_space_pool=str(spec.get("full_space_pool") or "ceo"),
                     atom=spec.get("atom") or None,
+                    smiles=str(spec.get("smiles") or ""),
+                    xyz=str(spec.get("xyz") or ""),
                     basis=str(spec.get("basis") or "sto-3g"),
                     charge=int(spec.get("charge", 0)),
                     spin=int(spec.get("spin", 0)),
@@ -1437,6 +1439,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     max_iterations=int(spec.get("max_iterations", 80)),
                     max_geometry_steps=int(spec.get("max_geometry_steps", 100)),
                     atom=spec.get("atom") or None,
+                    smiles=str(spec.get("smiles") or ""),
+                    xyz=str(spec.get("xyz") or ""),
                     basis=str(spec.get("basis") or "sto-3g"),
                     charge=int(spec.get("charge", 0)),
                     spin=int(spec.get("spin", 0)),
@@ -1453,6 +1457,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     seed=int(spec.get("seed", 7)),
                     max_iterations=int(spec.get("max_iterations", 80)),
                     repeats=int(spec.get("repeats", 3)),
+                    atom=spec.get("atom") or None,
+                    smiles=str(spec.get("smiles") or ""),
+                    xyz=str(spec.get("xyz") or ""),
+                    basis=str(spec.get("basis") or "sto-3g"),
+                    charge=int(spec.get("charge", 0)),
+                    spin=int(spec.get("spin", 0)),
+                    ncas=spec.get("ncas"),
+                    nelecas=spec.get("nelecas"),
                 )
             elif kind == "pes":
                 from experiments import run_pes
@@ -1467,7 +1479,237 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     max_iterations=int(spec.get("max_iterations", 80)),
                     full_space=bool(spec.get("full_space", False)),
                     full_space_pool=str(spec.get("full_space_pool") or "ceo"),
+                    atom=spec.get("atom") or None,
+                    basis=str(spec.get("basis") or "sto-3g"),
+                    charge=int(spec.get("charge", 0)),
+                    spin=int(spec.get("spin", 0)),
+                    ncas=spec.get("ncas"),
+                    nelecas=spec.get("nelecas"),
                 )
+            elif kind == "classical_challenger":
+                from kubona.chemistry.challenger import run_classical_challenger
+                result = run_classical_challenger(spec)
+            elif kind == "chemistry_active_space":
+                from kubona.chemistry.active_space import run_active_space_selection
+                result = run_active_space_selection(spec)
+            elif kind == "chemistry_export":
+                import base64 as _b64
+                from kubona.chemistry.artifacts import ArtifactStore
+                from kubona.chemistry.export import (
+                    dump_json_export, export_fcidump, export_qcschema_projection,
+                )
+                from kubona.chemistry.problem import sha256_hex
+                fmt = str(spec.get("format") or "qcschema").strip().lower()
+                problem_in = spec.get("problem") if isinstance(spec.get("problem"), dict) else {
+                    k: v for k, v in spec.items() if k not in ("kind", "format", "energy_hartree")
+                }
+                result = None
+                exp = None
+                content_text = ""
+                content_bytes = b""
+                out_obj = None
+                try:
+                    if fmt == "fcidump":
+                        exp = export_fcidump(problem_in)
+                        content_text = exp["content"]
+                        content_bytes = content_text.encode("utf-8")
+                    elif fmt in ("qcschema", "qcschema_projection"):
+                        exp = export_qcschema_projection(
+                            problem_in,
+                            energy_hartree=spec.get("energy_hartree"),
+                            name=spec.get("name"),
+                        )
+                        content_text = dump_json_export(exp)
+                        content_bytes = content_text.encode("utf-8")
+                        out_obj = exp
+                    elif fmt == "trexio":
+                        result = {
+                            "success": False, "kind": "chemistry_export",
+                            "error": "TREXIO export unavailable: the optional trexio package is not installed; refusing to emit a mislabeled file",
+                            "error_code": "unsupported_method",
+                        }
+                    else:
+                        result = {
+                            "success": False, "kind": "chemistry_export",
+                            "error": f"unsupported export format {fmt!r}; allowed fcidump|qcschema",
+                            "error_code": "unsupported_input",
+                        }
+                    if result is None:
+                        store_entry = ArtifactStore().put_bytes(
+                            content_bytes,
+                            kind=f"export_{fmt}",
+                            media_type="chemical/x-fcidump" if fmt == "fcidump" else "application/json",
+                        )
+                        result = {
+                            "success": True,
+                            "kind": "chemistry_export",
+                            "format": fmt,
+                            "format_version": exp.get("format_version"),
+                            "content": content_text,
+                            "content_sha256": sha256_hex(content_bytes),
+                            "size_bytes": len(content_bytes),
+                            "artifact": store_entry,
+                            "measured": False,
+                            "hardware": False,
+                            "claimable": False,
+                            "evidence_class": "chemistry_standard_export",
+                            "limitations": (
+                                "Real serialization of the computed geometry/integrals; "
+                                "FCIDUMP/QCSchema projection only. TREXIO is refused when absent."
+                            ),
+                        }
+                        if fmt == "fcidump":
+                            result["parsed"] = exp.get("parsed")
+                            result["method"] = exp.get("method")
+                        else:
+                            result["export"] = out_obj
+                except Exception as exc:  # noqa: BLE001
+                    result = {
+                        "success": False, "kind": "chemistry_export",
+                        "error": f"chemistry export refused: {type(exc).__name__}: {exc}",
+                        "error_code": getattr(exc, "code", "invalid_problem"),
+                    }
+            elif kind == "chemistry_artifact_get":
+                import base64 as _b64
+                from kubona.chemistry.artifacts import ArtifactError, ArtifactStore
+                try:
+                    raw = ArtifactStore().get_bytes(str(spec.get("sha256") or ""))
+                    result = {
+                        "success": True, "kind": "chemistry_artifact_get",
+                        "sha256": str(spec.get("sha256") or "").lower(),
+                        "size_bytes": len(raw),
+                        "content_b64": _b64.b64encode(raw).decode("ascii"),
+                    }
+                except ArtifactError as exc:
+                    result = {"success": False, "kind": "chemistry_artifact_get",
+                              "error": str(exc), "error_code": exc.code}
+            elif kind == "chemistry_artifact_bundle":
+                import base64 as _b64
+                from kubona.chemistry.artifacts import (
+                    ArtifactError, ArtifactStore, normalize_manifest,
+                )
+                try:
+                    manifest = spec.get("manifest")
+                    recorded_result = spec.get("result")
+                    if isinstance(recorded_result, dict):
+                        manifest = recorded_result.get("artifact_manifest")
+                        if spec.get("expected_manifest_hash"):
+                            expected_hash = str(spec.get("expected_manifest_hash"))
+                        else:
+                            expected_hash = recorded_result.get("artifact_manifest_hash")
+                    else:
+                        expected_hash = spec.get("expected_manifest_hash")
+                    if not isinstance(manifest, list) or not manifest:
+                        raise ArtifactError("invalid_problem", "artifact bundle requires a non-empty manifest")
+                    if len(manifest) > 64:
+                        raise ArtifactError("invalid_problem", "artifact manifest exceeds 64 entries")
+                    clean, digest = normalize_manifest(manifest)
+                    if expected_hash and str(expected_hash).lower() != digest:
+                        raise ArtifactError("replay_mismatch", "manifest digest does not match expected_manifest_hash")
+                    store = ArtifactStore()
+                    store.verify_manifest(clean)
+                    entries = []
+                    total = 0
+                    for item in clean:
+                        raw = store.get_bytes(item["sha256"])
+                        total += len(raw)
+                        if total > 16 * 1024 * 1024:
+                            raise ArtifactError("invalid_problem", "artifact bundle exceeds 16 MiB total cap")
+                        entries.append({**item, "content_b64": _b64.b64encode(raw).decode("ascii")})
+                    result = {
+                        "success": True, "kind": "chemistry_artifact_bundle",
+                        "manifest_hash": digest, "entry_count": len(entries),
+                        "total_bytes": total, "artifacts": entries,
+                        "verified": True,
+                    }
+                except ArtifactError as exc:
+                    result = {"success": False, "kind": "chemistry_artifact_bundle",
+                              "error": str(exc), "error_code": exc.code}
+            elif kind == "chemistry_cost":
+                from kubona.chemistry.cost import compare_classical_to_qpu
+                try:
+                    result = {
+                        "success": True, "kind": "chemistry_cost",
+                        **compare_classical_to_qpu(
+                            classical_cpu_seconds=spec.get("classical_cpu_seconds"),
+                            classical_wall_seconds=spec.get("classical_wall_seconds"),
+                            qpu_shots=spec.get("qpu_shots"),
+                            qpu_seconds_per_shot=spec.get("qpu_seconds_per_shot"),
+                            cpu_usd_per_hour=float(spec.get("cpu_usd_per_hour", 0.0)),
+                            qpu_usd_per_second=float(spec.get("qpu_usd_per_second", 0.0)),
+                            qpu_overhead_seconds=float(spec.get("qpu_overhead_seconds", 0.0)),
+                        ),
+                    }
+                except Exception as exc:  # noqa: BLE001
+                    result = {"success": False, "kind": "chemistry_cost",
+                              "error": f"cost comparison refused: {exc}", "error_code": "invalid_problem"}
+            elif kind == "chemistry_protocol_check":
+                from kubona.chemistry.consistency import check_active_space_consistency
+                points = spec.get("points") or spec.get("results") or []
+                consistency = check_active_space_consistency(
+                    points,
+                    expected_policy_hash=spec.get("expected_policy_hash"),
+                    approval=spec.get("approval"),
+                )
+                result = {"kind": "chemistry_protocol_check", **consistency}
+            elif kind == "periodic_band_gap":
+                from kubona.chemistry.periodic import run_periodic_band_gap
+                result = run_periodic_band_gap(spec)
+            elif kind == "sqd_offline":
+                from kubona.chemistry.sqd_pipeline import run_offline_sqd
+                result = run_offline_sqd(
+                    spec,
+                    shots=int(spec.get("shots", 2048)),
+                    max_iterations=int(spec.get("max_iterations", 40)),
+                    sqd_iterations=int(spec.get("sqd_iterations", 5)),
+                    n_batches=int(spec.get("n_batches", 4)),
+                    max_subspace_dim=int(spec.get("max_subspace_dim", 256)),
+                    seed=int(spec.get("seed", 7)),
+                    subspace_method=str(spec.get("subspace_method") or "score"),
+                )
+            elif kind == "chemistry_qse":
+                from kubona.chemistry.qse import run_active_space_qse
+                result = run_active_space_qse(
+                    spec,
+                    max_operators=int(spec.get("max_operators", 48)),
+                    n_roots=int(spec.get("n_roots", 4)),
+                    s_min=float(spec.get("s_min", 1e-8)),
+                )
+            elif kind == "chemistry_embedding":
+                from kubona.chemistry.embedding import run_fragment_embedding
+                result = run_fragment_embedding(spec)
+            elif kind == "chemistry_vibrational":
+                from kubona.chemistry.dynamics import run_vibrational_analysis
+                result = run_vibrational_analysis(
+                    spec,
+                    displacement_angstrom=float(spec.get("displacement_angstrom", 0.005)),
+                )
+            elif kind == "chemistry_chem_bio":
+                from kubona.chemistry.chembio import run_chem_bio_lead
+                result = run_chem_bio_lead(spec)
+            elif kind == "chemistry_mlip_screen":
+                from kubona.chemistry.mlip import fit_and_predict_chem_mlip
+                result = fit_and_predict_chem_mlip(
+                    spec.get("train_graphs") or [],
+                    spec.get("train_energies") or [],
+                    spec.get("candidate_graphs") or [],
+                    hidden=int(spec.get("hidden", 16)),
+                    seed=int(spec.get("seed", 7)),
+                )
+            elif kind == "chemistry_harness":
+                from kubona.chemistry.harness import execute_draft_plan
+                plan_in = spec.get("plan") if isinstance(spec.get("plan"), dict) else {}
+                result = execute_draft_plan(
+                    plan_in,
+                    goal_text=str(spec.get("goal_text") or ""),
+                    expected_plan_hash=spec.get("expected_plan_hash") or None,
+                )
+            elif kind == "chemistry_qec":
+                from kubona.chemistry.qec_chemistry import run_qec_chemistry
+                result = run_qec_chemistry(spec)
+            elif kind == "chemistry_sqdrift":
+                from kubona.chemistry.skqd import run_sqdrift
+                result = run_sqdrift(spec)
             elif kind == "calibration":
                 from kubona.providers.qiskit_provider import QiskitProvider
                 from kubona.schema import load_provider
@@ -1594,6 +1836,14 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     seed=int(spec.get("seed", 7)),
                     max_iterations=int(spec.get("max_iterations", 80)),
                     penalty=float(spec.get("penalty", 10.0)),
+                    atom=spec.get("atom") or None,
+                    smiles=str(spec.get("smiles") or ""),
+                    xyz=str(spec.get("xyz") or ""),
+                    basis=str(spec.get("basis") or "sto-3g"),
+                    charge=int(spec.get("charge", 0)),
+                    spin=int(spec.get("spin", 0)),
+                    ncas=spec.get("ncas"),
+                    nelecas=spec.get("nelecas"),
                 )
             elif kind == "reaction":
                 from experiments import run_reaction_energy
@@ -1605,6 +1855,17 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     shots=int(spec.get("shots", 8192)),
                     seed=int(spec.get("seed", 7)),
                     max_iterations=int(spec.get("max_iterations", 80)),
+                    reactant_atom=spec.get("reactant_atom") or spec.get("reactant") or None,
+                    reactant_smiles=str(spec.get("reactant_smiles") or ""),
+                    reactant_xyz=str(spec.get("reactant_xyz") or ""),
+                    product_atom=spec.get("product_atom") or spec.get("product") or None,
+                    product_smiles=str(spec.get("product_smiles") or ""),
+                    product_xyz=str(spec.get("product_xyz") or ""),
+                    basis=str(spec.get("basis") or "sto-3g"),
+                    charge=int(spec.get("charge", 0)),
+                    spin=int(spec.get("spin", 0)),
+                    ncas=spec.get("ncas"),
+                    nelecas=spec.get("nelecas"),
                 )
             elif kind == "spin_chain":
                 from lattice_experiment import run_spin_chain
@@ -2853,10 +3114,13 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                             "claimable": claimable,
                         },
                     }
+            elif kind == "bio_align":
+                from kubona.bioalign import run_bio_align
+                result = run_bio_align(spec)
             else:
                 return kubona_pb2.ExperimentResponse(
                     ok=False,
-                    error_message=f"unknown experiment kind {kind!r}: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, spin_chain_hardware, vqe_hardware, vqe_hardware_loop, qaoa_hardware, qaoa_hardware_loop, qec_code_eval, or qec_distance",
+                    error_message=f"unknown experiment kind {kind!r}: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, spin_chain_hardware, vqe_hardware, vqe_hardware_loop, qaoa_hardware, qaoa_hardware_loop, qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_a, qec_campaign_b, qec_magic_state_search, or bio_align",
                     result_json="")
         except Exception as e:
             from experiments import ExperimentCancelled

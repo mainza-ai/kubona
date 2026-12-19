@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/mainza-ai/kubona/core/pkg/chemistryprotocol"
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"math"
@@ -233,6 +234,58 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 		trimMeasurementLines(&state)
 	}
 	if successTrue() {
+		// C1.5: active-space policy consistency. A chemistry result carrying a
+		// policy hash joins this campaign's protocol; a different hash is an
+		// explicit protocol_diff that blocks the fold until a matching recorded
+		// approval exists. No silent mixing of active spaces.
+		if rawH, ok := present("active_space_policy_hash"); ok {
+			var incomingHash string
+			if json.Unmarshal(rawH, &incomingHash) == nil {
+				incomingHash = strings.ToLower(strings.TrimSpace(incomingHash))
+			}
+			if incomingHash != "" {
+				if state.ActiveSpacePolicyHash == "" {
+					state.ActiveSpacePolicyHash = incomingHash
+				} else if state.ActiveSpacePolicyHash != incomingHash {
+					var approval *chemistryprotocol.Approval
+					for i := range state.ProtocolApprovals {
+						rep := chemistryprotocol.Check(
+							[]chemistryprotocol.Point{
+								{Index: 0, ActiveSpacePolicy: state.ActiveSpacePolicyHash},
+								{Index: 1, ActiveSpacePolicy: incomingHash},
+							},
+							state.ActiveSpacePolicyHash, &state.ProtocolApprovals[i])
+						if rep.Allowed {
+							approval = &state.ProtocolApprovals[i]
+							break
+						}
+					}
+					rep := chemistryprotocol.Check(
+						[]chemistryprotocol.Point{
+							{Index: 0, ActiveSpacePolicy: state.ActiveSpacePolicyHash},
+							{Index: 1, ActiveSpacePolicy: incomingHash},
+						},
+						state.ActiveSpacePolicyHash, approval)
+					if rep.ProtocolDiff != nil {
+						if len(rep.ProtocolDiff.ChangedPoints) > 0 {
+							rep.ProtocolDiff.ChangedPoints[0].JobID = jobID
+						}
+						state.ProtocolDiffs = append(state.ProtocolDiffs, *rep.ProtocolDiff)
+						if len(state.ProtocolDiffs) > 50 {
+							state.ProtocolDiffs = state.ProtocolDiffs[len(state.ProtocolDiffs)-50:]
+						}
+					}
+					if !rep.Allowed {
+						measureLine("active-space protocol diff blocked: incoming policy %.12s differs from campaign baseline %.12s without a matching recorded approval.",
+							incomingHash, state.ActiveSpacePolicyHash)
+						return marshalReplan(&state, true, "active-space protocol_diff_unapproved: blocked fold pending recorded approval")
+					}
+					measureLine("active-space protocol change approved: %.12s -> %.12s.",
+						state.ActiveSpacePolicyHash, incomingHash)
+					state.ActiveSpacePolicyHash = incomingHash
+				}
+			}
+		}
 		version := ""
 		if raw, ok := present("result_version"); ok {
 			_ = json.Unmarshal(raw, &version)
@@ -1202,6 +1255,209 @@ func ReplanWithJobResult(stateJSON []byte, jobID, jobType string, resultJSON []b
 		}, jobID)
 		trimMeasurementLines(&state)
 		return marshalReplan(&state, true, "conjecture candidates recorded")
+
+	case "classical_challenger":
+		if !successTrue() {
+			return nil, false, "classical_challenger reported success=false"
+		}
+		var mol, primary, energyKind, version string
+		var energy float64
+		for key, dst := range map[string]*string{"molecule": &mol, "primary_method": &primary, "primary_energy_kind": &energyKind, "result_version": &version} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		if raw, ok := present("primary_energy_hartree"); ok {
+			_ = json.Unmarshal(raw, &energy)
+		}
+		if energy == 0 || strings.TrimSpace(primary) == "" {
+			return nil, false, "classical_challenger primary energy/method absent"
+		}
+		measureLine("classical challenger primary=%s E=%.6f Ha (%s); measured=false, claimable=false, not a quantum claim.", primary, energy, energyKind)
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Molecule: mol,
+			Energy: floatPtr(energy), Model: primary,
+			Backend: "pyscf-classical-challenger", Status: "computational",
+			ResultVersion: version, Measured: false, Hardware: false, Claimable: false,
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "classical challenger folded as computational anchor")
+
+	case "chemistry_active_space":
+		if !successTrue() {
+			return nil, false, "chemistry_active_space reported success=false"
+		}
+		var mol, method, candidateID, version string
+		var ncas, nelecas int
+		if raw, ok := present("molecule"); ok {
+			_ = json.Unmarshal(raw, &mol)
+		}
+		if raw, ok := present("suggested_active_space"); ok {
+			var suggested map[string]any
+			if json.Unmarshal(raw, &suggested) == nil {
+				method, _ = suggested["selection_method"].(string)
+				candidateID, _ = suggested["candidate_id"].(string)
+				if f, ok := suggested["ncas"].(float64); ok {
+					ncas = int(f)
+				}
+				if f, ok := suggested["nelecas"].(float64); ok {
+					nelecas = int(f)
+				}
+			}
+		}
+		if raw, ok := present("result_version"); ok {
+			_ = json.Unmarshal(raw, &version)
+		}
+		if ncas <= 0 || nelecas <= 0 {
+			return nil, false, "active-space recommendation absent"
+		}
+		measureLine("active-space candidate %s (%s) CAS(%d,%d); advisory only, claimable=false.", candidateID, method, nelecas, ncas)
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Molecule: mol, Model: method,
+			Backend: "pyscf-active-space-workbench", Status: "computational",
+			ResultVersion: version, Measured: false, Hardware: false, Claimable: false,
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "active-space candidates folded as advisory")
+
+	case "periodic_band_gap":
+		if !successTrue() {
+			return nil, false, "periodic_band_gap reported success=false"
+		}
+		var model, version string
+		var gap float64
+		var sites int
+		if raw, ok := present("model"); ok {
+			_ = json.Unmarshal(raw, &model)
+		}
+		if raw, ok := present("sites"); ok {
+			_ = json.Unmarshal(raw, &sites)
+		}
+		if raw, ok := present("interacting_charge_gap_hartree"); ok {
+			_ = json.Unmarshal(raw, &gap)
+		}
+		if raw, ok := present("result_version"); ok {
+			_ = json.Unmarshal(raw, &version)
+		}
+		if model == "" || sites < 2 || gap == 0 {
+			return nil, false, "periodic_band_gap model/sites/gap absent"
+		}
+		measureLine("periodic model %s sites=%d charge gap=%.6f Ha (exact diagonalization toy model); measured=false, claimable=false, not a DFT material result.", model, sites, gap)
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Molecule: "periodic_model_1d", Model: model,
+			Energy: floatPtr(gap), Backend: "exact-diagonalization-periodic-model",
+			Status: "computational", ResultVersion: version,
+			Measured: false, Hardware: false, Claimable: false,
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "periodic toy-model gap folded as computational evidence")
+
+	case "sqd_offline":
+		if !successTrue() {
+			return nil, false, "sqd_offline reported success=false"
+		}
+		var molecule, anchorMode, version string
+		var energy, exact, deltaMHa, uncertainty float64
+		for key, dst := range map[string]*float64{
+			"energy": &energy, "energy_exact": &exact,
+			"delta_mha": &deltaMHa, "uncertainty": &uncertainty,
+		} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		for key, dst := range map[string]*string{
+			"molecule": &molecule, "anchor_mode": &anchorMode, "result_version": &version,
+		} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		claimable := false
+		if raw, ok := present("claimable"); ok {
+			_ = json.Unmarshal(raw, &claimable)
+		}
+		if energy == 0 || exact == 0 {
+			return nil, false, "sqd_offline energies absent"
+		}
+		measureLine("SQD offline measured E=%.6f Ha vs active-space CASCI %.6f Ha (Δ=%.3f mHa, anchor=%s); claimable=%v.",
+			energy, exact, deltaMHa, anchorMode, claimable)
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Molecule: molecule, Model: "sqd_offline_sc_core",
+			Energy: floatPtr(energy), EnergyExact: floatPtr(exact),
+			Uncertainty: floatPtr(uncertainty), Delta: floatPtr(deltaMHa / 1000.0),
+			Claimable: claimable, Measured: true, Hardware: false,
+			Backend: "qiskit-aer-simulator", ResultVersion: version,
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "offline SQD energy folded as active-space computational evidence")
+
+	case "bio_align":
+		if !successTrue() {
+			return nil, false, "bio_align reported success=false"
+		}
+		var validation, evidenceClass, mode string
+		for key, dst := range map[string]*string{
+			"experimental_validation": &validation,
+			"evidence_class":          &evidenceClass,
+			"mode":                    &mode,
+		} {
+			if raw, ok := present(key); ok {
+				_ = json.Unmarshal(raw, dst)
+			}
+		}
+		var claimableBool bool
+		claimablePresent := false
+		if raw, ok := present("claimable"); ok {
+			if json.Unmarshal(raw, &claimableBool) == nil {
+				claimablePresent = true
+				if claimableBool {
+					return nil, false, "bio_align result claims claimable=true; refusing computational promotion"
+				}
+			}
+		}
+		if !claimablePresent || strings.TrimSpace(validation) != "not_assessed" ||
+			strings.TrimSpace(evidenceClass) != "computational_structure_alignment" {
+			return nil, false, "bio_align result is missing the computational-only evidence gate"
+		}
+		rawBest, ok := present("best")
+		if !ok {
+			return nil, false, "bio_align result carries no best hit"
+		}
+		var best map[string]any
+		if err := json.Unmarshal(rawBest, &best); err != nil || best == nil {
+			return nil, false, "bio_align best hit is undecodable"
+		}
+		var tm, rmsd float64
+		if raw, ok := best["tm_score"]; ok {
+			if v, ok := raw.(float64); ok {
+				tm = v
+			}
+		}
+		if raw, ok := best["rmsd"]; ok {
+			if v, ok := raw.(float64); ok {
+				rmsd = v
+			}
+		}
+		targetID, _ := best["target_id"].(string)
+		alignedFloat, _ := best["aligned_residues"].(float64)
+		aligned := int(alignedFloat)
+		if targetID == "" || aligned <= 0 {
+			return nil, false, "bio_align best hit is missing target_id or aligned_residues"
+		}
+		nb := ensureNotebook(&state)
+		nb.Sections = append(nb.Sections, fmt.Sprintf(
+			"Job %s (bio_align): computational structural %s best target=%s TM=%.4f RMSD=%.3f A aligned=%d; measured=false, claimable=false, not experimentally validated (Z-score not reported).",
+			shortID, mode, targetID, tm, rmsd, aligned))
+		appendCampaignExperiment(&state, CampaignExperiment{
+			JobID: jobID, Kind: jobType, Model: targetID,
+			BioAlignMode: mode, BestTarget: targetID,
+			TMScore: floatPtr(tm), RMSD: floatPtr(rmsd), AlignedResidues: aligned,
+			Backend: "kubona-bioalign-tmalign-style", Status: "computational",
+			Measured: false, Hardware: false, Claimable: false,
+		}, jobID)
+		trimMeasurementLines(&state)
+		return marshalReplan(&state, true, "BioAlign computational result folded without claim promotion")
 
 	case "qaoa_run", "qaoa_hardware":
 		if !successTrue() {

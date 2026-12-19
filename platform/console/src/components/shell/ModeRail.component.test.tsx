@@ -21,7 +21,9 @@ describe('ModeRail in a real browser (H-03)', () => {
     );
     const rail = screen.getByRole('complementary', { name: 'Primary modes' });
     expect(rail).toBeTruthy();
-    for (const name of ['Operations', 'Evidence', 'Agent', 'Arena']) {
+    expect(screen.getByTestId('dock-bio')).toBeTruthy();
+    expect(screen.getByTestId('dock-chemistry')).toBeTruthy();
+    for (const name of ['Operations', 'Evidence', 'Agent', 'Arena', 'Chemistry']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
     expect(screen.getByRole('button', { name: /Needs you.*3/i })).toBeTruthy();

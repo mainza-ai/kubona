@@ -59,8 +59,8 @@ var knownExperimentKinds = map[string]bool{
 	"vqe": true, "spin_chain": true, "geometry_optimization": true,
 	"vqe_repeats": true, "pes": true, "qaoa": true, "excited_state": true,
 	"reaction": true, "thermodynamic_limit": true, "conjecture": true,
-	"lattice_dynamics": true,
-	"mitigate":         true, "calibration": true, "anchor": true,
+	"lattice_dynamics": true, "bio_align": true,
+	"mitigate": true, "calibration": true, "anchor": true,
 	"literature": true, "scaling": true,
 }
 
@@ -100,7 +100,7 @@ func NormalizeKindExecutable(kind string) bool {
 	switch NormalizeKind(kind) {
 	case "vqe", "spin_chain", "geometry_optimization", "vqe_repeats", "pes",
 		"qaoa", "excited_state", "reaction", "thermodynamic_limit",
-		"conjecture", "lattice_dynamics":
+		"conjecture", "lattice_dynamics", "bio_align":
 		return true
 	}
 	return false
@@ -136,7 +136,7 @@ Rules:
 - A hypothesis is a probe, never a claim. Do not say "we proved", "we discovered", or "this demonstrates".
 - "statement" names the mechanism or explanation under test.
 - "falsifier" names an observable outcome that would refute it. It must be checkable, not a restatement.
-- "experiment_kind" is one of: vqe, spin_chain, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, thermodynamic_limit, conjecture, lattice_dynamics, mitigate, calibration, anchor, literature, scaling.
+- "experiment_kind" is one of: vqe, spin_chain, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, thermodynamic_limit, conjecture, lattice_dynamics, bio_align, mitigate, calibration, anchor, literature, scaling.
 - "experiment_hint" is a concrete next run for the same platform.
 - Never assert novelty, citations, or measured values. Only use the facts supplied.
 - Return between 1 and ` + fmt.Sprint(count) + ` items.

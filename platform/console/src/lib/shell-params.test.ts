@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildShellSearch, isGalleryView, parseShellParams } from './shell-params';
+import { buildShellSearch, isGalleryView, parseShellParams, tabForSurface } from './shell-params';
 
 describe('Preview Gallery URL state', () => {
   it('parses a gallery widget view only on the gallery tab', () => {
@@ -28,6 +28,20 @@ describe('Preview Gallery URL state', () => {
     }
     expect(isGalleryView('pills')).toBe(false);
     expect(isGalleryView(null)).toBe(false);
+  });
+
+  it('parses the dedicated BioAlign surface and round-trips its search string', () => {
+    const parsed = parseShellParams('?surface=bio');
+    expect(parsed.surface).toBe('bio');
+    expect(buildShellSearch('bio', null)).toBe('?surface=bio');
+    expect(tabForSurface('bio', { proofsTab: 'manuscripts', meshTab: 'mesh', arenaView: 'workbench' })).toBeNull();
+  });
+
+  it('parses the dedicated Chemistry Studio surface and round-trips its search string', () => {
+    const parsed = parseShellParams('?surface=chemistry');
+    expect(parsed.surface).toBe('chemistry');
+    expect(buildShellSearch('chemistry', null)).toBe('?surface=chemistry');
+    expect(tabForSurface('chemistry', { proofsTab: 'manuscripts', meshTab: 'mesh', arenaView: 'workbench' })).toBeNull();
   });
 
   it('redirects legacy recorder/manifold surfaces to their tabs (G-02)', () => {

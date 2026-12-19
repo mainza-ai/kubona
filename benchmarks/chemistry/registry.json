@@ -1,0 +1,107 @@
+{
+  "schema": "kubona.chemistry.benchmark-registry/v1",
+  "date": "2026-12-18",
+  "notes": "Tier-0 pinning entries for classical reference checks; reference energies computed with the pinned PySCF 2.15.1 / STO-3G set. Negative controls assert fail-closed refusal, not an energy.",
+  "entries": [
+    {
+      "id": "h2_sto3g_classical",
+      "tier": 0,
+      "kind": "classical_challenger",
+      "runtime_seconds_estimate": 0.5,
+      "license": "CC0-1.0 (Kubona-authored test case)",
+      "source": "Kubona C1.2 challenger regression",
+      "problem": {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {
+          "formula": "H2", "charge": 0, "spin": 0,
+          "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.7414", "units": "angstrom"}
+        },
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+        "methods": ["rhf", "mp2", "ccsd", "ccsd(t)", "fci"]
+      },
+      "reference": {
+        "rhf": {"energy_hartree": -1.1166843871, "tolerance_hartree": 1e-6, "energy_kind": "mean_field_variational"},
+        "fci": {"energy_hartree": -1.1372701747, "tolerance_hartree": 1e-6, "energy_kind": "exact_in_basis"},
+        "ccsd": {"energy_hartree": -1.1372703406, "tolerance_hartree": 1e-5, "energy_kind": "correlated_nonvariational"}
+      }
+    },
+    {
+      "id": "oh_sto3g_open_shell",
+      "tier": 0,
+      "kind": "classical_challenger",
+      "runtime_seconds_estimate": 0.7,
+      "license": "CC0-1.0 (Kubona-authored test case)",
+      "source": "Kubona C1.9 open-shell challenger regression",
+      "problem": {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {
+          "formula": "OH", "charge": 0, "spin": 1,
+          "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97", "units": "angstrom"}
+        },
+        "method": {"driver": "rohf", "basis": "sto-3g"},
+        "methods": ["rohf", "uhf", "mp2"]
+      },
+      "reference": {
+        "rohf": {"energy_hartree": -74.3615619579, "tolerance_hartree": 1e-6, "energy_kind": "mean_field_variational"},
+        "uhf": {"energy_hartree": -74.3626691948, "tolerance_hartree": 1e-6, "energy_kind": "mean_field_variational"},
+        "mp2": {"energy_hartree": -74.3781376473, "tolerance_hartree": 1e-5, "energy_kind": "correlated_nonvariational"}
+      }
+    },
+    {
+      "id": "n2_casci_4_4",
+      "tier": 1,
+      "kind": "classical_challenger",
+      "runtime_seconds_estimate": 0.5,
+      "license": "CC0-1.0 (Kubona-authored test case)",
+      "source": "Kubona C1.2 active-space challenger regression",
+      "problem": {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {
+          "formula": "N2", "charge": 0, "spin": 0,
+          "geometry": {"format": "atom", "data": "N 0 0 0; N 0 0 1.1", "units": "angstrom"}
+        },
+        "method": {"driver": "casci", "basis": "sto-3g"},
+        "methods": ["casci"], "ncas": 4, "nelecas": 4
+      },
+      "reference": {
+        "casci": {"energy_hartree": -107.5365938644, "tolerance_hartree": 1e-5, "energy_kind": "variational_upper_bound"}
+      }
+    },
+    {
+      "id": "negative_unsupported_basis_refused",
+      "tier": 0,
+      "kind": "negative_control",
+      "negative_control": true,
+      "runtime_seconds_estimate": 0.05,
+      "license": "CC0-1.0 (Kubona-authored test case)",
+      "source": "Kubona C0.5 refusal taxonomy",
+      "problem": {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.74"}},
+        "method": {"driver": "rhf", "basis": "not-a-basis"}
+      },
+      "expected_refusal": {"error_code": "unsupported_basis"}
+    },
+    {
+      "id": "negative_protocol_change_unapproved",
+      "tier": 0,
+      "kind": "negative_control",
+      "negative_control": true,
+      "runtime_seconds_estimate": 0.05,
+      "license": "CC0-1.0 (Kubona-authored test case)",
+      "source": "Kubona C1.5 active-space protocol consistency",
+      "problem": {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "H2", "charge": 0, "spin": 0,
+                   "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.74"}},
+        "method": {"driver": "rhf", "basis": "sto-3g"},
+        "points": [
+          {"active_space_policy_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+          {"active_space_policy_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+        ]
+      },
+      "expected_refusal": {"error_code": "protocol_diff_unapproved"}
+    }
+  ]
+}

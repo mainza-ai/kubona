@@ -18,7 +18,12 @@ def test_single_reference_routes_to_classical_dft():
     result = QuantumTriageEngine.triage(water)
     assert result["target"] == TriageTarget.CLASSICAL_DFT_HPC.value
     assert not result["requires_qpu"]
-    assert "PySCF_DFT_B3LYP" in result["algorithm_recommendation"]
+    assert "PySCF_DFT_candidate" in result["algorithm_recommendation"]
+    assert result["advisory_only"] is True
+    assert result["dispatch_authorized"] is False
+    assert result["heuristic_classification"] == "single_reference_hint"
+    assert "estimated_credits" not in result
+    assert "complexity_regime" not in result
 
 
 def test_small_multireference_routes_to_classical_dmrg():
@@ -36,7 +41,10 @@ def test_small_multireference_routes_to_classical_dmrg():
     assert result["target"] == TriageTarget.CLASSICAL_DMRG_TENSOR.value
     assert not result["requires_qpu"]
     assert result["family_id"] == 265
-    assert "Classical_DMRG_Tensor_Network" in result["algorithm_recommendation"]
+    assert "Classical_Tensor_Network_candidate" in result["algorithm_recommendation"]
+    assert result["advisory_only"] is True
+    assert result["dispatch_authorized"] is False
+    assert "estimated_credits" not in result
 
 
 def test_large_multireference_routes_to_qpu():
@@ -54,8 +62,12 @@ def test_large_multireference_routes_to_qpu():
     assert result["target"] == TriageTarget.FEDERATED_QUANTUM_QPU.value
     assert result["requires_qpu"]
     assert result["family_id"] == 278
-    assert "Quantum_Krylov_Subspace_Diagonalization" in result["algorithm_recommendation"]
-    assert result["complexity_regime"] == "QMA_Hard_Family_275"
+    assert "Quantum_Subspace_Diagonalization_candidate" in result["algorithm_recommendation"]
+    assert result["heuristic_classification"] == "large_multireference_active_space_hint"
+    assert result["advisory_only"] is True
+    assert result["dispatch_authorized"] is False
+    assert "estimated_credits" not in result
+    assert "QMA_Hard" not in str(result)
     assert "receipt_hash" in result
     assert len(result["receipt_hash"]) == 64
 
@@ -76,6 +88,8 @@ def test_small_gap_and_high_radical_index_routes_to_dmrg():
     result = QuantumTriageEngine.triage(polyene)
     assert result["target"] == TriageTarget.CLASSICAL_DMRG_TENSOR.value
     assert not result["requires_qpu"]
+    assert result["advisory_only"] is True
+    assert result["dispatch_authorized"] is False
     assert "receipt_hash" in result
     assert len(result["receipt_hash"]) == 64
 

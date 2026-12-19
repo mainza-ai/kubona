@@ -1491,6 +1491,7 @@ func TestExperimentResultVersionGate(t *testing.T) {
 	}{
 		{"spin_chain", `{"success":true,"result_version":"experiment-result-v1","kind":"spin_chain","energy":-3.1,"energy_exact":-3.2}`},
 		{"conjecture_run", `{"success":true,"result_version":"experiment-result-v1","kind":"conjecture","candidate_count":1}`},
+		{"bio_align", `{"success":true,"result_version":"experiment-result-v1","kind":"bio_align","mode":"align","claimable":false,"measured":false,"hardware":false,"discovery_claim":false,"experimental_validation":"not_assessed","evidence_class":"computational_structure_alignment","hits":[{"tm_score":0.8,"rmsd":1.0,"aligned_residues":10}]}`},
 	} {
 		if err := validateExperimentResultVersion(tc.jobType, []byte(`{"success":true}`)); err == nil {
 			t.Fatalf("untyped %s result must be refused", tc.jobType)

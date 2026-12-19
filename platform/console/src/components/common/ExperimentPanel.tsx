@@ -5,8 +5,8 @@ import { Play } from 'lucide-react';
 import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
 import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
 import { asRecord } from '@/lib/guards';
-import { formatDecimal } from '@/lib/format-science';
-import { Checkbox, Field, Select } from '@/components/ui/Forms';
+import { formatDecimal, formatPercent } from '@/lib/format-science';
+import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
 import { Badge } from '@/components/ui/Badge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
@@ -32,7 +32,29 @@ type Kind =
   | 'qec_memory_sim'
   | 'qec_campaign_b'
   | 'qec_campaign_a'
-  | 'qec_magic_state_search';
+  | 'qec_magic_state_search'
+  | 'bio_align'
+  | 'classical_challenger'
+  | 'chemistry_active_space'
+  | 'periodic_band_gap'
+  | 'sqd_offline';
+
+const CHEMISTRY_KINDS = new Set<Kind>(['classical_challenger', 'chemistry_active_space', 'periodic_band_gap', 'sqd_offline']);
+
+function exampleBioPdb(chain = 'A', phase = 0): string {
+  const lines: string[] = [];
+  const rounded = (value: number): string => String(Math.round(value * 1000) / 1000);
+  for (let i = 0; i < 12; i += 1) {
+    const angle = ((i + phase) * 100 * Math.PI) / 180;
+    const x = rounded(2.3 * Math.cos(angle));
+    const y = rounded(2.3 * Math.sin(angle));
+    const z = rounded(1.5 * i);
+    const resname = ['ALA', 'GLY', 'SER', 'LEU', 'VAL', 'GLU'][i % 6];
+    lines.push(`ATOM  ${String(i + 1).padStart(5)}  CA  ${resname} ${chain}${String(i + 1).padStart(4)}    ${x.padStart(8)}${y.padStart(8)}${z.padStart(8)}  1.00${`${20 + i}.00`.padStart(6)}           C`);
+  }
+  lines.push('END');
+  return lines.join('\n');
+}
 
 type QecPreset =
   | 'bb_72'
@@ -51,6 +73,11 @@ const NON_VARIATIONAL_KINDS: ReadonlySet<Kind> = new Set<Kind>([
   'conjecture',
   'thermodynamic_limit',
   'lattice_dynamics',
+  'bio_align',
+  'classical_challenger',
+  'chemistry_active_space',
+  'periodic_band_gap',
+  'sqd_offline',
   'qec_code_eval',
   'qec_distance',
   'qec_memory_sim',
@@ -107,6 +134,13 @@ export function ExperimentPanel({
   const [customLabel, setCustomLabel] = useState('');
   const [ncas, setNcas] = useState('2');
   const [nelecas, setNelecas] = useState('2');
+  const [chemBasis, setChemBasis] = useState('sto-3g');
+  const [chemCharge, setChemCharge] = useState('0');
+  const [chemSpin, setChemSpin] = useState('0');
+  const [chemPeriodicSites, setChemPeriodicSites] = useState('4');
+  const [chemPeriodicOnsite, setChemPeriodicOnsite] = useState('2');
+  const [chemPeriodicElectrons, setChemPeriodicElectrons] = useState('4');
+  const [chemSubspaceMethod, setChemSubspaceMethod] = useState<'score' | 'ext' | 'trim'>('score');
   const [bond, setBond] = useState(() => {
     const raw = (campaignTarget || '').toUpperCase();
     if (raw.includes('LIH')) return '1.5957';
@@ -137,6 +171,11 @@ export function ExperimentPanel({
   const [productDistance, setProductDistance] = useState('10');
   const [conjValues, setConjValues] = useState('1, 1, 2, 3, 5, 8, 13, 21, 34');
   const [holdout, setHoldout] = useState('2');
+  const [bioMode, setBioMode] = useState<'align' | 'search'>('align');
+  const [bioQuery, setBioQuery] = useState(() => exampleBioPdb('A'));
+  const [bioTarget, setBioTarget] = useState(() => exampleBioPdb('B'));
+  const [bioTargets, setBioTargets] = useState(() => JSON.stringify([{ id: 'target-1', data: exampleBioPdb('B'), format: 'pdb' }]));
+  const [bioMask, setBioMask] = useState(true);
   const [repeats, setRepeats] = useState('3');
   const [latticeRows, setLatticeRows] = useState('2');
   const [latticeCols, setLatticeCols] = useState('2');
@@ -294,6 +333,62 @@ export function ExperimentPanel({
       spec.holdout = Number(holdout);
       spec.max_order = 6;
       spec.max_degree = 6;
+    } else if (kind === 'bio_align') {
+      spec.mode = bioMode;
+      spec.mask_low_confidence = bioMask;
+      spec.query = { id: 'query', format: 'auto', data: bioQuery };
+      if (bioMode === 'search') {
+        try {
+          const parsed = JSON.parse(bioTargets) as unknown;
+          if (!Array.isArray(parsed) || parsed.length === 0) {
+            setError('BioAlign search targets must be a non-empty JSON array of structure objects');
+            setBusy(false);
+            return;
+          }
+          spec.targets = parsed;
+        } catch {
+          setError('BioAlign search targets are not valid JSON');
+          setBusy(false);
+          return;
+        }
+      } else {
+        spec.target = { id: 'target', format: 'auto', data: bioTarget };
+      }
+    } else if (kind === 'periodic_band_gap') {
+      spec.model = 'hubbard_1d';
+      spec.sites = Number(chemPeriodicSites);
+      spec.onsite = Number(chemPeriodicOnsite);
+      spec.electrons = Number(chemPeriodicElectrons);
+      spec.boundary = 'open';
+      spec.hopping = 1.0;
+    } else if (CHEMISTRY_KINDS.has(kind)) {
+      const atomText = customAtom.trim();
+      if (!atomText || !atomText.includes(';')) {
+        setError('Chemistry kinds require an explicit PySCF atom geometry (e.g. H 0 0 0; H 0 0 0.7414)');
+        setBusy(false);
+        return;
+      }
+      const formula = customLabel.trim() || undefined;
+      spec.schema = 'kubona.chemistry.problem/v1';
+      spec.system = {
+        ...(formula ? { formula } : {}),
+        charge: Number(chemCharge),
+        spin: Number(chemSpin),
+        geometry: { format: 'atom', data: atomText, units: 'angstrom' },
+      };
+      spec.method = {
+        driver: kind === 'classical_challenger' ? 'rhf' : 'vqe',
+        basis: chemBasis,
+        active_space: { ncas: Number(ncas), nelecas: Number(nelecas), selection_method: 'manual', orbitals: 'canonical' },
+      };
+      if (kind === 'classical_challenger') spec.methods = ['rhf', 'mp2', 'fci'];
+      if (kind === 'sqd_offline') {
+        spec.shots = Math.max(128, Number(shots));
+        spec.max_iterations = Math.min(500, Math.max(1, Number(iterations)));
+        spec.sqd_iterations = 3;
+        spec.max_subspace_dim = 64;
+        spec.subspace_method = chemSubspaceMethod;
+      }
     } else if (kind === 'qec_code_eval' || kind === 'qec_distance') {
       if (qecPreset === 'surface_d3' || qecPreset === 'surface_d5' || qecPreset === 'surface_d7') {
         spec.family = 'rotated_surface';
@@ -447,7 +542,7 @@ export function ExperimentPanel({
     <div className="rounded-card border border-border-strong bg-surface p-4 space-y-3 text-text" aria-label="Experiment launcher">
       <div>
         <span className="text-label font-semibold text-text">Real experiment launcher</span>
-        <p className="text-[12px] text-muted">Submits a ledger-bound VQE/PES/QAOA/spin-chain/conjecture job. The result below is read from the job record; no client-side simulation.</p>
+        <p className="text-[12px] text-muted">Submits a ledger-bound VQE/PES/QAOA/spin-chain/conjecture/BioAlign job. Results are read from the job record; BioAlign is computational evidence only (never claimable); no client-side simulation.</p>
       </div>
       <div className="grid grid-cols-2 gap-2 text-[12px]">
         <label className="space-y-1">Kind
@@ -469,7 +564,11 @@ export function ExperimentPanel({
             <option value="lattice_dynamics">2D TFIM quench dynamics</option>
             <option value="excited_state">Excited state (H2/LiH/BeH2/H2O)</option>
             <option value="reaction">Reaction energy (H2/LiH/BeH2/H2O)</option>
-            <option value="spin_chain">Spin chain</option><option value="thermodynamic_limit">DMRG / thermodynamic limit</option><option value="conjecture">Math conjecture</option>
+            <option value="spin_chain">Spin chain</option><option value="thermodynamic_limit">DMRG / thermodynamic limit</option><option value="conjecture">Math conjecture</option><option value="bio_align">BioAlign protein structure (PDB/mmCIF)</option>
+            <option value="classical_challenger">Chemistry · classical challenger ladder</option>
+            <option value="chemistry_active_space">Chemistry · deterministic active-space workbench</option>
+            <option value="periodic_band_gap">Chemistry · periodic toy-model band gap</option>
+            <option value="sqd_offline">Chemistry · offline SQD (UCCSD + S-CORE/Ext/Trim)</option>
             <option value="qec_code_eval">QEC code eval (BB / CSS / Q1 families)</option>
             <option value="qec_distance">QEC exact distance (HiGHS MILP + DRAT)</option>
             <option value="qec_memory_sim">QEC memory simulation (Stim / Heron-r2 / Biased)</option>
@@ -762,8 +861,92 @@ export function ExperimentPanel({
               <input aria-label="Holdout terms" value={holdout} onChange={(e) => setHoldout(e.target.value)} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
             </label>
           </>
+        ) : kind === 'bio_align' ? (
+          <>
+            <Select
+              label="BioAlign mode"
+              value={bioMode}
+              onChange={(e) => setBioMode(e.target.value as 'align' | 'search')}
+              options={[
+                { value: 'align', label: 'Align query vs one target' },
+                { value: 'search', label: 'Search query vs target list' },
+              ]}
+            />
+            <Checkbox
+              className="col-span-2"
+              label="Mask low-confidence pLDDT stretches on predicted models (Viterbi heuristic)"
+              checked={bioMask}
+              onChange={(e) => setBioMask(e.target.checked)}
+            />
+            <TextArea
+              label="Query structure (PDB or mmCIF)"
+              className="col-span-2"
+              value={bioQuery}
+              onChange={(e) => setBioQuery(e.target.value)}
+              rows={3}
+              spellCheck={false}
+            />
+            {bioMode === 'align' ? (
+              <TextArea
+                label="Target structure (PDB or mmCIF)"
+                className="col-span-2"
+                value={bioTarget}
+                onChange={(e) => setBioTarget(e.target.value)}
+                rows={3}
+                spellCheck={false}
+              />
+            ) : (
+              <TextArea
+                label="Targets JSON array"
+                className="col-span-2"
+                value={bioTargets}
+                onChange={(e) => setBioTargets(e.target.value)}
+                rows={3}
+                spellCheck={false}
+              />
+            )}
+            <p className="col-span-2 text-caption text-muted">
+              C-alpha structural alignment (TM-align-style TM-score/RMSD). Computational evidence only: results are always claimable=false and not experimentally validated; no Z-score is claimed.
+            </p>
+          </>
         ) : kind === 'qaoa' ? (
           <p className="col-span-2 text-caption text-muted">8-node, 12-edge 3-regular MaxCut benchmark graph (exact classical optimum = 10).</p>
+        ) : kind === 'periodic_band_gap' ? (
+          <>
+            <Field label="Hubbard sites (2..6)" value={chemPeriodicSites} onChange={(e) => setChemPeriodicSites(e.target.value)} />
+            <Field label="Onsite U (>=0)" value={chemPeriodicOnsite} onChange={(e) => setChemPeriodicOnsite(e.target.value)} />
+            <Field label="Electrons" value={chemPeriodicElectrons} onChange={(e) => setChemPeriodicElectrons(e.target.value)} />
+            <p className="col-span-2 text-caption text-muted">1D extended Hubbard/tight-binding exact diagonalization toy model; explicitly not plane-wave DFT.</p>
+          </>
+        ) : CHEMISTRY_KINDS.has(kind) ? (
+          <>
+            <div className="col-span-2">
+              <Field label="Formula label (optional)" aria-label="Custom molecule label" value={customLabel} onChange={(e) => setCustomLabel(e.target.value)} />
+            </div>
+            <label className="col-span-2 space-y-1">PySCF atom geometry
+              <textarea aria-label="Custom atom geometry" value={customAtom} onChange={(e) => setCustomAtom(e.target.value)} rows={2} className="w-full rounded-chip bg-field border border-border px-2 py-1 text-text" />
+            </label>
+            <Select label="Basis" value={chemBasis} onChange={(e) => setChemBasis(e.target.value)} options={[
+              { value: 'sto-3g', label: 'sto-3g' }, { value: '3-21g', label: '3-21g' }, { value: '6-31g', label: '6-31g' },
+              { value: '6-31g*', label: '6-31g*' }, { value: '6-31+g*', label: '6-31+g*' },
+              { value: 'cc-pvdz', label: 'cc-pvdz' }, { value: 'cc-pvtz', label: 'cc-pvtz' }, { value: 'def2-svp', label: 'def2-svp' },
+            ]} />
+            <Field label="Charge (-2..2)" value={chemCharge} onChange={(e) => setChemCharge(e.target.value)} />
+            <Field label="Spin 2S (0..4)" value={chemSpin} onChange={(e) => setChemSpin(e.target.value)} />
+            <Field label="Active orbitals (ncas)" value={ncas} onChange={(e) => setNcas(e.target.value)} />
+            <Field label="Active electrons (nelecas)" value={nelecas} onChange={(e) => setNelecas(e.target.value)} />
+            {kind === 'sqd_offline' && (
+              <Select label="SQD subspace method" value={chemSubspaceMethod} onChange={(e) => setChemSubspaceMethod(e.target.value as typeof chemSubspaceMethod)} options={[
+                { value: 'score', label: 'S-CORE score (multi-batch)' },
+                { value: 'ext', label: 'ExtSQD coupling expansion' },
+                { value: 'trim', label: 'TrimSQD CI-weight pruning' },
+              ]} />
+            )}
+            <Field label="Shots" value={shots} onChange={(e) => setShots(e.target.value)} />
+            <p className="col-span-2 text-caption text-muted">
+              Canonical ChemistryProblem v1; ancestry/provenance hashes are computed by the bridge. Advisory/classical/offline results are claimable=false; no client-side simulation.
+            </p>
+          </>
         ) : (
           <>
             <label className="space-y-1">Molecule
@@ -978,6 +1161,32 @@ export function ExperimentPanel({
               {candidates.slice(0, 2).map((c, i) => <div key={i}>{c.law}{c.status ? ` [${c.status}]` : ''}</div>)}
             </div>
           )}
+          {statusLabel === 'COMPLETED' && jobKind === 'bio_align' && result != null && (() => {
+            const best = result.best && typeof result.best === 'object' ? result.best as Record<string, unknown> : null;
+            const hits = Array.isArray(result.hits) ? result.hits as Array<Record<string, unknown>> : [];
+            if (!best) return <div>BioAlign {String(result.mode ?? 'align')} · no hit recorded · computational only</div>;
+            const tm = typeof best.tm_score === 'number' ? best.tm_score : null;
+            const rmsd = typeof best.rmsd === 'number' ? best.rmsd : null;
+            const aligned = typeof best.aligned_residues === 'number' ? best.aligned_residues : null;
+            const identity = typeof best.sequence_identity === 'number' ? best.sequence_identity : null;
+            const cover = typeof best.coverage === 'number' ? best.coverage : null;
+            return (
+              <div className="space-y-0.5">
+                <div>
+                  BioAlign {String(result.mode ?? 'align')} · best target {String(best.target_id ?? '—')}
+                  {tm != null ? ` · TM-score ${formatDecimal(tm, 4)}` : ''}
+                  {rmsd != null ? ` · RMSD ${formatDecimal(rmsd, 3)} Å` : ''}
+                  {aligned != null ? ` · ${aligned} aligned` : ''}
+                  {identity != null ? ` · identity ${formatPercent(identity, 1)}` : ''}
+                  {cover != null ? ` · cover ${formatPercent(cover, 1)}` : ''}
+                </div>
+                <div>Computational structural similarity only; not an experimental discovery · {String(result.experimental_validation ?? 'not_assessed')} · {result.claimable === true ? 'CLAIMABLE' : 'claimable=false'} · Z-score not reported</div>
+                {hits.length > 1 && (
+                  <div>{hits.slice(0, 3).map((h, i) => `${i + 1}. ${String(h.target_id ?? '?')} TM ${typeof h.tm_score === 'number' ? formatDecimal(h.tm_score, 3) : '—'}`).join(' · ')}</div>
+                )}
+              </div>
+            );
+          })()}
           {statusLabel === 'COMPLETED' && jobKind === 'geometry_optimization' && (result?.optimized_bond_distance != null || Array.isArray(result?.optimized_geometry)) && (() => {
             const geometry = Array.isArray(result?.optimized_geometry) ? result.optimized_geometry : [];
             const relaxation = result?.relaxation && typeof result.relaxation === 'object' ? result.relaxation as Record<string, unknown> : null;
@@ -1124,8 +1333,35 @@ export function ExperimentPanel({
               </div>
             );
           })()}
-          {statusLabel === 'COMPLETED' && !['spin_chain', 'excited_state', 'reaction', 'conjecture', 'geometry_optimization', 'vqe_repeats', 'lattice_dynamics', 'qec_code_eval', 'qec_distance', 'qec_memory_sim', 'qec_campaign_b', 'qec_campaign_a', 'qec_magic_state_search'].includes(jobKind) && energy != null && <div>{jobKind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
+          {statusLabel === 'COMPLETED' && !['spin_chain', 'excited_state', 'reaction', 'conjecture', 'bio_align', 'geometry_optimization', 'vqe_repeats', 'lattice_dynamics', 'qec_code_eval', 'qec_distance', 'qec_memory_sim', 'qec_campaign_b', 'qec_campaign_a', 'qec_magic_state_search', 'classical_challenger', 'chemistry_active_space', 'periodic_band_gap', 'sqd_offline'].includes(jobKind) && energy != null && <div>{jobKind === 'qaoa' ? `MaxCut ${energy.toFixed(4)}` : `${energy.toFixed(6)} Ha${uncertainty != null ? ` ± ${(uncertainty * 1000).toFixed(3)} mHa` : ''}${delta != null ? ` · Δ ${delta.toFixed(3)} mHa` : ''}`}</div>}
           {statusLabel === 'COMPLETED' && cut != null && <div>classical optimum {cut}</div>}
+          {statusLabel === 'COMPLETED' && result != null && jobKind === 'classical_challenger' && (
+            <div className="space-y-0.5">
+              <div>primary {String(result.primary_method ?? '—')} · {typeof result.primary_energy_hartree === 'number' ? `${result.primary_energy_hartree.toFixed(6)} Ha` : '—'} · {Array.isArray(result.methods) ? `${result.methods.length} methods requested` : ''}</div>
+              <div className="text-caption text-muted">classical evidence only · claimable=false</div>
+            </div>
+          )}
+          {statusLabel === 'COMPLETED' && result != null && jobKind === 'chemistry_active_space' && (() => {
+            const rec = asRecord(result.recommended);
+            return (
+              <div className="space-y-0.5">
+                <div>candidate {String(rec.selection_method ?? '—')} · CAS({String(rec.nelecas ?? '?')},{String(rec.ncas ?? '?')})</div>
+                <div className="text-caption text-muted break-all">policy hash {String(result.active_space_policy_hash ?? '—')} · advisory only, not auto-applied</div>
+              </div>
+            );
+          })()}
+          {statusLabel === 'COMPLETED' && result != null && jobKind === 'periodic_band_gap' && (
+            <div className="space-y-0.5">
+              <div>{String(result.model ?? 'model')} · sites {String(result.sites ?? '?')} · charge gap {typeof result.interacting_charge_gap_hartree === 'number' ? `${result.interacting_charge_gap_hartree.toFixed(6)} Ha` : '—'}</div>
+              <div className="text-caption text-muted">exact diagonalization toy model · not DFT · claimable=false</div>
+            </div>
+          )}
+          {statusLabel === 'COMPLETED' && result != null && jobKind === 'sqd_offline' && (
+            <div className="space-y-0.5">
+              <div>offline SQD {typeof result.energy === 'number' ? `${result.energy.toFixed(6)} Ha` : '—'} vs active-space CASCI {typeof result.active_space_fci_energy === 'number' ? `${result.active_space_fci_energy.toFixed(6)} Ha` : '—'} · {String(result.subspace_method ?? 'score')}</div>
+              <div className="text-caption text-muted">simulator only · claimable={String(Boolean(result.claimable))}</div>
+            </div>
+          )}
           {statusLabel === 'FAILED' && <div className="text-danger-ink">failed — see job record</div>}
         </div>
         );

@@ -1,0 +1,169 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func chemAuthReq(method, path, body string) *http.Request {
+	var r *http.Request
+	if body == "" {
+		r = httptest.NewRequest(method, path, nil)
+	} else {
+		r = httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		r.Header.Set("Content-Type", "application/json")
+	}
+	r.Header.Set("Authorization", "Bearer chem-test-token")
+	return r
+}
+
+func TestChemistryExportBundleArtifactCostProtocolRoutes(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+
+	// Anonymous access must be refused before bridge dispatch.
+	anon := httptest.NewRequest(http.MethodPost, "/api/chemistry/export", strings.NewReader(`{}`))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, anon)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous export must 401, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Export: forwards internal kind + problem and returns export JSON.
+	fake.runJSON = `{"success":true,"kind":"chemistry_export","format":"qcschema","content":"{}","content_sha256":"` + strings.Repeat("a", 64) + `"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/export",
+		`{"format":"qcschema","problem":{"schema":"kubona.chemistry.problem/v1"}}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("export must 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(fake.lastSpec, `"kind":"chemistry_export"`) || !strings.Contains(fake.lastSpec, `"format":"qcschema"`) {
+		t.Fatalf("bridge did not receive the internal export spec: %s", fake.lastSpec)
+	}
+	// Refusal code mapping: artifact_corrupt -> 409.
+	fake.runJSON = `{"success":false,"error_code":"artifact_corrupt","error":"tampered"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/export", `{"problem":{}}`))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("artifact_corrupt must map to 409, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Artifact retrieval decodes base64 and validates digest.
+	sha := strings.Repeat("b", 64)
+	payload := []byte{0x00, 0x01, 0x02, 'o', 'k'}
+	fake.runJSON = `{"success":true,"kind":"chemistry_artifact_get","sha256":"` + sha + `","content_b64":"` + base64.StdEncoding.EncodeToString(payload) + `"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodGet, "/api/chemistry/artifacts/"+sha, ""))
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), payload) {
+		t.Fatalf("artifact bytes mismatch: code=%d body=%q", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-Kubona-Artifact-Sha256") != sha {
+		t.Fatalf("artifact digest header missing: %q", w.Header().Get("X-Kubona-Artifact-Sha256"))
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodGet, "/api/chemistry/artifacts/not-a-digest", ""))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid digest must 400, got %d", w.Code)
+	}
+	fake.runJSON = `{"success":false,"error_code":"artifact_missing","error":"gone"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodGet, "/api/chemistry/artifacts/"+sha, ""))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("missing artifact must 404, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Bundle requires manifest or result.
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/bundle", `{}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty bundle must 400, got %d", w.Code)
+	}
+	fake.runJSON = `{"success":true,"kind":"chemistry_artifact_bundle","verified":true,"entry_count":1,"artifacts":[]}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/bundle", `{"manifest":[{"sha256":"abc"}]}`))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"verified":true`) {
+		t.Fatalf("bundle must 200: %d %s", w.Code, w.Body.String())
+	}
+
+	// Cost requires inputs and forwards them.
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/cost", `{"classical_cpu_seconds":1}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("incomplete cost request must 400, got %d", w.Code)
+	}
+	fake.runJSON = `{"success":true,"kind":"chemistry_cost","estimated":true}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/cost",
+		`{"classical_cpu_seconds":3600,"qpu_shots":100,"qpu_seconds_per_shot":0.001}`))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"kind":"chemistry_cost"`) {
+		t.Fatalf("cost must 200: %d %s", w.Code, w.Body.String())
+	}
+
+	// Protocol check returns 200 with ok=false envelope for an unapproved diff.
+	fake.runJSON = `{"ok":false,"consistent":false,"allowed":false,"error_code":"protocol_diff_unapproved","protocol_diff":{"requires_approval":true}}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/protocol-check",
+		`{"points":[{"active_space_policy_hash":"`+strings.Repeat("c", 64)+`"}]}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("protocol check envelope must 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["ok"] != false || out["error_code"] != "protocol_diff_unapproved" {
+		t.Fatalf("protocol refusal envelope not preserved: %s", w.Body.String())
+	}
+}
+
+func TestChemistryOperationRoutesForwardInternalKinds(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+	cases := []struct {
+		path string
+		body string
+		kind string
+	}{
+		{"/api/chemistry/qse", `{"system":{},"method":{},"n_roots":2}`, "chemistry_qse"},
+		{"/api/chemistry/embedding", `{"system":{},"method":{},"fragment_atoms":[0]}`, "chemistry_embedding"},
+		{"/api/chemistry/vibrational", `{"system":{},"method":{}}`, "chemistry_vibrational"},
+		{"/api/chemistry/chem-bio", `{"structure":"x","ligand_smiles":"CCO"}`, "chemistry_chem_bio"},
+		{"/api/chemistry/mlip-screen", `{"train_graphs":[{"id":"a"}],"train_energies":[-1.0]}`, "chemistry_mlip_screen"},
+		{"/api/chemistry/harness", `{"plan":{"schema":"kubona.chemistry.draft_plan/v1","stages":[]}}`, "chemistry_harness"},
+		{"/api/chemistry/qec", `{"code":"repetition","distance":3,"error_rate":0.02}`, "chemistry_qec"},
+		{"/api/chemistry/sqdrift", `{"pauli_coefficients":{"Z":1},"n_qubits":1}`, "chemistry_sqdrift"},
+	}
+	for _, tc := range cases {
+		fake.runJSON = `{"success":true,"kind":"` + tc.kind + `"}`
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, chemAuthReq(http.MethodPost, tc.path, tc.body))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s must 200, got %d: %s", tc.path, w.Code, w.Body.String())
+		}
+		if !strings.Contains(fake.lastSpec, `"kind":"`+tc.kind+`"`) {
+			t.Fatalf("%s did not forward internal kind %s: %s", tc.path, tc.kind, fake.lastSpec)
+		}
+	}
+	// Missing required fields refuse before bridge dispatch.
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/chem-bio", `{"ligand_smiles":"CCO"}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("chem-bio without structure must 400, got %d", w.Code)
+	}
+	// Anonymous access refused.
+	anon := httptest.NewRequest(http.MethodPost, "/api/chemistry/qse", strings.NewReader(`{}`))
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, anon)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous chemistry op must 401, got %d", w.Code)
+	}
+}

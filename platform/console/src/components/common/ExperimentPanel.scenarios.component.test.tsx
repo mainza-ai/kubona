@@ -26,6 +26,7 @@ const KINDS = [
   'qec_campaign_b',
   'qec_campaign_a',
   'qec_magic_state_search',
+  'bio_align',
 ];
 
 const RESULT_BY_KIND: Record<string, Record<string, unknown>> = {
@@ -46,6 +47,7 @@ const RESULT_BY_KIND: Record<string, Record<string, unknown>> = {
   qec_campaign_b: { best_code_name: 'bb18', n: 18, k: 4, d: 3, best_ler: 0.05 },
   qec_campaign_a: { best_code_name: 'bb18', n: 18, k: 4, d: 3, best_fom: 2, promoted: true },
   qec_magic_state_search: { code_name: 'rm15', n: 15, k: 1, d: 3, gamma: 2.4, verified: true },
+  bio_align: { mode: 'align', claimable: false, experimental_validation: 'not_assessed', evidence_class: 'computational_structure_alignment', best: { target_id: 'target', tm_score: 0.91, rmsd: 0.5, aligned_residues: 12, sequence_identity: 1, coverage: 1 }, hits: [{ target_id: 'target', tm_score: 0.91, rmsd: 0.5, aligned_residues: 12 }] },
 };
 
 function installFetch() {

@@ -26,7 +26,7 @@ code regardless of what this file claims.
   `kubona://skills` for this skill suite and `kubona://contracts/error-catalog`
   for exact error recovery.
 - Use **profiled MCP connections** (`?profile=science|read-only|governance|ops|world`)
-  to avoid context flooding across all 69 tools.
+  to avoid context flooding across all 85 tools.
 - Never touch live `~/.kubona` state during local experiments: override with
   `KUBONA_STATE_DIR=$(mktemp -d)`.
 - Never `cat` append-only ledgers (`ledger.jsonl`, `jobs.jsonl`); slice the
@@ -75,3 +75,4 @@ code regardless of what this file claims.
 - Provenance reads are tenant-scoped: `requester=None` sees public rows only. `platform/kubona/provenance/ledger.py:220`.
 - Research-kernel operations never execute, spend, or write the ledger — they are evidence primitives, not experiments. A measured claim still needs a job and its anchor. `platform/core/pkg/research/catalog.go`.
 - QEC experiment kinds (`qec_code_eval`, `qec_distance`, `qec_memory_sim`, `qec_campaign_a/b`, `qec_magic_state_search`) are ordinary experiment kinds on the local simulator; their evidence lands in `/api/qec/runs`.
+- `bio_align`: bounded inline PDB/mmCIF C-alpha alignment/search; always `claimable: false`, `experimental_validation: not_assessed` — not a confirmed discovery or Z-score homology.

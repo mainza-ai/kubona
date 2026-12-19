@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kubona.dev/contracts/chemistry-problem-v1.schema.json",
+  "title": "Kubona chemistry problem v1",
+  "description": "Canonical bounded problem/evidence input for molecular chemistry jobs. Provenance hashes are computed over deterministic JSON of the normalized object; periodic/cell inputs validate structurally but are refused by solvers in this phase.",
+  "type": "object",
+  "required": ["schema", "system", "method"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": { "const": "kubona.chemistry.problem/v1" },
+    "system": {
+      "type": "object",
+      "required": ["charge", "spin", "geometry"],
+      "additionalProperties": true,
+      "properties": {
+        "formula": { "type": ["string", "null"], "maxLength": 64 },
+        "charge": { "type": "integer", "minimum": -10, "maximum": 10 },
+        "spin": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "geometry": {
+          "type": "object",
+          "required": ["format", "data"],
+          "additionalProperties": true,
+          "properties": {
+            "format": { "type": "string", "enum": ["atom", "smiles", "xyz", "named"] },
+            "data": { "type": "string", "minLength": 1, "maxLength": 20000 },
+            "units": { "type": "string", "enum": ["angstrom", "a", "bohr"] },
+            "bond_distance_angstrom": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "periodic": {
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "properties": {
+            "cell": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": { "type": "number" }
+              }
+            },
+            "pbc": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "boolean" }
+            },
+            "kpoints": {}
+          }
+        }
+      }
+    },
+    "method": {
+      "type": "object",
+      "required": ["driver", "basis"],
+      "additionalProperties": true,
+      "properties": {
+        "driver": {
+          "type": "string",
+          "enum": ["rhf", "rohf", "uhf", "dft", "mp2", "ccsd", "ccsd(t)", "casci", "casscf", "fci", "vqe", "sqd", "qpe", "qse"]
+        },
+        "basis": {
+          "type": "string",
+          "enum": ["sto-3g", "3-21g", "6-31g", "6-31g*", "6-31+g*", "cc-pvdz", "cc-pvtz", "def2-svp"]
+        },
+        "functional": { "type": ["string", "null"] },
+        "solvent": {},
+        "relativity": {},
+        "active_space": {
+          "type": ["object", "null"],
+          "required": ["ncas", "nelecas"],
+          "additionalProperties": true,
+          "properties": {
+            "ncas": { "type": "integer", "minimum": 1, "maximum": 1000 },
+            "nelecas": { "type": "integer", "minimum": 1, "maximum": 2000 },
+            "selection_method": { "type": "string" },
+            "orbitals": { "type": "string" },
+            "rationale": { "type": "string", "maxLength": 1000 },
+            "candidates": { "type": "array", "items": { "type": "object" } }
+          }
+        },
+        "convergence": {},
+        "max_iterations": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "metadata": { "type": "object" },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sha256", "kind"],
+        "properties": {
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "kind": { "type": "string" },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "media_type": { "type": "string" }
+        }
+      }
+    }
+  }
+}

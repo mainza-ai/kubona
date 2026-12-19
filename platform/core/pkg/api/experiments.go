@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/chemistryproblem"
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/jobs"
 	"github.com/mainza-ai/kubona/core/pkg/rates"
@@ -66,9 +67,148 @@ func experimentJobType(kind string) (string, bool) {
 		return "qec_campaign_a", true
 	case "qec_magic_state_search":
 		return "qec_magic_state_search", true
+	case "bio_align":
+		return "bio_align", true
+	case "classical_challenger":
+		return "classical_challenger", true
+	case "chemistry_active_space":
+		return "chemistry_active_space", true
+	case "periodic_band_gap":
+		return "periodic_band_gap", true
+	case "sqd_offline":
+		return "sqd_offline", true
 	default:
 		return "", false
 	}
+}
+
+const (
+	maxBioAlignStructureBytes = 512 * 1024
+	maxBioAlignTotalBytes     = 2 * 1024 * 1024
+	maxBioAlignTargets        = 8
+)
+
+// validateBioAlignStructure checks one inline structure object synchronously
+// so an oversized or malformed bio_align request receives a 400 before a job
+// is queued (the bridge repeats the same bounds fail-closed).
+func validateBioAlignStructure(raw any, name string) (string, int, error) {
+	m, ok := raw.(map[string]any)
+	if !ok || m == nil {
+		return "", 0, fmt.Errorf("%s must be an object with data, format, and optional chain", name)
+	}
+	data, ok := m["data"].(string)
+	if !ok || strings.TrimSpace(data) == "" {
+		return "", 0, fmt.Errorf("%s.data must be non-empty PDB or mmCIF text", name)
+	}
+	n := len([]byte(data))
+	if n > maxBioAlignStructureBytes {
+		return "", 0, fmt.Errorf("%s.data is %d bytes; per-structure limit is %d bytes", name, n, maxBioAlignStructureBytes)
+	}
+	if fmtRaw, present := m["format"]; present {
+		fmtStr, ok := fmtRaw.(string)
+		if !ok {
+			return "", 0, fmt.Errorf("%s.format must be a string", name)
+		}
+		switch strings.ToLower(strings.TrimSpace(fmtStr)) {
+		case "", "auto", "pdb", "cif", "mmcif":
+		default:
+			return "", 0, fmt.Errorf("%s.format must be one of auto, pdb, cif, mmcif", name)
+		}
+	}
+	if chainRaw, present := m["chain"]; present && chainRaw != nil {
+		if _, ok := chainRaw.(string); !ok {
+			return "", 0, fmt.Errorf("%s.chain must be a string when provided", name)
+		}
+	}
+	if predRaw, present := m["predicted"]; present && predRaw != nil {
+		if _, ok := predRaw.(bool); !ok {
+			return "", 0, fmt.Errorf("%s.predicted must be a boolean when provided", name)
+		}
+	}
+	ident, identOK := m["id"].(string)
+	if rawID, present := m["id"]; present && rawID != nil {
+		if !identOK {
+			return "", 0, fmt.Errorf("%s.id must be a non-empty string", name)
+		}
+		if strings.TrimSpace(ident) == "" || len(strings.TrimSpace(ident)) > 128 {
+			return "", 0, fmt.Errorf("%s.id must be 1..128 characters", name)
+		}
+	}
+	return ident, n, nil
+}
+
+// validateBioAlignSpec mirrors the bridge's bounds for bio_align so malformed
+// or oversized structure payloads fail synchronously before dispatch.
+func validateBioAlignSpec(spec map[string]any) error {
+	mode := "align"
+	if rawMode, present := spec["mode"]; present && rawMode != nil {
+		m, ok := rawMode.(string)
+		if !ok {
+			return fmt.Errorf("bio_align mode must be 'align' or 'search'")
+		}
+		mode = strings.ToLower(strings.TrimSpace(m))
+		if mode != "align" && mode != "search" {
+			return fmt.Errorf("bio_align mode must be 'align' or 'search'")
+		}
+	}
+	for _, boolKey := range []string{"mask_low_confidence", "include_pairs"} {
+		if rawBool, present := spec[boolKey]; present && rawBool != nil {
+			if _, ok := rawBool.(bool); !ok {
+				return fmt.Errorf("bio_align %s must be a boolean", boolKey)
+			}
+		}
+	}
+	if rawTopK, present := spec["top_k"]; present && rawTopK != nil {
+		f, ok := rawTopK.(float64)
+		if !ok || f != float64(int(f)) || f < 1 || f > 50 {
+			return fmt.Errorf("bio_align top_k must be an integer in [1, 50]")
+		}
+	}
+	queryID, queryBytes, err := validateBioAlignStructure(spec["query"], "query")
+	if err != nil {
+		return err
+	}
+	totalBytes := queryBytes
+	ids := map[string]bool{}
+	if queryID != "" {
+		ids[queryID] = true
+	}
+	var targets []any
+	if rawTargets, present := spec["targets"]; present && rawTargets != nil {
+		list, ok := rawTargets.([]any)
+		if !ok {
+			return fmt.Errorf("bio_align targets must be a list of structure objects")
+		}
+		targets = list
+	} else if rawTarget, present := spec["target"]; present && rawTarget != nil {
+		targets = []any{rawTarget}
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("bio_align requires target (align) or non-empty targets (search)")
+	}
+	if len(targets) > maxBioAlignTargets {
+		return fmt.Errorf("bio_align accepts at most %d targets per run", maxBioAlignTargets)
+	}
+	if mode == "align" && len(targets) != 1 {
+		return fmt.Errorf("bio_align mode 'align' requires exactly one target; use mode 'search' for multiple")
+	}
+	for i, rawTarget := range targets {
+		tid, n, terr := validateBioAlignStructure(rawTarget, fmt.Sprintf("targets[%d]", i))
+		if terr != nil {
+			return terr
+		}
+		totalBytes += n
+		if tid != "" {
+			if ids[tid] {
+				return fmt.Errorf("bio_align structure ids must be unique across query and targets")
+			}
+			ids[tid] = true
+		}
+	}
+	if totalBytes > maxBioAlignTotalBytes {
+		return fmt.Errorf("bio_align total structure payload is %d bytes; limit is %d bytes", totalBytes, maxBioAlignTotalBytes)
+	}
+	return nil
 }
 
 // normalizeAndValidateExperimentSpec normalizes documented parameter aliases
@@ -96,17 +236,193 @@ func normalizeAndValidateExperimentSpec(kind string, spec map[string]any) error 
 	}
 	// Synchronous molecule & parameter bounds checks (RT-30: fail fast with 400
 	// before queuing an async bridge job).
-	if kind == "vqe" || kind == "vqe_repeats" || kind == "pes" || kind == "geometry_optimization" || kind == "excited_state" {
+	if kind == "vqe" || kind == "vqe_repeats" || kind == "pes" || kind == "geometry_optimization" || kind == "excited_state" || kind == "reaction" {
 		atomStr, _ := spec["atom"].(string)
-		if strings.TrimSpace(atomStr) == "" {
+		smilesStr, _ := spec["smiles"].(string)
+		xyzStr, _ := spec["xyz"].(string)
+		for name := range map[string]struct{}{"atom": {}, "smiles": {}, "xyz": {}} {
+			if raw, present := spec[name]; present && raw != nil {
+				if _, ok := raw.(string); !ok {
+					return fmt.Errorf("%s must be a string", name)
+				}
+			}
+		}
+		if len(atomStr) > 2000 {
+			return fmt.Errorf("atom geometry exceeds 2000 characters")
+		}
+		if len(smilesStr) > 512 {
+			return fmt.Errorf("smiles exceeds 512 characters")
+		}
+		if len(xyzStr) > 20000 {
+			return fmt.Errorf("xyz exceeds 20000 characters")
+		}
+		hasCustomGeometry := strings.TrimSpace(atomStr) != "" || strings.TrimSpace(smilesStr) != "" || strings.TrimSpace(xyzStr) != ""
+		if kind == "reaction" {
+			for _, key := range []string{"reactant_atom", "reactant", "reactant_smiles", "reactant_xyz", "product_atom", "product", "product_smiles", "product_xyz"} {
+				if raw, present := spec[key]; present && raw != nil {
+					txt, okStr := raw.(string)
+					if !okStr {
+						return fmt.Errorf("%s must be a string", key)
+					}
+					if len(txt) > 20000 {
+						return fmt.Errorf("%s exceeds 20000 characters", key)
+					}
+					if strings.TrimSpace(txt) != "" {
+						hasCustomGeometry = true
+					}
+				}
+			}
+			rStart := strings.TrimSpace(func() string {
+				v, _ := spec["reactant_atom"].(string)
+				if v == "" {
+					v, _ = spec["reactant"].(string)
+				}
+				return v
+			}())
+			rSmi, _ := spec["reactant_smiles"].(string)
+			rXyz, _ := spec["reactant_xyz"].(string)
+			pStart := strings.TrimSpace(func() string {
+				v, _ := spec["product_atom"].(string)
+				if v == "" {
+					v, _ = spec["product"].(string)
+				}
+				return v
+			}())
+			pSmi, _ := spec["product_smiles"].(string)
+			pXyz, _ := spec["product_xyz"].(string)
+			hasReactant := rStart != "" || strings.TrimSpace(rSmi) != "" || strings.TrimSpace(rXyz) != ""
+			hasProduct := pStart != "" || strings.TrimSpace(pSmi) != "" || strings.TrimSpace(pXyz) != ""
+			if hasReactant != hasProduct {
+				return fmt.Errorf("reaction custom endpoints require both reactant and product geometry")
+			}
+			if hasReactant {
+				hits := 0
+				for _, v := range []string{rStart, strings.TrimSpace(rSmi), strings.TrimSpace(rXyz)} {
+					if v != "" {
+						hits++
+					}
+				}
+				if hits != 1 {
+					return fmt.Errorf("reaction reactant: supply exactly one of reactant_atom, reactant_smiles, reactant_xyz")
+				}
+				phits := 0
+				for _, v := range []string{pStart, strings.TrimSpace(pSmi), strings.TrimSpace(pXyz)} {
+					if v != "" {
+						phits++
+					}
+				}
+				if phits != 1 {
+					return fmt.Errorf("reaction product: supply exactly one of product_atom, product_smiles, product_xyz")
+				}
+			}
+		}
+		if !hasCustomGeometry {
 			if rawMol, ok := spec["molecule"]; ok && rawMol != nil {
 				mol, okStr := rawMol.(string)
 				if !okStr {
 					return fmt.Errorf("molecule must be a string (H2, LiH, BeH2, or H2O)")
 				}
 				molUpper := strings.ToUpper(strings.TrimSpace(mol))
-				if molUpper != "" && molUpper != "H2" && molUpper != "LIH" && molUpper != "BEH2" && molUpper != "H2O" {
-					return fmt.Errorf("unsupported molecule %q: use H2, LiH, BeH2, H2O, or supply explicit atom coordinates", mol)
+				if molUpper != "" && molUpper != "H2" && molUpper != "LIH" && molUpper != "BEH2" && molUpper != "H2O" && molUpper != "CUSTOM" {
+					return fmt.Errorf("unsupported molecule %q: use H2, LiH, BeH2, H2O, or supply explicit atom/smiles/xyz geometry", mol)
+				}
+			}
+		}
+		// Generic charge/spin/ncas/nelecas bounds (v1 caps).
+		if rawCharge, ok := spec["charge"]; ok {
+			f, okf := rawCharge.(float64)
+			if !okf || f != float64(int(f)) || f < -2 || f > 2 {
+				return fmt.Errorf("charge must be an integer in [-2,2]")
+			}
+		}
+		if rawSpin, ok := spec["spin"]; ok {
+			f, okf := rawSpin.(float64)
+			if !okf || f != float64(int(f)) || f < 0 || f > 4 {
+				return fmt.Errorf("spin must be an integer in [0,4]")
+			}
+		}
+		if rawNcas, ok := spec["ncas"]; ok && rawNcas != nil {
+			f, okf := rawNcas.(float64)
+			if !okf || f != float64(int(f)) || f < 1 || f > 14 {
+				return fmt.Errorf("ncas must be an integer in [1,14]")
+			}
+		}
+		if rawNelec, ok := spec["nelecas"]; ok && rawNelec != nil {
+			f, okf := rawNelec.(float64)
+			if !okf || f != float64(int(f)) || f < 1 || f > 28 {
+				return fmt.Errorf("nelecas must be an integer in [1,28]")
+			}
+		}
+	}
+	if kind == "periodic_band_gap" {
+		model, _ := spec["model"].(string)
+		model = strings.ToLower(strings.TrimSpace(model))
+		if model == "" {
+			model = "hubbard_1d"
+		}
+		if model != "hubbard_1d" && model != "tight_binding_1d" {
+			return fmt.Errorf("periodic_band_gap model %q unsupported: use hubbard_1d or tight_binding_1d", model)
+		}
+		if rawSites, present := spec["sites"]; present {
+			f, okf := rawSites.(float64)
+			if !okf || f != float64(int(f)) || f < 2 || f > 6 {
+				return fmt.Errorf("periodic_band_gap sites must be an integer in [2,6]")
+			}
+		}
+	}
+	if kind == "sqd_offline" {
+		if schema, _ := spec["schema"].(string); schema == chemistryproblem.SchemaVersion {
+			raw, err := json.Marshal(spec)
+			if err != nil {
+				return fmt.Errorf("chemistry problem could not be encoded: %v", err)
+			}
+			prob, verr := chemistryproblem.Validate(raw)
+			if verr != nil {
+				return verr
+			}
+			if serr := chemistryproblem.RequireSupported(prob); serr != nil {
+				return serr
+			}
+		} else {
+			if rawShots, ok := spec["shots"]; ok {
+				if f, okf := rawShots.(float64); !okf || f < 128 || f > 100000 {
+					return fmt.Errorf("sqd_offline shots must be an integer in [128,100000]")
+				}
+			}
+		}
+	}
+	if kind == "classical_challenger" || kind == "chemistry_active_space" || kind == "sqd_offline" {
+		if schema, _ := spec["schema"].(string); schema == chemistryproblem.SchemaVersion {
+			raw, err := json.Marshal(spec)
+			if err != nil {
+				return fmt.Errorf("chemistry problem could not be encoded: %v", err)
+			}
+			prob, verr := chemistryproblem.Validate(raw)
+			if verr != nil {
+				return verr
+			}
+			if serr := chemistryproblem.RequireSupported(prob); serr != nil {
+				return serr
+			}
+		} else {
+			atomStr, _ := spec["atom"].(string)
+			smilesStr, _ := spec["smiles"].(string)
+			xyzStr, _ := spec["xyz"].(string)
+			molStr, _ := spec["molecule"].(string)
+			if strings.TrimSpace(atomStr) == "" && strings.TrimSpace(smilesStr) == "" && strings.TrimSpace(xyzStr) == "" && strings.TrimSpace(molStr) == "" {
+				return fmt.Errorf("%s requires geometry (atom, smiles, xyz, molecule, or canonical problem schema)", kind)
+			}
+			if kind == "classical_challenger" {
+				if rawMethods, present := spec["methods"]; present && rawMethods != nil {
+					arr, okArr := rawMethods.([]any)
+					if !okArr || len(arr) == 0 {
+						return fmt.Errorf("classical_challenger methods must be a non-empty array of method names")
+					}
+					for _, m := range arr {
+						if _, okm := m.(string); !okm {
+							return fmt.Errorf("classical_challenger methods entries must be strings")
+						}
+					}
 				}
 			}
 		}
@@ -163,6 +479,11 @@ func normalizeAndValidateExperimentSpec(kind string, spec map[string]any) error 
 			}
 		}
 	}
+	if kind == "bio_align" {
+		if err := validateBioAlignSpec(spec); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -184,7 +505,7 @@ func validateExperimentRequest(spec map[string]any, declaredKind string, budgetU
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	jobType, ok := experimentJobType(kind)
 	if !ok {
-		return "", fmt.Errorf("unknown experiment kind: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_b, qec_campaign_a, or qec_magic_state_search")
+		return "", fmt.Errorf("unknown experiment kind: use vqe, geometry_optimization, vqe_repeats, pes, qaoa, excited_state, reaction, spin_chain, thermodynamic_limit, lattice_dynamics, conjecture, classical_challenger, chemistry_active_space, periodic_band_gap, sqd_offline, qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_b, qec_campaign_a, qec_magic_state_search, or bio_align")
 	}
 	spec["kind"] = kind
 	if err := normalizeAndValidateExperimentSpec(kind, spec); err != nil {
@@ -497,33 +818,41 @@ func hardwarePricing(capUSD float64) map[string]any {
 // Prepare returns the parent mandate binding; launch requires the resulting
 // mandate_ref. Both load only a local source job in the same session.
 type hardwareVQEIntent struct {
-	SessionID            string    `json:"session_id"`
-	SourceJobID          string    `json:"source_job_id"`
-	Shots                int       `json:"shots"`
-	Seed                 int       `json:"seed"`
-	BudgetUSD            float64   `json:"budget_usd"`
-	Backend              string    `json:"backend"`
-	MandateRef           string    `json:"mandate_ref"`
-	RunAllowanceID       string    `json:"run_allowance_id,omitempty"`
-	Loop                 bool      `json:"loop"`
-	MaxIterations        int       `json:"max_iterations"`
-	Mitigation           string    `json:"mitigation"`
-	MitigationScales     []float64 `json:"mitigation_scales"`
-	Extrapolator         string    `json:"extrapolator,omitempty"`
-	CDRTrainingCircuits  int       `json:"cdr_training_circuits,omitempty"`
-	CDRMode              string    `json:"cdr_mode,omitempty"`
-	AnsatzFamily         string    `json:"ansatz_family,omitempty"`
-	LiveReadoutCal       bool      `json:"live_readout_cal,omitempty"`
-	SymmetryVerification bool      `json:"symmetry_verification,omitempty"`
-	TargetShots          []int     `json:"target_shots,omitempty"`
-	QWCGrouping          *bool     `json:"qwc_grouping,omitempty"`
-	EnforcePowerGate     *bool     `json:"enforce_power_gate,omitempty"`
-	Deferred             bool      `json:"deferred,omitempty"`
-	UseSession           bool      `json:"use_session,omitempty"`
-	CallerJurisdictions  []string  `json:"caller_jurisdictions"`
-	CallerExportClass    string    `json:"caller_export_class"`
-	ExportReviewed       bool      `json:"export_reviewed"`
-	RequestID            string    `json:"request_id"`
+	SessionID            string         `json:"session_id"`
+	SourceJobID          string         `json:"source_job_id"`
+	Shots                int            `json:"shots"`
+	Seed                 int            `json:"seed"`
+	BudgetUSD            float64        `json:"budget_usd"`
+	Backend              string         `json:"backend"`
+	MandateRef           string         `json:"mandate_ref"`
+	RunAllowanceID       string         `json:"run_allowance_id,omitempty"`
+	Loop                 bool           `json:"loop"`
+	MaxIterations        int            `json:"max_iterations"`
+	Mitigation           string         `json:"mitigation"`
+	MitigationScales     []float64      `json:"mitigation_scales"`
+	Extrapolator         string         `json:"extrapolator,omitempty"`
+	CDRTrainingCircuits  int            `json:"cdr_training_circuits,omitempty"`
+	CDRMode              string         `json:"cdr_mode,omitempty"`
+	AnsatzFamily         string         `json:"ansatz_family,omitempty"`
+	LiveReadoutCal       bool           `json:"live_readout_cal,omitempty"`
+	SymmetryVerification bool           `json:"symmetry_verification,omitempty"`
+	TargetShots          []int          `json:"target_shots,omitempty"`
+	QWCGrouping          *bool          `json:"qwc_grouping,omitempty"`
+	EnforcePowerGate     *bool          `json:"enforce_power_gate,omitempty"`
+	SQDBatches           int            `json:"sqd_batches,omitempty"`
+	SQDMaxSubspaceDim    int            `json:"sqd_max_subspace_dim,omitempty"`
+	SQDIterations        int            `json:"sqd_iterations,omitempty"`
+	SQDIntegrals         map[string]any `json:"sqd_integrals,omitempty"`
+	SQDBasis             string         `json:"sqd_basis,omitempty"`
+	SQDCharge            int            `json:"sqd_charge,omitempty"`
+	SQDSpin              int            `json:"sqd_spin,omitempty"`
+	SQDAtom              string         `json:"sqd_atom,omitempty"`
+	Deferred             bool           `json:"deferred,omitempty"`
+	UseSession           bool           `json:"use_session,omitempty"`
+	CallerJurisdictions  []string       `json:"caller_jurisdictions"`
+	CallerExportClass    string         `json:"caller_export_class"`
+	ExportReviewed       bool           `json:"export_reviewed"`
+	RequestID            string         `json:"request_id"`
 }
 
 // hardwareVQEParamsFromSource builds the one canonical parent spec from a
@@ -601,6 +930,14 @@ func (s *Server) hardwareVQEParamsFromSource(req hardwareVQEIntent) (jobs.Hardwa
 		TargetShots:          req.TargetShots,
 		QWCGrouping:          req.QWCGrouping,
 		EnforcePowerGate:     req.EnforcePowerGate,
+		SQDBatches:           req.SQDBatches,
+		SQDMaxSubspaceDim:    req.SQDMaxSubspaceDim,
+		SQDIterations:        req.SQDIterations,
+		SQDIntegrals:         req.SQDIntegrals,
+		SQDBasis:             req.SQDBasis,
+		SQDCharge:            req.SQDCharge,
+		SQDSpin:              req.SQDSpin,
+		SQDAtom:              req.SQDAtom,
 		Deferred:             req.Deferred,
 		UseSession:           req.UseSession,
 		Loop:                 req.Loop, MaxIterations: req.MaxIterations, AnsatzQPY: res.AnsatzQPY,
@@ -644,6 +981,11 @@ func (s *Server) handlePrepareHardwareVQE(w http.ResponseWriter, r *http.Request
 		"spec": map[string]any{
 			"molecule": p.Molecule, "provider": p.Provider,
 			"requested_backend": p.RequestedBackend, "shots": p.Shots, "seed": p.Seed,
+			"mitigation":  p.Mitigation,
+			"sqd_batches": p.SQDBatches, "sqd_max_subspace_dim": p.SQDMaxSubspaceDim,
+			"sqd_iterations": p.SQDIterations, "sqd_basis": p.SQDBasis,
+			"sqd_charge": p.SQDCharge, "sqd_spin": p.SQDSpin,
+			"sqd_atom_present": p.SQDAtom != "", "sqd_integrals_present": len(p.SQDIntegrals) > 0,
 			"max_cost_usd": p.MaxCostUSD, "mandate_required": true,
 		},
 	})
@@ -693,6 +1035,10 @@ func (s *Server) handleHardwareVQE(w http.ResponseWriter, r *http.Request) {
 	idem, iref := s.idemBegin(sid, req.RequestID, map[string]any{
 		"session_id": sid, "source_job_id": req.SourceJobID, "backend": p.RequestedBackend,
 		"shots": p.Shots, "seed": p.Seed, "budget_usd": p.MaxCostUSD,
+		"mitigation": p.Mitigation, "sqd_batches": p.SQDBatches,
+		"sqd_max_subspace_dim": p.SQDMaxSubspaceDim, "sqd_iterations": p.SQDIterations,
+		"sqd_basis": p.SQDBasis, "sqd_charge": p.SQDCharge, "sqd_spin": p.SQDSpin,
+		"sqd_atom": p.SQDAtom, "sqd_integrals": p.SQDIntegrals,
 		"mandate_ref": p.MandateRef, "jurisdictions": p.CallerJurisdictions,
 	}, idemRailJob)
 	if iref != nil {

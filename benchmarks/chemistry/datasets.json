@@ -1,0 +1,63 @@
+{
+  "schema": "kubona.chemistry.dataset-register/v1",
+  "date": "2026-12-18",
+  "default_download_policy": "no external dataset may be downloaded or ingested until an operator-approved licence record and content hash are recorded here",
+  "entries": [
+    {
+      "id": "qm9",
+      "name": "QM9",
+      "source_url": "https://doi.org/10.6084/m9.figshare.c.978904.v5",
+      "citation": "Ramakrishnan et al., Scientific Data 1, 140022 (2014)",
+      "attribution": "original authors / figshare record",
+      "license": "requires-operator-verification-before-download",
+      "license_approved": false,
+      "local_retention": "not_downloaded",
+      "local_path": null,
+      "content_sha256": null,
+      "access": "external_url_only_default_off",
+      "status": "catalogued_not_adopted"
+    },
+    {
+      "id": "tmqm",
+      "name": "tmQM",
+      "source_url": "https://doi.org/10.5281/zenodo.10215268",
+      "citation": "Wiedmer et al., J. Chem. Inf. Model. 64, 1022 (2024) / zenodo record",
+      "attribution": "original authors / zenodo record",
+      "license": "requires-operator-verification-before-download",
+      "license_approved": false,
+      "local_retention": "not_downloaded",
+      "local_path": null,
+      "content_sha256": null,
+      "access": "external_url_only_default_off",
+      "status": "catalogued_not_adopted"
+    },
+    {
+      "id": "omol25",
+      "name": "OMol25",
+      "source_url": "https://pytorch.org/blog/announcing-omol25-and-omat24/",
+      "citation": "Meta FAIR OMol25 release (2025)",
+      "attribution": "original authors / release page",
+      "license": "requires-operator-verification-before-download",
+      "license_approved": false,
+      "local_retention": "not_downloaded",
+      "local_path": null,
+      "content_sha256": null,
+      "access": "external_url_only_default_off",
+      "status": "catalogued_not_adopted"
+    },
+    {
+      "id": "kubona_tier0_smoke",
+      "name": "Kubona-authored chemistry benchmark smoke cases",
+      "source_url": "benchmarks/chemistry/registry.json",
+      "citation": "Kubona C4.1 tier-0 registry",
+      "attribution": "Kubona project (in-repo)",
+      "license": "CC0-1.0",
+      "license_approved": true,
+      "local_retention": "in_repo_json_under_benchmarks_chemistry",
+      "local_path": "benchmarks/chemistry/registry.json",
+      "content_sha256": null,
+      "access": "local_repo",
+      "status": "adopted"
+    }
+  ]
+}

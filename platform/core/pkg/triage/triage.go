@@ -43,7 +43,7 @@ type MolecularSystemSpec struct {
 	RadicalIndex                 float64 `json:"radical_index,omitempty"`
 }
 
-// TriageDecision captures the mathematically grounded routing result
+// TriageDecision captures an ADVISORY heuristic hint (not a proof/cost/dispatch verdict).
 type TriageDecision struct {
 	MoleculeID              string       `json:"molecule_id"`
 	Target                  TriageTarget `json:"target"`
@@ -51,16 +51,23 @@ type TriageDecision struct {
 	FamilyID                int          `json:"family_id"`
 	AlgorithmRecommendation string       `json:"algorithm_recommendation"`
 	RequiresQPU             bool         `json:"requires_qpu"`
-	ComplexityRegime        string       `json:"complexity_regime"`
-	EstimatedCredits        float64      `json:"estimated_credits"`
+	HeuristicClassification string       `json:"heuristic_classification"`
+	AdvisoryOnly            bool         `json:"advisory_only"`
+	DispatchAuthorized      bool         `json:"dispatch_authorized"`
+	Model                   string       `json:"model"`
+	EvidenceClass           string       `json:"evidence_class"`
+	Disclaimer              string       `json:"disclaimer"`
 	DecisionTimestamp       time.Time    `json:"decision_timestamp"`
 	ReceiptHash             string       `json:"receipt_hash"`
 }
 
-// QuantumTriageEngine enforces mathematical routing based on Family 278 and Family 275
+// QuantumTriageEngine is an ADVISORY heuristic v1 helper. It emits no credits
+// and no QMA certification and must not gate dispatch or spend.
 type QuantumTriageEngine struct {
 	ActiveSpaceDMRGCeiling int // Default 50 orbitals
 }
+
+const TriageAdvisoryModel = "triage_heuristic_v1_advisory"
 
 func NewQuantumTriageEngine() *QuantumTriageEngine {
 	return &QuantumTriageEngine{
@@ -68,7 +75,7 @@ func NewQuantumTriageEngine() *QuantumTriageEngine {
 	}
 }
 
-// Evaluate routes the molecular simulation request based on formal mathematical criteria
+// Evaluate returns a heuristic routing hint, clearly labelled advisory-only.
 func (e *QuantumTriageEngine) Evaluate(system MolecularSystemSpec) (*TriageDecision, error) {
 	if system.MoleculeID == "" {
 		return nil, errors.New("molecule_id is required")
@@ -78,61 +85,58 @@ func (e *QuantumTriageEngine) Evaluate(system MolecularSystemSpec) (*TriageDecis
 	}
 
 	decision := &TriageDecision{
-		MoleculeID:        system.MoleculeID,
-		DecisionTimestamp: time.Now(),
+		MoleculeID:         system.MoleculeID,
+		DecisionTimestamp:  time.Now(),
+		AdvisoryOnly:       true,
+		DispatchAuthorized: false,
+		Model:              TriageAdvisoryModel,
+		EvidenceClass:      "heuristic_advisor_v1",
+		Disclaimer:         "Heuristic advisor only; not a proof, not a resource/cost estimate, and not used for dispatch. Use the classical challenger ladder and resource/cost gate before choosing a method.",
 	}
 
 	isMultiRef := system.IsMultiReference ||
 		(system.HOMOLUMOGap > 0.0 && system.HOMOLUMOGap < 0.1) ||
 		(system.RadicalIndex >= 0.05)
 
-	// Family 278: Multi-reference Coulomb molecules provably lack non-interacting KS representation
 	if isMultiRef && system.CoulombContinuum {
 		if system.EstimatedActiveSpaceOrbitals > e.ActiveSpaceDMRGCeiling {
-			// Active space exceeds classical Full Configuration Interaction / DMRG bounds
 			decision.Target = TargetFederatedQuantumQPU
 			decision.Justification = fmt.Sprintf(
-				"Family 278 Kohn-Sham failure certified; active space orbitals (%d) > %d exceed classical DMRG. Routed to QPU Quantum Krylov Subspace Diagonalization.",
+				"Heuristic hint: large estimated active space (%d orbitals > %d); consider subsystem/embedding methods and classical challengers first.",
 				system.EstimatedActiveSpaceOrbitals,
 				e.ActiveSpaceDMRGCeiling,
 			)
 			decision.FamilyID = 278
-			decision.AlgorithmRecommendation = "Quantum_Krylov_Subspace_Diagonalization"
+			decision.AlgorithmRecommendation = "Quantum_Subspace_Diagonalization_candidate"
 			decision.RequiresQPU = true
-			decision.ComplexityRegime = "QMA_Hard_Family_275"
-			decision.EstimatedCredits = 25.0 * float64(system.EstimatedActiveSpaceOrbitals)
+			decision.HeuristicClassification = "large_multireference_active_space_hint"
 		} else {
-			// Multi-reference but small active space -> Classical Tensor Network DMRG
 			decision.Target = TargetClassicalDMRGTensor
 			decision.Justification = fmt.Sprintf(
-				"Family 278 Kohn-Sham failure certified, but active space (%d orbitals <= %d) is classically tractable via DMRG/MPS.",
+				"Heuristic hint: multireference signal with estimated active space (%d orbitals <= %d); test classical tensor-network/selected-CI challengers.",
 				system.EstimatedActiveSpaceOrbitals,
 				e.ActiveSpaceDMRGCeiling,
 			)
-			decision.FamilyID = 278
-			decision.AlgorithmRecommendation = "Classical_DMRG_Matrix_Product_States"
+			decision.FamilyID = 265
+			decision.AlgorithmRecommendation = "Classical_Tensor_Network_candidate"
 			decision.RequiresQPU = false
-			decision.ComplexityRegime = "Polynomially_Bounded_Tensor"
-			decision.EstimatedCredits = 2.5 * float64(system.EstimatedActiveSpaceOrbitals)
+			decision.HeuristicClassification = "moderate_multireference_hint"
 		}
 	} else {
-		// Single-reference or non-Coulomb continuum -> Classical DFT / B3LYP on HPC
 		decision.Target = TargetClassicalDFTHPC
-		decision.Justification = "System is single-reference or non-continuum; Kohn-Sham DFT is mathematically sufficient and provably exact under Family 265/266 limits."
+		decision.Justification = "Heuristic hint: no multireference trigger from declared flags/gap/radical index; test a classical mean-field/challenger calculation first."
 		decision.FamilyID = 265
-		decision.AlgorithmRecommendation = "Classical_DFT_B3LYP_HPC"
+		decision.AlgorithmRecommendation = "PySCF_DFT_candidate"
 		decision.RequiresQPU = false
-		decision.ComplexityRegime = "P_Classical"
-		decision.EstimatedCredits = 1.0
+		decision.HeuristicClassification = "single_reference_hint"
 	}
 
-	// Generate cryptographic receipt hash
-	raw := fmt.Sprintf("%s:%s:%d:%s:%.2f",
+	// Deterministic advisory digest (not a proof or spend receipt).
+	raw := fmt.Sprintf("%s:%s:%d:%s",
 		decision.MoleculeID,
 		decision.Target,
 		decision.FamilyID,
 		decision.AlgorithmRecommendation,
-		decision.EstimatedCredits,
 	)
 	hasher := kcrypto.NewSHA256()
 	hasher.Write([]byte(raw))

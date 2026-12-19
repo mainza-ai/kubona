@@ -58,6 +58,19 @@ _Z = np.array([[1, 0], [0, -1]], dtype=complex)
 _PAULI = {"I": _I, "X": _X, "Y": _Y, "Z": _Z}
 _TERMS = ("II", "IZ", "ZI", "ZZ", "XX", "YY")
 
+try:
+    from kubona.chemistry import attach_provenance as _attach_provenance
+except Exception:  # pragma: no cover - kubona package should be present in bridge/tests
+    _attach_provenance = None
+
+
+def _attach_chemistry_provenance(result: dict[str, Any], problem: dict[str, Any],
+                                 payloads: dict[str, Any] | None = None,
+                                 active_space: dict[str, Any] | None = None) -> dict[str, Any]:
+    if _attach_provenance is None:
+        return result
+    return _attach_provenance(result, problem, payloads=payloads, active_space=active_space)
+
 
 def _ci95_mha(uncertainty_ha: float) -> float:
     """95% normal-approximation half-width, explicitly derived from the
@@ -843,10 +856,29 @@ def run_vqe_hardware(
             qc = qasm2.loads(ansatz_qasm, custom_instructions=qasm2.LEGACY_CUSTOM_INSTRUCTIONS)
         except Exception as e:  # noqa: BLE001
             return {"success": False, "error": f"ansatz QASM is not executable: {e}"}
+    mol_label = str(molecule or "H2").strip()
+    is_h2 = mol_label.upper() in ("H2", "H_2")
     coeffs = dict(pauli_coefficients or {})
+    if not is_h2 and not coeffs:
+        return {
+            "success": False,
+            "error": (
+                f"hardware VQE for non-H2 molecule {mol_label!r} requires explicit "
+                "pauli_coefficients; refusing the H2 Hamiltonian fallback"
+            ),
+        }
     if not coeffs:
         h4, _, _ = h2_hamiltonian(float(bond_distance))
         coeffs = pauli_coefficients(h4)
+    if not is_h2:
+        if fci_exact_energy is None or not math.isfinite(float(fci_exact_energy)) or float(fci_exact_energy) == 0.0:
+            return {
+                "success": False,
+                "error": (
+                    f"hardware VQE for non-H2 molecule {mol_label!r} requires a finite "
+                    "non-zero fci_exact_energy anchor; refusing the H2 FCI fallback"
+                ),
+            }
     if fci_exact_energy is None:
         _, fci_exact_energy, _ = h2_hamiltonian(float(bond_distance))
     method = (mitigation or "").strip().upper()
@@ -3074,6 +3106,8 @@ def run_vqe(
     full_space_pool: str = "ceo",
     *,
     atom: str | None = None,
+    smiles: str = "",
+    xyz: str = "",
     basis: str = "sto-3g",
     charge: int = 0,
     spin: int = 0,
@@ -3089,11 +3123,14 @@ def run_vqe(
     t0 = time.perf_counter()
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit/aer unavailable: refusing VQE"}
-    if atom is not None:
+    if atom is not None or str(smiles or "").strip() or str(xyz or "").strip():
         return run_generic_vqe(
-            atom=str(atom), basis=str(basis), charge=int(charge), spin=int(spin),
+            atom="" if atom is None else str(atom), basis=str(basis),
+            charge=int(charge), spin=int(spin),
             ncas=ncas, nelecas=nelecas, layers=int(layers), shots=int(shots), seed=int(seed),
             max_iterations=int(max_iterations), mapper_mode=str(mapper_mode or "jordan_wigner"),
+            ansatz_family=str(ansatz_family or "uccsd"),
+            smiles=str(smiles or ""), xyz=str(xyz or ""),
             label=str(label or molecule_label or ("" if str(molecule or "").strip().lower() in ("", "h2", "custom") else molecule)),
             cancel_event=cancel_event,
         )
@@ -3165,7 +3202,7 @@ def run_vqe(
     point_estimate_ok = bool(delta <= 1.6e-3)
     stat_claimable = _claimable_against_anchor(energy, fci, measured["uncertainty"])
     claimable = bool(converged and stat_claimable)
-    return {
+    return _attach_chemistry_provenance({
         "success": True,
         "kind": "vqe",
         "result_version": "experiment-result-v1",
@@ -3215,7 +3252,13 @@ def run_vqe(
         "measured": True,
         "execution_time_ms": elapsed_ms,
         "error_message": "",
-    }
+    }, ({"molecule": "H2", "bond_distance": r, "basis": "sto-3g", "charge": 0, "spin": 0,
+         "method": "vqe", "label": "H2"}
+        if 0.3 <= r <= 5.0 else
+        {"molecule": "H2", "atom": f"H 0 0 0; H 0 0 {r}", "basis": "sto-3g", "charge": 0, "spin": 0,
+         "method": "vqe", "label": "H2"}),
+       payloads={"hamiltonian": {"pauli_coefficients": coeffs, "constant_energy": 0.0},
+                 "ansatz_qasm": _ansatz_qasm(theta, layers, ansatz_family=fam)})
 
 
 def _run_full_space_vqe(spec: dict[str, Any], atom: str, bond_distance: float,
@@ -3537,6 +3580,9 @@ def run_nature_vqe(
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing molecular VQE"}
     if not (0.3 <= float(bond_distance) <= 10.0):
         return {"success": False, "error": f"bond_distance {bond_distance!r} outside [0.3,10.0]"}
+    reps = int(layers)
+    if reps < 1 or reps > 8:
+        return {"success": False, "error": f"molecular UCCSD layers (reps) {layers!r} outside [1,8]: refusing"}
     t0 = time.perf_counter()
     atom = _molecule_atom(spec, float(bond_distance))
     problem = PySCFDriver(atom=atom, basis="sto-3g", charge=0, spin=0).run()
@@ -3560,7 +3606,7 @@ def run_nature_vqe(
     constants = float(mapped["constants"])
     hf = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
     ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper,
-                   initial_state=hf)
+                   reps=reps, initial_state=hf)
     rng = np.random.default_rng(seed)
     x0 = rng.uniform(-0.15, 0.15, size=ansatz.num_parameters)
     trajectory: list[dict[str, Any]] = []
@@ -3606,7 +3652,13 @@ def run_nature_vqe(
     # labelled optimizer diagnostic, never silently substituted.
     delta_full = abs(e - e_full) * 1000.0
     delta_active = abs(e - e_casci) * 1000.0
-    return {
+    pauli_map = {
+        str(p.to_label()): float(np.real(c))
+        for p, c in zip(qop.paulis, qop.coeffs)
+        if abs(float(np.real(c))) > 1e-14
+    }
+    ansatz_qasm = _nature_ansatz_qasm(ansatz, theta, seed)
+    out = {
         "success": True,
         "kind": "vqe",
         "result_version": "experiment-result-v1",
@@ -3614,9 +3666,10 @@ def run_nature_vqe(
         "bond_distance": float(bond_distance),
         "basis": "sto-3g",
         "layers": int(layers),
+        "num_parameters": int(ansatz.num_parameters),
         "method": f"VQE UCCSD {'full-space' if requested_full else 'active-space'}, {opt_name}",
-        "ansatz": (f"UCCSD full-space {reduced.num_spatial_orbitals} orbitals"
-                   if requested_full else f"UCCSD active-space {reduced.num_spatial_orbitals} orbitals"),
+        "ansatz": (f"UCCSD full-space {reduced.num_spatial_orbitals} orbitals, reps={reps}"
+                   if requested_full else f"UCCSD active-space {reduced.num_spatial_orbitals} orbitals, reps={reps}"),
         "qubit_count": int(qop.num_qubits),
         "active_space": {"ncas": ncas, "nelecas": nelecas,
                          "spatial_orbitals": int(reduced.num_spatial_orbitals),
@@ -3627,13 +3680,9 @@ def run_nature_vqe(
                       "evaluations": int(opt.nfev), "success": bool(opt.success),
                       "message": str(opt.message)},
         "theta": [float(v) for v in theta],
-        "ansatz_qasm": _nature_ansatz_qasm(ansatz, theta, seed),
+        "ansatz_qasm": ansatz_qasm,
         "ansatz_qpy": _ansatz_qpy(ansatz),
-        "pauli_coefficients": {
-            str(p.to_label()): float(np.real(c))
-            for p, c in zip(qop.paulis, qop.coeffs)
-            if abs(float(np.real(c))) > 1e-14
-        },
+        "pauli_coefficients": pauli_map,
         "constant_energy": float(constants),
         "energy": float(e),
         "energy_exact": exact,
@@ -3670,6 +3719,26 @@ def run_nature_vqe(
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
+    return _attach_chemistry_provenance(
+        out,
+        ({
+            "molecule": spec["name"], "bond_distance": float(bond_distance),
+            "basis": "sto-3g", "charge": 0, "spin": 0, "method": "vqe",
+            "ncas": ncas, "nelecas": nelecas,
+            "active_space_selection": "named_active_space",
+            "label": spec["name"],
+        } if 0.3 <= float(bond_distance) <= 5.0 else {
+            "molecule": spec["name"], "atom": atom,
+            "basis": "sto-3g", "charge": 0, "spin": 0, "method": "vqe",
+            "ncas": ncas, "nelecas": nelecas,
+            "active_space_selection": "named_active_space",
+            "label": spec["name"],
+        }),
+        payloads={
+            "hamiltonian": {"pauli_coefficients": pauli_map, "constant_energy": float(constants)},
+            "ansatz_qasm": ansatz_qasm,
+        },
+    )
 
 
 def parse_geometry_input(*, atom: str = "", smiles: str = "", xyz: str = "") -> tuple[str, str]:
@@ -3755,13 +3824,15 @@ def run_generic_vqe(
     label: str = "",
     molecule_label: str = "",
     cancel_event: Any = None,
+    ansatz_family: str = "uccsd",
 ) -> dict[str, Any]:
-    """Run a real active-space VQE for a caller-supplied PySCF geometry.
+    """Run a real active-space VQE/ADAPT for a caller-supplied PySCF geometry.
 
-    This is deliberately bounded: closed-shell (neutral or charged ions with
-    charge in [-2, 2] and spin=0 — N-08), STO-3G, at most 8 spatial orbitals
-    for the full-FCI anchor, 1..4 UCCSD reps (`layers` — N-03), and at most 12
-    active-space qubits.
+    Bounded: charge in [-2, 2], spin in [0, 4], allowlisted basis, at most 14
+    spatial orbitals, 1..4 UCCSD reps (or ADAPT operator budget from layers),
+    and at most 12 active-space qubits. ``ansatz_family`` is ``uccsd``
+    (default) or ``adapt`` (active-space ADAPT-VQE with a CEO pool and
+    explicit operator/time limits; no hidden fallback to named H2).
     """
     if not HAS_NATURE or not HAS_QISKIT:
         return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing generic VQE"}
@@ -3857,6 +3928,132 @@ def run_generic_vqe(
         constants = float(mapped["constants"])
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": f"active-space construction refused: {e}"}
+    family = str(ansatz_family or "uccsd").strip().lower()
+    if family in ("adapt", "adapt_vqe"):
+        try:
+            from adapt import AdaptConfig, AdaptError, run_adapt_vqe
+        except Exception as exc:  # noqa: BLE001
+            return {"success": False, "error": f"adaptive VQE unavailable: {exc}"}
+        try:
+            adapt_mapper = JordanWignerMapper()
+            adapt_qop = adapt_mapper.map(reduced.hamiltonian.second_q_op())
+            adapt_constants = float(sum(reduced.hamiltonian.constants.values()))
+            if int(adapt_qop.num_qubits) > 12:
+                return {"success": False, "error": f"active-space ADAPT needs {adapt_qop.num_qubits} qubits; local cap is 12"}
+            pool = str(os.getenv("KUBONA_ADAPT_POOL", "ceo")).strip().lower()
+            max_ops = max(4, min(24, reps * 4))
+            cfg = AdaptConfig(
+                pool=pool, max_ops=max_ops,
+                max_iterations=int(max_iterations) * 2,
+                shots=int(shots), seed=int(seed),
+                time_limit_s=float(os.getenv("KUBONA_ADAPT_TIME_LIMIT_S", "120")),
+                target_mha=1.6, cancel_event=cancel_event,
+            )
+            ares = run_adapt_vqe(reduced, adapt_qop, adapt_constants, adapt_mapper,
+                                 float(e_casci), cfg)
+        except (AdaptError, ValueError, RuntimeError, ExperimentCancelled) as exc:
+            return {"success": False, "error": f"active-space adaptive VQE refused: {exc}"}
+        a_energy = float(ares.energy_measured)
+        a_unc = float(ares.uncertainty)
+        a_exact_delta = abs(float(ares.energy_exact) - float(e_casci)) * 1000.0
+        a_claimable = bool(
+            _claimable_against_anchor(a_energy, float(e_casci), a_unc)
+            and a_exact_delta <= 1.6
+        )
+        explicit_label = str(label or molecule_label or "").strip()
+        inferred_label = explicit_label or _infer_formula_from_atom(atom) or "custom"
+        mol_field = explicit_label if explicit_label else "custom"
+        out = {
+            "success": True,
+            "kind": "vqe",
+            "result_version": "experiment-result-v1",
+            "molecule": mol_field,
+            "molecule_label": inferred_label,
+            "generic": True,
+            "atom": atom,
+            "basis": basis_norm,
+            "charge": charge_i,
+            "spin": spin_i,
+            "method": f"Generic active-space ADAPT-VQE ({pool.upper()} pool), COBYLA",
+            "ansatz": f"ADAPT-VQE active-space {ncas} orbitals, {len(ares.selected)} selected operators",
+            "ansatz_family": "adapt",
+            "qubit_count": int(adapt_qop.num_qubits),
+            "active_space": {"ncas": ncas, "nelecas": nelecas,
+                             "spatial_orbitals": spatial, "full_space": False},
+            "layers": reps,
+            "num_parameters": int(len(ares.theta)),
+            "anchor_mode": "casci_active_space",
+            "shots": int(shots),
+            "seed": int(seed),
+            "optimizer": {"name": "COBYLA", "max_iterations": int(max_iterations) * 2,
+                          "evaluations": int(ares.evaluations),
+                          "success": bool(ares.stopped in ("within_target", "gradient_converged")),
+                          "message": ares.stopped},
+            "theta": [float(v) for v in ares.theta],
+            "selected_operators": ares.selected,
+            "pool_size": int(ares.pool_size),
+            "adapt": {"stopped": ares.stopped, "elapsed_s": ares.elapsed_s,
+                      "gradient_tol": cfg.gradient_tol, "time_limit_s": cfg.time_limit_s,
+                      "max_ops": max_ops},
+            "ansatz_qasm": ares.circuit_qasm or "",
+            "pauli_coefficients": {
+                str(p.to_label()): float(np.real(c))
+                for p, c in zip(adapt_qop.paulis, adapt_qop.coeffs)
+                if abs(float(np.real(c))) > 1e-14
+            },
+            "constant_energy": adapt_constants,
+            "energy": a_energy,
+            "energy_exact": float(ares.energy_exact),
+            "energy_measured": a_energy,
+            "energy_measured_source": "shot-sampled Pauli expectation (qubit-wise commuting groups)",
+            "uncertainty": a_unc,
+            "ci95_mha": _ci95_mha(a_unc),
+            "measurements": ares.measurements,
+            "fci_exact_energy": float(e_full) if e_full is not None else None,
+            "active_space_fci_energy": float(e_casci),
+            "delta_mha": abs(a_energy - float(e_casci)) * 1000.0,
+            "full_fci_delta_mha": (abs(a_energy - float(e_full)) * 1000.0 if e_full is not None else None),
+            "active_space_delta_mha": abs(a_energy - float(e_casci)) * 1000.0,
+            "chemical_accuracy": a_claimable,
+            "chemical_accuracy_limit_mha": 1.6,
+            "claimable": a_claimable,
+            "converged": bool(ares.stopped in ("within_target", "gradient_converged")),
+            "optimizer_status": "converged" if ares.stopped in ("within_target", "gradient_converged") else ares.stopped,
+            "backend": "qiskit-aer-simulator",
+            "provider": "qiskit-aer-simulator",
+            "hardware": False,
+            "optimizer_backend": "qiskit-aer-simulator",
+            "measurement_backend": "qiskit-aer-simulator",
+            "measured": True,
+            "limitations": (
+                "Caller-supplied geometry active-space ADAPT-VQE; operator pool, time limit, "
+                "and operator cap are explicit. Anchor is the active-space CASCI energy; "
+                "full-molecule FCI is reported only when within the local orbital cap."
+            ),
+            "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
+            "error_message": "",
+        }
+        return _attach_chemistry_provenance(
+            out,
+            {
+                "molecule": mol_field, "atom": atom, "basis": basis_norm,
+                "charge": charge_i, "spin": spin_i, "method": "vqe",
+                "ncas": ncas, "nelecas": nelecas,
+                "active_space_selection": "manual", "label": inferred_label,
+            },
+            active_space={"ncas": ncas, "nelecas": nelecas,
+                          "selection_method": "manual", "orbitals": "canonical"},
+            payloads={
+                "hamiltonian": {"pauli_coefficients": {
+                    str(p.to_label()): float(np.real(c))
+                    for p, c in zip(adapt_qop.paulis, adapt_qop.coeffs)
+                    if abs(float(np.real(c))) > 1e-14
+                }, "constant_energy": adapt_constants},
+                "adapt_selected": ares.selected,
+            },
+        )
+    if family not in ("uccsd", "hardware_efficient", ""):
+        return {"success": False, "error": f"generic VQE ansatz_family {ansatz_family!r} must be uccsd or adapt"}
     try:
         hf = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
         ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper, reps=reps, initial_state=hf)
@@ -3924,7 +4121,13 @@ def run_generic_vqe(
     explicit_label = str(label or molecule_label or "").strip()
     inferred_label = explicit_label or _infer_formula_from_atom(atom) or "custom"
     mol_field = explicit_label if explicit_label else "custom"
-    return {
+    pauli_map = {
+        str(p.to_label()): float(np.real(c))
+        for p, c in zip(qop.paulis, qop.coeffs)
+        if abs(float(np.real(c))) > 1e-14
+    }
+    ansatz_qasm = _nature_ansatz_qasm(ansatz, theta, seed)
+    out = {
         "success": True,
         "kind": "vqe",
         "result_version": "experiment-result-v1",
@@ -3950,11 +4153,9 @@ def run_generic_vqe(
                       "evaluations": int(opt.nfev), "success": bool(opt.success),
                       "message": str(opt.message)},
         "theta": [float(v) for v in theta],
-        "ansatz_qasm": _nature_ansatz_qasm(ansatz, theta, seed),
+        "ansatz_qasm": ansatz_qasm,
         "ansatz_qpy": _ansatz_qpy(ansatz),
-        "pauli_coefficients": {str(p.to_label()): float(np.real(c))
-                               for p, c in zip(qop.paulis, qop.coeffs)
-                               if abs(float(np.real(c))) > 1e-14},
+        "pauli_coefficients": pauli_map,
         "constant_energy": float(constants),
         "energy": float(energy),
         "energy_exact": exact,
@@ -3994,6 +4195,20 @@ def run_generic_vqe(
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
+    return _attach_chemistry_provenance(
+        out,
+        {
+            "molecule": mol_field, "atom": atom, "basis": str(basis),
+            "charge": int(charge), "spin": int(spin), "method": "vqe",
+            "ncas": ncas, "nelecas": nelecas,
+            "active_space_selection": "manual",
+            "label": inferred_label,
+        },
+        payloads={
+            "hamiltonian": {"pauli_coefficients": pauli_map, "constant_energy": float(constants)},
+            "ansatz_qasm": ansatz_qasm,
+        },
+    )
 
 
 def _atom_fci(symbol: str, spin: int) -> float:
@@ -4361,6 +4576,15 @@ def run_repeated_vqe(
     seed: int = 7,
     max_iterations: int = 80,
     repeats: int = 3,
+    *,
+    atom: str | None = None,
+    smiles: str = "",
+    xyz: str = "",
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
 ) -> dict[str, Any]:
     """Run independent VQE optimizations at one geometry and report variance.
 
@@ -4374,24 +4598,43 @@ def run_repeated_vqe(
     if int(shots) < 128 or int(shots) > 1_000_000:
         return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
     runs: list[dict[str, Any]] = []
+    first_atom: str | None = None
+    policy_hash: str | None = None
     for i in range(int(repeats)):
-        res = run_vqe(molecule, float(bond_distance), int(layers), int(shots),
-                      int(seed) + 101 * i, int(max_iterations))
+        res = run_vqe(
+            molecule, float(bond_distance), int(layers), int(shots),
+            int(seed) + 101 * i, int(max_iterations),
+            atom=atom, smiles=str(smiles or ""), xyz=str(xyz or ""),
+            basis=str(basis or "sto-3g"), charge=int(charge), spin=int(spin),
+            ncas=ncas, nelecas=nelecas,
+        )
         if not res.get("success"):
             return {"success": False, "error": f"repeat {i} failed", "repeat_error": res.get("error")}
+        anchor = res.get("fci_exact_energy")
+        if anchor is None:
+            anchor = res.get("active_space_fci_energy")
+        if anchor is None:
+            return {"success": False, "error": f"repeat {i} failed", "repeat_error": "no classical anchor in repeat result"}
+        if i == 0:
+            first_atom = res.get("atom") or (str(atom) if atom is not None else None)
+            policy_hash = res.get("active_space_policy_hash")
         runs.append({
             "repeat": i,
             "seed": int(seed) + 101 * i,
             "energy": float(res["energy"]),
             "uncertainty": float(res["uncertainty"]),
             "energy_exact": float(res["energy_exact"]),
-            "fci_exact_energy": float(res["fci_exact_energy"]),
+            "fci_exact_energy": float(res["fci_exact_energy"]) if res.get("fci_exact_energy") is not None else None,
+            "active_space_fci_energy": float(res["active_space_fci_energy"]) if res.get("active_space_fci_energy") is not None else None,
+            "anchor_mode": res.get("anchor_mode"),
             "claimable": bool(res.get("claimable", False)),
             "converged": bool(res.get("converged", False)),
         })
     energies = [r["energy"] for r in runs]
     mean = float(sum(energies) / len(energies))
-    fci = float(runs[0]["fci_exact_energy"])
+    anchor_mode = runs[0].get("anchor_mode")
+    fci = runs[0]["fci_exact_energy"] if runs[0].get("fci_exact_energy") is not None else runs[0].get("active_space_fci_energy")
+    fci = float(fci)
     if len(energies) > 1:
         variance = sum((e - mean) ** 2 for e in energies) / (len(energies) - 1)
         between_se = float(math.sqrt(max(0.0, variance) / len(energies)))
@@ -4404,13 +4647,16 @@ def run_repeated_vqe(
         all_endpoint_claimable
         and _claimable_against_anchor(mean, fci, combined)
     )
-    return {
+    first = runs[0]
+    out = {
         "success": True,
         "kind": "vqe_repeats",
         "result_version": "experiment-result-v1",
         "molecule": str(molecule or "H2"),
         "bond_distance": float(bond_distance),
-        "basis": "sto-3g",
+        "basis": str(basis or "sto-3g"),
+        "charge": int(charge),
+        "spin": int(spin),
         "method": "Repeated VQE optimizations, mean of shot-measured energies",
         "shots": int(shots),
         "seed": int(seed),
@@ -4418,8 +4664,10 @@ def run_repeated_vqe(
         "runs": runs,
         "energy": mean,
         "energy_measured": mean,
-        "energy_exact": float(runs[0]["energy_exact"]),
-        "fci_exact_energy": fci,
+        "energy_exact": float(first["energy_exact"]),
+        "fci_exact_energy": float(first["fci_exact_energy"]) if first.get("fci_exact_energy") is not None else None,
+        "active_space_fci_energy": float(first["active_space_fci_energy"]) if first.get("active_space_fci_energy") is not None else None,
+        "anchor_mode": anchor_mode or "full_fci",
         "uncertainty": combined,
         "between_run_standard_error": between_se,
         "mean_shot_uncertainty": mean_shot,
@@ -4435,6 +4683,30 @@ def run_repeated_vqe(
         "limitations": "Independent optimizer seeds at one geometry; the interval combines shot noise and between-run standard error. It is not a calibration or systematic-error budget.",
         "error_message": "",
     }
+    generic_input = bool(atom is not None or str(smiles or "").strip() or str(xyz or "").strip())
+    if generic_input:
+        out["generic"] = True
+        if atom is not None:
+            out["atom"] = str(atom)
+        if ncas is not None and nelecas is not None:
+            out["active_space"] = {"ncas": int(ncas), "nelecas": int(nelecas), "full_space": False}
+        return _attach_chemistry_provenance(
+            out,
+            {
+                "molecule": str(molecule or "custom"),
+                "atom": str(first_atom or atom or ""),
+                "basis": str(basis or "sto-3g"), "charge": int(charge), "spin": int(spin),
+                "method": "vqe", "ncas": ncas, "nelecas": nelecas,
+                "active_space_selection": "manual", "label": str(molecule or "custom"),
+            },
+            active_space=({"ncas": int(ncas), "nelecas": int(nelecas),
+                           "selection_method": "manual", "orbitals": "canonical"}
+                          if ncas is not None and nelecas is not None else None),
+            payloads={"repeated_runs": runs},
+        )
+    if ncas is not None and nelecas is not None:
+        out["active_space"] = {"ncas": int(ncas), "nelecas": int(nelecas), "full_space": False}
+    return out
 
 
 def _relax_geometry_hf(
@@ -4575,6 +4847,8 @@ def run_geometry_optimization(
     max_geometry_steps: int = 100,
     *,
     atom: str | None = None,
+    smiles: str = "",
+    xyz: str = "",
     basis: str = "sto-3g",
     charge: int = 0,
     spin: int = 0,
@@ -4583,12 +4857,16 @@ def run_geometry_optimization(
 ) -> dict[str, Any]:
     """Optimize a molecular geometry, then VQE the optimized geometry.
 
-    With ``atom`` supplied this performs a genuine multidimensional relaxation
-    of every Cartesian coordinate under an RHF/STO-3G analytic gradient, then
-    runs the bounded active-space VQE at the relaxed geometry. Without
-    ``atom`` the curated one-coordinate templates remain available.
+    With an explicit atom/SMILES/XYZ geometry this performs a genuine
+    multidimensional relaxation of every Cartesian coordinate under an RHF
+    analytic gradient, then runs the bounded active-space VQE at the relaxed
+    geometry. Without an explicit geometry the curated one-coordinate
+    templates remain available.
     """
-    if atom is not None:
+    generic_input = bool(
+        atom is not None or str(smiles or "").strip() or str(xyz or "").strip()
+    )
+    if generic_input:
         if ncas is None or nelecas is None:
             return {"success": False, "error": "multidimensional geometry optimization requires explicit ncas and nelecas for the final VQE"}
         if not HAS_NATURE or not HAS_QISKIT:
@@ -4597,6 +4875,14 @@ def run_geometry_optimization(
             return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
         if int(max_iterations) < 1 or int(max_iterations) > 1000:
             return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,1000]"}
+        atom_resolved, geo_err = parse_geometry_input(
+            atom="" if atom is None else str(atom),
+            smiles=str(smiles or ""),
+            xyz=str(xyz or ""),
+        )
+        if geo_err:
+            return {"success": False, "error": geo_err}
+        atom = atom_resolved
         relaxed = _relax_geometry_hf(str(atom), str(basis), int(charge), int(spin), int(max_geometry_steps))
         if not relaxed.get("success"):
             return {"success": False, "error": relaxed.get("error", "geometry relaxation failed"),
@@ -4678,10 +4964,22 @@ def run_geometry_optimization(
         if relaxed.get("optimized_bond_distance") is not None:
             out["optimized_bond_distance"] = float(relaxed["optimized_bond_distance"])
             out["bond_distance"] = float(relaxed["optimized_bond_distance"])
-        return out
+        return _attach_chemistry_provenance(
+            out,
+            {
+                "molecule": "custom", "atom": str(atom), "basis": str(basis),
+                "charge": int(charge), "spin": int(spin), "method": "vqe",
+                "ncas": int(ncas), "nelecas": int(nelecas),
+                "active_space_selection": "manual", "label": "geometry_optimization",
+            },
+            payloads={
+                "initial_geometry": str(atom),
+                "optimized_geometry": relaxed["optimized_geometry"],
+            },
+        )
     mol = (molecule or "").upper()
     if mol not in ("H2", "LIH", "BEH2", "H2O"):
-        return {"success": False, "error": f"geometry optimization supports H2, LiH, BeH2, H2O, or an explicit atom geometry; refusing {molecule}"}
+        return {"success": False, "error": f"geometry optimization supports H2, LiH, BeH2, H2O, or an explicit atom/smiles/xyz geometry; refusing {molecule}"}
     if not (0.3 <= float(initial_bond_distance) <= 10.0):
         return {"success": False, "error": f"initial_bond_distance {initial_bond_distance!r} outside [0.3,10.0]"}
     if int(shots) < 128 or int(shots) > 1_000_000:
@@ -5365,21 +5663,39 @@ def run_pes(
     full_space_pool: str = "ceo",
     progress_cb: Any = None,
     cancel_event: Any = None,
+    *,
+    atom: str | None = None,
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
 ) -> dict[str, Any]:
     """Run a real VQE potential-energy scan over a caller-stated grid.
 
-    Supported molecules are H2 (the original hardware-efficient path) and
-    LiH/BeH2 through the same molecular VQE rail.  ``full_space`` selects the
-    ADAPT full-orbital-space path; active-space LiH/BeH2 remains the default.
-    Every point carries its own measured energy, uncertainty, FCI anchor, and
-    delta; a failed point refuses the scan instead of returning a partial
-    curve as if it were complete.
+    Named molecules H2/LiH/BeH2/H2O use the named rail; a caller-supplied atom
+    template containing ``{r}`` performs a generic active-space scan (with
+    explicit ncas/nelecas). Every point carries its own measured energy,
+    uncertainty, classical anchor, and delta; a failed point refuses the scan.
     """
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit/aer unavailable: refusing PES"}
     mol = (molecule or "").upper()
-    if mol not in ("H2", "LIH", "BEH2", "H2O"):
-        return {"success": False, "error": f"PES supports H2, LiH, BeH2, H2O; refusing {molecule!r}"}
+    atom_template = str(atom).strip() if atom is not None else ""
+    generic_scan = bool(atom_template)
+    if generic_scan:
+        if "{r}" not in atom_template:
+            return {
+                "success": False,
+                "error": "generic PES requires an atom template containing the {r} placeholder",
+            }
+        if ncas is None or nelecas is None:
+            return {"success": False, "error": "generic PES requires explicit ncas and nelecas"}
+    elif mol not in ("H2", "LIH", "BEH2", "H2O"):
+        return {
+            "success": False,
+            "error": f"PES supports H2, LiH, BeH2, H2O, or an atom template containing {{r}}; refusing {molecule!r}",
+        }
     try:
         rmin, rmax, n = float(r_min), float(r_max), int(steps)
     except (TypeError, ValueError):
@@ -5388,33 +5704,49 @@ def run_pes(
         return {"success": False, "error": "require 0.3 <= r_min < r_max <= 10.0: refusing"}
     if n < 2 or n > 21:
         return {"success": False, "error": "steps must be in [2,21]: refusing"}
-    if bool(full_space) and mol == "H2":
+    if bool(full_space) and mol == "H2" and not generic_scan:
         return {"success": False, "error": "H2 has no active-space reduction; full_space is for LiH/BeH2/H2O"}
     t0 = time.perf_counter()
     points = []
     if progress_cb is not None:
         progress_cb({"stage": "started", "progress": 0.0, "molecule": mol,
                      "r_min": rmin, "r_max": rmax, "steps": n})
+    res: dict[str, Any] | None = None
     for i in range(n):
         if cancel_event is not None and cancel_event.is_set():
             raise ExperimentCancelled("PES cancelled between points")
         r = rmin + (rmax - rmin) * i / (n - 1)
-        res = run_vqe(molecule=mol, bond_distance=r, layers=layers,
-                      shots=shots, seed=seed + i, max_iterations=max_iterations,
-                      full_space=bool(full_space),
-                      full_space_pool=full_space_pool,
-                      cancel_event=cancel_event)
+        if generic_scan:
+            try:
+                atom_r = atom_template.format(r=r)
+            except Exception as exc:  # noqa: BLE001
+                return {"success": False, "error": f"atom template format failed: {exc}"}
+            res = run_vqe(
+                molecule="custom", bond_distance=r, layers=layers,
+                shots=shots, seed=seed + i, max_iterations=max_iterations,
+                atom=atom_r, basis=str(basis), charge=int(charge), spin=int(spin),
+                ncas=int(ncas), nelecas=int(nelecas), cancel_event=cancel_event,
+            )
+        else:
+            res = run_vqe(molecule=mol, bond_distance=r, layers=layers,
+                          shots=shots, seed=seed + i, max_iterations=max_iterations,
+                          full_space=bool(full_space),
+                          full_space_pool=full_space_pool,
+                          basis=str(basis), charge=int(charge), spin=int(spin),
+                          cancel_event=cancel_event)
         if not res.get("success"):
             return {"success": False, "error": f"PES point {r:.4f} failed: {res.get('error')}",
                     "failed_point": r, "completed_points": points}
-        points.append({
+        point_anchor = res.get("fci_exact_energy") if res.get("fci_exact_energy") is not None else res.get("active_space_fci_energy")
+        point_entry = {
             "bond_distance": r,
             "energy": res["energy"],
             "energy_exact": res["energy_exact"],
             "uncertainty": res["uncertainty"],
             "ci95_mha": res.get("ci95_mha", _ci95_mha(res["uncertainty"])),
-            "fci_exact_energy": res["fci_exact_energy"],
+            "fci_exact_energy": res.get("fci_exact_energy"),
             "active_space_fci_energy": res.get("active_space_fci_energy"),
+            "anchor_mode": res.get("anchor_mode"),
             "rhf_mean_field_energy": res.get("rhf_mean_field_energy"),
             "delta_mha": res["delta_mha"],
             "exact_delta_mha": res.get("exact_delta_mha"),
@@ -5426,7 +5758,17 @@ def run_pes(
             "ansatz_qasm": res.get("ansatz_qasm", ""),
             "pauli_coefficients": res.get("pauli_coefficients", {}),
             "constant_energy": res.get("constant_energy", 0.0),
-        })
+            "basis": str(basis),
+            "charge": int(charge),
+            "spin": int(spin),
+            "active_space": res.get("active_space"),
+            "anchor_energy": point_anchor,
+        }
+        if generic_scan:
+            point_entry["atom"] = res.get("atom")
+            point_entry["provenance_schema"] = res.get("provenance_schema")
+            point_entry["active_space_policy_hash"] = res.get("active_space_policy_hash")
+        points.append(point_entry)
         if progress_cb is not None:
             progress_cb({
                 "stage": "point",
@@ -5437,22 +5779,65 @@ def run_pes(
                 "uncertainty": points[-1]["uncertainty"],
                 "result_json": json.dumps(points[-1], default=str),
             })
-    return {
+    assert res is not None
+    out = {
         "success": True,
         "kind": "pes",
         "result_version": "experiment-result-v1",
         "molecule": res.get("molecule", mol),
-        "basis": "sto-3g",
+        "basis": str(basis),
         "r_min": rmin,
         "r_max": rmax,
         "steps": n,
         "full_space": bool(full_space),
         "points": points,
+        "generic": bool(generic_scan),
         "backend": "qiskit-aer-simulator",
         "measured": True,
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
+    if generic_scan:
+        out["atom_template"] = atom_template
+        out["charge"] = int(charge)
+        out["spin"] = int(spin)
+        out["active_space"] = {"ncas": int(ncas), "nelecas": int(nelecas), "full_space": False}
+        out["anchor_mode"] = points[0].get("anchor_mode")
+        out["active_space_fci_energy"] = points[0].get("active_space_fci_energy")
+        from kubona.chemistry.consistency import check_active_space_consistency
+        consistency = check_active_space_consistency(points)
+        out["active_space_policy_hash"] = points[0].get("active_space_policy_hash")
+        out["protocol_consistency"] = {
+            "ok": consistency["ok"], "consistent": consistency["consistent"],
+            "allowed": consistency["allowed"], "error_code": consistency["error_code"],
+            "protocol_diff": consistency["protocol_diff"],
+        }
+        if not consistency["ok"]:
+            return {
+                "success": False, "kind": "pes",
+                "error": f"active-space protocol inconsistency: {consistency['error']}",
+                "error_code": consistency["error_code"],
+                "points": points,
+            }
+        out = _attach_chemistry_provenance(
+            out,
+            {
+                "molecule": "custom", "atom": atom_template, "basis": str(basis),
+                "charge": int(charge), "spin": int(spin), "method": "vqe",
+                "ncas": int(ncas), "nelecas": int(nelecas),
+                "active_space_selection": "manual", "label": str(res.get("molecule", "custom")),
+            },
+            active_space={"ncas": int(ncas), "nelecas": int(nelecas),
+                          "selection_method": "manual", "orbitals": "canonical"},
+            payloads={
+                "pes_summary": [
+                    {"bond_distance": p["bond_distance"], "energy": p["energy"],
+                     "uncertainty": p["uncertainty"], "anchor_mode": p["anchor_mode"]}
+                    for p in points
+                ]
+            },
+        )
+    return out
 
 
 def run_excited_state(
@@ -5463,19 +5848,40 @@ def run_excited_state(
     seed: int = 7,
     max_iterations: int = 80,
     penalty: float = 10.0,
+    *,
+    atom: str | None = None,
+    smiles: str = "",
+    xyz: str = "",
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
 ) -> dict[str, Any]:
-    """Deflation-based VQE for the first excited state of H2/STO-3G.
+    """Deflation-based VQE for the first excited state.
 
-    The ground state is optimized first; the excited objective adds a
-    positive overlap penalty against that state. Both reported energies are
-    shot-measured Pauli expectations; the exact 4x4 spectrum is the anchor.
+    Named H2 uses the exact 4x4 Pauli Hamiltonian; named LiH/BeH2/H2O use the
+    active-space Nature rail; a caller-supplied atom/SMILES/XYZ geometry uses
+    the generic active-space deflation rail (explicit ncas/nelecas required).
+    Both reported energies are shot-measured Pauli expectations against the
+    exact active-space spectrum.
     """
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit/aer unavailable: refusing excited-state VQE"}
+    generic_geom = bool(str(atom or "").strip() or str(smiles or "").strip() or str(xyz or "").strip())
+    if generic_geom:
+        return run_generic_excited_state(
+            atom="" if atom is None else str(atom), smiles=str(smiles or ""),
+            xyz=str(xyz or ""), basis=str(basis), charge=int(charge), spin=int(spin),
+            ncas=ncas, nelecas=nelecas, layers=int(layers), shots=int(shots),
+            seed=int(seed), max_iterations=int(max_iterations), penalty=float(penalty),
+            label=str(molecule or ""),
+        )
     mol = str(molecule or "").upper()
     if mol != "H2":
         return run_nature_excited_state(mol, float(bond_distance), shots=shots, seed=seed,
-                                        max_iterations=max_iterations, penalty=penalty)
+                                        max_iterations=max_iterations, penalty=penalty,
+                                        layers=layers)
     r = float(bond_distance)
     if not (0.3 <= r <= 10.0):
         return {"success": False, "error": f"bond_distance {bond_distance!r} outside [0.3,10.0]"}
@@ -5681,18 +6087,47 @@ def run_reaction_energy(
     shots: int = 8192,
     seed: int = 7,
     max_iterations: int = 80,
+    *,
+    reactant_atom: str | None = None,
+    reactant_smiles: str = "",
+    reactant_xyz: str = "",
+    product_atom: str | None = None,
+    product_smiles: str = "",
+    product_xyz: str = "",
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
 ) -> dict[str, Any]:
-    """H2 dissociation energy: H2 -> 2 H at a stretched endpoint.
+    """Reaction energy at two caller-stated geometries.
 
-    Exact FCI energies at both geometries are the anchor. The measured
-    reaction energy is the difference of two shot-measured VQE energies;
-    it is explicitly non-claimable when either endpoint misses its anchor.
+    Named H2/LiH/BeH2/H2O use the curated paths. When any reactant/product
+    geometry field is supplied, the generic active-space rail runs both
+    endpoints with explicit ncas/nelecas and reports the active-space anchor
+    (full FCI when both endpoints fit the local orbital cap).
     """
     if not HAS_QISKIT:
         return {"success": False, "error": "qiskit/aer unavailable: refusing reaction energy"}
+    has_endpoint_input = any(
+        str(v or "").strip()
+        for v in (
+            reactant_atom, reactant_smiles, reactant_xyz,
+            product_atom, product_smiles, product_xyz,
+        )
+    )
+    if has_endpoint_input:
+        return run_generic_reaction_energy(
+            reactant_atom=reactant_atom, reactant_smiles=reactant_smiles,
+            reactant_xyz=reactant_xyz, product_atom=product_atom,
+            product_smiles=product_smiles, product_xyz=product_xyz,
+            basis=str(basis), charge=int(charge), spin=int(spin),
+            ncas=ncas, nelecas=nelecas, layers=int(layers), shots=int(shots),
+            seed=int(seed), max_iterations=int(max_iterations),
+        )
     mol = str(molecule or "").upper()
     if mol not in ("H2", "H2O", "LIH", "BEH2"):
-        return {"success": False, "error": "reaction energy supports H2, LiH, BeH2, H2O; refusing " + str(molecule)}
+        return {"success": False, "error": "reaction energy supports H2, LiH, BeH2, H2O, or explicit reactant/product geometry fields; refusing " + str(molecule)}
     if mol == "H2O":
         return _run_water_reaction(reactant_distance, shots, seed, max_iterations, layers)
     if mol in ("LIH", "BEH2"):
@@ -5749,6 +6184,181 @@ def run_reaction_energy(
     }
 
 
+def run_generic_reaction_energy(
+    *,
+    reactant_atom: str | None = None,
+    reactant_smiles: str = "",
+    reactant_xyz: str = "",
+    product_atom: str | None = None,
+    product_smiles: str = "",
+    product_xyz: str = "",
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
+    layers: int = 2,
+    shots: int = 8192,
+    seed: int = 7,
+    max_iterations: int = 80,
+) -> dict[str, Any]:
+    """Two-endpoint generic active-space reaction energy."""
+    def resolve(prefix: str, atom: str | None, smiles: str, xyz: str) -> tuple[str, str]:
+        atom_s = "" if atom is None else str(atom).strip()
+        smi = str(smiles or "").strip()
+        xyz_s = str(xyz or "").strip()
+        if not (atom_s or smi or xyz_s):
+            return "", f"generic reaction requires {prefix}_atom, {prefix}_smiles, or {prefix}_xyz"
+        if atom_s and (smi or xyz_s):
+            return "", f"generic reaction {prefix}: supply exactly one of _{prefix}_atom/_smiles/_xyz".replace("__", "_")
+        if atom_s and ";" not in atom_s:
+            return "", f"generic reaction {prefix}_atom must be 'Sym x y z; Sym x y z; ...'"
+        resolved, err = parse_geometry_input(atom=atom_s, smiles=smi, xyz=xyz_s)
+        if err:
+            return "", f"generic reaction {prefix}: {err}"
+        return resolved, ""
+
+    r_atom, r_err = resolve("reactant", reactant_atom, reactant_smiles, reactant_xyz)
+    if r_err:
+        return {"success": False, "error": r_err}
+    p_atom, p_err = resolve("product", product_atom, product_smiles, product_xyz)
+    if p_err:
+        return {"success": False, "error": p_err}
+    if ncas is None or nelecas is None:
+        return {"success": False, "error": "generic reaction requires explicit ncas and nelecas"}
+    ncas_i, nelecas_i = int(ncas), int(nelecas)
+    if ncas_i < 1 or nelecas_i < 1 or nelecas_i >= 2 * ncas_i:
+        return {"success": False, "error": "generic reaction requires 1<=ncas and 1<=nelecas<2*ncas"}
+    if (nelecas_i - int(spin)) % 2 != 0 or nelecas_i < int(spin):
+        return {"success": False, "error": f"parity_error: nelecas={nelecas_i} is incompatible with spin={spin}"}
+    if int(shots) < 128 or int(shots) > 1_000_000:
+        return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
+    if int(max_iterations) < 1 or int(max_iterations) > 1000:
+        return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,1000]"}
+    if int(layers) < 1 or int(layers) > 8:
+        return {"success": False, "error": f"layers {layers!r} outside [1,8]"}
+    t0 = time.perf_counter()
+    left = run_generic_vqe(
+        atom=r_atom, basis=str(basis), charge=int(charge), spin=int(spin),
+        ncas=ncas_i, nelecas=nelecas_i, layers=int(layers), shots=int(shots),
+        seed=int(seed), max_iterations=int(max_iterations),
+        label="reactant",
+    )
+    if not left.get("success"):
+        return {"success": False, "error": f"reactant endpoint failed: {left.get('error')}",
+                "endpoint": "reactant", "endpoint_error": left.get("error")}
+    right = run_generic_vqe(
+        atom=p_atom, basis=str(basis), charge=int(charge), spin=int(spin),
+        ncas=ncas_i, nelecas=nelecas_i, layers=int(layers), shots=int(shots),
+        seed=int(seed) + 1, max_iterations=int(max_iterations),
+        label="product",
+    )
+    if not right.get("success"):
+        return {"success": False, "error": f"product endpoint failed: {right.get('error')}",
+                "endpoint": "product", "endpoint_error": right.get("error")}
+
+    def casci(res: dict[str, Any]) -> float:
+        val = res.get("active_space_fci_energy")
+        if val is None:
+            raise ValueError("active-space anchor missing")
+        return float(val)
+
+    def full(res: dict[str, Any]) -> float | None:
+        val = res.get("fci_exact_energy")
+        return float(val) if val is not None else None
+
+    r_cas, p_cas = casci(left), casci(right)
+    r_full, p_full = full(left), full(right)
+    measured = float(right["energy"] - left["energy"])
+    if r_full is not None and p_full is not None:
+        exact = p_full - r_full
+        exact_full: float | None = exact
+        anchor_mode = "full_fci"
+        r_exact, p_exact = r_full, p_full
+    else:
+        exact = p_cas - r_cas
+        exact_full = (p_full - r_full) if (r_full is not None and p_full is not None) else None
+        anchor_mode = "casci_active_space"
+        r_exact, p_exact = r_cas, p_cas
+    uncertainty = float(math.sqrt(float(left["uncertainty"]) ** 2 + float(right["uncertainty"]) ** 2))
+    claimable = bool(
+        left.get("claimable", False)
+        and right.get("claimable", False)
+        and abs(measured - exact) <= 1.6e-3
+        and uncertainty <= 1.6e-3
+    )
+    out = {
+        "success": True,
+        "kind": "reaction",
+        "result_version": "experiment-result-v1",
+        "molecule": "custom",
+        "generic": True,
+        "reactant_atom": r_atom,
+        "product_atom": p_atom,
+        "basis": str(basis),
+        "charge": int(charge),
+        "spin": int(spin),
+        "active_space": {"ncas": ncas_i, "nelecas": nelecas_i, "full_space": False},
+        "anchor_mode": anchor_mode,
+        "reactant": "reactant",
+        "product": "product",
+        "layers": int(layers),
+        "shots": int(shots),
+        "seed": int(seed),
+        "method": "Two-endpoint active-space VQE difference against classical anchors",
+        "reactant_energy": float(left["energy"]),
+        "product_energy": float(right["energy"]),
+        "reaction_energy": measured,
+        "reactant_energy_exact": float(r_exact),
+        "product_energy_exact": float(p_exact),
+        "reaction_energy_exact": float(exact),
+        "reaction_energy_exact_full": float(exact_full) if exact_full is not None else None,
+        "reactant_active_space_fci_energy": float(r_cas),
+        "product_active_space_fci_energy": float(p_cas),
+        "reactant_fci_exact_energy": float(r_full) if r_full is not None else None,
+        "product_fci_exact_energy": float(p_full) if p_full is not None else None,
+        "uncertainty": uncertainty,
+        "delta_mha": abs(measured - exact) * 1000.0,
+        "delta": abs(measured - exact),
+        "claimable": claimable,
+        "measured": True,
+        "hardware": False,
+        "simulated_optimizer": True,
+        "backend": "qiskit-aer-simulator",
+        "provider": "qiskit-aer-simulator",
+        "optimizer_backend": "qiskit-aer-simulator",
+        "measurement_backend": "qiskit-aer-simulator",
+        "claimability_scope": (
+            "Active-space reaction energy for the caller-supplied endpoints; "
+            "claim is valid only against the stated active-space anchor."
+        ),
+        "limitations": (
+            "Two caller-stated endpoint geometries; no reaction path, barrier, or geometry "
+            "relaxation is computed. Active-space model with explicit ncas/nelecas."
+        ),
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
+        "error_message": "",
+    }
+    return _attach_chemistry_provenance(
+        out,
+        {
+            "molecule": "custom", "atom": r_atom, "basis": str(basis),
+            "charge": int(charge), "spin": int(spin), "method": "vqe",
+            "ncas": ncas_i, "nelecas": nelecas_i,
+            "active_space_selection": "manual", "label": "reaction",
+            "metadata": {"product_atom": p_atom, "kind": "reaction"},
+        },
+        payloads={
+            "reaction_endpoints": {
+                "reactant_atom": r_atom, "product_atom": p_atom,
+                "reactant_energy": float(left["energy"]),
+                "product_energy": float(right["energy"]),
+                "active_space": {"ncas": ncas_i, "nelecas": nelecas_i},
+            }
+        },
+    )
+
+
 def run_nature_excited_state(
     molecule: str,
     bond_distance: float = 1.5957,
@@ -5756,6 +6366,7 @@ def run_nature_excited_state(
     seed: int = 7,
     max_iterations: int = 80,
     penalty: float = 10.0,
+    layers: int = 2,
 ) -> dict[str, Any]:
     """Active-space deflation VQE excited state for LiH/BeH2/H2O.
 
@@ -5777,6 +6388,9 @@ def run_nature_excited_state(
         return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,1000]"}
     if not math.isfinite(float(penalty)) or float(penalty) <= 0:
         return {"success": False, "error": "penalty must be finite and positive"}
+    reps = int(layers)
+    if reps < 1 or reps > 8:
+        return {"success": False, "error": f"active-space UCCSD layers (reps) {layers!r} outside [1,8]: refusing"}
     t0 = time.perf_counter()
     atom = _molecule_atom(spec, float(bond_distance))
     problem = PySCFDriver(atom=atom, basis="sto-3g", charge=0, spin=0).run()
@@ -5807,7 +6421,8 @@ def run_nature_excited_state(
     if len(spectrum) < 2:
         return {"success": False, "error": "active-space spectrum has no excited state"}
     hf = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
-    ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper, initial_state=hf)
+    ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper,
+                   reps=reps, initial_state=hf)
     rng = np.random.default_rng(int(seed))
 
     def exact_energy(x: np.ndarray) -> float:
@@ -5851,7 +6466,9 @@ def run_nature_excited_state(
         "bond_distance": float(bond_distance),
         "basis": "sto-3g",
         "method": "Active-space deflation VQE (UCCSD), COBYLA",
-        "ansatz": f"UCCSD active-space {ncas} orbitals",
+        "ansatz": f"UCCSD active-space {ncas} orbitals, reps={reps}",
+        "layers": reps,
+        "num_parameters": int(ansatz.num_parameters),
         "qubit_count": int(qop.num_qubits),
         "active_space": {"ncas": ncas, "nelecas": nelecas, "full_space": False},
         "shots": int(shots),
@@ -5889,6 +6506,228 @@ def run_nature_excited_state(
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
+
+
+def run_generic_excited_state(
+    *,
+    atom: str = "",
+    smiles: str = "",
+    xyz: str = "",
+    basis: str = "sto-3g",
+    charge: int = 0,
+    spin: int = 0,
+    ncas: int | None = None,
+    nelecas: int | None = None,
+    layers: int = 2,
+    shots: int = 8192,
+    seed: int = 7,
+    max_iterations: int = 80,
+    penalty: float = 10.0,
+    label: str = "",
+) -> dict[str, Any]:
+    """Generic active-space deflation VQE excited state for caller geometries.
+
+    Bounded to 2*ncas <= 8 qubits so the exact active-space spectrum and
+    deflation overlap can be evaluated honestly. The reference spectrum is
+    projected onto the physical (n_alpha, n_beta) particle-number sector of
+    the mapped Hamiltonian. Full-molecule FCI is reported only when the
+    molecule is within the local orbital cap (<=8 spatial orbitals).
+    """
+    if not HAS_NATURE or not HAS_QISKIT:
+        return {"success": False, "error": "qiskit-nature/pyscf unavailable: refusing generic excited state"}
+    atom = str(atom or "").strip()
+    if not atom and (str(smiles or "").strip() or str(xyz or "").strip()):
+        atom, geo_err = parse_geometry_input(atom="", smiles=str(smiles or ""), xyz=str(xyz or ""))
+        if geo_err:
+            return {"success": False, "error": geo_err}
+    if not atom or ";" not in atom:
+        return {"success": False, "error": "generic excited state requires atom, smiles, or xyz geometry"}
+    basis_norm = str(basis or "sto-3g").strip().lower()
+    from chemistry import BASIS_ALLOWLIST_V1
+    if basis_norm not in BASIS_ALLOWLIST_V1:
+        return {"success": False, "error": f"generic excited state basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}"}
+    charge_i, spin_i = int(charge), int(spin)
+    if charge_i < -2 or charge_i > 2:
+        return {"success": False, "error": f"generic excited state supports charge in [-2, 2], got {charge_i}"}
+    if spin_i < 0 or spin_i > 4:
+        return {"success": False, "error": f"generic excited state supports spin (2S) in [0, 4], got {spin_i}"}
+    if ncas is None or nelecas is None:
+        return {"success": False, "error": "generic excited state requires explicit ncas and nelecas"}
+    ncas_i, nelecas_i = int(ncas), int(nelecas)
+    if ncas_i < 2 or nelecas_i < 1 or nelecas_i >= 2 * ncas_i:
+        return {"success": False, "error": "generic excited state requires ncas>=2 and 1<=nelecas<2*ncas"}
+    if (nelecas_i - spin_i) % 2 != 0 or nelecas_i < spin_i:
+        return {"success": False, "error": f"parity_error: nelecas={nelecas_i} is incompatible with spin={spin_i}"}
+    if 2 * ncas_i > 8:
+        return {"success": False, "error": f"generic excited state caps active space at 8 qubits; got 2*ncas={2 * ncas_i}"}
+    if int(layers) < 1 or int(layers) > 8:
+        return {"success": False, "error": f"generic excited state layers (reps) {layers!r} outside [1,8]"}
+    if int(shots) < 128 or int(shots) > 1_000_000:
+        return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
+    if int(max_iterations) < 1 or int(max_iterations) > 1000:
+        return {"success": False, "error": f"max_iterations {max_iterations!r} outside [1,1000]"}
+    if not math.isfinite(float(penalty)) or float(penalty) <= 0:
+        return {"success": False, "error": "penalty must be finite and positive"}
+    t0 = time.perf_counter()
+    try:
+        problem = PySCFDriver(atom=atom, basis=basis_norm, charge=charge_i, spin=spin_i).run()
+        spatial = int(problem.num_spatial_orbitals)
+        if ncas_i > spatial:
+            return {"success": False, "error": f"ncas {ncas_i} exceeds the molecule's {spatial} spatial orbitals"}
+        electrons = problem.num_particles
+        total_electrons = int(sum(electrons) if isinstance(electrons, (tuple, list)) else electrons)
+        if nelecas_i > total_electrons:
+            return {"success": False, "error": f"nelecas {nelecas_i} exceeds the molecule's {total_electrons} electrons"}
+        e_full, e_casci = _full_fci_and_casci(
+            atom, ncas_i, nelecas_i, basis=basis_norm, charge=charge_i, spin=spin_i,
+            compute_full_fci=spatial <= 8,
+        )
+        as_nelec = ((nelecas_i + spin_i) // 2, (nelecas_i - spin_i) // 2) if spin_i != 0 else nelecas_i
+        reduced = ActiveSpaceTransformer(num_electrons=as_nelec, num_spatial_orbitals=ncas_i).transform(problem)
+        mapper = JordanWignerMapper()
+        qop = mapper.map(reduced.hamiltonian.second_q_op())
+        constants = float(sum(reduced.hamiltonian.constants.values()))
+        h_active = np.asarray(qop.to_matrix(), dtype=complex) + constants * np.eye(2 ** qop.num_qubits)
+        n_orb = int(reduced.num_spatial_orbitals)
+        parts = reduced.num_particles
+        if isinstance(parts, (tuple, list)):
+            n_alpha, n_beta = int(parts[0]), int(parts[1])
+        else:
+            n_alpha, n_beta = int(parts), 0
+        alpha_mask = (1 << n_orb) - 1
+        sector_idx = [
+            b for b in range(1 << qop.num_qubits)
+            if bin(b & alpha_mask).count("1") == n_alpha
+            and bin(b >> n_orb).count("1") == n_beta
+        ]
+        if len(sector_idx) >= 2:
+            h_sector = h_active[np.ix_(sector_idx, sector_idx)]
+            spectrum = [float(x) for x in np.linalg.eigvalsh(h_sector)]
+        else:
+            spectrum = [float(x) for x in np.linalg.eigvalsh(h_active)]
+        if len(spectrum) < 2:
+            return {"success": False, "error": "active-space spectrum has no excited state"}
+        hf = HartreeFock(reduced.num_spatial_orbitals, reduced.num_particles, mapper)
+        ansatz = UCCSD(reduced.num_spatial_orbitals, reduced.num_particles, mapper,
+                       reps=int(layers), initial_state=hf)
+    except Exception as exc:  # noqa: BLE001 — construction refusal is explicit
+        return {"success": False, "error": f"generic excited-state construction refused: {type(exc).__name__}: {exc}"}
+    from scipy.optimize import minimize
+    rng = np.random.default_rng(int(seed))
+
+    def exact_energy(x: np.ndarray) -> float:
+        sv = Statevector.from_instruction(ansatz.assign_parameters(x))
+        return float(np.real(sv.expectation_value(qop)) + constants)
+
+    n_params = int(ansatz.num_parameters)
+    ground_opt = minimize(exact_energy, rng.uniform(-0.15, 0.15, size=n_params),
+                          method="COBYLA",
+                          options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8})
+    ground_theta = np.asarray(ground_opt.x, dtype=float)
+    ground_psi = Statevector.from_instruction(ansatz.assign_parameters(ground_theta)).data
+
+    def excited_objective(x: np.ndarray) -> float:
+        sv = Statevector.from_instruction(ansatz.assign_parameters(x)).data
+        energy = float(np.real(np.vdot(sv, h_active @ sv)))
+        overlap = float(abs(np.vdot(ground_psi, sv)) ** 2)
+        return energy + float(penalty) * overlap
+
+    excited_opt = minimize(excited_objective, rng.uniform(-0.15, 0.15, size=n_params),
+                           method="COBYLA",
+                           options={"maxiter": int(max_iterations), "rhobeg": 0.3, "tol": 1e-8})
+    excited_theta = np.asarray(excited_opt.x, dtype=float)
+    excited_psi = Statevector.from_instruction(ansatz.assign_parameters(excited_theta)).data
+    overlap = float(abs(np.vdot(ground_psi, excited_psi)) ** 2)
+    ground_measured = _pauli_measurement_energy(ansatz, ground_theta, qop, int(shots), int(seed))
+    excited_measured = _pauli_measurement_energy(ansatz, excited_theta, qop, int(shots), int(seed) + 1)
+    ground_energy = float(ground_measured["energy"] + constants)
+    excited_energy = float(excited_measured["energy"] + constants)
+    gap = float(excited_energy - ground_energy)
+    gap_exact = float(spectrum[1] - spectrum[0])
+    uncertainty = float(math.sqrt(
+        float(ground_measured["uncertainty"]) ** 2 + float(excited_measured["uncertainty"]) ** 2
+    ))
+    claimable = bool(
+        _claimable_against_anchor(ground_energy, spectrum[0], ground_measured["uncertainty"])
+        and _claimable_against_anchor(excited_energy, spectrum[1], excited_measured["uncertainty"])
+        and gap > 0
+    )
+    explicit_label = str(label or "").strip()
+    mol_field = explicit_label if explicit_label and explicit_label.upper() not in ("H2", "CUSTOM") else "custom"
+    inferred_label = explicit_label or _infer_formula_from_atom(atom) or "custom"
+    out = {
+        "success": True,
+        "kind": "excited_state",
+        "result_version": "experiment-result-v1",
+        "molecule": mol_field,
+        "molecule_label": inferred_label,
+        "generic": True,
+        "atom": atom,
+        "basis": basis_norm,
+        "charge": charge_i,
+        "spin": spin_i,
+        "method": "Generic active-space deflation VQE (UCCSD), COBYLA",
+        "ansatz": f"UCCSD active-space {ncas_i} orbitals, reps={int(layers)}",
+        "layers": int(layers),
+        "num_parameters": n_params,
+        "qubit_count": int(qop.num_qubits),
+        "active_space": {"ncas": ncas_i, "nelecas": nelecas_i, "spatial_orbitals": spatial, "full_space": False},
+        "anchor_mode": "full_fci" if e_full is not None else "casci_active_space",
+        "shots": int(shots),
+        "seed": int(seed),
+        "penalty": float(penalty),
+        "ground_theta": [float(v) for v in ground_theta],
+        "excited_theta": [float(v) for v in excited_theta],
+        "ground_energy": ground_energy,
+        "ground_energy_exact": float(spectrum[0]),
+        "excited_energy": excited_energy,
+        "excited_energy_exact": float(spectrum[1]),
+        "gap": gap,
+        "gap_exact": gap_exact,
+        "uncertainty": uncertainty,
+        "ci95_mha": _ci95_mha(uncertainty),
+        "overlap_squared": overlap,
+        "spectrum": spectrum,
+        "measurements": {"ground": ground_measured["terms"], "excited": excited_measured["terms"]},
+        "fci_exact_energy": float(e_full) if e_full is not None else None,
+        "active_space_fci_energy": float(e_casci),
+        "claimable": claimable,
+        "active_space_claimable": claimable,
+        "measured": True,
+        "hardware": False,
+        "simulated_optimizer": True,
+        "optimizer_backend": "qiskit-aer-simulator",
+        "measurement_backend": "qiskit-aer-simulator",
+        "optimizer": {
+            "ground": {"name": "COBYLA", "success": bool(ground_opt.success),
+                       "evaluations": int(ground_opt.nfev), "message": str(ground_opt.message)},
+            "excited": {"name": "COBYLA", "success": bool(excited_opt.success),
+                        "evaluations": int(excited_opt.nfev), "message": str(excited_opt.message)},
+        },
+        "backend": "qiskit-aer-simulator",
+        "provider": "qiskit-aer-simulator",
+        "limitations": (
+            "Generic active-space excited-state deflation (<=8 qubits); the exact reference "
+            "spectrum is projected onto the active-space particle-number sector. "
+            "A UCCSD manifold may not contain every excited state; inspect the overlap and "
+            "report claimable=false when the point estimate misses the anchor. No hardware run."
+        ),
+        "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
+        "error_message": "",
+    }
+    return _attach_chemistry_provenance(
+        out,
+        {
+            "molecule": mol_field, "atom": atom, "basis": basis_norm,
+            "charge": charge_i, "spin": spin_i, "method": "vqe",
+            "ncas": ncas_i, "nelecas": nelecas_i,
+            "active_space_selection": "manual", "label": inferred_label,
+        },
+        payloads={
+            "hamiltonian": {"num_qubits": int(qop.num_qubits), "constant_energy": constants},
+            "spectrum": [float(x) for x in spectrum],
+        },
+    )
 
 
 def _wilson_ci_95(errors: int, shots: int) -> tuple[float, float]:

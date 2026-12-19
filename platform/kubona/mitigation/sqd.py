@@ -368,6 +368,17 @@ def run_sqd_from_counts(
     }
 
 
+# Public aliases for downstream physics extensions (TrimSQD/ExtSQD). These are
+# the same exact Slater-Condon / spin-sector routines S-CORE uses; no alternate
+# copy is maintained (single source of truth).
+slater_condon_matrix = _slater_condon_matrix
+parse_jw_bitstring = _parse_jw_bitstring
+recover_spin_sector = _recover_spin_sector
+
+
 __all__ = [
+    "parse_jw_bitstring",
+    "recover_spin_sector",
     "run_sqd_from_counts",
+    "slater_condon_matrix",
 ]

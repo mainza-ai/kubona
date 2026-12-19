@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -19,6 +19,48 @@ status: living
 >
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
+
+> ⚑ Update (2026-12-18): **quantum chemistry frontier audit + updated plan.**
+> The current chemistry rail is real but narrow: shot-sampled VQE/PES/excited/
+> reaction/geometry for four named molecules (H₂, LiH, BeH₂, H₂O) in STO-3G,
+> bounded generic active-space VQE (≤12 qubits), a 256-determinant S-CORE SQD
+> prototype, mostly H₂-scale QEM evidence (R2 strict ≤1.6 mHa remains 0.193 mHa
+> open), IBM-only live hardware, signed job results without chemistry-level
+> input/active-space/integral provenance or QCSchema/TREXIO export, no Chemistry
+> Studio, and no chemistry-specific safety gate. The 2025–2026 literature moved
+> to SQD/SKQD quantum-centric supercomputing, embedding/active-space automation,
+> early-FT/QEC chemistry, periodic materials, dynamics/spectroscopy, and strong
+> classical/ML challengers. The durable summary and six-phase plan (C0–C5) are in
+> [`docs/quantum-chemistry-program.md`](../docs/quantum-chemistry-program.md);
+> decisions D-01…D-08 (Q-141…Q-148) were **approved 2026-12-18** with the
+> no-QPU-spend rule for C0–C2, and execution is in progress (working tree, no
+> commit/push): landed C0 contracts (ChemistryProblem v1, units/constants,
+> provenance/artifact store, replay harness, FCIDUMP/QCSchema exports,
+> threat-model/dependency/observability/compatibility docs, bearer-gated
+> chemistry artifact/export/bundle/cost/protocol-check API + MCP tools) and C1
+> core (classical challenger ladder, generic excited/reaction/PES/geometry
+> paths, deterministic active-space workbench + Go protocol-diff fold guard,
+> generic active-space ADAPT, open-shell/PCM diagnostics, cost model). Bounded
+> C2/C4 slices also landed: offline SQD (UCCSD prep + S-CORE, N2 active-space
+> CASCI anchor), periodic 1D Hubbard/tight-binding exact-diagonalization
+> `periodic_band_gap` kind, classical resource estimator, benchmark registry
+> v1, and chemistry safety screen; plus a further bounded C2–C4 execution pass:
+> ExtSQD/TrimSQD subspace selectors, offline active-space QSE multi-root spectra,
+> fragment-localized Boys embedding CASCI, harmonic finite-difference vibrational
+> analysis, Stim QEC-chemistry repetition-code simulation, versioned bounded
+> chemistry worker protocol, offline QEM matrix/archive/budget register/guards,
+> dataset licence register, MLIP screening + deterministic active learning,
+> bounded DraftPlan harness + 5 mission templates, chem-bio contact + heuristic
+> ADMET lead with overclaim lock, shared Python/Go chemistry safety contract
+> wired into Go mission screening, hardware SQD parent fields, 84 MCP tools.
+> C2–C5 frontiers (SKQD/SqDRIFT, DMET/CCSD embedding, plane-wave periodic,
+> full executed QEM matrix, R2 hardware, Chemistry Studio/publication/first-in-
+> history) remain planned; Chemistry Studio (functional first slice with
+> canonical problem builder, QSE/export/vibrational/chem-bio actions,
+> fail-closed claim ladder, provenance and comparison) and the chemistry
+> publication bundle/verifier also landed. See `docs/quantum-chemistry-program.md`
+> §8 for exact implemented vs remaining status. No “first-in-history” claim is made until the plan's evidence gates
+> pass. The 2026-12-17 update follows.
 
 > ⚑ Update (2026-12-17): **current state — cross-platform sandbox host profile +
 > pytest slow-tail fix.** On `origin/develop` and `origin/main` at `471c1457`

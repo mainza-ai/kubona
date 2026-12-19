@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/chemistryprotocol"
 	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	pb "github.com/mainza-ai/kubona/core/proto"
 )
@@ -224,6 +225,11 @@ type CampaignExperiment struct {
 	Hardware            bool             `json:"hardware"`
 	Backend             string           `json:"backend,omitempty"`
 	HardwareJobID       string           `json:"hardware_job_id,omitempty"`
+	BioAlignMode        string           `json:"bio_align_mode,omitempty"`
+	BestTarget          string           `json:"best_target,omitempty"`
+	TMScore             *float64         `json:"tm_score,omitempty"`
+	RMSD                *float64         `json:"rmsd,omitempty"`
+	AlignedResidues     int              `json:"aligned_residues,omitempty"`
 	CandidateCount      int              `json:"candidate_count,omitempty"`
 	NoveltyStatus       string           `json:"novelty_status,omitempty"`
 	NoveltyNote         string           `json:"novelty_note,omitempty"`
@@ -263,7 +269,13 @@ type CampaignState struct {
 	Notebook        *SystematicNotebook            `json:"notebook"`
 	Experiments     []CampaignExperiment           `json:"experiments,omitempty"`
 	ResultReceipts  []CampaignResultRef            `json:"result_receipts,omitempty"`
-	UpdatedAt       time.Time                      `json:"updated_at"`
+	// Active-space protocol identity for chemistry results folded into this
+	// campaign. A differing policy is refused unless a recorded approval
+	// matches it (no silent mixing of active spaces in one campaign).
+	ActiveSpacePolicyHash string                       `json:"active_space_policy_hash,omitempty"`
+	ProtocolApprovals     []chemistryprotocol.Approval `json:"protocol_approvals,omitempty"`
+	ProtocolDiffs         []chemistryprotocol.Diff     `json:"protocol_diffs,omitempty"`
+	UpdatedAt             time.Time                    `json:"updated_at"`
 }
 
 // BuildCampaignProposal constructs the truth-preserving campaign scaffold:

@@ -28,6 +28,8 @@ const NON_MOLECULAR_JOB_TYPES = new Set([
   'qec_campaign_b',
   'qec_campaign_a',
   'qec_magic_state_search',
+  'bio_align',
+  'periodic_band_gap',
 ]);
 
 function isMultiDomainScope(scope: CampaignTargetScope): boolean {
@@ -94,6 +96,12 @@ function goalAllowsNonMolecularType(jobType: string, goal: string): boolean {
   }
   if (jobType.startsWith('qec_')) {
     return /\b(qec|ldpc|bivariate|bicycle|surface|steane|color|code|stabilizer|magic|distillation|frontier|multi[\s-]*domain)\b/i.test(goal);
+  }
+  if (jobType === 'bio_align') {
+    return /\b(protein|structure|structural|pdb|mmcif|bio|align|alignment|fold|homolog|conjecture)\b/i.test(goal);
+  }
+  if (jobType === 'periodic_band_gap') {
+    return /\b(periodic|hubbard|tight-?binding|band|gap|materials|solid|lattice|ssh)\b/i.test(goal);
   }
   return false;
 }

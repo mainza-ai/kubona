@@ -50,6 +50,11 @@ ALLOWED_EXPERIMENT_KINDS = frozenset({
     "qec_campaign_a",
     "qec_campaign_b",
     "qec_magic_state_search",
+    "classical_challenger",
+    "chemistry_active_space",
+    "periodic_band_gap",
+    "sqd_offline",
+    "bio_align",
 })
 
 
@@ -191,10 +196,16 @@ def run_experiment(
 
     Supported kinds mirror the Go rail exactly: vqe, pes, qaoa, spin_chain,
     geometry_optimization, vqe_repeats, excited_state, reaction,
-    thermodynamic_limit, conjecture, lattice_dynamics, and the QEC kinds
+    thermodynamic_limit, conjecture, lattice_dynamics, classical_challenger
+    (real classical chemistry methods with costs/anchors), chemistry_active_space
+    (deterministic active-space diagnostics/candidates), periodic_band_gap
+    (bounded 1D Hubbard/tight-binding exact-diagonalization toy model),
+    sqd_offline (offline UCCSD-prep + S-CORE SQD simulator, active-space CASCI anchor),
+    bio_align (bounded PDB/mmCIF C-alpha structural alignment/search;
+    computational evidence only, never claimable), and the QEC kinds
     qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_a,
-    qec_campaign_b, qec_magic_state_search. QEC results are persisted in the
-    qec_runs evidence rail (GET /api/qec/runs).
+    qec_campaign_b, qec_magic_state_search.
+    QEC results are persisted in the qec_runs evidence rail (GET /api/qec/runs).
     """
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -395,6 +406,338 @@ def get_session_autonomy(session_id: str) -> dict:
     }
 
 
+def run_classical_challenger(session_id: str, problem: dict[str, Any], request_id: str = "") -> dict:
+    """Run the classical PySCF challenger ladder for one canonical chemistry problem.
+
+    Advisory/classical evidence only (measured=false, claimable=false). Every
+    requested method returns its own energy/convergence/cost entry; failed
+    methods are recorded, never replaced.
+    """
+    if not isinstance(problem, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
+    return run_experiment(session_id, "classical_challenger", params=problem, request_id=request_id)
+
+
+def select_active_space(session_id: str, problem: dict[str, Any], request_id: str = "") -> dict:
+    """Compute deterministic active-space candidates and diagnostics for a problem.
+
+    Advisory only (claimable=false): returns MP2 natural-orbital and canonical
+    frontier candidates, policy hash, and rationale. Never silently applies a
+    chosen active space to the caller's problem.
+    """
+    if not isinstance(problem, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
+    return run_experiment(session_id, "chemistry_active_space", params=problem, request_id=request_id)
+
+
+def export_chemistry(
+    problem: dict[str, Any],
+    format: str = "qcschema",
+    energy_hartree: float | None = None,
+) -> dict:
+    """Export a canonical chemistry problem as real FCIDUMP or QCSchema projection.
+
+    Refuses TREXIO when the optional package is unavailable instead of emitting
+    a mislabeled file.
+    """
+    if not isinstance(problem, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
+    fmt = (format or "qcschema").strip().lower()
+    if fmt not in ("qcschema", "qcschema_projection", "fcidump", "trexio"):
+        return {"ok": False, "error_code": "bad_request", "error": "format must be qcschema or fcidump"}
+    payload: dict[str, Any] = {"format": fmt, "problem": problem}
+    if energy_hartree is not None:
+        payload["energy_hartree"] = float(energy_hartree)
+    return _request("POST", "/api/chemistry/export", payload=payload, timeout=120)
+
+
+def get_chemistry_bundle(
+    result: dict[str, Any] | None = None,
+    manifest: list[dict[str, Any]] | None = None,
+    expected_manifest_hash: str = "",
+) -> dict:
+    """Verify and retrieve a bounded chemistry artifact bundle (base64 contents)."""
+    payload: dict[str, Any] = {}
+    if isinstance(result, dict):
+        payload["result"] = result
+    if isinstance(manifest, list):
+        payload["manifest"] = manifest
+    if not payload:
+        return {"ok": False, "error_code": "bad_request", "error": "provide result or manifest"}
+    if expected_manifest_hash:
+        payload["expected_manifest_hash"] = expected_manifest_hash
+    return _request("POST", "/api/chemistry/bundle", payload=payload, timeout=120)
+
+
+def compare_chemistry_cost(
+    classical_cpu_seconds: float,
+    qpu_shots: int,
+    qpu_seconds_per_shot: float,
+    classical_wall_seconds: float | None = None,
+    cpu_usd_per_hour: float = 0.0,
+    qpu_usd_per_second: float = 0.0,
+    qpu_overhead_seconds: float = 0.0,
+) -> dict:
+    """First-pass deterministic classical-vs-QPU cost/break-even estimate.
+
+    Inputs are explicit caller fixtures; default local prices are 0.0. This is
+    an estimate, never a live quote or quantum-advantage claim.
+    """
+    payload: dict[str, Any] = {
+        "classical_cpu_seconds": float(classical_cpu_seconds),
+        "qpu_shots": int(qpu_shots),
+        "qpu_seconds_per_shot": float(qpu_seconds_per_shot),
+        "cpu_usd_per_hour": float(cpu_usd_per_hour),
+        "qpu_usd_per_second": float(qpu_usd_per_second),
+        "qpu_overhead_seconds": float(qpu_overhead_seconds),
+    }
+    if classical_wall_seconds is not None:
+        payload["classical_wall_seconds"] = float(classical_wall_seconds)
+    return _request("POST", "/api/chemistry/cost", payload=payload, timeout=30)
+
+
+def check_active_space_consistency(
+    points: list[dict[str, Any]],
+    expected_policy_hash: str = "",
+    approval: dict[str, Any] | None = None,
+) -> dict:
+    """Check active-space policy hashes across points; report protocol_diff on change."""
+    if not isinstance(points, list) or not points:
+        return {"ok": False, "error_code": "bad_request", "error": "points must be a non-empty list"}
+    payload: dict[str, Any] = {"points": points}
+    if expected_policy_hash:
+        payload["expected_policy_hash"] = expected_policy_hash
+    if isinstance(approval, dict):
+        payload["approval"] = approval
+    return _request("POST", "/api/chemistry/protocol-check", payload=payload, timeout=30)
+
+
+def run_chemistry_qse(
+    problem: dict[str, Any],
+    max_operators: int = 48,
+    n_roots: int = 4,
+    s_min: float = 1e-8,
+) -> dict:
+    """Offline active-space QSE multi-root spectrum (classical determinant emulation).
+
+    Bounded to ncas<=4 (dim<=64); returns exact-vs-QSE root errors and expansion
+    basis metadata. measured=false/hardware=false/claimable=false.
+    """
+    if not isinstance(problem, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
+    return _request("POST", "/api/chemistry/qse", payload={
+        **problem, "max_operators": int(max_operators), "n_roots": int(n_roots), "s_min": float(s_min),
+    }, timeout=120)
+
+
+def run_fragment_embedding(
+    problem: dict[str, Any],
+    fragment_atoms: list[int],
+    solvent: str | None = None,
+) -> dict:
+    """Fragment-localized active-space embedding CASCI (closed-shell v1; no DMET bath claim)."""
+    if not isinstance(problem, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
+    if not isinstance(fragment_atoms, list) or not fragment_atoms:
+        return {"ok": False, "error_code": "bad_request", "error": "fragment_atoms must be a non-empty list"}
+    payload: dict[str, Any] = {**problem, "fragment_atoms": fragment_atoms}
+    if solvent:
+        payload["solvent"] = solvent
+    return _request("POST", "/api/chemistry/embedding", payload=payload, timeout=120)
+
+
+def run_vibrational_analysis(problem: dict[str, Any], displacement_angstrom: float = 0.005) -> dict:
+    """Harmonic finite-difference RHF/ROHF vibrational analysis (2-3 atoms, gas phase)."""
+    if not isinstance(problem, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
+    return _request("POST", "/api/chemistry/vibrational", payload={
+        **problem, "displacement_angstrom": float(displacement_angstrom),
+    }, timeout=120)
+
+
+def run_chem_bio_lead(
+    structure: str,
+    ligand_smiles: str,
+    ligand_name: str = "",
+    chain: str = "",
+    contact_cutoff_angstrom: float = 4.5,
+    context: str = "",
+) -> dict:
+    """Ligand+protein contact context + heuristic ADMET profile (computational lead only).
+
+    Never a binding/activity/safety claim; safety-screened; overclaim lock fields
+    are always present.
+    """
+    if not isinstance(structure, str) or not structure.strip():
+        return {"ok": False, "error_code": "bad_request", "error": "structure text is required"}
+    if not isinstance(ligand_smiles, str) or not ligand_smiles.strip():
+        return {"ok": False, "error_code": "bad_request", "error": "ligand_smiles is required"}
+    payload: dict[str, Any] = {
+        "structure": structure, "ligand_smiles": ligand_smiles,
+        "ligand_name": ligand_name or "", "contact_cutoff_angstrom": float(contact_cutoff_angstrom),
+        "context": context or "",
+    }
+    if chain:
+        payload["chain"] = chain
+    return _request("POST", "/api/chemistry/chem-bio", payload=payload, timeout=120)
+
+
+def fit_chemistry_mlip(
+    train_graphs: list[dict[str, Any]],
+    train_energies: list[float],
+    candidate_graphs: list[dict[str, Any]],
+    hidden: int = 16,
+    seed: int = 7,
+) -> dict:
+    """Pure-NumPy GraphMLIP screening; predictions are advisory until anchored."""
+    if not isinstance(train_graphs, list) or not train_graphs:
+        return {"ok": False, "error_code": "bad_request", "error": "train_graphs must be a non-empty list"}
+    if not isinstance(train_energies, list) or len(train_energies) != len(train_graphs):
+        return {"ok": False, "error_code": "bad_request", "error": "train_energies must match train_graphs"}
+    if not isinstance(candidate_graphs, list):
+        return {"ok": False, "error_code": "bad_request", "error": "candidate_graphs must be a list"}
+    return _request("POST", "/api/chemistry/mlip-screen", payload={
+        "train_graphs": train_graphs, "train_energies": train_energies,
+        "candidate_graphs": candidate_graphs, "hidden": int(hidden), "seed": int(seed),
+    }, timeout=120)
+
+
+def run_chemistry_harness(
+    plan: dict[str, Any],
+    goal_text: str = "",
+    expected_plan_hash: str = "",
+) -> dict:
+    """Validate and execute a bounded deterministic chemistry DraftPlan (<=3 stages, closed actions)."""
+    if not isinstance(plan, dict):
+        return {"ok": False, "error_code": "bad_request", "error": "plan must be a JSON object"}
+    payload: dict[str, Any] = {"plan": plan}
+    if goal_text:
+        payload["goal_text"] = goal_text
+    if expected_plan_hash:
+        payload["expected_plan_hash"] = expected_plan_hash
+    return _request("POST", "/api/chemistry/harness", payload=payload, timeout=180)
+
+
+def run_qec_chemistry(
+    code: str = "repetition",
+    distance: int = 3,
+    error_rate: float = 0.02,
+    shots: int = 4096,
+    seed: int = 7,
+    logical_state: str = "1",
+    pauli_coefficients: dict[str, float] | None = None,
+    constant_energy: float = 0.0,
+) -> dict:
+    """QEC-chemistry repetition-code logical vs physical energy simulation (Stim, offline).
+
+    Simulates bit-flip noise and majority decoding; reports logical/physical energy
+    errors and resource accounting. Never a hardware/chemical-accuracy claim.
+    """
+    payload: dict[str, Any] = {
+        "code": code, "distance": int(distance), "error_rate": float(error_rate),
+        "shots": int(shots), "seed": int(seed), "logical_state": logical_state,
+        "pauli_coefficients": pauli_coefficients or {"Z": 1.0},
+        "constant_energy": float(constant_energy),
+    }
+    return _request("POST", "/api/chemistry/qec", payload=payload, timeout=120)
+
+
+def run_sqdrift(
+    pauli_coefficients: dict[str, float],
+    n_qubits: int = 2,
+    time: float = 0.5,
+    steps: int = 64,
+    trajectories: int = 16,
+    seed: int = 7,
+    initial_state: str = "",
+) -> dict:
+    """Bounded SqDRIFT stochastic compilation sampling (<=4 qubits, offline).
+
+    Returns trajectory-sampled energy vs exact time-evolved reference; no
+    synthetic convergence sequence and no hardware/claimable result.
+    """
+    if not isinstance(pauli_coefficients, dict) or not pauli_coefficients:
+        return {"ok": False, "error_code": "bad_request", "error": "pauli_coefficients must be a non-empty object"}
+    payload: dict[str, Any] = {
+        "pauli_coefficients": pauli_coefficients, "n_qubits": int(n_qubits),
+        "time": float(time), "steps": int(steps), "trajectories": int(trajectories),
+        "seed": int(seed),
+    }
+    if initial_state:
+        payload["initial_state"] = initial_state
+    return _request("POST", "/api/chemistry/sqdrift", payload=payload, timeout=120)
+
+
+def estimate_chemistry_resources(
+    algorithm: str,
+    n_qubits: int = 4,
+    layers: int = 2,
+    shots: int = 1024,
+    pauli_coefficients: dict[str, float] | None = None,
+    energy_error_hartree: float = 0.0016,
+    pauli_term_count: int = 8,
+    batches: int = 1,
+    max_subspace_dim: int = 64,
+) -> dict:
+    """Classical-only resource estimate for QPE, VQE, or SQD chemistry algorithms.
+
+    Returns explicit estimates + assumptions (estimate_only=true, claimable=false);
+    never a measured runtime or hardware promise.
+    """
+    from kubona.chemistry.resource_estimator import (
+        estimate_qpe_resources,
+        estimate_sqd_resources,
+        estimate_vqe_resources,
+    )
+
+    alg = (algorithm or "").strip().lower()
+    try:
+        if alg == "qpe":
+            return {
+                "ok": True,
+                "data": estimate_qpe_resources(
+                    pauli_coefficients=pauli_coefficients or {"ZZ": -1.0, "XX": 0.25},
+                    energy_error_hartree=energy_error_hartree,
+                    shots=shots,
+                    system_qubits=n_qubits,
+                ),
+            }
+        if alg == "vqe":
+            return {
+                "ok": True,
+                "data": estimate_vqe_resources(
+                    n_qubits=n_qubits, layers=layers,
+                    pauli_term_count=pauli_term_count, shots=shots,
+                ),
+            }
+        if alg == "sqd":
+            return {
+                "ok": True,
+                "data": estimate_sqd_resources(
+                    n_qubits=n_qubits, shots=shots, batches=batches,
+                    max_subspace_dim=max_subspace_dim,
+                ),
+            }
+    except ValueError as exc:
+        return {"ok": False, "error_code": "bad_request", "error": str(exc)}
+    return {
+        "ok": False, "error_code": "bad_request",
+        "error": "algorithm must be qpe, vqe, or sqd",
+    }
+
+
+def screen_chemistry_safety(text: str, action: str = "") -> dict:
+    """Screen a chemistry request/plan with the C4.9 hazard/action/precursor gate.
+
+    Returns block/escalate/allow verdicts with versioned policy metadata; no raw
+    request text is echoed. High-risk operational or acquisition requests are
+    blocked; dual-use hazard topics require human escalation.
+    """
+    from kubona.chemistry.safety import screen_chemistry_request
+
+    return {"ok": True, "data": screen_chemistry_request(str(text or ""), action=str(action or ""))}
+
+
 mcp.add_tool(
     get_classical_anchor,
     name="get_classical_anchor",
@@ -406,8 +749,12 @@ mcp.add_tool(
     description=(
         "Run a structured Kubona experiment via kubonad: vqe, pes, qaoa, spin_chain, "
         "geometry_optimization, vqe_repeats, excited_state, reaction, thermodynamic_limit, "
-        "conjecture, lattice_dynamics, and the QEC kinds qec_code_eval, qec_distance, "
-        "qec_memory_sim, qec_campaign_a, qec_campaign_b, qec_magic_state_search. "
+        "conjecture, lattice_dynamics, classical_challenger, chemistry_active_space, "
+        "periodic_band_gap (bounded 1D Hubbard/tight-binding exact-diagonalization toy model), "
+        "sqd_offline (offline UCCSD-prep + S-CORE SQD simulator, active-space CASCI anchor), "
+        "bio_align (bounded PDB/mmCIF structure alignment/search; computational evidence only, "
+        "claimable=false), and the QEC kinds qec_code_eval, qec_distance, qec_memory_sim, "
+        "qec_campaign_a, qec_campaign_b, qec_magic_state_search. "
         "QEC results are persisted in the qec_runs evidence rail."
     ),
 )
@@ -455,6 +802,86 @@ mcp.add_tool(
     get_session_autonomy,
     name="get_session_autonomy",
     description="Read session agentic mode (agentic_enabled/locked), stage autonomy policy, and pending approvals.",
+)
+mcp.add_tool(
+    estimate_chemistry_resources,
+    name="estimate_chemistry_resources",
+    description="Classical-only resource estimate (QPE/VQE/SQD) with explicit assumptions; estimate_only=true, not a hardware measurement.",
+)
+mcp.add_tool(
+    screen_chemistry_safety,
+    name="screen_chemistry_safety",
+    description="Screen chemistry request text with the C4.9 hazard/action/precursor safety gate (block/escalate/allow); no raw text echoed.",
+)
+mcp.add_tool(
+    run_chemistry_qse,
+    name="run_chemistry_qse",
+    description="Offline active-space QSE multi-root excited-state calculation (bounded ncas<=4, classical determinant emulation, claimable=false).",
+)
+mcp.add_tool(
+    run_fragment_embedding,
+    name="run_fragment_embedding",
+    description="Fragment-localized Boys active-space embedding CASCI (closed-shell v1, capping active dimension 64, solvent allowlist).",
+)
+mcp.add_tool(
+    run_vibrational_analysis,
+    name="run_vibrational_analysis",
+    description="Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase, model frequencies in cm^-1).",
+)
+mcp.add_tool(
+    run_chem_bio_lead,
+    name="run_chem_bio_lead",
+    description="Ligand+protein contact context and heuristic ADMET profile; computational lead only, binding/activity not_assessed, safety-screened.",
+)
+mcp.add_tool(
+    fit_chemistry_mlip,
+    name="fit_chemistry_mlip",
+    description="Pure-NumPy GraphMLIP screening of candidate molecular graphs; advisory-only until per-candidate reference anchoring.",
+)
+mcp.add_tool(
+    run_chemistry_harness,
+    name="run_chemistry_harness",
+    description="Validate and execute a bounded deterministic chemistry DraftPlan (<=3 stages, closed action vocabulary, drift/safety refusal).",
+)
+mcp.add_tool(
+    run_qec_chemistry,
+    name="run_qec_chemistry",
+    description="Offline Stim repetition-code QEC-chemistry simulation comparing logical vs physical energy error; simulation only, no hardware claim.",
+)
+mcp.add_tool(
+    run_sqdrift,
+    name="run_sqdrift",
+    description="Bounded SqDRIFT stochastic compilation trajectory sampling for <=4-qubit Pauli Hamiltonians; offline simulation, not claimable.",
+)
+mcp.add_tool(
+    run_classical_challenger,
+    name="run_classical_challenger",
+    description="Run real classical PySCF methods (RHF/ROHF/UHF, DFT, MP2, CCSD/(T), CASCI/CASSCF, FCI) with costs and provenance; classical evidence only.",
+)
+mcp.add_tool(
+    select_active_space,
+    name="select_active_space",
+    description="Compute deterministic active-space candidates (MP2 natural orbitals + canonical frontier), diagnostics, and policy hash; advisory only.",
+)
+mcp.add_tool(
+    export_chemistry,
+    name="export_chemistry",
+    description="Export a canonical chemistry problem as real FCIDUMP or QCSchema projection with content hash; TREXIO refuses if optional package absent.",
+)
+mcp.add_tool(
+    get_chemistry_bundle,
+    name="get_chemistry_bundle",
+    description="Verify a chemistry artifact manifest and retrieve a bounded base64 bundle for offline replay/inspection.",
+)
+mcp.add_tool(
+    compare_chemistry_cost,
+    name="compare_chemistry_cost",
+    description="First-pass deterministic classical-vs-QPU cost/break-even estimate from explicit caller price fixtures (never a live quote).",
+)
+mcp.add_tool(
+    check_active_space_consistency,
+    name="check_active_space_consistency",
+    description="Check active-space policy hashes across a sweep/campaign; emits protocol_diff and blocks unapproved changes.",
 )
 
 if __name__ == "__main__":

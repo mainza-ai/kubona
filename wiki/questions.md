@@ -2,7 +2,7 @@
 type: catalog
 name: Open Questions & Design Forks
 date: 2026-09-27
-updated: 2026-12-13
+updated: 2026-12-18
 tags: [index, questions, blueprint]
 sources: [source-gap-analysis-plan, source-architecture-paper, source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-lean-4-36-release-2026-11-29]
 status: living
@@ -113,7 +113,28 @@ Q-133…Q-140 close the 4.36 target, the comparator transition, Mathlib/corpus
 compatibility, the bwrap sandbox, Lean Beam, rollback, and the acceptance gate.
 Evidence: [[lean-4-36-migration-audit-2026-11-29]].
 
+## Q · Quantum chemistry frontier (opened and answered 2026-12-18)
+
+Research, code audit and the approved six-phase plan are summarized in
+[`docs/quantum-chemistry-program.md`](../docs/quantum-chemistry-program.md) and
+the local dossier `dev-docs/quantum-chemistry-2026-12-18/`. The operator
+approved scope/assumptions/non-goals and decisions **D-01…D-08** (Q-141…Q-148)
+on 2026-12-18; execution is in progress with no live QPU spend. The decisions
+obey [[quantum-advantage-realism]] and
+[[integration-topology-and-licence-discipline]].
+
 ## Closed
+
+| # | Closed | Answer (one line) | Where it landed |
+|---|---|---|---|
+| **Q-148** | 2026-12-18 | **D-08:** no live QPU spend in C0–C2 (FakeMarrakesh/offline); C3 requires pre-registered budget, quota check and operator sign-off. | [quantum-chemistry-program.md](../docs/quantum-chemistry-program.md) §6·§8 |
+| **Q-147** | 2026-12-18 | **D-07:** chemistry hazard/action/precursor safety gate + human escalation; no wet-lab automation; coordinate with BioAlign R-04. Gate module + MCP tool landed; mission-stage wiring pending. | [chemistry-threat-model.md](../docs/chemistry-threat-model.md), `kubona/chemistry/safety.py` |
+| **Q-146** | 2026-12-18 | **D-06:** MLIP/QML optional sidecar only, pinned model hash/licence/SBOM, no default network, no Torch in core/bridge, advisory until anchored. | [chemistry-dependency-register.md](../docs/chemistry-dependency-register.md) |
+| **Q-145** | 2026-12-18 | **D-05:** IBM-only live QPU for C0–C2; add QEC-chemistry simulator + resource estimator; defer live second provider to C3.7. | `kubona/chemistry/resource_estimator.py`, [quantum-chemistry-program.md](../docs/quantum-chemistry-program.md) |
+| **Q-144** | 2026-12-18 | **D-04:** keep clean-room S-CORE/math regression tests; optional upstream `qiskit-sqd`/`ffsim`/Qiskit Fermions adapter only after timeboxed licence/SBOM/version review; they are absent and fail closed. | `kubona/chemistry/sqd_pipeline.py`, `kubona/mitigation/sqd.py` |
+| **Q-143** | 2026-12-18 | **D-03:** core PySCF challenger ladder RHF/ROHF/UHF, DFT allowlist, MP2, CCSD/CCSD(T), CASCI/CASSCF (landed); CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC optional fail-closed adapters. | `kubona/chemistry/challenger.py` |
+| **Q-142** | 2026-12-18 | **D-02:** deterministic active-space selection/diagnostics by default; optional bounded LLM critic only proposes; unapproved policy change emits `protocol_diff` and blocks fold. | `kubona/chemistry/active_space.py`, `consistency.py`, `pkg/chemistryprotocol` |
+| **Q-141** | 2026-12-18 | **D-01:** Kubona envelope remains canonical; add QCSchema/TREXIO/FCIDUMP export/import + QPUBench-compatible adapter. FCIDUMP/QCSchema export + artifact store landed; TREXIO absent refuses; import/round-trip remains C4.2. | `kubona/chemistry/export.py`, [chemistry-dependency-register.md](../docs/chemistry-dependency-register.md) |
 
 | # | Closed | Answer (one line) | Where it landed |
 |---|---|---|---|

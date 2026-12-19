@@ -26,6 +26,7 @@ import {
   Keyboard,
   LayoutDashboard,
   Box,
+  Dna,
 } from 'lucide-react';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { useFocusTrap } from '@/lib/useFocusTrap';
@@ -73,6 +74,22 @@ export function CommandPalette({
       shortcut: SHORTCUTS.livingCanvas,
       icon: Orbit,
       action: () => onSelectSurface('arena'),
+    },
+    {
+      id: 'bio',
+      title: 'BioAlign Studio (Structure-Led Biology Workbench)',
+      category: 'Surfaces',
+      shortcut: undefined,
+      icon: Dna,
+      action: () => onSelectSurface('bio'),
+    },
+    {
+      id: 'chemistry',
+      title: 'Chemistry Studio (Quantum Chemistry Workbench)',
+      category: 'Surfaces',
+      shortcut: undefined,
+      icon: FlaskConical,
+      action: () => onSelectSurface('chemistry'),
     },
     {
       id: 'recorder',

@@ -89,6 +89,8 @@ const BlackboardLabView = dynamic(() => import('@/components/surfaces/Blackboard
 const VaultLeasePanel = dynamic(() => import('@/components/common/VaultLeasePanel').then((mod) => ({ default: mod.VaultLeasePanel })), { ssr: false, loading: () => <SurfaceLoading label="vault leases" /> });
 const SystemReadinessPanel = dynamic(() => import('@/components/common/SystemReadinessPanel').then((mod) => ({ default: mod.SystemReadinessPanel })), { ssr: false, loading: () => <SurfaceLoading label="readiness" /> });
 const WidgetStage = dynamic(() => import('@/components/sovereign/WidgetStage').then((mod) => ({ default: mod.WidgetStage })), { ssr: false, loading: () => <SurfaceLoading label="widget" /> });
+const BioAlignStudio = dynamic(() => import('@/components/surfaces/BioAlignStudio').then((mod) => ({ default: mod.BioAlignStudio })), { ssr: false, loading: () => <SurfaceLoading label="BioAlign studio" /> });
+const ChemistryStudio = dynamic(() => import('@/components/surfaces/ChemistryStudio').then((mod) => ({ default: mod.ChemistryStudio })), { ssr: false, loading: () => <SurfaceLoading label="chemistry studio" /> });
 const Workbench = React.lazy(() => import('@/components/workbench/Workbench').then((mod) => ({ default: mod.Workbench })));
 
 export default function Home() {
@@ -864,17 +866,32 @@ export default function Home() {
     setIsExperimentLabOpen((prev) => (mode === 'toggle' ? !prev : mode === 'open'));
   }, []);
 
-  const activeMode: ShellMode = surface === 'proofs' || surface === 'manifold'
-    ? 'evidence'
-    : surface === 'mesh' || surface === 'recorder' || surface === 'fleet'
-      ? (surface === 'mesh' && meshTab === 'settings' ? 'settings' : 'operations')
-      : 'workbench';
+  const activeMode: ShellMode = surface === 'bio'
+    ? 'bio'
+    : surface === 'chemistry'
+      ? 'chemistry'
+      : surface === 'proofs' || surface === 'manifold'
+        ? 'evidence'
+        : surface === 'mesh' || surface === 'recorder' || surface === 'fleet'
+          ? (surface === 'mesh' && meshTab === 'settings' ? 'settings' : 'operations')
+          : 'workbench';
 
   const handleSelectMode = useCallback((mode: ShellMode) => {
     const applyMode = () => {
       if (mode === 'workbench') {
         setSurface('arena');
         setArenaView('workbench');
+        setMoleculeObjectViewOpen(false);
+        return;
+      }
+      if (mode === 'bio') {
+        setSurface('bio');
+        setMoleculeObjectViewOpen(false);
+        return;
+      }
+      if (mode === 'chemistry') {
+        setSurface('chemistry');
+        setIsExperimentLabOpen(false);
         setMoleculeObjectViewOpen(false);
         return;
       }
@@ -999,6 +1016,8 @@ export default function Home() {
   const navigateToTarget = useCallback((target: string) => {
     switch (target) {
       case 'arena':
+      case 'bio':
+      case 'chemistry':
       case 'recorder':
       case 'manifold':
       case 'fleet':
@@ -2170,6 +2189,17 @@ export default function Home() {
             <div className="p-4 sm:p-6 pb-36 max-w-6xl mx-auto">
               <ErrorBoundary key={`${surface}:${proofsTab}:${meshTab}`} label={`${surface} surface`} isolate>
               {surface === 'proofs' && proofsTab === 'manuscripts' && <ResultsStudio campaign={campaign} sessionId={currentSessionId || null} />}
+              {surface === 'bio' && (
+                <BioAlignStudio
+                  key={currentSessionId || 'none'}
+                  sessionId={currentSessionId || null}
+                  jobs={jobs}
+                  onRefreshJobs={async () => { await refreshJobs(); }}
+                />
+              )}
+              {surface === 'chemistry' && (
+                <ChemistryStudio key={currentSessionId || 'none'} sessionId={currentSessionId || null} />
+              )}
               {surface === 'proofs' && proofsTab === 'qec' && (
                 <QecDiscoveryStudio
                   sessionId={currentSessionId || null}

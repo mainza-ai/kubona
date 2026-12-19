@@ -20,17 +20,12 @@ import numpy as np
 # Explicit validation + labeling constants (v1 heuristics say so).
 # ---------------------------------------------------------------------------
 
-#: Bond-distance sweep window (Angstrom). Outside this, minimal-basis RHF is
-#: unphysical (compressed-core / dissociated-limit artifacts) — refuse.
-R_MIN_ANGSTROM_V1 = 0.3
-R_MAX_ANGSTROM_V1 = 5.0
-
-#: Basis sets this bridge will run. Anything else refuses instead of letting
-#: PySCF fail obscurely halfway through (or silently degrading accuracy).
-BASIS_ALLOWLIST_V1 = frozenset({
-    "sto-3g", "3-21g", "6-31g", "6-31g*", "6-31+g*", "cc-pvdz", "cc-pvtz",
-    "def2-svp",
-})
+#: Shared chemistry constants (single source of truth; drift-proof).
+from kubona.chemistry.constants import (  # noqa: E402
+    BASIS_ALLOWLIST_V1,
+    R_MAX_ANGSTROM_V1,
+    R_MIN_ANGSTROM_V1,
+)
 
 #: Variational slack (Hartree): FCI/CASCI must come in at or below RHF. A
 #: positive correlation energy beyond this slack means solver failure — refuse.

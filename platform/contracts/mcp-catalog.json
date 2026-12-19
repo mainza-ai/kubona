@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "5c2087284a6220e424119a5bc470a4aa699426a18caf6ded77077a3dbea2b770",
+  "digest": "3c264ef5b15cca526d4d740fd67ae0f8e8ea4ac1446b7266724e98cd8fd3631e",
   "tools": [
     {
       "name": "compile_circuit",
@@ -2210,6 +2210,349 @@
       ]
     },
     {
+      "name": "check_active_space_consistency",
+      "description": "Check active-space policy hashes across a sweep/campaign; emits protocol_diff and blocks unapproved changes.",
+      "inputSchema": {
+        "properties": {
+          "points": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "expected_policy_hash": {
+            "default": "",
+            "title": "Expected Policy Hash",
+            "type": "string"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approval"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "title": "check_active_space_consistencyArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Policy-hash consistency across points; changed active space emits protocol_diff and refuses without matching recorded approval",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "compare_chemistry_cost",
+      "description": "First-pass deterministic classical-vs-QPU cost/break-even estimate from explicit caller price fixtures (never a live quote).",
+      "inputSchema": {
+        "properties": {
+          "classical_cpu_seconds": {
+            "title": "Classical Cpu Seconds",
+            "type": "number"
+          },
+          "qpu_shots": {
+            "title": "Qpu Shots",
+            "type": "integer"
+          },
+          "qpu_seconds_per_shot": {
+            "title": "Qpu Seconds Per Shot",
+            "type": "number"
+          },
+          "classical_wall_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Classical Wall Seconds"
+          },
+          "cpu_usd_per_hour": {
+            "default": 0.0,
+            "title": "Cpu Usd Per Hour",
+            "type": "number"
+          },
+          "qpu_usd_per_second": {
+            "default": 0.0,
+            "title": "Qpu Usd Per Second",
+            "type": "number"
+          },
+          "qpu_overhead_seconds": {
+            "default": 0.0,
+            "title": "Qpu Overhead Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "classical_cpu_seconds",
+          "qpu_shots",
+          "qpu_seconds_per_shot"
+        ],
+        "title": "compare_chemistry_costArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Explicit caller-price deterministic cost/break-even estimate; estimate_only=true, no live pricing or advantage claim",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "estimate_chemistry_resources",
+      "description": "Classical-only resource estimate (QPE/VQE/SQD) with explicit assumptions; estimate_only=true, not a hardware measurement.",
+      "inputSchema": {
+        "properties": {
+          "algorithm": {
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "n_qubits": {
+            "default": 4,
+            "title": "N Qubits",
+            "type": "integer"
+          },
+          "layers": {
+            "default": 2,
+            "title": "Layers",
+            "type": "integer"
+          },
+          "shots": {
+            "default": 1024,
+            "title": "Shots",
+            "type": "integer"
+          },
+          "pauli_coefficients": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pauli Coefficients"
+          },
+          "energy_error_hartree": {
+            "default": 0.0016,
+            "title": "Energy Error Hartree",
+            "type": "number"
+          },
+          "pauli_term_count": {
+            "default": 8,
+            "title": "Pauli Term Count",
+            "type": "integer"
+          },
+          "batches": {
+            "default": 1,
+            "title": "Batches",
+            "type": "integer"
+          },
+          "max_subspace_dim": {
+            "default": 64,
+            "title": "Max Subspace Dim",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "algorithm"
+        ],
+        "title": "estimate_chemistry_resourcesArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Classical-only QPE/VQE/SQD resource estimator with explicit formulas/assumptions; estimate_only=true, never a hardware result",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal"
+      ]
+    },
+    {
+      "name": "export_chemistry",
+      "description": "Export a canonical chemistry problem as real FCIDUMP or QCSchema projection with content hash; TREXIO refuses if optional package absent.",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "format": {
+            "default": "qcschema",
+            "title": "Format",
+            "type": "string"
+          },
+          "energy_hartree": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Energy Hartree"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "export_chemistryArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Real FCIDUMP/QCSchema serialization with content hash + artifact; TREXIO refuses when optional package absent",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable",
+        "not_found"
+      ]
+    },
+    {
+      "name": "fit_chemistry_mlip",
+      "description": "Pure-NumPy GraphMLIP screening of candidate molecular graphs; advisory-only until per-candidate reference anchoring.",
+      "inputSchema": {
+        "properties": {
+          "train_graphs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Train Graphs",
+            "type": "array"
+          },
+          "train_energies": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Train Energies",
+            "type": "array"
+          },
+          "candidate_graphs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Candidate Graphs",
+            "type": "array"
+          },
+          "hidden": {
+            "default": 16,
+            "title": "Hidden",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 7,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train_graphs",
+          "train_energies",
+          "candidate_graphs"
+        ],
+        "title": "fit_chemistry_mlipArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Pure-NumPy GraphMLIP advisory screening; validated graphs; no Torch/network; anchored=false until reference energies provided",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "get_chemistry_bundle",
+      "description": "Verify a chemistry artifact manifest and retrieve a bounded base64 bundle for offline replay/inspection.",
+      "inputSchema": {
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Result"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Manifest"
+          },
+          "expected_manifest_hash": {
+            "default": "",
+            "title": "Expected Manifest Hash",
+            "type": "string"
+          }
+        },
+        "title": "get_chemistry_bundleArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Manifest hash + per-artifact content hash verification; bounded base64 bundle; tampers/missing refuse",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable",
+        "not_found",
+        "request_conflict"
+      ]
+    },
+    {
       "name": "get_classical_anchor",
       "description": "Compute PySCF classical reference anchor (RHF/FCI) via kubonad + bridge before claiming any quantum energy.",
       "inputSchema": {
@@ -2533,6 +2876,173 @@
       ]
     },
     {
+      "name": "run_chem_bio_lead",
+      "description": "Ligand+protein contact context and heuristic ADMET profile; computational lead only, binding/activity not_assessed, safety-screened.",
+      "inputSchema": {
+        "properties": {
+          "structure": {
+            "title": "Structure",
+            "type": "string"
+          },
+          "ligand_smiles": {
+            "title": "Ligand Smiles",
+            "type": "string"
+          },
+          "ligand_name": {
+            "default": "",
+            "title": "Ligand Name",
+            "type": "string"
+          },
+          "chain": {
+            "default": "",
+            "title": "Chain",
+            "type": "string"
+          },
+          "contact_cutoff_angstrom": {
+            "default": 4.5,
+            "title": "Contact Cutoff Angstrom",
+            "type": "number"
+          },
+          "context": {
+            "default": "",
+            "title": "Context",
+            "type": "string"
+          }
+        },
+        "required": [
+          "structure",
+          "ligand_smiles"
+        ],
+        "title": "run_chem_bio_leadArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Ligand-protein heavy-atom contact context + heuristic ADMET; safety-screened; binding/activity not_assessed overclaim lock",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_chemistry_harness",
+      "description": "Validate and execute a bounded deterministic chemistry DraftPlan (<=3 stages, closed action vocabulary, drift/safety refusal).",
+      "inputSchema": {
+        "properties": {
+          "plan": {
+            "additionalProperties": true,
+            "title": "Plan",
+            "type": "object"
+          },
+          "goal_text": {
+            "default": "",
+            "title": "Goal Text",
+            "type": "string"
+          },
+          "expected_plan_hash": {
+            "default": "",
+            "title": "Expected Plan Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "title": "run_chemistry_harnessArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded deterministic DraftPlan DAG (<=3 stages, closed actions), plan-hash drift refusal, safety screen, provenance aggregation; zero LLM calls/QPU spend",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_chemistry_qse",
+      "description": "Offline active-space QSE multi-root excited-state calculation (bounded ncas<=4, classical determinant emulation, claimable=false).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "max_operators": {
+            "default": 48,
+            "title": "Max Operators",
+            "type": "integer"
+          },
+          "n_roots": {
+            "default": 4,
+            "title": "N Roots",
+            "type": "integer"
+          },
+          "s_min": {
+            "default": 1e-08,
+            "title": "S Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_chemistry_qseArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Offline active-space QSE determinant projection; bounded ncas<=4; exact root errors; measured/hardware/claimable=false",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_classical_challenger",
+      "description": "Run real classical PySCF methods (RHF/ROHF/UHF, DFT, MP2, CCSD/(T), CASCI/CASSCF, FCI) with costs and provenance; classical evidence only.",
+      "inputSchema": {
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "request_id": {
+            "default": "",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "problem"
+        ],
+        "title": "run_classical_challengerArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Real PySCF classical ladder with per-method convergence/errors/costs + provenance; classical-only measured=false, claimable=false",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
       "name": "run_discovery",
       "description": "Execute a discovery plan via kubonad (subject to session autonomy and budget gates).",
       "inputSchema": {
@@ -2595,7 +3105,7 @@
     },
     {
       "name": "run_experiment",
-      "description": "Run a structured Kubona experiment via kubonad: vqe, pes, qaoa, spin_chain, geometry_optimization, vqe_repeats, excited_state, reaction, thermodynamic_limit, conjecture, lattice_dynamics, and the QEC kinds qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_a, qec_campaign_b, qec_magic_state_search. QEC results are persisted in the qec_runs evidence rail.",
+      "description": "Run a structured Kubona experiment via kubonad: vqe, pes, qaoa, spin_chain, geometry_optimization, vqe_repeats, excited_state, reaction, thermodynamic_limit, conjecture, lattice_dynamics, classical_challenger, chemistry_active_space, periodic_band_gap (bounded 1D Hubbard/tight-binding exact-diagonalization toy model), sqd_offline (offline UCCSD-prep + S-CORE SQD simulator, active-space CASCI anchor), bio_align (bounded PDB/mmCIF structure alignment/search; computational evidence only, claimable=false), and the QEC kinds qec_code_eval, qec_distance, qec_memory_sim, qec_campaign_a, qec_campaign_b, qec_magic_state_search. QEC results are persisted in the qec_runs evidence rail.",
       "inputSchema": {
         "properties": {
           "session_id": {
@@ -2656,6 +3166,280 @@
         "agentic_locked",
         "bridge_unavailable",
         "server_misconfigured"
+      ]
+    },
+    {
+      "name": "run_fragment_embedding",
+      "description": "Fragment-localized Boys active-space embedding CASCI (closed-shell v1, capping active dimension 64, solvent allowlist).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "fragment_atoms": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Fragment Atoms",
+            "type": "array"
+          },
+          "solvent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Solvent"
+          }
+        },
+        "required": [
+          "problem",
+          "fragment_atoms"
+        ],
+        "title": "run_fragment_embeddingArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Fragment-localized Boys active-space embedding CASCI; closed-shell v1; compared to canonical CASCI/full FCI; no DMET bath claim",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_qec_chemistry",
+      "description": "Offline Stim repetition-code QEC-chemistry simulation comparing logical vs physical energy error; simulation only, no hardware claim.",
+      "inputSchema": {
+        "properties": {
+          "code": {
+            "default": "repetition",
+            "title": "Code",
+            "type": "string"
+          },
+          "distance": {
+            "default": 3,
+            "title": "Distance",
+            "type": "integer"
+          },
+          "error_rate": {
+            "default": 0.02,
+            "title": "Error Rate",
+            "type": "number"
+          },
+          "shots": {
+            "default": 4096,
+            "title": "Shots",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 7,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "logical_state": {
+            "default": "1",
+            "title": "Logical State",
+            "type": "string"
+          },
+          "pauli_coefficients": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pauli Coefficients"
+          },
+          "constant_energy": {
+            "default": 0.0,
+            "title": "Constant Energy",
+            "type": "number"
+          }
+        },
+        "title": "run_qec_chemistryArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Stim repetition-code logical-vs-physical energy simulation; offline simulation only, claimable=false, no hardware claim",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_sqdrift",
+      "description": "Bounded SqDRIFT stochastic compilation trajectory sampling for <=4-qubit Pauli Hamiltonians; offline simulation, not claimable.",
+      "inputSchema": {
+        "properties": {
+          "pauli_coefficients": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Pauli Coefficients",
+            "type": "object"
+          },
+          "n_qubits": {
+            "default": 2,
+            "title": "N Qubits",
+            "type": "integer"
+          },
+          "time": {
+            "default": 0.5,
+            "title": "Time",
+            "type": "number"
+          },
+          "steps": {
+            "default": 64,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "trajectories": {
+            "default": 16,
+            "title": "Trajectories",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 7,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "initial_state": {
+            "default": "",
+            "title": "Initial State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pauli_coefficients"
+        ],
+        "title": "run_sqdriftArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded SqDRIFT stochastic compilation trajectory sampling; explicit steps/seed/exact reference, no hardware/claimable claim",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_vibrational_analysis",
+      "description": "Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase, model frequencies in cm^-1).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "displacement_angstrom": {
+            "default": 0.005,
+            "title": "Displacement Angstrom",
+            "type": "number"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_vibrational_analysisArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Harmonic finite-difference RHF/ROHF Hessian for 2-3 atoms; gas phase; imaginary modes reported; no anharmonic/experiment claim",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "screen_chemistry_safety",
+      "description": "Screen chemistry request text with the C4.9 hazard/action/precursor safety gate (block/escalate/allow); no raw text echoed.",
+      "inputSchema": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "screen_chemistry_safetyArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "C4.9 hazard/action/precursor screen: blocks operational/acquisition high-risk requests, escalates dual-use topics, no raw text echoed",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal"
+      ]
+    },
+    {
+      "name": "select_active_space",
+      "description": "Compute deterministic active-space candidates (MP2 natural orbitals + canonical frontier), diagnostics, and policy hash; advisory only.",
+      "inputSchema": {
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          },
+          "request_id": {
+            "default": "",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "problem"
+        ],
+        "title": "select_active_spaceArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Deterministic MP2-NO/canonical frontier candidates + policy hash + rationale; advisory only, never auto-applies to caller problem",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
       ]
     },
     {
