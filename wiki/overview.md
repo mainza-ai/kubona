@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -19,6 +19,30 @@ status: living
 >
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
+
+> ⚑ Update (2026-12-19): **quantum chemistry frontier execution (current pass).**
+> `origin/develop` now carries production-grade implementations for the
+> non-external frontier slices: IEF-PCM vibrational analysis and ground/adiabatic
+> TDA/TDHF excited-state NVE AIMD; bounded closed-shell/open-shell single- and
+> multi-fragment DMET (FCI/closed-shell CCSD impurity, spin-dependent
+> self-consistency, democratic Eq. 28); GIAO-RHF NMR shielding (MCP surface 96
+> tools); caller-supplied s-wave nonlocal plane-wave projectors plus neutral-cell
+> Ewald total energy and Mermin free energy; generic open-shell full-space
+> ADAPT-VQE within the 12-qubit cap; gas-phase closed-shell SA-CASSCF FSSH
+> surface hopping with canonical MO/CI gauge, ETF derivative couplings and
+> energy-rescaled hops; bounded distributed matrix-free Lanczos row-block
+> diagonalization over the versioned worker/HPC-command protocol; and Chemistry
+> Studio DMET/NMR flows, validated 3D geometry/real MO-grid orbital view,
+> fail-closed decoder overclaim/provenance coverage and WCAG audit. The generated
+> counts live in `docs/repo-counts.md` (211 wiki pages, 96 reviewed MCP tools).
+> Remaining items are explicitly external/operator/evidence blockers recorded in
+> `docs/quantum-chemistry-program.md` §8–9 (PCM DMET/open-shell CCSD/larger
+> caps, l>0 projectors/materials database, PCM nonadiabatic/ensembles, true
+> multi-node transport, absent optional packages, external datasets/tier-2
+> publication/human deposit/N-01…N-06 evidence, Studio visual baselines/manual
+> screen-reader sign-off, D-05 modality, R2 0.193 mHa open with no spend, Lean
+> chemistry pack). No “first-in-history” claim is made. The 2026-12-18 audit
+> snapshot below is historical.
 
 > ⚑ Update (2026-12-18): **quantum chemistry frontier audit + updated plan.**
 > The current chemistry rail is real but narrow: shot-sampled VQE/PES/excited/

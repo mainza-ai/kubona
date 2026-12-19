@@ -5,7 +5,7 @@ description: Router skill for AI agents connecting to Kubona over MCP, HTTP, A2A
 
 # Kubona: Agent Router & Fast Path
 
-Version 2026-12-16. Guidance only, never guarantee: every trust property
+Version 2026-12-19. Guidance only, never guarantee: every trust property
 (mandates, budgets, admissions, autonomy locks, ledger appends) is enforced in
 code regardless of what this file claims.
 

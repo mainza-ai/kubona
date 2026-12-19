@@ -449,24 +449,31 @@ occurred.
 
 ### Still to do (do not overclaim)
 
-- C0: skill/README/Console inventory sync; chemistry-specific counters in
-  `/metrics` (current observability is via ledger/result envelopes); artifact
-  store tenant-directory isolation and GC; wire replay bundle verification
-  through API/MCP end-to-end with a live bridge test.
+- C0: structural contracts landed (skill/README/Console inventory sync, `/metrics`
+  chemistry counters, tenant-directory artifact isolation/GC, API/MCP replay
+  bundle verification and live bridge test). Remaining: independent human
+  reproduction/operator review of release evidence (external).
 - C1: optional CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC adapters (absent packages
-  fail closed); AVAS/localized/CASSCF active-space candidates beyond MP2-NO +
-  canonical frontier; generic full-space ADAPT landed for closed-shell and open-shell
-  sectors <=12 qubits (larger full-space sectors remain); Console custom chemistry flows landed for DMET embedding/NMR/active-space/3D orbital view; plain PBC/plane-wave cell-builder Studio UI and System-title coupling of new kinds remain.
-- C2–C5 beyond the bounded slices above remain planned/partial: PCM DMET, open-shell CCSD impurity and larger impurity caps (closed-shell and open-shell FCI single-/multi-fragment DMET landed); plane-wave total energy/Ewald/free energy and caller-supplied s-wave nonlocal
-  projectors now landed, while l>0 projectors and a curated materials database remain open; NMR shielding, nonadiabatic/excited-state dynamics, PCM
-  AIMD; true cluster/HPC transport and distributed matrix diagonalization
-  beyond the local parallel subprocess batch + optional HPC command adapter;
-  optional CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC adapters; QEM/R2 live hardware
-  gates (R2 remains 0.193 mHa open with no further live QPU spend); approved
-  external datasets, tier-2 public benchmark publication, external deposit of
-  signed bundles, Studio advanced orbital/3D views + full a11y/visual sweep,
-  and first-in-history N-01…N-06 independent evidence. No N-01…N-06 claim is
-  made.
+  fail closed, licence/SBOM review required); generic full-space ADAPT landed for
+  closed-shell and open-shell sectors <=12 qubits (larger sectors remain
+  fail-closed); Console custom chemistry flows landed for DMET embedding/NMR/
+  active-space/3D orbital view; plain PBC/plane-wave cell-builder Studio UI and
+  System-title coupling of newer direct-route kinds to job-title inventory remain.
+- C2–C5 beyond the bounded slices above remain planned/partial only where marked
+  external/operator/evidence below: PCM DMET, open-shell CCSD impurity and larger
+  impurity caps (closed-shell and open-shell FCI single-/multi-fragment DMET
+  landed); caller-supplied s-wave nonlocal plane-wave projectors landed, while
+  l>0 projectors and a curated materials database remain open; gas-phase
+  closed-shell SA-CASSCF FSSH surface hopping landed (PCM/nonadiabatic-excited
+  gradients and ensembles remain); bounded distributed matrix-free Lanczos
+  diagonalization over the local/HPC-command worker protocol landed (true
+  multi-node network transport remains external); optional absent packages;
+  QEM/R2 live hardware gates (R2 remains 0.193 mHa open with no further live QPU
+  spend); approved external datasets, tier-2 public benchmark publication,
+  external deposit of signed bundles (operator/human stage; signed bundle
+  build/verify landed), Studio visual-regression baselines/manual screen-reader
+  sign-off (automated WCAG a11y landed), and first-in-history N-01…N-06
+  independent evidence. No N-01…N-06 claim is made.
 
 ### Verification commands used
 
@@ -486,3 +493,9 @@ cd core && go test ./pkg/chemistryproblem ./pkg/chemistryprotocol   ./pkg/experi
 - **C3.7 second-modality policy (deferred, D-05):** live hardware remains **IBM-only**. Trapped-ion Quantinuum and neutral-atom providers stay unwired/fail-closed: `pytket-quantinuum` is intentionally not pinned to a suite-verified version, neutral-atom `pulser` is not wired, no credentials are provisioned, and no chemistry-specific cost/quota model or live QA suite exists. Reopen only after an operator signs a spend envelope, credentials are provisioned through the vault/lease rail, and the provider passes adapter/calibration/fidelity tests. No second-modality claim is made.
 - **C3.5 R2 status (blocked without new spend):** the strict consecutive single-job `≤1.6 mHa` reproduction remains **0.193 mHa open**; the last recorded window left **19 s / 0.384519 RU** (see `wiki/roadmap.md` and `errors`/hardware readiness records). No additional live QPU/cloud spend occurred in this pass; offline QEM evidence is archived with `budget_spend: 0` and any future live attempt requires a pre-registered budget, quota check, and operator sign-off.
 - **C5.9 optional Lean chemistry identity pack (descoped this pass):** no kernel-checked chemistry identity was added; Lean 4.34.1/4.36.0 rails are unchanged. Reopen trigger: a prioritized chemistry identity (e.g. Pauli/tapering or symmetry-sector preservation lemma) with a statement corpus, kernel acceptance tests, and an operator-approved scope. Statement-only corpora are never labeled proofs.
+- **PCM DMET, open-shell CCSD impurity, larger impurity caps (fail-closed):** DMET currently solves closed-shell FCI/CCSD and open-shell FCI impurities; open-shell CCSD, PCM-coupled fragment self-consistency and larger open-shell determinant caps are explicitly refused rather than approximated. Reopen requires a validated spin-orbital coupled-cluster/PCM embedding derivation and independent reference energies within the caps.
+- **Nonlocal plane-wave azimuthal projectors and curated materials database:** only caller-supplied normalized s-wave Gaussian separable projectors are implemented (explicit coefficient/width bounds); l>0/Kleinman-Bylander angular channels and any elemental pseudopotential/materials table would require operator-approved licensed source data and independent convergence validation. Requests outside the s-wave schema fail closed.
+- **PCM/nonadiabatic excited-state gradients, FSSH ensembles, state tracking:** PySCF lacks the required PCM-TDDFT/SA-CASSCF gradients/NACs; FSSH is a single deterministic-seed gas-phase closed-shell trajectory with ETF derivative couplings and canonical MO/CI gauge. PCM excited-state/nonadiabatic dynamics, multi-trajectory ensembles and nonadiabatic state tracking across crossings are refused/not claimed.
+- **True multi-node cluster/network transport:** the distributed Lanczos path runs over local worker subprocesses or an operator-supplied HPC command adapter; scheduler integration, remote network/shared-filesystem transport and credentials remain external infrastructure. Absent adapter fails closed as `worker_unavailable`.
+- **Console scope residuals:** Chemistry Studio DMET/NMR/active-space/3D orbital flows, decoder provenance/overclaim locks and automated WCAG 2.1 a11y for the Chemistry Studio/3D tab landed; visual-regression baseline approval and manual screen-reader sign-off remain operator/external, and plain PBC/plane-wave cell-builder forms are not exposed in Studio (API/MCP lanes exist).
+- **Optional external dependencies and datasets/evidence:** CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC, TREXIO, qcelemental, QDK/Chemistry, upstream qiskit-sqd/ffsim/Qiskit Fermions and QC-AFQMC adapters are absent from the pinned environment and fail closed until licensed/SBOM-reviewed pins land; approved external datasets, tier-2 public benchmark publication, human deposit of signed bundles, N-01…N-06 independent evidence, D-05 second hardware modality, R2 strict `≤1.6 mHa` hardware closure (0.193 mHa open; no new QPU spend) and a Lean chemistry identity pack remain external/operator/deferred blockers.

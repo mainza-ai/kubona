@@ -5,7 +5,7 @@ description: Run quantum circuits, PySCF classical anchors, VQE/PES/QAOA/spin-ch
 
 # kubona-experiments: Anchors, Circuits & Discovery
 
-Version 2026-12-18. Use this skill whenever computing energies, compiling
+Version 2026-12-19. Use this skill whenever computing energies, compiling
 circuits, dispatching simulator or QPU jobs, or running structured experiments.
 
 ## Mandatory Scientific Protocol
@@ -47,6 +47,27 @@ Use `science` MCP tools (or Go HTTP API):
   `claimable=false` for classical/advisory/active-space/periodic outputs.
   Artifact/export/bundle routes require bearer auth; treat retrieved chemical
   data as caller-sensitive and never log payloads.
+- **Chemistry solver/workflow routes (offline/local, bearer-gated; no QPU spend):**
+  `run_chemistry_nmr` (bounded gas-phase GIAO-RHF shielding, <=4 atoms/20 AOs),
+  `run_fragment_embedding` (Boys CASCI/CCSD or closed-/open-shell single-/multi-fragment
+  DMET with exact FCI / closed-shell CCSD impurity, democratic Eq. 28 energy and
+  fail-closed caps), `run_chemistry_plane_wave_dft` (LDA/LSDA band solver with
+  neutral-cell Ewald total/free energy, optional caller-supplied s-wave nonlocal
+  Gaussian projectors; l>0 projectors/database absent), `run_chemistry_qpe`,
+  `run_chemistry_aimd` (ground RHF/ROHF, IEF-PCM ground, adiabatic TDA/TDHF, or
+  gas-phase closed-shell spin-restricted SA-CASSCF FSSH surface hopping with
+  canonical MO/CI gauge, ETF derivative couplings and energy-rescaled hops),
+  `run_vibrational_analysis`, `run_chemistry_qse`, `run_skqd`, `run_sqdrift`,
+  `run_chemistry_worker_batch` (local parallel/HPC command adapter; optional
+  `distributed_lanczos=true` matrix-free Lanczos row-block diagonalization),
+  and chemistry publication build/verify/sign routes. Unsupported methods,
+  absent optional packages (CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC/TREXIO/qcelemental),
+  PCM DMET/nonadiabatic excited-solvent gradients, l>0 projectors and external
+  materials data fail closed; only explicit measured hardware results can be
+  claimable. Chemistry Studio provides canonical problem/active-space, DMET
+  embedding, NMR/export/vibrational, QSE/SKQD, PES/reaction/QPE/AIMD and a
+  validated 3D geometry/real MO-grid orbital view with fail-closed decoder and
+  overclaim locks.
 - **BioAlign evidence discipline:** `bio_align` computes C-alpha structural
   similarity (TM-align-style, TM-score/RMSD) or ranks a bounded target set.
   Its result is always `claimable: false`, `measured: false`,
