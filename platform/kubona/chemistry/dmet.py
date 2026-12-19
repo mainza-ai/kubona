@@ -1,23 +1,29 @@
-"""Single-fragment DMET embedding with FCI/CCSD impurity solvers (C2.6).
+"""DMET embedding with exact spin-orbital/closed-shell impurity solvers (C2.6).
 
-Implements bounded density-matrix embedding theory for closed-shell molecules:
+Implements bounded density-matrix embedding theory:
 
-  * Löwdin orthonormal orbital basis; fragment AOs define the fragment
-    subspace; the environment block of the spin 1-RDM yields fractional bath
-    orbitals (0 < lambda < 1) and frozen core modes (lambda ~ 1, included via
-    their Hartree-Fock potential and energy constant).
-  * Impurity Hamiltonian for fragment + bath is solved by exact FCI
-    (``impurity_solver="fci"``, default) or a real restricted CCSD calculation
-    (``impurity_solver="ccsd"``).
-  * ``dmet_mode="one_shot"`` (default) uses the RHF bath directly;
-    ``dmet_mode="self_consistent"`` solves for a fragment-block correlation
-    potential ``u`` so the global mean-field fragment spin 1-RDM matches the
-    correlated impurity fragment 1-RDM (bounded least-squares self-consistency,
-    fail-closed when it does not converge).
+  * Closed-shell spin=0: Löwdin orthonormal orbital basis; fragment AOs define
+    the fragment subspace; the environment block of the spin 1-RDM yields
+    fractional bath orbitals (0 < lambda < 1) and frozen core modes
+    (lambda ~ 1, included via their Hartree-Fock potential and energy
+    constant). Impurity Hamiltonian solved by exact spatial-orbital FCI or a
+    real restricted CCSD calculation. ``dmet_mode="one_shot"`` uses the
+    RHF/UHF-like bath directly; ``dmet_mode="self_consistent"`` solves for a
+    fragment-block correlation potential ``u`` so the global fragment spin
+    1-RDM matches the correlated impurity fragment 1-RDM.
+  * Open-shell spin>0: spin-resolved (alpha/beta) Löwdin 1-RDM partition with
+    spin-dependent fractional bath/core modes, frozen spin-dependent core
+    Hartree-Fock potentials, and an exact spin-orbital FCI impurity solver
+    (determinants with fixed N_alpha/N_beta; determinant dimension <=512).
+    One-shot or self-consistent fragment-block correlation potentials for
+    ROHF/UHF references are supported, including complete multi-fragment
+    partitions with spin-resolved democratic Eq. (28) total energy; open-shell
+    CCSD impurity is not implemented and fails closed.
 
-Bounded gas-phase closed-shell single-fragment lane (<=12 AOs, <=10 impurity
-orbitals; self-consistency capped at <=4 fragment AOs). No open-shell/PCM/
-periodic cells and no hardware/QPU claim.
+Bounded gas-phase AO cap <=12, closed-shell impurity orbitals <=10, open-shell
+spin-orbitals <=16 and determinant dimension <=512, self-consistency capped at
+<=4 fragment AOs and <=24 total parameters. No PCM/periodic cells and no
+hardware/QPU claim.
 """
 
 from __future__ import annotations
@@ -40,6 +46,8 @@ MAX_DMET_SC_FRAGMENT_ORBITALS = 4
 MAX_DMET_FRAGMENTS = 4
 MAX_DMET_MULTI_SC_PARAMS = 24
 DMET_SC_TOL = 1e-5
+MAX_DMET_OPEN_SHELL_SPIN_ORBITALS = 16
+MAX_DMET_OPEN_SHELL_DIM = 512
 
 
 class _ImpurityMF:
@@ -330,6 +338,1273 @@ def _fragment_democratic_energy(*, hcore: Any, imp: dict[str, Any], solved: dict
     for p in range(int(nfrag)):
         energy += 0.5 * float(np.dot(t_imp[p] + h_imp[p], r1[:, p]))
         energy += 0.5 * float(np.einsum("qrs,qrs->", eri_imp[p], r2[p]))
+    return float(energy)
+
+
+def _fermion_apply(mask: int, ops: list[tuple[str, int]]) -> tuple[int | None, float]:
+    """Apply a right-to-left product of fermionic c/d operators to a bitmask."""
+    m = int(mask)
+    sign = 1.0
+    for kind, orb in ops:
+        bit = 1 << orb
+        if kind == "c":
+            if m & bit:
+                return None, 0.0
+            if (m & (bit - 1)).bit_count() & 1:
+                sign = -sign
+            m |= bit
+        else:
+            if not (m & bit):
+                return None, 0.0
+            if (m & (bit - 1)).bit_count() & 1:
+                sign = -sign
+            m &= ~bit
+    return m, sign
+
+
+def _solve_spin_orbital_fci(
+    *,
+    h_a: Any,
+    h_b: Any,
+    eri_aa: Any,
+    eri_bb: Any,
+    eri_ab: Any,
+    na: int,
+    nb: int,
+    n_alpha: int,
+    n_beta: int,
+    e_core: float,
+) -> dict[str, Any]:
+    """Exact ground-state FCI in a spin-orbital basis with separate alpha/beta orbitals.
+
+    Alpha spin-orbitals are indices 0..na-1 with one-body ``h_a`` and spatial
+    integrals ``eri_aa``; beta spin-orbitals are na..na+nb-1 with ``h_b`` and
+    ``eri_bb``; cross-spin integrals are ``eri_ab[i,j,k,l] = (i_a j_a | k_b l_b)``.
+    Returns the exact FCI energy (including ``e_core``) and spin-separated
+    1-RDMs ``dm1_alpha/dm1_beta`` in the corresponding impurity orbital bases.
+    The determinant dimension is capped by ``MAX_DMET_OPEN_SHELL_DIM``.
+    """
+    import itertools
+    import numpy as np
+
+    na, nb = int(na), int(nb)
+    n_alpha, n_beta = int(n_alpha), int(n_beta)
+    nso = na + nb
+    if nso < 1 or nso > MAX_DMET_OPEN_SHELL_SPIN_ORBITALS:
+        raise ProblemValidationError(
+            "unsupported_active_space",
+            f"open-shell DMET impurity has {nso} spin orbitals (cap {MAX_DMET_OPEN_SHELL_SPIN_ORBITALS})",
+        )
+    if n_alpha < 0 or n_alpha > na or n_beta < 0 or n_beta > nb:
+        raise ProblemValidationError(
+            "unsupported_active_space",
+            f"open-shell impurity electron counts (alpha={n_alpha}, beta={n_beta}) incompatible with "
+            f"spatial orbital counts (alpha={na}, beta={nb})",
+        )
+    dim = math.comb(na, n_alpha) * math.comb(nb, n_beta)
+    if dim < 1 or dim > MAX_DMET_OPEN_SHELL_DIM:
+        raise ProblemValidationError(
+            "unsupported_active_space",
+            f"open-shell DMET impurity determinant dimension {dim} exceeds cap {MAX_DMET_OPEN_SHELL_DIM}",
+        )
+    h_a = np.asarray(h_a, dtype=float)
+    h_b = np.asarray(h_b, dtype=float)
+    eri_aa = np.asarray(eri_aa, dtype=float)
+    eri_bb = np.asarray(eri_bb, dtype=float)
+    eri_ab = np.asarray(eri_ab, dtype=float)
+    if h_a.shape != (na, na) or h_b.shape != (nb, nb):
+        raise RuntimeError("spin-orbital FCI one-electron shapes do not match impurity orbitals")
+    if eri_aa.shape != (na, na, na, na) or eri_bb.shape != (nb, nb, nb, nb) or eri_ab.shape != (na, na, nb, nb):
+        raise RuntimeError("spin-orbital FCI two-electron shapes do not match impurity orbitals")
+    if not all(np.all(np.isfinite(x)) for x in (h_a, h_b, eri_aa, eri_bb, eri_ab)):
+        raise RuntimeError("spin-orbital FCI integrals contain non-finite values")
+
+    alpha_masks = []
+    for comb in itertools.combinations(range(na), n_alpha):
+        m = 0
+        for i in comb:
+            m |= 1 << i
+        alpha_masks.append(m)
+    beta_masks = []
+    for comb in itertools.combinations(range(nb), n_beta):
+        m = 0
+        for j in comb:
+            m |= 1 << (na + j)
+        beta_masks.append(m)
+    dets = [a | b for a in alpha_masks for b in beta_masks]
+    idx = {mask: i for i, mask in enumerate(dets)}
+    mdim = len(dets)
+    occs = [[p for p in range(nso) if (mask >> p) & 1] for mask in dets]
+
+    def h_so(p: int, q: int) -> float:
+        if p < na:
+            return float(h_a[p, q]) if q < na else 0.0
+        return float(h_b[p - na, q - na]) if q >= na else 0.0
+
+    def g_so(p: int, q: int, r: int, s: int) -> float:
+        """Spin-orbital chemist integral (p q | r s); zero for spin-forbidden pairs."""
+        if p < na:
+            if q >= na:
+                return 0.0
+            if r < na:
+                return float(eri_aa[p, q, r, s]) if s < na else 0.0
+            return float(eri_ab[p, q, r - na, s - na]) if s >= na else 0.0
+        if q < na:
+            return 0.0
+        if r < na:
+            if s >= na:
+                return 0.0
+            return float(eri_ab[r, s, p - na, q - na])
+        return float(eri_bb[p - na, q - na, r - na, s - na]) if s >= na else 0.0
+
+    H = np.zeros((mdim, mdim), dtype=float)
+    for i in range(mdim):
+        oi = occs[i]
+        e_diag = float(e_core)
+        for p in oi:
+            e_diag += h_so(p, p)
+        for a in range(len(oi)):
+            for b in range(a + 1, len(oi)):
+                p, q = oi[a], oi[b]
+                e_diag += g_so(p, p, q, q) - g_so(p, q, q, p)
+        H[i, i] = e_diag
+        mask_i = dets[i]
+        for j in range(i + 1, mdim):
+            mask_j = dets[j]
+            rem = [p for p in oi if not ((mask_j >> p) & 1)]
+            add = [q for q in occs[j] if not ((mask_i >> q) & 1)]
+            if len(rem) == 1 and len(add) == 1:
+                p, q = rem[0], add[0]
+                m_after, sg = _fermion_apply(mask_j, [("d", q), ("c", p)])
+                if m_after == mask_i:
+                    elem = h_so(p, q)
+                    for r in oi:
+                        if r != p:
+                            elem += g_so(p, q, r, r) - g_so(p, r, r, q)
+                    H[i, j] = H[j, i] = sg * elem
+            elif len(rem) == 2 and len(add) == 2:
+                a, b = sorted(rem)
+                c, d = sorted(add)
+                val = 0.0
+                for p, r in ((a, b), (b, a)):
+                    for q, s in ((c, d), (d, c)):
+                        m_after, sg = _fermion_apply(
+                            mask_j, [("d", q), ("d", s), ("c", r), ("c", p)],
+                        )
+                        if m_after == mask_i:
+                            val += 0.5 * g_so(p, q, r, s) * sg
+                H[i, j] = H[j, i] = val
+    evals, evecs = np.linalg.eigh(H)
+    energy = float(evals[0])
+    if not math.isfinite(energy):
+        raise RuntimeError("spin-orbital FCI returned a non-finite energy")
+    ci = np.asarray(evecs[:, 0], dtype=float)
+
+    def spin_1rdm(block_start: int, block_size: int) -> Any:
+        dm = np.zeros((block_size, block_size), dtype=float)
+        for i, mask in enumerate(dets):
+            w = float(ci[i] * ci[i])
+            for p_local in range(block_size):
+                p = block_start + p_local
+                if (mask >> p) & 1:
+                    dm[p_local, p_local] += w
+        for p_local in range(block_size):
+            p = block_start + p_local
+            for q_local in range(block_size):
+                if p_local == q_local:
+                    continue
+                q = block_start + q_local
+                total = 0.0
+                for j, mask in enumerate(dets):
+                    if not ((mask >> q) & 1) or ((mask >> p) & 1):
+                        continue
+                    m_after, sg = _fermion_apply(mask, [("d", q), ("c", p)])
+                    if m_after is None:
+                        continue
+                    i2 = idx.get(m_after)
+                    if i2 is not None:
+                        total += float(ci[i2] * ci[j]) * sg
+                dm[p_local, q_local] = total
+        return 0.5 * (dm + dm.T)
+
+    dm_a = spin_1rdm(0, na)
+    dm_b = spin_1rdm(na, nb)
+    return {
+        "energy": energy,
+        "dm1_alpha": dm_a,
+        "dm1_beta": dm_b,
+        "dim": int(mdim),
+        "n_spin_orbitals": int(nso),
+        "lowest_eigenvalues": [float(x) for x in evals[:min(4, len(evals))]],
+        "ci": ci,
+        "determinants": dets,
+        "determinant_index": idx,
+    }
+
+
+def _solve_open_shell_dmet_state(
+    *,
+    dm_alpha_global: Any,
+    dm_beta_global: Any,
+    F: list[int],
+    E: list[int],
+    nao: int,
+    sh: Any,
+    invsh: Any,
+    hcore: Any,
+    eri_ao: Any,
+    enuc: float,
+    nfrag: int,
+) -> dict[str, Any]:
+    """Construct the spin-resolved DMET impurity and solve it with exact spin-orbital FCI."""
+    import numpy as np
+
+    if nfrag < 1:
+        raise ProblemValidationError("invalid_problem", "open-shell DMET fragment has no basis functions")
+    channel_data: dict[str, dict[str, Any]] = {}
+    tol_occ = 1e-6
+    for label, dm_global in (("alpha", dm_alpha_global), ("beta", dm_beta_global)):
+        dm_arr = np.asarray(dm_global, dtype=float)
+        if dm_arr.shape != (nao, nao) or not np.all(np.isfinite(dm_arr)):
+            raise RuntimeError(f"open-shell global {label} 1-RDM shape/values are invalid")
+        gamma = sh @ dm_arr @ sh
+        gamma = 0.5 * (gamma + gamma.T)
+        if E:
+            env_eigs, env_vecs = np.linalg.eigh(gamma[np.ix_(E, E)])
+        else:
+            env_eigs = np.zeros(0, dtype=float)
+            env_vecs = np.zeros((0, 0), dtype=float)
+        if np.any(env_eigs < -1e-5) or np.any(env_eigs > 1.0 + 1e-4):
+            raise RuntimeError(
+                f"open-shell {label} environment 1-RDM eigenvalues outside [0,1]: "
+                f"min={float(np.min(env_eigs)) if len(env_eigs) else 0.0:.3e}, "
+                f"max={float(np.max(env_eigs)) if len(env_eigs) else 0.0:.3e}"
+            )
+        bath_cols: list[Any] = []
+        core_cols: list[Any] = []
+        bath_occ: list[float] = []
+        frac_sum = 0.0
+        for lam_raw, vec in zip(env_eigs, env_vecs.T):
+            lam = float(lam_raw)
+            full = np.zeros(nao, dtype=float)
+            full[E] = vec
+            if tol_occ < lam < 1.0 - tol_occ:
+                bath_cols.append(full)
+                bath_occ.append(lam)
+                frac_sum += lam
+            elif lam >= 1.0 - tol_occ:
+                core_cols.append(full)
+        trace_frag = float(np.trace(gamma[np.ix_(F, F)]))
+        raw = float(trace_frag + frac_sum)
+        n_elec = int(round(raw))
+        if abs(raw - n_elec) > 0.05:
+            raise RuntimeError(
+                f"non-integer open-shell {label} impurity electron count {raw:.6f} "
+                "(spin-resolved DMET bath inconsistent)"
+            )
+        n_spatial = nfrag + len(bath_cols)
+        if n_elec < 0 or n_elec > n_spatial:
+            raise ProblemValidationError(
+                "unsupported_active_space",
+                f"open-shell {label} impurity electron count {n_elec} incompatible with {n_spatial} orbitals",
+            )
+        B = np.zeros((nao, n_spatial), dtype=float)
+        for j, idx_ao in enumerate(F):
+            B[idx_ao, j] = 1.0
+        for j, vec in enumerate(bath_cols):
+            B[:, nfrag + j] = vec
+        C = invsh @ B
+        C_core = invsh @ np.column_stack(core_cols) if core_cols else np.zeros((nao, 0), dtype=float)
+        channel_data[label] = {
+            "gamma": gamma,
+            "env_eigs": [float(x) for x in env_eigs],
+            "bath_occ": [float(x) for x in bath_occ],
+            "trace_frag": trace_frag,
+            "raw": raw,
+            "n_elec": int(n_elec),
+            "n_spatial": int(n_spatial),
+            "n_bath": int(len(bath_cols)),
+            "n_core": int(len(core_cols)),
+            "C": C,
+            "C_core": C_core,
+        }
+
+    C_a = channel_data["alpha"]["C"]
+    C_b = channel_data["beta"]["C"]
+    C_core_a = channel_data["alpha"]["C_core"]
+    C_core_b = channel_data["beta"]["C_core"]
+    D_core_a = C_core_a @ C_core_a.T
+    D_core_b = C_core_b @ C_core_b.T
+    D_core_tot = D_core_a + D_core_b
+    v_j = np.einsum("pqrs,rs->pq", eri_ao, D_core_tot, optimize=True)
+    v_k_a = np.einsum("prsq,rs->pq", eri_ao, D_core_a, optimize=True)
+    v_k_b = np.einsum("prsq,rs->pq", eri_ao, D_core_b, optimize=True)
+    v_core_a = v_j - v_k_a
+    v_core_b = v_j - v_k_b
+    core_hf_energy = 0.5 * (
+        float(np.einsum("ij,ji->", D_core_a, v_core_a))
+        + float(np.einsum("ij,ji->", D_core_b, v_core_b))
+    )
+    e_const = float(
+        enuc
+        + float(np.einsum("ij,ji->", D_core_tot, hcore))
+        + core_hf_energy
+    )
+    h_eff_a = hcore + v_core_a
+    h_eff_b = hcore + v_core_b
+    h_imp_a = C_a.T @ h_eff_a @ C_a
+    h_imp_b = C_b.T @ h_eff_b @ C_b
+    eri_aa = np.einsum("pqrs,pi,qj,rk,sl->ijkl", eri_ao, C_a, C_a, C_a, C_a, optimize=True)
+    eri_bb = np.einsum("pqrs,pi,qj,rk,sl->ijkl", eri_ao, C_b, C_b, C_b, C_b, optimize=True)
+    eri_ab = np.einsum("pqrs,pi,qj,rk,sl->ijkl", eri_ao, C_a, C_a, C_b, C_b, optimize=True)
+    solved = _solve_spin_orbital_fci(
+        h_a=h_imp_a, h_b=h_imp_b,
+        eri_aa=eri_aa, eri_bb=eri_bb, eri_ab=eri_ab,
+        na=C_a.shape[1], nb=C_b.shape[1],
+        n_alpha=int(channel_data["alpha"]["n_elec"]),
+        n_beta=int(channel_data["beta"]["n_elec"]),
+        e_core=e_const,
+    )
+    return {
+        "energy": float(solved["energy"]),
+        "dm1_alpha": solved["dm1_alpha"],
+        "dm1_beta": solved["dm1_beta"],
+        "dim": int(solved["dim"]),
+        "channels": channel_data,
+        "e_const": e_const,
+        "core_hf_energy": core_hf_energy,
+        "t_imp_a": C_a.T @ hcore @ C_a,
+        "t_imp_b": C_b.T @ hcore @ C_b,
+        "h_imp_a": h_imp_a,
+        "h_imp_b": h_imp_b,
+        "eri_aa": eri_aa,
+        "eri_bb": eri_bb,
+        "eri_ab": eri_ab,
+        "ci": solved["ci"],
+        "dets": solved["determinants"],
+        "det_index": solved["determinant_index"],
+        "na": int(C_a.shape[1]),
+        "nb": int(C_b.shape[1]),
+    }
+
+
+def _dmet_open_shell_uhf_class() -> Any:
+    """Return a UHF subclass that adds spin-dependent AO correlation potentials."""
+    import numpy as np
+    from pyscf.scf import uhf as scf_uhf
+
+    class _DMETOpenShellUHF(scf_uhf.UHF):
+        def __init__(self, mol_in: Any, u_a_ao: Any, u_b_ao: Any):
+            super().__init__(mol_in)
+            self.u_a_ao = np.asarray(u_a_ao, dtype=float)
+            self.u_b_ao = np.asarray(u_b_ao, dtype=float)
+
+        def get_fock(self, h1e=None, s1e=None, vhf=None, dm=None, cycle=-1,
+                     diis=None, diis_start_cycle=None, level_shift_factor=None,
+                     damp_factor=None, fock_last=None):
+            if h1e is None:
+                h1e = self.get_hcore()
+            if vhf is None:
+                vhf = self.get_veff(self.mol, dm)
+            vhf_eff = np.asarray(vhf, dtype=float).copy()
+            vhf_eff[0] += self.u_a_ao
+            vhf_eff[1] += self.u_b_ao
+            return super().get_fock(
+                h1e, s1e, vhf_eff, dm, cycle, diis, diis_start_cycle,
+                level_shift_factor, damp_factor, fock_last,
+            )
+
+    return _DMETOpenShellUHF
+
+
+def _run_open_shell_single_dmet(
+    *,
+    norm: dict[str, Any],
+    mol: Any,
+    mf: Any,
+    atom: str,
+    nao: int,
+    sh: Any,
+    invsh: Any,
+    hcore: Any,
+    eri_ao: Any,
+    enuc: float,
+    basis: str,
+    charge: int,
+    spin: int,
+    fragment_atoms: list[int],
+    dmet_mode: str,
+    reference_label: str,
+    store: Any | None,
+) -> dict[str, Any]:
+    """Bounded gas-phase single-fragment open-shell DMET (one-shot or self-consistent)."""
+    import numpy as np
+    from pyscf import fci, mcscf, scf
+
+    ao_atoms = [int(lab.split()[0]) for lab in mol.ao_labels()]
+    F = [i for i, a in enumerate(ao_atoms) if a in set(fragment_atoms)]
+    E = [i for i, a in enumerate(ao_atoms) if a not in set(fragment_atoms)]
+    if not F:
+        return {"success": False, "kind": "embedding_offline",
+                "error": "fragment atoms have no basis functions in this molecule",
+                "error_code": "invalid_problem"}
+    nfrag = len(F)
+    if dmet_mode == "self_consistent":
+        if nfrag > MAX_DMET_SC_FRAGMENT_ORBITALS:
+            return {"success": False, "kind": "embedding_offline",
+                    "error": f"self-consistent open-shell DMET caps fragment AOs at {MAX_DMET_SC_FRAGMENT_ORBITALS} (got {nfrag})",
+                    "error_code": "unsupported_active_space"}
+        npar = nfrag * (nfrag + 1) // 2
+        if 2 * npar > MAX_DMET_MULTI_SC_PARAMS:
+            return {"success": False, "kind": "embedding_offline",
+                    "error": f"open-shell self-consistent DMET needs {2 * npar} parameters (cap {MAX_DMET_MULTI_SC_PARAMS})",
+                    "error_code": "resource_constraint"}
+
+    def _extract_ref_dm(mf_obj: Any) -> tuple[Any, Any]:
+        dm = mf_obj.make_rdm1()
+        if isinstance(dm, (tuple, list)):
+            return np.asarray(dm[0], dtype=float), np.asarray(dm[1], dtype=float)
+        arr = np.asarray(dm, dtype=float)
+        if arr.shape == (2, nao, nao):
+            return np.asarray(arr[0], dtype=float), np.asarray(arr[1], dtype=float)
+        if arr.shape == (nao, nao):
+            return 0.5 * arr, 0.5 * arr
+        raise RuntimeError(f"unexpected reference 1-RDM shape {arr.shape}")
+
+    try:
+        dm_a_ref, dm_b_ref = _extract_ref_dm(mf)
+        ref_spin_diag: dict[str, Any] = {}
+        try:
+            s2 = mf.spin_square()
+            s2_val = float(s2[0]) if isinstance(s2, (tuple, list)) else float(s2)
+            expected = 0.25 * spin * (spin + 2)
+            ref_spin_diag = {"spin_squared": s2_val, "expected_spin_squared": expected,
+                             "spin_contamination": s2_val - expected}
+        except Exception:  # noqa: BLE001
+            ref_spin_diag = {}
+        sc_meta: dict[str, Any] = {}
+        if dmet_mode == "one_shot":
+            state = _solve_open_shell_dmet_state(
+                dm_alpha_global=dm_a_ref, dm_beta_global=dm_b_ref,
+                F=F, E=E, nao=nao, sh=sh, invsh=invsh,
+                hcore=hcore, eri_ao=eri_ao, enuc=enuc, nfrag=nfrag,
+            )
+            e_dmet = float(state["energy"])
+            sc_residual = 0.0
+            sc_evals = 1
+            u_a = np.zeros((nfrag, nfrag), dtype=float)
+            u_b = np.zeros((nfrag, nfrag), dtype=float)
+        else:
+            from scipy.optimize import least_squares
+
+            npar = nfrag * (nfrag + 1) // 2
+            _OpenShellUHF = _dmet_open_shell_uhf_class()
+
+            cache: dict[str, Any] = {"state": None, "ua": None, "ub": None}
+
+            def _to_ao(u_mat: Any) -> Any:
+                full = np.zeros((nao, nao), dtype=float)
+                for a, i in enumerate(F):
+                    for b, j in enumerate(F):
+                        full[i, j] = float(u_mat[a, b])
+                return sh @ full @ sh
+
+            def evaluate(x: Any) -> Any:
+                u_a_c = _reconstruct_symmetric(x[:npar], nfrag)
+                u_b_c = _reconstruct_symmetric(x[npar:], nfrag)
+                mfu = _OpenShellUHF(mol, _to_ao(u_a_c), _to_ao(u_b_c))
+                mfu.conv_tol = 1e-10
+                mfu.max_cycle = 200
+                mfu.verbose = 0
+                mfu.kernel()
+                if not mfu.converged:
+                    raise RuntimeError("global UHF with open-shell correlation potentials did not converge")
+                dm = mfu.make_rdm1()
+                if isinstance(dm, (tuple, list)):
+                    dma, dmb = np.asarray(dm[0], dtype=float), np.asarray(dm[1], dtype=float)
+                else:
+                    arr = np.asarray(dm, dtype=float)
+                    dma, dmb = np.asarray(arr[0], dtype=float), np.asarray(arr[1], dtype=float)
+                state_i = _solve_open_shell_dmet_state(
+                    dm_alpha_global=dma, dm_beta_global=dmb,
+                    F=F, E=E, nao=nao, sh=sh, invsh=invsh,
+                    hcore=hcore, eri_ao=eri_ao, enuc=enuc, nfrag=nfrag,
+                )
+                gamma_glob_a = sh @ dma @ sh
+                gamma_glob_b = sh @ dmb @ sh
+                g_glob_a = gamma_glob_a[np.ix_(F, F)]
+                g_glob_b = gamma_glob_b[np.ix_(F, F)]
+                g_imp_a = state_i["dm1_alpha"][:nfrag, :nfrag]
+                g_imp_b = state_i["dm1_beta"][:nfrag, :nfrag]
+                resid = np.concatenate([
+                    _pack_symmetric(g_glob_a - g_imp_a, nfrag),
+                    _pack_symmetric(g_glob_b - g_imp_b, nfrag),
+                ])
+                cache["state"] = state_i
+                cache["ua"] = u_a_c
+                cache["ub"] = u_b_c
+                cache["gamma_glob_a"] = g_glob_a
+                cache["gamma_glob_b"] = g_glob_b
+                return resid
+
+            try:
+                result = least_squares(
+                    evaluate, np.zeros(2 * npar, dtype=float), method="lm",
+                    xtol=1e-9, ftol=1e-9, gtol=1e-9, max_nfev=max(48, 16 * 2 * npar),
+                )
+            except Exception as exc:  # noqa: BLE001
+                return {"success": False, "kind": "embedding_offline",
+                        "error": f"open-shell self-consistent DMET evaluation failed: {type(exc).__name__}: {exc}",
+                        "error_code": "numerical_error"}
+            cache["state"] = None
+            cache["ua"] = None
+            cache["ub"] = None
+            final_resid = np.asarray(evaluate(result.x), dtype=float)
+            sc_residual = float(np.linalg.norm(final_resid))
+            sc_evals = int(getattr(result, "nfev", 0))
+            if not math.isfinite(sc_residual) or sc_residual > DMET_SC_TOL:
+                return {
+                    "success": False, "kind": "embedding_offline",
+                    "error": (
+                        f"open-shell self-consistent DMET did not converge: residual {sc_residual:.3e} "
+                        f"(tol {DMET_SC_TOL:.1e}, nfev {sc_evals})"
+                    ),
+                    "error_code": "numerical_error",
+                }
+            if cache["state"] is None or cache["ua"] is None or cache["ub"] is None:
+                return {"success": False, "kind": "embedding_offline",
+                        "error": "open-shell self-consistent DMET final evaluation did not cache a state",
+                        "error_code": "numerical_error"}
+            state = cache["state"]
+            u_a = cache["ua"]
+            u_b = cache["ub"]
+            e_dmet = float(state["energy"])
+            sc_meta = {
+                "converged": True,
+                "residual_frobenius": float(sc_residual),
+                "tolerance": float(DMET_SC_TOL),
+                "evaluations": int(sc_evals),
+                "optimizer_success": bool(getattr(result, "success", False)),
+                "optimizer_status": int(getattr(result, "status", 0)),
+                "n_parameters": int(2 * npar),
+                "correlation_potential_fragment_hartree_alpha": [
+                    [float(x) for x in row] for row in u_a
+                ],
+                "correlation_potential_fragment_hartree_beta": [
+                    [float(x) for x in row] for row in u_b
+                ],
+                "fragment_global_spin_1rdm_alpha": [
+                    [float(x) for x in row] for row in cache["gamma_glob_a"]
+                ],
+                "fragment_global_spin_1rdm_beta": [
+                    [float(x) for x in row] for row in cache["gamma_glob_b"]
+                ],
+                "fragment_impurity_spin_1rdm_alpha": [
+                    [float(x) for x in row] for row in state["dm1_alpha"][:nfrag, :nfrag]
+                ],
+                "fragment_impurity_spin_1rdm_beta": [
+                    [float(x) for x in row] for row in state["dm1_beta"][:nfrag, :nfrag]
+                ],
+            }
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"open-shell DMET impurity solve failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    full_fci: float | None = None
+    canonical_casci: float | None = None
+    active_out: dict[str, Any] | None = None
+    try:
+        if nao <= 10:
+            mf_anchor = scf.RHF(mol) if spin == 0 else scf.ROHF(mol)
+            mf_anchor.conv_tol = 1e-10
+            mf_anchor.max_cycle = 200
+            mf_anchor.verbose = 0
+            mf_anchor.kernel()
+            if not mf_anchor.converged:
+                raise RuntimeError("open-shell anchor ROHF did not converge")
+            full_fci = float(fci.FCI(mf_anchor).kernel()[0])
+        active = norm["method"].get("active_space")
+        if isinstance(active, dict):
+            ncas = int(active.get("ncas"))
+            nelecas = int(active.get("nelecas"))
+            if 1 <= ncas <= 6 and 0 < nelecas <= 2 * ncas and (nelecas - spin) % 2 == 0 and nelecas >= spin:
+                na_cas = (nelecas + spin) // 2
+                nb_cas = (nelecas - spin) // 2
+                mf_cas = scf.ROHF(mol)
+                mf_cas.conv_tol = 1e-10
+                mf_cas.max_cycle = 200
+                mf_cas.verbose = 0
+                mf_cas.kernel()
+                canonical_casci = float(mcscf.CASCI(mf_cas, ncas, (na_cas, nb_cas)).kernel()[0])
+                active_out = {"ncas": ncas, "nelecas": nelecas, "full_space": False,
+                              "selection_method": active.get("selection_method", "manual"),
+                              "orbitals": active.get("orbitals", "canonical")}
+    except Exception:  # noqa: BLE001 — anchors are optional diagnostics
+        pass
+
+    channels = state["channels"]
+    ch_a, ch_b = channels["alpha"], channels["beta"]
+    delta_canon = abs(e_dmet - canonical_casci) * 1000.0 if canonical_casci is not None else None
+    delta_full = abs(e_dmet - full_fci) * 1000.0 if full_fci is not None else None
+    scheme_name = (
+        "dmet_oneshot_fci_open_shell_v1" if dmet_mode == "one_shot"
+        else "dmet_self_consistent_fci_open_shell_v1"
+    )
+    reference_energy = float(mf.e_tot)
+    selected_orbitals = {
+        "fragment_ao_indices": F,
+        "environment_ao_indices": E,
+        "n_core_orbitals": int(ch_a["n_core"] + ch_b["n_core"]),
+        "n_bath_orbitals": int(ch_a["n_bath"] + ch_b["n_bath"]),
+        "n_impurity_orbitals": int(ch_a["n_spatial"] + ch_b["n_spatial"]),
+        "bath_occupations": [round(x, 10) for x in ch_a["bath_occ"] + ch_b["bath_occ"]],
+        "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_a["env_eigs"] + ch_b["env_eigs"]],
+        "spin_resolved": {
+            "alpha": {
+                "n_fragment_electrons_raw": float(ch_a["raw"]),
+                "n_fragment_electrons": int(ch_a["n_elec"]),
+                "n_bath_orbitals": int(ch_a["n_bath"]),
+                "n_core_orbitals": int(ch_a["n_core"]),
+                "n_spatial_orbitals": int(ch_a["n_spatial"]),
+                "bath_occupations": [round(x, 10) for x in ch_a["bath_occ"]],
+                "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_a["env_eigs"]],
+            },
+            "beta": {
+                "n_fragment_electrons_raw": float(ch_b["raw"]),
+                "n_fragment_electrons": int(ch_b["n_elec"]),
+                "n_bath_orbitals": int(ch_b["n_bath"]),
+                "n_core_orbitals": int(ch_b["n_core"]),
+                "n_spatial_orbitals": int(ch_b["n_spatial"]),
+                "bath_occupations": [round(x, 10) for x in ch_b["bath_occ"]],
+                "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_b["env_eigs"]],
+            },
+        },
+    }
+    fallback_active = active_out or {
+        "ncas": int(max(ch_a["n_spatial"], ch_b["n_spatial"])),
+        "nelecas": int(ch_a["n_elec"] + ch_b["n_elec"]),
+        "full_space": False,
+        "spin_resolved": True,
+    }
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "embedding_offline",
+        "result_version": "experiment-result-v1",
+        "schema_version": DMET_SCHEMA,
+        "molecule": norm["system"].get("formula") or "custom",
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": spin,
+        "fragment_atoms": sorted(fragment_atoms),
+        "solvent": None,
+        "environment_model": "gas_phase",
+        "active_space": fallback_active,
+        "embedding_scheme": scheme_name,
+        "solver": "exact_fci_impurity",
+        "reference_method": reference_label,
+        "selected_orbitals": selected_orbitals,
+        "dmet": {
+            "mode": dmet_mode,
+            "impurity_solver": "exact_spin_orbital_fci_impurity",
+            "reference_method": reference_label,
+            "n_fragment_orbitals": nfrag,
+            "n_fragment_spin_orbitals": int(2 * nfrag),
+            "n_bath_orbitals": int(ch_a["n_bath"] + ch_b["n_bath"]),
+            "n_core_orbitals": int(ch_a["n_core"] + ch_b["n_core"]),
+            "n_impurity_orbitals": int(ch_a["n_spatial"] + ch_b["n_spatial"]),
+            "n_spin_orbitals": int(ch_a["n_spatial"] + ch_b["n_spatial"]),
+            "impurity_electrons_raw": float(ch_a["raw"] + ch_b["raw"]),
+            "impurity_electrons": int(ch_a["n_elec"] + ch_b["n_elec"]),
+            "impurity_determinant_dim": int(state["dim"]),
+            "core_constant_energy_hartree": float(state["e_const"]),
+            "core_effective_potential_energy_hartree": float(state["core_hf_energy"]),
+            "impurity_energy_hartree": float(e_dmet),
+            "rhf_energy_hartree": reference_energy,
+            "reference_energy_hartree": reference_energy,
+            "impurity_hf_energy_hartree": None,
+            "impurity_correlation_energy_hartree": None,
+            "impurity_ccsd_converged": None,
+            "impurity_fci_converged": True,
+            "spin_channels": {
+                "alpha": {
+                    "n_fragment_electrons_raw": float(ch_a["raw"]),
+                    "n_fragment_electrons": int(ch_a["n_elec"]),
+                    "n_bath_orbitals": int(ch_a["n_bath"]),
+                    "n_core_orbitals": int(ch_a["n_core"]),
+                    "n_spatial_orbitals": int(ch_a["n_spatial"]),
+                    "bath_occupations": [round(x, 10) for x in ch_a["bath_occ"]],
+                    "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_a["env_eigs"]],
+                },
+                "beta": {
+                    "n_fragment_electrons_raw": float(ch_b["raw"]),
+                    "n_fragment_electrons": int(ch_b["n_elec"]),
+                    "n_bath_orbitals": int(ch_b["n_bath"]),
+                    "n_core_orbitals": int(ch_b["n_core"]),
+                    "n_spatial_orbitals": int(ch_b["n_spatial"]),
+                    "bath_occupations": [round(x, 10) for x in ch_b["bath_occ"]],
+                    "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_b["env_eigs"]],
+                },
+            },
+            **ref_spin_diag,
+            **({"self_consistency": sc_meta} if dmet_mode == "self_consistent" else {}),
+        },
+        "fragment_energy_hartree": float(e_dmet),
+        "canonical_active_space_energy_hartree": canonical_casci,
+        "full_system_fci_energy_hartree": full_fci,
+        "delta_vs_canonical_mha": delta_canon,
+        "delta_vs_full_fci_mha": delta_full,
+        "energy": float(e_dmet),
+        "energy_exact": full_fci if full_fci is not None else (canonical_casci if canonical_casci is not None else reference_energy),
+        "active_space_fci_energy": canonical_casci,
+        "fci_exact_energy": full_fci,
+        "anchor_mode": "full_fci" if full_fci is not None else ("casci_active_space" if canonical_casci is not None else "reference_hf"),
+        "method": (
+            f"{'Self-consistent' if dmet_mode == 'self_consistent' else 'One-shot'} open-shell DMET fragment embedding "
+            f"with exact spin-orbital FCI impurity ({reference_label.upper()} reference)"
+        ),
+        "measured": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": (
+            "dmet_oneshot_fci_open_shell" if dmet_mode == "one_shot"
+            else "dmet_self_consistent_fci_open_shell"
+        ),
+        "limitations": (
+            "Bounded gas-phase open-shell single-fragment DMET: spin-resolved alpha/beta Löwdin bath/core "
+            "partition from the global spin 1-RDMs, frozen spin-dependent core Hartree-Fock potentials, "
+            "and exact spin-orbital FCI impurity with fixed N_alpha/N_beta (determinant cap 512, spin "
+            "orbitals cap 16). Open-shell CCSD impurity, multi-fragment open-shell partitions, PCM "
+            "solvent/periodic cells and hardware/QPU claims are not implemented; full-system FCI anchor "
+            "only for <=10 AOs. Self-consistency uses spin-dependent fragment correlation potentials "
+            "capped at <=4 fragment AOs / <=24 parameters."
+        ),
+        "execution_time_ms": 0.0,
+        "error_message": "",
+    }
+    try:
+        return attach_provenance(
+            out, norm, store=store,
+            payloads={"dmet_summary": {
+                "fragment_atoms": sorted(fragment_atoms),
+                "selected_orbitals": out["selected_orbitals"],
+                "dmet": out["dmet"],
+                "fragment_energy_hartree": float(e_dmet),
+                "canonical_casci_hartree": canonical_casci,
+                "full_fci_hartree": full_fci,
+            }},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal")}
+
+
+def _run_open_shell_multifragment_dmet(
+    *,
+    norm: dict[str, Any],
+    mol: Any,
+    mf: Any,
+    atom: str,
+    nao: int,
+    sh: Any,
+    invsh: Any,
+    hcore: Any,
+    eri_ao: Any,
+    enuc: float,
+    basis: str,
+    charge: int,
+    spin: int,
+    fragment_groups: list[list[int]],
+    dmet_mode: str,
+    reference_label: str,
+    store: Any | None,
+) -> dict[str, Any]:
+    """Bounded gas-phase multi-fragment open-shell DMET with democratic Eq. (28) energy."""
+    import numpy as np
+    from pyscf import fci, mcscf, scf
+
+    ao_atoms = [int(lab.split()[0]) for lab in mol.ao_labels()]
+    fragments: list[dict[str, Any]] = []
+    try:
+        for grp in fragment_groups:
+            atoms = sorted(int(a) for a in grp)
+            F = [i for i, a in enumerate(ao_atoms) if a in set(atoms)]
+            E = [i for i, a in enumerate(ao_atoms) if a not in set(atoms)]
+            if not F:
+                raise ProblemValidationError("invalid_problem", f"fragment atoms {atoms} have no basis functions")
+            nfrag = len(F)
+            if dmet_mode == "self_consistent" and nfrag > MAX_DMET_SC_FRAGMENT_ORBITALS:
+                raise ProblemValidationError(
+                    "unsupported_active_space",
+                    f"open-shell self-consistent DMET caps each fragment at {MAX_DMET_SC_FRAGMENT_ORBITALS} AOs "
+                    f"(fragment {atoms} has {nfrag})",
+                )
+            fragments.append({"atoms": atoms, "F": F, "E": E, "nfrag": nfrag})
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
+    npar_per_spin = sum(fr["nfrag"] * (fr["nfrag"] + 1) // 2 for fr in fragments)
+    total_params = 2 * npar_per_spin
+    if dmet_mode == "self_consistent" and total_params > MAX_DMET_MULTI_SC_PARAMS:
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"open-shell multi-fragment self-consistent DMET parameter count {total_params} exceeds cap {MAX_DMET_MULTI_SC_PARAMS}",
+                "error_code": "resource_constraint"}
+
+    def _extract_dm(mf_obj: Any) -> tuple[Any, Any]:
+        dm = mf_obj.make_rdm1()
+        if isinstance(dm, (tuple, list)):
+            return np.asarray(dm[0], dtype=float), np.asarray(dm[1], dtype=float)
+        arr = np.asarray(dm, dtype=float)
+        if arr.shape == (2, nao, nao):
+            return np.asarray(arr[0], dtype=float), np.asarray(arr[1], dtype=float)
+        raise RuntimeError(f"unexpected open-shell reference 1-RDM shape {arr.shape}")
+
+    def _solve_all(dma: Any, dmb: Any) -> list[dict[str, Any]]:
+        out_states: list[dict[str, Any]] = []
+        for fr in fragments:
+            st = _solve_open_shell_dmet_state(
+                dm_alpha_global=dma, dm_beta_global=dmb,
+                F=fr["F"], E=fr["E"], nao=nao, sh=sh, invsh=invsh,
+                hcore=hcore, eri_ao=eri_ao, enuc=enuc, nfrag=fr["nfrag"],
+            )
+            e_frag = _open_shell_fragment_democratic_energy(state=st, nfrag=fr["nfrag"])
+            out_states.append({"state": st, "fragment_energy": float(e_frag)})
+        return out_states
+
+    try:
+        ref_spin_diag: dict[str, Any] = {}
+        try:
+            s2 = mf.spin_square()
+            s2_val = float(s2[0]) if isinstance(s2, (tuple, list)) else float(s2)
+            expected = 0.25 * spin * (spin + 2)
+            ref_spin_diag = {"spin_squared": s2_val, "expected_spin_squared": expected,
+                             "spin_contamination": s2_val - expected}
+        except Exception:  # noqa: BLE001
+            ref_spin_diag = {}
+        sc_meta: dict[str, Any] = {}
+        u_frag_a = [np.zeros((fr["nfrag"], fr["nfrag"]), dtype=float) for fr in fragments]
+        u_frag_b = [np.zeros((fr["nfrag"], fr["nfrag"]), dtype=float) for fr in fragments]
+        if dmet_mode == "one_shot":
+            dma_ref, dmb_ref = _extract_dm(mf)
+            states = _solve_all(dma_ref, dmb_ref)
+            sc_residual = 0.0
+            sc_evals = 1
+        else:
+            from scipy.optimize import least_squares
+
+            _OpenShellUHF = _dmet_open_shell_uhf_class()
+            cache: dict[str, Any] = {"states": None, "ua": None, "ub": None}
+
+            def _split_us(x: Any) -> tuple[list[Any], list[Any]]:
+                ua: list[Any] = []
+                ub: list[Any] = []
+                k = 0
+                for fr in fragments:
+                    npar = fr["nfrag"] * (fr["nfrag"] + 1) // 2
+                    ua.append(_reconstruct_symmetric(x[k:k + npar], fr["nfrag"]))
+                    k += npar
+                for fr in fragments:
+                    npar = fr["nfrag"] * (fr["nfrag"] + 1) // 2
+                    ub.append(_reconstruct_symmetric(x[k:k + npar], fr["nfrag"]))
+                    k += npar
+                return ua, ub
+
+            def _to_ao(us: list[Any]) -> Any:
+                total = np.zeros((nao, nao), dtype=float)
+                for fr, u_frag in zip(fragments, us):
+                    for a, i in enumerate(fr["F"]):
+                        for b, j in enumerate(fr["F"]):
+                            total[i, j] = float(u_frag[a, b])
+                return sh @ total @ sh
+
+            def evaluate(x: Any) -> Any:
+                ua_c, ub_c = _split_us(x)
+                mfu = _OpenShellUHF(mol, _to_ao(ua_c), _to_ao(ub_c))
+                mfu.conv_tol = 1e-10
+                mfu.max_cycle = 200
+                mfu.verbose = 0
+                mfu.kernel()
+                if not mfu.converged:
+                    raise RuntimeError("global UHF with multi-fragment open-shell correlation potentials did not converge")
+                dma, dmb = _extract_dm(mfu)
+                states_i = _solve_all(dma, dmb)
+                gamma_a_glob = sh @ dma @ sh
+                gamma_b_glob = sh @ dmb @ sh
+                res_a = []
+                res_b = []
+                g_glob_a_all = gamma_a_glob
+                g_glob_b_all = gamma_b_glob
+                for fr, item in zip(fragments, states_i):
+                    st = item["state"]
+                    g_glob_a = g_glob_a_all[np.ix_(fr["F"], fr["F"])]
+                    g_glob_b = g_glob_b_all[np.ix_(fr["F"], fr["F"])]
+                    g_imp_a = st["dm1_alpha"][:fr["nfrag"], :fr["nfrag"]]
+                    g_imp_b = st["dm1_beta"][:fr["nfrag"], :fr["nfrag"]]
+                    res_a.append(_pack_symmetric(g_glob_a - g_imp_a, fr["nfrag"]))
+                    res_b.append(_pack_symmetric(g_glob_b - g_imp_b, fr["nfrag"]))
+                cache["states"] = states_i
+                cache["ua"] = ua_c
+                cache["ub"] = ub_c
+                cache["g_glob_a"] = [g_glob_a_all[np.ix_(fr["F"], fr["F"])] for fr in fragments]
+                cache["g_glob_b"] = [g_glob_b_all[np.ix_(fr["F"], fr["F"])] for fr in fragments]
+                return np.concatenate(res_a + res_b)
+
+            try:
+                result = least_squares(
+                    evaluate, np.zeros(total_params, dtype=float), method="lm",
+                    xtol=1e-9, ftol=1e-9, gtol=1e-9, max_nfev=max(48, 16 * total_params),
+                )
+            except Exception as exc:  # noqa: BLE001
+                return {"success": False, "kind": "embedding_offline",
+                        "error": f"open-shell multi-fragment self-consistent DMET evaluation failed: {type(exc).__name__}: {exc}",
+                        "error_code": "numerical_error"}
+            cache["states"] = None
+            cache["ua"] = None
+            cache["ub"] = None
+            final_resid = np.asarray(evaluate(result.x), dtype=float)
+            sc_residual = float(np.linalg.norm(final_resid))
+            sc_evals = int(getattr(result, "nfev", 0))
+            if not math.isfinite(sc_residual) or sc_residual > DMET_SC_TOL:
+                return {"success": False, "kind": "embedding_offline",
+                        "error": f"open-shell multi-fragment self-consistent DMET did not converge: residual {sc_residual:.3e} "
+                                 f"(tol {DMET_SC_TOL:.1e}, nfev {sc_evals})",
+                        "error_code": "numerical_error"}
+            if cache["states"] is None or cache["ua"] is None or cache["ub"] is None:
+                return {"success": False, "kind": "embedding_offline",
+                        "error": "open-shell multi-fragment self-consistent DMET final evaluation cached no state",
+                        "error_code": "numerical_error"}
+            states = cache["states"]
+            u_frag_a = cache["ua"]
+            u_frag_b = cache["ub"]
+            sc_meta = {
+                "converged": True,
+                "residual_frobenius": float(sc_residual),
+                "tolerance": float(DMET_SC_TOL),
+                "evaluations": int(sc_evals),
+                "optimizer_success": bool(getattr(result, "success", False)),
+                "optimizer_status": int(getattr(result, "status", 0)),
+                "n_parameters": int(total_params),
+                "correlation_potentials_fragment_hartree_alpha": [
+                    [[float(v) for v in row] for row in u] for u in u_frag_a
+                ],
+                "correlation_potentials_fragment_hartree_beta": [
+                    [[float(v) for v in row] for row in u] for u in u_frag_b
+                ],
+                "fragment_global_spin_1rdms_alpha": [
+                    [[float(v) for v in row] for row in mat] for mat in cache["g_glob_a"]
+                ],
+                "fragment_global_spin_1rdms_beta": [
+                    [[float(v) for v in row] for row in mat] for mat in cache["g_glob_b"]
+                ],
+                "fragment_impurity_spin_1rdms_alpha": [
+                    [[float(v) for v in row] for row in item["state"]["dm1_alpha"][:fr["nfrag"], :fr["nfrag"]]]
+                    for fr, item in zip(fragments, states)
+                ],
+                "fragment_impurity_spin_1rdms_beta": [
+                    [[float(v) for v in row] for row in item["state"]["dm1_beta"][:fr["nfrag"], :fr["nfrag"]]]
+                    for fr, item in zip(fragments, states)
+                ],
+            }
+        total_energy = float(enuc + sum(item["fragment_energy"] for item in states))
+    except ProblemValidationError as exc:
+        return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"open-shell multi-fragment DMET impurity solve failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    full_fci: float | None = None
+    canonical_casci: float | None = None
+    active_out: dict[str, Any] | None = None
+    try:
+        if nao <= 10:
+            mf_anchor = scf.ROHF(mol)
+            mf_anchor.conv_tol = 1e-10
+            mf_anchor.max_cycle = 200
+            mf_anchor.verbose = 0
+            mf_anchor.kernel()
+            if not mf_anchor.converged:
+                raise RuntimeError("open-shell multi-fragment anchor ROHF did not converge")
+            full_fci = float(fci.FCI(mf_anchor).kernel()[0])
+        active = norm["method"].get("active_space")
+        if isinstance(active, dict):
+            ncas = int(active.get("ncas"))
+            nelecas = int(active.get("nelecas"))
+            if 1 <= ncas <= 6 and 0 < nelecas <= 2 * ncas and (nelecas - spin) % 2 == 0 and nelecas >= spin:
+                na_cas = (nelecas + spin) // 2
+                nb_cas = (nelecas - spin) // 2
+                mf_cas = scf.ROHF(mol)
+                mf_cas.conv_tol = 1e-10
+                mf_cas.max_cycle = 200
+                mf_cas.verbose = 0
+                mf_cas.kernel()
+                canonical_casci = float(mcscf.CASCI(mf_cas, ncas, (na_cas, nb_cas)).kernel()[0])
+                active_out = {"ncas": ncas, "nelecas": nelecas, "full_space": False,
+                              "selection_method": active.get("selection_method", "manual"),
+                              "orbitals": active.get("orbitals", "canonical")}
+    except Exception:  # noqa: BLE001 — anchors are optional diagnostics
+        pass
+
+    delta_canon = abs(total_energy - canonical_casci) * 1000.0 if canonical_casci is not None else None
+    delta_full = abs(total_energy - full_fci) * 1000.0 if full_fci is not None else None
+    scheme_name = (
+        "dmet_multifragment_oneshot_fci_open_shell_v1" if dmet_mode == "one_shot"
+        else "dmet_multifragment_self_consistent_fci_open_shell_v1"
+    )
+    reference_energy = float(mf.e_tot)
+    fragments_out: list[dict[str, Any]] = []
+    for fr, item, ua, ub in zip(fragments, states, u_frag_a, u_frag_b):
+        st = item["state"]
+        ch_a = st["channels"]["alpha"]
+        ch_b = st["channels"]["beta"]
+        row = {
+            "atoms": fr["atoms"],
+            "fragment_ao_indices": fr["F"],
+            "environment_ao_indices": fr["E"],
+            "n_fragment_orbitals": int(fr["nfrag"]),
+            "n_fragment_spin_orbitals": int(2 * fr["nfrag"]),
+            "n_bath_orbitals": int(ch_a["n_bath"] + ch_b["n_bath"]),
+            "n_core_orbitals": int(ch_a["n_core"] + ch_b["n_core"]),
+            "n_impurity_orbitals": int(ch_a["n_spatial"] + ch_b["n_spatial"]),
+            "n_spin_orbitals": int(ch_a["n_spatial"] + ch_b["n_spatial"]),
+            "impurity_electrons_raw": float(ch_a["raw"] + ch_b["raw"]),
+            "impurity_electrons": int(ch_a["n_elec"] + ch_b["n_elec"]),
+            "impurity_determinant_dim": int(st["dim"]),
+            "core_constant_energy_hartree": float(st["e_const"]),
+            "core_effective_potential_energy_hartree": float(st["core_hf_energy"]),
+            "fragment_energy_hartree": float(item["fragment_energy"]),
+            "impurity_energy_hartree": float(st["energy"]),
+            "spin_channels": {
+                "alpha": {
+                    "n_fragment_electrons_raw": float(ch_a["raw"]),
+                    "n_fragment_electrons": int(ch_a["n_elec"]),
+                    "n_bath_orbitals": int(ch_a["n_bath"]),
+                    "n_core_orbitals": int(ch_a["n_core"]),
+                    "n_spatial_orbitals": int(ch_a["n_spatial"]),
+                    "bath_occupations": [round(x, 10) for x in ch_a["bath_occ"]],
+                    "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_a["env_eigs"]],
+                },
+                "beta": {
+                    "n_fragment_electrons_raw": float(ch_b["raw"]),
+                    "n_fragment_electrons": int(ch_b["n_elec"]),
+                    "n_bath_orbitals": int(ch_b["n_bath"]),
+                    "n_core_orbitals": int(ch_b["n_core"]),
+                    "n_spatial_orbitals": int(ch_b["n_spatial"]),
+                    "bath_occupations": [round(x, 10) for x in ch_b["bath_occ"]],
+                    "environment_1rdm_eigenvalues": [round(float(x), 10) for x in ch_b["env_eigs"]],
+                },
+            },
+        }
+        if dmet_mode == "self_consistent":
+            row["correlation_potential_fragment_hartree_alpha"] = [
+                [float(v) for v in r] for r in ua
+            ]
+            row["correlation_potential_fragment_hartree_beta"] = [
+                [float(v) for v in r] for r in ub
+            ]
+        fragments_out.append(row)
+    first = fragments_out[0]
+    fallback_active = active_out or {
+        "ncas": int(max(first["spin_channels"]["alpha"]["n_spatial_orbitals"],
+                        first["spin_channels"]["beta"]["n_spatial_orbitals"])),
+        "nelecas": int(first["impurity_electrons"]),
+        "full_space": False,
+        "spin_resolved": True,
+    }
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "embedding_offline",
+        "result_version": "experiment-result-v1",
+        "schema_version": DMET_SCHEMA,
+        "molecule": norm["system"].get("formula") or "custom",
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": spin,
+        "fragment_atoms": sorted(a for grp in fragment_groups for a in grp),
+        "fragment_groups": [sorted(int(a) for a in grp) for grp in fragment_groups],
+        "n_fragments": len(fragments_out),
+        "solvent": None,
+        "environment_model": "gas_phase",
+        "active_space": fallback_active,
+        "embedding_scheme": scheme_name,
+        "solver": "exact_fci_impurity",
+        "reference_method": reference_label,
+        "selected_orbitals": {
+            "fragment_ao_indices": first["fragment_ao_indices"],
+            "environment_ao_indices": first["environment_ao_indices"],
+            "n_core_orbitals": first["n_core_orbitals"],
+            "n_bath_orbitals": first["n_bath_orbitals"],
+            "n_impurity_orbitals": first["n_impurity_orbitals"],
+            "bath_occupations": (
+                first["spin_channels"]["alpha"]["bath_occupations"]
+                + first["spin_channels"]["beta"]["bath_occupations"]
+            ),
+            "environment_1rdm_eigenvalues": (
+                first["spin_channels"]["alpha"]["environment_1rdm_eigenvalues"]
+                + first["spin_channels"]["beta"]["environment_1rdm_eigenvalues"]
+            ),
+            "n_fragments": len(fragments_out),
+            "spin_resolved": first["spin_channels"],
+        },
+        "dmet": {
+            "mode": dmet_mode,
+            "impurity_solver": "exact_spin_orbital_fci_impurity",
+            "reference_method": reference_label,
+            "n_fragments": len(fragments_out),
+            "energy_expression": "democratic_eq28_spin_resolved",
+            "fragments": fragments_out,
+            "n_fragment_orbitals": first["n_fragment_orbitals"],
+            "n_fragment_spin_orbitals": first["n_fragment_spin_orbitals"],
+            "n_bath_orbitals": first["n_bath_orbitals"],
+            "n_core_orbitals": first["n_core_orbitals"],
+            "n_impurity_orbitals": first["n_impurity_orbitals"],
+            "n_spin_orbitals": first["n_spin_orbitals"],
+            "impurity_electrons_raw": first["impurity_electrons_raw"],
+            "impurity_electrons": first["impurity_electrons"],
+            "impurity_determinant_dim": first["impurity_determinant_dim"],
+            "core_constant_energy_hartree": first["core_constant_energy_hartree"],
+            "core_effective_potential_energy_hartree": first["core_effective_potential_energy_hartree"],
+            "impurity_energy_hartree": first["impurity_energy_hartree"],
+            "rhf_energy_hartree": reference_energy,
+            "reference_energy_hartree": reference_energy,
+            "impurity_hf_energy_hartree": None,
+            "impurity_correlation_energy_hartree": None,
+            "impurity_ccsd_converged": None,
+            "impurity_fci_converged": True,
+            **ref_spin_diag,
+            **({"self_consistency": sc_meta} if dmet_mode == "self_consistent" else {}),
+        },
+        "fragment_energy_hartree": float(total_energy),
+        "total_energy_hartree": float(total_energy),
+        "canonical_active_space_energy_hartree": canonical_casci,
+        "full_system_fci_energy_hartree": full_fci,
+        "delta_vs_canonical_mha": delta_canon,
+        "delta_vs_full_fci_mha": delta_full,
+        "energy": float(total_energy),
+        "energy_exact": full_fci if full_fci is not None else (canonical_casci if canonical_casci is not None else reference_energy),
+        "active_space_fci_energy": canonical_casci,
+        "fci_exact_energy": full_fci,
+        "anchor_mode": "full_fci" if full_fci is not None else ("casci_active_space" if canonical_casci is not None else "reference_hf"),
+        "method": (
+            f"Multi-fragment open-shell DMET ({len(fragments_out)} fragments) with exact spin-orbital "
+            f"FCI impurity and democratic Eq. (28) energy ({reference_label.upper()} reference, {'self-consistent' if dmet_mode == 'self_consistent' else 'one-shot'})"
+        ),
+        "measured": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": (
+            "dmet_multifragment_oneshot_fci_open_shell" if dmet_mode == "one_shot"
+            else "dmet_multifragment_self_consistent_fci_open_shell"
+        ),
+        "limitations": (
+            "Bounded gas-phase multi-fragment open-shell DMET (<=4 fragments, disjoint complete atom partition) "
+            "with spin-resolved Löwdin bath/core modes, spin-dependent core potentials, exact spin-orbital FCI "
+            "impurity (<=512 determinants, <=16 spin orbitals) and spin-resolved democratic Eq. (28) total energy "
+            "(non-variational; correlation potential acts on each fragment block). Open-shell CCSD impurity, PCM "
+            "solvent/periodic cells and hardware/QPU claims are not implemented; self-consistency caps each "
+            "fragment at <=4 AOs and <=24 total spin-dependent parameters; full-system FCI anchor only <=10 AOs."
+        ),
+        "execution_time_ms": 0.0,
+        "error_message": "",
+    }
+    try:
+        return attach_provenance(
+            out, norm, store=store,
+            payloads={"dmet_summary": {
+                "fragment_groups": out["fragment_groups"],
+                "fragments": out["dmet"]["fragments"],
+                "dmet": {k: v for k, v in out["dmet"].items() if k != "fragments"},
+                "total_energy_hartree": float(total_energy),
+                "canonical_casci_hartree": canonical_casci,
+                "full_fci_hartree": full_fci,
+            }},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "embedding_offline",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal")}
+
+
+def _open_shell_fragment_democratic_energy(
+    *,
+    state: dict[str, Any],
+    nfrag: int,
+) -> float:
+    """Democratic Eq. (28) fragment energy for a spin-orbital impurity solution.
+
+    Assigns each fragment spin-orbital (alpha and beta copies of the fragment
+    AOs) half of its one-body contribution and half of its two-body operator
+    contribution, using the spin-orbital 1-RDM and exact CI expectation of
+    ``0.5 sum_{p in fragment} sum_{qrs} (pq|rs) a_p^dag a_r^dag a_s a_q``.
+    """
+    import numpy as np
+
+    nfrag = int(nfrag)
+    na = int(state["na"])
+    nb = int(state["nb"])
+    one_body_a = state["t_imp_a"] + state["h_imp_a"]
+    one_body_b = state["t_imp_b"] + state["h_imp_b"]
+    dm_a = state["dm1_alpha"]
+    dm_b = state["dm1_beta"]
+    energy = 0.0
+    for p in range(nfrag):
+        energy += 0.5 * float(np.dot(one_body_a[p, :], dm_a[:, p]))
+        energy += 0.5 * float(np.dot(one_body_b[p, :], dm_b[:, p]))
+
+    ci = state["ci"]
+    dets = state["dets"]
+    det_index = state["det_index"]
+    eri_aa = state["eri_aa"]
+    eri_bb = state["eri_bb"]
+    eri_ab = state["eri_ab"]
+    nso = na + nb
+
+    def _g(p: int, q: int, r: int, s: int) -> float:
+        if p < na:
+            if q >= na:
+                return 0.0
+            if r < na:
+                return float(eri_aa[p, q, r, s]) if s < na else 0.0
+            return float(eri_ab[p, q, r - na, s - na]) if s >= na else 0.0
+        if q < na:
+            return 0.0
+        if r < na:
+            if s >= na:
+                return 0.0
+            return float(eri_ab[r, s, p - na, q - na])
+        return float(eri_bb[p - na, q - na, r - na, s - na]) if s >= na else 0.0
+
+    # Spin-orbitals belonging to the fragment: alpha 0..nfrag-1 and beta na..na+nfrag-1.
+    fragment_spin_orbitals = list(range(nfrag)) + [na + j for j in range(nfrag)]
+    for p in fragment_spin_orbitals:
+        q_range = range(na) if p < na else range(na, nso)
+        r_range = list(range(na)) + list(range(na, nso))
+        for q in q_range:
+            for r in r_range:
+                if p < na:
+                    s_range = range(na) if r < na else range(na, nso)
+                else:
+                    s_range = range(na) if r < na else range(na, nso)
+                for s in s_range:
+                    coeff = _g(p, q, r, s)
+                    if abs(coeff) <= 1e-14:
+                        continue
+                    total = 0.0
+                    for j, mask_j in enumerate(dets):
+                        cj = float(ci[j])
+                        if abs(cj) <= 1e-14:
+                            continue
+                        m_after, sg = _fermion_apply(mask_j, [("d", q), ("d", s), ("c", r), ("c", p)])
+                        if m_after is None:
+                            continue
+                        i2 = det_index.get(m_after)
+                        if i2 is not None:
+                            total += float(ci[i2]) * cj * sg
+                    energy += 0.5 * coeff * total
     return float(energy)
 
 
@@ -654,8 +1929,8 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
             raise ProblemValidationError("unsupported_basis", f"basis {basis!r} not allowlisted")
         charge = int(norm["system"]["charge"])
         spin = int(norm["system"]["spin"])
-        if spin != 0:
-            raise ProblemValidationError("unsupported_input", "DMET supports closed-shell spin=0 only")
+        if spin < 0 or spin > 4:
+            raise ProblemValidationError("unsupported_input", "DMET supports spin (2S) in [0,4]")
         if not (-2 <= charge <= 2):
             raise ProblemValidationError("unsupported_input", "DMET supports charge in [-2,2]")
         raw_solvent = spec.get("solvent") if spec.get("solvent") is not None else norm["method"].get("solvent")
@@ -707,6 +1982,11 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
         impurity_solver = str(solver_raw or "fci").strip().lower()
         if impurity_solver not in ("fci", "ccsd"):
             raise ProblemValidationError("invalid_problem", "impurity_solver must be fci or ccsd")
+        if spin != 0 and impurity_solver != "fci":
+            raise ProblemValidationError(
+                "unsupported_method",
+                "open-shell DMET supports impurity_solver='fci' only; open-shell CCSD impurity is not implemented",
+            )
         _, atom = atom_from_problem(norm)
     except ProblemValidationError as exc:
         return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
@@ -725,7 +2005,7 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "error_code": "unsupported_method"}
 
     try:
-        mol = gto.M(atom=atom, basis=basis, charge=charge, spin=0, verbose=0)
+        mol = gto.M(atom=atom, basis=basis, charge=charge, spin=spin, verbose=0)
         natm = int(mol.natm)
         if fragment_groups is not None:
             flat = [a for grp in fragment_groups for a in grp]
@@ -744,17 +2024,29 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "unsupported_active_space",
                 f"DMET caps the AO basis at {MAX_DMET_AO} functions (got {norb_ao}); use a smaller molecule/basis",
             )
-        mf = scf.RHF(mol)
+        if spin == 0:
+            mf = scf.RHF(mol)
+            reference_label = "rhf"
+        else:
+            driver = str(norm["method"].get("driver") or "").strip().lower()
+            if driver == "uhf":
+                mf = scf.UHF(mol)
+                reference_label = "uhf"
+            else:
+                mf = scf.ROHF(mol)
+                reference_label = "rohf"
         mf.conv_tol = 1e-10
         mf.max_cycle = 200
         mf.verbose = 0
         mf.kernel()
         if not mf.converged:
-            raise RuntimeError("reference RHF did not converge")
+            raise RuntimeError("reference HF did not converge")
         nao = int(mol.nao_nr())
         nocc_global = int(mol.nelectron) // 2
-        if nocc_global < 1 or nocc_global >= nao:
+        if spin == 0 and (nocc_global < 1 or nocc_global >= nao):
             raise ProblemValidationError("unsupported_active_space", "DMET requires both occupied and virtual orbitals")
+        if spin != 0 and (int(mol.nelectron) < 1 or int(mol.nelectron) >= 2 * nao):
+            raise ProblemValidationError("unsupported_active_space", "open-shell DMET requires at least one electron and a virtual spin orbital")
         if fragment_groups is not None:
             F: list[int] = []
             E: list[int] = []
@@ -779,6 +2071,21 @@ def run_dmet_embedding(spec: dict[str, Any], *, store: Any | None = None) -> dic
         return {"success": False, "kind": "embedding_offline",
                 "error": f"DMET reference/integral preparation failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
+
+    if spin != 0:
+        if fragment_groups is not None:
+            return _run_open_shell_multifragment_dmet(
+                norm=norm, mol=mol, mf=mf, atom=atom, nao=nao, sh=sh, invsh=invsh, hcore=hcore,
+                eri_ao=eri_ao, enuc=enuc, basis=basis, charge=charge, spin=spin,
+                fragment_groups=fragment_groups, dmet_mode=dmet_mode,
+                reference_label=reference_label, store=store,
+            )
+        return _run_open_shell_single_dmet(
+            norm=norm, mol=mol, mf=mf, atom=atom, nao=nao, sh=sh, invsh=invsh, hcore=hcore,
+            eri_ao=eri_ao, enuc=enuc, basis=basis, charge=charge, spin=spin,
+            fragment_atoms=fragment_atoms, dmet_mode=dmet_mode,
+            reference_label=reference_label, store=store,
+        )
 
     if fragment_groups is not None:
         return _run_multifragment_dmet(

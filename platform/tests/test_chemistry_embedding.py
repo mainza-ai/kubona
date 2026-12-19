@@ -117,14 +117,22 @@ def test_dmet_oneshot_fci_embedding_on_water_and_exact_h2(tmp_path, monkeypatch)
     assert h2res["dmet"]["n_bath_orbitals"] == 1 and h2res["dmet"]["n_impurity_orbitals"] == 2
     assert h2res["fragment_energy_hartree"] == pytest.approx(h2res["full_system_fci_energy_hartree"], abs=1e-8)
     assert h2res["delta_vs_full_fci_mha"] < 1e-6
-    # Refusals: open-shell/solvent DMET and unknown scheme/solver.
-    oh = dict(h2)
-    oh["system"] = {"formula": "OH", "charge": 0, "spin": 1,
-                    "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}}
-    assert run_fragment_embedding(oh)["error_code"] == "unsupported_input"
+    # Refusals: solvent DMET and unknown scheme/solver refuse; open-shell DMET is supported.
     solv = dict(h2)
     solv["method"] = {"driver": "rhf", "basis": "sto-3g", "solvent": "water"}
     assert run_fragment_embedding(solv)["error_code"] == "unsupported_input"
+    oh = dict(h2)
+    oh["system"] = {"formula": "OH", "charge": 0, "spin": 1,
+                    "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}}
+    oh_dmet = run_fragment_embedding(oh)
+    assert oh_dmet["success"] is True, oh_dmet
+    assert oh_dmet["spin"] == 1 and oh_dmet["reference_method"] == "rohf"
+    assert oh_dmet["evidence_class"] == "dmet_oneshot_fci_open_shell"
+    assert oh_dmet["embedding_scheme"] == "dmet_oneshot_fci_open_shell_v1"
+    assert oh_dmet["solver"] == "exact_fci_impurity"
+    assert oh_dmet["full_system_fci_energy_hartree"] is not None
+    assert oh_dmet["delta_vs_full_fci_mha"] < 10.0
+    assert oh_dmet["energy"] < oh_dmet["dmet"]["reference_energy_hartree"]
     badscheme = _water(embedding_scheme="not-a-scheme")
     assert run_fragment_embedding(badscheme)["error_code"] == "unsupported_method"
     badsolver = _water(solver="not-a-solver")
@@ -270,4 +278,167 @@ def test_dmet_multifragment_closed_shell_one_shot_and_self_consistent(tmp_path, 
         assert out["success"] is False and out["error_code"] == "invalid_problem", (bad_groups, out)
     cap = run_fragment_embedding({**water, "embedding_scheme": "dmet",
                                   "dmet_mode": "self_consistent", "impurity_solver": "fci"})
+    assert cap["success"] is False and cap["error_code"] == "unsupported_active_space"
+
+
+def _open_shell_spec(atom, *, spin, charge=0, driver="rohf", **extra):
+    spec = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "open-shell", "charge": charge, "spin": spin,
+                   "geometry": {"format": "atom", "data": atom, "units": "angstrom"}},
+        "method": {"driver": driver, "basis": "sto-3g"},
+        "embedding_scheme": "dmet",
+    }
+    spec.update(extra)
+    return spec
+
+
+def test_dmet_open_shell_single_fragment_one_shot_and_self_consistent(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    oh = _open_shell_spec("O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1])
+
+    oneshot = run_fragment_embedding({**oh, "dmet_mode": "one_shot", "impurity_solver": "fci"})
+    assert oneshot["success"] is True, oneshot
+    assert oneshot["spin"] == 1 and oneshot["reference_method"] == "rohf"
+    assert oneshot["embedding_scheme"] == "dmet_oneshot_fci_open_shell_v1"
+    assert oneshot["evidence_class"] == "dmet_oneshot_fci_open_shell"
+    assert oneshot["solver"] == "exact_fci_impurity"
+    assert oneshot["dmet"]["impurity_solver"] == "exact_spin_orbital_fci_impurity"
+    assert oneshot["dmet"]["impurity_determinant_dim"] == 4
+    assert oneshot["dmet"]["n_spin_orbitals"] == 4
+    assert oneshot["dmet"]["rhf_energy_hartree"] == pytest.approx(oneshot["dmet"]["reference_energy_hartree"])
+    assert oneshot["dmet"]["spin_squared"] == pytest.approx(0.75, abs=1e-3)
+    assert oneshot["energy"] < oneshot["dmet"]["reference_energy_hartree"]
+    assert oneshot["full_system_fci_energy_hartree"] is not None
+    assert 0.0 < oneshot["delta_vs_full_fci_mha"] < 10.0
+    sel = oneshot["selected_orbitals"]["spin_resolved"]
+    assert sel["alpha"]["n_core_orbitals"] == 4 and sel["beta"]["n_core_orbitals"] == 3
+    assert sel["alpha"]["n_bath_orbitals"] == 1 and sel["beta"]["n_bath_orbitals"] == 1
+    assert sel["alpha"]["n_fragment_electrons"] == 1 and sel["beta"]["n_fragment_electrons"] == 1
+    assert sel["alpha"]["bath_occupations"] == [pytest.approx(0.5549746556, abs=1e-6)]
+    assert sel["beta"]["bath_occupations"] == [pytest.approx(0.5549746556, abs=1e-6)]
+    assert oneshot["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    # Deterministic replay within chemistry tolerance.
+    repeat = run_fragment_embedding({**oh, "dmet_mode": "one_shot", "impurity_solver": "fci"})
+    assert repeat["success"] is True
+    assert repeat["energy"] == pytest.approx(oneshot["energy"], abs=1e-9)
+    assert repeat["selected_orbitals"]["spin_resolved"] == sel
+
+    sc = run_fragment_embedding({**oh, "dmet_mode": "self_consistent", "impurity_solver": "fci"})
+    assert sc["success"] is True, sc
+    assert sc["embedding_scheme"] == "dmet_self_consistent_fci_open_shell_v1"
+    assert sc["evidence_class"] == "dmet_self_consistent_fci_open_shell"
+    meta = sc["dmet"]["self_consistency"]
+    assert meta["converged"] is True and meta["optimizer_success"] is True
+    assert meta["residual_frobenius"] <= meta["tolerance"]
+    assert meta["n_parameters"] == 2
+    assert len(meta["correlation_potential_fragment_hartree_alpha"]) == 1
+    assert len(meta["correlation_potential_fragment_hartree_beta"]) == 1
+    assert meta["correlation_potential_fragment_hartree_alpha"][0][0] != pytest.approx(0.0, abs=1e-5)
+    assert meta["correlation_potential_fragment_hartree_beta"][0][0] != pytest.approx(0.0, abs=1e-5)
+    for sp in ("alpha", "beta"):
+        glob_rdm = meta[f"fragment_global_spin_1rdm_{sp}"][0][0]
+        imp_rdm = meta[f"fragment_impurity_spin_1rdm_{sp}"][0][0]
+        assert abs(glob_rdm - imp_rdm) <= meta["tolerance"] * 0.2
+    assert abs(sc["energy"] - oneshot["energy"]) * 1000.0 < 1.0
+    assert sc["delta_vs_full_fci_mha"] < 10.0
+    assert sc["provenance_schema"] == "kubona.chemistry.provenance/v1"
+
+    # UHF reference selects a lower broken-symmetry mean-field and reaches a similar embedded energy.
+    uhf = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, driver="uhf", fragment_atoms=[1], dmet_mode="one_shot",
+    ))
+    assert uhf["success"] is True, uhf
+    assert uhf["reference_method"] == "uhf"
+    assert uhf["dmet"]["reference_energy_hartree"] < oneshot["dmet"]["reference_energy_hartree"]
+    assert uhf["delta_vs_full_fci_mha"] < 10.0
+
+    # Spin=2 (O2) exercises differing alpha/beta bath/core dimensions and a larger FCI space.
+    o2 = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; O 0 0 1.21", spin=2, fragment_atoms=[0], dmet_mode="one_shot",
+    ))
+    assert o2["success"] is True, o2
+    assert o2["spin"] == 2 and o2["dmet"]["impurity_determinant_dim"] == 336
+    o2_sel = o2["selected_orbitals"]["spin_resolved"]
+    assert o2_sel["alpha"]["n_bath_orbitals"] == 1 and o2_sel["beta"]["n_bath_orbitals"] == 3
+    assert o2_sel["alpha"]["n_core_orbitals"] == 4 and o2_sel["beta"]["n_core_orbitals"] == 2
+    assert o2["energy"] < o2["dmet"]["reference_energy_hartree"]
+    assert 0.0 < o2["delta_vs_full_fci_mha"] < 15.0
+
+    # Refusals: open-shell CCSD impurity, solvent DMET, self-consistent fragment cap.
+    assert run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1], impurity_solver="ccsd",
+    ))["error_code"] == "unsupported_method"
+    assert run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1],
+        method={"driver": "rohf", "basis": "sto-3g", "solvent": "water"},
+    ))["error_code"] == "unsupported_input"
+    cap = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; O 0 0 1.21", spin=2, fragment_atoms=[0], dmet_mode="self_consistent",
+    ))
+    assert cap["success"] is False and cap["error_code"] == "unsupported_active_space"
+
+
+def test_dmet_open_shell_multifragment_one_shot_and_self_consistent(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    from pyscf import gto
+
+    h3 = _open_shell_spec(
+        "H 0 0 0; H 0 0 1.0; H 0 0 2.5", spin=1,
+        fragment_groups=[[0], [1], [2]], dmet_mode="one_shot",
+    )
+    res = run_fragment_embedding(h3)
+    assert res["success"] is True, res
+    assert res["embedding_scheme"] == "dmet_multifragment_oneshot_fci_open_shell_v1"
+    assert res["evidence_class"] == "dmet_multifragment_oneshot_fci_open_shell"
+    assert res["n_fragments"] == 3 and res["fragment_groups"] == [[0], [1], [2]]
+    assert res["spin"] == 1 and res["reference_method"] == "rohf"
+    assert res["dmet"]["energy_expression"] == "democratic_eq28_spin_resolved"
+    assert len(res["dmet"]["fragments"]) == 3
+    assert all(fr["fragment_energy_hartree"] < 0.0 for fr in res["dmet"]["fragments"])
+    assert all(fr["impurity_determinant_dim"] == 4 for fr in res["dmet"]["fragments"])
+    enuc = float(gto.M(atom="H 0 0 0; H 0 0 1.0; H 0 0 2.5", basis="sto-3g", charge=0, spin=1, verbose=0).energy_nuc())
+    assert sum(fr["fragment_energy_hartree"] for fr in res["dmet"]["fragments"]) + enuc == pytest.approx(
+        res["total_energy_hartree"], abs=1e-9)
+    assert res["total_energy_hartree"] == res["fragment_energy_hartree"] == res["energy"]
+    assert res["full_system_fci_energy_hartree"] is not None
+    assert 0.0 < res["delta_vs_full_fci_mha"] < 2.0
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+
+    # Complete single-group partition [[0, 1]] (OH) reproduces the full FCI limit.
+    oh_full = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_groups=[[0, 1]], dmet_mode="one_shot",
+    ))
+    assert oh_full["success"] is True, oh_full
+    assert oh_full["n_fragments"] == 1 and oh_full["fragment_groups"] == [[0, 1]]
+    assert oh_full["full_system_fci_energy_hartree"] is not None
+    assert abs(oh_full["total_energy_hartree"] - oh_full["full_system_fci_energy_hartree"]) < 1e-6
+    assert oh_full["delta_vs_full_fci_mha"] < 1e-3
+
+    # H2+ with two one-AO fragments: one-shot and self-consistent multi-fragment.
+    h2p = _open_shell_spec("H 0 0 0; H 0 0 1.06", spin=1, charge=1, fragment_groups=[[0], [1]])
+    one = run_fragment_embedding({**h2p, "dmet_mode": "one_shot"})
+    assert one["success"] is True, one
+    assert abs(one["total_energy_hartree"] - one["full_system_fci_energy_hartree"]) < 1e-8
+    sc = run_fragment_embedding({**h2p, "dmet_mode": "self_consistent"})
+    assert sc["success"] is True, sc
+    assert sc["embedding_scheme"] == "dmet_multifragment_self_consistent_fci_open_shell_v1"
+    meta = sc["dmet"]["self_consistency"]
+    assert meta["converged"] is True and meta["optimizer_success"] is True
+    assert meta["residual_frobenius"] <= meta["tolerance"]
+    assert meta["n_parameters"] == 4
+    assert len(meta["correlation_potentials_fragment_hartree_alpha"]) == 2
+    assert len(meta["correlation_potentials_fragment_hartree_beta"]) == 2
+    assert len(meta["fragment_global_spin_1rdms_alpha"]) == 2
+    assert len(meta["fragment_impurity_spin_1rdms_beta"]) == 2
+    assert abs(sc["total_energy_hartree"] - sc["full_system_fci_energy_hartree"]) < 1e-8
+    assert abs(sc["total_energy_hartree"] - one["total_energy_hartree"]) < 1e-8
+    assert sc["provenance_schema"] == "kubona.chemistry.provenance/v1"
+
+    # Self-consistency parameter/fragment caps fail closed.
+    cap = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_groups=[[0], [1]], dmet_mode="self_consistent",
+    ))
     assert cap["success"] is False and cap["error_code"] == "unsupported_active_space"

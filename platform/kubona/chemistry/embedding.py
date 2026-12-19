@@ -8,9 +8,11 @@ as the core, and CASCI is solved in the resulting fragment-localized active
 space. It reports the energy against the same-size canonical CASCI and, for
 small molecules, full-system FCI in the stated basis.
 
-Limits: closed-shell (spin=0) only in v1; ncas<=6 and active determinant
-dimension <=64; neutral/charged [-2,2]. Open-shell embedding refuses
-explicitly. Solvent uses the shared IEF-PCM allowlist when supplied.
+Limits: Boys active-space lane is closed-shell (spin=0) only with ncas<=6
+and active determinant dimension <=64; neutral/charged [-2,2]. Open-shell
+Boys embedding refuses explicitly; opt-in DMET (`embedding_scheme='dmet'`)
+routes to the closed-shell or open-shell DMET lane. Solvent uses the shared
+IEF-PCM allowlist for the Boys lane; solvent DMET refuses explicitly.
 """
 
 from __future__ import annotations
@@ -38,6 +40,10 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
         "dmet", "dmet_oneshot", "dmet_fci", "dmet_oneshot_fci", "dmet_oneshot_fci_v1",
         "dmet_oneshot_ccsd", "dmet_self_consistent", "dmet_self_consistent_fci",
         "dmet_self_consistent_ccsd", "dmet_sc", "dmet_sc_fci", "dmet_sc_ccsd",
+        "dmet_oneshot_fci_open_shell_v1", "dmet_self_consistent_fci_open_shell_v1",
+        "dmet_multifragment_oneshot_fci_open_shell_v1",
+        "dmet_multifragment_self_consistent_fci_open_shell_v1",
+        "dmet_multifragment_one_shot_fci_v1", "dmet_multifragment_self_consistent_fci_v1",
     ):
         from .dmet import run_dmet_embedding
         return run_dmet_embedding(spec, store=store)
@@ -61,7 +67,7 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
         charge = int(norm["system"]["charge"])
         spin = int(norm["system"]["spin"])
         if spin != 0:
-            raise ProblemValidationError("unsupported_input", "fragment embedding v1 supports closed-shell spin=0 only; open-shell embedding is explicitly refused")
+            raise ProblemValidationError("unsupported_input", "fragment embedding v1 Boys CASCI supports closed-shell spin=0 only; use embedding_scheme='dmet' for open-shell DMET or closed-shell Boys")
         if not (-2 <= charge <= 2):
             raise ProblemValidationError("unsupported_input", "fragment embedding supports charge in [-2,2]")
         active = norm["method"].get("active_space") or {}

@@ -540,7 +540,7 @@ def run_fragment_embedding(
     dmet_mode: str = "",
     impurity_solver: str = "",
 ) -> dict:
-    """Fragment-localized embedding (Boys CASCI/CCSD, opt-in DMET with FCI/CCSD impurity, or multi-fragment DMET via fragment_groups/fragments in the problem)."""
+    """Fragment-localized embedding (Boys CASCI/CCSD, opt-in DMET with FCI/CCSD impurity, or multi-fragment DMET via fragment_groups/fragments in the problem; open-shell DMET via exact spin-orbital FCI)."""
     if not isinstance(problem, dict):
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
     has_groups = problem.get("fragment_groups") is not None or problem.get("fragments") is not None
@@ -1021,7 +1021,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_fragment_embedding,
     name="run_fragment_embedding",
-    description="Fragment-localized Boys embedding CASCI/CCSD or closed-shell one-shot/self-consistent single-/multi-fragment DMET with FCI/CCSD impurity (bounded caps; gas phase or IEF-PCM).",
+    description="Fragment-localized Boys embedding CASCI/CCSD or one-shot/self-consistent single-/multi-fragment DMET (closed-shell FCI/CCSD, open-shell exact spin-orbital FCI; bounded caps; gas-phase DMET or IEF-PCM Boys lane).",
 )
 mcp.add_tool(
     run_vibrational_analysis,
