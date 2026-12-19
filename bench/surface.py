@@ -60,9 +60,10 @@ import sys
 # are the governed entry points for the new bounded research lanes, and the
 # 42 KB ceiling left 2,781 bytes headroom. 2026-12-19 fifth continuation at
 # 41,062 bytes (9 servers / 95 tools): added run_chemistry_worker_batch and
-# run_chemistry_plane_wave_dft (+835 bytes; no existing description changed)
-# within the unchanged 42 KB ceiling (1,946 bytes headroom). Future growth
-# still fails until deliberately justified the same way.
+# run_chemistry_plane_wave_dft (+835 bytes; no existing description changed).
+# Later chemistry continuations widened run_chemistry_aimd (PCM + adiabatic
+# excited-state options; 41,193 bytes, 1,815 bytes headroom) within the
+# unchanged ceiling. Future growth still fails until deliberately justified.
 SURFACE_BUDGET_BYTES = 42 * 1024
 
 

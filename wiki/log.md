@@ -8426,3 +8426,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Extended `kubona/chemistry/dynamics.py` so harmonic finite-difference vibrational analysis and Born-Oppenheimer NVE AIMD accept the shared IEF-PCM solvent allowlist/custom dielectric contract (`environment_model`, `solvent`, `solvent_eps`, provenance payloads) and use PySCF analytic PCM RHF/ROHF gradients. H2O/STO-3G tests verify aqueous stabilization, frequency shifts, custom `eps`, invalid-solvent refusal, deterministic PCM AIMD trajectory and total-energy drift under 5 mHa over 0.5 fs; no explicit solvent molecules or nuclear quantum/nonadiabatic claim.
 
+## [2026-12-19] decision | Adiabatic TDA/TDHF excited-state NVE AIMD
+
+- Extended `run_aimd` with `electronic_state` (1..4) and `excitation_method` (`tda|tdhf`) for closed-shell molecules using PySCF analytic excited-state gradients; trajectory records selected-state potential/total energy, vertical excitation energy per step, and deterministic seeds. H2/STO-3G tests cover TDA and TDHF state 1, drift <5 mHa over 0.5 fs, determinism, invalid state/method, open-shell refusal, and gas-phase-only refusal for excited PCM (PCM-TDDFT gradients unavailable). Adiabatic selected-root dynamics only: no nonadiabatic couplings, surface hopping, or state tracking across crossings.
+

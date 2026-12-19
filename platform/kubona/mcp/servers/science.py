@@ -752,12 +752,31 @@ def run_chemistry_aimd(
     timestep_fs: float = 0.25,
     temperature_k: float = 300.0,
     seed: int = 7,
+    electronic_state: int = 0,
+    excitation_method: str = "tda",
 ) -> dict:
-    """Bounded gas-phase Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, 2-3 atoms, <=16 steps)."""
+    """Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF excited state, 2-3 atoms, <=16 steps, gas phase or IEF-PCM ground state)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
-    payload: dict[str, Any] = {**problem, "steps": int(steps), "timestep_fs": float(timestep_fs),
-                               "temperature_k": float(temperature_k), "seed": int(seed)}
+    if isinstance(electronic_state, bool) or not isinstance(electronic_state, int) or not (0 <= electronic_state <= 4):
+        return {"ok": False, "error_code": "bad_request", "error": "electronic_state must be an integer in [0,4]"}
+    method_norm = str(excitation_method or "tda").strip().lower()
+    if method_norm not in ("tda", "tdhf"):
+        return {"ok": False, "error_code": "bad_request", "error": "excitation_method must be tda or tdhf"}
+    try:
+        steps_i = int(steps)
+        timeout_f = float(timestep_fs)
+        temp_f = float(temperature_k)
+    except (TypeError, ValueError):
+        return {"ok": False, "error_code": "bad_request", "error": "steps must be integer and timestep_fs/temperature_k numeric"}
+    if isinstance(steps, float) and steps != steps_i:
+        return {"ok": False, "error_code": "bad_request", "error": "steps must be an integer"}
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        return {"ok": False, "error_code": "bad_request", "error": "seed must be an integer"}
+    payload: dict[str, Any] = {**problem, "steps": steps_i, "timestep_fs": timeout_f,
+                               "temperature_k": temp_f, "seed": int(seed),
+                               "electronic_state": int(electronic_state),
+                               "excitation_method": method_norm}
     return _request("POST", "/api/chemistry/aimd", payload=payload, timeout=180)
 
 
@@ -1049,7 +1068,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_aimd,
     name="run_chemistry_aimd",
-    description="Bounded Born-Oppenheimer NVE AIMD with analytic RHF/ROHF gradients (gas phase or IEF-PCM solvent, 2-3 atoms, <=16 steps; classical simulation only).",
+    description="Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state, 2-3 atoms, <=16 steps).",
 )
 mcp.add_tool(
     run_chemistry_pbc_dft,

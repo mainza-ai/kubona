@@ -113,3 +113,47 @@ def test_aimd_ief_pcm_water_conserves_energy_against_gas_phase(tmp_path, monkeyp
     # Deterministic repeat for the same seed/geometry.
     repeat = run_aimd(aqueous_spec, steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
     assert repeat["success"] is True and repeat["trajectory"] == aqueous["trajectory"]
+
+def test_aimd_adiabatic_excited_state_tda_tdhf_and_refusals(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    ground = run_aimd(_h2_spec(), steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
+    for meth, expected_ev in (("tda", 25.7632778), ("tdhf", 25.2865736)):
+        res = run_aimd(_h2_spec(), steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7,
+                       electronic_state=1, excitation_method=meth)
+        assert res["success"] is True, res
+        assert res["electronic_state"] == 1 and res["excitation_method"] == meth
+        assert res["environment_model"] == "gas_phase" and res["solvent"] is None
+        assert res["vertical_excitation_energy_initial_ev"] == pytest.approx(expected_ev, abs=0.05)
+        assert res["vertical_excitation_energy_final_ev"] == pytest.approx(
+            res["trajectory"][-1]["vertical_excitation_energy_ev"])
+        assert res["evidence_class"] == f"born_oppenheimer_aimd_{meth}_state_1"
+        assert "Adiabatic excited-state" in res["method"]
+        assert "surface hopping" in res["limitations"].lower()
+        assert "nonadiabatic" in res["limitations"].lower()
+        assert abs(res["total_energy_drift_mha"]) < 5.0
+        assert res["trajectory"][0]["potential_energy_hartree"] != ground["trajectory"][0]["potential_energy_hartree"]
+        assert len(res["trajectory"]) == 3
+        for row in res["trajectory"]:
+            assert row["electronic_state"] == 1
+            assert row["vertical_excitation_energy_ev"] > 0.0
+            assert math.isfinite(row["potential_energy_hartree"]) and math.isfinite(row["total_energy_hartree"])
+        assert res["measured"] is False and res["hardware"] is False and res["claimable"] is False
+        repeat = run_aimd(_h2_spec(), steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7,
+                          electronic_state=1, excitation_method=meth)
+        assert repeat["success"] is True and repeat["trajectory"] == res["trajectory"]
+
+    # Refusals: invalid root/method, open-shell excited state, excited PCM gradients.
+    assert run_aimd(_h2_spec(), electronic_state=5)["error_code"] == "invalid_problem"
+    assert run_aimd(_h2_spec(), electronic_state=-1)["error_code"] == "invalid_problem"
+    assert run_aimd(_h2_spec(), electronic_state=1, excitation_method="bogus")["error_code"] == "invalid_problem"
+    oh = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "OH", "charge": 0, "spin": 1,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}},
+        "method": {"driver": "vqe", "basis": "sto-3g"},
+    }
+    assert run_aimd(oh, electronic_state=1)["error_code"] == "unsupported_input"
+    pcm_excited = _h2_spec()
+    pcm_excited["method"]["solvent"] = "water"
+    assert run_aimd(pcm_excited, electronic_state=1)["error_code"] == "unsupported_input"

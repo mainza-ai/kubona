@@ -286,6 +286,8 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
 _AUTIME_FS = 0.024188843265857     # 1 atomic time unit in femtoseconds
 _KB_HARTREE_PER_K = 3.166811563e-6  # Boltzmann constant in Hartree/K
 _AMU_TO_ME = 1822.888486209        # atomic mass unit in electron masses
+_MAX_AIMD_EXCITED_STATE = 4
+_HARTREE_TO_EV = 27.211386245988
 
 
 def run_aimd(
@@ -295,16 +297,21 @@ def run_aimd(
     timestep_fs: float = 0.25,
     temperature_k: float = 300.0,
     seed: int = 7,
+    electronic_state: int = 0,
+    excitation_method: str = "tda",
     store: Any | None = None,
 ) -> dict[str, Any]:
-    """Bounded Born-Oppenheimer NVE AIMD using analytic RHF/ROHF gradients.
+    """Bounded Born-Oppenheimer NVE AIMD using analytic RHF/ROHF/TDA/TDHF gradients.
 
-    Velocity-Verlet integration in atomic units over 2-3 atoms, gas phase or
-    IEF-PCM reaction-field solvation from the shared solvent allowlist. Initial
-    velocities are Maxwell-Boltzmann samples (deterministic seed, COM removed);
-    each step runs a converged SCF and analytic nuclear gradient. No thermostat,
-    no nuclear quantum sampling, no excited-state/nonadiabatic dynamics, and no
-    auto-relaxation of the input structure.
+    Velocity-Verlet integration in atomic units over 2-3 atoms. Ground-state
+    trajectories use RHF/ROHF gradients and support gas phase or IEF-PCM
+    reaction-field solvation from the shared solvent allowlist. Closed-shell
+    excited-state trajectories select TDA or TDHF root 1..4 and use analytic
+    excited-state gradients (gas phase only; PySCF PCM-TDDFT gradients are
+    unavailable). Initial velocities are Maxwell-Boltzmann samples (deterministic
+    seed, COM removed); each step runs a converged electronic structure solve and
+    analytic nuclear gradient. Adiabatic only: no nonadiabatic hopping/coupling,
+    no thermostat, no nuclear quantum sampling, and no auto-relaxation.
     """
     import time as _time
     t0 = _time.perf_counter()
@@ -346,6 +353,23 @@ def run_aimd(
     if isinstance(seed, bool) or not isinstance(seed, int):
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "seed must be an integer", "error_code": "invalid_problem"}
+    if isinstance(electronic_state, bool) or not isinstance(electronic_state, int) \
+            or electronic_state < 0 or electronic_state > _MAX_AIMD_EXCITED_STATE:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"electronic_state must be an integer in [0,{_MAX_AIMD_EXCITED_STATE}]",
+                "error_code": "invalid_problem"}
+    method_norm = str(excitation_method or "tda").strip().lower()
+    if method_norm not in ("tda", "tdhf"):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "excitation_method must be tda or tdhf", "error_code": "invalid_problem"}
+    if electronic_state > 0 and spin != 0:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "excited-state AIMD currently supports closed-shell spin=0 only",
+                "error_code": "unsupported_input"}
+    if electronic_state > 0 and solvent is not None:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "PCM-TDDFT excited-state gradients are not available; excited-state AIMD is gas-phase only",
+                "error_code": "unsupported_input"}
 
     try:
         import numpy as np
@@ -380,7 +404,7 @@ def run_aimd(
             for i in range(len(symbols))
         )
 
-    def scf_energy_gradient(coords_ang: np.ndarray) -> tuple[float, np.ndarray, bool]:
+    def scf_energy_gradient(coords_ang: np.ndarray) -> tuple[float, np.ndarray, bool, float | None]:
         m = gto.M(atom=encode(coords_ang), basis=basis, charge=charge, spin=spin, verbose=0)
         mf = scf.RHF(m) if spin == 0 else scf.ROHF(m)
         if solvent is not None:
@@ -391,11 +415,35 @@ def run_aimd(
         mf.max_cycle = 200
         mf.kernel()
         if not mf.converged:
-            return float("nan"), np.full((len(symbols), 3), float("nan")), False
-        g_ha_bohr = np.asarray(mf.nuc_grad_method().kernel(), dtype=float).reshape(len(symbols), 3)
+            return float("nan"), np.full((len(symbols), 3), float("nan")), False, None
+        if electronic_state == 0:
+            g_ha_bohr = np.asarray(mf.nuc_grad_method().kernel(), dtype=float).reshape(len(symbols), 3)
+            if not np.all(np.isfinite(g_ha_bohr)):
+                return float("nan"), g_ha_bohr, False, None
+            return float(mf.e_tot), g_ha_bohr, True, None
+        td = mf.TDA() if method_norm == "tda" else mf.TDHF()
+        td.nstates = int(electronic_state)
+        td.kernel()
+        roots = getattr(td, "e", None)
+        if roots is None or len(roots) < electronic_state:
+            return float("nan"), np.full((len(symbols), 3), float("nan")), False, None
+        conv = getattr(td, "converged", True)
+        try:
+            root_converged = bool(conv[electronic_state - 1]) if not isinstance(conv, bool) else bool(conv)
+        except Exception:  # noqa: BLE001
+            root_converged = bool(conv)
+        if not root_converged:
+            return float("nan"), np.full((len(symbols), 3), float("nan")), False, None
+        e_exc = float(td.e_tot[electronic_state - 1])
+        vertical_ev = float(roots[electronic_state - 1]) * _HARTREE_TO_EV
+        if not (math.isfinite(e_exc) and math.isfinite(vertical_ev)):
+            return float("nan"), np.full((len(symbols), 3), float("nan")), False, None
+        td_grad = td.Gradients()
+        td_grad.state = int(electronic_state)
+        g_ha_bohr = np.asarray(td_grad.kernel(), dtype=float).reshape(len(symbols), 3)
         if not np.all(np.isfinite(g_ha_bohr)):
-            return float("nan"), g_ha_bohr, False
-        return float(mf.e_tot), g_ha_bohr, True
+            return float("nan"), g_ha_bohr, False, None
+        return e_exc, g_ha_bohr, True, vertical_ev
 
     # Atomic units: Bohr, Hartree, electron mass, atomic time.
     bohr_per_ang = 1.0 / 0.529177210903
@@ -420,10 +468,12 @@ def run_aimd(
         return float(2.0 * ke / (dof * _KB_HARTREE_PER_K))
 
     trajectory: list[dict[str, Any]] = []
+    initial_vertical_ev: float | None = None
     try:
-        e0, g0, conv0 = scf_energy_gradient(pos / bohr_per_ang)
+        e0, g0, conv0, vertical0 = scf_energy_gradient(pos / bohr_per_ang)
         if not conv0:
-            raise RuntimeError("initial SCF/gradient did not converge")
+            raise RuntimeError("initial electronic-structure/gradient solve did not converge")
+        initial_vertical_ev = vertical0
         f0 = -g0
         ke0 = kinetic_energy(vel)
         total0 = e0 + ke0
@@ -434,14 +484,16 @@ def run_aimd(
             "total_energy_hartree": float(total0), "temperature_kelvin": temperature_from_ke(ke0),
             "max_force_hartree_per_bohr": float(np.max(np.abs(f0))),
             "max_displacement_angstrom": 0.0,
+            "electronic_state": int(electronic_state),
+            "vertical_excitation_energy_ev": vertical0,
         })
         prev_pos = pos.copy()
         for step in range(1, int(steps) + 1):
             vel = vel + 0.5 * dt_au * f0 / masses_me[:, None]
             pos = pos + dt_au * vel
-            e_new, g_new, conv = scf_energy_gradient(pos / bohr_per_ang)
+            e_new, g_new, conv, vertical_new = scf_energy_gradient(pos / bohr_per_ang)
             if not conv:
-                raise RuntimeError(f"SCF/gradient did not converge at MD step {step}")
+                raise RuntimeError(f"electronic-structure/gradient did not converge at MD step {step}")
             f_new = -g_new
             vel = vel + 0.5 * dt_au * f_new / masses_me[:, None]
             ke = kinetic_energy(vel)
@@ -454,6 +506,8 @@ def run_aimd(
                 "total_energy_hartree": float(total), "temperature_kelvin": temperature_from_ke(ke),
                 "max_force_hartree_per_bohr": float(np.max(np.abs(f_new))),
                 "max_displacement_angstrom": float(disp),
+                "electronic_state": int(electronic_state),
+                "vertical_excitation_energy_ev": vertical_new,
             })
             prev_pos = pos.copy()
             f0 = f_new
@@ -479,9 +533,19 @@ def run_aimd(
         "environment_model": ("IEF-PCM" if solvent else "gas_phase"),
         "solvent": solvent["name"] if solvent else None,
         "solvent_eps": float(solvent["eps"]) if solvent else None,
+        "electronic_state": int(electronic_state),
+        "excitation_method": (method_norm if electronic_state > 0 else None),
+        "vertical_excitation_energy_initial_ev": initial_vertical_ev,
+        "vertical_excitation_energy_final_ev": final.get("vertical_excitation_energy_ev"),
         "method": (
-            f"Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, velocity Verlet, {basis}"
-            + (f", IEF-PCM {solvent['name']} eps={float(solvent['eps']):g})" if solvent else ", gas phase)")
+            (
+                f"Adiabatic excited-state Born-Oppenheimer NVE AIMD "
+                f"({method_norm.upper()} root {int(electronic_state)}, RHF analytic excited-state gradients, "
+                f"velocity Verlet, {basis}, gas phase)"
+                if electronic_state > 0 else
+                f"Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, velocity Verlet, {basis}"
+                + (f", IEF-PCM {solvent['name']} eps={float(solvent['eps']):g})" if solvent else ", gas phase)")
+            )
         ),
         "integrator": "velocity_verlet_nve",
         "timestep_fs": float(dt_fs),
@@ -502,11 +566,22 @@ def run_aimd(
         "measured": False,
         "hardware": False,
         "claimable": False,
-        "evidence_class": "born_oppenheimer_aimd_rhf_gradients",
+        "evidence_class": (
+            f"born_oppenheimer_aimd_{method_norm}_state_{int(electronic_state)}"
+            if electronic_state > 0 else "born_oppenheimer_aimd_rhf_gradients"
+        ),
         "limitations": (
             "Bounded Born-Oppenheimer NVE AIMD (2-3 atoms, <=16 steps) with classical "
-            "Maxwell-Boltzmann initial velocities and analytic RHF/ROHF gradients; no thermostat, "
-            "nuclear quantum/SQD sampling, excited-state/nonadiabatic dynamics, or auto-relaxation. "
+            "Maxwell-Boltzmann initial velocities and analytic nuclear gradients; no thermostat, "
+            "nuclear quantum/SQD sampling, or auto-relaxation. "
+            + (
+                f"Excited-state trajectory follows the selected {method_norm.upper()} root "
+                f"{int(electronic_state)} adiabatically on its potential surface; nonadiabatic "
+                "couplings/surface hopping/state crossings are NOT modeled, excited-state PCM "
+                "gradients are unavailable, and state ordering may change near crossings. "
+                if electronic_state > 0 else
+                "Ground-state RHF/ROHF only; no excited-state/nonadiabatic dynamics. "
+            )
             + (
                 "IEF-PCM is an implicit equilibrium reaction-field continuum with the stated static "
                 "dielectric constant (no explicit solvent molecules/dynamics). "
@@ -526,6 +601,9 @@ def run_aimd(
                 "temperature_target_kelvin": float(temp_k), "seed": int(seed),
                 "environment_model": out["environment_model"],
                 "solvent": out["solvent"], "solvent_eps": out["solvent_eps"],
+                "electronic_state": out["electronic_state"],
+                "excitation_method": out["excitation_method"],
+                "vertical_excitation_energy_initial_ev": out["vertical_excitation_energy_initial_ev"],
                 "initial_geometry_angstrom": out["initial_geometry_angstrom"],
                 "final_geometry_angstrom": out["final_geometry_angstrom"],
                 "total_energy_initial_hartree": float(total0),

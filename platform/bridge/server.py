@@ -1797,6 +1797,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     timestep_fs=spec.get("timestep_fs", 0.25),
                     temperature_k=spec.get("temperature_k", 300.0),
                     seed=spec.get("seed", 7),
+                    electronic_state=spec.get("electronic_state", 0),
+                    excitation_method=spec.get("excitation_method", "tda"),
                     store=_chem_store(),
                 )
             elif kind == "chemistry_chem_bio":
