@@ -9,6 +9,10 @@ periodic cell, with:
   * local pseudopotentials: Ashcroft empty-core Coulomb (charge Z and core
     radius r_c in Bohr) or short-range Gaussian wells (depth in Hartree, width
     sigma in Bohr); no external pseudopotential database is bundled,
+  * optional caller-supplied nonlocal s-wave Gaussian Kleinman-Bylander-type
+    separable projectors `sum_I D_p |beta_p(r-R_I)><beta_p(r-R_I)|`
+    (`nonlocal_pseudopotential` with explicit coefficient and width; <=16
+    projectors; no higher-l projectors or built-in elemental database),
   * Hartree potential on a periodic FFT grid and LDA exchange-correlation
     (Slater exchange + Perdew-Zunger correlation),
   * self-consistent field iteration with linear density mixing, fixed integer
@@ -149,6 +153,53 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
             raise PlaneWaveError("invalid_problem", "pseudopotential.sigma_bohr must be in [0.05,5]")
         pp["depth_hartree"] = depth
         pp["sigma_bohr"] = sigma
+    raw_nl = spec.get("nonlocal_pseudopotential")
+    nl_projectors: list[dict[str, Any]] = []
+    nl_spec: dict[str, Any] | None = None
+    if raw_nl is not None:
+        if not isinstance(raw_nl, dict):
+            raise PlaneWaveError("invalid_problem", "nonlocal_pseudopotential must be an object")
+        unknown_nl = sorted(set(raw_nl) - {"projectors", "atom_indices"})
+        if unknown_nl:
+            raise PlaneWaveError("invalid_problem", f"nonlocal_pseudopotential has unknown keys {unknown_nl}")
+        raw_proj = raw_nl.get("projectors")
+        if not isinstance(raw_proj, list) or not raw_proj or len(raw_proj) > 4:
+            raise PlaneWaveError("invalid_problem", "nonlocal_pseudopotential.projectors must be a list of 1..4 objects")
+        parsed_proj: list[dict[str, float]] = []
+        for idx, item in enumerate(raw_proj):
+            if not isinstance(item, dict):
+                raise PlaneWaveError("invalid_problem", f"nonlocal_pseudopotential.projectors[{idx}] must be an object")
+            unknown_p = sorted(set(item) - {"coefficient_hartree", "width_bohr"})
+            if unknown_p:
+                raise PlaneWaveError("invalid_problem", f"nonlocal_pseudopotential.projectors[{idx}] has unknown keys {unknown_p}")
+            coeff = _finite(item.get("coefficient_hartree"), f"nonlocal_pseudopotential.projectors[{idx}].coefficient_hartree")
+            if not (-50.0 <= coeff <= 50.0):
+                raise PlaneWaveError("invalid_problem", "nonlocal projector coefficient must be in [-50,50] Hartree")
+            width = _finite(item.get("width_bohr", 0.8), f"nonlocal_pseudopotential.projectors[{idx}].width_bohr")
+            if not (0.1 <= width <= 5.0):
+                raise PlaneWaveError("invalid_problem", "nonlocal projector width_bohr must be in [0.1,5]")
+            parsed_proj.append({"coefficient_hartree": float(coeff), "width_bohr": float(width)})
+        raw_atom_indices = raw_nl.get("atom_indices")
+        if raw_atom_indices is None:
+            atom_indices = list(range(len(atoms)))
+        else:
+            if (not isinstance(raw_atom_indices, list) or not raw_atom_indices
+                    or any(isinstance(x, bool) or not isinstance(x, int) or x < 0 or x >= len(atoms)
+                           for x in raw_atom_indices)
+                    or len(set(raw_atom_indices)) != len(raw_atom_indices)):
+                raise PlaneWaveError("invalid_problem", "nonlocal_pseudopotential.atom_indices must be unique valid atom indices")
+            atom_indices = [int(x) for x in raw_atom_indices]
+        if len(atom_indices) * len(parsed_proj) > 16:
+            raise PlaneWaveError("resource_constraint", "nonlocal pseudopotential exceeds 16 atomic projectors")
+        for ai in atom_indices:
+            for proj in parsed_proj:
+                nl_projectors.append({
+                    "atom_index": int(ai),
+                    "coefficient_hartree": float(proj["coefficient_hartree"]),
+                    "width_bohr": float(proj["width_bohr"]),
+                })
+        nl_spec = {"projectors": parsed_proj, "atom_indices": atom_indices,
+                   "form": "normalized_s_wave_gaussian_separable", "total_projectors": len(nl_projectors)}
     raw_ne = spec.get("n_electrons")
     if raw_ne is None:
         if model == "gaussian":
@@ -198,6 +249,8 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
         "mixing": mixing,
         "tolerance": tol,
         "smearing_hartree": float(smearing_f),
+        "nonlocal_projectors": nl_projectors,
+        "nonlocal_spec": nl_spec,
     }
 
 
@@ -557,6 +610,31 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         if min(pw_counts) <= max_occ:
             raise PlaneWaveError("unsupported_input",
                                  f"plane-wave basis too small for {max_occ} occupied bands (min size {min(pw_counts)}); raise cutoff_hartree")
+        # Caller-supplied nonlocal s-wave separable Gaussian projectors:
+        # beta_p(r-R_I) normalized as (2*pi*sigma^2)^(-3/4) exp(-|r-R_I|^2/(2 sigma^2)),
+        # V_NL = sum_I,p D_p |beta><beta| in the plane-wave basis at each k.
+        vnl_by_k: list[Any] = []
+        if cfg["nonlocal_projectors"]:
+            for ki, idx in enumerate(bases):
+                idx_arr = np.asarray(idx, dtype=int)
+                k_cart = np.asarray(kpts[ki], dtype=float) @ B
+                q_vec = G_cart[idx_arr] + k_cart[None, :]
+                q2 = np.sum(q_vec * q_vec, axis=1)
+                vnl = np.zeros((len(idx), len(idx)), dtype=complex)
+                for proj in cfg["nonlocal_projectors"]:
+                    ai = int(proj["atom_index"])
+                    coeff = float(proj["coefficient_hartree"])
+                    if coeff == 0.0:
+                        continue
+                    sigma = float(proj["width_bohr"])
+                    tau = np.asarray(cfg["atoms"][ai]["cartesian_bohr"], dtype=float)
+                    norm = (2.0 * math.pi * sigma * sigma) ** 0.75 / math.sqrt(volume)
+                    ov = norm * np.exp(-0.5 * sigma * sigma * q2) * np.exp(1j * (q_vec @ tau))
+                    vnl += coeff * np.outer(np.conj(ov), ov)
+                vnl = 0.5 * (vnl + vnl.conj().T)
+                if not np.all(np.isfinite(vnl)):
+                    raise PlaneWaveError("numerical_error", "nonlocal pseudopotential matrix is non-finite")
+                vnl_by_k.append(vnl)
     except PlaneWaveError as exc:
         return {"success": False, "kind": "plane_wave_dft", "error": str(exc), "error_code": exc.code}
     except Exception as exc:  # noqa: BLE001
@@ -575,7 +653,6 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                   + Q2[..., None] * B[2][None, None, None, :])
         qnorm2 = np.sum(q_cart * q_cart, axis=-1)
         qnorm = np.sqrt(qnorm2)
-        # Local pseudopotential Fourier coefficients V_ps(q) (zero-mean q=0).
         # Local pseudopotential Fourier coefficients V_ps(q) (units Hartree).
         # For empty-core the Coulomb tail is handled through the Ewald G=0
         # convention; the short-range core part contributes a finite G=0 term.
@@ -631,6 +708,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                     k_cart = np.asarray(kpts[ki], dtype=float) @ B
                     kg = G_cart[idx_arr] + k_cart[None, :]
                     hmat = np.diag(0.5 * np.sum(kg * kg, axis=1)) + vmat
+                    if vnl_by_k:
+                        hmat = hmat + vnl_by_k[ki]
                     hmat = 0.5 * (hmat + hmat.conj().T)
                     evals, evecs = np.linalg.eigh(hmat)
                     evals_all.append(evals)
@@ -761,8 +840,9 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
             rho_total_final = rho_final_list[0].copy()
             for r in rho_final_list[1:]:
                 rho_total_final = rho_total_final + r
-            # Kinetic energy from final occupied orbitals (all fractional bands included).
+            # Kinetic and nonlocal pseudopotential energy from final occupied orbitals.
             e_kin = 0.0
+            e_nonlocal = 0.0
             for ci, ch in enumerate(channels):
                 w = float(ch["weight"])
                 for ki, idx in enumerate(bases):
@@ -778,6 +858,9 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                             continue
                         coeffs = evecs_k[:, band]
                         e_kin += w * occ * float(np.sum((np.abs(coeffs) ** 2) * kin_g)) / float(nk)
+                        if vnl_by_k:
+                            val_nl = float(np.real(np.vdot(coeffs, vnl_by_k[ki] @ coeffs)))
+                            e_nonlocal += w * occ * val_nl / float(nk)
             nq_tot = np.fft.fftn(rho_total_final) / float(Ngrid)
             vh_q_energy = np.zeros(Ng, dtype=complex)
             nz_e = qnorm2 > 1e-18
@@ -795,8 +878,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 [float(atom["charge"]) for atom in cfg["atoms"]],
             )
             e_ion_ion = float(ewald_info["total_hartree"])
-            total_energy = float(e_kin + e_hartree + e_xc + e_external + e_ion_ion)
-            if not all(math.isfinite(x) for x in (e_kin, e_hartree, e_xc, e_external, e_ion_ion, total_energy)):
+            total_energy = float(e_kin + e_hartree + e_xc + e_external + e_ion_ion + e_nonlocal)
+            if not all(math.isfinite(x) for x in (e_kin, e_hartree, e_xc, e_external, e_ion_ion, e_nonlocal, total_energy)):
                 raise RuntimeError("plane-wave total energy functional returned a non-finite value")
             free_energy = (
                 float(total_energy - float(cfg["smearing_hartree"]) * float(entropy_kb))
@@ -808,6 +891,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "xc_hartree": float(e_xc),
                 "local_external_hartree": float(e_external),
                 "ion_ion_ewald_hartree": float(e_ion_ion),
+                "nonlocal_hartree": float(e_nonlocal),
                 "entropy_kb": float(entropy_kb),
                 "smearing_kbt_hartree": float(smearing),
                 "total_hartree": float(total_energy),
@@ -966,6 +1050,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "schema_version": PLANE_WAVE_SCHEMA,
         "model": "plane_wave_kohn_sham_lda",
         "pseudopotential": dict(cfg["pseudopotential"]),
+        "nonlocal_pseudopotential": cfg["nonlocal_spec"],
+        "nonlocal_projector_count": int(len(cfg["nonlocal_projectors"])),
         "cell_angstrom": cfg["cell_angstrom"],
         "cell_bohr": [[float(x) for x in row] for row in cfg["cell_bohr"]],
         "volume_bohr3": float(volume),
@@ -1027,6 +1113,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
              if int(cfg["spin"]) != 0 else
              "Plane-wave Kohn-Sham LDA solver (local pseudopotential, periodic FFT)")
             + (" with Fermi-Dirac smearing" if smearing > 0.0 else "")
+            + (f" and {len(cfg['nonlocal_projectors'])} nonlocal s-wave projector(s)" if cfg["nonlocal_projectors"] else "")
             + (" and periodic Ewald total energy" if total_energy is not None else " (band structure; total energy refused for non-neutral cell)")
         ),
         "measured": False,
@@ -1037,12 +1124,14 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "limitations": (
             "Bounded plane-wave Kohn-Sham LDA/LSDA solver on <=4 atoms, <=8 k-points, "
             "<=192 plane waves per k, <=8192 FFT grid points; local empty-core or Gaussian "
-            "pseudopotentials only (no nonlocal projectors or external pseudopotential database), "
+            "pseudopotentials plus optional caller-supplied nonlocal s-wave separable Gaussian "
+            "projectors (<=16 atomic projectors, coefficient in [-50,50] Ha, width in [0.1,5] bohr; "
+            "no l>0 projectors or built-in elemental pseudopotential database), "
             "optional collinear spin polarization (LSDA) and optional Fermi-Dirac smearing "
             "(fractional occupations; metallic gaps are null). For neutral cells "
             "(n_electrons == sum atom charges) the total energy sums kinetic, Hartree, "
-            "Slater/PZ81 LDA/LSDA XC, local pseudopotential external and periodic Ewald ion-ion "
-            "terms; free energy is Mermin F=E-kBT*S under smearing. Non-neutral cells report "
+            "Slater/PZ81 LDA/LSDA XC, local pseudopotential external, nonlocal projector expectation "
+            "and periodic Ewald ion-ion terms; free energy is Mermin F=E-kBT*S under smearing. Non-neutral cells report "
             "total/free energy as null with total_energy_refusal. No cutoff extrapolation, "
             "materials-database or hardware/QPU claim; for spin-polarized systems "
             "gap_type=spin_channel_minimum marks a global HOMO/LUMO minimum between different "
@@ -1078,7 +1167,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                     "max_iterations": int(cfg["max_iterations"]),
                 },
             },
-            "metadata": {"pseudopotential": dict(cfg["pseudopotential"])},
+            "metadata": {"pseudopotential": dict(cfg["pseudopotential"]),
+                         **({"nonlocal_pseudopotential": dict(cfg["nonlocal_spec"])} if cfg["nonlocal_spec"] else {})},
         }
         return attach_provenance(
             out, normalize_problem(problem_for_prov), store=store,
@@ -1098,6 +1188,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "total_energy_refusal": out["total_energy_refusal"],
                 "energy_terms_hartree": out["energy_terms_hartree"],
                 "ewald": out["ewald"],
+                "nonlocal_pseudopotential": out["nonlocal_pseudopotential"],
+                "nonlocal_projector_count": out["nonlocal_projector_count"],
             }},
         )
     except Exception as exc:  # noqa: BLE001

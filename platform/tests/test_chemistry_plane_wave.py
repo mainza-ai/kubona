@@ -345,3 +345,100 @@ def test_plane_wave_neutral_total_energy_and_mermin_free_energy(tmp_path, monkey
     assert refused["total_energy_hartree"] is None and refused["free_energy_hartree"] is None
     assert refused["energy_terms_hartree"] is None and refused["ewald"] is None
     assert "neutral cell" in refused["total_energy_refusal"]
+
+
+def test_plane_wave_nonlocal_s_wave_gaussian_projectors_and_refusals(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    base = {
+        "cell_angstrom": _cell(4.0),
+        "atoms": [
+            {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.0]},
+            {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.25]},
+        ],
+        "kpoints_mesh": [1, 1, 1], "cutoff_hartree": 3.0, "n_electrons": 2,
+        "pseudopotential": {"model": "gaussian", "depth_hartree": 0.5, "sigma_bohr": 0.8},
+        "max_iterations": 40, "mixing": 0.35, "tolerance": 1e-6,
+    }
+
+    def proj(depth, atoms=None):
+        out = {"projectors": [{"coefficient_hartree": depth, "width_bohr": 0.8}]}
+        if atoms is not None:
+            out["atom_indices"] = atoms
+        return out
+
+    baseline = run_plane_wave_dft(base)
+    assert baseline["success"] is True, baseline
+    assert baseline["nonlocal_pseudopotential"] is None
+    assert baseline["nonlocal_projector_count"] == 0
+    assert baseline["energy_terms_hartree"]["nonlocal_hartree"] == 0.0
+
+    res = run_plane_wave_dft({**base, "nonlocal_pseudopotential": proj(0.01, [0])})
+    assert res["success"] is True, res
+    assert res["nonlocal_projector_count"] == 1
+    spec = res["nonlocal_pseudopotential"]
+    assert spec["form"] == "normalized_s_wave_gaussian_separable"
+    assert spec["atom_indices"] == [0] and spec["total_projectors"] == 1
+    terms = res["energy_terms_hartree"]
+    assert terms["nonlocal_hartree"] > 0.0
+    summed = sum(terms[k] for k in (
+        "kinetic_hartree", "hartree_hartree", "xc_hartree",
+        "local_external_hartree", "ion_ion_ewald_hartree", "nonlocal_hartree",
+    ))
+    assert summed == pytest.approx(terms["total_hartree"], abs=1e-12)
+    assert terms["total_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-12)
+    assert "1 nonlocal s-wave projector" in res["method"]
+    # Envelope theorem: dE/dD = <sum |beta><beta|> = E_nonlocal / D at converged orbitals.
+    h = 1e-4
+    plus = run_plane_wave_dft({**base, "nonlocal_pseudopotential": proj(0.01 + h, [0])})
+    minus = run_plane_wave_dft({**base, "nonlocal_pseudopotential": proj(0.01 - h, [0])})
+    assert plus["success"] and minus["success"]
+    deriv = (plus["total_energy_hartree"] - minus["total_energy_hartree"]) / (2.0 * h)
+    expectation = terms["nonlocal_hartree"] / 0.01
+    assert expectation > 0.0
+    assert deriv == pytest.approx(expectation, abs=5e-6)
+    # Attractive (negative) projectors lower the total energy.
+    neg = run_plane_wave_dft({**base, "nonlocal_pseudopotential": proj(-0.02, [0])})
+    assert neg["success"] is True, neg
+    assert neg["energy_terms_hartree"]["nonlocal_hartree"] < 0.0
+    assert neg["total_energy_hartree"] < baseline["total_energy_hartree"]
+    # Translating the projected atom by a lattice vector leaves the periodic result invariant.
+    shifted = run_plane_wave_dft({
+        **base,
+        "atoms": [{"charge": 1, "symbol": "H", "fractional": [1.0, 0.0, 0.0]},
+                  {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.25]}],
+        "nonlocal_pseudopotential": proj(0.01, [0]),
+    })
+    assert shifted["success"] is True, shifted
+    assert shifted["total_energy_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-8)
+    assert shifted["homo_hartree"] == pytest.approx(res["homo_hartree"], abs=1e-8)
+    # Multiple explicit projectors are bounded and accepted.
+    multi = run_plane_wave_dft({
+        **base,
+        "nonlocal_pseudopotential": {
+            "projectors": [
+                {"coefficient_hartree": 0.01, "width_bohr": 0.8},
+                {"coefficient_hartree": -0.004, "width_bohr": 0.4},
+            ],
+            "atom_indices": [0],
+        },
+    })
+    assert multi["success"] is True and multi["nonlocal_projector_count"] == 2
+    # Deterministic repeat.
+    repeat = run_plane_wave_dft({**base, "nonlocal_pseudopotential": proj(0.01, [0])})
+    assert repeat["success"] is True
+    assert repeat["total_energy_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-10)
+    # Refusals fail closed on malformed/unsupported projector inputs.
+    bad_specs = [
+        {}, {"projectors": []}, {"projectors": [{"coefficient_hartree": 60.0, "width_bohr": 0.8}]},
+        {"projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.01}]},
+        {"projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.8, "extra": 1}]},
+        {"projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.8}], "atom_indices": [2]},
+        {"projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.8}], "atom_indices": [0, 0]},
+        {"projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.8}] * 5},
+        {"projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.8}], "unknown": True},
+    ]
+    for bad in bad_specs:
+        out = run_plane_wave_dft({**base, "nonlocal_pseudopotential": bad})
+        assert out["success"] is False, (bad, out)
+        assert out["error_code"] in ("invalid_problem", "unsupported_input", "resource_constraint")
