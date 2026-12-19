@@ -8434,3 +8434,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Added `kubona/chemistry/nmr.py::run_nmr_shielding`: real non-relativistic gas-phase GIAO-RHF nuclear magnetic shielding tensors via PySCF GIAO integrals + CPHF response with explicit residual check, bounded to closed-shell <=4 atoms / <=20 AOs, charge [-2,2]. Reports raw tensors, isotropic/diamagnetic/paramagnetic isotropic values, symmetric principal values/span/anisotropy; NH3/STO-3G matches PySCF reference tensors and H2 is translation-invariant (GIAO gauge origin independence). Exposed via `/api/chemistry/nmr` + MCP `run_chemistry_nmr` (surface 96 tools / 41,479 bytes within 42 KB). Open-shell, PCM-NMR, relativistic and >20 AO inputs fail closed. No experimental spectrum or hardware claim.
 
+## [2026-12-19] decision | Plane-wave LSDA spin polarization
+
+- Extended `kubona/chemistry/plane_wave.py` with optional collinear spin (`spin` 0..4, parity/2S<=N validation), alpha/beta Kohn-Sham channels and LSDA (Slater exchange + PZ81 spin interpolation) using fixed integer spin occupations. Tests verify ζ=0 reduction to the unpolarized potential and finite-difference derivative agreement of the LSDA energy density, plus one-electron H uniform-density limit matching analytic spin potentials/same-spin kinetic gap. Unsupported smearing/total energy/Ewald/nonlocal pseudopotentials remain explicitly refused/null.
+

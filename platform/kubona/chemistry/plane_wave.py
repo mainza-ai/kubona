@@ -12,8 +12,9 @@ periodic cell, with:
   * Hartree potential on a periodic FFT grid and LDA exchange-correlation
     (Slater exchange + Perdew-Zunger correlation),
   * self-consistent field iteration with linear density mixing, fixed integer
-    occupation of the lowest bands (closed-shell even electron count), and
-    indirect/direct band-gap reporting at each k-point.
+    occupation of the lowest bands (closed-shell or collinear spin-polarized
+    LSDA, no fractional-occupation smearing), and indirect/direct band-gap
+    reporting at each k-point.
 
 This lane is a real plane-wave band-structure solver, not a total-energy
 code: periodic Ewald/ion-ion energies and pseudopotential core corrections are
@@ -146,12 +147,18 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
     raw_ne = spec.get("n_electrons")
     if raw_ne is None:
         if model == "gaussian":
-            raise PlaneWaveError("invalid_problem", "gaussian pseudopotential requires explicit even n_electrons")
+            raise PlaneWaveError("invalid_problem", "gaussian pseudopotential requires explicit n_electrons")
         raw_ne = sum(int(a["charge"]) for a in atoms)
-    if isinstance(raw_ne, bool) or not isinstance(raw_ne, int) or raw_ne < 2 or raw_ne > 2 * MAX_PW_PLANE_WAVES:
-        raise PlaneWaveError("invalid_problem", "n_electrons must be an even positive integer")
-    if raw_ne % 2 != 0:
-        raise PlaneWaveError("unsupported_input", "fixed-occupation closed-shell plane-wave lane requires even n_electrons")
+    if isinstance(raw_ne, bool) or not isinstance(raw_ne, int) or raw_ne < 1 or raw_ne > 2 * MAX_PW_PLANE_WAVES:
+        raise PlaneWaveError("invalid_problem", "n_electrons must be a positive integer")
+    raw_spin = spec.get("spin", 0)
+    if isinstance(raw_spin, bool) or not isinstance(raw_spin, int) or raw_spin < 0 or raw_spin > 4:
+        raise PlaneWaveError("invalid_problem", "spin (2S) must be an integer in [0,4]")
+    if raw_spin > raw_ne or (raw_ne - raw_spin) % 2 != 0:
+        raise PlaneWaveError("unsupported_input",
+                             "n_electrons and spin must satisfy 2S <= N and matching parity")
+    n_alpha = (int(raw_ne) + int(raw_spin)) // 2
+    n_beta = (int(raw_ne) - int(raw_spin)) // 2
     max_iter = spec.get("max_iterations", 40)
     if isinstance(max_iter, bool) or not isinstance(max_iter, int) or not (2 <= max_iter <= 80):
         raise PlaneWaveError("invalid_problem", "max_iterations must be an integer in [2,80]")
@@ -170,6 +177,9 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
         "cutoff_hartree": cutoff,
         "pseudopotential": pp,
         "n_electrons": int(raw_ne),
+        "spin": int(raw_spin),
+        "n_alpha": int(n_alpha),
+        "n_beta": int(n_beta),
         "max_iterations": int(max_iter),
         "mixing": mixing,
         "tolerance": tol,
@@ -226,6 +236,86 @@ def _xc_potential(n_grid: Any) -> Any:
     return v
 
 
+def _pz81_eps_and_deriv(rs: Any, *, polarized: bool) -> tuple[Any, Any]:
+    """Perdew-Zunger 1981 correlation energy per particle and d eps/d rs (Hartree)."""
+    import numpy as np
+
+    rs = np.asarray(rs, dtype=float)
+    eps = np.empty_like(rs)
+    deps = np.empty_like(rs)
+    lo = rs < 1.0
+    if polarized:
+        a, b, c, d, k, beta, gamma = 0.01555, -0.0269, 0.0007, -0.0048, 0.0843, 1.3981, 0.2611
+    else:
+        a, b, c, d, k, beta, gamma = 0.0311, -0.048, 0.002, -0.0116, 0.1423, 1.0529, 0.3334
+    if np.any(lo):
+        r = rs[lo]
+        lr = np.log(r)
+        eps[lo] = a * lr + b + c * r * lr + d * r
+        deps[lo] = a / r + c * (lr + 1.0) + d
+    if np.any(~lo):
+        r = rs[~lo]
+        sq = np.sqrt(r)
+        denom = 1.0 + beta * sq + gamma * r
+        eps[~lo] = -k / denom
+        deps[~lo] = k * (beta / (2.0 * sq) + gamma) / (denom * denom)
+    return eps, deps
+
+
+def _lsda_xc_energy_density(n_up: Any, n_dn: Any) -> Any:
+    """Spin-polarized LSDA exchange-correlation energy density (Hartree per volume)."""
+    import numpy as np
+
+    nu = np.maximum(np.asarray(n_up, dtype=float), 0.0)
+    nd = np.maximum(np.asarray(n_dn, dtype=float), 0.0)
+    n = nu + nd
+    out = np.zeros_like(n)
+    mask = n > 1e-14
+    if np.any(mask):
+        nm = n[mask]
+        num = nu[mask]
+        ndm = nd[mask]
+        zeta = (num - ndm) / nm
+        rs = np.cbrt(3.0 / (4.0 * np.pi * nm))
+        ex = -0.75 * (6.0 / np.pi) ** (1.0 / 3.0) * (num ** (4.0 / 3.0) + ndm ** (4.0 / 3.0))
+        eps_p, _ = _pz81_eps_and_deriv(rs, polarized=False)
+        eps_f, _ = _pz81_eps_and_deriv(rs, polarized=True)
+        f = ((1.0 + zeta) ** (4.0 / 3.0) + (1.0 - zeta) ** (4.0 / 3.0) - 2.0) / (2.0 ** (4.0 / 3.0) - 2.0)
+        out[mask] = ex + nm * (eps_p + (eps_f - eps_p) * f)
+    return out
+
+
+def _lsda_potential(n_up: Any, n_dn: Any) -> tuple[Any, Any]:
+    """Spin-polarized LSDA (Slater exchange + PZ81 correlation interpolation) potentials."""
+    import numpy as np
+
+    nu = np.maximum(np.asarray(n_up, dtype=float), 0.0)
+    nd = np.maximum(np.asarray(n_dn, dtype=float), 0.0)
+    n = nu + nd
+    vu = np.zeros_like(n)
+    vd = np.zeros_like(n)
+    mask = n > 1e-14
+    if np.any(mask):
+        nm = n[mask]
+        num = nu[mask]
+        ndm = nd[mask]
+        zeta = (num - ndm) / nm
+        rs = np.cbrt(3.0 / (4.0 * np.pi * nm))
+        eps_p, deps_p = _pz81_eps_and_deriv(rs, polarized=False)
+        eps_f, deps_f = _pz81_eps_and_deriv(rs, polarized=True)
+        v_p = eps_p - (rs / 3.0) * deps_p
+        v_f = eps_f - (rs / 3.0) * deps_f
+        f = ((1.0 + zeta) ** (4.0 / 3.0) + (1.0 - zeta) ** (4.0 / 3.0) - 2.0) / (2.0 ** (4.0 / 3.0) - 2.0)
+        fp = (4.0 / 3.0) * ((1.0 + zeta) ** (1.0 / 3.0) - (1.0 - zeta) ** (1.0 / 3.0)) / (2.0 ** (4.0 / 3.0) - 2.0)
+        vc_u = (1.0 - f) * v_p + f * v_f + (eps_f - eps_p) * fp * (1.0 - zeta)
+        vc_d = (1.0 - f) * v_p + f * v_f - (eps_f - eps_p) * fp * (1.0 + zeta)
+        vx_u = -(6.0 / np.pi) ** (1.0 / 3.0) * np.cbrt(num)
+        vx_d = -(6.0 / np.pi) ** (1.0 / 3.0) * np.cbrt(ndm)
+        vu[mask] = vx_u + vc_u
+        vd[mask] = vx_d + vc_d
+    return vu, vd
+
+
 def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
     """Run a bounded plane-wave LDA Kohn-Sham band-structure calculation."""
     import numpy as np
@@ -254,7 +344,6 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
             raise PlaneWaveError("resource_constraint", f"FFT grid {Ng} exceeds cap {MAX_PW_FFT_GRID}")
         kpts = _centered_kmesh(cfg["kpoints_mesh"])
         nk = len(kpts)
-        n_occ = int(cfg["n_electrons"]) // 2
 
         # Generate all integer reciprocal vectors in the cutoff sphere.
         G_list = []
@@ -283,9 +372,10 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         if max(pw_counts) > MAX_PW_PLANE_WAVES:
             raise PlaneWaveError("resource_constraint",
                                  f"max plane-wave basis size {max(pw_counts)} exceeds cap {MAX_PW_PLANE_WAVES}")
-        if min(pw_counts) <= n_occ:
+        max_occ = max(int(cfg["n_alpha"]), int(cfg["n_beta"]))
+        if min(pw_counts) <= max_occ:
             raise PlaneWaveError("unsupported_input",
-                                 f"plane-wave basis too small for {n_occ} occupied bands (min size {min(pw_counts)}); raise cutoff_hartree")
+                                 f"plane-wave basis too small for {max_occ} occupied bands (min size {min(pw_counts)}); raise cutoff_hartree")
     except PlaneWaveError as exc:
         return {"success": False, "kind": "plane_wave_dft", "error": str(exc), "error_code": exc.code}
     except Exception as exc:  # noqa: BLE001
@@ -325,74 +415,107 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         S1, S2, S3 = np.meshgrid(s1, s2, s3, indexing="ij")
         Ngrid = int(n1 * n2 * n3)
 
-        def diagonalize(veff_q: Any) -> tuple[list[Any], list[Any]]:
-            evals_all: list[Any] = []
-            evecs_all: list[Any] = []
-            for ki, idx in enumerate(bases):
-                idx_arr = np.asarray(idx, dtype=int)
-                g_sub = G_int[idx_arr]
-                dq0 = g_sub[:, None, 0] - g_sub[None, :, 0]
-                dq1 = g_sub[:, None, 1] - g_sub[None, :, 1]
-                dq2 = g_sub[:, None, 2] - g_sub[None, :, 2]
-                vmat = veff_q[dq0 % n1, dq1 % n2, dq2 % n3]
-                k_cart = np.asarray(kpts[ki], dtype=float) @ B
-                kg = G_cart[idx_arr] + k_cart[None, :]
-                hmat = np.diag(0.5 * np.sum(kg * kg, axis=1)) + vmat
-                hmat = 0.5 * (hmat + hmat.conj().T)
-                evals, evecs = np.linalg.eigh(hmat)
-                evals_all.append(evals)
-                evecs_all.append(evecs)
-            return evals_all, evecs_all
+        spin = int(cfg["spin"])
+        n_alpha = int(cfg["n_alpha"])
+        n_beta = int(cfg["n_beta"])
+        if spin == 0:
+            channels = [{"name": "paired", "n_occ": n_alpha, "weight": 2.0, "spin": 0}]
+        else:
+            channels = [
+                {"name": "alpha", "n_occ": n_alpha, "weight": 1.0, "spin": 1},
+                {"name": "beta", "n_occ": n_beta, "weight": 1.0, "spin": -1},
+            ]
 
-        def density_from(evals_all: list[Any], evecs_all: list[Any]) -> Any:
-            rho = np.zeros(Ng, dtype=float)
-            for ki, (idx, evecs) in enumerate(zip(bases, evecs_all)):
-                idx_arr = np.asarray(idx, dtype=int)
-                kf = np.asarray(kpts[ki], dtype=float)
-                phase = np.exp(2j * math.pi * (kf[0] * S1 + kf[1] * S2 + kf[2] * S3))
-                cgrid = np.zeros(Ng, dtype=complex)
-                for band in range(n_occ):
-                    cgrid.fill(0.0 + 0.0j)
-                    coeffs = evecs[:, band]
-                    gsub = G_int[idx_arr]
-                    cgrid[gsub[:, 0] % n1, gsub[:, 1] % n2, gsub[:, 2] % n3] = coeffs
-                    psi = (np.fft.ifftn(cgrid) * Ngrid) * phase / math.sqrt(volume)
-                    rho += (2.0 / float(nk)) * (np.conj(psi) * psi).real
-            return rho
+        def diagonalize(veff_list: list[Any]) -> tuple[list[list[Any]], list[list[Any]]]:
+            evals_channels: list[list[Any]] = []
+            evecs_channels: list[list[Any]] = []
+            for ci, _ch in enumerate(channels):
+                veff_q = veff_list[ci]
+                evals_all: list[Any] = []
+                evecs_all: list[Any] = []
+                for ki, idx in enumerate(bases):
+                    idx_arr = np.asarray(idx, dtype=int)
+                    g_sub = G_int[idx_arr]
+                    dq0 = g_sub[:, None, 0] - g_sub[None, :, 0]
+                    dq1 = g_sub[:, None, 1] - g_sub[None, :, 1]
+                    dq2 = g_sub[:, None, 2] - g_sub[None, :, 2]
+                    vmat = veff_q[dq0 % n1, dq1 % n2, dq2 % n3]
+                    k_cart = np.asarray(kpts[ki], dtype=float) @ B
+                    kg = G_cart[idx_arr] + k_cart[None, :]
+                    hmat = np.diag(0.5 * np.sum(kg * kg, axis=1)) + vmat
+                    hmat = 0.5 * (hmat + hmat.conj().T)
+                    evals, evecs = np.linalg.eigh(hmat)
+                    evals_all.append(evals)
+                    evecs_all.append(evecs)
+                evals_channels.append(evals_all)
+                evecs_channels.append(evecs_all)
+            return evals_channels, evecs_channels
 
-        def hartree_xc_q(rho: Any) -> tuple[Any, Any]:
-            nq = np.fft.fftn(rho) / float(Ngrid)  # Fourier series coefficients of n(r)
+        def density_from(evecs_channels: list[list[Any]]) -> list[Any]:
+            rho_list = [np.zeros(Ng, dtype=float) for _ in channels]
+            for ci, ch in enumerate(channels):
+                for ki, idx in enumerate(bases):
+                    idx_arr = np.asarray(idx, dtype=int)
+                    kf = np.asarray(kpts[ki], dtype=float)
+                    phase = np.exp(2j * math.pi * (kf[0] * S1 + kf[1] * S2 + kf[2] * S3))
+                    cgrid = np.zeros(Ng, dtype=complex)
+                    for band in range(int(ch["n_occ"])):
+                        cgrid.fill(0.0 + 0.0j)
+                        coeffs = evecs_channels[ci][ki][:, band]
+                        gsub = G_int[idx_arr]
+                        cgrid[gsub[:, 0] % n1, gsub[:, 1] % n2, gsub[:, 2] % n3] = coeffs
+                        psi = (np.fft.ifftn(cgrid) * Ngrid) * phase / math.sqrt(volume)
+                        rho_list[ci] += (float(ch["weight"]) / float(nk)) * (np.conj(psi) * psi).real
+            return rho_list
+
+        def hartree_xc_q(rho_list: list[Any]) -> tuple[Any, list[Any]]:
+            rho_total = rho_list[0].copy()
+            for r in rho_list[1:]:
+                rho_total = rho_total + r
+            nq = np.fft.fftn(rho_total) / float(Ngrid)  # Fourier series coefficients of n(r)
             vh_q = np.zeros(Ng, dtype=complex)
             nz = qnorm2 > 1e-18
             vh_q[nz] = 4.0 * math.pi * nq[nz] / qnorm2[nz]
             # q=0 Hartree is the neutralizing background convention -> zero.
-            vxc_r = _xc_potential(rho)
-            vxc_q = np.fft.fftn(vxc_r) / float(Ngrid)
+            if spin == 0:
+                vxc_list = [_xc_potential(rho_list[0])]
+            else:
+                v_up, v_dn = _lsda_potential(rho_list[0], rho_list[1])
+                vxc_list = [v_up, v_dn]
+            vxc_q = [np.fft.fftn(v) / float(Ngrid) for v in vxc_list]
             return vh_q, vxc_q
 
-        veff_q = V_ps_q.copy()
-        rho_in: Any = None
+        veff_list = [V_ps_q.copy() for _ in channels]
+        rho_in: list[Any] | None = None
         converged = False
         iterations = 0
         residual = float("inf")
-        evals_all: list[Any] = []
-        evecs_all: list[Any] = []
+        evals_channels: list[list[Any]] = []
+        evecs_channels: list[list[Any]] = []
         for it in range(int(cfg["max_iterations"])):
             iterations = it + 1
-            evals_all, evecs_all = diagonalize(veff_q)
-            rho_out = density_from(evals_all, evecs_all)
-            total_rho = float(np.sum(rho_out) * volume / float(Ngrid))
+            evals_channels, evecs_channels = diagonalize(veff_list)
+            rho_out_list = density_from(evecs_channels)
+            rho_total_out = rho_out_list[0].copy()
+            for r in rho_out_list[1:]:
+                rho_total_out = rho_total_out + r
+            total_rho = float(np.sum(rho_total_out) * volume / float(Ngrid))
             if not math.isfinite(total_rho) or abs(total_rho - float(cfg["n_electrons"])) > 0.05 * max(1.0, float(cfg["n_electrons"])):
                 raise RuntimeError(f"electron density integral {total_rho:.6f} inconsistent with n_electrons={cfg['n_electrons']}")
             if rho_in is None:
-                rho_mix = rho_out
+                rho_mix_list = [r.copy() for r in rho_out_list]
             else:
-                rho_mix = (1.0 - float(cfg["mixing"])) * rho_in + float(cfg["mixing"]) * rho_out
-            vh_q, vxc_q = hartree_xc_q(rho_mix)
-            veff_new = V_ps_q + vh_q + vxc_q
-            residual = float(np.linalg.norm((veff_new - veff_q).reshape(-1)) / max(1.0, float(np.linalg.norm(veff_new.reshape(-1)))))
-            veff_q = veff_new
-            rho_in = rho_mix
+                rho_mix_list = [
+                    (1.0 - float(cfg["mixing"])) * rho_in[ci] + float(cfg["mixing"]) * rho_out_list[ci]
+                    for ci in range(len(channels))
+                ]
+            vh_q, vxc_q_list = hartree_xc_q(rho_mix_list)
+            veff_new_list = [V_ps_q + vh_q + vxc_q_list[ci] for ci in range(len(channels))]
+            diff_sq = sum(float(np.sum(np.abs(veff_new_list[ci] - veff_list[ci]) ** 2)) for ci in range(len(channels)))
+            ref_sq = sum(float(np.sum(np.abs(veff_new_list[ci]) ** 2)) for ci in range(len(channels)))
+            residual = math.sqrt(diff_sq) / max(1.0, math.sqrt(ref_sq))
+            veff_list = veff_new_list
+            rho_in = rho_mix_list
             if residual <= float(cfg["tolerance"]):
                 converged = True
                 break
@@ -401,7 +524,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                     "error": f"plane-wave SCF did not converge: potential residual {residual:.3e} > {cfg['tolerance']:.1e}",
                     "error_code": "numerical_error"}
         # Final diagonalization with the converged potential.
-        evals_all, evecs_all = diagonalize(veff_q)
+        evals_channels, evecs_channels = diagonalize(veff_list)
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "plane_wave_dft",
                 "error": f"plane-wave SCF failed: {type(exc).__name__}: {exc}",
@@ -412,22 +535,51 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
     lumo = float("inf")
     direct_gap = float("inf")
     occ_evals = []
-    for ki, evals in enumerate(evals_all):
-        ev = np.asarray(evals, dtype=float)
-        homo_k = float(ev[n_occ - 1])
-        lumo_k = float(ev[n_occ]) if len(ev) > n_occ else float("inf")
-        homo = max(homo, homo_k)
-        lumo = min(lumo, lumo_k)
-        direct_gap = min(direct_gap, lumo_k - homo_k)
-        occ_evals.extend([float(x) for x in ev[:n_occ]])
-        kpoint_rows.append({
-            "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
-            "n_plane_waves": int(len(ev)),
-            "homo_hartree": homo_k, "lumo_hartree": lumo_k,
-            "direct_gap_hartree": lumo_k - homo_k, "direct_gap_ev": (lumo_k - homo_k) * PW_HARTREE_TO_EV,
-            "eigenvalues_hartree": [float(x) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
-            "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
-        })
+    if int(cfg["spin"]) == 0:
+        for ki, evals in enumerate(evals_channels[0]):
+            ev = np.asarray(evals, dtype=float)
+            n_occ = int(channels[0]["n_occ"])
+            homo_k = float(ev[n_occ - 1])
+            lumo_k = float(ev[n_occ]) if len(ev) > n_occ else float("inf")
+            homo = max(homo, homo_k)
+            lumo = min(lumo, lumo_k)
+            direct_gap = min(direct_gap, lumo_k - homo_k)
+            occ_evals.extend([float(x) for x in ev[:n_occ]])
+            kpoint_rows.append({
+                "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+                "n_plane_waves": int(len(ev)),
+                "homo_hartree": homo_k, "lumo_hartree": lumo_k,
+                "direct_gap_hartree": lumo_k - homo_k, "direct_gap_ev": (lumo_k - homo_k) * PW_HARTREE_TO_EV,
+                "eigenvalues_hartree": [float(x) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
+                "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
+            })
+    else:
+        for ki in range(nk):
+            row: dict[str, Any] = {
+                "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+                "n_plane_waves": int(len(evals_channels[0][ki])), "spin_channels": [],
+            }
+            for ci, ch in enumerate(channels):
+                ev = np.asarray(evals_channels[ci][ki], dtype=float)
+                nocc = int(ch["n_occ"])
+                h_k = float(ev[nocc - 1]) if nocc > 0 else None
+                l_k = float(ev[nocc]) if len(ev) > nocc else None
+                if h_k is not None:
+                    homo = max(homo, h_k)
+                    occ_evals.extend([float(x) for x in ev[:nocc]])
+                if l_k is not None:
+                    lumo = min(lumo, l_k)
+                if h_k is not None and l_k is not None:
+                    direct_gap = min(direct_gap, l_k - h_k)
+                take = min(len(ev), max(nocc + 2, 4))
+                row["spin_channels"].append({
+                    "channel": str(ch["name"]), "n_occupied_bands": int(nocc),
+                    "homo_hartree": h_k, "lumo_hartree": l_k,
+                    "direct_gap_hartree": (l_k - h_k) if (h_k is not None and l_k is not None) else None,
+                    "eigenvalues_hartree": [float(x) for x in ev[:take]],
+                    "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:take]],
+                })
+            kpoint_rows.append(row)
     gap = lumo - homo
     if not (math.isfinite(gap) and math.isfinite(direct_gap)):
         return {"success": False, "kind": "plane_wave_dft",
@@ -449,7 +601,13 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
             for a in cfg["atoms"]
         ],
         "n_electrons": int(cfg["n_electrons"]),
-        "n_occupied_bands": int(n_occ),
+        "spin": int(cfg["spin"]),
+        "n_alpha_electrons": int(cfg["n_alpha"]),
+        "n_beta_electrons": int(cfg["n_beta"]),
+        "magnetization_electrons": int(cfg["n_alpha"]) - int(cfg["n_beta"]),
+        "n_occupied_bands": int(cfg["n_alpha"]),
+        "n_occupied_bands_alpha": int(cfg["n_alpha"]),
+        "n_occupied_bands_beta": int(cfg["n_beta"]),
         "cutoff_hartree": float(cfg["cutoff_hartree"]),
         "kpoints_mesh": cfg["kpoints_mesh"],
         "n_kpoints": int(nk),
@@ -465,26 +623,38 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "band_gap_ev": float(gap * PW_HARTREE_TO_EV),
         "direct_band_gap_hartree": float(direct_gap),
         "direct_band_gap_ev": float(direct_gap * PW_HARTREE_TO_EV),
-        "gap_type": "indirect" if gap - direct_gap > 1e-6 else "direct",
+        "gap_type": (
+            "indirect" if gap - direct_gap > 1e-6 else
+            ("spin_channel_minimum" if direct_gap - gap > 1e-6 else "direct")
+        ),
         "homo_hartree": float(homo),
         "lumo_hartree": float(lumo),
         "occupied_eigenvalue_mean_hartree": occ_mean,
         "occupied_eigenvalue_sum_hartree": float(sum(occ_evals) / float(nk)),
         "total_energy_hartree": None,
         "kpoint_bands": kpoint_rows,
-        "method": "Plane-wave Kohn-Sham LDA band-structure solver (local pseudopotential, periodic FFT)",
+        "xc_functional": ("LSDA Slater exchange + PZ81 correlation (spin-polarized)" if int(cfg["spin"]) != 0
+                          else "LDA Slater exchange + PZ81 correlation (unpolarized)"),
+        "method": (
+            "Plane-wave Kohn-Sham LSDA band-structure solver (collinear spin-polarized, local "
+            "pseudopotential, periodic FFT)" if int(cfg["spin"]) != 0 else
+            "Plane-wave Kohn-Sham LDA band-structure solver (local pseudopotential, periodic FFT)"
+        ),
         "measured": False,
         "simulated": False,
         "hardware": False,
         "claimable": False,
         "evidence_class": "plane_wave_dft_band_structure",
         "limitations": (
-            "Bounded plane-wave Kohn-Sham LDA band-structure solver on <=4 atoms, <=8 k-points, "
+            "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver on <=4 atoms, <=8 k-points, "
             "<=192 plane waves per k, <=4096 FFT grid points; local empty-core or Gaussian "
-            "pseudopotentials only (no external pseudopotential database), fixed even electron "
-            "occupation (no smearing/spin polarization), periodic Hartree + Slater/PZ LDA XC. "
-            "Total energy/Ewald ion-ion and core corrections are NOT implemented and are reported "
-            "as null; no cutoff extrapolation or materials-database claim; no hardware/QPU claim."
+            "pseudopotentials only (no external pseudopotential database), fixed integer occupations "
+            "with optional collinear spin polarization (LSDA) and NO fractional-occupation smearing; "
+            "periodic Hartree + Slater/PZ81 LDA/LSDA XC. Total energy/Ewald ion-ion and core "
+            "corrections are NOT implemented and are reported as null; no cutoff extrapolation or "
+            "materials-database claim; for spin-polarized systems gap_type=spin_channel_minimum marks a global "
+            "HOMO/LUMO minimum between different spin channels while same-spin direct gaps are reported "
+            "separately; no hardware/QPU claim."
         ),
         "error_message": "",
     }
@@ -500,7 +670,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         problem_for_prov = {
             "schema": "kubona.chemistry.problem/v1",
             "system": {
-                "formula": formula, "charge": 0, "spin": 0,
+                "formula": formula, "charge": 0, "spin": int(cfg["spin"]),
                 "geometry": {"format": "atom", "data": "; ".join(atom_rows) + ";", "units": "angstrom"},
                 "periodic": {
                     "cell": cfg["cell_angstrom"],
@@ -528,6 +698,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "direct_band_gap_hartree": out["direct_band_gap_hartree"],
                 "potential_residual": out["potential_residual"],
                 "iterations": out["iterations"],
+                "spin": out["spin"], "n_alpha_electrons": out["n_alpha_electrons"],
+                "n_beta_electrons": out["n_beta_electrons"],
             }},
         )
     except Exception as exc:  # noqa: BLE001

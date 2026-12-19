@@ -99,3 +99,61 @@ def test_plane_wave_refusals_fail_closed():
     small = {**good, "cutoff_hartree": 0.5, "n_electrons": 40}
     out = run_plane_wave_dft(small)
     assert out["success"] is False
+
+
+def test_plane_wave_spin_polarized_lsda_matches_analytic_hydrogen_limit(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    import numpy as np
+    from kubona.chemistry.plane_wave import _lsda_potential, _lsda_xc_energy_density, _xc_potential
+
+    # LSDA reduces exactly to the unpolarized functional at n_up == n_dn.
+    n = np.asarray([1e-5, 1e-2, 0.5, 5.0])
+    vu, vd = _lsda_potential(n / 2.0, n / 2.0)
+    ref = _xc_potential(n)
+    assert np.max(np.abs(vu - ref)) <= 1e-8
+    assert np.max(np.abs(vd - ref)) <= 1e-8
+    # Potentials are derivatives of the LSDA energy density wrt spin densities.
+    nu = np.asarray([0.02, 0.2, 0.8, 1.5])
+    nd = np.asarray([0.01, 0.1, 0.3, 0.7])
+    vu2, vd2 = _lsda_potential(nu, nd)
+    h = 1e-6
+    dvu = (_lsda_xc_energy_density(nu + h, nd) - _lsda_xc_energy_density(nu - h, nd)) / (2.0 * h)
+    dvd = (_lsda_xc_energy_density(nu, nd + h) - _lsda_xc_energy_density(nu, nd - h)) / (2.0 * h)
+    assert np.max(np.abs(dvu - vu2)) <= 1e-5
+    assert np.max(np.abs(dvd - vd2)) <= 1e-5
+
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = {
+        "cell_angstrom": _cell(), "atoms": [{"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.0]}],
+        "kpoints_mesh": [1, 1, 1], "cutoff_hartree": 3.0, "n_electrons": 1, "spin": 1,
+        "pseudopotential": {"model": "gaussian", "depth_hartree": 1e-8, "sigma_bohr": 1.0},
+        "max_iterations": 20, "mixing": 0.4, "tolerance": 1e-6,
+    }
+    res = run_plane_wave_dft(spec)
+    assert res["success"] is True, res
+    assert res["spin"] == 1 and res["n_alpha_electrons"] == 1 and res["n_beta_electrons"] == 0
+    assert res["magnetization_electrons"] == 1
+    assert res["n_occupied_bands_alpha"] == 1 and res["n_occupied_bands_beta"] == 0
+    assert "LSDA" in res["xc_functional"] and "spin-polarized" in res["method"]
+    assert res["converged"] is True and res["total_energy_hartree"] is None
+    n_uniform = 1.0 / float(res["volume_bohr3"])
+    v_up, v_dn = _lsda_potential(np.asarray([n_uniform]), np.asarray([0.0]))
+    # Uniform one-electron density limit: alpha HOMO and beta LUMO are the
+    # respective LSDA effective potentials plus zero kinetic energy (G=0).
+    assert res["homo_hartree"] == pytest.approx(float(v_up[0]), abs=1e-5)
+    assert res["lumo_hartree"] == pytest.approx(float(v_dn[0]), abs=1e-5)
+    assert res["band_gap_hartree"] == pytest.approx(float(v_dn[0] - v_up[0]), abs=1e-5)
+    assert res["direct_band_gap_hartree"] == pytest.approx(
+        0.5 * (2.0 * math.pi / (4.0 / 0.529177210903)) ** 2, abs=1e-5)
+    assert res["gap_type"] == "spin_channel_minimum"
+    rows = res["kpoint_bands"][0]["spin_channels"]
+    assert [r["channel"] for r in rows] == ["alpha", "beta"]
+    assert rows[0]["n_occupied_bands"] == 1 and rows[1]["n_occupied_bands"] == 0
+    assert rows[0]["homo_hartree"] == pytest.approx(res["homo_hartree"])
+    assert rows[1]["lumo_hartree"] == pytest.approx(res["lumo_hartree"])
+    # Refusals: bad spin / parity / gaussian missing explicit electrons.
+    assert run_plane_wave_dft({**spec, "spin": True})["success"] is False
+    assert run_plane_wave_dft({**spec, "spin": 5})["success"] is False
+    assert run_plane_wave_dft({**spec, "n_electrons": 2, "spin": 1})["error_code"] == "unsupported_input"
+    no_ne = {k: v for k, v in spec.items() if k != "n_electrons"}
+    assert run_plane_wave_dft(no_ne)["success"] is False
