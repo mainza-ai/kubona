@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildChemistryProblemDraft,
   claimLadder,
@@ -8,6 +8,7 @@ import {
   formatHartree,
   formatMha,
   parseGeometryPreview,
+  postChemistryJson,
   sampleChemistryDraft,
 } from './chemistry';
 
@@ -143,5 +144,25 @@ describe('chemistry decoder branches and formatters', () => {
       expect(cmp.energyDeltaHartree).toBeNull();
       expect(cmp.deltaMhaDelta).toBeNull();
     }
+  });
+});
+
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('postChemistryJson response branches', () => {
+  it('returns payload, message/error/HTTP refusals and transport errors', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ success: true }) }));
+    expect(await postChemistryJson('/api/chemistry/x', { a: 1 })).toEqual({ ok: true, payload: { success: true } });
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ message: 'bad input' }) }));
+    expect((await postChemistryJson('/api/chemistry/x', {})).error).toBe('bad input');
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: 'conflict' }) }));
+    expect((await postChemistryJson('/api/chemistry/x', {})).error).toBe('conflict');
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 502, text: async () => '<html>bad gateway</html>' }));
+    expect((await postChemistryJson('/api/chemistry/x', {})).ok).toBe(false);
+    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, text: async () => '' }));
+    expect((await postChemistryJson('/api/chemistry/x', {})).payload).toEqual({});
+    vi.stubGlobal('fetch', async () => { throw new Error('network down'); });
+    expect((await postChemistryJson('/api/chemistry/x', {})).error).toContain('network down');
   });
 });

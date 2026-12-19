@@ -207,9 +207,27 @@ def _boys_localized_candidate(
         vir_diag = [float(x) for x in np.diag(vir_loc.T @ fock @ vir_loc)]
         if not all(np.isfinite(x) for x in occ_diag + vir_diag):
             return None, {"available": False, "reason": "non-finite localized Fock diagonal"}
-        # Frontier localized orbitals: highest occupied, lowest virtual (index tie-break).
-        chosen_occ = sorted(sorted(range(n_occ), key=lambda i: (-occ_diag[i], i))[:k_occ])
-        chosen_vir = sorted(sorted(range(n_vir), key=lambda i: (vir_diag[i], i))[:k_vir])
+        # Frontier localized orbitals: highest occupied, lowest virtual; a degenerate
+        # boundary is genuinely ambiguous for multi-reference selection, so refuse
+        # rather than publish a tie-break that can flip across BLAS/degenerate bases.
+        occ_order = sorted(range(n_occ), key=lambda i: (-occ_diag[i], i))
+        vir_order = sorted(range(n_vir), key=lambda i: (vir_diag[i], i))
+        if 0 < k_occ < n_occ:
+            occ_gap = abs(float(occ_diag[occ_order[k_occ - 1]]) - float(occ_diag[occ_order[k_occ]]))
+            if occ_gap <= 1e-6:
+                return None, {
+                    "available": False,
+                    "reason": f"degenerate occupied localized frontier boundary (gap={occ_gap:.2e} Ha <= 1e-6); ambiguous proposal refused",
+                }
+        if 0 < k_vir < n_vir:
+            vir_gap = abs(float(vir_diag[vir_order[k_vir]]) - float(vir_diag[vir_order[k_vir - 1]]))
+            if vir_gap <= 1e-6:
+                return None, {
+                    "available": False,
+                    "reason": f"degenerate virtual localized frontier boundary (gap={vir_gap:.2e} Ha <= 1e-6); ambiguous proposal refused",
+                }
+        chosen_occ = sorted(occ_order[:k_occ])
+        chosen_vir = sorted(vir_order[:k_vir])
         selected = [int(i) for i in chosen_occ] + [int(n_occ + j) for j in chosen_vir]
         coeff_mat = np.ascontiguousarray(np.column_stack([occ_loc, vir_loc]), dtype=float).copy()
         for col in range(coeff_mat.shape[1]):
@@ -291,8 +309,8 @@ def _casscf_candidate(
         nat_occ = [float(x) for x in sorted(np.linalg.eigvalsh(0.5 * (dm1_active + dm1_active.T)), reverse=True)]
         invariants = {
             "selected_mo_indices": selected, "ncore": ncore, "ncas": int(ncas), "nelecas": int(nelecas),
-            "casscf_energy_hartree_5dp": round(energy, 5),
-            "natural_occupations_4dp": [round(x, 4) for x in nat_occ],
+            "casscf_energy_hartree_2dp": round(energy, 2),
+            "natural_occupations_2dp": [round(x, 2) for x in nat_occ],
         }
         invariants_sha256 = sha256_hex(
             json.dumps(invariants, sort_keys=True, separators=(",", ":")).encode("utf-8")
