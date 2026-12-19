@@ -149,10 +149,10 @@ def test_boys_localized_and_casscf_candidates_are_real_and_deterministic(tmp_pat
     assert len(casscf["natural_occupations"]) == 4
     assert 0.0 <= min(casscf["natural_occupations"]) and max(casscf["natural_occupations"]) <= 2.0 + 1e-6
     assert sum(casscf["natural_occupations"]) == pytest.approx(4.0, abs=1e-5)
-    assert casscf["mo_coeff_sha256"] and len(casscf["mo_coeff_sha256"]) == 64
+    assert casscf["casscf_invariants_sha256"] and len(casscf["casscf_invariants_sha256"]) == 64
     res2 = run_active_space_selection(spec)
-    assert [(c["selection_method"], c["selected_mo_indices"], c.get("mo_coeff_sha256")) for c in res2["candidates"]] == [
-        (c["selection_method"], c["selected_mo_indices"], c.get("mo_coeff_sha256")) for c in res["candidates"]
+    assert [(c["selection_method"], c["selected_mo_indices"], c.get("localized_mo_coeff_sha256"), c.get("casscf_invariants_sha256")) for c in res2["candidates"]] == [
+        (c["selection_method"], c["selected_mo_indices"], c.get("localized_mo_coeff_sha256"), c.get("casscf_invariants_sha256")) for c in res["candidates"]
     ]
     # Open-shell: both closed-shell-only candidates report unavailable honestly.
     oh = run_active_space_selection({

@@ -5,6 +5,8 @@ import {
   compareChemistryRuns,
   decodeChemistryResult,
   emptyChemistryDraft,
+  formatHartree,
+  formatMha,
   parseGeometryPreview,
   sampleChemistryDraft,
 } from './chemistry';
@@ -91,5 +93,55 @@ describe('chemistry geometry preview', () => {
     const smi = parseGeometryPreview({ ...sampleChemistryDraft(), geometryFormat: 'smiles', geometryData: 'CCO' });
     expect(smi.points).toHaveLength(0);
     expect(smi.note).toContain('no client-side coordinates');
+  });
+});
+
+
+describe('chemistry decoder branches and formatters', () => {
+  it('covers malformed payloads, kind mismatch, skqd provenance, energy fallbacks and ladder branches', () => {
+    expect(decodeChemistryResult('qse_offline', null).ok).toBe(false);
+    expect(decodeChemistryResult('qse_offline', []).ok).toBe(false);
+    expect(decodeChemistryResult('qse_offline', { success: true, kind: 'other' }).ok).toBe(false);
+    expect(decodeChemistryResult('chemistry_skqd', { success: true, kind: 'chemistry_skqd', claimable: false }).ok).toBe(false);
+    const skqd = decodeChemistryResult('chemistry_skqd', {
+      success: true, kind: 'chemistry_skqd', claimable: true, measured: true, hardware: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', energy: -1.1, delta_mha: 0.1,
+      evidence_class: 'skqd_circuit_sampling', deterministic_result_sha256: 'f'.repeat(64),
+    });
+    expect(skqd.ok).toBe(true);
+    if (skqd.ok) {
+      const ladder = claimLadder(skqd.record);
+      expect(ladder.find((s) => s.label === 'Measured')?.status).toBe('pass');
+      expect(ladder.find((s) => s.label === 'Claimable')?.status).toBe('pass');
+    }
+    const bioLocked = decodeChemistryResult('chem_bio_lead', {
+      success: true, kind: 'chem_bio_lead', claimable: false, measured: false, hardware: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', binding_claim: 'not_assessed', binding_affinity: null,
+    });
+    expect(bioLocked.ok).toBe(false);
+    for (const field of ['ground_energy', 'primary_energy_hartree', 'reaction_energy']) {
+      const out = decodeChemistryResult('qse_offline', {
+        success: true, kind: 'qse_offline', claimable: false, measured: false, hardware: false,
+        provenance_schema: 'kubona.chemistry.provenance/v1', [field]: -0.5,
+      });
+      expect(out.ok).toBe(true);
+      if (out.ok) expect(out.record.energyHartree).toBe(-0.5);
+    }
+    expect(formatHartree(null)).toBe('—');
+    expect(formatMha(null)).toBe('—');
+    expect(formatHartree(-1.5)).toBe('-1.500000 Ha');
+    expect(formatMha(1.2345)).toBe('1.234 mHa');
+    const badA = decodeChemistryResult('qse_offline', { success: false, error: 'x' });
+    const goodB = decodeChemistryResult('qse_offline', {
+      success: true, kind: 'qse_offline', claimable: false, measured: false, hardware: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1',
+    });
+    expect(badA.ok).toBe(false);
+    if (goodB.ok) expect(compareChemistryRuns({ ...goodB.record, success: false }, goodB.record)).toBeNull();
+    if (goodB.ok) {
+      const cmp = compareChemistryRuns(goodB.record, goodB.record) as Record<string, unknown>;
+      expect(cmp.energyDeltaHartree).toBeNull();
+      expect(cmp.deltaMhaDelta).toBeNull();
+    }
   });
 });

@@ -97,3 +97,37 @@ describe('summarizeJob QEC coverage', () => {
     expect(summarizeJob(job('unknown_kind', {}))).toBeNull();
   });
 });
+
+
+describe('measured summary null and fallback branches for new chemistry kinds', () => {
+  it('returns null when required new-kind fields are absent', () => {
+    expect(summarizeJob(job('bio_align', {}))).toBeNull();
+    expect(summarizeJob(job('classical_challenger', { primary_energy_hartree: -1 }))).toBeNull();
+    expect(summarizeJob(job('classical_challenger', { primary_method: 'fci' }))).toBeNull();
+    expect(summarizeJob(job('chemistry_active_space', {}))).toBeNull();
+    expect(summarizeJob(job('chemistry_active_space', { recommended: { ncas: 4 } }))).toBeNull();
+    expect(summarizeJob(job('periodic_band_gap', {}))).toBeNull();
+    expect(summarizeJob(job('sqd_offline', { energy: -1 }))).toBeNull();
+    expect(summarizeJob(job('sqd_offline', { active_space_fci_energy: -1 }))).toBeNull();
+  });
+
+  it('renders fallbacks with missing optional fields and false claimable', () => {
+    const bio = summarizeJob(job('bio_align', { best: { tm_score: 0.5 } }));
+    expect(bio).toContain('BioAlign align');
+    expect(bio).toContain('best ?');
+    expect(bio).toContain('TM 0.5000');
+    expect(bio).not.toContain('RMSD');
+    const cc = summarizeJob(job('classical_challenger', { primary_method: 'mp2', primary_energy_hartree: -1, methods: 'bad' }));
+    expect(cc).toContain('0/0 methods');
+    const as = summarizeJob(job('chemistry_active_space', { recommended: { ncas: 2, nelecas: 2 } }));
+    expect(as).toContain('CAS(2,2)');
+    expect(as).not.toContain('policy');
+    const pb = summarizeJob(job('periodic_band_gap', { interacting_charge_gap_hartree: 0.5 }));
+    expect(pb).toContain('periodic model');
+    expect(pb).not.toContain('sites=');
+    const sqd = summarizeJob(job('sqd_offline', { energy: -1, active_space_fci_energy: -2, claimable: false }));
+    expect(sqd).toContain('score');
+    expect(sqd).toContain('not claimable');
+    expect(sqd).not.toContain('Δ');
+  });
+});

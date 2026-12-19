@@ -10,6 +10,7 @@ no candidate is silently substituted for a caller-supplied active space.
 from __future__ import annotations
 
 from typing import Any
+import json
 
 from .geometry import atom_from_problem
 from .problem import (
@@ -210,6 +211,12 @@ def _boys_localized_candidate(
         chosen_occ = sorted(sorted(range(n_occ), key=lambda i: (-occ_diag[i], i))[:k_occ])
         chosen_vir = sorted(sorted(range(n_vir), key=lambda i: (vir_diag[i], i))[:k_vir])
         selected = [int(i) for i in chosen_occ] + [int(n_occ + j) for j in chosen_vir]
+        coeff_mat = np.ascontiguousarray(np.column_stack([occ_loc, vir_loc]), dtype=float).copy()
+        for col in range(coeff_mat.shape[1]):
+            idx_max = int(np.argmax(np.abs(coeff_mat[:, col])))
+            if coeff_mat[idx_max, col] < 0.0:
+                coeff_mat[:, col] *= -1.0
+        coeff_mat = np.round(coeff_mat + 0.0, 5)
         candidate = {
             "candidate_id": f"boys_localized_{ncas}o_{nelecas}e",
             "selection_method": "boys_localized_frontier",
@@ -224,7 +231,7 @@ def _boys_localized_candidate(
                 "virtual": [vir_diag[j] for j in chosen_vir],
             },
             "localized_mo_coeff_sha256": sha256_hex(
-                np.ascontiguousarray(np.column_stack([occ_loc, vir_loc]), dtype=np.float64).tobytes()
+                np.ascontiguousarray(coeff_mat + 0.0, dtype=np.float64).tobytes()
             ),
             "rationale": (
                 f"Boys-localize occupied and virtual RHF orbitals separately, then take the {k_occ} highest-Fock "
@@ -282,6 +289,14 @@ def _casscf_candidate(
         if dm1_active.shape != (ncas, ncas) or not np.all(np.isfinite(dm1_active)):
             return None, {"available": False, "reason": "CASSCF active-space 1-RDM diagnostics unavailable/malformed"}
         nat_occ = [float(x) for x in sorted(np.linalg.eigvalsh(0.5 * (dm1_active + dm1_active.T)), reverse=True)]
+        invariants = {
+            "selected_mo_indices": selected, "ncore": ncore, "ncas": int(ncas), "nelecas": int(nelecas),
+            "casscf_energy_hartree_5dp": round(energy, 5),
+            "natural_occupations_4dp": [round(x, 4) for x in nat_occ],
+        }
+        invariants_sha256 = sha256_hex(
+            json.dumps(invariants, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
         candidate = {
             "candidate_id": f"casscf_{ncas}o_{nelecas}e",
             "selection_method": "casscf_optimized",
@@ -293,7 +308,7 @@ def _casscf_candidate(
             "natural_occupations": nat_occ,
             "casscf_energy_hartree": energy,
             "casscf_converged": True,
-            "mo_coeff_sha256": sha256_hex(np.ascontiguousarray(mo_coeff, dtype=np.float64).tobytes()),
+            "casscf_invariants_sha256": invariants_sha256,
             "rationale": (
                 f"Converged CASSCF({nelecas},{ncas}) optimization from the RHF reference produced these optimized "
                 f"orbitals (active columns {ncore}:{ncore + ncas}); natural occupations sum to {sum(nat_occ):.4f}. "
@@ -306,7 +321,7 @@ def _casscf_candidate(
             "casscf_energy_hartree": energy,
             "ncore": ncore,
             "active_natural_occupations": [round(x, 6) for x in nat_occ],
-            "mo_coeff_sha256": candidate["mo_coeff_sha256"],
+            "casscf_invariants_sha256": invariants_sha256,
         }
     except Exception as exc:  # noqa: BLE001 — optional solver reports failure honestly
         return None, {"available": False, "reason": f"CASSCF diagnostic failed: {type(exc).__name__}: {exc}"}
@@ -464,7 +479,7 @@ def run_active_space_selection(
                     "active_space_diagnostics": {
                         "system": diagnostics,
                         "candidates": [
-                            {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale", "localized_occupied_indices", "localized_virtual_indices", "mo_coeff_sha256", "casscf_energy_hartree")}
+                            {k: v for k, v in c.items() if k in ("candidate_id", "selection_method", "ncas", "nelecas", "selected_mo_indices", "natural_occupations", "rationale", "localized_occupied_indices", "localized_virtual_indices", "casscf_invariants_sha256", "casscf_energy_hartree")}
                             for c in candidates
                         ],
                     }
