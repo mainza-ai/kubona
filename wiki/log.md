@@ -8430,3 +8430,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Extended `run_aimd` with `electronic_state` (1..4) and `excitation_method` (`tda|tdhf`) for closed-shell molecules using PySCF analytic excited-state gradients; trajectory records selected-state potential/total energy, vertical excitation energy per step, and deterministic seeds. H2/STO-3G tests cover TDA and TDHF state 1, drift <5 mHa over 0.5 fs, determinism, invalid state/method, open-shell refusal, and gas-phase-only refusal for excited PCM (PCM-TDDFT gradients unavailable). Adiabatic selected-root dynamics only: no nonadiabatic couplings, surface hopping, or state tracking across crossings.
 
+## [2026-12-19] decision | GIAO-RHF NMR shielding lane
+
+- Added `kubona/chemistry/nmr.py::run_nmr_shielding`: real non-relativistic gas-phase GIAO-RHF nuclear magnetic shielding tensors via PySCF GIAO integrals + CPHF response with explicit residual check, bounded to closed-shell <=4 atoms / <=20 AOs, charge [-2,2]. Reports raw tensors, isotropic/diamagnetic/paramagnetic isotropic values, symmetric principal values/span/anisotropy; NH3/STO-3G matches PySCF reference tensors and H2 is translation-invariant (GIAO gauge origin independence). Exposed via `/api/chemistry/nmr` + MCP `run_chemistry_nmr` (surface 96 tools / 41,479 bytes within 42 KB). Open-shell, PCM-NMR, relativistic and >20 AO inputs fail closed. No experimental spectrum or hardware claim.
+

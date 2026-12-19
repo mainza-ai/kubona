@@ -141,6 +141,7 @@ func TestChemistryOperationRoutesForwardInternalKinds(t *testing.T) {
 		{"/api/chemistry/embedding", `{"system":{},"method":{},"fragment_atoms":[0]}`, "chemistry_embedding"},
 		{"/api/chemistry/vibrational", `{"system":{},"method":{}}`, "chemistry_vibrational"},
 		{"/api/chemistry/aimd", `{"system":{},"method":{}}`, "chemistry_aimd"},
+		{"/api/chemistry/nmr", `{"system":{},"method":{}}`, "chemistry_nmr"},
 		{"/api/chemistry/pbc-dft", `{"system":{},"method":{}}`, "chemistry_pbc_dft"},
 		{"/api/chemistry/chem-bio", `{"structure":"x","ligand_smiles":"CCO"}`, "chemistry_chem_bio"},
 		{"/api/chemistry/mlip-screen", `{"train_graphs":[{"id":"a"}],"train_energies":[-1.0]}`, "chemistry_mlip_screen"},

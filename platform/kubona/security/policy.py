@@ -100,6 +100,7 @@ TOOL_SCOPES: dict[str, str] = {
     "science/run_chemistry_qpe": "science:read",
     "science/run_chemistry_worker_batch": "science:read",
     "science/run_chemistry_aimd": "science:read",
+    "science/run_chemistry_nmr": "science:read",
     "science/run_chemistry_pbc_dft": "science:read",
     "science/run_chemistry_plane_wave_dft": "science:read",
     "science/build_chemistry_publication": "science:read",

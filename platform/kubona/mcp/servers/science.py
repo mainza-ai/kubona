@@ -568,6 +568,13 @@ def run_vibrational_analysis(problem: dict[str, Any], displacement_angstrom: flo
     }, timeout=120)
 
 
+def run_chemistry_nmr(problem: dict[str, Any]) -> dict:
+    """Bounded GIAO-RHF nuclear magnetic shielding for a small closed-shell gas-phase molecule (<=4 atoms, <=20 AOs)."""
+    if not isinstance(problem, dict) or not problem:
+        return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
+    return _request("POST", "/api/chemistry/nmr", payload={**problem}, timeout=120)
+
+
 def run_chem_bio_lead(
     structure: str,
     ligand_smiles: str,
@@ -1014,6 +1021,11 @@ mcp.add_tool(
     run_vibrational_analysis,
     name="run_vibrational_analysis",
     description="Harmonic finite-difference RHF/ROHF vibrational analysis for 2-3 atoms (gas phase or IEF-PCM solvent, model frequencies in cm^-1).",
+)
+mcp.add_tool(
+    run_chemistry_nmr,
+    name="run_chemistry_nmr",
+    description="Bounded GIAO-RHF nuclear magnetic shielding tensors (ppm) for small closed-shell gas-phase molecules (<=4 atoms, <=20 AOs).",
 )
 mcp.add_tool(
     run_chem_bio_lead,

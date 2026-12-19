@@ -1801,6 +1801,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     excitation_method=spec.get("excitation_method", "tda"),
                     store=_chem_store(),
                 )
+            elif kind == "chemistry_nmr":
+                from kubona.chemistry.nmr import run_nmr_shielding
+                result = run_nmr_shielding(spec, store=_chem_store())
             elif kind == "chemistry_chem_bio":
                 from kubona.chemistry.chembio import run_chem_bio_lead
                 result = run_chem_bio_lead(spec, store=_chem_store())

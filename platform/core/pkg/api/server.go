@@ -988,6 +988,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/chemistry/embedding", s.requireBearer(s.handleChemistryEmbedding))
 	s.route("/api/chemistry/vibrational", s.requireBearer(s.handleChemistryVibrational))
 	s.route("/api/chemistry/aimd", s.requireBearer(s.handleChemistryAIMD))
+	s.route("/api/chemistry/nmr", s.requireBearer(s.handleChemistryNMR))
 	s.route("/api/chemistry/chem-bio", s.requireBearer(s.handleChemistryChemBio))
 	s.route("/api/chemistry/mlip-screen", s.requireBearer(s.handleChemistryMLIPScreen))
 	s.route("/api/chemistry/harness", s.requireBearer(s.handleChemistryHarness))

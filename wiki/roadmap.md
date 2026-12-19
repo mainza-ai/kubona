@@ -103,8 +103,10 @@ status: living
 > self-consistent DMET with FCI/CCSD impurity, all 11 QEM matrix methods executed
 > (QSE/SQD on an H2 active-space benchmark), bounded parallel/HPC-command worker
 > batch, and a bounded plane-wave Kohn-Sham LDA band-structure solver (95 MCP
-> tools; plane-wave total energy/Ewald explicitly null). No “first-in-history”
-> claim is made until its evidence gates pass. Read this block as an addition to
+> tools; plane-wave total energy/Ewald explicitly null). Subsequent slices add
+> IEF-PCM vibrational/AIMD support, adiabatic TDA/TDHF excited-state AIMD, and
+> GIAO-RHF NMR shielding (96 MCP tools). No “first-in-history” claim is made
+> until its evidence gates pass. Read this block as an addition to
 > the existing phases, not a repeal of [[quantum-advantage-realism]] or the
 > P0–P6 gates below.
 

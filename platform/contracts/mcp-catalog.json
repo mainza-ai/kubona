@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "0aa6099b69f7ba707569c50ca76a202b7ab5542fc38d3f8a23dd7360cf7d553f",
+  "digest": "3b6b1304eef77295c8094f3612820d8162af04ac16fa1c155ae9b8b218e236bc",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3171,6 +3171,33 @@
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded deterministic DraftPlan DAG (<=3 stages, closed actions), plan-hash drift refusal, safety screen, provenance aggregation; zero LLM calls/QPU spend",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_chemistry_nmr",
+      "description": "Bounded GIAO-RHF nuclear magnetic shielding tensors (ppm) for small closed-shell gas-phase molecules (<=4 atoms, <=20 AOs).",
+      "inputSchema": {
+        "properties": {
+          "problem": {
+            "additionalProperties": true,
+            "title": "Problem",
+            "type": "object"
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "title": "run_chemistry_nmrArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded GIAO-RHF nuclear magnetic shielding tensors (ppm) for small closed-shell gas-phase molecules (<=4 atoms, <=20 AOs); CPHF residual checked, no solvent/relativistic claims.",
       "error_codes": [
         "bad_request",
         "unauthorized",

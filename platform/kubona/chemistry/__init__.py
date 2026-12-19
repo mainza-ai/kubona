@@ -57,6 +57,7 @@ from .pbc import PBC_DFT_SCHEMA, run_pbc_dft
 from .plane_wave import PLANE_WAVE_SCHEMA, PlaneWaveError, run_plane_wave_dft
 from .qem_adaptive import evaluate_adaptive_qem_selector
 from .qem_guards import calibrate_power_gate_from_matrix, pre_dispatch_qem_guard
+from .nmr import NMR_SCHEMA, MAX_NMR_ATOMS, MAX_NMR_AO, run_nmr_shielding
 from .qem_matrix import DEFAULT_MATRIX_CONFIG, record_qem_budget, run_qem_matrix
 from .publication import (
     PublicationBundleError,
@@ -153,4 +154,5 @@ __all__ = [
     "MAX_PARALLEL_WORKERS", "MAX_WORKER_BATCH_BYTES", "MAX_WORKER_BATCH_REQUESTS",
     "MAX_WORKER_DIM", "MAX_WORKER_NCAS", "MAX_WORKER_REQUEST_BYTES",
     "ParallelChemistryWorker", "WORKER_ERROR_CODES", "WORKER_SCHEMA",
+    "NMR_SCHEMA", "MAX_NMR_ATOMS", "MAX_NMR_AO", "run_nmr_shielding",
 ]

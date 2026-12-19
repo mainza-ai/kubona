@@ -90,6 +90,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
         "science/run_chemistry_qpe",
         "science/run_chemistry_worker_batch",
         "science/run_chemistry_aimd",
+        "science/run_chemistry_nmr",
         "science/run_chemistry_pbc_dft",
         "science/run_chemistry_plane_wave_dft",
         "science/build_chemistry_publication",

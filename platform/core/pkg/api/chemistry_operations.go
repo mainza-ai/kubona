@@ -67,6 +67,10 @@ func (s *Server) handleChemistryAIMD(w http.ResponseWriter, r *http.Request) {
 	s.chemistryOp(w, r, "chemistry_aimd", []string{"system", "method"})
 }
 
+func (s *Server) handleChemistryNMR(w http.ResponseWriter, r *http.Request) {
+	s.chemistryOp(w, r, "chemistry_nmr", []string{"system", "method"})
+}
+
 func (s *Server) handleChemistryPBCDFT(w http.ResponseWriter, r *http.Request) {
 	s.chemistryOp(w, r, "chemistry_pbc_dft", []string{"system", "method"})
 }
