@@ -57,9 +57,25 @@ func (s *Server) handleChemistryWorkerBatch(w http.ResponseWriter, r *http.Reque
 		WriteAPIError(w, "bad_request", "worker_mode must be local or hpc", nil)
 		return
 	}
+	distributed := false
+	if raw, present := body["distributed_lanczos"]; present && raw != nil {
+		b, okBool := raw.(bool)
+		if !okBool {
+			WriteAPIError(w, "bad_request", "distributed_lanczos must be a boolean", nil)
+			return
+		}
+		distributed = b
+	}
+	if distributed && len(requests) != 1 {
+		WriteAPIError(w, "bad_request", "distributed_lanczos requires exactly one base request", nil)
+		return
+	}
 	spec := map[string]any{
 		"kind": "chemistry_worker_batch", "requests": requests,
 		"max_workers": maxWorkers, "timeout_s": timeoutS, "worker_mode": workerMode,
+	}
+	if distributed {
+		spec["distributed_lanczos"] = true
 	}
 	out, ok := s.chemistryInternalCall(w, r, spec, time.Duration(timeoutS+30)*time.Second)
 	if !ok {

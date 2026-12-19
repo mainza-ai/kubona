@@ -346,6 +346,25 @@ func TestChemistryWorkerBatchRouteValidatesAndForwards(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("bridge batch refusal must 400, got %d: %s", w.Code, w.Body.String())
 	}
+	// Optional distributed matrix-free Lanczos mode forwards the flag and
+	// requires exactly one base request; invalid shapes refuse before dispatch.
+	fake.runJSON = `{"success":true,"kind":"chemistry_worker_batch","distributed":true,"ok":true,"energy_hartree":-1.2,"dim":4}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/worker-batch",
+		`{"requests":[{"schema":"kubona.chemistry.worker/v1","operation":"diagonalize_active_space"}],"max_workers":1,"timeout_s":10,"worker_mode":"local","distributed_lanczos":true}`))
+	if w.Code != http.StatusOK || !strings.Contains(fake.lastSpec, `"distributed_lanczos":true`) {
+		t.Fatalf("distributed worker-batch must forward flag: code=%d body=%s spec=%s", w.Code, w.Body.String(), fake.lastSpec)
+	}
+	for _, body := range []string{
+		`{"requests":[{}],"distributed_lanczos":"yes"}`,
+		`{"requests":[{},{}],"distributed_lanczos":true}`,
+	} {
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/worker-batch", body))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid distributed worker-batch %s must 400, got %d: %s", body, w.Code, w.Body.String())
+		}
+	}
 }
 
 func TestChemistryPlaneWaveRouteValidatesAndForwards(t *testing.T) {

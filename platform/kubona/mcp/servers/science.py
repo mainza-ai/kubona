@@ -852,12 +852,17 @@ def run_chemistry_worker_batch(
     max_workers: int = 2,
     timeout_s: float = 30.0,
     worker_mode: str = "local",
+    distributed_lanczos: bool = False,
 ) -> dict:
-    """Run a bounded parallel batch of active-space diagonalization worker requests (local subprocesses or optional HPC command adapter)."""
+    """Run a bounded parallel batch of active-space diagonalization worker requests (local subprocesses or optional HPC command adapter; optional distributed matrix-free Lanczos over row blocks)."""
     if not isinstance(requests, list) or not requests or len(requests) > 16:
         return {"ok": False, "error_code": "bad_request", "error": "requests must be a list of 1..16 objects"}
     if not all(isinstance(r, dict) for r in requests):
         return {"ok": False, "error_code": "bad_request", "error": "requests entries must be JSON objects"}
+    if not isinstance(distributed_lanczos, bool):
+        return {"ok": False, "error_code": "bad_request", "error": "distributed_lanczos must be a boolean"}
+    if distributed_lanczos and len(requests) != 1:
+        return {"ok": False, "error_code": "bad_request", "error": "distributed_lanczos requires exactly one base request"}
     if isinstance(max_workers, bool):
         return {"ok": False, "error_code": "bad_request", "error": "max_workers must be an integer in [1,8]"}
     try:
@@ -874,10 +879,13 @@ def run_chemistry_worker_batch(
     mode = str(worker_mode or "local").strip().lower()
     if mode not in ("local", "hpc"):
         return {"ok": False, "error_code": "bad_request", "error": "worker_mode must be local or hpc"}
-    return _request("POST", "/api/chemistry/worker-batch", payload={
+    payload: dict[str, Any] = {
         "requests": requests, "max_workers": workers_int,
         "timeout_s": timeout_f, "worker_mode": mode,
-    }, timeout=180)
+    }
+    if distributed_lanczos:
+        payload["distributed_lanczos"] = True
+    return _request("POST", "/api/chemistry/worker-batch", payload=payload, timeout=180)
 
 
 def estimate_chemistry_resources(
@@ -1088,7 +1096,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_worker_batch,
     name="run_chemistry_worker_batch",
-    description="Bounded parallel chemistry diagonalization worker batch (<=16 requests, <=8 workers, local or HPC command adapter).",
+    description="Bounded parallel chemistry diagonalization worker batch (<=16 requests, <=8 workers, local or HPC command adapter; optional distributed matrix-free Lanczos row-block diagonalization).",
 )
 mcp.add_tool(
     run_chemistry_qpe,

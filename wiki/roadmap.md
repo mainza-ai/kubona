@@ -110,7 +110,8 @@ status: living
 > MO-grid orbital view in Chemistry Studio plus gas-phase SA-CASSCF FSSH surface
 > hopping plus opening full-space ADAPT to bounded open-shell sectors
 > plus caller-supplied s-wave nonlocal plane-wave projectors (96 MCP tools).
-> No “first-in-history” claim is made
+> plus bounded distributed matrix-free Lanczos worker diagonalization (96 MCP
+> tools). No “first-in-history” claim is made
 > until its evidence gates pass. Read this block as an addition to
 > the existing phases, not a repeal of [[quantum-advantage-realism]] or the
 > P0–P6 gates below.

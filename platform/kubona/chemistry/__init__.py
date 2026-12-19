@@ -88,9 +88,11 @@ from .replay import (
     replay_result_from_manifest,
 )
 from .worker import (
-    ChemistryWorkerInterface, HpcCommandWorker, LocalChemistryWorker, MAX_PARALLEL_WORKERS,
+    ChemistryWorkerInterface, DistributedChemistryDiagonalizer, HpcCommandWorker,
+    LocalChemistryWorker, MAX_LANCZOS_ITERATIONS, MAX_PARALLEL_WORKERS,
     MAX_WORKER_BATCH_BYTES, MAX_WORKER_BATCH_REQUESTS, MAX_WORKER_DIM, MAX_WORKER_NCAS,
-    MAX_WORKER_REQUEST_BYTES, ParallelChemistryWorker, WORKER_ERROR_CODES, WORKER_SCHEMA,
+    MAX_WORKER_REQUEST_BYTES, ParallelChemistryWorker, WORKER_ERROR_CODES, WORKER_OPERATIONS,
+    WORKER_SCHEMA,
 )
 from .units import (
     ANGSTROM_TO_BOHR,
@@ -153,6 +155,6 @@ __all__ = [
     "ChemistryWorkerInterface", "HpcCommandWorker", "LocalChemistryWorker",
     "MAX_PARALLEL_WORKERS", "MAX_WORKER_BATCH_BYTES", "MAX_WORKER_BATCH_REQUESTS",
     "MAX_WORKER_DIM", "MAX_WORKER_NCAS", "MAX_WORKER_REQUEST_BYTES",
-    "ParallelChemistryWorker", "WORKER_ERROR_CODES", "WORKER_SCHEMA",
+    "DistributedChemistryDiagonalizer", "ParallelChemistryWorker", "WORKER_ERROR_CODES", "WORKER_SCHEMA",
     "NMR_SCHEMA", "MAX_NMR_ATOMS", "MAX_NMR_AO", "run_nmr_shielding",
 ]

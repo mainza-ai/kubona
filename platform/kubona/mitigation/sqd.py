@@ -81,33 +81,37 @@ def _slater_condon_matrix(
     eri: np.ndarray,
     e_core: float,
     n_spatial: int,
+    row_indices: list[int] | None = None,
 ) -> np.ndarray:
-    """Build exact Hermitian Hamiltonian matrix ``H_{IJ} = <D_I | H | D_J>`` in chemist's ERI.
+    """Build exact Slater-Condon Hamiltonian elements in chemist's ERI.
 
-    ``eri`` is the 4-index chemist's notation tensor ``(pq|rs)`` of shape ``(n, n, n, n)``.
+    With ``row_indices=None`` returns the Hermitian square matrix
+    ``H_{IJ} = <D_I | H | D_J>``. With an explicit ``row_indices`` subset,
+    returns the rectangular block ``(len(row_indices), len(dets))`` where each
+    output row is the corresponding determinant row against all determinants.
+    This single implementation is shared by S-CORE/TrimSQD/ExtSQD,
+    QSE/worker requests and distributed matrix-free diagonalization.
     """
     m = len(dets)
-    hmat = np.zeros((m, m), dtype=float)
+    if m == 0:
+        raise ValueError("Slater-Condon builder requires at least one determinant")
 
     def _occ_list(mask: int) -> list[int]:
         return [p for p in range(n_spatial) if (mask >> p) & 1]
 
     def _fermion_sign(mask: int, p: int, q: int) -> float:
-        # Parity of occupied orbitals strictly between min(p,q) and max(p,q)
         lo, hi = (p, q) if p < q else (q, p)
         between = mask & (((1 << hi) - 1) ^ ((1 << (lo + 1)) - 1))
         return -1.0 if (between.bit_count() & 1) else 1.0
 
     def _double_sign(mask: int, p: int, q: int, r: int, s: int) -> float:
-        # Apply annihilation r then s (r < s) and creation p then q (p < q) on mask
-        # Track parity step by step for guaranteed exactness.
         parity = 0
         cur = mask
-        for orb in (s, r):  # annihilate higher first, then lower
+        for orb in (s, r):
             below = cur & ((1 << orb) - 1)
             parity ^= below.bit_count() & 1
             cur ^= 1 << orb
-        for orb in (q, p):  # create higher first, then lower
+        for orb in (q, p):
             below = cur & ((1 << orb) - 1)
             parity ^= below.bit_count() & 1
             cur ^= 1 << orb
@@ -116,92 +120,121 @@ def _slater_condon_matrix(
     occ_a = [_occ_list(a) for a, _ in dets]
     occ_b = [_occ_list(b) for _, b in dets]
 
-    for i in range(m):
-        ai, bi = dets[i]
+    def _diagonal(i: int) -> float:
         oa, ob = occ_a[i], occ_b[i]
-        # Diagonal Slater-Condon energy
         e_diag = float(e_core)
         for p in oa:
             e_diag += float(h1e[p, p])
         for p in ob:
             e_diag += float(h1e[p, p])
-        # Same-spin (alpha-alpha, beta-beta): J - K
         for idx_p, p in enumerate(oa):
             for q in oa[idx_p + 1:]:
                 e_diag += float(eri[p, p, q, q] - eri[p, q, q, p])
         for idx_p, p in enumerate(ob):
             for q in ob[idx_p + 1:]:
                 e_diag += float(eri[p, p, q, q] - eri[p, q, q, p])
-        # Opposite-spin (alpha-beta): J only
         for p in oa:
             for q in ob:
                 e_diag += float(eri[p, p, q, q])
-        hmat[i, i] = e_diag
+        return e_diag
 
-        for j in range(i + 1, m):
-            aj, bj = dets[j]
-            da = ai ^ aj
-            db = bi ^ bj
-            na_diff = da.bit_count()
-            nb_diff = db.bit_count()
-            total_diff = na_diff + nb_diff
-            if total_diff > 4:
-                continue
+    def _pair(i: int, j: int) -> float:
+        """Off-diagonal H_ij for i < j (real Hermitian matrix)."""
+        ai, bi = dets[i]
+        aj, bj = dets[j]
+        oa, ob = occ_a[i], occ_b[i]
+        da = ai ^ aj
+        db = bi ^ bj
+        na_diff = da.bit_count()
+        nb_diff = db.bit_count()
+        if na_diff + nb_diff > 4:
+            return 0.0
+        val = 0.0
+        if na_diff == 2 and nb_diff == 0:
+            p = (da & ai).bit_length() - 1
+            q = (da & aj).bit_length() - 1
+            sgn = _fermion_sign(ai, p, q)
+            elem = float(h1e[p, q])
+            for r in oa:
+                if r != p:
+                    elem += float(eri[p, q, r, r] - eri[p, r, r, q])
+            for r in ob:
+                elem += float(eri[p, q, r, r])
+            val = sgn * elem
+        elif na_diff == 0 and nb_diff == 2:
+            p = (db & bi).bit_length() - 1
+            q = (db & bj).bit_length() - 1
+            sgn = _fermion_sign(bi, p, q)
+            elem = float(h1e[p, q])
+            for r in ob:
+                if r != p:
+                    elem += float(eri[p, q, r, r] - eri[p, r, r, q])
+            for r in oa:
+                elem += float(eri[p, q, r, r])
+            val = sgn * elem
+        elif na_diff == 2 and nb_diff == 2:
+            pa = (da & ai).bit_length() - 1
+            qa = (da & aj).bit_length() - 1
+            pb = (db & bi).bit_length() - 1
+            qb = (db & bj).bit_length() - 1
+            sgn = _fermion_sign(ai, pa, qa) * _fermion_sign(bi, pb, qb)
+            val = sgn * float(eri[pa, qa, pb, qb])
+        elif na_diff == 4 and nb_diff == 0:
+            rem = _occ_list(da & ai)
+            add = _occ_list(da & aj)
+            r, s = rem[0], rem[1]
+            p, q = add[0], add[1]
+            sgn = _double_sign(ai, p, q, r, s)
+            val = sgn * float(eri[r, p, s, q] - eri[r, q, s, p])
+        elif na_diff == 0 and nb_diff == 4:
+            rem = _occ_list(db & bi)
+            add = _occ_list(db & bj)
+            r, s = rem[0], rem[1]
+            p, q = add[0], add[1]
+            sgn = _double_sign(bi, p, q, r, s)
+            val = sgn * float(eri[r, p, s, q] - eri[r, q, s, p])
+        return val
 
-            val = 0.0
-            if na_diff == 2 and nb_diff == 0:
-                # Single alpha excitation: p in ai\aj, q in aj\ai
-                p = (da & ai).bit_length() - 1
-                q = (da & aj).bit_length() - 1
-                sgn = _fermion_sign(ai, p, q)
-                elem = float(h1e[p, q])
-                for r in oa:
-                    if r != p:
-                        elem += float(eri[p, q, r, r] - eri[p, r, r, q])
-                for r in ob:
-                    elem += float(eri[p, q, r, r])
-                val = sgn * elem
-            elif na_diff == 0 and nb_diff == 2:
-                # Single beta excitation
-                p = (db & bi).bit_length() - 1
-                q = (db & bj).bit_length() - 1
-                sgn = _fermion_sign(bi, p, q)
-                elem = float(h1e[p, q])
-                for r in ob:
-                    if r != p:
-                        elem += float(eri[p, q, r, r] - eri[p, r, r, q])
-                for r in oa:
-                    elem += float(eri[p, q, r, r])
-                val = sgn * elem
-            elif na_diff == 2 and nb_diff == 2:
-                # Opposite-spin double excitation
-                pa = (da & ai).bit_length() - 1
-                qa = (da & aj).bit_length() - 1
-                pb = (db & bi).bit_length() - 1
-                qb = (db & bj).bit_length() - 1
-                sgn = _fermion_sign(ai, pa, qa) * _fermion_sign(bi, pb, qb)
-                val = sgn * float(eri[pa, qa, pb, qb])
-            elif na_diff == 4 and nb_diff == 0:
-                # Same-spin alpha double excitation
-                rem = _occ_list(da & ai)
-                add = _occ_list(da & aj)
-                r, s = rem[0], rem[1]
-                p, q = add[0], add[1]
-                sgn = _double_sign(ai, p, q, r, s)
-                val = sgn * float(eri[r, p, s, q] - eri[r, q, s, p])
-            elif na_diff == 0 and nb_diff == 4:
-                # Same-spin beta double excitation
-                rem = _occ_list(db & bi)
-                add = _occ_list(db & bj)
-                r, s = rem[0], rem[1]
-                p, q = add[0], add[1]
-                sgn = _double_sign(bi, p, q, r, s)
-                val = sgn * float(eri[r, p, s, q] - eri[r, q, s, p])
+    if row_indices is None:
+        hmat = np.zeros((m, m), dtype=float)
+        for i in range(m):
+            hmat[i, i] = _diagonal(i)
+            for j in range(i + 1, m):
+                val = _pair(i, j)
+                hmat[i, j] = val
+                hmat[j, i] = val
+        return hmat
+    if not isinstance(row_indices, (list, tuple)) or not row_indices:
+        raise ValueError("row_indices must be a non-empty list/tuple")
+    rows: list[int] = []
+    seen: set[int] = set()
+    for raw in row_indices:
+        if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0 or raw >= m or raw in seen:
+            raise ValueError(f"invalid row_indices entry {raw!r} for determinant dimension {m}")
+        seen.add(raw)
+        rows.append(raw)
+    out = np.zeros((len(rows), m), dtype=float)
+    for ri, i in enumerate(rows):
+        for j in range(m):
+            if j == i:
+                out[ri, j] = _diagonal(i)
+            elif j > i:
+                out[ri, j] = _pair(i, j)
+            else:
+                out[ri, j] = _pair(j, i)
+    return out
 
-            hmat[i, j] = val
-            hmat[j, i] = val
-    return hmat
 
+def slater_condon_rows(
+    dets: list[tuple[int, int]],
+    h1e: np.ndarray,
+    eri: np.ndarray,
+    e_core: float,
+    n_spatial: int,
+    row_indices: list[int],
+) -> np.ndarray:
+    """Return selected Hamiltonian rows against all determinants (one shared implementation)."""
+    return _slater_condon_matrix(dets, h1e, eri, e_core, n_spatial, row_indices=row_indices)
 
 def run_sqd_from_counts(
     counts: dict[str, int],
@@ -381,4 +414,5 @@ __all__ = [
     "recover_spin_sector",
     "run_sqd_from_counts",
     "slater_condon_matrix",
+    "slater_condon_rows",
 ]

@@ -1731,10 +1731,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     result["error"] = "; ".join(str(e) for e in (out.get("errors") or ["publication verification failed"]))
                     result["error_code"] = out.get("error_code") or "invalid_problem"
             elif kind == "chemistry_worker_batch":
-                from kubona.chemistry.worker import HpcCommandWorker, ParallelChemistryWorker
+                from kubona.chemistry.worker import (
+                    DistributedChemistryDiagonalizer, HpcCommandWorker, ParallelChemistryWorker,
+                )
                 worker_mode = str(spec.get("worker_mode") or "local").strip().lower()
                 raw_workers = spec.get("max_workers", 2)
-                if isinstance(raw_workers, bool) or not isinstance(raw_workers, (int, float)) or raw_workers != int(raw_workers):
+                distributed = spec.get("distributed_lanczos", False)
+                if not isinstance(distributed, bool):
+                    result = {"success": False, "kind": "chemistry_worker_batch",
+                              "error": "distributed_lanczos must be a boolean", "error_code": "invalid_problem"}
+                elif isinstance(raw_workers, bool) or not isinstance(raw_workers, (int, float)) or raw_workers != int(raw_workers):
                     result = {"success": False, "kind": "chemistry_worker_batch",
                               "error": "max_workers must be an integer in [1,8]", "error_code": "invalid_problem"}
                 elif worker_mode not in ("local", "hpc"):
@@ -1743,20 +1749,46 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 else:
                     try:
                         factory = None if worker_mode == "local" else (lambda: HpcCommandWorker())
-                        pool = ParallelChemistryWorker(max_workers=int(raw_workers), worker_factory=factory)
-                        batch = pool.submit_batch(
-                            spec.get("requests"), timeout_s=float(spec.get("timeout_s", 30.0)),
-                            max_workers=int(raw_workers),
-                        )
-                        result = {
-                            "success": bool(batch.get("ok")),
-                            "kind": "chemistry_worker_batch",
-                            "worker_mode": worker_mode,
-                            **batch,
-                        }
-                        if not batch.get("ok"):
-                            result["error"] = str(batch.get("error") or "batch refused")
-                            result["error_code"] = str(batch.get("error_code") or "invalid_problem")
+                        if distributed:
+                            reqs = spec.get("requests")
+                            if not isinstance(reqs, list) or len(reqs) != 1 or not isinstance(reqs[0], dict):
+                                result = {"success": False, "kind": "chemistry_worker_batch",
+                                          "error": "distributed_lanczos requires exactly one base diagonalization request",
+                                          "error_code": "invalid_problem", "distributed": True}
+                            else:
+                                diag = DistributedChemistryDiagonalizer(
+                                    max_workers=int(raw_workers), worker_factory=factory,
+                                )
+                                dist_out = diag.diagonalize(
+                                    reqs[0], timeout_s=float(spec.get("timeout_s", 30.0)),
+                                    max_workers=int(raw_workers), max_iterations=spec.get("max_iterations"),
+                                    seed=spec.get("seed", 7),
+                                )
+                                result = {
+                                    "success": bool(dist_out.get("ok")),
+                                    "kind": "chemistry_worker_batch",
+                                    "worker_mode": worker_mode,
+                                    "distributed": True,
+                                    **dist_out,
+                                }
+                                if not dist_out.get("ok"):
+                                    result["error"] = str(dist_out.get("error") or "distributed diagonalization refused")
+                                    result["error_code"] = str(dist_out.get("error_code") or "invalid_problem")
+                        else:
+                            pool = ParallelChemistryWorker(max_workers=int(raw_workers), worker_factory=factory)
+                            batch = pool.submit_batch(
+                                spec.get("requests"), timeout_s=float(spec.get("timeout_s", 30.0)),
+                                max_workers=int(raw_workers),
+                            )
+                            result = {
+                                "success": bool(batch.get("ok")),
+                                "kind": "chemistry_worker_batch",
+                                "worker_mode": worker_mode,
+                                **batch,
+                            }
+                            if not batch.get("ok"):
+                                result["error"] = str(batch.get("error") or "batch refused")
+                                result["error_code"] = str(batch.get("error_code") or "invalid_problem")
                     except Exception as exc:  # noqa: BLE001
                         result = {"success": False, "kind": "chemistry_worker_batch",
                                   "error": f"worker batch refused: {type(exc).__name__}: {exc}",

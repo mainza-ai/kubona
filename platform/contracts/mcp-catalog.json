@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "b29278d8af64894f3039534a9239656df576d65bbf185038acc48c8b4309b206",
+  "digest": "122e9464d8a0543d62041e9732f108a0457c82c660b36937d59e43fdbee27bab",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3360,7 +3360,7 @@
     },
     {
       "name": "run_chemistry_worker_batch",
-      "description": "Bounded parallel chemistry diagonalization worker batch (<=16 requests, <=8 workers, local or HPC command adapter).",
+      "description": "Bounded parallel chemistry diagonalization worker batch (<=16 requests, <=8 workers, local or HPC command adapter; optional distributed matrix-free Lanczos row-block diagonalization).",
       "inputSchema": {
         "properties": {
           "requests": {
@@ -3385,6 +3385,11 @@
             "default": "local",
             "title": "Worker Mode",
             "type": "string"
+          },
+          "distributed_lanczos": {
+            "default": false,
+            "title": "Distributed Lanczos",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3395,7 +3400,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded parallel local/HPC-command chemistry diagonalization worker batch (<=16 requests, <=8 workers, typed per-request results); no QPU spend.",
+      "trust_property": "Bounded chemistry active-space worker batch (<=16 requests, <=8 local subprocess/HPC-command workers, timeout/byte caps) plus optional distributed matrix-free Lanczos row-block diagonalization; fail-closed transport; no hardware claim.",
       "error_codes": [
         "bad_request",
         "unauthorized",

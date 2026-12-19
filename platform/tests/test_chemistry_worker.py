@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from kubona.chemistry import (
+    DistributedChemistryDiagonalizer,
     HpcCommandWorker,
     LocalChemistryWorker,
     MAX_PARALLEL_WORKERS,
@@ -158,3 +159,95 @@ def test_hpc_command_worker_absent_present_and_malformed_fail_closed(monkeypatch
     assert payload["results"][0]["ok"] is True
     assert payload["results"][0]["energy_hartree"] == pytest.approx(eref, abs=1e-8)
     assert os.environ.get("KUBONA_CHEMISTRY_HPC_WORKER_CMD")
+
+
+def test_distributed_lanczos_matches_casci_local_and_remote_adapter(monkeypatch, tmp_path):
+    import json
+    import sys
+    from pathlib import Path
+
+    req, eref = _n2_request()
+    single = LocalChemistryWorker().submit_diagonalization(req, timeout_s=20.0)
+    assert single["ok"] is True
+    diag = DistributedChemistryDiagonalizer(max_workers=2)
+    res = diag.diagonalize(req, timeout_s=20.0, max_workers=2, seed=7)
+    assert res["ok"] is True, res
+    assert res["schema"] == WORKER_SCHEMA
+    assert res["operation"] == "distributed_lanczos_active_space"
+    assert res["energy_hartree"] == pytest.approx(eref, abs=1e-8)
+    assert res["eigenvalues_lowest"] == pytest.approx(single["eigenvalues_lowest"], abs=1e-10)
+    assert res["dim"] == 4 and res["iterations"] == 4 and res["iterations_requested"] == 4
+    assert res["exact_full_spectrum"] is True and res["breakdown"] in (False, True)
+    assert res["row_blocks"] == 2 and res["max_workers"] == 2
+    assert res["matvec_calls"] >= 4 and res["residual_norm"] < 1e-10
+    assert res["transport"] == "local_subprocess_or_hpc_command_adapter"
+    # Direct block-matvec worker request and validation refusals.
+    block = LocalChemistryWorker().submit_diagonalization(
+        {**req, "operation": "block_matvec_active_space",
+         "vector": [1.0, 0.0, 0.0, 0.0], "row_indices": [0, 1]},
+        timeout_s=20.0,
+    )
+    assert block["ok"] is True and block["operation"] == "block_matvec_active_space"
+    assert block["row_indices"] == [0, 1] and len(block["matvec_block"]) == 2
+    block_base = {**req, "operation": "block_matvec_active_space", "vector": [0.0] * 4, "row_indices": [0]}
+    for bad in (
+        {**block_base, "vector": [0.0, 0.0, 0.0]},
+        {**block_base, "row_indices": [0, 0]},
+        {**block_base, "row_indices": [4]},
+        {**block_base, "row_indices": []},
+        {**block_base, "vector": [float("nan")] * 4},
+        {**block_base, "row_indices": [True]},
+    ):
+        out = LocalChemistryWorker().submit_diagonalization(bad, timeout_s=5.0)
+        assert out["ok"] is False and out["error_code"] == "invalid_request", (bad, out)
+    # Distributed refusals: non-converged budget, invalid config, wrong operation.
+    nonconv = diag.diagonalize(req, timeout_s=20.0, max_iterations=1)
+    assert nonconv["ok"] is False and nonconv["error_code"] == "worker_failed"
+    assert "did not converge" in nonconv["error"]
+    assert diag.diagonalize({**req, "operation": "block_matvec_active_space"})["error_code"] == "invalid_request"
+    assert diag.diagonalize(req, max_iterations=99)["error_code"] == "invalid_request"
+    assert diag.diagonalize(req, max_workers=0)["error_code"] == "invalid_request"
+    assert diag.diagonalize(req, seed=True)["error_code"] == "invalid_request"
+    assert diag.diagonalize(req, residual_tolerance=0.0)["error_code"] == "invalid_request"
+    with pytest.raises(ValueError):
+        DistributedChemistryDiagonalizer(max_workers=0)
+
+    # Present HPC command adapter runs the real block-matvec worker protocol.
+    platform_root = Path(__file__).resolve().parents[1]
+    monkeypatch.setenv("PYTHONPATH", str(platform_root))
+    monkeypatch.setenv("KUBONA_CHEMISTRY_HPC_WORKER_CMD", f"{sys.executable} -m kubona.chemistry.worker")
+    hpc = DistributedChemistryDiagonalizer(
+        max_workers=1, worker_factory=lambda: HpcCommandWorker(),
+    ).diagonalize(req, timeout_s=20.0, max_workers=1, seed=7)
+    assert hpc["ok"] is True, hpc
+    assert hpc["energy_hartree"] == pytest.approx(eref, abs=1e-8)
+    assert hpc["exact_full_spectrum"] is True and hpc["row_blocks"] == 1
+    # Absent HPC adapter fails closed.
+    monkeypatch.delenv("KUBONA_CHEMISTRY_HPC_WORKER_CMD", raising=False)
+    missing = DistributedChemistryDiagonalizer(
+        max_workers=1, worker_factory=lambda: HpcCommandWorker(),
+    ).diagonalize(req, timeout_s=10.0)
+    assert missing["ok"] is False and missing["error_code"] == "worker_unavailable"
+
+    # Bridge exposes the distributed mode through the existing worker-batch route.
+    from types import SimpleNamespace
+    bridge_dir = platform_root / "bridge"
+    if str(bridge_dir) not in sys.path:
+        sys.path.insert(0, str(bridge_dir))
+    import server
+    svc = server.QuantumBridgeServicer()
+    resp = svc.RunExperiment(SimpleNamespace(spec_json=json.dumps({
+        "kind": "chemistry_worker_batch", "requests": [req], "max_workers": 1,
+        "timeout_s": 20.0, "worker_mode": "local", "distributed_lanczos": True,
+    }), session_id="distributed-test"), None)
+    payload = json.loads(resp.result_json or "{}")
+    assert resp.ok is True and payload.get("success") is True, payload
+    assert payload.get("distributed") is True and payload.get("worker_mode") == "local"
+    assert payload.get("energy_hartree") == pytest.approx(eref, abs=1e-8)
+    assert payload.get("exact_full_spectrum") is True
+    resp_bad = svc.RunExperiment(SimpleNamespace(spec_json=json.dumps({
+        "kind": "chemistry_worker_batch", "requests": [req, req], "max_workers": 2,
+        "timeout_s": 20.0, "worker_mode": "local", "distributed_lanczos": True,
+    }), session_id="distributed-test"), None)
+    payload_bad = json.loads(resp_bad.result_json or "{}")
+    assert payload_bad.get("success") is False and payload_bad.get("error_code") == "invalid_problem"
