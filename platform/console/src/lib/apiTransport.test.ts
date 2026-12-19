@@ -81,6 +81,22 @@ describe('apiFetch timeouts + 401 broadcast', () => {
     expect(Date.now() - start).toBeLessThan(API_TIMEOUT_MS + 15000);
   }, 60000);
 
+  it('gives manuscript build/verify/signoff/deposit long timeouts so verification cannot abort signoff', async () => {
+    const { apiFetch, API_LONG_TIMEOUT_MS, API_TIMEOUT_MS } = await freshApi();
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    (globalThis as { fetch?: unknown }).fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    try {
+      for (const path of ['build', 'verify', 'signoff', 'deposit']) {
+        await apiFetch(`http://x/api/sessions/s1/manuscripts/m1/${path}`, { method: 'POST' });
+        expect(timeoutSpy).toHaveBeenLastCalledWith(API_LONG_TIMEOUT_MS);
+      }
+      await apiFetch('http://x/api/sessions', { method: 'GET' });
+      expect(timeoutSpy).toHaveBeenLastCalledWith(API_TIMEOUT_MS);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it('does not override a caller-provided abort signal', async () => {
     const { apiFetch } = await freshApi();
     const ctrl = new AbortController();

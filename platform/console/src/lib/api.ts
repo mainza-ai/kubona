@@ -111,7 +111,7 @@ export const API_TIMEOUT_MS = 15000;
 export const API_LONG_TIMEOUT_MS = 240000;
 
 const LONG_TIMEOUT_PATH_RE =
-  /\/api\/(?:v1\/)?(?:chat\/tribunal|tribunal\/resume|lab\/cycle|discovery\/(?:plan|run)|codesign\/rerun|autoresearch\/loops\/[^/]+\/step|sessions\/[^/]+\/(?:hypotheses(?:\/tournament)?|missions\/[^/]+\/step|manuscripts\/[^/]+\/(?:build|verify|reviews)))/;
+  /\/api\/(?:v1\/)?(?:chat\/tribunal|tribunal\/resume|lab\/cycle|discovery\/(?:plan|run)|codesign\/rerun|autoresearch\/loops\/[^/]+\/step|sessions\/[^/]+\/(?:hypotheses(?:\/tournament)?|missions\/[^/]+\/step|manuscripts\/[^/]+\/(?:build|verify|reviews|signoff|deposit)))/;
 
 function defaultTimeoutFor(input: RequestInfo | URL): number {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;

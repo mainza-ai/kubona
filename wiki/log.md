@@ -8418,3 +8418,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Hardened `Workbench.component.test.tsx` hydration-window suppression test with fake `setTimeout`/`clearTimeout` control and explicit timer advance so the initial no-placeholder assertion cannot race a slow/contended browser page. No production behavior or assertions weakened; full Workbench browser file passes 34/34.
 
+## [2026-12-19] verification | manuscript signoff/deposit long-timeout transport fix
+
+- Added manuscript `signoff` and `deposit` to `LONG_TIMEOUT_PATH_RE` (240 s) so signoff, which re-runs citation verification against the live literature resolver, cannot be aborted by the 15 s default transport timeout (previously surfaced as a `signal timed out` alert and no `/signoff` response). Added a `apiTransport` regression test pinning build/verify/signoff/deposit to `API_LONG_TIMEOUT_MS` and ordinary routes to `API_TIMEOUT_MS`.
+
