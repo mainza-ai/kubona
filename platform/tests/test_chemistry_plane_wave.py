@@ -135,13 +135,18 @@ def test_plane_wave_spin_polarized_lsda_matches_analytic_hydrogen_limit(tmp_path
     assert res["magnetization_electrons"] == 1
     assert res["n_occupied_bands_alpha"] == 1 and res["n_occupied_bands_beta"] == 0
     assert "LSDA" in res["xc_functional"] and "spin-polarized" in res["method"]
-    assert res["converged"] is True and res["total_energy_hartree"] is None
+    assert res["converged"] is True
     n_uniform = 1.0 / float(res["volume_bohr3"])
     v_up, v_dn = _lsda_potential(np.asarray([n_uniform]), np.asarray([0.0]))
     # Uniform one-electron density limit: alpha HOMO and beta LUMO are the
-    # respective LSDA effective potentials plus zero kinetic energy (G=0).
-    assert res["homo_hartree"] == pytest.approx(float(v_up[0]), abs=1e-5)
-    assert res["lumo_hartree"] == pytest.approx(float(v_dn[0]), abs=1e-5)
+    # respective LSDA effective potentials plus the local pseudopotential
+    # constant V(G=0) (Gaussian wells have a finite mean potential).
+    volume = float(res["volume_bohr3"])
+    depth = 1e-8
+    sigma = 1.0
+    v0_ps = -depth * (2.0 * math.pi) ** 1.5 * sigma ** 3 / volume
+    assert res["homo_hartree"] == pytest.approx(float(v_up[0]) + v0_ps, abs=1e-5)
+    assert res["lumo_hartree"] == pytest.approx(float(v_dn[0]) + v0_ps, abs=1e-5)
     assert res["band_gap_hartree"] == pytest.approx(float(v_dn[0] - v_up[0]), abs=1e-5)
     assert res["direct_band_gap_hartree"] == pytest.approx(
         0.5 * (2.0 * math.pi / (4.0 / 0.529177210903)) ** 2, abs=1e-5)
@@ -151,6 +156,34 @@ def test_plane_wave_spin_polarized_lsda_matches_analytic_hydrogen_limit(tmp_path
     assert rows[0]["n_occupied_bands"] == 1 and rows[1]["n_occupied_bands"] == 0
     assert rows[0]["homo_hartree"] == pytest.approx(res["homo_hartree"])
     assert rows[1]["lumo_hartree"] == pytest.approx(res["lumo_hartree"])
+    # Neutral one-electron cell: total energy is evaluated exactly in the
+    # uniform-density limit (no kinetic or Hartree G!=0 terms, LSDA XC at
+    # n_alpha=1/V, n_beta=0, plus Ewald ion-ion/background and local V0).
+    from kubona.chemistry.plane_wave import _ewald_ion_energy
+    cell_bohr = [[4.0 / 0.529177210903, 0.0, 0.0], [0.0, 4.0 / 0.529177210903, 0.0], [0.0, 0.0, 4.0 / 0.529177210903]]
+    xc_analytic = float(_lsda_xc_energy_density(np.asarray([n_uniform]), np.asarray([0.0]))[0]) * volume
+    ewald_analytic = float(_ewald_ion_energy(cell_bohr, [[0.0, 0.0, 0.0]], [1.0])["total_hartree"])
+    total_analytic = xc_analytic + ewald_analytic + v0_ps
+    assert res["total_energy_hartree"] == pytest.approx(total_analytic, abs=1e-6)
+    assert res["free_energy_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-12)
+    assert res["total_energy_refusal"] is None
+    terms = res["energy_terms_hartree"]
+    assert terms["kinetic_hartree"] == pytest.approx(0.0, abs=1e-10)
+    assert terms["hartree_hartree"] == pytest.approx(0.0, abs=1e-10)
+    assert terms["xc_hartree"] == pytest.approx(xc_analytic, abs=1e-8)
+    assert terms["local_external_hartree"] == pytest.approx(v0_ps, abs=1e-9)
+    assert terms["ion_ion_ewald_hartree"] == pytest.approx(ewald_analytic, abs=1e-9)
+    assert sum(terms[k] for k in (
+        "kinetic_hartree", "hartree_hartree", "xc_hartree",
+        "local_external_hartree", "ion_ion_ewald_hartree",
+    )) == pytest.approx(terms["total_hartree"], abs=1e-12)
+    assert res["ewald"]["total_ion_charge"] == 1.0
+    from kubona.chemistry.artifacts import ArtifactStore
+    summary_entry = next(e for e in res["artifact_manifest"] if e["kind"] == "payload_plane_wave_summary")
+    summary = ArtifactStore().get_json(summary_entry["sha256"])
+    assert summary["total_energy_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-12)
+    assert summary["energy_terms_hartree"] == res["energy_terms_hartree"]
+    assert summary["ewald"] == res["ewald"]
     # Refusals: bad spin / parity / gaussian missing explicit electrons.
     assert run_plane_wave_dft({**spec, "spin": True})["success"] is False
     assert run_plane_wave_dft({**spec, "spin": 5})["success"] is False
@@ -212,3 +245,103 @@ def test_plane_wave_fermi_dirac_smearing_metal_and_gapped_limits(tmp_path, monke
     # Smearing input validation refuses invalid values.
     for bad in (-0.01, 1.5, True, "not-a-number"):
         assert run_plane_wave_dft({**base, "smearing_hartree": bad})["success"] is False
+
+
+def test_plane_wave_ewald_matches_madelung_alpha_independence_and_translation():
+    pytest.importorskip("numpy")
+    from kubona.chemistry.plane_wave import _ewald_ion_energy
+
+    cell = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    # Point charge +1 in a simple-cubic cell with uniform neutralizing background:
+    # E = -1/2 * 2.837297479... / L (Madelung constant for sc Wigner crystal).
+    single = [_ewald_ion_energy(cell, [[0.0, 0.0, 0.0]], [1.0], alpha=a)["total_hartree"]
+              for a in (1.5, 2.0, 2.5, 3.0)]
+    for value in single:
+        assert value == pytest.approx(-0.5 * 2.837297479, abs=1e-8)
+    # CsCl (+/- pair at cube corner and body center) has Madelung constant
+    # 1.762674773... with nearest-neighbour distance sqrt(3)/2.
+    cscl = [_ewald_ion_energy(cell, [[0.0, 0.0, 0.0], [0.5, 0.5, 0.5]], [1.0, -1.0], alpha=a)["total_hartree"]
+            for a in (1.5, 2.0, 2.5)]
+    expected_cscl = -1.762674773 / (math.sqrt(3.0) / 2.0)
+    for value in cscl:
+        assert value == pytest.approx(expected_cscl, abs=1e-7)
+    # Lattice-vector translation and atom ordering leave the energy unchanged.
+    shifted = _ewald_ion_energy(cell, [[1.0, 0.0, 0.0], [1.5, 0.5, 0.5]], [1.0, -1.0])
+    swapped = _ewald_ion_energy(cell, [[0.5, 0.5, 0.5], [0.0, 0.0, 0.0]], [-1.0, 1.0])
+    assert shifted["total_hartree"] == pytest.approx(expected_cscl, abs=1e-7)
+    assert swapped["total_hartree"] == pytest.approx(expected_cscl, abs=1e-7)
+    assert _ewald_ion_energy(cell, [[0.0, 0.0, 0.0]], [0.0])["total_hartree"] == pytest.approx(0.0, abs=1e-14)
+    # Gradient-scaled cubic cell: energy scales inversely with lattice length.
+    cell2 = [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]]
+    assert _ewald_ion_energy(cell2, [[0.0, 0.0, 0.0]], [1.0])["total_hartree"] == pytest.approx(
+        -0.5 * 2.837297479 / 2.0, abs=1e-8)
+
+
+def test_plane_wave_neutral_total_energy_and_mermin_free_energy(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    # Neutral H2 with short-range Gaussian local pseudopotential (2 ions charge 1, 2 electrons).
+    gauss = {
+        "cell_angstrom": _cell(4.0),
+        "atoms": [
+            {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.0]},
+            {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.25]},
+        ],
+        "kpoints_mesh": [1, 1, 1], "cutoff_hartree": 4.0, "n_electrons": 2,
+        "pseudopotential": {"model": "gaussian", "depth_hartree": 0.5, "sigma_bohr": 0.8},
+        "max_iterations": 40, "mixing": 0.35, "tolerance": 1e-6,
+    }
+    gas = run_plane_wave_dft(gauss)
+    assert gas["success"] is True, gas
+    assert gas["total_energy_hartree"] is not None
+    assert gas["free_energy_hartree"] == pytest.approx(gas["total_energy_hartree"], abs=1e-5)
+    assert gas["total_energy_refusal"] is None
+    terms = gas["energy_terms_hartree"]
+    assert terms["kinetic_hartree"] > 0.0
+    assert terms["hartree_hartree"] > 0.0
+    assert terms["xc_hartree"] < 0.0
+    assert terms["local_external_hartree"] < 0.0
+    assert terms["ion_ion_ewald_hartree"] < 0.0
+    assert sum(terms[k] for k in (
+        "kinetic_hartree", "hartree_hartree", "xc_hartree",
+        "local_external_hartree", "ion_ion_ewald_hartree",
+    )) == pytest.approx(terms["total_hartree"], abs=1e-12)
+    assert gas["ewald"]["total_ion_charge"] == 2.0
+    from kubona.chemistry.artifacts import ArtifactStore
+    summary_entry = next(e for e in gas["artifact_manifest"] if e["kind"] == "payload_plane_wave_summary")
+    summary = ArtifactStore().get_json(summary_entry["sha256"])
+    assert summary["total_energy_hartree"] == pytest.approx(gas["total_energy_hartree"], abs=1e-12)
+    assert summary["free_energy_hartree"] == pytest.approx(gas["free_energy_hartree"], abs=1e-12)
+    assert summary["total_energy_refusal"] is None
+    # Atom-order permutation is a symmetry of the total energy.
+    swapped = run_plane_wave_dft({**gauss, "atoms": list(reversed(gauss["atoms"]))})
+    assert swapped["success"] is True
+    assert swapped["total_energy_hartree"] == pytest.approx(gas["total_energy_hartree"], abs=1e-8)
+    # Empty-core neutral cell also evaluates finite total energy and Ewald ions.
+    empty = {
+        **gauss,
+        "pseudopotential": {"model": "empty_core", "core_radius_bohr_default": 1.0},
+    }
+    ec = run_plane_wave_dft(empty)
+    assert ec["success"] is True, ec
+    assert math.isfinite(ec["total_energy_hartree"])
+    assert ec["energy_terms_hartree"]["ion_ion_ewald_hartree"] == pytest.approx(
+        gas["energy_terms_hartree"]["ion_ion_ewald_hartree"], abs=1e-8)
+    assert ec["total_energy_hartree"] != pytest.approx(gas["total_energy_hartree"], abs=1e-5)
+    # Fermi-Dirac smearing: free energy is Mermin F = E - kBT*S and remains finite on a metal.
+    hot = run_plane_wave_dft({**gauss, "smearing_hartree": 0.1})
+    assert hot["success"] is True, hot
+    assert hot["smearing_method"] == "fermi_dirac"
+    assert hot["electronic_entropy_kb"] > 0.0
+    assert hot["total_energy_hartree"] is not None and hot["free_energy_hartree"] is not None
+    assert hot["free_energy_hartree"] == pytest.approx(
+        hot["total_energy_hartree"] - 0.1 * hot["electronic_entropy_kb"], abs=1e-10)
+    assert hot["free_energy_hartree"] < hot["total_energy_hartree"]
+    assert hot["energy_terms_hartree"]["entropy_kb"] == pytest.approx(hot["electronic_entropy_kb"], abs=1e-12)
+    # Non-neutral cells explicitly refuse total/free energy instead of inventing a background.
+    charged = {**gauss, "n_electrons": 1, "spin": 1}
+    refused = run_plane_wave_dft(charged)
+    assert refused["success"] is True
+    assert refused["total_energy_hartree"] is None and refused["free_energy_hartree"] is None
+    assert refused["energy_terms_hartree"] is None and refused["ewald"] is None
+    assert "neutral cell" in refused["total_energy_refusal"]

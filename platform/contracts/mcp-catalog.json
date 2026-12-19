@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "0f04231da4f6b6b8a381e04c7b98e37641558f030505e08a933e13e269e97fba",
+  "digest": "aafd58357ab8b6f5fc18f7ab2916f527113ae6b93afea3707e4652f355250ced",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3234,7 +3234,7 @@
     },
     {
       "name": "run_chemistry_plane_wave_dft",
-      "description": "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local pseudopotential, optional collinear spin polarization and Fermi-Dirac smearing; no total energy/Ewald or free energy, no hardware claim.",
+      "description": "Bounded plane-wave Kohn-Sham LDA/LSDA solver with local pseudopotential, optional collinear spin polarization, Fermi-Dirac smearing, and neutral-cell Ewald total/free energy; nonlocal projectors/database absent; no hardware claim.",
       "inputSchema": {
         "properties": {
           "spec": {
@@ -3251,7 +3251,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local empty-core/Gaussian pseudopotential, optional collinear spin polarization and Fermi-Dirac smearing; total energy/Ewald/free energy explicitly unavailable; no hardware claim.",
+      "trust_property": "Bounded plane-wave Kohn-Sham LDA/LSDA solver with local empty-core/Gaussian pseudopotential, optional collinear spin polarization, Fermi-Dirac smearing, and neutral-cell periodic Ewald total/free energy; nonlocal projectors/database absent; no hardware claim.",
       "error_codes": [
         "bad_request",
         "unauthorized",

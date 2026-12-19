@@ -1,10 +1,10 @@
-"""Bounded plane-wave Kohn-Sham DFT band-structure lane.
+"""Bounded plane-wave Kohn-Sham DFT solver with periodic Ewald total energy.
 
 Real plane-wave basis Kohn-Sham solver in atomic units on a caller-supplied
 periodic cell, with:
 
   * arbitrary 3x3 lattice vectors (Angstrom input) and fractional atomic
-    positions (atoms capped at 4, cells capped at 4096 FFT points),
+    positions (atoms capped at 4, cells capped at 8192 FFT points),
   * Monkhorst-Pack-centered k-point mesh (product <= 8),
   * local pseudopotentials: Ashcroft empty-core Coulomb (charge Z and core
     radius r_c in Bohr) or short-range Gaussian wells (depth in Hartree, width
@@ -14,13 +14,17 @@ periodic cell, with:
   * self-consistent field iteration with linear density mixing, fixed integer
     occupations or optional Fermi-Dirac smearing (closed-shell or collinear
     spin-polarized LSDA), and indirect/direct band-gap reporting at each
-    k-point (metallic gaps reported as null under fractional occupations).
+    k-point (metallic gaps reported as null under fractional occupations),
+  * for neutral cells (``n_electrons == sum(atom charges)``) the total energy
+    functional is evaluated from kinetic, Hartree, XC, local external and
+    periodic Ewald ion-ion terms, with Mermin free energy
+    ``F = E - k_B T S`` under Fermi-Dirac smearing.
 
-This lane is a real plane-wave band-structure solver, not a total-energy
-code: periodic Ewald/ion-ion energies and pseudopotential core corrections are
-not implemented, so ``total_energy_hartree`` is explicitly ``None`` (never
-fabricated). No plane-wave cutoff convergence extrapolation or hardware/QPU
-claim is made.
+Non-neutral cells keep total/free energy explicitly ``None`` with a
+``total_energy_refusal`` reason instead of inventing an ambiguous jellium
+background convention. Nonlocal pseudopotentials, a curated elemental
+pseudopotential database and plane-wave cutoff extrapolation are not
+implemented; no hardware/QPU claim is made.
 """
 
 from __future__ import annotations
@@ -210,16 +214,126 @@ def _centered_kmesh(mesh: list[int]) -> list[list[float]]:
 
 
 def _pseudo_form_factor(pp: dict[str, Any], atom: dict[str, Any], qnorm: float) -> float:
-    if qnorm <= 1e-12:
-        return 0.0
     if pp["model"] == "empty_core":
         z = float(atom["charge"])
         rc = float(atom["core_radius_bohr"])
+        if qnorm <= 1e-12:
+            # G=0 of the short-range core correction: 4*pi*Z*(1-cos(q r_c))/q^2 -> 2*pi*Z*r_c^2.
+            # The Coulomb -4*pi*Z/q^2 tail is handled by the periodic Ewald convention (G=0 omitted).
+            return float(2.0 * math.pi * z * rc * rc)
         return float(-4.0 * math.pi * z * math.cos(qnorm * rc) / (qnorm * qnorm))
     depth = float(pp["depth_hartree"])
     sigma = float(pp["sigma_bohr"])
     import numpy as np
     return float(-depth * (2.0 * math.pi) ** 1.5 * sigma ** 3 * np.exp(-0.5 * sigma * sigma * qnorm * qnorm))
+
+
+def _ewald_ion_energy(
+    cell_bohr: Any,
+    positions_bohr: Any,
+    charges: Any,
+    *,
+    alpha: float | None = None,
+) -> dict[str, Any]:
+    """Periodic Ewald ion-ion energy (neutralizing background) for arbitrary cells.
+
+    Uses alpha = 3 / V^(1/3) by default with real-space erfc(alpha r) and
+    reciprocal exp(-G^2/(4 alpha^2)) sums truncated at 10^-15 / 10^-14 levels.
+    The neutralizing uniform background of charge -sum(Z) gives the standard
+    alpha-independent Ewald energy for point ions in a periodic cell.
+    """
+    import numpy as np
+    from scipy.special import erfc
+
+    A = np.asarray(cell_bohr, dtype=float)
+    if A.shape != (3, 3) or not np.all(np.isfinite(A)):
+        raise PlaneWaveError("invalid_problem", "Ewald cell must be a finite 3x3 matrix")
+    volume = abs(float(np.linalg.det(A)))
+    if volume <= 1e-12:
+        raise PlaneWaveError("invalid_problem", "Ewald cell volume must be positive")
+    invA = np.linalg.inv(A)
+    raw_pos = np.asarray(positions_bohr, dtype=float)
+    q = np.asarray(charges, dtype=float)
+    if raw_pos.ndim != 2 or raw_pos.shape[1] != 3 or q.ndim != 1 or len(q) != raw_pos.shape[0] or len(q) == 0:
+        raise PlaneWaveError("invalid_problem", "Ewald positions/charges shapes are invalid")
+    if not (np.all(np.isfinite(raw_pos)) and np.all(np.isfinite(q))):
+        raise PlaneWaveError("invalid_problem", "Ewald positions/charges must be finite")
+    # Wrap positions into the primitive cell so image search ranges depend on the cell only.
+    frac = raw_pos @ invA
+    frac = frac - np.floor(frac)
+    pos = frac @ A
+    if alpha is None:
+        alpha = 3.0 / (volume ** (1.0 / 3.0))
+    alpha_f = float(alpha)
+    if not math.isfinite(alpha_f) or alpha_f <= 0.0:
+        raise PlaneWaveError("invalid_problem", "Ewald alpha must be positive and finite")
+    B = 2.0 * math.pi * invA.T
+    invB = np.linalg.inv(B)
+
+    diffs = pos[:, None, :] - pos[None, :, :]
+    dmax = float(np.max(np.sqrt(np.sum(diffs * diffs, axis=2))))
+    rcut = 7.0 / alpha_f
+    rmax = rcut + dmax
+    gcut = 10.5 * alpha_f
+    nmax_real = [int(math.ceil(rmax * float(np.linalg.norm(invA[:, i])))) + 1 for i in range(3)]
+    nmax_recip = [int(math.ceil(gcut * float(np.linalg.norm(invB[:, i])))) + 1 for i in range(3)]
+    if any(n > 48 for n in nmax_real + nmax_recip):
+        raise PlaneWaveError("resource_constraint", f"Ewald image range too large for cell shape: {nmax_real}/{nmax_recip}")
+    real_candidates = (2 * nmax_real[0] + 1) * (2 * nmax_real[1] + 1) * (2 * nmax_real[2] + 1)
+    recip_candidates = (2 * nmax_recip[0] + 1) * (2 * nmax_recip[1] + 1) * (2 * nmax_recip[2] + 1)
+    if real_candidates > 300_000 or recip_candidates > 300_000:
+        raise PlaneWaveError("resource_constraint",
+                             f"Ewald candidate images exceed cap: real={real_candidates}, reciprocal={recip_candidates}")
+
+    def _lattice_grid(nmax: list[int]) -> Any:
+        axes = [np.arange(-n, n + 1, dtype=float) for n in nmax]
+        g0, g1, g2 = np.meshgrid(axes[0], axes[1], axes[2], indexing="ij")
+        return np.stack([g0.reshape(-1), g1.reshape(-1), g2.reshape(-1)], axis=-1)
+
+    R_all = _lattice_grid(nmax_real) @ A
+    R2 = np.sum(R_all * R_all, axis=1)
+    R_vecs = R_all[R2 <= rmax * rmax + 1e-12]
+    if len(R_vecs) == 0:
+        raise PlaneWaveError("numerical_error", "Ewald real-space lattice grid is empty")
+    e_real = 0.0
+    nat = len(q)
+    for i in range(nat):
+        for j in range(nat):
+            disp = pos[i] - pos[j] + R_vecs
+            dist = np.sqrt(np.sum(disp * disp, axis=1))
+            keep = dist > 1e-10
+            if np.any(keep):
+                d = dist[keep]
+                e_real += 0.5 * q[i] * q[j] * float(np.sum(erfc(alpha_f * d) / d))
+    G_all = _lattice_grid(nmax_recip) @ B
+    G2_all = np.sum(G_all * G_all, axis=1)
+    keep_g = (G2_all > 1e-18) & (G2_all <= gcut * gcut)
+    G_vecs = G_all[keep_g]
+    G2 = G2_all[keep_g]
+    if len(G_vecs) == 0:
+        raise PlaneWaveError("numerical_error", "Ewald reciprocal grid is empty")
+    phases = np.exp(1j * (G_vecs @ pos.T))
+    structure = phases @ q
+    e_recip = (2.0 * math.pi / volume) * float(
+        np.sum(np.exp(-G2 / (4.0 * alpha_f * alpha_f)) / G2 * (np.abs(structure) ** 2))
+    )
+    e_self = -alpha_f / math.sqrt(math.pi) * float(np.sum(q * q))
+    z_tot = float(np.sum(q))
+    e_bg = -math.pi * z_tot * z_tot / (2.0 * alpha_f * alpha_f * volume)
+    e_total = e_real + e_recip + e_self + e_bg
+    if not all(math.isfinite(x) for x in (e_real, e_recip, e_self, e_bg, e_total)):
+        raise PlaneWaveError("numerical_error", "Ewald ion-ion energy is not finite")
+    return {
+        "alpha_bohr_inv": alpha_f,
+        "real_space_lattice_vectors": int(len(R_vecs)),
+        "reciprocal_space_vectors": int(len(G_vecs)),
+        "real_space_hartree": float(e_real),
+        "reciprocal_space_hartree": float(e_recip),
+        "self_energy_hartree": float(e_self),
+        "background_energy_hartree": float(e_bg),
+        "total_ion_charge": z_tot,
+        "total_hartree": float(e_total),
+    }
 
 
 def _xc_potential(n_grid: Any) -> Any:
@@ -462,12 +576,19 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         qnorm2 = np.sum(q_cart * q_cart, axis=-1)
         qnorm = np.sqrt(qnorm2)
         # Local pseudopotential Fourier coefficients V_ps(q) (zero-mean q=0).
+        # Local pseudopotential Fourier coefficients V_ps(q) (units Hartree).
+        # For empty-core the Coulomb tail is handled through the Ewald G=0
+        # convention; the short-range core part contributes a finite G=0 term.
+        # Gaussian wells are short-range and contribute their full finite V(0).
         V_ps_q = np.zeros(Ng, dtype=complex)
         pp = cfg["pseudopotential"]
         for atom in cfg["atoms"]:
             tau = np.asarray(atom["cartesian_bohr"], dtype=float)
             for q_idx in np.ndindex(Ng):
                 if q_idx == (0, 0, 0):
+                    form0 = _pseudo_form_factor(pp, atom, 0.0)
+                    if form0 != 0.0:
+                        V_ps_q[0] += form0 / volume
                     continue
                 qn = float(qnorm[q_idx])
                 if qn <= 1e-12:
@@ -620,6 +741,78 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         # Final diagonalization with the converged potential.
         evals_channels, evecs_channels = diagonalize(veff_list)
         occ_channels, mu_channels, entropy_kb = occupations_from(evals_channels)
+
+        # Total energy functional for neutral cells. Non-neutral cells keep
+        # these fields null with an explicit refusal reason rather than
+        # choosing an arbitrary charged-cell background convention.
+        energy_terms: dict[str, float] | None = None
+        ewald_info: dict[str, Any] | None = None
+        total_energy: float | None = None
+        free_energy: float | None = None
+        energy_refusal: str | None = None
+        n_ion_charge = sum(int(a["charge"]) for a in cfg["atoms"])
+        if int(cfg["n_electrons"]) != n_ion_charge:
+            energy_refusal = (
+                f"total energy/Ewald requires a neutral cell (n_electrons={int(cfg['n_electrons'])} "
+                f"!= sum atom charges={n_ion_charge}); band structure is still reported"
+            )
+        else:
+            rho_final_list = density_from(evecs_channels, occ_channels)
+            rho_total_final = rho_final_list[0].copy()
+            for r in rho_final_list[1:]:
+                rho_total_final = rho_total_final + r
+            # Kinetic energy from final occupied orbitals (all fractional bands included).
+            e_kin = 0.0
+            for ci, ch in enumerate(channels):
+                w = float(ch["weight"])
+                for ki, idx in enumerate(bases):
+                    idx_arr = np.asarray(idx, dtype=int)
+                    k_cart = np.asarray(kpts[ki], dtype=float) @ B
+                    kg = G_cart[idx_arr] + k_cart[None, :]
+                    kin_g = 0.5 * np.sum(kg * kg, axis=1)
+                    occs = np.asarray(occ_channels[ci][ki], dtype=float)
+                    evecs_k = evecs_channels[ci][ki]
+                    for band in range(len(occs)):
+                        occ = float(occs[band])
+                        if occ <= 1e-15:
+                            continue
+                        coeffs = evecs_k[:, band]
+                        e_kin += w * occ * float(np.sum((np.abs(coeffs) ** 2) * kin_g)) / float(nk)
+            nq_tot = np.fft.fftn(rho_total_final) / float(Ngrid)
+            vh_q_energy = np.zeros(Ng, dtype=complex)
+            nz_e = qnorm2 > 1e-18
+            vh_q_energy[nz_e] = 4.0 * math.pi * nq_tot[nz_e] / qnorm2[nz_e]
+            e_hartree = 0.5 * volume * float(np.real(np.sum(np.conj(nq_tot) * vh_q_energy)))
+            e_external = volume * float(np.real(np.sum(np.conj(nq_tot) * V_ps_q)))
+            if spin == 0:
+                eps_xc = _lsda_xc_energy_density(rho_total_final * 0.5, rho_total_final * 0.5)
+            else:
+                eps_xc = _lsda_xc_energy_density(rho_final_list[0], rho_final_list[1])
+            e_xc = float(np.sum(eps_xc)) * volume / float(Ngrid)
+            ewald_info = _ewald_ion_energy(
+                cell_b,
+                [atom["cartesian_bohr"] for atom in cfg["atoms"]],
+                [float(atom["charge"]) for atom in cfg["atoms"]],
+            )
+            e_ion_ion = float(ewald_info["total_hartree"])
+            total_energy = float(e_kin + e_hartree + e_xc + e_external + e_ion_ion)
+            if not all(math.isfinite(x) for x in (e_kin, e_hartree, e_xc, e_external, e_ion_ion, total_energy)):
+                raise RuntimeError("plane-wave total energy functional returned a non-finite value")
+            free_energy = (
+                float(total_energy - float(cfg["smearing_hartree"]) * float(entropy_kb))
+                if smearing > 0.0 else float(total_energy)
+            )
+            energy_terms = {
+                "kinetic_hartree": float(e_kin),
+                "hartree_hartree": float(e_hartree),
+                "xc_hartree": float(e_xc),
+                "local_external_hartree": float(e_external),
+                "ion_ion_ewald_hartree": float(e_ion_ion),
+                "entropy_kb": float(entropy_kb),
+                "smearing_kbt_hartree": float(smearing),
+                "total_hartree": float(total_energy),
+                "free_energy_hartree": float(free_energy),
+            }
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "plane_wave_dft",
                 "error": f"plane-wave SCF failed: {type(exc).__name__}: {exc}",
@@ -808,7 +1001,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
             for ci, ch in enumerate(channels)
         } if smearing > 0.0 else {},
         "electronic_entropy_kb": float(entropy_kb),
-        "free_energy_hartree": None,
+        "free_energy_hartree": free_energy,
         "band_gap_hartree": (None if gap is None else float(gap)),
         "band_gap_ev": (None if gap is None else float(gap * PW_HARTREE_TO_EV)),
         "direct_band_gap_hartree": (None if direct_gap is None else float(direct_gap)),
@@ -822,15 +1015,19 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "lumo_hartree": (None if gap is None else float(lumo)),
         "occupied_eigenvalue_mean_hartree": occ_mean,
         "occupied_eigenvalue_sum_hartree": occ_sum,
-        "total_energy_hartree": None,
+        "total_energy_hartree": total_energy,
+        "total_energy_refusal": energy_refusal,
+        "energy_terms_hartree": energy_terms,
+        "ewald": ewald_info,
         "kpoint_bands": kpoint_rows,
         "xc_functional": ("LSDA Slater exchange + PZ81 correlation (spin-polarized)" if int(cfg["spin"]) != 0
                           else "LDA Slater exchange + PZ81 correlation (unpolarized)"),
         "method": (
-            ("Plane-wave Kohn-Sham LSDA band-structure solver (collinear spin-polarized, local pseudopotential, periodic FFT)"
+            ("Plane-wave Kohn-Sham LSDA solver (collinear spin-polarized, local pseudopotential, periodic FFT)"
              if int(cfg["spin"]) != 0 else
-             "Plane-wave Kohn-Sham LDA band-structure solver (local pseudopotential, periodic FFT)")
+             "Plane-wave Kohn-Sham LDA solver (local pseudopotential, periodic FFT)")
             + (" with Fermi-Dirac smearing" if smearing > 0.0 else "")
+            + (" and periodic Ewald total energy" if total_energy is not None else " (band structure; total energy refused for non-neutral cell)")
         ),
         "measured": False,
         "simulated": False,
@@ -838,15 +1035,18 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "claimable": False,
         "evidence_class": "plane_wave_dft_band_structure",
         "limitations": (
-            "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver on <=4 atoms, <=8 k-points, "
-            "<=192 plane waves per k, <=4096 FFT grid points; local empty-core or Gaussian "
-            "pseudopotentials only (no external pseudopotential database), optional collinear spin "
-            "polarization (LSDA) and optional Fermi-Dirac smearing (fractional occupations; metallic "
-            "gaps are null); periodic Hartree + Slater/PZ81 LDA/LSDA XC. Total energy/Ewald ion-ion, "
-            "core corrections and free energy are NOT implemented and are reported as null; no cutoff "
-            "extrapolation or materials-database claim; for spin-polarized systems "
-            "gap_type=spin_channel_minimum marks a global HOMO/LUMO minimum between different spin "
-            "channels while same-spin direct gaps are reported separately; no hardware/QPU claim."
+            "Bounded plane-wave Kohn-Sham LDA/LSDA solver on <=4 atoms, <=8 k-points, "
+            "<=192 plane waves per k, <=8192 FFT grid points; local empty-core or Gaussian "
+            "pseudopotentials only (no nonlocal projectors or external pseudopotential database), "
+            "optional collinear spin polarization (LSDA) and optional Fermi-Dirac smearing "
+            "(fractional occupations; metallic gaps are null). For neutral cells "
+            "(n_electrons == sum atom charges) the total energy sums kinetic, Hartree, "
+            "Slater/PZ81 LDA/LSDA XC, local pseudopotential external and periodic Ewald ion-ion "
+            "terms; free energy is Mermin F=E-kBT*S under smearing. Non-neutral cells report "
+            "total/free energy as null with total_energy_refusal. No cutoff extrapolation, "
+            "materials-database or hardware/QPU claim; for spin-polarized systems "
+            "gap_type=spin_channel_minimum marks a global HOMO/LUMO minimum between different "
+            "spin channels while same-spin direct gaps are reported separately."
         ),
         "error_message": "",
     }
@@ -893,6 +1093,11 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "spin": out["spin"], "n_alpha_electrons": out["n_alpha_electrons"],
                 "n_beta_electrons": out["n_beta_electrons"],
                 "smearing_hartree": out["smearing_hartree"], "metallic": out["metallic"],
+                "total_energy_hartree": out["total_energy_hartree"],
+                "free_energy_hartree": out["free_energy_hartree"],
+                "total_energy_refusal": out["total_energy_refusal"],
+                "energy_terms_hartree": out["energy_terms_hartree"],
+                "ewald": out["ewald"],
             }},
         )
     except Exception as exc:  # noqa: BLE001

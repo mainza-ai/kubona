@@ -801,7 +801,7 @@ def run_chemistry_pbc_dft(problem: dict[str, Any]) -> dict:
 
 
 def run_chemistry_plane_wave_dft(spec: dict[str, Any]) -> dict:
-    """Bounded plane-wave Kohn-Sham LDA band-structure solvent with local pseudopotential (no total energy/Ewald; <=192 plane waves)."""
+    """Bounded plane-wave Kohn-Sham LDA/LSDA solver with local pseudopotential, spin/Fermi-Dirac options, and neutral-cell Ewald total/free energy (<=192 plane waves)."""
     if not isinstance(spec, dict) or not spec:
         return {"ok": False, "error_code": "bad_request", "error": "plane-wave spec must be a non-empty object"}
     return _request("POST", "/api/chemistry/plane-wave-dft", payload=dict(spec), timeout=180)
@@ -1096,7 +1096,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_plane_wave_dft,
     name="run_chemistry_plane_wave_dft",
-    description="Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local pseudopotential, optional collinear spin polarization and Fermi-Dirac smearing; no total energy/Ewald or free energy, no hardware claim.",
+    description="Bounded plane-wave Kohn-Sham LDA/LSDA solver with local pseudopotential, optional collinear spin polarization, Fermi-Dirac smearing, and neutral-cell Ewald total/free energy; nonlocal projectors/database absent; no hardware claim.",
 )
 mcp.add_tool(
     build_chemistry_publication,
