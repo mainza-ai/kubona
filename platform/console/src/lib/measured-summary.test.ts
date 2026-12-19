@@ -131,3 +131,34 @@ describe('measured summary null and fallback branches for new chemistry kinds', 
     expect(sqd).not.toContain('Δ');
   });
 });
+
+
+describe('measured summary legacy-kind branch coverage', () => {
+  it('covers krylov, anchor, claim, mitigation, circuit-cut and PES branches', () => {
+    expect(summarizeJob(job('krylov_solve', {}))).toBeNull();
+    expect(summarizeJob(job('krylov_solve', { ground_state_energy: -1.2 }))).toContain('ground state -1.20000 Ha');
+    expect(summarizeJob(job('classical_anchor', {}))).toBeNull();
+    expect(summarizeJob(job('classical_anchor', { fci_exact_energy: -1.1 }))).toContain('molecule FCI -1.10000 Ha');
+    expect(summarizeJob(job('claim_eval', { passes_chemical_accuracy: true, delta_mha: 0.5 }))).toContain('claim PASSED');
+    expect(summarizeJob(job('claim_eval', { passes_chemical_accuracy: false }))).toContain('claim FAILED');
+    expect(summarizeJob(job('mitigate', {}))).toBeNull();
+    expect(summarizeJob(job('mitigate', { mitigated_value: -0.9, method_used: 'ZNE' }))).toContain('ZNE: mitigated -0.900000');
+    expect(summarizeJob(job('circuit_cut', { fragments: [{}, {}] }))).toContain('cut into 2 fragments');
+    expect(summarizeJob(job('circuit_cut', {}))).toContain('cut into 0 fragments');
+    expect(summarizeJob(job('pes_sweep', { points: [] }))).toBeNull();
+    expect(summarizeJob(job('pes_sweep', { points: [{ fci_energy: -1.1 }, { fci_energy: -1.0, r: 1.5 }] }))).toContain('coarse min');
+    expect(summarizeJob(job('pes_sweep', { points: [{ fci_energy: -3, r: 0.8 }, { fci_energy: -2, r: 1.2 }] }))).toContain('near R=0.8000');
+  });
+
+  it('covers QEC dims/fallback branches and missing measurements', () => {
+    expect(summarizeJob(job('qec_code_eval', { code_family: 'surface', n: 17, k: 1 }))).toContain('QEC surface');
+    expect(summarizeJob(job('qec_code_eval', { code_name: 'bb', n: 72, k: 12, d: 3, d_kind: 'unproved' }))).toContain('d unproved');
+    expect(summarizeJob(job('qec_memory_sim', { n: 3, k: 1, ler: null }))).toBeNull();
+    expect(summarizeJob(job('qec_memory_sim', { code_family: 'surface', ler: 0.01 }))).toContain('QEC memory surface');
+    expect(summarizeJob(job('qec_campaign_b', { n: 3, k: 1, ler: null }))).toBeNull();
+    expect(summarizeJob(job('qec_campaign_b', { code_family: 'surface', ler: 0.01 }))).toContain('QEC campaign B surface');
+    expect(summarizeJob(job('qec_campaign_a', { n: 3, k: 1 }))).toContain('QEC campaign A QEC code');
+    expect(summarizeJob(job('qec_magic_state_search', { gamma: 1.2, verified: false }))).toContain('checked');
+    expect(summarizeJob(job('qec_code_eval', { fom: 1.5, d: 3, d_kind: 'proved' }))).toContain('FOM 1.50');
+  });
+});

@@ -27,6 +27,11 @@ describe('chemistry studio model fail-closed contracts', () => {
     expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), charge: '9' }).ok).toBe(false);
     expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), basis: 'made-up' as ChemistryBasis }).ok).toBe(false);
     expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), geometryFormat: 'smiles', geometryData: 'CCO' }).ok).toBe(true);
+    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), geometryData: 'H 0 0 0' }).ok).toBe(false);
+    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), geometryData: 'x'.repeat(20001) }).ok).toBe(false);
+    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), nelecas: '1' }).ok).toBe(false);
+    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), charge: 'abc' }).ok).toBe(false);
+    expect(buildChemistryProblemDraft({ ...sampleChemistryDraft(), geometryData: '' }).ok).toBe(false);
   });
 
   it('rejects overclaims and decodes provenance/advisory records', () => {
