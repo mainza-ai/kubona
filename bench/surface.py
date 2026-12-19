@@ -39,7 +39,18 @@ import sys
 # Lacuna literature research and Kubona's local Experiment Atoms + Alien
 # Sampler. Profile scoping (`--profile` / `?profile=`) continues to prevent
 # context flooding for focused agent roles.
-SURFACE_BUDGET_BYTES = 28 * 1024
+# 2026-12-18 composition at 37,048 bytes (9 servers / 85 tools, deliberate
+# raise from 28 KB): the approved chemistry program added 16 reviewed chemistry
+# tools (7,931 bytes schema+doc surface) plus the expanded run_experiment kind
+# list. Per-tool leaders: compare_chemistry_cost 716, estimate_chemistry_resources
+# 704, run_qec_chemistry 664, run_sqdrift 609, run_chem_bio_lead 575,
+# run_classical_challenger 549, select_active_space 553, screen_chemistry_safety
+# 513, run_chemistry_qse 512; the rest are <= 435 bytes each. These are the
+# governed chemistry entry points whose arguments/refusal semantics cannot be
+# omitted from the MCP schema without breaking external agent callers; no
+# existing tool description was inflated and the 38 KB ceiling keeps 840 bytes
+# of headroom. Future growth still fails until deliberately justified.
+SURFACE_BUDGET_BYTES = 38 * 1024
 
 
 def _schema(fn) -> dict:

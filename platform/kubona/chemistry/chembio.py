@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .constants import MAX_SMILES_CHARS
-from .problem import ProblemValidationError, canonical_json_bytes, normalize_problem, sha256_hex
+from .problem import ProblemValidationError, normalize_problem, sha256_hex
 from .provenance import attach_provenance
 from .safety import screen_chemistry_request
 
@@ -93,7 +93,9 @@ def _parse_pdb_heavy_atoms(text: str) -> list[dict[str, Any]]:
         chain = line[21:22].strip() or "A"
         res_seq = line[22:26].strip()
         try:
-            x = float(line[30:38]); y = float(line[38:46]); z = float(line[46:54])
+            x = float(line[30:38])
+            y = float(line[38:46])
+            z = float(line[46:54])
         except ValueError:
             continue
         element = line[76:78].strip().upper() if len(line) >= 78 else ""

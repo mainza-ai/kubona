@@ -57,7 +57,7 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
     except ProblemValidationError as exc:
         return {"success": False, "kind": "embedding_offline", "error": str(exc), "error_code": exc.code}
     try:
-        from pyscf import ao2mo, fci, gto, lo, mcscf, scf
+        from pyscf import fci, gto, lo, mcscf, scf
         import numpy as np
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "embedding_offline", "error": f"embedding dependencies unavailable: {exc}", "error_code": "unsupported_method"}

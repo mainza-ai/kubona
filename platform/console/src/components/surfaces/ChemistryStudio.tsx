@@ -2,10 +2,8 @@
 
 import React, { useCallback, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Atom, Beaker, Check, FlaskConical, Play } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
-import { apiFetch, authHeaders } from '@/lib/api';
 import { fetchJob, runExperiment } from '@/domain/research';
 import {
   CHEMISTRY_BASES,
@@ -17,6 +15,7 @@ import {
   formatHartree,
   formatMha,
   parseGeometryPreview,
+  postChemistryJson,
   sampleChemistryDraft,
   type ChemistryBasis,
   type ChemistryDraft,
@@ -28,27 +27,6 @@ type StudioTab = 'problem' | 'active-space' | 'spectrum' | 'export' | 'chem-bio'
 
 function isTerminal(job: Job): boolean {
   return ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(String(job.status));
-}
-
-async function postChemistry(path: string, body: Record<string, unknown>): Promise<{ ok: boolean; payload?: Record<string, unknown>; error?: string }> {
-  try {
-    const res = await apiFetch(path, {
-      method: 'POST', cache: 'no-store',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-    const text = await res.text();
-    let parsed: unknown = {};
-    try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = { error: text }; }
-    const rec = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-    if (!res.ok) {
-      const msg = typeof rec.message === 'string' ? rec.message : typeof rec.error === 'string' ? rec.error : `HTTP ${res.status}`;
-      return { ok: false, error: msg };
-    }
-    return { ok: true, payload: rec };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
 }
 
 export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
@@ -117,7 +95,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     if (!built.ok) { setError(built.error); return; }
     setBusy(label); setError(null); setNotice(null);
     try {
-      const res = await postChemistry(path, { ...built.problem, ...extra });
+      const res = await postChemistryJson(path, { ...built.problem, ...extra });
       if (!res.ok) { setError(res.error || `${label} refused`); return; }
       recordDecoded(kind, res.payload, label);
     } finally {
@@ -128,7 +106,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const runChemBio = useCallback(async () => {
     setBusy('chem-bio'); setError(null); setNotice(null);
     try {
-      const res = await postChemistry('/api/chemistry/chem-bio', {
+      const res = await postChemistryJson('/api/chemistry/chem-bio', {
         structure: proteinPdb, ligand_smiles: ligandSmiles, ligand_name: ligandName,
         contact_cutoff_angstrom: Number(cutoff),
       });

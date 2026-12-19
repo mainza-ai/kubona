@@ -4599,7 +4599,6 @@ def run_repeated_vqe(
         return {"success": False, "error": f"shots {shots!r} outside [128,1000000]"}
     runs: list[dict[str, Any]] = []
     first_atom: str | None = None
-    policy_hash: str | None = None
     for i in range(int(repeats)):
         res = run_vqe(
             molecule, float(bond_distance), int(layers), int(shots),
@@ -4617,7 +4616,6 @@ def run_repeated_vqe(
             return {"success": False, "error": f"repeat {i} failed", "repeat_error": "no classical anchor in repeat result"}
         if i == 0:
             first_atom = res.get("atom") or (str(atom) if atom is not None else None)
-            policy_hash = res.get("active_space_policy_hash")
         runs.append({
             "repeat": i,
             "seed": int(seed) + 101 * i,

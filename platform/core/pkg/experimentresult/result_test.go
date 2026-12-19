@@ -31,7 +31,8 @@ func TestDecodeAcceptsEverySupportedVariant(t *testing.T) {
 		{"lattice_dynamics", map[string]any{"kind": "lattice_dynamics", "times": []map[string]any{{"t": 0.0, "energy": -4.0}, {"t": 0.5, "energy": -3.0}}}},
 		{"thermodynamic_limit", map[string]any{"kind": "thermodynamic_limit", "finite_size": []map[string]any{{"n_sites": 8, "energy": -9.8, "energy_per_site": -1.23}, {"n_sites": 12, "energy": -15.0, "energy_per_site": -1.25}}}},
 		{"hardware_pes", map[string]any{"kind": "hardware_pes", "hardware": true, "hardware_job_id": "vendor-pes", "points": []map[string]any{{"energy": -1.0, "fci_exact_energy": -1.0}, {"energy": -1.1, "fci_exact_energy": -1.1}}}},
-		{"bio_align", map[string]any{"kind": "bio_align", "mode": "align", "claimable": false, "measured": false, "hardware": false, "discovery_claim": false, "evidence_class": "computational_structure_alignment", "experimental_validation": "not_assessed", "hits": []map[string]any{{"target_id": "t1", "tm_score": 0.79, "rmsd": 1.98, "aligned_residues": 139}}, "best": map[string]any{"target_id": "t1"}}},
+		{"spin_chain", map[string]any{"kind": "spin_chain", "energy": -3.1, "energy_exact": -3.2, "limitations": "Finite-size exact statevector evolution."}},
+		{"bio_align", map[string]any{"kind": "bio_align", "mode": "align", "claimable": false, "measured": false, "hardware": false, "discovery_claim": false, "evidence_class": "computational_structure_alignment", "experimental_validation": "not_assessed", "hits": []map[string]any{{"target_id": "t1", "tm_score": 0.79, "rmsd": 1.98, "aligned_residues": 139}}, "best": map[string]any{"target_id": "t1"}, "limitations": []string{"computational alignment only"}}},
 	}
 	for _, tc := range cases {
 		tc.body["result_version"] = Version
@@ -39,6 +40,36 @@ func TestDecodeAcceptsEverySupportedVariant(t *testing.T) {
 		raw, _ := json.Marshal(tc.body)
 		if _, err := Decode(tc.jobType, raw); err != nil {
 			t.Fatalf("%s/%s: %v", tc.jobType, tc.body["kind"], err)
+		}
+	}
+}
+
+func TestLimitationsAcceptsStringAndListButRejectsOtherTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{"string", `"one limitation"`, []string{"one limitation"}},
+		{"list", `["one","two"]`, []string{"one", "two"}},
+	} {
+		var got Limitations
+		if err := json.Unmarshal([]byte(tc.raw), &got); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s: got %v want %v", tc.name, got, tc.want)
+			}
+		}
+	}
+	for _, raw := range []string{`{"text":"bad"}`, `12`, `true`} {
+		var got Limitations
+		if err := json.Unmarshal([]byte(raw), &got); err == nil {
+			t.Fatalf("bad limitations %s must be refused", raw)
 		}
 	}
 }

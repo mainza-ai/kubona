@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from kubona.chemistry import CLASSICAL_METHODS, run_classical_challenger
+from kubona.chemistry import run_classical_challenger
 
 
 def _h2_spec(**extra):

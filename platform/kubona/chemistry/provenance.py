@@ -10,7 +10,6 @@ from .problem import (
     PROBLEM_SCHEMA_VERSION,
     active_space_policy,
     active_space_policy_hash,
-    build_environment_manifest,
     canonical_json_bytes,
     environment_hash,
     normalize_problem,

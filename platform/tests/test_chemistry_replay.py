@@ -11,8 +11,7 @@ BRIDGE = Path(__file__).resolve().parents[1] / "bridge"
 if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
 
-from kubona.chemistry import (
-    ArtifactError,
+from kubona.chemistry import (  # noqa: E402
     ArtifactStore,
     ReplayError,
     assert_replay_matches,

@@ -1,3 +1,5 @@
+import { apiFetch, authHeaders } from '@/lib/api';
+
 // Chemistry Studio pure model/decoder helpers. Fail-closed: advisory results
 // can never render as claimable quantum/hardware claims, and missing
 // provenance/hashes suppress a "verified" presentation instead of inventing one.
@@ -219,4 +221,29 @@ export function parseGeometryPreview(draft: ChemistryDraft): { points: GeometryP
     if ([x, y, z].every(Number.isFinite)) points.push({ symbol: toks[0], x, y, z });
   }
   return { points, note: points.length ? `${points.length} atoms parsed from atom string.` : 'Atom geometry has no valid coordinate entries.' };
+}
+
+/** Bounded chemistry POST helper (same-origin/API_BASE via apiFetch). */
+export async function postChemistryJson(
+  path: string,
+  body: Record<string, unknown>,
+): Promise<{ ok: boolean; payload?: Record<string, unknown>; error?: string }> {
+  try {
+    const res = await apiFetch(path, {
+      method: 'POST', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    let parsed: unknown = {};
+    try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = { error: text }; }
+    const rec = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    if (!res.ok) {
+      const msg = typeof rec.message === 'string' ? rec.message : typeof rec.error === 'string' ? rec.error : `HTTP ${res.status}`;
+      return { ok: false, error: msg };
+    }
+    return { ok: true, payload: rec };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }

@@ -128,4 +128,8 @@ __all__ = [
     "build_pyscf_mf", "dump_json_export", "export_fcidump",
     "export_qcschema_projection", "validate_fcidump_roundtrip",
     "NAMED_MOLECULES", "atom_from_geometry", "atom_from_problem", "named_geometry_atom",
+    "run_vibrational_analysis", "run_fragment_embedding",
+    "import_fcidump_content", "import_qcschema_projection",
+    "ChemistryWorkerInterface", "LocalChemistryWorker", "MAX_WORKER_DIM", "MAX_WORKER_NCAS",
+    "MAX_WORKER_REQUEST_BYTES", "WORKER_ERROR_CODES", "WORKER_SCHEMA",
 ]

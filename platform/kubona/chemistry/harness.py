@@ -14,13 +14,10 @@ DAG executes it with the closed runners below.
 from __future__ import annotations
 
 import copy
-import json
-import math
-from typing import Any, Callable
+from typing import Any
 
 from .active_space import run_active_space_selection
-from .artifacts import ArtifactError, ArtifactStore
-from .benchmark_registry import run_registry
+from .artifacts import ArtifactStore
 from .challenger import run_classical_challenger
 from .consistency import check_active_space_consistency
 from .cost import break_even_gate_v2
@@ -28,8 +25,6 @@ from .periodic import run_periodic_band_gap
 from .problem import (
     ProblemValidationError,
     canonical_json_bytes,
-    normalize_problem,
-    require_supported_problem,
     sha256_hex,
 )
 from .qse import run_active_space_qse

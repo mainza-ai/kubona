@@ -35,9 +35,7 @@ import { CopilotDrawer } from '@/components/CopilotDrawer';
 import { CommandDock } from '@/components/shell/CommandDock';
 import { useCopilotChat } from '@/domain/useCopilotChat';
 import { useNotificationsProjection } from '@/domain/useNotificationsProjection';
-import { AboutLabModal } from '@/components/AboutLabModal';
 import { CommandPalette } from '@/components/CommandPalette';
-import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { NewCampaignModal } from '@/components/modals/NewCampaignModal';
 import { ModeRail, type ShellMode } from '@/components/shell/ModeRail';
@@ -56,7 +54,6 @@ import type { CanvasWidgetSpec, CanvasWidgetKind } from '@/components/sovereign/
 import { CodeBlock, CompareMatrix } from '@/components/workbench/Workbench';
 import { StatusStrip } from '@/components/shell/StatusStrip';
 import { BannerStack, describeCreateFailure } from '@/components/shell/Banners';
-import { KeyHint } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Overlays';
 import { CampaignHeader } from '@/components/shell/CampaignHeader';
 import { runViewTransition } from '@/lib/appearance';
@@ -92,6 +89,8 @@ const WidgetStage = dynamic(() => import('@/components/sovereign/WidgetStage').t
 const BioAlignStudio = dynamic(() => import('@/components/surfaces/BioAlignStudio').then((mod) => ({ default: mod.BioAlignStudio })), { ssr: false, loading: () => <SurfaceLoading label="BioAlign studio" /> });
 const ChemistryStudio = dynamic(() => import('@/components/surfaces/ChemistryStudio').then((mod) => ({ default: mod.ChemistryStudio })), { ssr: false, loading: () => <SurfaceLoading label="chemistry studio" /> });
 const Workbench = React.lazy(() => import('@/components/workbench/Workbench').then((mod) => ({ default: mod.Workbench })));
+const AboutLabModal = dynamic(() => import('@/components/AboutLabModal').then((mod) => ({ default: mod.AboutLabModal })), { ssr: false, loading: () => null });
+const KeyboardShortcutsModal = dynamic(() => import('@/components/KeyboardShortcutsModal').then((mod) => ({ default: mod.KeyboardShortcutsModal })), { ssr: false, loading: () => null });
 
 export default function Home() {
   const [access, setAccess] = useState<AccessState | null>(null);
@@ -866,15 +865,13 @@ export default function Home() {
     setIsExperimentLabOpen((prev) => (mode === 'toggle' ? !prev : mode === 'open'));
   }, []);
 
-  const activeMode: ShellMode = surface === 'bio'
-    ? 'bio'
-    : surface === 'chemistry'
-      ? 'chemistry'
-      : surface === 'proofs' || surface === 'manifold'
-        ? 'evidence'
-        : surface === 'mesh' || surface === 'recorder' || surface === 'fleet'
-          ? (surface === 'mesh' && meshTab === 'settings' ? 'settings' : 'operations')
-          : 'workbench';
+  const activeMode: ShellMode = surface === 'bio' || surface === 'chemistry'
+    ? surface
+    : surface === 'proofs' || surface === 'manifold'
+      ? 'evidence'
+      : surface === 'mesh' || surface === 'recorder' || surface === 'fleet'
+        ? (surface === 'mesh' && meshTab === 'settings' ? 'settings' : 'operations')
+        : 'workbench';
 
   const handleSelectMode = useCallback((mode: ShellMode) => {
     const applyMode = () => {
@@ -884,13 +881,8 @@ export default function Home() {
         setMoleculeObjectViewOpen(false);
         return;
       }
-      if (mode === 'bio') {
-        setSurface('bio');
-        setMoleculeObjectViewOpen(false);
-        return;
-      }
-      if (mode === 'chemistry') {
-        setSurface('chemistry');
+      if (mode === 'bio' || mode === 'chemistry') {
+        setSurface(mode);
         setIsExperimentLabOpen(false);
         setMoleculeObjectViewOpen(false);
         return;
@@ -1460,7 +1452,7 @@ export default function Home() {
       <AttentionProvider>
       <NotificationAttentionBridge notifications={notificationInbox.notifications} quiet={notificationInbox.prefs.quiet} />
       {/* Modals & Dialogs */}
-      <AboutLabModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+      {isAboutOpen && <AboutLabModal isOpen onClose={() => setIsAboutOpen(false)} />}
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
@@ -1481,10 +1473,12 @@ export default function Home() {
           setTimeout(() => workbenchRef.current?.focusObject(id), 0);
         }}
       />
-      <KeyboardShortcutsModal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-      />
+      {isShortcutsOpen && (
+        <KeyboardShortcutsModal
+          isOpen
+          onClose={() => setIsShortcutsOpen(false)}
+        />
+      )}
       <ConfirmDialog
         open={isAbortOpen}
         title="Emergency abort"
@@ -2129,7 +2123,7 @@ export default function Home() {
                     <h2 className="text-label font-code uppercase tracking-wider text-text truncate">
                       Experiment &amp; Discovery Lab
                     </h2>
-                    <KeyHint>{SHORTCUTS.experimentLab}</KeyHint>
+                    <kbd className="k-key-hint">{SHORTCUTS.experimentLab}</kbd>
                   </div>
                   <button
                     type="button"

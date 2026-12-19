@@ -15,10 +15,8 @@ from .geometry import atom_from_problem
 from .problem import (
     ProblemValidationError,
     active_space_policy_hash,
-    normalize_problem,
     require_supported_problem,
 )
-from .provenance import attach_provenance
 
 
 def _choose_nelecas(nelec: int, spin: int, ncas: int, requested: int | None) -> int:
@@ -54,7 +52,6 @@ def _frontier_candidate(
     import numpy as np
 
     energies = [float(x) for x in np.asarray(mf.mo_energy, dtype=float).reshape(-1)]
-    n_occ_total = int((nelec + spin) // 2) if spin == 0 else int((nelec + spin) // 2)
     # For restricted orbitals, occupied count is nelec//2; clamp to [0, norb].
     n_occ_orb = max(0, min(norb, int(nelec + spin) // 2 if spin == 0 else int((nelec + spin) // 2)))
     # If odd/ROHF, keep nelecas//2 occupied spatial orbitals as a bounded choice.

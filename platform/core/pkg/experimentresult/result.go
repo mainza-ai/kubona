@@ -28,6 +28,33 @@ type Receipt struct {
 	SignatureDomain string `json:"signature_domain,omitempty"`
 }
 
+// Limitations accepts both shapes emitted by the bridge: the legacy free-text
+// limitation string (most result kinds) and the newer list of limitations
+// (BioAlign). It fails closed on any other JSON type.
+type Limitations []string
+
+func (l *Limitations) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*l = nil
+		return nil
+	}
+	var single string
+	if err := json.Unmarshal(data, &single); err == nil {
+		*l = []string{single}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(data, &list); err != nil {
+		return fmt.Errorf("limitations must be a string or an array of strings")
+	}
+	*l = list
+	return nil
+}
+
+func (l Limitations) MarshalJSON() ([]byte, error) {
+	return json.Marshal([]string(l))
+}
+
 // Result is the shared envelope. Numeric pointers preserve the difference
 // between "absent" and a measured zero.
 type Result struct {
@@ -90,7 +117,7 @@ type Result struct {
 	ExperimentalValidation      string            `json:"experimental_validation,omitempty"`
 	EpistemicNote               string            `json:"epistemic_note,omitempty"`
 	InputSHA256                 string            `json:"input_sha256,omitempty"`
-	Limitations                 []string          `json:"limitations,omitempty"`
+	Limitations                 Limitations       `json:"limitations,omitempty"`
 	DiscoveryClaim              *bool             `json:"discovery_claim,omitempty"`
 	ProvenanceSchema            string            `json:"provenance_schema,omitempty"`
 	ProblemSchema               string            `json:"problem_schema,omitempty"`

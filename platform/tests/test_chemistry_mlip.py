@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from kubona.chemistry import (
-    canonical_graph_hash,
     fit_and_predict_chem_mlip,
     predict_with_optional_external_worker,
     run_active_learning_loop,
@@ -107,7 +106,6 @@ def test_active_learning_loop_anchors_and_refuses_leakage():
 
 
 def test_external_mlip_worker_present_is_bounded_and_stays_advisory(monkeypatch, tmp_path):
-    import json
     import sys
     script = tmp_path / "mlip_worker.py"
     worker_source = (

@@ -52,7 +52,7 @@ def search_chemistry_grounding(query: str, *, limit: int = 5) -> dict[str, Any]:
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1 or limit > 20:
         return {"ok": False, "error_code": "invalid_problem", "error": "limit must be 1..20"}
     try:
-        from kubona.literature.lacuna import LacunaDisabledError, LacunaSidecarClient
+        from kubona.literature.lacuna import LacunaSidecarClient
 
         client = LacunaSidecarClient()
         raw = client.search_lacuna(str(query or "").strip() or "quantum chemistry", search_type="paper", limit=limit)

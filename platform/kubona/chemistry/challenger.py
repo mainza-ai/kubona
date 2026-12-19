@@ -12,11 +12,9 @@ import math
 import time
 from typing import Any
 
-from .constants import BASIS_ALLOWLIST_V1
 from .geometry import atom_from_problem
 from .problem import (
     ProblemValidationError,
-    active_space_policy_hash,
     require_supported_problem,
 )
 from .provenance import attach_provenance

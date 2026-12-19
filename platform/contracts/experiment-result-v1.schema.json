@@ -56,7 +56,7 @@
     "best": { "type": "object" },
     "hit_count_total": { "type": "integer", "minimum": 1 },
     "top_k": { "type": "integer", "minimum": 1, "maximum": 50 },
-    "limitations": { "type": "array", "items": { "type": "string" } },
+    "limitations": { "oneOf": [ { "type": "string" }, { "type": "array", "items": { "type": "string" } } ] },
     "methods": { "type": "array", "items": { "type": "object" } },
     "succeeded_methods": { "type": "array", "items": { "type": "string" } },
     "primary_method": { "type": "string" },

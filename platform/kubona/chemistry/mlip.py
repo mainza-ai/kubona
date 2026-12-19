@@ -11,7 +11,6 @@ absent or malformed.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -247,7 +246,6 @@ def run_active_learning_loop(
     history: list[dict[str, Any]] = []
     queried: list[dict[str, Any]] = []
     model_registry: list[dict[str, Any]] = []
-    rng = np.random.default_rng(int(seed))
     remaining = list(pool)
     try:
         for step in range(int(query_budget)):

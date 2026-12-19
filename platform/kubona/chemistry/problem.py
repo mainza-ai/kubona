@@ -16,7 +16,6 @@ import re
 from typing import Any
 
 from .constants import (
-    ACTIVE_SPACE_QUBIT_CAP,
     BASIS_ALLOWLIST_V1,
     CHEMISTRY_ERROR_CODES,
     MAX_ATOM_STRING_CHARS,

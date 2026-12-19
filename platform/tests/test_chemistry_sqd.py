@@ -38,7 +38,10 @@ def test_offline_sqd_n2_reaches_active_space_casci_within_chemical_accuracy(tmp_
     res2 = run_offline_sqd(_n2_problem(), shots=512, max_iterations=50, sqd_iterations=3)
     assert res2["success"] is True
     assert res2["counts"] == res["counts"]
-    assert res2["energy"] == res["energy"]
+    # Same sampled determinant counts and numerical energy within the replay
+    # contract tolerance (1e-9 Ha); bitwise equality across BLAS threads is not
+    # guaranteed for eigensolver reductions.
+    assert res2["energy"] == pytest.approx(res["energy"], abs=1e-9)
     assert res2["energy_exact"] == res["energy_exact"]
     assert res["delta_mha"] <= 1.6
     assert res["chemical_accuracy"] is True

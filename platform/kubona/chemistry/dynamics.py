@@ -108,7 +108,7 @@ def run_vibrational_analysis(spec: dict[str, Any], *, displacement_angstrom: flo
                 "error": "displacement_angstrom must be in [1e-4, 0.1]", "error_code": "invalid_problem"}
     try:
         import numpy as np
-        from pyscf import gto, grad, scf
+        from pyscf import gto
 
         mol0 = gto.M(atom=atom, basis=basis, charge=charge, spin=spin, verbose=0)
         symbols = [str(mol0.atom_pure_symbol(i)) for i in range(mol0.natm)]

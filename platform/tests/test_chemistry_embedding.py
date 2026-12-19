@@ -42,7 +42,9 @@ def test_fragment_embedding_compares_to_canonical_and_full_fci(tmp_path, monkeyp
     # Deterministic repeat.
     res2 = run_fragment_embedding(_water())
     assert res2["selected_orbitals"] == res["selected_orbitals"]
-    assert res2["fragment_energy_hartree"] == res["fragment_energy_hartree"]
+    # BLAS reductions can differ in the last few ulps across thread schedules;
+    # the replay harness contract is 1e-9 Ha (not bitwise float equality).
+    assert res2["fragment_energy_hartree"] == pytest.approx(res["fragment_energy_hartree"], abs=1e-9)
 
 
 def test_fragment_embedding_pcm_and_refusals(tmp_path, monkeypatch):

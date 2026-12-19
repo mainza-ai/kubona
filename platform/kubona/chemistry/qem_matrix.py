@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .artifacts import ArtifactError, ArtifactStore
+from .artifacts import ArtifactStore
 from .problem import canonical_json_bytes, sha256_hex
 
 

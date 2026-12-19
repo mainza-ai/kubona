@@ -21,7 +21,6 @@ subspace and the active-space model, never hardware claims.
 from __future__ import annotations
 
 import itertools
-import math
 from typing import Any
 
 import numpy as np
@@ -186,11 +185,9 @@ def run_sqd_frontier(
     for it in range(max(1, n_iter)):
         if meth == "ext":
             # First-order coupling score of connected external determinants to current CI vector.
+            from kubona.mitigation.sqd import slater_condon_matrix
             existing = set(current_dets)
             scores: dict[tuple[int, int], float] = {}
-            from kubona.mitigation.sqd import slater_condon_matrix
-            # Precompute H among existing once.
-            h_cur = slater_condon_matrix(current_dets, h1e, eri, float(e_core), n_spatial)
             for det_i, coeff in zip(current_dets, current_c):
                 if abs(float(coeff)) < 1e-12:
                     continue
@@ -210,7 +207,9 @@ def run_sqd_frontier(
                 # Try base pool fill for deterministic completion.
                 for d, _ in pool_items:
                     if d not in existing and room > 0:
-                        added.append(d); existing.add(d); room -= 1
+                        added.append(d)
+                        existing.add(d)
+                        room -= 1
                         if room == 0:
                             break
             if not added:
@@ -234,7 +233,8 @@ def run_sqd_frontier(
             seen = set(pool_order)
             for d, _ in pool_items:
                 if d not in seen:
-                    pool_order.append(d); seen.add(d)
+                    pool_order.append(d)
+                    seen.add(d)
                 if len(pool_order) >= max_dim * 2:
                     break
             pool_h = slater_condon_matrix(pool_order, h1e, eri, float(e_core), n_spatial)

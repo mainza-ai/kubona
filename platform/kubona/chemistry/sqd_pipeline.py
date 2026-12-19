@@ -18,9 +18,9 @@ import math
 import time
 from typing import Any
 
-from .constants import ACTIVE_SPACE_QUBIT_CAP, BASIS_ALLOWLIST_V1
+from .constants import ACTIVE_SPACE_QUBIT_CAP
 from .geometry import atom_from_problem
-from .problem import ProblemValidationError, normalize_problem, require_supported_problem
+from .problem import ProblemValidationError, require_supported_problem
 from .provenance import attach_provenance
 
 

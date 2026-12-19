@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 
 from .geometry import atom_from_problem
-from .problem import ProblemValidationError, normalize_problem, require_supported_problem
+from .problem import ProblemValidationError, require_supported_problem
 from .provenance import attach_provenance
 
 
@@ -70,8 +70,6 @@ def _apply_excitation(state: int, ann: tuple[int, ...], cre: tuple[int, ...], ns
 
 def _operator_generators(ncas: int, spin: int, max_operators: int) -> list[dict[str, Any]]:
     """Deterministic spin-conserving excitation generators in combined indexing."""
-    nspin = 2 * ncas
-    n_alpha = (int(spin) + 0) // 2  # caller supplies exact sector; generators stay sector-agnostic
     ops: list[dict[str, Any]] = [{"label": "identity", "ann": (), "cre": (),
                                   "order": 0, "kind": "identity"}]
     singles: list[dict[str, Any]] = []
