@@ -20,7 +20,7 @@ import math
 from typing import Any
 
 from .challenger import resolve_solvent
-from .constants import BASIS_ALLOWLIST_V1
+from .constants import MOLECULAR_BASIS_ALLOWLIST_V1
 from .geometry import atom_from_problem
 from .problem import ProblemValidationError, require_supported_problem
 from .provenance import attach_provenance
@@ -31,7 +31,11 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
     if not isinstance(spec, dict):
         return {"success": False, "kind": "embedding_offline", "error": "embedding spec must be a JSON object", "error_code": "invalid_problem"}
     scheme_req = str(spec.get("embedding_scheme") or spec.get("scheme") or "").strip().lower()
-    if scheme_req in ("dmet", "dmet_oneshot", "dmet_fci", "dmet_oneshot_fci", "dmet_oneshot_fci_v1"):
+    if scheme_req in (
+        "dmet", "dmet_oneshot", "dmet_fci", "dmet_oneshot_fci", "dmet_oneshot_fci_v1",
+        "dmet_oneshot_ccsd", "dmet_self_consistent", "dmet_self_consistent_fci",
+        "dmet_self_consistent_ccsd", "dmet_sc", "dmet_sc_fci", "dmet_sc_ccsd",
+    ):
         from .dmet import run_dmet_embedding
         return run_dmet_embedding(spec, store=store)
     if scheme_req and scheme_req not in (
@@ -49,7 +53,7 @@ def run_fragment_embedding(spec: dict[str, Any], *, store: Any | None = None) ->
     try:
         norm = require_supported_problem(spec)
         basis = norm["method"]["basis"]
-        if basis not in BASIS_ALLOWLIST_V1:
+        if basis not in MOLECULAR_BASIS_ALLOWLIST_V1:
             raise ProblemValidationError("unsupported_basis", f"basis {basis!r} not allowlisted")
         charge = int(norm["system"]["charge"])
         spin = int(norm["system"]["spin"])

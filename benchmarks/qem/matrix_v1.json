@@ -1,6 +1,6 @@
 {
   "schema": "kubona.chemistry.qem_matrix_config/v1",
-  "description": "Fixed offline no-spend QEM matrix: real NONE/ZNE density-matrix executions, real readout-bitflip Aer M3/PEA/PEC, and real Aer noisy-simulation CDR/VNCDR/VD/EV on bounded circuits; QSE/SQD are energy benchmarks tracked in their executable chemistry lanes and remain estimate_only_not_executed here. Never claimed as measured hardware results.",
+  "description": "Fixed offline no-spend QEM matrix: real NONE/ZNE/M3/CDR/VNCDR/VD/EV/PEA/PEC executions on bounded single-qubit circuits plus real QSE/SQD chemistry-benchmark executions on H2 active-space STO-3G (QSE noisy QWC expectations; SQD noisy bitstring counts + S-CORE). All rows are offline simulations, never measured hardware results.",
   "shots": 4096,
   "scales": [
     1,
@@ -42,10 +42,19 @@
     "VD",
     "EV",
     "PEA",
-    "PEC"
-  ],
-  "estimated_methods": [
+    "PEC",
     "QSE",
     "SQD"
-  ]
+  ],
+  "estimated_methods": [],
+  "chemistry_benchmark": {
+    "id": "h2_active_space_sto3g",
+    "label": "H2(STO-3G) active-space (2 electrons, 2 orbitals) ground energy",
+    "molecule": "H2",
+    "bond_distance_angstrom": 0.7414,
+    "basis": "sto-3g",
+    "ncas": 2,
+    "nelecas": 2,
+    "theta": -0.22354
+  }
 }

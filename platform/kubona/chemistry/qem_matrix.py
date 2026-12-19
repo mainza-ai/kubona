@@ -2,14 +2,16 @@
 
 Executes real, reproducible noisy simulations on bounded circuits for
 ``NONE`` (raw) and ``ZNE`` via ``kubona.mitigation.run_zne`` using the
-trace-preserving density-matrix depolarizing backend, and real readout-bitflip
-``M3`` calibration/mitigation via Qiskit Aer + ``readout_m3``. For the wider
-method matrix (CDR/VNCDR/VD/EV/PEA/PEC/QSE/SQD) it records pre-dispatch
-``assess_statistical_power`` estimates explicitly labeled ``estimate_only``
-and marked not-executed in this offline slice; no synthetic measurements are
-manufactured. Every run (including failures/negative results) can be archived
-content-addressed with seed/device/units/cost/claim verdict in the artifact
-store and a local budget/spend register.
+trace-preserving density-matrix depolarizing backend, real readout-bitflip
+``M3`` calibration/mitigation via Qiskit Aer + ``readout_m3``, noisy Aer
+executions for CDR/VNCDR/VD/EV/PEA/PEC, and real H2 active-space chemistry
+benchmark executions for QSE (noisy QWC expectations) and SQD (noisy
+computational-basis counts + S-CORE). Optional configured methods without an
+executor still produce explicit ``estimate_only`` rows from
+``assess_statistical_power`` (never synthetic measurements). Every run
+(including failures/negative results) can be archived content-addressed with
+seed/device/units/cost/claim verdict in the artifact store and a local
+budget/spend register.
 """
 
 from __future__ import annotations
@@ -51,6 +53,10 @@ def _load_config(config: dict[str, Any] | None = None, path: str | Path | None =
     shots = config.get("shots")
     if isinstance(shots, bool) or not isinstance(shots, int) or shots < 128 or shots > 1_000_000:
         raise ValueError("QEM matrix shots must be an integer in [128,1000000]")
+    chem = config.get("chemistry_benchmark")
+    if chem is not None:
+        if not isinstance(chem, dict) or str(chem.get("id") or "").strip() == "":
+            raise ValueError("QEM matrix chemistry_benchmark must be an object with an id")
     return config
 
 
@@ -582,6 +588,194 @@ def _run_ev(qasm: str, observable: str, *, noise_rate: float, shots: int, seed: 
     }
 
 
+
+
+# ---------------------------------------------------------------------------
+# Executable chemistry energy benchmark rows (QSE and SQD on H2 active space)
+# ---------------------------------------------------------------------------
+
+_AER_CHEM_BASIS = ["rx", "ry", "rz", "h", "x", "sdg", "cx"]
+_AER_CHEM_NOISE_GATES_1Q = ["rx", "ry", "rz", "h", "x", "sdg"]
+
+
+def _chemistry_h2_inputs(benchmark: dict[str, Any]) -> dict[str, Any]:
+    """Build tested H2 active-space integrals, reduced matrix, and exact FCI energy."""
+    from pyscf import ao2mo, fci, gto, scf
+
+    r = float(benchmark.get("bond_distance_angstrom", 0.7414))
+    if not math.isfinite(r) or not (0.3 <= r <= 10.0):
+        raise ValueError("chemistry benchmark bond_distance_angstrom must be in [0.3,10.0]")
+    basis = str(benchmark.get("basis") or "sto-3g")
+    mol = gto.M(atom=f"H 0 0 0; H 0 0 {r}", basis=basis, charge=0, spin=0, verbose=0)
+    mf = scf.RHF(mol)
+    mf.conv_tol = 1e-10
+    mf.max_cycle = 200
+    mf.kernel()
+    if not mf.converged:
+        raise RuntimeError("H2 chemistry benchmark RHF did not converge")
+    h1e = mf.mo_coeff.T @ mf.get_hcore() @ mf.mo_coeff
+    eri = ao2mo.restore(1, ao2mo.kernel(mol, mf.mo_coeff), mf.mo_coeff.shape[1])
+    e_core = float(mol.energy_nuc())
+    e_fci, ci = fci.FCI(mf).kernel()
+    import numpy as np
+    h4 = np.zeros((4, 4), dtype=complex)
+    h4[0, 0] = 2.0 * h1e[0, 0] + eri[0, 0, 0, 0] + e_core
+    h4[1, 1] = h1e[0, 0] + h1e[1, 1] + eri[0, 0, 1, 1] - eri[0, 1, 1, 0] + e_core
+    h4[2, 2] = h4[1, 1]
+    h4[3, 3] = 2.0 * h1e[1, 1] + eri[1, 1, 1, 1] + e_core
+    h4[0, 3] = h4[3, 0] = eri[0, 1, 0, 1]
+    return {
+        "h1e": h1e, "eri": eri, "e_core": e_core, "e_fci": float(e_fci),
+        "ci": ci, "h4": h4,
+    }
+
+
+def _pauli_2q_coefficients(h4: Any) -> dict[str, float]:
+    import numpy as np
+    i2 = np.eye(2, dtype=complex)
+    x2 = np.array([[0, 1], [1, 0]], dtype=complex)
+    y2 = np.array([[0, -1j], [1j, 0]], dtype=complex)
+    z2 = np.array([[1, 0], [0, -1]], dtype=complex)
+    paulis = {"I": i2, "X": x2, "Y": y2, "Z": z2}
+    out: dict[str, float] = {}
+    for term in ("II", "IZ", "ZI", "ZZ", "XX", "YY"):
+        mat = np.kron(paulis[term[0]], paulis[term[1]])
+        c = float(np.real(np.trace(mat @ h4)) / 4.0)
+        if abs(c) > 1e-12:
+            out[term] = c
+    return out
+
+
+def _chemistry_noise_model(noise_rate: float):
+    from qiskit_aer.noise import NoiseModel, ReadoutError, depolarizing_error
+    p = max(0.0, min(0.20, float(noise_rate)))
+    if p <= 0.0:
+        return None
+    nm = NoiseModel()
+    nm.add_all_qubit_quantum_error(depolarizing_error(p, 1), _AER_CHEM_NOISE_GATES_1Q)
+    nm.add_all_qubit_quantum_error(depolarizing_error(p, 2), ["cx"])
+    nm.add_all_qubit_readout_error(ReadoutError([[1.0 - p / 2.0, p / 2.0], [p / 2.0, 1.0 - p / 2.0]]))
+    return nm
+
+
+def _run_qse_h2(benchmark: dict[str, Any], *, noise_rate: float, shots: int, seed: int) -> dict[str, Any]:
+    """Execute QSE on the bounded 2-qubit H2 reduced Hamiltonian with noisy QWC measurements."""
+    from qiskit import transpile
+    from qiskit_aer import AerSimulator
+    from kubona.mitigation.ansatz import build_h2_givens_ansatz
+    from kubona.mitigation.qse import build_qse_plan, solve_qse_from_expectations
+    from kubona.mitigation.qwc import measurement_circuit_for_basis, pauli_parity_eigenvalue
+
+    inputs = _chemistry_h2_inputs(benchmark)
+    coeffs = _pauli_2q_coefficients(inputs["h4"])
+    plan = build_qse_plan(coeffs)
+    theta = float(benchmark.get("theta", -0.22354))
+    qc = build_h2_givens_ansatz([theta])
+    nm = _chemistry_noise_model(noise_rate)
+    kwargs: dict[str, Any] = {"seed_simulator": int(seed)}
+    if nm is not None:
+        kwargs["noise_model"] = nm
+    sim = AerSimulator(**kwargs)
+    exps: dict[str, float] = {}
+    ses: dict[str, float] = {}
+    for gi, grp in enumerate(plan["grouped"]["groups"]):
+        mc = measurement_circuit_for_basis(qc, grp["basis"])
+        tq = transpile(mc, basis_gates=_AER_CHEM_BASIS, optimization_level=0,
+                       seed_transpiler=int(seed) + gi)
+        counts = sim.run(tq, shots=int(shots), seed_simulator=int(seed) + 131 * (gi + 1)).result().get_counts()
+        clean = {str(k).replace(" ", ""): int(v) for k, v in counts.items() if int(v) > 0}
+        total = int(sum(clean.values()))
+        if total <= 0:
+            raise ValueError("QSE chemistry measurement returned no counts")
+        for term in grp["terms"]:
+            acc = 0.0
+            for bs, n in clean.items():
+                acc += float(n) * float(pauli_parity_eigenvalue(term, bs))
+            exp = acc / float(total)
+            exps[term] = exp
+            ses[term] = math.sqrt(max(0.0, 1.0 - exp * exp) / float(total))
+    # Raw noisy Hamiltonian expectation before QSE.
+    raw = float(coeffs.get("II", 0.0))
+    for term, c in coeffs.items():
+        if term != "II":
+            raw += float(c) * float(exps.get(term, 0.0))
+    qse = solve_qse_from_expectations(
+        plan, exps, pauli_std_errors=ses, s_min=1e-2,
+        n_bootstrap=32, seed=int(seed),
+    )
+    if not qse.get("ok"):
+        raise ValueError(str(qse.get("error") or "QSE solve failed"))
+    return {
+        "raw_value": raw,
+        "value": float(qse["energy"]),
+        "uncertainty": float(qse.get("uncertainty") or 0.0),
+        "true_value": float(inputs["e_fci"]),
+        "model_adequate": bool(qse.get("model_adequate", False)),
+        "details": {
+            "chemistry_benchmark": "h2_active_space_sto3g",
+            "pauli_expectations": exps,
+            "s_min": 1e-2,
+            "subspace_dim": qse.get("subspace_dim"),
+            "effective_rank": qse.get("effective_rank"),
+        },
+    }
+
+
+def _run_sqd_h2(benchmark: dict[str, Any], *, noise_rate: float, shots: int, seed: int) -> dict[str, Any]:
+    """Execute SQD/S-CORE on noisy computational-basis counts for the H2 active space."""
+    from qiskit import QuantumCircuit, transpile
+    from qiskit_aer import AerSimulator
+    from kubona.mitigation.sqd import run_sqd_from_counts
+    import numpy as np
+
+    inputs = _chemistry_h2_inputs(benchmark)
+    ci = np.asarray(inputs["ci"], dtype=float)
+    # FCI ci is (alpha determinants x beta determinants); map to JW 4-qubit basis.
+    vec = np.zeros(16, dtype=complex)
+    masks = [1, 2]
+    for ia, a in enumerate(masks):
+        for ib, b in enumerate(masks):
+            vec[a | (b << 2)] = float(ci[ia, ib])
+    norm = float(np.linalg.norm(vec))
+    if norm <= 1e-12:
+        raise ValueError("H2 FCI state vector is zero")
+    vec = vec / norm
+    qc = QuantumCircuit(4)
+    qc.initialize(vec, range(4))
+    qc.measure_all()
+    tqc = transpile(qc, basis_gates=_AER_CHEM_BASIS, optimization_level=0,
+                    seed_transpiler=int(seed))
+    nm = _chemistry_noise_model(noise_rate)
+    kwargs: dict[str, Any] = {"seed_simulator": int(seed)}
+    if nm is not None:
+        kwargs["noise_model"] = nm
+    raw = AerSimulator(**kwargs).run(tqc, shots=int(shots), seed_simulator=int(seed)).result().get_counts()
+    counts = {str(k).replace(" ", ""): int(v) for k, v in raw.items() if int(v) > 0}
+    if not counts:
+        raise ValueError("SQD chemistry sampling returned no counts")
+    sqd = run_sqd_from_counts(
+        counts, inputs["h1e"], inputs["eri"], float(inputs["e_core"]),
+        n_alpha=1, n_beta=1, n_iterations=3, n_batches=1,
+        max_subspace_dim=16, seed=int(seed),
+    )
+    if not sqd.get("ok"):
+        raise ValueError(str(sqd.get("error") or "SQD solve failed"))
+    return {
+        "raw_value": None,
+        "value": float(sqd["energy"]),
+        "uncertainty": float(sqd.get("uncertainty") or 0.0),
+        "true_value": float(inputs["e_fci"]),
+        "model_adequate": bool(sqd.get("model_adequate", False)),
+        "details": {
+            "chemistry_benchmark": "h2_active_space_sto3g",
+            "subspace_dim": sqd.get("subspace_dim"),
+            "raw_valid_fraction": sqd.get("raw_valid_fraction"),
+            "batches": len(sqd.get("batch_energies") or []) or 1,
+            "iterations": len(sqd.get("iterations") or []),
+        },
+    }
+
+
 def run_qem_matrix(
     *,
     config: dict[str, Any] | None = None,
@@ -770,6 +964,53 @@ def run_qem_matrix(
                             "circuit": cid, "method": method, "noise_rate": noise_rate,
                             "seed": seed, "error": f"{type(exc).__name__}: {exc}",
                         })
+    # Executable chemistry energy-benchmark rows (QSE/SQD on bounded H2 active space).
+    chem_cfg = cfg.get("chemistry_benchmark")
+    if chem_cfg is not None:
+        chem_shots = max(int(shots), 4096)
+        for noise_rate in [float(n) for n in cfg["noise_rates"]]:
+            for seed in seeds:
+                for method, chem_fn in (("QSE", _run_qse_h2), ("SQD", _run_sqd_h2)):
+                    if method not in executed_methods:
+                        continue
+                    try:
+                        cres = chem_fn(chem_cfg, noise_rate=noise_rate, shots=chem_shots, seed=seed)
+                        true_v = float(cres["true_value"])
+                        mit_v = float(cres["value"])
+                        raw_v = cres.get("raw_value")
+                        mit_err = abs(mit_v - true_v)
+                        raw_err = abs(float(raw_v) - true_v) if raw_v is not None else None
+                        improved = raw_err is not None and mit_err < raw_err
+                        runs.append({
+                            "circuit": str(chem_cfg.get("id") or "h2_active_space"),
+                            "regime": str(chem_cfg.get("label") or "H2 active-space ground energy"),
+                            "method": method, "status": "executed_noisy_simulation",
+                            "noise_rate": noise_rate, "seed": seed, "shots": chem_shots,
+                            "device": "aer-depolarizing-readout-simulator",
+                            "true_value": true_v, "value": mit_v,
+                            "abs_error": mit_err, "abs_error_mha": mit_err * 1000.0,
+                            **({"raw_value": float(raw_v), "raw_abs_error": raw_err}
+                               if raw_v is not None else {"raw_value": None}),
+                            "uncertainty": float(cres.get("uncertainty", 0.0)),
+                            "model_adequate": bool(cres.get("model_adequate", False)),
+                            "details": cres.get("details", {}),
+                            "units": "hartree",
+                            "cost_usd": 0.0, "qpu_seconds": 0.0,
+                            "claim_verdict": ("offline_simulation_improved_not_claimable"
+                                              if improved else "not_claimable_offline_simulation"),
+                            "measured": False, "hardware": False,
+                        })
+                    except Exception as exc:  # noqa: BLE001 — archive failure modes
+                        failure_modes.append({
+                            "method": method, "noise_rate": noise_rate, "seed": seed,
+                            "error": f"{type(exc).__name__}: {exc}",
+                        })
+    elif any(m in executed_methods for m in ("QSE", "SQD")):
+        failure_modes.append({
+            "method": "QSE/SQD",
+            "error": "executed_methods requests QSE/SQD but config has no chemistry_benchmark",
+        })
+
     # Aggregate per-method summary (mean executed error, counts, failures).
     summary: dict[str, dict[str, Any]] = {}
     for r in runs:
@@ -798,7 +1039,7 @@ def run_qem_matrix(
         "failure_modes": failure_modes,
         "runs": runs,
         "summary": summary,
-        "units": {"energy": "hartree", "error_reported": "millihartree for energy; dimensionless expectation converted by x1000 label as abs_error_mha",
+        "units": {"energy": "hartree", "error_reported": "millihartree for energy rows; dimensionless expectation error x1000 labeled abs_error_mha",
                   "cost": "USD", "qpu_time": "seconds", "ru": "runtime_units_estimate"},
         "budget_spend": {"usd_spent": 0.0, "qpu_seconds_spent": 0.0, "note": "offline simulation only; no QPU/cloud spend"},
         "claim_verdict": "not_claimable_offline_benchmark",
@@ -808,9 +1049,9 @@ def run_qem_matrix(
             "Aer symmetric readout-bitflip simulation + calibration/mitigation; CDR/VNCDR/VD/EV are real "
             "Aer depolarizing+readout noisy-simulation executions and PEA/PEC are real readout-bitflip "
             "amplification/extrapolation and quasiprobability-sampling cancellations on bounded circuits "
-            "(some may degrade at bounded shots). Remaining methods (QSE/SQD) are energy benchmarks, not "
-            "single-observable expectation mitigators, and stay labeled estimate_only_not_executed. No "
-            "hardware/QPU result or chemical-accuracy claim."
+            "(some may degrade at bounded shots). QSE/SQD execute on the bounded H2 active-space chemistry "
+            "benchmark (QSE via noisy QWC expectations; SQD via noisy computational-basis counts + S-CORE) "
+            "and are labeled separately with Hartree units. No hardware/QPU result or chemical-accuracy claim."
         ),
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
     }

@@ -265,6 +265,12 @@ def require_supported_problem(problem: dict[str, Any]) -> dict[str, Any]:
     normalized = normalize_problem(problem)
     sys_part = normalized["system"]
     method = normalized["method"]
+    if method["basis"] == "plane-wave":
+        raise ProblemValidationError(
+            "unsupported_basis",
+            "plane-wave basis is only supported by the plane-wave DFT lane",
+            field="method.basis",
+        )
     if sys_part.get("periodic") and any((sys_part["periodic"].get("pbc") or [True, True, True])):
         raise ProblemValidationError(
             "unsupported_periodic",
@@ -292,6 +298,12 @@ def require_supported_periodic_problem(problem: dict[str, Any]) -> dict[str, Any
             "invalid_problem",
             "periodic lane requires system.periodic with a 3x3 cell",
             field="system.periodic",
+        )
+    if normalized["method"]["basis"] == "plane-wave":
+        raise ProblemValidationError(
+            "unsupported_basis",
+            "periodic Gaussian-basis lane does not accept plane-wave basis; use /api/chemistry/plane-wave-dft",
+            field="method.basis",
         )
     if normalized["method"]["driver"] not in ("dft", "rhf"):
         raise ProblemValidationError(

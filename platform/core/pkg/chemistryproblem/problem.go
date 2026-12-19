@@ -21,6 +21,7 @@ var (
 	BasisAllow = map[string]bool{
 		"sto-3g": true, "3-21g": true, "6-31g": true, "6-31g*": true,
 		"6-31+g*": true, "cc-pvdz": true, "cc-pvtz": true, "def2-svp": true,
+		"plane-wave": true,
 	}
 	Drivers = map[string]bool{
 		"rhf": true, "rohf": true, "uhf": true, "dft": true, "mp2": true,

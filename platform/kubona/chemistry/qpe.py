@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .constants import BASIS_ALLOWLIST_V1
+from .constants import MOLECULAR_BASIS_ALLOWLIST_V1
 from .geometry import atom_from_problem
 from .problem import ProblemValidationError, require_supported_problem
 from .provenance import attach_provenance
@@ -127,7 +127,7 @@ def run_qpe(
     try:
         norm = require_supported_problem(spec)
         basis = str(norm["method"]["basis"])
-        if basis not in BASIS_ALLOWLIST_V1:
+        if basis not in MOLECULAR_BASIS_ALLOWLIST_V1:
             raise ProblemValidationError("unsupported_basis", f"basis {basis!r} not allowlisted")
         charge = int(norm["system"]["charge"])
         spin = int(norm["system"]["spin"])

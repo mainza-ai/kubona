@@ -58,8 +58,11 @@ import sys
 # new executable QPE, AIMD, k-point PBC DFT, publication build, and publication
 # verification lanes (+1,917 bytes; no existing description inflated). These
 # are the governed entry points for the new bounded research lanes, and the
-# 42 KB ceiling leaves 2,781 bytes headroom. Future growth still fails until
-# deliberately justified the same way.
+# 42 KB ceiling left 2,781 bytes headroom. 2026-12-19 fifth continuation at
+# 41,062 bytes (9 servers / 95 tools): added run_chemistry_worker_batch and
+# run_chemistry_plane_wave_dft (+835 bytes; no existing description changed)
+# within the unchanged 42 KB ceiling (1,946 bytes headroom). Future growth
+# still fails until deliberately justified the same way.
 SURFACE_BUDGET_BYTES = 42 * 1024
 
 

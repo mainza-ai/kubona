@@ -23,6 +23,7 @@ from kubona.chemistry import (
     normalize_problem,
     normalize_manifest,
     problem_hash,
+    require_supported_periodic_problem,
     require_supported_problem,
     validate_fcidump_roundtrip,
 )
@@ -119,6 +120,26 @@ def test_problem_refusals_are_structured():
     with pytest.raises(ProblemValidationError) as ei:
         require_supported_problem(periodic)
     assert ei.value.code == "unsupported_periodic"
+
+
+def test_plane_wave_basis_is_scoped_to_plane_wave_lane():
+    base = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {
+            "formula": "LiH", "charge": 0, "spin": 0,
+            "geometry": {"format": "atom", "data": "Li 0 0 0; H 0 0 1.6"},
+            "periodic": {"cell": [[4, 0, 0], [0, 4, 0], [0, 0, 4]], "pbc": [True, True, True]},
+        },
+        "method": {"driver": "dft", "basis": "plane-wave"},
+    }
+    norm = normalize_problem(base)
+    assert norm["method"]["basis"] == "plane-wave"
+    with pytest.raises(ProblemValidationError) as ei:
+        require_supported_problem(base)
+    assert ei.value.code == "unsupported_basis"
+    with pytest.raises(ProblemValidationError) as ei2:
+        require_supported_periodic_problem(base)
+    assert ei2.value.code == "unsupported_basis"
 
 
 def test_artifact_store_content_addressed_and_tamper_evident(tmp_path):

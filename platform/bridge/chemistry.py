@@ -22,7 +22,8 @@ import numpy as np
 
 #: Shared chemistry constants (single source of truth; drift-proof).
 from kubona.chemistry.constants import (  # noqa: E402
-    BASIS_ALLOWLIST_V1,
+    BASIS_ALLOWLIST_V1 as BASIS_ALLOWLIST_V1,
+    MOLECULAR_BASIS_ALLOWLIST_V1,
     R_MAX_ANGSTROM_V1,
     R_MIN_ANGSTROM_V1,
 )
@@ -83,9 +84,9 @@ def _solve_classical_anchor_uncached(molecule: str, bond_distance_angstrom: floa
             f"[{R_MIN_ANGSTROM_V1}, {R_MAX_ANGSTROM_V1}] Angstrom"
         )
     basis_norm = basis.strip().lower().replace(" ", "")
-    if basis_norm not in BASIS_ALLOWLIST_V1:
+    if basis_norm not in MOLECULAR_BASIS_ALLOWLIST_V1:
         raise ValueError(
-            f"basis {basis!r} refused: allowlist is {sorted(BASIS_ALLOWLIST_V1)}"
+            f"basis {basis!r} refused: allowlist is {sorted(MOLECULAR_BASIS_ALLOWLIST_V1)}"
         )
 
     # Build atom specification

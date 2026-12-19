@@ -23,9 +23,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import shlex
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from typing import Protocol
@@ -34,6 +36,9 @@ WORKER_SCHEMA = "kubona.chemistry.worker/v1"
 MAX_WORKER_REQUEST_BYTES = 2 * 1024 * 1024
 MAX_WORKER_NCAS = 4
 MAX_WORKER_DIM = 64
+MAX_WORKER_BATCH_REQUESTS = 16
+MAX_WORKER_BATCH_BYTES = 8 * 1024 * 1024
+MAX_PARALLEL_WORKERS = 8
 WORKER_ERROR_CODES = frozenset({"invalid_request", "resource_constraint", "timeout", "worker_unavailable", "worker_failed"})
 
 
@@ -194,6 +199,219 @@ class LocalChemistryWorker:
         return out
 
 
+
+
+def _worker_error(code: str, message: str, *, dim: int = 0) -> dict[str, Any]:
+    if code not in WORKER_ERROR_CODES:
+        code = "worker_failed"
+    return {
+        "ok": False, "schema": WORKER_SCHEMA, "error_code": code,
+        "error": str(message), "energy_hartree": None, "dim": int(dim),
+    }
+
+
+def _invoke_external_command(
+    cmd: list[str],
+    req: dict[str, Any],
+    *,
+    timeout_s: float,
+    env: dict[str, str] | None = None,
+    cwd: str | None = None,
+) -> dict[str, Any]:
+    """Run one validated worker request through an arbitrary command adapter."""
+    try:
+        raw = json.dumps(req, allow_nan=False).encode("utf-8")
+    except Exception as exc:  # noqa: BLE001
+        return _worker_error("invalid_request", f"worker request is not canonical JSON: {exc}")
+    if len(raw) > MAX_WORKER_REQUEST_BYTES:
+        return _worker_error("resource_constraint",
+                             f"worker request is {len(raw)} bytes; cap is {MAX_WORKER_REQUEST_BYTES}")
+    try:
+        proc = subprocess.run(
+            cmd, input=raw, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=float(timeout_s), env=env, cwd=cwd, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return _worker_error("timeout", f"worker exceeded timeout {timeout_s}s and was killed")
+    except Exception as exc:  # noqa: BLE001
+        return _worker_error("worker_unavailable", f"{type(exc).__name__}: {exc}")
+    if proc.returncode != 0:
+        return _worker_error(
+            "worker_failed",
+            f"worker exited {proc.returncode}: {proc.stderr.decode('utf-8', 'replace')[:500]}",
+        )
+    if len(proc.stdout) > MAX_WORKER_REQUEST_BYTES:
+        return _worker_error("resource_constraint",
+                             f"worker response is {len(proc.stdout)} bytes; cap is {MAX_WORKER_REQUEST_BYTES}")
+    try:
+        out = json.loads(proc.stdout.decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        return _worker_error("worker_failed", f"worker output was not valid JSON: {exc}")
+    if not isinstance(out, dict) or out.get("schema") != WORKER_SCHEMA:
+        return _worker_error("worker_failed", "worker output has wrong/absent schema")
+    if not isinstance(out.get("ok"), bool):
+        return _worker_error("worker_failed", "worker output missing boolean ok")
+    if out.get("ok") is True:
+        try:
+            energy = float(out.get("energy_hartree"))
+            dim = int(out.get("dim"))
+        except (TypeError, ValueError):
+            return _worker_error("worker_failed", "worker success response has non-numeric energy/dim")
+        if not math.isfinite(energy) or dim < 1 or dim > MAX_WORKER_DIM:
+            return _worker_error("worker_failed", "worker success response has out-of-range energy/dim")
+        out["energy_hartree"] = energy
+        out["dim"] = dim
+        return out
+    code = str(out.get("error_code") or "worker_failed")
+    if code not in WORKER_ERROR_CODES:
+        code = "worker_failed"
+    return _worker_error(code, str(out.get("error") or "worker reported failure"))
+
+
+class HpcCommandWorker:
+    """Optional command/transport adapter for HPC/Slurm/SSH worker execution.
+
+    ``command`` (or ``KUBONA_CHEMISTRY_HPC_WORKER_CMD``) is an arbitrary
+    executable + argv that receives the versioned worker JSON on stdin and
+    returns the versioned worker JSON on stdout. Absent configuration fails
+    closed; timeouts, byte caps and malformed responses are refused with the
+    same typed error vocabulary as the local subprocess worker.
+    """
+
+    def __init__(self, command: str | list[str] | None = None):
+        self.command = command
+
+    def _resolved_command(self) -> list[str] | None:
+        raw = self.command
+        if raw is None:
+            raw = os.getenv("KUBONA_CHEMISTRY_HPC_WORKER_CMD", "").strip()
+        if isinstance(raw, (list, tuple)):
+            cmd = [str(x) for x in raw if str(x)]
+        elif isinstance(raw, str) and raw.strip():
+            try:
+                cmd = shlex.split(raw)
+            except ValueError:
+                return None
+        else:
+            return None
+        return cmd or None
+
+    def submit_diagonalization(self, request: dict[str, Any], *, timeout_s: float = 30.0) -> dict[str, Any]:
+        cmd = self._resolved_command()
+        if not cmd:
+            return _worker_error(
+                "worker_unavailable",
+                "HPC worker command not configured (set KUBONA_CHEMISTRY_HPC_WORKER_CMD or pass command)",
+            )
+        if not (isinstance(timeout_s, (int, float)) and math.isfinite(float(timeout_s))
+                and 0.001 <= float(timeout_s) <= 600):
+            return _worker_error("invalid_request", "timeout_s must be finite in [0.001,600]")
+        try:
+            req = _validate_request(request)
+        except Exception as exc:  # noqa: BLE001
+            return _worker_error("invalid_request", f"{type(exc).__name__}: {exc}")
+        return _invoke_external_command(cmd, req, timeout_s=float(timeout_s))
+
+
+class ParallelChemistryWorker:
+    """Bounded local multi-process worker pool for independent diagonalizations.
+
+    Each request runs in its own worker subprocess (or command adapter), up to
+    ``max_workers`` concurrently. Input checks (count, total byte cap, worker
+    concurrency, timeout) fail closed before dispatch; results preserve request
+    order and per-request failures are isolated and typed.
+    """
+
+    def __init__(self, *, max_workers: int = 2, worker_factory: Any | None = None):
+        if isinstance(max_workers, bool) or not isinstance(max_workers, int) \
+                or max_workers < 1 or max_workers > MAX_PARALLEL_WORKERS:
+            raise ValueError(f"max_workers must be an integer in [1,{MAX_PARALLEL_WORKERS}]")
+        self.max_workers = int(max_workers)
+        self.worker_factory = worker_factory or (lambda: LocalChemistryWorker())
+
+    def submit_diagonalization(self, request: dict[str, Any], *, timeout_s: float = 30.0) -> dict[str, Any]:
+        return self.worker_factory().submit_diagonalization(request, timeout_s=timeout_s)
+
+    def submit_batch(
+        self,
+        requests: list[dict[str, Any]],
+        *,
+        timeout_s: float = 30.0,
+        max_workers: int | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(requests, list) or not requests:
+            return {"ok": False, "schema": WORKER_SCHEMA, "error_code": "invalid_request",
+                    "error": "requests must be a non-empty list", "results": []}
+        if len(requests) > MAX_WORKER_BATCH_REQUESTS:
+            return {"ok": False, "schema": WORKER_SCHEMA, "error_code": "resource_constraint",
+                    "error": f"batch has {len(requests)} requests; cap is {MAX_WORKER_BATCH_REQUESTS}", "results": []}
+        if not (isinstance(timeout_s, (int, float)) and math.isfinite(float(timeout_s))
+                and 0.001 <= float(timeout_s) <= 600):
+            return {"ok": False, "schema": WORKER_SCHEMA, "error_code": "invalid_request",
+                    "error": "timeout_s must be finite in [0.001,600]", "results": []}
+        conc = self.max_workers if max_workers is None else max_workers
+        if isinstance(conc, bool) or not isinstance(conc, int) or conc < 1 or conc > MAX_PARALLEL_WORKERS:
+            return {"ok": False, "schema": WORKER_SCHEMA, "error_code": "invalid_request",
+                    "error": f"max_workers must be an integer in [1,{MAX_PARALLEL_WORKERS}]", "results": []}
+        conc = min(int(conc), len(requests))
+        total_bytes = 0
+        validated: list[dict[str, Any] | None] = []
+        results: list[dict[str, Any] | None] = [None] * len(requests)
+        for idx, request in enumerate(requests):
+            if not isinstance(request, dict):
+                results[idx] = _worker_error("invalid_request", "request must be a JSON object")
+                validated.append(None)
+                continue
+            try:
+                raw = json.dumps(request, allow_nan=False).encode("utf-8")
+            except Exception as exc:  # noqa: BLE001
+                results[idx] = _worker_error("invalid_request", f"request is not canonical JSON: {exc}")
+                validated.append(None)
+                continue
+            total_bytes += len(raw)
+            if total_bytes > MAX_WORKER_BATCH_BYTES:
+                return {"ok": False, "schema": WORKER_SCHEMA, "error_code": "resource_constraint",
+                        "error": f"batch request bytes exceed cap {MAX_WORKER_BATCH_BYTES}", "results": []}
+            try:
+                validated.append(_validate_request(request))
+            except Exception as exc:  # noqa: BLE001
+                results[idx] = _worker_error("invalid_request", f"{type(exc).__name__}: {exc}")
+                validated.append(None)
+
+        todo = [(idx, req) for idx, req in enumerate(validated) if req is not None]
+
+        def _run(item: tuple[int, dict[str, Any]]) -> tuple[int, dict[str, Any]]:
+            idx, req = item
+            try:
+                out = self.worker_factory().submit_diagonalization(req, timeout_s=float(timeout_s))
+            except Exception as exc:  # noqa: BLE001
+                out = _worker_error("worker_unavailable", f"{type(exc).__name__}: {exc}")
+            if not isinstance(out, dict) or "ok" not in out:
+                out = _worker_error("worker_failed", "worker returned a malformed response")
+            return idx, out
+
+        if todo:
+            with ThreadPoolExecutor(max_workers=conc, thread_name_prefix="kubona-chem-worker") as pool:
+                for idx, out in pool.map(_run, todo):
+                    results[idx] = out
+        final_results: list[dict[str, Any]] = []
+        for idx, out in enumerate(results):
+            rec = dict(out) if isinstance(out, dict) else _worker_error("worker_failed", "worker result missing")
+            rec["batch_index"] = int(idx)
+            final_results.append(rec)
+        ok_count = sum(1 for r in final_results if r.get("ok") is True)
+        return {
+            "ok": True,
+            "schema": WORKER_SCHEMA,
+            "worker_mode": "parallel_local_or_adapter",
+            "requested_workers": int(conc),
+            "count": len(final_results),
+            "ok_count": int(ok_count),
+            "failed_count": len(final_results) - int(ok_count),
+            "results": final_results,
+        }
+
+
 def _main() -> int:
     try:
         req = json.loads(sys.stdin.read())
@@ -213,10 +431,15 @@ if __name__ == "__main__":
 
 __all__ = [
     "ChemistryWorkerInterface",
+    "HpcCommandWorker",
     "LocalChemistryWorker",
+    "MAX_PARALLEL_WORKERS",
+    "MAX_WORKER_BATCH_BYTES",
+    "MAX_WORKER_BATCH_REQUESTS",
     "MAX_WORKER_DIM",
     "MAX_WORKER_NCAS",
     "MAX_WORKER_REQUEST_BYTES",
+    "ParallelChemistryWorker",
     "WORKER_ERROR_CODES",
     "WORKER_SCHEMA",
 ]

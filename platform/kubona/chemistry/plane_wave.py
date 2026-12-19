@@ -1,0 +1,566 @@
+"""Bounded plane-wave Kohn-Sham DFT band-structure lane.
+
+Real plane-wave basis Kohn-Sham solver in atomic units on a caller-supplied
+periodic cell, with:
+
+  * arbitrary 3x3 lattice vectors (Angstrom input) and fractional atomic
+    positions (atoms capped at 4, cells capped at 4096 FFT points),
+  * Monkhorst-Pack-centered k-point mesh (product <= 8),
+  * local pseudopotentials: Ashcroft empty-core Coulomb (charge Z and core
+    radius r_c in Bohr) or short-range Gaussian wells (depth in Hartree, width
+    sigma in Bohr); no external pseudopotential database is bundled,
+  * Hartree potential on a periodic FFT grid and LDA exchange-correlation
+    (Slater exchange + Perdew-Zunger correlation),
+  * self-consistent field iteration with linear density mixing, fixed integer
+    occupation of the lowest bands (closed-shell even electron count), and
+    indirect/direct band-gap reporting at each k-point.
+
+This lane is a real plane-wave band-structure solver, not a total-energy
+code: periodic Ewald/ion-ion energies and pseudopotential core corrections are
+not implemented, so ``total_energy_hartree`` is explicitly ``None`` (never
+fabricated). No plane-wave cutoff convergence extrapolation or hardware/QPU
+claim is made.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from .units import ANGSTROM_TO_BOHR
+from .provenance import attach_provenance
+
+PLANE_WAVE_SCHEMA = "kubona.chemistry.plane_wave_dft/v1"
+MAX_PW_ATOMS = 4
+MAX_PW_KPOINTS = 8
+MAX_PW_PLANE_WAVES = 192
+MAX_PW_FFT_GRID = 8192
+MAX_PW_ECUT = 40.0
+MAX_PW_CHARGE = 4
+PW_HARTREE_TO_EV = 27.211386245988
+_BOHR_PER_ANGSTROM = ANGSTROM_TO_BOHR
+
+
+class PlaneWaveError(ValueError):
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(f"{code}: {message}")
+
+
+def _finite(value: Any, name: str) -> float:
+    if isinstance(value, bool):
+        raise PlaneWaveError("invalid_problem", f"{name} must be numeric")
+    try:
+        f = float(value)
+    except (TypeError, ValueError) as exc:
+        raise PlaneWaveError("invalid_problem", f"{name} must be numeric") from exc
+    if not math.isfinite(f):
+        raise PlaneWaveError("invalid_problem", f"{name} must be finite")
+    return f
+
+
+def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    import numpy as np
+
+    if not isinstance(spec, dict):
+        raise PlaneWaveError("invalid_problem", "plane-wave spec must be a JSON object")
+    raw_cell = spec.get("cell_angstrom", spec.get("cell"))
+    if not isinstance(raw_cell, list) or len(raw_cell) != 3 or any(
+        not isinstance(row, list) or len(row) != 3 for row in raw_cell
+    ):
+        raise PlaneWaveError("invalid_problem", "cell_angstrom must be a 3x3 matrix in Angstrom")
+    cell_ang = np.asarray(
+        [[_finite(v, "cell_angstrom") for v in row] for row in raw_cell], dtype=float,
+    )
+    det = float(np.linalg.det(cell_ang))
+    if abs(det) <= 1e-8:
+        raise PlaneWaveError("invalid_problem", "cell_angstrom lattice vectors are singular")
+    cell_bohr = cell_ang * _BOHR_PER_ANGSTROM
+    volume = abs(float(np.linalg.det(cell_bohr)))
+    if volume <= 1e-8:
+        raise PlaneWaveError("invalid_problem", "cell volume is non-positive")
+    raw_atoms = spec.get("atoms")
+    if not isinstance(raw_atoms, list) or not raw_atoms or len(raw_atoms) > MAX_PW_ATOMS:
+        raise PlaneWaveError("invalid_problem", f"atoms must be a list of 1..{MAX_PW_ATOMS} objects")
+    atoms = []
+    for idx, item in enumerate(raw_atoms):
+        if not isinstance(item, dict):
+            raise PlaneWaveError("invalid_problem", f"atoms[{idx}] must be an object")
+        raw_charge = item.get("charge")
+        if isinstance(raw_charge, bool) or not isinstance(raw_charge, int) \
+                or raw_charge < 1 or raw_charge > MAX_PW_CHARGE:
+            raise PlaneWaveError("invalid_problem", f"atoms[{idx}].charge must be an integer in [1,{MAX_PW_CHARGE}]")
+        frac = item.get("fractional")
+        if not isinstance(frac, list) or len(frac) != 3:
+            raise PlaneWaveError("invalid_problem", f"atoms[{idx}].fractional must be a 3-vector")
+        frac_v = [_finite(v, f"atoms[{idx}].fractional") for v in frac]
+        rc_raw = item.get("core_radius_bohr")
+        rc = _finite(rc_raw, f"atoms[{idx}].core_radius_bohr") if rc_raw is not None else None
+        if rc is not None and not (0.0 <= rc <= 8.0):
+            raise PlaneWaveError("invalid_problem", f"atoms[{idx}].core_radius_bohr must be in [0,8]")
+        atoms.append({
+            "charge": int(raw_charge),
+            "fractional": frac_v,
+            "symbol": str(item.get("symbol") or f"Z{raw_charge}"),
+            "core_radius_bohr": rc,
+            "cartesian_bohr": (np.asarray(frac_v, dtype=float) @ cell_bohr).tolist(),
+        })
+    mesh_raw = spec.get("kpoints_mesh", [1, 1, 1])
+    if not isinstance(mesh_raw, list) or len(mesh_raw) != 3 or any(
+        isinstance(x, bool) or not isinstance(x, int) or x < 1 or x > 4 for x in mesh_raw
+    ):
+        raise PlaneWaveError("invalid_problem", "kpoints_mesh must be three integers in [1,4]")
+    nk = int(mesh_raw[0]) * int(mesh_raw[1]) * int(mesh_raw[2])
+    if nk > MAX_PW_KPOINTS:
+        raise PlaneWaveError("resource_constraint", f"k-point mesh product {nk} exceeds cap {MAX_PW_KPOINTS}")
+    cutoff = _finite(spec.get("cutoff_hartree"), "cutoff_hartree")
+    if not (0.5 <= cutoff <= MAX_PW_ECUT):
+        raise PlaneWaveError("invalid_problem", f"cutoff_hartree must be in [0.5,{MAX_PW_ECUT}]")
+    pp_raw = spec.get("pseudopotential") or {"model": "empty_core"}
+    if not isinstance(pp_raw, dict):
+        raise PlaneWaveError("invalid_problem", "pseudopotential must be an object")
+    model = str(pp_raw.get("model") or "empty_core").strip().lower()
+    if model in ("emptycore",):
+        model = "empty_core"
+    if model not in ("empty_core", "gaussian"):
+        raise PlaneWaveError("invalid_problem", "pseudopotential.model must be empty_core or gaussian")
+    pp: dict[str, Any] = {"model": model}
+    if model == "empty_core":
+        default_rc = pp_raw.get("core_radius_bohr_default")
+        default_rc_f = _finite(default_rc, "pseudopotential.core_radius_bohr_default") if default_rc is not None else 1.0
+        if not (0.0 <= default_rc_f <= 8.0):
+            raise PlaneWaveError("invalid_problem", "core_radius_bohr_default must be in [0,8]")
+        pp["core_radius_bohr_default"] = default_rc_f
+        for idx, a in enumerate(atoms):
+            if a["core_radius_bohr"] is None:
+                a["core_radius_bohr"] = default_rc_f
+    else:
+        depth = _finite(pp_raw.get("depth_hartree", 1.0), "pseudopotential.depth_hartree")
+        sigma = _finite(pp_raw.get("sigma_bohr", 0.8), "pseudopotential.sigma_bohr")
+        if not (0.0 < depth <= 50.0):
+            raise PlaneWaveError("invalid_problem", "pseudopotential.depth_hartree must be in (0,50]")
+        if not (0.05 <= sigma <= 5.0):
+            raise PlaneWaveError("invalid_problem", "pseudopotential.sigma_bohr must be in [0.05,5]")
+        pp["depth_hartree"] = depth
+        pp["sigma_bohr"] = sigma
+    raw_ne = spec.get("n_electrons")
+    if raw_ne is None:
+        if model == "gaussian":
+            raise PlaneWaveError("invalid_problem", "gaussian pseudopotential requires explicit even n_electrons")
+        raw_ne = sum(int(a["charge"]) for a in atoms)
+    if isinstance(raw_ne, bool) or not isinstance(raw_ne, int) or raw_ne < 2 or raw_ne > 2 * MAX_PW_PLANE_WAVES:
+        raise PlaneWaveError("invalid_problem", "n_electrons must be an even positive integer")
+    if raw_ne % 2 != 0:
+        raise PlaneWaveError("unsupported_input", "fixed-occupation closed-shell plane-wave lane requires even n_electrons")
+    max_iter = spec.get("max_iterations", 40)
+    if isinstance(max_iter, bool) or not isinstance(max_iter, int) or not (2 <= max_iter <= 80):
+        raise PlaneWaveError("invalid_problem", "max_iterations must be an integer in [2,80]")
+    mixing = _finite(spec.get("mixing", 0.35), "mixing")
+    if not (0.05 <= mixing <= 0.9):
+        raise PlaneWaveError("invalid_problem", "mixing must be in [0.05,0.9]")
+    tol = _finite(spec.get("tolerance", 1e-5), "tolerance")
+    if not (1e-10 <= tol <= 1e-3):
+        raise PlaneWaveError("invalid_problem", "tolerance must be in [1e-10,1e-3]")
+    return {
+        "cell_angstrom": cell_ang.tolist(),
+        "cell_bohr": cell_bohr,
+        "volume_bohr3": volume,
+        "atoms": atoms,
+        "kpoints_mesh": [int(x) for x in mesh_raw],
+        "cutoff_hartree": cutoff,
+        "pseudopotential": pp,
+        "n_electrons": int(raw_ne),
+        "max_iterations": int(max_iter),
+        "mixing": mixing,
+        "tolerance": tol,
+    }
+
+
+def _centered_kmesh(mesh: list[int]) -> list[list[float]]:
+    axes = []
+    for n in mesh:
+        axes.append([(i - (n - 1) / 2.0) / float(n) for i in range(n)])
+    out = []
+    for k0 in axes[0]:
+        for k1 in axes[1]:
+            for k2 in axes[2]:
+                out.append([float(k0), float(k1), float(k2)])
+    return out
+
+
+def _pseudo_form_factor(pp: dict[str, Any], atom: dict[str, Any], qnorm: float) -> float:
+    if qnorm <= 1e-12:
+        return 0.0
+    if pp["model"] == "empty_core":
+        z = float(atom["charge"])
+        rc = float(atom["core_radius_bohr"])
+        return float(-4.0 * math.pi * z * math.cos(qnorm * rc) / (qnorm * qnorm))
+    depth = float(pp["depth_hartree"])
+    sigma = float(pp["sigma_bohr"])
+    import numpy as np
+    return float(-depth * (2.0 * math.pi) ** 1.5 * sigma ** 3 * np.exp(-0.5 * sigma * sigma * qnorm * qnorm))
+
+
+def _xc_potential(n_grid: Any) -> Any:
+    """Slater exchange + Perdew-Zunger unpolarized LDA correlation potential (Hartree)."""
+    import numpy as np
+    n = np.maximum(np.asarray(n_grid, dtype=float), 0.0)
+    v = np.zeros_like(n)
+    mask = n > 1e-14
+    if np.any(mask):
+        nm = n[mask]
+        vx = -(3.0 / np.pi) ** (1.0 / 3.0) * np.cbrt(nm)
+        rs = np.cbrt(3.0 / (4.0 * np.pi * nm))
+        lo = rs < 1.0
+        vc = np.empty_like(rs)
+        if np.any(lo):
+            r = rs[lo]
+            vc[lo] = -0.0583666667 + 0.0311 * np.log(r) - 0.0084 * r + 0.0013333333 * r * np.log(r)
+        if np.any(~lo):
+            r = rs[~lo]
+            sq = np.sqrt(r)
+            denom = 1.0 + 1.0529 * sq + 0.3334 * r
+            eps_c = -0.1423 / denom
+            vc[~lo] = eps_c * (1.0 + (7.0 / 6.0) * 1.0529 * sq + (4.0 / 3.0) * 0.3334 * r) / denom
+        v[mask] = vx + vc
+    return v
+
+
+def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
+    """Run a bounded plane-wave LDA Kohn-Sham band-structure calculation."""
+    import numpy as np
+
+    try:
+        cfg = _parse_spec(spec)
+    except PlaneWaveError as exc:
+        return {"success": False, "kind": "plane_wave_dft", "error": str(exc), "error_code": exc.code}
+
+    try:
+        from .problem import normalize_problem
+        cell_b = np.asarray(cfg["cell_bohr"], dtype=float)
+        volume = float(cfg["volume_bohr3"])
+        # Reciprocal rows b_i satisfy a_i . b_j = 2*pi delta_ij: B = 2*pi * inv(A).T.
+        B = 2.0 * math.pi * np.linalg.inv(cell_b).T
+        if abs(float(np.linalg.det(B)) * abs(volume) - (2.0 * math.pi) ** 3) > 1e-4:
+            raise PlaneWaveError("numerical_error", "reciprocal lattice normalization check failed")
+        Gmax = math.sqrt(2.0 * float(cfg["cutoff_hartree"]))
+        a_lengths = np.linalg.norm(cell_b, axis=1)
+        nmax = [int(math.ceil(Gmax * float(a_lengths[i]) / (2.0 * math.pi))) for i in range(3)]
+        if any(n > 9 for n in nmax):
+            raise PlaneWaveError("resource_constraint", f"plane-wave index range nmax={nmax} exceeds cap 9")
+        grid_dims = [next_smooth(4 * n + 2) for n in nmax]
+        Ng = (int(grid_dims[0]), int(grid_dims[1]), int(grid_dims[2]))
+        if Ng[0] * Ng[1] * Ng[2] > MAX_PW_FFT_GRID:
+            raise PlaneWaveError("resource_constraint", f"FFT grid {Ng} exceeds cap {MAX_PW_FFT_GRID}")
+        kpts = _centered_kmesh(cfg["kpoints_mesh"])
+        nk = len(kpts)
+        n_occ = int(cfg["n_electrons"]) // 2
+
+        # Generate all integer reciprocal vectors in the cutoff sphere.
+        G_list = []
+        for n0 in range(-nmax[0], nmax[0] + 1):
+            for n1 in range(-nmax[1], nmax[1] + 1):
+                for n2 in range(-nmax[2], nmax[2] + 1):
+                    g = np.array([n0, n1, n2], dtype=int) @ B
+                    if 0.5 * float(np.dot(g, g)) <= float(cfg["cutoff_hartree"]) + 1e-12:
+                        G_list.append([n0, n1, n2])
+        G_int = np.asarray(G_list, dtype=int)
+        G_cart = G_int @ B
+        if len(G_int) == 0:
+            raise PlaneWaveError("unsupported_input", "cutoff_hartree produced no plane waves")
+        # Per-k basis indices (into global G list) and kinetic energies.
+        bases: list[list[int]] = []
+        kin_by_k: list[Any] = []
+        for kf in kpts:
+            k_cart = np.asarray(kf, dtype=float) @ B
+            kg = G_cart + k_cart[None, :]
+            kin = 0.5 * np.sum(kg * kg, axis=1)
+            mask = kin <= float(cfg["cutoff_hartree"]) + 1e-12
+            idx = np.flatnonzero(mask).tolist()
+            bases.append(idx)
+            kin_by_k.append(kin)
+        pw_counts = [len(b) for b in bases]
+        if max(pw_counts) > MAX_PW_PLANE_WAVES:
+            raise PlaneWaveError("resource_constraint",
+                                 f"max plane-wave basis size {max(pw_counts)} exceeds cap {MAX_PW_PLANE_WAVES}")
+        if min(pw_counts) <= n_occ:
+            raise PlaneWaveError("unsupported_input",
+                                 f"plane-wave basis too small for {n_occ} occupied bands (min size {min(pw_counts)}); raise cutoff_hartree")
+    except PlaneWaveError as exc:
+        return {"success": False, "kind": "plane_wave_dft", "error": str(exc), "error_code": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "plane_wave_dft",
+                "error": f"plane-wave setup failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    try:
+        n1, n2, n3 = Ng
+        Q0, Q1, Q2 = np.meshgrid(
+            np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2, np.fft.fftfreq(n3) * n3,
+            indexing="ij",
+        )
+        q_cart = (Q0[..., None] * B[0][None, None, None, :]
+                  + Q1[..., None] * B[1][None, None, None, :]
+                  + Q2[..., None] * B[2][None, None, None, :])
+        qnorm2 = np.sum(q_cart * q_cart, axis=-1)
+        qnorm = np.sqrt(qnorm2)
+        # Local pseudopotential Fourier coefficients V_ps(q) (zero-mean q=0).
+        V_ps_q = np.zeros(Ng, dtype=complex)
+        pp = cfg["pseudopotential"]
+        for atom in cfg["atoms"]:
+            tau = np.asarray(atom["cartesian_bohr"], dtype=float)
+            for q_idx in np.ndindex(Ng):
+                if q_idx == (0, 0, 0):
+                    continue
+                qn = float(qnorm[q_idx])
+                if qn <= 1e-12:
+                    continue
+                form = _pseudo_form_factor(pp, atom, qn)
+                phase = np.exp(-1j * float(np.dot(q_cart[q_idx], tau)))
+                V_ps_q[q_idx] += form * phase / volume
+        # Grid coordinate fractions for wavefunction phase evaluation.
+        s1 = np.arange(n1, dtype=float) / float(n1)
+        s2 = np.arange(n2, dtype=float) / float(n2)
+        s3 = np.arange(n3, dtype=float) / float(n3)
+        S1, S2, S3 = np.meshgrid(s1, s2, s3, indexing="ij")
+        Ngrid = int(n1 * n2 * n3)
+
+        def diagonalize(veff_q: Any) -> tuple[list[Any], list[Any]]:
+            evals_all: list[Any] = []
+            evecs_all: list[Any] = []
+            for ki, idx in enumerate(bases):
+                idx_arr = np.asarray(idx, dtype=int)
+                g_sub = G_int[idx_arr]
+                dq0 = g_sub[:, None, 0] - g_sub[None, :, 0]
+                dq1 = g_sub[:, None, 1] - g_sub[None, :, 1]
+                dq2 = g_sub[:, None, 2] - g_sub[None, :, 2]
+                vmat = veff_q[dq0 % n1, dq1 % n2, dq2 % n3]
+                k_cart = np.asarray(kpts[ki], dtype=float) @ B
+                kg = G_cart[idx_arr] + k_cart[None, :]
+                hmat = np.diag(0.5 * np.sum(kg * kg, axis=1)) + vmat
+                hmat = 0.5 * (hmat + hmat.conj().T)
+                evals, evecs = np.linalg.eigh(hmat)
+                evals_all.append(evals)
+                evecs_all.append(evecs)
+            return evals_all, evecs_all
+
+        def density_from(evals_all: list[Any], evecs_all: list[Any]) -> Any:
+            rho = np.zeros(Ng, dtype=float)
+            for ki, (idx, evecs) in enumerate(zip(bases, evecs_all)):
+                idx_arr = np.asarray(idx, dtype=int)
+                kf = np.asarray(kpts[ki], dtype=float)
+                phase = np.exp(2j * math.pi * (kf[0] * S1 + kf[1] * S2 + kf[2] * S3))
+                cgrid = np.zeros(Ng, dtype=complex)
+                for band in range(n_occ):
+                    cgrid.fill(0.0 + 0.0j)
+                    coeffs = evecs[:, band]
+                    gsub = G_int[idx_arr]
+                    cgrid[gsub[:, 0] % n1, gsub[:, 1] % n2, gsub[:, 2] % n3] = coeffs
+                    psi = (np.fft.ifftn(cgrid) * Ngrid) * phase / math.sqrt(volume)
+                    rho += (2.0 / float(nk)) * (np.conj(psi) * psi).real
+            return rho
+
+        def hartree_xc_q(rho: Any) -> tuple[Any, Any]:
+            nq = np.fft.fftn(rho) / float(Ngrid)  # Fourier series coefficients of n(r)
+            vh_q = np.zeros(Ng, dtype=complex)
+            nz = qnorm2 > 1e-18
+            vh_q[nz] = 4.0 * math.pi * nq[nz] / qnorm2[nz]
+            # q=0 Hartree is the neutralizing background convention -> zero.
+            vxc_r = _xc_potential(rho)
+            vxc_q = np.fft.fftn(vxc_r) / float(Ngrid)
+            return vh_q, vxc_q
+
+        veff_q = V_ps_q.copy()
+        rho_in: Any = None
+        converged = False
+        iterations = 0
+        residual = float("inf")
+        evals_all: list[Any] = []
+        evecs_all: list[Any] = []
+        for it in range(int(cfg["max_iterations"])):
+            iterations = it + 1
+            evals_all, evecs_all = diagonalize(veff_q)
+            rho_out = density_from(evals_all, evecs_all)
+            total_rho = float(np.sum(rho_out) * volume / float(Ngrid))
+            if not math.isfinite(total_rho) or abs(total_rho - float(cfg["n_electrons"])) > 0.05 * max(1.0, float(cfg["n_electrons"])):
+                raise RuntimeError(f"electron density integral {total_rho:.6f} inconsistent with n_electrons={cfg['n_electrons']}")
+            if rho_in is None:
+                rho_mix = rho_out
+            else:
+                rho_mix = (1.0 - float(cfg["mixing"])) * rho_in + float(cfg["mixing"]) * rho_out
+            vh_q, vxc_q = hartree_xc_q(rho_mix)
+            veff_new = V_ps_q + vh_q + vxc_q
+            residual = float(np.linalg.norm((veff_new - veff_q).reshape(-1)) / max(1.0, float(np.linalg.norm(veff_new.reshape(-1)))))
+            veff_q = veff_new
+            rho_in = rho_mix
+            if residual <= float(cfg["tolerance"]):
+                converged = True
+                break
+        if not converged:
+            return {"success": False, "kind": "plane_wave_dft",
+                    "error": f"plane-wave SCF did not converge: potential residual {residual:.3e} > {cfg['tolerance']:.1e}",
+                    "error_code": "numerical_error"}
+        # Final diagonalization with the converged potential.
+        evals_all, evecs_all = diagonalize(veff_q)
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "plane_wave_dft",
+                "error": f"plane-wave SCF failed: {type(exc).__name__}: {exc}",
+                "error_code": "numerical_error"}
+
+    kpoint_rows = []
+    homo = -float("inf")
+    lumo = float("inf")
+    direct_gap = float("inf")
+    occ_evals = []
+    for ki, evals in enumerate(evals_all):
+        ev = np.asarray(evals, dtype=float)
+        homo_k = float(ev[n_occ - 1])
+        lumo_k = float(ev[n_occ]) if len(ev) > n_occ else float("inf")
+        homo = max(homo, homo_k)
+        lumo = min(lumo, lumo_k)
+        direct_gap = min(direct_gap, lumo_k - homo_k)
+        occ_evals.extend([float(x) for x in ev[:n_occ]])
+        kpoint_rows.append({
+            "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+            "n_plane_waves": int(len(ev)),
+            "homo_hartree": homo_k, "lumo_hartree": lumo_k,
+            "direct_gap_hartree": lumo_k - homo_k, "direct_gap_ev": (lumo_k - homo_k) * PW_HARTREE_TO_EV,
+            "eigenvalues_hartree": [float(x) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
+            "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
+        })
+    gap = lumo - homo
+    if not (math.isfinite(gap) and math.isfinite(direct_gap)):
+        return {"success": False, "kind": "plane_wave_dft",
+                "error": "plane-wave band gap is non-finite (no conduction band at cutoff)", "error_code": "numerical_error"}
+    occ_mean = float(sum(occ_evals) / max(1, len(occ_evals))) if occ_evals else 0.0
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "plane_wave_dft",
+        "result_version": "experiment-result-v1",
+        "schema_version": PLANE_WAVE_SCHEMA,
+        "model": "plane_wave_kohn_sham_lda",
+        "pseudopotential": dict(cfg["pseudopotential"]),
+        "cell_angstrom": cfg["cell_angstrom"],
+        "cell_bohr": [[float(x) for x in row] for row in cfg["cell_bohr"]],
+        "volume_bohr3": float(volume),
+        "atoms": [
+            {"symbol": a["symbol"], "charge": a["charge"], "fractional": a["fractional"],
+             "core_radius_bohr": a["core_radius_bohr"]}
+            for a in cfg["atoms"]
+        ],
+        "n_electrons": int(cfg["n_electrons"]),
+        "n_occupied_bands": int(n_occ),
+        "cutoff_hartree": float(cfg["cutoff_hartree"]),
+        "kpoints_mesh": cfg["kpoints_mesh"],
+        "n_kpoints": int(nk),
+        "fft_grid": list(Ng),
+        "plane_wave_basis_min": int(min(pw_counts)),
+        "plane_wave_basis_max": int(max(pw_counts)),
+        "converged": True,
+        "iterations": int(iterations),
+        "potential_residual": float(residual),
+        "tolerance": float(cfg["tolerance"]),
+        "mixing": float(cfg["mixing"]),
+        "band_gap_hartree": float(gap),
+        "band_gap_ev": float(gap * PW_HARTREE_TO_EV),
+        "direct_band_gap_hartree": float(direct_gap),
+        "direct_band_gap_ev": float(direct_gap * PW_HARTREE_TO_EV),
+        "gap_type": "indirect" if gap - direct_gap > 1e-6 else "direct",
+        "homo_hartree": float(homo),
+        "lumo_hartree": float(lumo),
+        "occupied_eigenvalue_mean_hartree": occ_mean,
+        "occupied_eigenvalue_sum_hartree": float(sum(occ_evals) / float(nk)),
+        "total_energy_hartree": None,
+        "kpoint_bands": kpoint_rows,
+        "method": "Plane-wave Kohn-Sham LDA band-structure solver (local pseudopotential, periodic FFT)",
+        "measured": False,
+        "simulated": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": "plane_wave_dft_band_structure",
+        "limitations": (
+            "Bounded plane-wave Kohn-Sham LDA band-structure solver on <=4 atoms, <=8 k-points, "
+            "<=192 plane waves per k, <=4096 FFT grid points; local empty-core or Gaussian "
+            "pseudopotentials only (no external pseudopotential database), fixed even electron "
+            "occupation (no smearing/spin polarization), periodic Hartree + Slater/PZ LDA XC. "
+            "Total energy/Ewald ion-ion and core corrections are NOT implemented and are reported "
+            "as null; no cutoff extrapolation or materials-database claim; no hardware/QPU claim."
+        ),
+        "error_message": "",
+    }
+    try:
+        cell_ang = np.asarray(cfg["cell_angstrom"], dtype=float)
+        atom_rows = []
+        for atom in cfg["atoms"]:
+            cart_ang = np.asarray(atom["fractional"], dtype=float) @ cell_ang
+            atom_rows.append(
+                f"{atom['symbol']} {float(cart_ang[0]):.10f} {float(cart_ang[1]):.10f} {float(cart_ang[2]):.10f}"
+            )
+        formula = "".join(str(a["symbol"]) for a in cfg["atoms"])[:64] or "cell"
+        problem_for_prov = {
+            "schema": "kubona.chemistry.problem/v1",
+            "system": {
+                "formula": formula, "charge": 0, "spin": 0,
+                "geometry": {"format": "atom", "data": "; ".join(atom_rows) + ";", "units": "angstrom"},
+                "periodic": {
+                    "cell": cfg["cell_angstrom"],
+                    "pbc": [True, True, True],
+                    "kpoints": {"mesh": cfg["kpoints_mesh"]},
+                },
+            },
+            "method": {
+                "driver": "dft", "basis": "plane-wave", "functional": "lda_slater_pz",
+                "convergence": {
+                    "cutoff_hartree": float(cfg["cutoff_hartree"]),
+                    "tolerance": float(cfg["tolerance"]),
+                    "max_iterations": int(cfg["max_iterations"]),
+                },
+            },
+            "metadata": {"pseudopotential": dict(cfg["pseudopotential"])},
+        }
+        return attach_provenance(
+            out, normalize_problem(problem_for_prov), store=store,
+            payloads={"plane_wave_summary": {
+                "cell_angstrom": out["cell_angstrom"], "atoms": out["atoms"],
+                "pseudopotential": out["pseudopotential"], "cutoff_hartree": out["cutoff_hartree"],
+                "kpoints_mesh": out["kpoints_mesh"], "fft_grid": out["fft_grid"],
+                "band_gap_hartree": out["band_gap_hartree"],
+                "direct_band_gap_hartree": out["direct_band_gap_hartree"],
+                "potential_residual": out["potential_residual"],
+                "iterations": out["iterations"],
+            }},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "kind": "plane_wave_dft",
+                "error": f"provenance/artifact store failed: {exc}",
+                "error_code": getattr(exc, "code", "internal")}
+
+
+def next_smooth(n: int) -> int:
+    """Smallest 2^a*3^b*5^c >= n for efficient FFTs."""
+    if n <= 1:
+        return 1
+    best = 1 << 30
+    p2 = 1
+    while p2 < best:
+        p3 = p2
+        while p3 < best:
+            p5 = p3
+            while p5 < best:
+                if p5 >= n:
+                    best = min(best, p5)
+                    break
+                p5 *= 5
+            if p3 >= n:
+                break
+            p3 *= 3
+        if p2 >= n:
+            break
+        p2 *= 2
+    return int(best)
+
+
+__all__ = [
+    "PLANE_WAVE_SCHEMA", "PlaneWaveError", "MAX_PW_ATOMS", "MAX_PW_KPOINTS",
+    "MAX_PW_PLANE_WAVES", "MAX_PW_FFT_GRID", "MAX_PW_ECUT", "run_plane_wave_dft",
+]

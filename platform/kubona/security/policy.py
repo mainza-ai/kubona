@@ -98,8 +98,10 @@ TOOL_SCOPES: dict[str, str] = {
     "science/audit_chemistry_circuit": "science:read",
     "science/replay_chemistry_result": "science:read",
     "science/run_chemistry_qpe": "science:read",
+    "science/run_chemistry_worker_batch": "science:read",
     "science/run_chemistry_aimd": "science:read",
     "science/run_chemistry_pbc_dft": "science:read",
+    "science/run_chemistry_plane_wave_dft": "science:read",
     "science/build_chemistry_publication": "science:read",
     "science/verify_chemistry_publication": "science:read",
     # literature sidecar (Lacuna read-only, default-off under air-gap, Q-70)

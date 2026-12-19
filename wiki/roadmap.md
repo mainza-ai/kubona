@@ -99,10 +99,14 @@ status: living
 > lead, shared chemistry safety contract wired into Go missions, hardware SQD
 > parent fields, 84 MCP tools). Full traceability/threat-model/rollback/
 > readiness appendix is local dossier `08`; implemented-vs-remaining state is
-> `docs/quantum-chemistry-program.md` §8. No “first-in-history” claim is made
-> until its evidence gates pass. Read this block as an addition to the existing
-> phases, not a repeal of [[quantum-advantage-realism]] or the P0–P6 gates
-> below.
+> `docs/quantum-chemistry-program.md` §8. **2026-12-19 fifth continuation:**
+> self-consistent DMET with FCI/CCSD impurity, all 11 QEM matrix methods executed
+> (QSE/SQD on an H2 active-space benchmark), bounded parallel/HPC-command worker
+> batch, and a bounded plane-wave Kohn-Sham LDA band-structure solver (95 MCP
+> tools; plane-wave total energy/Ewald explicitly null). No “first-in-history”
+> claim is made until its evidence gates pass. Read this block as an addition to
+> the existing phases, not a repeal of [[quantum-advantage-realism]] or the
+> P0–P6 gates below.
 
 The working implementation plan for Kubona. Phase content, exit criteria, and team shape
 trace to §§7–8 of [[source-gap-analysis-plan]], with the §11.5 (autoresearch engine) and

@@ -64,7 +64,7 @@
         },
         "basis": {
           "type": "string",
-          "enum": ["sto-3g", "3-21g", "6-31g", "6-31g*", "6-31+g*", "cc-pvdz", "cc-pvtz", "def2-svp"]
+          "enum": ["sto-3g", "3-21g", "6-31g", "6-31g*", "6-31+g*", "cc-pvdz", "cc-pvtz", "def2-svp", "plane-wave"]
         },
         "functional": { "type": ["string", "null"] },
         "solvent": {},

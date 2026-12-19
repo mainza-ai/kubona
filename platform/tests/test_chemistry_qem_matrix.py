@@ -19,10 +19,11 @@ def test_offline_qem_matrix_executes_real_zne_and_labels_estimates(tmp_path, mon
     assert res["claim_verdict"] == "not_claimable_offline_benchmark"
     executed = [r for r in res["runs"] if r["status"] == "executed_noisy_simulation"]
     estimates = [r for r in res["runs"] if r["status"] == "estimate_only_not_executed"]
-    assert executed and estimates
-    assert {r["method"] for r in executed} <= {"NONE", "ZNE", "M3", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC"}
-    assert {"NONE", "ZNE", "M3", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC"} <= {r["method"] for r in executed}
-    assert all(r["method"] in {"QSE", "SQD"} for r in estimates)
+    assert executed and estimates == []
+    assert {r["method"] for r in executed} == {
+        "NONE", "ZNE", "M3", "CDR", "VNCDR", "VD", "EV", "PEA", "PEC", "QSE", "SQD",
+    }
+    assert res["estimated_methods"] == []
     assert res["failure_modes"] == []
     for method in ("CDR", "VNCDR", "VD", "EV"):
         rows = [r for r in executed if r["method"] == method]
@@ -35,9 +36,18 @@ def test_offline_qem_matrix_executes_real_zne_and_labels_estimates(tmp_path, mon
     assert all(r["device"] == "aer-readout-bitflip-simulator" for r in pea + pec)
     assert all(r["details"]["extrapolator"] == "linear" and len(r["details"]["scales"]) == 3 for r in pea if r["noise_rate"] > 0)
     assert all(r["details"]["sampling_overhead"] >= 1.0 for r in pec)
-    assert res["estimated_methods"] == ["QSE", "SQD"]
-    assert all(r["estimate_only"] is True and r["measured"] is False for r in estimates)
-    assert all(r["claim_verdict"] == "estimate_only_not_claimable" for r in estimates)
+    qse = [r for r in executed if r["method"] == "QSE"]
+    sqd = [r for r in executed if r["method"] == "SQD"]
+    assert len(qse) == 3 and len(sqd) == 3
+    assert all(r["details"]["chemistry_benchmark"] == "h2_active_space_sto3g" for r in qse + sqd)
+    assert all(r["units"] == "hartree" and r["device"] == "aer-depolarizing-readout-simulator" for r in qse + sqd)
+    assert all(r["true_value"] == pytest.approx(-1.137270174660904, abs=1e-8) for r in qse + sqd)
+    assert all(r["abs_error_mha"] == pytest.approx(abs(r["value"] - r["true_value"]) * 1000.0) for r in qse + sqd)
+    assert all(r["model_adequate"] is True for r in sqd)
+    assert all(r["abs_error_mha"] <= 1.6 for r in sqd)
+    assert any(r["raw_value"] is not None for r in qse)
+    assert any(r["abs_error_mha"] <= 5.0 for r in qse if r["noise_rate"] == 0.0)
+    assert all("pauli_expectations" in r["details"] for r in qse)
     assert all(r["hardware"] is False for r in res["runs"])
     # For every circuit/noise/seed, ZNE and raw were evaluated; summary counts match.
     zne = [r for r in executed if r["method"] == "ZNE"]

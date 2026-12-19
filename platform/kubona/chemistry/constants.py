@@ -11,12 +11,19 @@ from __future__ import annotations
 R_MIN_ANGSTROM_V1 = 0.3
 R_MAX_ANGSTROM_V1 = 5.0
 
-#: Basis sets the chemistry bridge will run. Anything else refuses rather than
-#: letting PySCF fail obscurely or silently degrading accuracy.
-BASIS_ALLOWLIST_V1 = frozenset({
+#: Plane-wave basis sentinel used by the periodic plane-wave lane/provenance.
+PLANE_WAVE_BASIS = "plane-wave"
+
+#: Molecular basis sets the atom-centered chemistry lanes run. Anything else
+#: refuses rather than letting PySCF fail obscurely or silently degrading.
+MOLECULAR_BASIS_ALLOWLIST_V1 = frozenset({
     "sto-3g", "3-21g", "6-31g", "6-31g*", "6-31+g*", "cc-pvdz", "cc-pvtz",
     "def2-svp",
 })
+
+#: Canonical-problem basis vocabulary (molecular bases + the plane-wave
+#: sentinel accepted only by the plane-wave lane and its provenance).
+BASIS_ALLOWLIST_V1 = MOLECULAR_BASIS_ALLOWLIST_V1 | frozenset({PLANE_WAVE_BASIS})
 
 #: Generic active-space / local resource caps (v1).
 ACTIVE_SPACE_QUBIT_CAP = 12

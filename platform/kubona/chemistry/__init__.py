@@ -54,6 +54,7 @@ from .mlip import canonical_graph_hash, fit_and_predict_chem_mlip, graph_from_pr
 from .optional_adapters import OPTIONAL_ADAPTERS, OptionalAdapterUnavailable, optional_adapter_status, require_optional_adapter
 from .periodic import PeriodicModelError, run_periodic_band_gap
 from .pbc import PBC_DFT_SCHEMA, run_pbc_dft
+from .plane_wave import PLANE_WAVE_SCHEMA, PlaneWaveError, run_plane_wave_dft
 from .qem_adaptive import evaluate_adaptive_qem_selector
 from .qem_guards import calibrate_power_gate_from_matrix, pre_dispatch_qem_guard
 from .qem_matrix import DEFAULT_MATRIX_CONFIG, record_qem_budget, run_qem_matrix
@@ -86,8 +87,9 @@ from .replay import (
     replay_result_from_manifest,
 )
 from .worker import (
-    ChemistryWorkerInterface, LocalChemistryWorker, MAX_WORKER_DIM, MAX_WORKER_NCAS,
-    MAX_WORKER_REQUEST_BYTES, WORKER_ERROR_CODES, WORKER_SCHEMA,
+    ChemistryWorkerInterface, HpcCommandWorker, LocalChemistryWorker, MAX_PARALLEL_WORKERS,
+    MAX_WORKER_BATCH_BYTES, MAX_WORKER_BATCH_REQUESTS, MAX_WORKER_DIM, MAX_WORKER_NCAS,
+    MAX_WORKER_REQUEST_BYTES, ParallelChemistryWorker, WORKER_ERROR_CODES, WORKER_SCHEMA,
 )
 from .units import (
     ANGSTROM_TO_BOHR,
@@ -116,7 +118,8 @@ __all__ = [
     "ProblemValidationError", "active_space_policy", "active_space_policy_hash",
     "build_environment_manifest",
     "estimate_qpe_resources", "estimate_sqd_resources", "estimate_vqe_resources",
-    "PeriodicModelError", "run_periodic_band_gap", "PBC_DFT_SCHEMA", "run_pbc_dft", "run_active_space_qse", "run_offline_sqd", "run_sqd_frontier",
+    "PeriodicModelError", "run_periodic_band_gap", "PBC_DFT_SCHEMA", "run_pbc_dft",
+    "PLANE_WAVE_SCHEMA", "PlaneWaveError", "run_plane_wave_dft", "run_active_space_qse", "run_offline_sqd", "run_sqd_frontier",
     "QPE_SCHEMA", "run_qpe",
     "OPTIONAL_ADAPTERS", "OptionalAdapterUnavailable", "optional_adapter_status", "require_optional_adapter",
     "SQDRIFT_SCHEMA", "run_sqdrift", "SKQD_SCHEMA", "run_skqd",
@@ -146,6 +149,8 @@ __all__ = [
     "NAMED_MOLECULES", "atom_from_geometry", "atom_from_problem", "named_geometry_atom",
     "run_vibrational_analysis", "run_aimd", "run_fragment_embedding", "DMET_SCHEMA", "run_dmet_embedding",
     "import_fcidump_content", "import_qcschema_projection",
-    "ChemistryWorkerInterface", "LocalChemistryWorker", "MAX_WORKER_DIM", "MAX_WORKER_NCAS",
-    "MAX_WORKER_REQUEST_BYTES", "WORKER_ERROR_CODES", "WORKER_SCHEMA",
+    "ChemistryWorkerInterface", "HpcCommandWorker", "LocalChemistryWorker",
+    "MAX_PARALLEL_WORKERS", "MAX_WORKER_BATCH_BYTES", "MAX_WORKER_BATCH_REQUESTS",
+    "MAX_WORKER_DIM", "MAX_WORKER_NCAS", "MAX_WORKER_REQUEST_BYTES",
+    "ParallelChemistryWorker", "WORKER_ERROR_CODES", "WORKER_SCHEMA",
 ]

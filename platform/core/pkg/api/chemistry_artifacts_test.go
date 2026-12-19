@@ -307,3 +307,64 @@ func TestChemistryRoutesInjectAuthenticatedTenantScope(t *testing.T) {
 		t.Fatalf("artifact GET missing tenant marker: %s", fake.lastSpec)
 	}
 }
+
+func TestChemistryWorkerBatchRouteValidatesAndForwards(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+	fake.runJSON = `{"success":true,"kind":"chemistry_worker_batch","ok":true,"count":1,"ok_count":1,"failed_count":0,"results":[{"ok":true,"energy_hartree":-1.1}]}`
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/worker-batch",
+		`{"requests":[{"schema":"kubona.chemistry.worker/v1","operation":"diagonalize_active_space"}],"max_workers":2,"timeout_s":10,"worker_mode":"local"}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("worker-batch = %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(fake.lastSpec, `"kind":"chemistry_worker_batch"`) || !strings.Contains(fake.lastSpec, `"worker_mode":"local"`) {
+		t.Fatalf("worker-batch spec missing fields: %s", fake.lastSpec)
+	}
+	// Invalid shapes refuse before bridge dispatch.
+	for _, body := range []string{
+		`{"requests":[]}`,
+		`{"requests":"not-a-list"}`,
+		`{"requests":[{}],"max_workers":0}`,
+		`{"requests":[{}],"max_workers":9}`,
+		`{"requests":[{}],"worker_mode":"bogus"}`,
+		`{"requests":[{}],"timeout_s":0}`,
+	} {
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/worker-batch", body))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid worker-batch %s must 400, got %d: %s", body, w.Code, w.Body.String())
+		}
+	}
+	// Batch cap refusal maps from bridge resource_constraint to 400.
+	fake.runJSON = `{"success":false,"kind":"chemistry_worker_batch","ok":false,"error_code":"resource_constraint","error":"batch cap"}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/worker-batch", `{"requests":[{}]}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bridge batch refusal must 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestChemistryPlaneWaveRouteValidatesAndForwards(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "chem-test-token")
+	fake := &fakeChemBridge{}
+	srv, _ := setupChemDrill(t, fake)
+	h := srv.Handler()
+	fake.runJSON = `{"success":true,"kind":"plane_wave_dft","band_gap_hartree":0.3,"converged":true,"total_energy_hartree":null}`
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/plane-wave-dft",
+		`{"cell_angstrom":[[4,0,0],[0,4,0],[0,0,4]],"atoms":[{"charge":1,"fractional":[0,0,0]}],"cutoff_hartree":3,"n_electrons":2}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("plane-wave DFT = %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(fake.lastSpec, `"kind":"chemistry_plane_wave_dft"`) || !strings.Contains(fake.lastSpec, `"cutoff_hartree":3`) {
+		t.Fatalf("plane-wave spec missing fields: %s", fake.lastSpec)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/plane-wave-dft", `{}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty plane-wave body must 400, got %d", w.Code)
+	}
+}

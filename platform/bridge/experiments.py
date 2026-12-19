@@ -2525,9 +2525,9 @@ def _run_vqe_hardware_sqd(
                         "supply explicit sqd_integrals (h1e, eri, e_core) instead of falling back to H2"
                     ),
                 }
-            from chemistry import BASIS_ALLOWLIST_V1
-            if str(basis).strip().lower() not in BASIS_ALLOWLIST_V1:
-                return {"success": False, "error": f"SQD basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}"}
+            from chemistry import MOLECULAR_BASIS_ALLOWLIST_V1
+            if str(basis).strip().lower() not in MOLECULAR_BASIS_ALLOWLIST_V1:
+                return {"success": False, "error": f"SQD basis {basis!r} not in allowlist {sorted(MOLECULAR_BASIS_ALLOWLIST_V1)}"}
             atom_spec = str(atom).strip() or geom_map[mol_name]
             pmol = gto.M(atom=atom_spec, basis=str(basis), charge=int(charge), spin=int(spin), verbose=0)
             # Open-shell references need ROHF; RHF is invalid for an odd count.
@@ -3840,12 +3840,12 @@ def run_generic_vqe(
     atom, geo_err = parse_geometry_input(atom=str(atom or ""), smiles=str(smiles or ""), xyz=str(xyz or ""))
     if geo_err:
         return {"success": False, "error": geo_err}
-    from chemistry import BASIS_ALLOWLIST_V1
+    from chemistry import MOLECULAR_BASIS_ALLOWLIST_V1
     basis_norm = str(basis or "sto-3g").strip().lower()
-    if basis_norm not in BASIS_ALLOWLIST_V1:
+    if basis_norm not in MOLECULAR_BASIS_ALLOWLIST_V1:
         return {
             "success": False,
-            "error": f"generic VQE basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}",
+            "error": f"generic VQE basis {basis!r} not in allowlist {sorted(MOLECULAR_BASIS_ALLOWLIST_V1)}",
         }
     charge_i = int(charge)
     if charge_i < -2 or charge_i > 2:
@@ -4720,9 +4720,9 @@ def _relax_geometry_hf(
     closed shell, ROHF for open shell), never a FCI gradient. The VQE claim is
     made at the relaxed geometry and the relaxation method is reported.
     """
-    from chemistry import BASIS_ALLOWLIST_V1
-    if str(basis).strip().lower() not in BASIS_ALLOWLIST_V1:
-        return {"success": False, "error": f"multidimensional relaxation basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}"}
+    from chemistry import MOLECULAR_BASIS_ALLOWLIST_V1
+    if str(basis).strip().lower() not in MOLECULAR_BASIS_ALLOWLIST_V1:
+        return {"success": False, "error": f"multidimensional relaxation basis {basis!r} not in allowlist {sorted(MOLECULAR_BASIS_ALLOWLIST_V1)}"}
     atom = str(atom or "").strip()
     if not atom or len(atom) > 2000 or ";" not in atom:
         return {"success": False, "error": "multidimensional relaxation requires an explicit PySCF atom geometry string"}
@@ -6541,9 +6541,9 @@ def run_generic_excited_state(
     if not atom or ";" not in atom:
         return {"success": False, "error": "generic excited state requires atom, smiles, or xyz geometry"}
     basis_norm = str(basis or "sto-3g").strip().lower()
-    from chemistry import BASIS_ALLOWLIST_V1
-    if basis_norm not in BASIS_ALLOWLIST_V1:
-        return {"success": False, "error": f"generic excited state basis {basis!r} not in allowlist {sorted(BASIS_ALLOWLIST_V1)}"}
+    from chemistry import MOLECULAR_BASIS_ALLOWLIST_V1
+    if basis_norm not in MOLECULAR_BASIS_ALLOWLIST_V1:
+        return {"success": False, "error": f"generic excited state basis {basis!r} not in allowlist {sorted(MOLECULAR_BASIS_ALLOWLIST_V1)}"}
     charge_i, spin_i = int(charge), int(spin)
     if charge_i < -2 or charge_i > 2:
         return {"success": False, "error": f"generic excited state supports charge in [-2, 2], got {charge_i}"}

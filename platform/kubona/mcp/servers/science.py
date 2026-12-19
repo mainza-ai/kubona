@@ -10,6 +10,7 @@ Go core — this server is a thin, fail-closed adapter.
 
 from __future__ import annotations
 
+import math
 import json
 import os
 import urllib.error
@@ -536,8 +537,10 @@ def run_fragment_embedding(
     solvent: str | None = None,
     embedding_scheme: str = "fragment_boys_localized",
     solver: str = "casci",
+    dmet_mode: str = "",
+    impurity_solver: str = "",
 ) -> dict:
-    """Fragment-localized embedding (Boys CASCI/CCSD, or opt-in one-shot DMET-FCI)."""
+    """Fragment-localized embedding (Boys CASCI/CCSD, or opt-in one-shot/self-consistent DMET with FCI/CCSD impurity)."""
     if not isinstance(problem, dict):
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
     if not isinstance(fragment_atoms, list) or not fragment_atoms:
@@ -549,6 +552,10 @@ def run_fragment_embedding(
         payload["embedding_scheme"] = embedding_scheme
     if solver and solver != "casci":
         payload["solver"] = solver
+    if dmet_mode:
+        payload["dmet_mode"] = dmet_mode
+    if impurity_solver:
+        payload["impurity_solver"] = impurity_solver
     return _request("POST", "/api/chemistry/embedding", payload=payload, timeout=120)
 
 
@@ -761,6 +768,13 @@ def run_chemistry_pbc_dft(problem: dict[str, Any]) -> dict:
     return _request("POST", "/api/chemistry/pbc-dft", payload={**problem}, timeout=180)
 
 
+def run_chemistry_plane_wave_dft(spec: dict[str, Any]) -> dict:
+    """Bounded plane-wave Kohn-Sham LDA band-structure solvent with local pseudopotential (no total energy/Ewald; <=192 plane waves)."""
+    if not isinstance(spec, dict) or not spec:
+        return {"ok": False, "error_code": "bad_request", "error": "plane-wave spec must be a non-empty object"}
+    return _request("POST", "/api/chemistry/plane-wave-dft", payload=dict(spec), timeout=180)
+
+
 def build_chemistry_publication(
     result: dict[str, Any],
     problem: dict[str, Any],
@@ -787,6 +801,39 @@ def verify_chemistry_publication(
     if isinstance(bundle, dict) and bundle:
         return _request("POST", "/api/chemistry/publication/verify", payload={"bundle": bundle}, timeout=60)
     return {"ok": False, "error_code": "bad_request", "error": "bundle or signed_bundle object is required"}
+
+
+def run_chemistry_worker_batch(
+    requests: list[dict[str, Any]],
+    max_workers: int = 2,
+    timeout_s: float = 30.0,
+    worker_mode: str = "local",
+) -> dict:
+    """Run a bounded parallel batch of active-space diagonalization worker requests (local subprocesses or optional HPC command adapter)."""
+    if not isinstance(requests, list) or not requests or len(requests) > 16:
+        return {"ok": False, "error_code": "bad_request", "error": "requests must be a list of 1..16 objects"}
+    if not all(isinstance(r, dict) for r in requests):
+        return {"ok": False, "error_code": "bad_request", "error": "requests entries must be JSON objects"}
+    if isinstance(max_workers, bool):
+        return {"ok": False, "error_code": "bad_request", "error": "max_workers must be an integer in [1,8]"}
+    try:
+        workers_int = int(max_workers)
+        timeout_f = float(timeout_s)
+    except (TypeError, ValueError):
+        return {"ok": False, "error_code": "bad_request", "error": "max_workers must be integer and timeout_s numeric"}
+    if isinstance(max_workers, float) and max_workers != workers_int:
+        return {"ok": False, "error_code": "bad_request", "error": "max_workers must be an integer in [1,8]"}
+    if workers_int < 1 or workers_int > 8:
+        return {"ok": False, "error_code": "bad_request", "error": "max_workers must be an integer in [1,8]"}
+    if not math.isfinite(timeout_f) or not (0.001 <= timeout_f <= 600):
+        return {"ok": False, "error_code": "bad_request", "error": "timeout_s must be in [0.001,600]"}
+    mode = str(worker_mode or "local").strip().lower()
+    if mode not in ("local", "hpc"):
+        return {"ok": False, "error_code": "bad_request", "error": "worker_mode must be local or hpc"}
+    return _request("POST", "/api/chemistry/worker-batch", payload={
+        "requests": requests, "max_workers": workers_int,
+        "timeout_s": timeout_f, "worker_mode": mode,
+    }, timeout=180)
 
 
 def estimate_chemistry_resources(
@@ -990,6 +1037,11 @@ mcp.add_tool(
     description="Replay a recorded chemistry result from its stored canonical problem artifact and verify integrity/values; refuses tamper or unsupported kinds.",
 )
 mcp.add_tool(
+    run_chemistry_worker_batch,
+    name="run_chemistry_worker_batch",
+    description="Bounded parallel chemistry diagonalization worker batch (<=16 requests, <=8 workers, local or HPC command adapter).",
+)
+mcp.add_tool(
     run_chemistry_qpe,
     name="run_chemistry_qpe",
     description="Executable bounded active-space QPE circuit simulation (<=4 system qubits, <=12 evaluation qubits, Aer; simulator only).",
@@ -1003,6 +1055,11 @@ mcp.add_tool(
     run_chemistry_pbc_dft,
     name="run_chemistry_pbc_dft",
     description="Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave).",
+)
+mcp.add_tool(
+    run_chemistry_plane_wave_dft,
+    name="run_chemistry_plane_wave_dft",
+    description="Bounded plane-wave Kohn-Sham LDA band-structure solver with local pseudopotential; no total energy/Ewald, no hardware claim.",
 )
 mcp.add_tool(
     build_chemistry_publication,

@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "3744c782cb2a5d95d5700799acf015d19a677974d8183e3cf093db1044188128",
+  "digest": "7f98f3ddc9d3d514fc6763ae8fa8aba21f51b6897cbccb7ba88bb79df4a3cc74",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3196,6 +3196,33 @@
       ]
     },
     {
+      "name": "run_chemistry_plane_wave_dft",
+      "description": "Bounded plane-wave Kohn-Sham LDA band-structure solver with local pseudopotential; no total energy/Ewald, no hardware claim.",
+      "inputSchema": {
+        "properties": {
+          "spec": {
+            "additionalProperties": true,
+            "title": "Spec",
+            "type": "object"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "title": "run_chemistry_plane_wave_dftArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded plane-wave Kohn-Sham LDA band-structure solver with local empty-core/Gaussian pseudopotential; total energy/Ewald explicitly null; no hardware claim.",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
       "name": "run_chemistry_qpe",
       "description": "Executable bounded active-space QPE circuit simulation (<=4 system qubits, <=12 evaluation qubits, Aer; simulator only).",
       "inputSchema": {
@@ -3272,6 +3299,51 @@
       "server": "science",
       "verdict": "keep",
       "trust_property": "Offline active-space QSE determinant projection; bounded ncas<=4; exact root errors; measured/hardware/claimable=false",
+      "error_codes": [
+        "bad_request",
+        "unauthorized",
+        "internal",
+        "bridge_unavailable"
+      ]
+    },
+    {
+      "name": "run_chemistry_worker_batch",
+      "description": "Bounded parallel chemistry diagonalization worker batch (<=16 requests, <=8 workers, local or HPC command adapter).",
+      "inputSchema": {
+        "properties": {
+          "requests": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "max_workers": {
+            "default": 2,
+            "title": "Max Workers",
+            "type": "integer"
+          },
+          "timeout_s": {
+            "default": 30.0,
+            "title": "Timeout S",
+            "type": "number"
+          },
+          "worker_mode": {
+            "default": "local",
+            "title": "Worker Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "title": "run_chemistry_worker_batchArguments",
+        "type": "object"
+      },
+      "server": "science",
+      "verdict": "keep",
+      "trust_property": "Bounded parallel local/HPC-command chemistry diagonalization worker batch (<=16 requests, <=8 workers, typed per-request results); no QPU spend.",
       "error_codes": [
         "bad_request",
         "unauthorized",
@@ -3479,6 +3551,16 @@
           "solver": {
             "default": "casci",
             "title": "Solver",
+            "type": "string"
+          },
+          "dmet_mode": {
+            "default": "",
+            "title": "Dmet Mode",
+            "type": "string"
+          },
+          "impurity_solver": {
+            "default": "",
+            "title": "Impurity Solver",
             "type": "string"
           }
         },

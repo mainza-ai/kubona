@@ -149,3 +149,51 @@ def test_ccsd_active_space_fragment_embedding(tmp_path, monkeypatch):
     assert res["measured"] is False and res["claimable"] is False
     assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
     assert "ccsd" in res["evidence_class"].lower() or "embedding" in res["evidence_class"].lower()
+
+
+def test_dmet_ccsd_impurity_and_self_consistent_modes(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    pytest.importorskip("scipy")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    water = _water()
+    one_fci = run_fragment_embedding({**water, "embedding_scheme": "dmet", "impurity_solver": "fci"})
+    one_ccsd = run_fragment_embedding({**water, "embedding_scheme": "dmet", "impurity_solver": "ccsd"})
+    assert one_fci["success"] and one_ccsd["success"], (one_fci, one_ccsd)
+    assert one_ccsd["embedding_scheme"] == "dmet_one_shot_ccsd_v1"
+    assert one_ccsd["dmet"]["mode"] == "one_shot"
+    assert one_ccsd["dmet"]["impurity_solver"] == "ccsd_impurity"
+    assert one_ccsd["dmet"]["impurity_ccsd_converged"] is True
+    assert one_ccsd["dmet"]["impurity_correlation_energy_hartree"] < 0.0
+    assert one_ccsd["dmet"]["impurity_hf_energy_hartree"] is not None
+    assert abs(one_ccsd["fragment_energy_hartree"] - one_fci["fragment_energy_hartree"]) * 1000.0 < 1.0
+    assert one_ccsd["evidence_class"] == "dmet_one_shot_ccsd"
+
+    sc_fci = run_fragment_embedding({**water, "embedding_scheme": "dmet_self_consistent_fci"})
+    sc_ccsd = run_fragment_embedding({**water, "embedding_scheme": "dmet_self_consistent_ccsd"})
+    for res, scheme, solver, evidence in (
+        (sc_fci, "dmet_self_consistent_fci_v1", "exact_fci_impurity", "dmet_self_consistent_fci"),
+        (sc_ccsd, "dmet_self_consistent_ccsd_v1", "ccsd_impurity", "dmet_self_consistent_ccsd"),
+    ):
+        assert res["success"] is True, res
+        assert res["embedding_scheme"] == scheme and res["solver"] == solver
+        assert res["evidence_class"] == evidence
+        assert res["dmet"]["mode"] == "self_consistent"
+        sc = res["dmet"]["self_consistency"]
+        assert sc["converged"] is True
+        assert sc["residual_frobenius"] <= res["dmet"]["self_consistency"]["tolerance"]
+        assert len(sc["correlation_potential_fragment_hartree"]) == 2
+        assert len(sc["fragment_global_spin_1rdm"]) == 2
+        assert sc["evaluations"] >= 2
+        assert res["full_system_fci_energy_hartree"] is not None
+        assert res["delta_vs_full_fci_mha"] >= 0.0
+        assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    # Self-consistency is a modest correction to the one-shot DMET energy.
+    assert abs(sc_fci["fragment_energy_hartree"] - one_fci["fragment_energy_hartree"]) * 1000.0 < 2.0
+    assert abs(sc_ccsd["fragment_energy_hartree"] - one_ccsd["fragment_energy_hartree"]) * 1000.0 < 2.0
+
+    # Refusals: invalid mode/solver; self-consistent fragment AO cap.
+    assert run_fragment_embedding({**water, "embedding_scheme": "dmet", "dmet_mode": "bogus"})["error_code"] == "invalid_problem"
+    assert run_fragment_embedding({**water, "embedding_scheme": "dmet", "impurity_solver": "bogus"})["error_code"] == "invalid_problem"
+    big_fragment = _water(fragment_atoms=[0], embedding_scheme="dmet_self_consistent_fci")
+    out = run_fragment_embedding(big_fragment)
+    assert out["success"] is False and out["error_code"] == "unsupported_active_space"

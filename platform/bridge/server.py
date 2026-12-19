@@ -1672,6 +1672,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             elif kind == "chemistry_pbc_dft":
                 from kubona.chemistry.pbc import run_pbc_dft
                 result = run_pbc_dft(spec, store=_chem_store())
+            elif kind == "chemistry_plane_wave_dft":
+                from kubona.chemistry.plane_wave import run_plane_wave_dft
+                result = run_plane_wave_dft(spec, store=_chem_store())
             elif kind == "sqd_offline":
                 from kubona.chemistry.sqd_pipeline import run_offline_sqd
                 result = run_offline_sqd(
@@ -1727,6 +1730,37 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 if not out.get("ok"):
                     result["error"] = "; ".join(str(e) for e in (out.get("errors") or ["publication verification failed"]))
                     result["error_code"] = out.get("error_code") or "invalid_problem"
+            elif kind == "chemistry_worker_batch":
+                from kubona.chemistry.worker import HpcCommandWorker, ParallelChemistryWorker
+                worker_mode = str(spec.get("worker_mode") or "local").strip().lower()
+                raw_workers = spec.get("max_workers", 2)
+                if isinstance(raw_workers, bool) or not isinstance(raw_workers, (int, float)) or raw_workers != int(raw_workers):
+                    result = {"success": False, "kind": "chemistry_worker_batch",
+                              "error": "max_workers must be an integer in [1,8]", "error_code": "invalid_problem"}
+                elif worker_mode not in ("local", "hpc"):
+                    result = {"success": False, "kind": "chemistry_worker_batch",
+                              "error": "worker_mode must be local or hpc", "error_code": "invalid_problem"}
+                else:
+                    try:
+                        factory = None if worker_mode == "local" else (lambda: HpcCommandWorker())
+                        pool = ParallelChemistryWorker(max_workers=int(raw_workers), worker_factory=factory)
+                        batch = pool.submit_batch(
+                            spec.get("requests"), timeout_s=float(spec.get("timeout_s", 30.0)),
+                            max_workers=int(raw_workers),
+                        )
+                        result = {
+                            "success": bool(batch.get("ok")),
+                            "kind": "chemistry_worker_batch",
+                            "worker_mode": worker_mode,
+                            **batch,
+                        }
+                        if not batch.get("ok"):
+                            result["error"] = str(batch.get("error") or "batch refused")
+                            result["error_code"] = str(batch.get("error_code") or "invalid_problem")
+                    except Exception as exc:  # noqa: BLE001
+                        result = {"success": False, "kind": "chemistry_worker_batch",
+                                  "error": f"worker batch refused: {type(exc).__name__}: {exc}",
+                                  "error_code": "invalid_problem"}
             elif kind == "chemistry_qpe":
                 from kubona.chemistry.qpe import run_qpe
                 result = run_qpe(
