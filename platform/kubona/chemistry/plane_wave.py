@@ -12,9 +12,9 @@ periodic cell, with:
   * Hartree potential on a periodic FFT grid and LDA exchange-correlation
     (Slater exchange + Perdew-Zunger correlation),
   * self-consistent field iteration with linear density mixing, fixed integer
-    occupation of the lowest bands (closed-shell or collinear spin-polarized
-    LSDA, no fractional-occupation smearing), and indirect/direct band-gap
-    reporting at each k-point.
+    occupations or optional Fermi-Dirac smearing (closed-shell or collinear
+    spin-polarized LSDA), and indirect/direct band-gap reporting at each
+    k-point (metallic gaps reported as null under fractional occupations).
 
 This lane is a real plane-wave band-structure solver, not a total-energy
 code: periodic Ewald/ion-ion energies and pseudopotential core corrections are
@@ -38,6 +38,7 @@ MAX_PW_PLANE_WAVES = 192
 MAX_PW_FFT_GRID = 8192
 MAX_PW_ECUT = 40.0
 MAX_PW_CHARGE = 4
+MAX_PW_SMEARING_HARTREE = 1.0
 PW_HARTREE_TO_EV = 27.211386245988
 _BOHR_PER_ANGSTROM = ANGSTROM_TO_BOHR
 
@@ -168,6 +169,15 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
     tol = _finite(spec.get("tolerance", 1e-5), "tolerance")
     if not (1e-10 <= tol <= 1e-3):
         raise PlaneWaveError("invalid_problem", "tolerance must be in [1e-10,1e-3]")
+    smearing = spec.get("smearing_hartree", 0.0)
+    if smearing is None:
+        smearing = 0.0
+    if isinstance(smearing, bool):
+        raise PlaneWaveError("invalid_problem", "smearing_hartree must be numeric")
+    smearing_f = _finite(smearing, "smearing_hartree")
+    if not (0.0 <= smearing_f <= MAX_PW_SMEARING_HARTREE):
+        raise PlaneWaveError("invalid_problem",
+                             f"smearing_hartree must be in [0,{MAX_PW_SMEARING_HARTREE}]")
     return {
         "cell_angstrom": cell_ang.tolist(),
         "cell_bohr": cell_bohr,
@@ -183,6 +193,7 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
         "max_iterations": int(max_iter),
         "mixing": mixing,
         "tolerance": tol,
+        "smearing_hartree": float(smearing_f),
     }
 
 
@@ -314,6 +325,62 @@ def _lsda_potential(n_up: Any, n_dn: Any) -> tuple[Any, Any]:
         vu[mask] = vx_u + vc_u
         vd[mask] = vx_d + vc_d
     return vu, vd
+
+
+def _fermi_dirac_occupation(energies: Any, mu: float, kt: float) -> Any:
+    import numpy as np
+
+    x = np.clip((np.asarray(energies, dtype=float) - float(mu)) / max(float(kt), 1e-12), -60.0, 60.0)
+    return 1.0 / (1.0 + np.exp(x))
+
+
+def _solve_fermi_level(evals_by_k: list[Any], target: float, kt: float, *, weight: float) -> tuple[Any, list[Any], float]:
+    """Solve Fermi-Dirac occupations for a spin channel with fixed channel electron count."""
+    import numpy as np
+
+    nk = len(evals_by_k)
+    if target <= 0.0:
+        occs = [np.zeros_like(np.asarray(ev, dtype=float)) for ev in evals_by_k]
+        lo = float(min(np.min(ev) for ev in evals_by_k)) - 40.0 * kt
+        return np.full(nk, lo, dtype=float), occs, 0.0
+    lo = float(min(np.min(ev) for ev in evals_by_k)) - 50.0 * kt
+    hi = float(max(np.max(ev) for ev in evals_by_k)) + 50.0 * kt
+
+    def total_at(mu: float) -> float:
+        return float(sum(np.sum(_fermi_dirac_occupation(ev, mu, kt)) for ev in evals_by_k) / float(nk))
+
+    for _ in range(90):
+        mid = 0.5 * (lo + hi)
+        if total_at(mid) > float(target):
+            hi = mid
+        else:
+            lo = mid
+        if hi - lo <= 1e-12 * max(1.0, abs(mid) + kt):
+            break
+    mu = 0.5 * (lo + hi)
+    occs = [_fermi_dirac_occupation(ev, mu, kt) for ev in evals_by_k]
+    # Ensure the channel count matches target to bisection tolerance by a final shift.
+    n_actual = float(sum(np.sum(o) for o in occs)) / float(nk)
+    if abs(n_actual - float(target)) > 1e-8:
+        # Fall back to stricter bisection bracket if tolerance stopped early.
+        lo = float(min(np.min(ev) for ev in evals_by_k)) - 60.0 * kt
+        hi = float(max(np.max(ev) for ev in evals_by_k)) + 60.0 * kt
+        for _ in range(120):
+            mid = 0.5 * (lo + hi)
+            if total_at(mid) > float(target):
+                hi = mid
+            else:
+                lo = mid
+        mu = 0.5 * (lo + hi)
+        occs = [_fermi_dirac_occupation(ev, mu, kt) for ev in evals_by_k]
+    entropy = 0.0
+    for occ in occs:
+        m = (occ > 1e-14) & (occ < 1.0 - 1e-14)
+        if np.any(m):
+            f = occ[m]
+            entropy += float(-np.sum(f * np.log(f) + (1.0 - f) * np.log(1.0 - f)))
+    entropy *= float(weight) / float(nk)
+    return np.full(nk, mu, dtype=float), occs, float(entropy)
 
 
 def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
@@ -451,7 +518,29 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 evecs_channels.append(evecs_all)
             return evals_channels, evecs_channels
 
-        def density_from(evecs_channels: list[list[Any]]) -> list[Any]:
+        smearing = float(cfg["smearing_hartree"])
+
+        def occupations_from(evals_channels: list[list[Any]]) -> tuple[list[list[Any]], list[Any], float]:
+            occ_channels: list[list[Any]] = []
+            mu_channels: list[Any] = []
+            entropy_total = 0.0
+            for ci, ch in enumerate(channels):
+                if smearing <= 0.0:
+                    occ_channels.append([
+                        np.ones(int(ch["n_occ"]), dtype=float) for _ in evals_channels[ci]
+                    ])
+                    mu_channels.append(np.full(nk, float("nan"), dtype=float))
+                else:
+                    target = float(ch["n_occ"])
+                    mu_arr, occ_list, entropy = _solve_fermi_level(
+                        evals_channels[ci], target, smearing, weight=float(ch["weight"]),
+                    )
+                    occ_channels.append(occ_list)
+                    mu_channels.append(mu_arr)
+                    entropy_total += entropy
+            return occ_channels, mu_channels, float(entropy_total)
+
+        def density_from(evecs_channels: list[list[Any]], occ_channels: list[list[Any]]) -> list[Any]:
             rho_list = [np.zeros(Ng, dtype=float) for _ in channels]
             for ci, ch in enumerate(channels):
                 for ki, idx in enumerate(bases):
@@ -459,13 +548,17 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                     kf = np.asarray(kpts[ki], dtype=float)
                     phase = np.exp(2j * math.pi * (kf[0] * S1 + kf[1] * S2 + kf[2] * S3))
                     cgrid = np.zeros(Ng, dtype=complex)
-                    for band in range(int(ch["n_occ"])):
+                    occs = np.asarray(occ_channels[ci][ki], dtype=float)
+                    for band in range(len(occs)):
+                        occ = float(occs[band])
+                        if occ <= 1e-14:
+                            continue
                         cgrid.fill(0.0 + 0.0j)
                         coeffs = evecs_channels[ci][ki][:, band]
                         gsub = G_int[idx_arr]
                         cgrid[gsub[:, 0] % n1, gsub[:, 1] % n2, gsub[:, 2] % n3] = coeffs
                         psi = (np.fft.ifftn(cgrid) * Ngrid) * phase / math.sqrt(volume)
-                        rho_list[ci] += (float(ch["weight"]) / float(nk)) * (np.conj(psi) * psi).real
+                        rho_list[ci] += (float(ch["weight"]) * occ / float(nk)) * (np.conj(psi) * psi).real
             return rho_list
 
         def hartree_xc_q(rho_list: list[Any]) -> tuple[Any, list[Any]]:
@@ -495,7 +588,8 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         for it in range(int(cfg["max_iterations"])):
             iterations = it + 1
             evals_channels, evecs_channels = diagonalize(veff_list)
-            rho_out_list = density_from(evecs_channels)
+            occ_channels, mu_channels, entropy_kb = occupations_from(evals_channels)
+            rho_out_list = density_from(evecs_channels, occ_channels)
             rho_total_out = rho_out_list[0].copy()
             for r in rho_out_list[1:]:
                 rho_total_out = rho_total_out + r
@@ -525,6 +619,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                     "error_code": "numerical_error"}
         # Final diagonalization with the converged potential.
         evals_channels, evecs_channels = diagonalize(veff_list)
+        occ_channels, mu_channels, entropy_kb = occupations_from(evals_channels)
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "kind": "plane_wave_dft",
                 "error": f"plane-wave SCF failed: {type(exc).__name__}: {exc}",
@@ -535,56 +630,142 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
     lumo = float("inf")
     direct_gap = float("inf")
     occ_evals = []
-    if int(cfg["spin"]) == 0:
-        for ki, evals in enumerate(evals_channels[0]):
-            ev = np.asarray(evals, dtype=float)
-            n_occ = int(channels[0]["n_occ"])
-            homo_k = float(ev[n_occ - 1])
-            lumo_k = float(ev[n_occ]) if len(ev) > n_occ else float("inf")
-            homo = max(homo, homo_k)
-            lumo = min(lumo, lumo_k)
-            direct_gap = min(direct_gap, lumo_k - homo_k)
-            occ_evals.extend([float(x) for x in ev[:n_occ]])
-            kpoint_rows.append({
-                "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
-                "n_plane_waves": int(len(ev)),
-                "homo_hartree": homo_k, "lumo_hartree": lumo_k,
-                "direct_gap_hartree": lumo_k - homo_k, "direct_gap_ev": (lumo_k - homo_k) * PW_HARTREE_TO_EV,
-                "eigenvalues_hartree": [float(x) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
-                "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
-            })
+    has_fractional = False
+    occ_weighted_sum = 0.0
+    occ_weight_total = 0.0
+    if smearing <= 0.0:
+        if int(cfg["spin"]) == 0:
+            for ki, evals in enumerate(evals_channels[0]):
+                ev = np.asarray(evals, dtype=float)
+                n_occ = int(channels[0]["n_occ"])
+                homo_k = float(ev[n_occ - 1])
+                lumo_k = float(ev[n_occ]) if len(ev) > n_occ else float("inf")
+                homo = max(homo, homo_k)
+                lumo = min(lumo, lumo_k)
+                direct_gap = min(direct_gap, lumo_k - homo_k)
+                occ_evals.extend([float(x) for x in ev[:n_occ]])
+                kpoint_rows.append({
+                    "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+                    "n_plane_waves": int(len(ev)),
+                    "homo_hartree": homo_k, "lumo_hartree": lumo_k,
+                    "direct_gap_hartree": lumo_k - homo_k, "direct_gap_ev": (lumo_k - homo_k) * PW_HARTREE_TO_EV,
+                    "eigenvalues_hartree": [float(x) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
+                    "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:min(len(ev), max(n_occ + 2, 4))]],
+                })
+        else:
+            for ki in range(nk):
+                row: dict[str, Any] = {
+                    "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+                    "n_plane_waves": int(len(evals_channels[0][ki])), "spin_channels": [],
+                }
+                for ci, ch in enumerate(channels):
+                    ev = np.asarray(evals_channels[ci][ki], dtype=float)
+                    nocc = int(ch["n_occ"])
+                    h_k = float(ev[nocc - 1]) if nocc > 0 else None
+                    l_k = float(ev[nocc]) if len(ev) > nocc else None
+                    if h_k is not None:
+                        homo = max(homo, h_k)
+                        occ_evals.extend([float(x) for x in ev[:nocc]])
+                    if l_k is not None:
+                        lumo = min(lumo, l_k)
+                    if h_k is not None and l_k is not None:
+                        direct_gap = min(direct_gap, l_k - h_k)
+                    take = min(len(ev), max(nocc + 2, 4))
+                    row["spin_channels"].append({
+                        "channel": str(ch["name"]), "n_occupied_bands": int(nocc),
+                        "homo_hartree": h_k, "lumo_hartree": l_k,
+                        "direct_gap_hartree": (l_k - h_k) if (h_k is not None and l_k is not None) else None,
+                        "eigenvalues_hartree": [float(x) for x in ev[:take]],
+                        "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:take]],
+                    })
+                kpoint_rows.append(row)
+        gap = lumo - homo
+        if not (math.isfinite(gap) and math.isfinite(direct_gap)):
+            return {"success": False, "kind": "plane_wave_dft",
+                    "error": "plane-wave band gap is non-finite (no conduction band at cutoff)", "error_code": "numerical_error"}
     else:
-        for ki in range(nk):
-            row: dict[str, Any] = {
-                "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
-                "n_plane_waves": int(len(evals_channels[0][ki])), "spin_channels": [],
-            }
-            for ci, ch in enumerate(channels):
-                ev = np.asarray(evals_channels[ci][ki], dtype=float)
-                nocc = int(ch["n_occ"])
-                h_k = float(ev[nocc - 1]) if nocc > 0 else None
-                l_k = float(ev[nocc]) if len(ev) > nocc else None
-                if h_k is not None:
-                    homo = max(homo, h_k)
-                    occ_evals.extend([float(x) for x in ev[:nocc]])
-                if l_k is not None:
-                    lumo = min(lumo, l_k)
-                if h_k is not None and l_k is not None:
-                    direct_gap = min(direct_gap, l_k - h_k)
-                take = min(len(ev), max(nocc + 2, 4))
-                row["spin_channels"].append({
-                    "channel": str(ch["name"]), "n_occupied_bands": int(nocc),
-                    "homo_hartree": h_k, "lumo_hartree": l_k,
-                    "direct_gap_hartree": (l_k - h_k) if (h_k is not None and l_k is not None) else None,
+        # Fractional occupations: decide metal vs effectively integer occupations.
+        for ci, ch in enumerate(channels):
+            for ki in range(nk):
+                occs = np.asarray(occ_channels[ci][ki], dtype=float)
+                if np.any((occs > 1e-8) & (occs < 1.0 - 1e-8)):
+                    has_fractional = True
+        if int(cfg["spin"]) == 0:
+            for ki, evals in enumerate(evals_channels[0]):
+                ev = np.asarray(evals, dtype=float)
+                occs = np.asarray(occ_channels[0][ki], dtype=float)
+                occ_evals.extend([float(x) for x in ev])
+                occ_weighted_sum += float(np.sum(occs * ev))
+                occ_weight_total += float(np.sum(occs))
+                n_occ = int(channels[0]["n_occ"])
+                take = min(len(ev), max(n_occ + 2, 4))
+                kpoint_rows.append({
+                    "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+                    "n_plane_waves": int(len(ev)),
+                    "fermi_level_hartree": float(mu_channels[0][ki]),
+                    "homo_hartree": None, "lumo_hartree": None,
+                    "direct_gap_hartree": None, "direct_gap_ev": None,
+                    "occupations": [float(x) for x in occs[:take]],
                     "eigenvalues_hartree": [float(x) for x in ev[:take]],
                     "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:take]],
                 })
-            kpoint_rows.append(row)
-    gap = lumo - homo
-    if not (math.isfinite(gap) and math.isfinite(direct_gap)):
-        return {"success": False, "kind": "plane_wave_dft",
-                "error": "plane-wave band gap is non-finite (no conduction band at cutoff)", "error_code": "numerical_error"}
-    occ_mean = float(sum(occ_evals) / max(1, len(occ_evals))) if occ_evals else 0.0
+                if not has_fractional:
+                    occ_idx = np.flatnonzero(occs > 0.5)
+                    if len(occ_idx) > 0:
+                        top = int(occ_idx[-1])
+                        h_k = float(ev[top])
+                        l_k = float(ev[top + 1]) if len(ev) > top + 1 else float("inf")
+                        homo = max(homo, h_k)
+                        lumo = min(lumo, l_k)
+                        direct_gap = min(direct_gap, l_k - h_k)
+        else:
+            for ki in range(nk):
+                row = {
+                    "index": int(ki), "fractional_kpoint": [float(x) for x in kpts[ki]],
+                    "n_plane_waves": int(len(evals_channels[0][ki])), "spin_channels": [],
+                }
+                for ci, ch in enumerate(channels):
+                    ev = np.asarray(evals_channels[ci][ki], dtype=float)
+                    occs = np.asarray(occ_channels[ci][ki], dtype=float)
+                    occ_evals.extend([float(x) for x in ev])
+                    occ_weighted_sum += float(np.sum(occs * ev))
+                    occ_weight_total += float(np.sum(occs))
+                    nocc = int(ch["n_occ"])
+                    take = min(len(ev), max(nocc + 2, 4))
+                    row["spin_channels"].append({
+                        "channel": str(ch["name"]), "n_occupied_bands": int(nocc),
+                        "fermi_level_hartree": float(mu_channels[ci][ki]),
+                        "homo_hartree": None, "lumo_hartree": None,
+                        "direct_gap_hartree": None,
+                        "occupations": [float(x) for x in occs[:take]],
+                        "eigenvalues_hartree": [float(x) for x in ev[:take]],
+                        "eigenvalues_ev": [float(x * PW_HARTREE_TO_EV) for x in ev[:take]],
+                    })
+                    if not has_fractional:
+                        occ_idx = np.flatnonzero(occs > 0.5)
+                        if len(occ_idx) > 0:
+                            top = int(occ_idx[-1])
+                            h_k = float(ev[top])
+                            l_k = float(ev[top + 1]) if len(ev) > top + 1 else float("inf")
+                            homo = max(homo, h_k)
+                            lumo = min(lumo, l_k)
+                            direct_gap = min(direct_gap, l_k - h_k)
+                kpoint_rows.append(row)
+        if has_fractional:
+            gap = None
+            direct_gap = None
+        else:
+            gap = lumo - homo
+            if not (math.isfinite(gap) and math.isfinite(direct_gap)):
+                return {"success": False, "kind": "plane_wave_dft",
+                        "error": "plane-wave band gap is non-finite (no conduction band at cutoff)",
+                        "error_code": "numerical_error"}
+    if smearing <= 0.0:
+        occ_mean = float(sum(occ_evals) / max(1, len(occ_evals))) if occ_evals else 0.0
+        occ_sum = float(sum(occ_evals) / float(nk))
+    else:
+        occ_mean = float(occ_weighted_sum / occ_weight_total) if occ_weight_total > 0 else 0.0
+        occ_sum = float(occ_weighted_sum / float(nk))
     out: dict[str, Any] = {
         "success": True,
         "kind": "plane_wave_dft",
@@ -619,26 +800,37 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "potential_residual": float(residual),
         "tolerance": float(cfg["tolerance"]),
         "mixing": float(cfg["mixing"]),
-        "band_gap_hartree": float(gap),
-        "band_gap_ev": float(gap * PW_HARTREE_TO_EV),
-        "direct_band_gap_hartree": float(direct_gap),
-        "direct_band_gap_ev": float(direct_gap * PW_HARTREE_TO_EV),
+        "smearing_hartree": float(smearing),
+        "smearing_method": ("fermi_dirac" if smearing > 0.0 else "none"),
+        "metallic": bool(smearing > 0.0 and has_fractional),
+        "fermi_levels_hartree": {
+            str(ch["name"]): float(mu_channels[ci][0])
+            for ci, ch in enumerate(channels)
+        } if smearing > 0.0 else {},
+        "electronic_entropy_kb": float(entropy_kb),
+        "free_energy_hartree": None,
+        "band_gap_hartree": (None if gap is None else float(gap)),
+        "band_gap_ev": (None if gap is None else float(gap * PW_HARTREE_TO_EV)),
+        "direct_band_gap_hartree": (None if direct_gap is None else float(direct_gap)),
+        "direct_band_gap_ev": (None if direct_gap is None else float(direct_gap * PW_HARTREE_TO_EV)),
         "gap_type": (
-            "indirect" if gap - direct_gap > 1e-6 else
-            ("spin_channel_minimum" if direct_gap - gap > 1e-6 else "direct")
+            "smeared_metal" if gap is None else
+            ("indirect" if gap - direct_gap > 1e-6 else
+             ("spin_channel_minimum" if direct_gap - gap > 1e-6 else "direct"))
         ),
-        "homo_hartree": float(homo),
-        "lumo_hartree": float(lumo),
+        "homo_hartree": (None if gap is None else float(homo)),
+        "lumo_hartree": (None if gap is None else float(lumo)),
         "occupied_eigenvalue_mean_hartree": occ_mean,
-        "occupied_eigenvalue_sum_hartree": float(sum(occ_evals) / float(nk)),
+        "occupied_eigenvalue_sum_hartree": occ_sum,
         "total_energy_hartree": None,
         "kpoint_bands": kpoint_rows,
         "xc_functional": ("LSDA Slater exchange + PZ81 correlation (spin-polarized)" if int(cfg["spin"]) != 0
                           else "LDA Slater exchange + PZ81 correlation (unpolarized)"),
         "method": (
-            "Plane-wave Kohn-Sham LSDA band-structure solver (collinear spin-polarized, local "
-            "pseudopotential, periodic FFT)" if int(cfg["spin"]) != 0 else
-            "Plane-wave Kohn-Sham LDA band-structure solver (local pseudopotential, periodic FFT)"
+            ("Plane-wave Kohn-Sham LSDA band-structure solver (collinear spin-polarized, local pseudopotential, periodic FFT)"
+             if int(cfg["spin"]) != 0 else
+             "Plane-wave Kohn-Sham LDA band-structure solver (local pseudopotential, periodic FFT)")
+            + (" with Fermi-Dirac smearing" if smearing > 0.0 else "")
         ),
         "measured": False,
         "simulated": False,
@@ -648,13 +840,13 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "limitations": (
             "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver on <=4 atoms, <=8 k-points, "
             "<=192 plane waves per k, <=4096 FFT grid points; local empty-core or Gaussian "
-            "pseudopotentials only (no external pseudopotential database), fixed integer occupations "
-            "with optional collinear spin polarization (LSDA) and NO fractional-occupation smearing; "
-            "periodic Hartree + Slater/PZ81 LDA/LSDA XC. Total energy/Ewald ion-ion and core "
-            "corrections are NOT implemented and are reported as null; no cutoff extrapolation or "
-            "materials-database claim; for spin-polarized systems gap_type=spin_channel_minimum marks a global "
-            "HOMO/LUMO minimum between different spin channels while same-spin direct gaps are reported "
-            "separately; no hardware/QPU claim."
+            "pseudopotentials only (no external pseudopotential database), optional collinear spin "
+            "polarization (LSDA) and optional Fermi-Dirac smearing (fractional occupations; metallic "
+            "gaps are null); periodic Hartree + Slater/PZ81 LDA/LSDA XC. Total energy/Ewald ion-ion, "
+            "core corrections and free energy are NOT implemented and are reported as null; no cutoff "
+            "extrapolation or materials-database claim; for spin-polarized systems "
+            "gap_type=spin_channel_minimum marks a global HOMO/LUMO minimum between different spin "
+            "channels while same-spin direct gaps are reported separately; no hardware/QPU claim."
         ),
         "error_message": "",
     }
@@ -700,6 +892,7 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                 "iterations": out["iterations"],
                 "spin": out["spin"], "n_alpha_electrons": out["n_alpha_electrons"],
                 "n_beta_electrons": out["n_beta_electrons"],
+                "smearing_hartree": out["smearing_hartree"], "metallic": out["metallic"],
             }},
         )
     except Exception as exc:  # noqa: BLE001

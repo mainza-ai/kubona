@@ -157,3 +157,58 @@ def test_plane_wave_spin_polarized_lsda_matches_analytic_hydrogen_limit(tmp_path
     assert run_plane_wave_dft({**spec, "n_electrons": 2, "spin": 1})["error_code"] == "unsupported_input"
     no_ne = {k: v for k, v in spec.items() if k != "n_electrons"}
     assert run_plane_wave_dft(no_ne)["success"] is False
+
+
+def test_plane_wave_fermi_dirac_smearing_metal_and_gapped_limits(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    base = {
+        "cell_angstrom": _cell(), "atoms": [{"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 1.0]}],
+        "kpoints_mesh": [1, 1, 1], "cutoff_hartree": 3.0, "n_electrons": 2,
+        "pseudopotential": {"model": "gaussian", "depth_hartree": 1e-8, "sigma_bohr": 1.0},
+        "max_iterations": 30, "mixing": 0.4, "tolerance": 1e-6,
+    }
+    # Tiny smearing on a gapped system leaves occupations integer and gap intact.
+    no_smear = run_plane_wave_dft(base)
+    tiny = run_plane_wave_dft({**base, "smearing_hartree": 1e-4})
+    assert no_smear["success"] is True and tiny["success"] is True
+    assert tiny["smearing_method"] == "fermi_dirac" and tiny["smearing_hartree"] == 1e-4
+    assert tiny["metallic"] is False
+    assert tiny["band_gap_hartree"] == pytest.approx(no_smear["band_gap_hartree"], abs=1e-6)
+    assert tiny["gap_type"] == "direct"
+    assert tiny["electronic_entropy_kb"] == pytest.approx(0.0, abs=1e-12)
+    assert set(tiny["fermi_levels_hartree"]) == {"paired"}
+    assert tiny["kpoint_bands"][0]["occupations"][0] == pytest.approx(1.0, abs=1e-8)
+    assert tiny["kpoint_bands"][0]["occupations"][1] == pytest.approx(0.0, abs=1e-8)
+
+    # Strong smearing produces fractional occupations and a metallic (null-gap) report.
+    hot = run_plane_wave_dft({**base, "smearing_hartree": 0.1})
+    assert hot["success"] is True
+    assert hot["metallic"] is True and hot["gap_type"] == "smeared_metal"
+    assert hot["band_gap_hartree"] is None and hot["band_gap_ev"] is None
+    assert hot["direct_band_gap_hartree"] is None and hot["homo_hartree"] is None and hot["lumo_hartree"] is None
+    assert hot["electronic_entropy_kb"] > 0.0
+    occ_hot = hot["kpoint_bands"][0]["occupations"]
+    assert 0.0 < occ_hot[0] < 1.0 and any(0.0 < o < 1.0 for o in occ_hot[1:])
+    assert hot["total_energy_hartree"] is None and hot["free_energy_hartree"] is None
+    assert abs(hot["fermi_levels_hartree"]["paired"]) < 10.0
+
+    # Spin-polarized one-electron H with smearing: alpha fractional, beta empty.
+    spin_hot = run_plane_wave_dft({**base, "n_electrons": 1, "spin": 1, "smearing_hartree": 0.05})
+    assert spin_hot["success"] is True
+    assert spin_hot["spin"] == 1 and spin_hot["metallic"] is True
+    assert spin_hot["gap_type"] == "smeared_metal" and spin_hot["band_gap_hartree"] is None
+    assert spin_hot["electronic_entropy_kb"] > 0.0
+    assert set(spin_hot["fermi_levels_hartree"]) == {"alpha", "beta"}
+    channels = spin_hot["kpoint_bands"][0]["spin_channels"]
+    assert channels[0]["channel"] == "alpha" and channels[1]["channel"] == "beta"
+    assert 0.5 < channels[0]["occupations"][0] < 1.0
+    assert any(0.0 < o < 1.0 for o in channels[0]["occupations"])
+    assert all(o == 0.0 for o in channels[1]["occupations"])
+    repeat = run_plane_wave_dft({**base, "n_electrons": 1, "spin": 1, "smearing_hartree": 0.05})
+    assert repeat["success"] is True and repeat["kpoint_bands"] == spin_hot["kpoint_bands"]
+    assert repeat["fermi_levels_hartree"] == pytest.approx(spin_hot["fermi_levels_hartree"])
+
+    # Smearing input validation refuses invalid values.
+    for bad in (-0.01, 1.5, True, "not-a-number"):
+        assert run_plane_wave_dft({**base, "smearing_hartree": bad})["success"] is False

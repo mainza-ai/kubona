@@ -1090,7 +1090,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_plane_wave_dft,
     name="run_chemistry_plane_wave_dft",
-    description="Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local pseudopotential and optional collinear spin polarization; no total energy/Ewald or smearing, no hardware claim.",
+    description="Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local pseudopotential, optional collinear spin polarization and Fermi-Dirac smearing; no total energy/Ewald or free energy, no hardware claim.",
 )
 mcp.add_tool(
     build_chemistry_publication,

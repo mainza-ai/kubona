@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "44cb43aefe022209e287ea6ae6277b6c38aed452f8eab7cf9ebefd6d314bd27d",
+  "digest": "aafa192c74706a17fa371376aa11777e754cfd7c6218006436c580c18e18a5fa",
   "tools": [
     {
       "name": "compile_circuit",
@@ -3234,7 +3234,7 @@
     },
     {
       "name": "run_chemistry_plane_wave_dft",
-      "description": "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local pseudopotential and optional collinear spin polarization; no total energy/Ewald or smearing, no hardware claim.",
+      "description": "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local pseudopotential, optional collinear spin polarization and Fermi-Dirac smearing; no total energy/Ewald or free energy, no hardware claim.",
       "inputSchema": {
         "properties": {
           "spec": {
@@ -3251,7 +3251,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local empty-core/Gaussian pseudopotential and optional collinear spin polarization; total energy/Ewald/smearing explicitly unavailable; no hardware claim.",
+      "trust_property": "Bounded plane-wave Kohn-Sham LDA/LSDA band-structure solver with local empty-core/Gaussian pseudopotential, optional collinear spin polarization and Fermi-Dirac smearing; total energy/Ewald/free energy explicitly unavailable; no hardware claim.",
       "error_codes": [
         "bad_request",
         "unauthorized",

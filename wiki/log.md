@@ -8438,3 +8438,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Extended `kubona/chemistry/plane_wave.py` with optional collinear spin (`spin` 0..4, parity/2S<=N validation), alpha/beta Kohn-Sham channels and LSDA (Slater exchange + PZ81 spin interpolation) using fixed integer spin occupations. Tests verify ζ=0 reduction to the unpolarized potential and finite-difference derivative agreement of the LSDA energy density, plus one-electron H uniform-density limit matching analytic spin potentials/same-spin kinetic gap. Unsupported smearing/total energy/Ewald/nonlocal pseudopotentials remain explicitly refused/null.
 
+## [2026-12-19] decision | Plane-wave Fermi-Dirac smearing
+
+- Extended `kubona/chemistry/plane_wave.py` with optional `smearing_hartree` (0..1 Ha) Fermi-Dirac occupations using per-channel bisection for fixed electron counts, reported `fermi_levels_hartree`, `electronic_entropy_kb`, metallic null gaps (`gap_type=smeared_metal`) when fractional occupations exist, and preserved gapped gap reporting for tiny smearing. Fractional occupations integrate to the channel electron count; free/total energy and Ewald remain explicitly null. Tests cover gapped tiny-smearing, metallic spin-unpolarized and spin-polarized H, determinism and invalid input refusal.
+
