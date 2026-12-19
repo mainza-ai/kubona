@@ -220,11 +220,20 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
               <Button disabled={!built.ok || busy !== null} onClick={() => runDirect('/api/chemistry/qse', 'qse_offline', { max_operators: 48, n_roots: 4 }, 'QSE spectrum')}>
                 Run QSE spectrum
               </Button>
+              <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/skqd', 'chemistry_skqd', { shots: 256, time_values: [0.4, 1.0] }, 'SKQD circuit sampling')}>
+                Run SKQD sampling
+              </Button>
               {selected && selected.kind === 'qse_offline' && (
                 <div className="text-sm space-y-1">
                   <p>Ground {formatHartree(selected.payload.ground_energy as number)} · gap {formatHartree(selected.payload.gap_hartree as number | null)}</p>
                   <p>Exact energies: {Array.isArray(selected.payload.exact_energies_hartree) ? (selected.payload.exact_energies_hartree as number[]).map((e) => e.toFixed(6)).join(', ') : '—'}</p>
                   <p>Root errors (mHa): {Array.isArray(selected.payload.root_errors_mha) ? (selected.payload.root_errors_mha as number[]).map((e) => e.toFixed(4)).join(', ') : '—'}</p>
+                </div>
+              )}
+              {selected && selected.kind === 'chemistry_skqd' && (
+                <div className="text-sm space-y-1">
+                  <p>SKQD {formatHartree(selected.payload.energy as number)} vs CASCI {formatHartree(selected.payload.energy_exact as number)} · Δ {formatMha(selected.payload.delta_mha as number)}</p>
+                  <p>Times: {Array.isArray(selected.payload.time_values) ? (selected.payload.time_values as number[]).join(', ') : '—'} · unique bitstrings {String(selected.payload.unique_sampled_bitstrings ?? '—')} · simulator only</p>
                 </div>
               )}
             </div>

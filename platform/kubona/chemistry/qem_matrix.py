@@ -2,8 +2,9 @@
 
 Executes real, reproducible noisy simulations on bounded circuits for
 ``NONE`` (raw) and ``ZNE`` via ``kubona.mitigation.run_zne`` using the
-trace-preserving density-matrix depolarizing backend. For the wider method
-matrix (CDR/VNCDR/VD/EV/M3/PEA/PEC/QSE/SQD) it records pre-dispatch
+trace-preserving density-matrix depolarizing backend, and real readout-bitflip
+``M3`` calibration/mitigation via Qiskit Aer + ``readout_m3``. For the wider
+method matrix (CDR/VNCDR/VD/EV/PEA/PEC/QSE/SQD) it records pre-dispatch
 ``assess_statistical_power`` estimates explicitly labeled ``estimate_only``
 and marked not-executed in this offline slice; no synthetic measurements are
 manufactured. Every run (including failures/negative results) can be archived
@@ -59,6 +60,73 @@ def _parse_circuit(qasm: str) -> Any:
     return parse_qasm2(str(qasm))
 
 
+def _run_m3_readout(
+    qasm: str, *, observable: str, qubit: int, true_value: float,
+    noise_rate: float, shots: int, seed: int,
+) -> dict[str, Any]:
+    """Execute real symmetric readout-bitflip simulation + M3 mitigation."""
+    from qiskit import qasm2
+    from qiskit_aer import AerSimulator
+    from qiskit_aer.noise import NoiseModel, ReadoutError
+    from .artifacts import ArtifactError
+    from kubona.mitigation.readout_m3 import (
+        build_m3_cal_circuits, calibrate_m3, mitigate_counts_m3,
+    )
+    if observable != "z":
+        raise ValueError(f"M3 matrix helper supports observable 'z' only, got {observable!r}")
+    if "include" not in qasm.lower():
+        head, _, tail = qasm.partition("\n")
+        if head.strip().startswith("OPENQASM"):
+            qasm = head + '\ninclude "qelib1.inc";' + tail
+    qc = qasm2.loads(qasm)
+    n_qubits = int(qc.num_qubits)
+    if n_qubits < 1 or n_qubits > 8:
+        raise ValueError(f"M3 matrix supports 1..8 qubits, got {n_qubits}")
+    if qubit < 0 or qubit >= n_qubits:
+        raise ValueError(f"qubit {qubit} outside circuit width {n_qubits}")
+    if not (0.0 <= float(noise_rate) < 0.35):
+        raise ValueError("M3 readout bit-flip probability must be in [0, 0.35)")
+    p_err = float(noise_rate)
+    noisemodel = NoiseModel()
+    noisemodel.add_all_qubit_readout_error(ReadoutError([[1.0 - p_err, p_err], [p_err, 1.0 - p_err]]))
+    sim = AerSimulator(noise_model=noisemodel, seed_simulator=int(seed))
+    raw_obj = sim.run(qc, shots=int(shots), seed_simulator=int(seed)).result().get_counts()
+    raw_counts = {str(k).replace(" ", ""): int(v) for k, v in raw_obj.items() if int(v) > 0}
+    cal_pairs: list[tuple[str, dict[str, int]]] = []
+    for idx, (label, cal_qc) in enumerate(build_m3_cal_circuits(n_qubits, mode="balanced")):
+        cal_raw = sim.run(cal_qc, shots=int(shots), seed_simulator=int(seed) + 17 + idx).result().get_counts()
+        cal_pairs.append((label, {str(k).replace(" ", ""): int(v) for k, v in cal_raw.items() if int(v) > 0}))
+    m3_cal = calibrate_m3(cal_pairs, n_qubits)
+    if not m3_cal.get("ok"):
+        raise ValueError(f"M3 calibration refused: {m3_cal.get('error')}")
+    mitigated = mitigate_counts_m3(raw_counts, m3_cal, project_to_simplex=False)
+    bitstrings = [str(x) for x in mitigated["bitstrings"]]
+    probs_raw = [float(x) for x in mitigated["p_raw"]]
+    probs_mit = [float(x) for x in mitigated["p_mitigated"]]
+    # Qiskit prints c[n-1]..c[0] left-to-right; qubit q is bit index -(q+1).
+    pos = -(int(qubit) + 1)
+    def z_sign(bs: str) -> float:
+        padded = bs.zfill(n_qubits)
+        return 1.0 if padded[pos] == "0" else -1.0
+    diag = [z_sign(bs) for bs in bitstrings]
+    raw_value = float(sum(v * w for v, w in zip(diag, probs_raw)))
+    mit_value = float(sum(v * w for v, w in zip(diag, probs_mit)))
+    return {
+        "raw_value": raw_value,
+        "mitigated_value": mit_value,
+        "mitigated_abs_error": abs(mit_value - true_value),
+        "raw_abs_error": abs(raw_value - true_value),
+        "calibration": {
+            "method": "M3 balanced readout calibration",
+            "n_qubits": n_qubits,
+            "shots_per_state": int(shots),
+            "readout_error_rate": p_err,
+            "fidelities": m3_cal.get("fidelities"),
+        },
+        "mitigation_ok": True,
+    }
+
+
 def run_qem_matrix(
     *,
     config: dict[str, Any] | None = None,
@@ -81,7 +149,7 @@ def run_qem_matrix(
     seeds = [int(s) for s in cfg.get("seeds", [7])]
     if seed_override is not None:
         seeds = [int(seed_override)]
-    executed_methods = [str(m).upper() for m in cfg.get("executed_methods", ["NONE", "ZNE"])]
+    executed_methods = [str(m).upper() for m in cfg.get("executed_methods", ["NONE", "ZNE", "M3"])]
     estimated_methods = [str(m).upper() for m in cfg.get("estimated_methods", [])]
     runs: list[dict[str, Any]] = []
     failure_modes: list[dict[str, Any]] = []
@@ -146,6 +214,36 @@ def run_qem_matrix(
                     except Exception as exc:  # noqa: BLE001 — archive failure modes
                         failure_modes.append({
                             "circuit": cid, "method": "ZNE/NONE", "noise_rate": noise_rate,
+                            "seed": seed, "error": f"{type(exc).__name__}: {exc}",
+                        })
+                if "M3" in executed_methods:
+                    try:
+                        m3 = _run_m3_readout(
+                            qasm, observable=str(circuit_cfg.get("observable") or "z"),
+                            qubit=qubit, true_value=true_value, noise_rate=noise_rate,
+                            shots=shots, seed=seed,
+                        )
+                        runs.append({
+                            "circuit": cid, "regime": circuit_cfg.get("regime", ""),
+                            "method": "M3", "status": "executed_noisy_simulation",
+                            "noise_rate": noise_rate, "seed": seed, "shots": shots,
+                            "device": "aer-readout-bitflip-simulator",
+                            "true_value": true_value, "value": m3["mitigated_value"],
+                            "abs_error": m3["mitigated_abs_error"],
+                            "abs_error_mha": m3["mitigated_abs_error"] * 1000.0,
+                            "raw_value": m3["raw_value"],
+                            "raw_abs_error": m3["raw_abs_error"],
+                            "calibration": m3["calibration"],
+                            "units": "dimensionless_expectation",
+                            "cost_usd": 0.0, "qpu_seconds": 0.0,
+                            "claim_verdict": ("not_claimable_offline_simulation"
+                                              if not (m3["mitigated_abs_error"] < m3["raw_abs_error"]) else
+                                              "offline_simulation_improved_not_claimable"),
+                            "measured": False, "hardware": False,
+                        })
+                    except Exception as exc:  # noqa: BLE001
+                        failure_modes.append({
+                            "circuit": cid, "method": "M3", "noise_rate": noise_rate,
                             "seed": seed, "error": f"{type(exc).__name__}: {exc}",
                         })
                 for method in estimated_methods:
@@ -213,9 +311,10 @@ def run_qem_matrix(
         "claim_verdict": "not_claimable_offline_benchmark",
         "measured": False, "hardware": False,
         "limitations": (
-            "Offline no-spend matrix: NONE/ZNE are real noisy density-matrix simulations on bounded "
-            "single-qubit state-preparation circuits; wider methods are pre-dispatch estimates only "
-            "and are labeled estimate_only_not_executed. No hardware/QPU result or chemical-accuracy claim."
+            "Offline no-spend matrix: NONE/ZNE are real noisy density-matrix simulations and M3 is a real "
+            "Aer symmetric readout-bitflip simulation + calibration/mitigation on bounded single-qubit "
+            "state-preparation circuits; wider methods are pre-dispatch estimates only and are labeled "
+            "estimate_only_not_executed. No hardware/QPU result or chemical-accuracy claim."
         ),
         "execution_time_ms": (time.perf_counter() - t0) * 1000.0,
     }

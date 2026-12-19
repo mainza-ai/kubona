@@ -121,7 +121,7 @@ export function decodeChemistryResult(expectedKind: string, payload: unknown): {
   }
   // Strict provenance markers for all new chemistry contract results.
   const provenanceSchema = typeof rec.provenance_schema === 'string' ? rec.provenance_schema : null;
-  const requiresProvenance = ['qse_offline', 'sqd_offline', 'periodic_band_gap', 'chem_bio_lead', 'chemistry_active_space', 'classical_challenger'].includes(kind);
+  const requiresProvenance = ['qse_offline', 'sqd_offline', 'periodic_band_gap', 'chem_bio_lead', 'chemistry_active_space', 'classical_challenger', 'chemistry_skqd'].includes(kind);
   if (requiresProvenance && provenanceSchema !== 'kubona.chemistry.provenance/v1') {
     return { ok: false, error: `${kind} result lacks provenance schema` };
   }

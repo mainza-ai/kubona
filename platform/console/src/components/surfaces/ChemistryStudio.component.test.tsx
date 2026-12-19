@@ -51,6 +51,16 @@ describe('ChemistryStudio in a real browser', () => {
         qseCallCount += 1;
         return json(qsePayload());
       }
+      if (call.method === 'POST' && call.path === '/api/chemistry/skqd') {
+        return json({
+          success: true, kind: 'chemistry_skqd', measured: true, simulated: true, hardware: false, claimable: true,
+          provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: 'e'.repeat(64),
+          energy: -1.137270, energy_exact: -1.137270, delta_mha: 0.0004,
+          time_values: [0.4, 1.0], unique_sampled_bitstrings: 2,
+          active_space: { ncas: 2, nelecas: 2, full_space: false },
+          evidence_class: 'skqd_circuit_sampling',
+        });
+      }
       if (call.method === 'POST' && call.path === '/api/chemistry/export') {
         return json({
           success: true, kind: 'chemistry_export', format: 'qcschema', size_bytes: 123,
@@ -91,6 +101,13 @@ describe('ChemistryStudio in a real browser', () => {
     expect(txt).toContain('Provenance: kubona.chemistry.provenance/v1');
     expect(txt).not.toContain('No chemistry result yet');
     expect(screen.container.textContent ?? '').toContain('Provenance: kubona.chemistry.provenance/v1');
+
+    await screen.getByRole('button', { name: /Run SKQD sampling/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('unique bitstrings 2');
+    const skqdCall = calls.find((c) => c.path === '/api/chemistry/skqd');
+    expect(skqdCall?.body?.shots).toBe(256);
+    expect(skqdCall?.body?.time_values).toEqual([0.4, 1.0]);
+    expect(screen.container.textContent ?? '').toContain('simulator only');
 
     await screen.getByRole('tab', { name: /Export & provenance/ }).click();
     await screen.getByRole('button', { name: /Export QCSchema projection/ }).click();

@@ -20,8 +20,9 @@ def test_offline_qem_matrix_executes_real_zne_and_labels_estimates(tmp_path, mon
     executed = [r for r in res["runs"] if r["status"] == "executed_noisy_simulation"]
     estimates = [r for r in res["runs"] if r["status"] == "estimate_only_not_executed"]
     assert executed and estimates
-    assert {r["method"] for r in executed} <= {"NONE", "ZNE"}
-    assert all(r["method"] in {"CDR", "VNCDR", "VD", "EV", "M3", "PEA", "PEC", "QSE", "SQD"} for r in estimates)
+    assert {r["method"] for r in executed} <= {"NONE", "ZNE", "M3"}
+    assert {"NONE", "ZNE", "M3"} <= {r["method"] for r in executed}
+    assert all(r["method"] in {"CDR", "VNCDR", "VD", "EV", "PEA", "PEC", "QSE", "SQD"} for r in estimates)
     assert all(r["estimate_only"] is True and r["measured"] is False for r in estimates)
     assert all(r["claim_verdict"] == "estimate_only_not_claimable" for r in estimates)
     assert all(r["hardware"] is False for r in res["runs"])
@@ -29,6 +30,10 @@ def test_offline_qem_matrix_executes_real_zne_and_labels_estimates(tmp_path, mon
     zne = [r for r in executed if r["method"] == "ZNE"]
     assert len(zne) == 2 * 3 * 1
     assert all("interval_95" in r for r in zne)
+    m3 = [r for r in executed if r["method"] == "M3"]
+    assert len(m3) == 2 * 3 * 1
+    assert all(r["device"] == "aer-readout-bitflip-simulator" and r["calibration"]["shots_per_state"] == 512 for r in m3)
+    assert all(r["abs_error"] <= r["raw_abs_error"] + 1e-12 for r in m3)
     # at zero noise ZNE/NONE should be close to true value.
     noisy_zero = [r for r in executed if r["noise_rate"] == 0.0]
     assert all(r["abs_error"] < 0.15 for r in noisy_zero)

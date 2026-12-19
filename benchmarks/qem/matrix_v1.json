@@ -1,9 +1,15 @@
 {
   "schema": "kubona.chemistry.qem_matrix_config/v1",
-  "description": "Fixed offline no-spend QEM matrix: real ZNE/NONE executions on bounded circuits plus pre-dispatch statistical-power estimates for the wider method set. Estimates are labeled estimate_only and are never claimed as measured hardware results.",
+  "description": "Fixed offline no-spend QEM matrix: real ZNE/NONE density-matrix executions plus real readout-bitflip Aer M3 executions on bounded circuits, and pre-dispatch statistical-power estimates for the wider method set. Estimates are labeled estimate_only and are never claimed as measured hardware results.",
   "shots": 4096,
-  "scales": [1, 3, 5],
-  "seeds": [7],
+  "scales": [
+    1,
+    3,
+    5
+  ],
+  "seeds": [
+    7
+  ],
   "circuits": [
     {
       "id": "h2_prep_one_z",
@@ -22,7 +28,24 @@
       "true_value": 0.7648421872844885
     }
   ],
-  "noise_rates": [0.0, 0.02, 0.05],
-  "executed_methods": ["NONE", "ZNE"],
-  "estimated_methods": ["CDR", "VNCDR", "VD", "EV", "M3", "PEA", "PEC", "QSE", "SQD"]
+  "noise_rates": [
+    0.0,
+    0.02,
+    0.05
+  ],
+  "executed_methods": [
+    "NONE",
+    "ZNE",
+    "M3"
+  ],
+  "estimated_methods": [
+    "CDR",
+    "VNCDR",
+    "VD",
+    "EV",
+    "PEA",
+    "PEC",
+    "QSE",
+    "SQD"
+  ]
 }
