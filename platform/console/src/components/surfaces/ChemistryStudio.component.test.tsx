@@ -366,4 +366,91 @@ describe('ChemistryStudio in a real browser', () => {
     expect(screen.container.textContent ?? '').toContain('absolute shielding is not a chemical shift');
     expect(calls2.filter((c) => c.path === '/api/chemistry/nmr')).toHaveLength(1);
   });
+
+
+  it('runs periodic Gaussian PBC DFT and plane-wave DFT builders with fail-closed validation', async () => {
+    const calls2 = installFetch((call) => {
+      if (call.method === 'POST' && call.path === '/api/chemistry/pbc-dft') {
+        return json({
+          success: true, kind: 'periodic_pbc_dft', measured: false, hardware: false, claimable: false,
+          provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: 'b'.repeat(64),
+          band_gap_hartree: 0.05, band_gap_ev: 1.3606,
+          direct_band_gap_hartree: 0.05, direct_band_gap_ev: 1.3606,
+          gap_type: 'direct', basis_kind: 'atom_centered_gaussian', plane_wave: false,
+          n_electrons: 2, n_kpoints: 1, total_energy_hartree: -1.2,
+        });
+      }
+      if (call.method === 'POST' && call.path === '/api/chemistry/plane-wave-dft') {
+        return json({
+          success: true, kind: 'plane_wave_dft', measured: false, hardware: false, claimable: false,
+          provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: 'c'.repeat(64),
+          band_gap_hartree: 0.2, band_gap_ev: 5.4423,
+          direct_band_gap_hartree: 0.2, direct_band_gap_ev: 5.4423,
+          gap_type: 'direct', n_kpoints: 1, plane_wave_basis_max: 27,
+          total_energy_hartree: null, total_energy_refusal: 'neutral cell required',
+          pseudopotential: { model: 'gaussian' }, nonlocal_projector_count: 0,
+        });
+      }
+      return json({ message: 'not found' }, 404);
+    });
+    const screen = await render(<ChemistryStudio sessionId="s1" />);
+    await screen.getByRole('button', { name: /Load H2 example/ }).click();
+    await screen.getByRole('tab', { name: /PBC & plane wave/ }).click();
+    expect(screen.container.textContent ?? '').toContain('Cell parsed; volume 64.0000 Å³');
+
+    const cellLabel = 'Cell vectors (Å): ax ay az; bx by bz; cx cy cz';
+    await screen.getByLabelText(cellLabel).fill('1 0 0; 2 0 0; 0 0 4');
+    expect(screen.container.textContent ?? '').toContain('Cell input issue: cell lattice vectors are singular');
+    expect((screen.getByRole('button', { name: /Run Gaussian PBC DFT\/HF/ }).element() as HTMLButtonElement).disabled).toBe(true);
+    expect(calls2.filter((c) => c.path === '/api/chemistry/pbc-dft')).toHaveLength(0);
+
+    await screen.getByLabelText(cellLabel).fill('4 0 0; 0 4 0; 0 0 4');
+    await screen.getByLabelText('PBC k-point mesh').fill('2, 1, 1');
+    await screen.getByLabelText('PBC functional').selectOptions('pbe');
+    await screen.getByRole('button', { name: /Run Gaussian PBC DFT\/HF/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Band gap: 0.050000 Ha');
+    expect(screen.container.textContent ?? '').toContain('1.3606 eV');
+    expect(screen.container.textContent ?? '').toContain('Basis: atom_centered_gaussian');
+    expect(screen.container.textContent ?? '').toContain('plane_wave=false');
+    // Direct-route run history titles couple to the active system/formula label.
+    expect(screen.container.textContent ?? '').toContain('Gaussian PBC DFT/HF · H2');
+    const pbcCall = calls2.find((c) => c.path === '/api/chemistry/pbc-dft');
+    expect((pbcCall?.body?.system as Record<string, unknown>)?.periodic).toEqual({
+      cell: [[4, 0, 0], [0, 4, 0], [0, 0, 4]], pbc: [true, true, true], kpoints: { mesh: [2, 1, 1] },
+    });
+    expect(pbcCall?.body?.method).toEqual({ driver: 'dft', basis: 'sto-3g', functional: 'pbe' });
+
+    // Plane-wave builder: invalid atom rows and cutoff refuse before dispatch.
+    const atomLabel = 'Plane-wave atoms: charge [symbol] fx fy fz';
+    await screen.getByLabelText(atomLabel).fill('1 H 0 0');
+    await screen.getByRole('button', { name: /Run plane-wave DFT/ }).click();
+    expect(screen.container.textContent ?? '').toContain('Atom input issue: atom row 1');
+    expect(calls2.filter((c) => c.path === '/api/chemistry/plane-wave-dft')).toHaveLength(0);
+    await screen.getByLabelText(atomLabel).fill('1 H 0 0 0; 1 H 0 0 0.25');
+    await screen.getByLabelText('Plane-wave cutoff (Ha)').fill('100');
+    await screen.getByRole('button', { name: /Run plane-wave DFT/ }).click();
+    expect(screen.container.textContent ?? '').toContain('cutoff_hartree must be in [0.5,40]');
+    expect(calls2.filter((c) => c.path === '/api/chemistry/plane-wave-dft')).toHaveLength(0);
+    await screen.getByLabelText('Plane-wave cutoff (Ha)').fill('3.0');
+    await screen.getByRole('button', { name: /Run plane-wave DFT/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('refused (neutral cell required)');
+    expect(screen.container.textContent ?? '').toContain('0.200000 Ha');
+    expect(screen.container.textContent ?? '').toContain('5.4423 eV');
+    expect(screen.container.textContent ?? '').toContain('Pseudopotential: gaussian');
+    const pwCall = calls2.find((c) => c.path === '/api/chemistry/plane-wave-dft');
+    expect(pwCall?.body?.cutoff_hartree).toBe(3);
+    expect(pwCall?.body?.pseudopotential).toEqual({ model: 'gaussian', depth_hartree: 0.5, sigma_bohr: 0.8 });
+    expect(pwCall?.body?.atoms).toEqual([
+      { charge: 1, symbol: 'H', fractional: [0, 0, 0] },
+      { charge: 1, symbol: 'H', fractional: [0, 0, 0.25] },
+    ]);
+
+    // Empty-core pseudopotential variant sends its core radius field.
+    await screen.getByLabelText('Plane-wave pseudopotential').selectOptions('empty_core');
+    await screen.getByLabelText('Empty-core radius (bohr)').fill('1.2');
+    await screen.getByRole('button', { name: /Run plane-wave DFT/ }).click();
+    await expect.poll(() => calls2.filter((c) => c.path === '/api/chemistry/plane-wave-dft').length, { timeout: 5000 }).toBe(2);
+    const pwCalls = calls2.filter((c) => c.path === '/api/chemistry/plane-wave-dft');
+    expect(pwCalls[1]?.body?.pseudopotential).toEqual({ model: 'empty_core', core_radius_bohr_default: 1.2 });
+  });
 });

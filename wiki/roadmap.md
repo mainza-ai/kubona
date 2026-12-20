@@ -111,7 +111,14 @@ status: living
 > hopping plus opening full-space ADAPT to bounded open-shell sectors
 > plus caller-supplied s-wave nonlocal plane-wave projectors (96 MCP tools).
 > plus bounded distributed matrix-free Lanczos worker diagonalization (96 MCP
-> tools). No “first-in-history” claim is made
+> tools). **2026-12-20 continuation:** open-shell generalized spin-orbital CCSD
+> DMET impurities with raised <=20 spin-orbital / <=2048-determinant caps,
+> l=0..3 solid-harmonic plane-wave projectors, deterministic FSSH ensembles <=8
+> and Langevin thermostat, open-shell RHF/ROHF CASSCF active-space candidates,
+> and Chemistry Studio PBC/plane-wave cell builders with system-coupled run
+> titles (96 MCP tools). PCM DMET, PCM/nonadiabatic excited-state gradients,
+> state tracking, nuclear quantum sampling, l>=4 projectors/materials data and
+> external evidence remain fail-closed/external. No “first-in-history” claim is made
 > until its evidence gates pass. Read this block as an addition to
 > the existing phases, not a repeal of [[quantum-advantage-realism]] or the
 > P0–P6 gates below.

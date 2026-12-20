@@ -11,6 +11,11 @@ import {
   buildChemistryProblemDraft,
   buildLegacyPesSpec,
   buildLegacyReactionSpec,
+  buildPbcDftProblem,
+  buildPlaneWaveDftSpec,
+  formatEv,
+  parsePeriodicCell,
+  parsePlaneWaveAtoms,
   pesChartPoints,
   claimLadder,
   compareChemistryRuns,
@@ -33,7 +38,7 @@ import {
 } from '@/lib/chemistry';
 import type { Job } from '@/types';
 
-type StudioTab = 'problem' | 'active-space' | 'orbital-3d' | 'spectrum' | 'frontier' | 'export' | 'chem-bio';
+type StudioTab = 'problem' | 'active-space' | 'orbital-3d' | 'periodic' | 'spectrum' | 'frontier' | 'export' | 'chem-bio';
 
 function isTerminal(job: Job): boolean {
   return ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(String(job.status));
@@ -60,6 +65,19 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [pitchDeg, setPitchDeg] = useState(-16);
   const [orbitalIndex, setOrbitalIndex] = useState('');
   const [orbitalGridDim, setOrbitalGridDim] = useState('9');
+  const [cellText, setCellText] = useState('4.0 0 0; 0 4.0 0; 0 0 4.0');
+  const [pbcMeshText, setPbcMeshText] = useState('1, 1, 1');
+  const [pbcDriver, setPbcDriver] = useState<'dft' | 'rhf'>('dft');
+  const [pbcFunctional, setPbcFunctional] = useState('lda,vwn');
+  const [pwAtomsText, setPwAtomsText] = useState('1 H 0 0 0; 1 H 0 0 0.25');
+  const [pwMeshText, setPwMeshText] = useState('1, 1, 1');
+  const [pwCutoff, setPwCutoff] = useState('3.0');
+  const [pwElectrons, setPwElectrons] = useState('2');
+  const [pwSpin, setPwSpin] = useState('0');
+  const [pwModel, setPwModel] = useState<'empty_core' | 'gaussian'>('gaussian');
+  const [pwDepth, setPwDepth] = useState('0.5');
+  const [pwSigma, setPwSigma] = useState('0.8');
+  const [pwCoreRadius, setPwCoreRadius] = useState('1.0');
 
   const built = useMemo(() => buildChemistryProblemDraft(draft), [draft]);
   const preview = useMemo(() => parseGeometryPreview(draft), [draft]);
@@ -88,6 +106,13 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     () => orbitalEnergyLadder(orbitalLevels, orbitalView ? orbitalView.orbitalIndex : null),
     [orbitalLevels, orbitalView],
   );
+  const systemTitle = useMemo(() => {
+    if (!built.ok) return 'custom';
+    const formula = (built.problem.system as Record<string, unknown>).formula;
+    return typeof formula === 'string' && formula.trim() ? formula.trim() : 'custom';
+  }, [built]);
+  const cellPreview = useMemo(() => parsePeriodicCell(cellText), [cellText]);
+  const pwAtomsPreview = useMemo(() => parsePlaneWaveAtoms(pwAtomsText), [pwAtomsText]);
 
   const update = useCallback(<K extends keyof ChemistryDraft>(key: K, value: ChemistryDraft[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -100,12 +125,13 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
       setError(decoded.error);
       return null;
     }
-    const withLabel = { ...decoded.record, label };
+    const titledLabel = `${label} · ${systemTitle}`;
+    const withLabel = { ...decoded.record, label: titledLabel };
     setRuns((prev) => [...prev.slice(-19), withLabel]);
     setSelectedRunId(withLabel.id);
-    setNotice(`${label} completed; result is ${withLabel.claimable ? 'claimable' : 'not claimable'}.`);
+    setNotice(`${titledLabel} completed; result is ${withLabel.claimable ? 'claimable' : 'not claimable'}.`);
     return withLabel;
-  }, []);
+  }, [systemTitle]);
 
   const runExperimentJob = useCallback(async (kind: string, extra: Record<string, unknown>, label: string) => {
     if (!sessionId) { setError('Select or create a session before running experiments.'); return; }
@@ -195,6 +221,35 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     }
   }, [built, recordDecoded]);
 
+  const runDirectSpec = useCallback(async (path: string, kind: string, body: Record<string, unknown>, label: string) => {
+    setBusy(label); setError(null); setNotice(null);
+    try {
+      const res = await postChemistryJson(path, body);
+      if (!res.ok) { setError(res.error || `${label} refused`); return; }
+      recordDecoded(kind, res.payload, label);
+    } finally {
+      setBusy(null);
+    }
+  }, [recordDecoded]);
+
+  const runPbcDft = useCallback(async () => {
+    const builtSpec = buildPbcDftProblem(draft, {
+      cellText, meshText: pbcMeshText, driver: pbcDriver, functional: pbcFunctional,
+    });
+    if (!builtSpec.ok) { setError(builtSpec.error); return; }
+    await runDirectSpec('/api/chemistry/pbc-dft', 'periodic_pbc_dft', builtSpec.spec, 'Gaussian PBC DFT/HF');
+  }, [cellText, draft, pbcDriver, pbcFunctional, pbcMeshText, runDirectSpec]);
+
+  const runPlaneWaveDft = useCallback(async () => {
+    const builtSpec = buildPlaneWaveDftSpec({
+      cellText, atomsText: pwAtomsText, meshText: pwMeshText,
+      cutoffHartree: pwCutoff, nElectrons: pwElectrons, spin: pwSpin,
+      model: pwModel, depthHartree: pwDepth, sigmaBohr: pwSigma, coreRadiusBohr: pwCoreRadius,
+    });
+    if (!builtSpec.ok) { setError(builtSpec.error); return; }
+    await runDirectSpec('/api/chemistry/plane-wave-dft', 'plane_wave_dft', builtSpec.spec, 'Plane-wave DFT');
+  }, [cellText, pwAtomsText, pwCoreRadius, pwCutoff, pwDepth, pwElectrons, pwMeshText, pwModel, pwSigma, pwSpin, runDirectSpec]);
+
   const runEmbedding = useCallback(async () => {
     if (!built.ok) { setError(built.error); return; }
     const raw = fragmentAtoms.trim();
@@ -253,6 +308,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
           ['problem', 'Problem & challenger'],
           ['active-space', 'Active space'],
           ['orbital-3d', '3D & orbitals'],
+          ['periodic', 'PBC & plane wave'],
           ['spectrum', 'QSE spectrum'],
           ['frontier', 'PES · reaction · frontier'],
           ['export', 'Export & provenance'],
@@ -411,6 +467,100 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                   <figcaption className="text-caption text-muted">Canonical orbital energies from solver diagnostics; green occupied, grey virtual, highlighted selected MO. Levels are indexed on the right; energies span the full MO list.</figcaption>
                 </figure>
               )}
+            </div>
+          )}
+          {tab === 'periodic' && (
+            <div className="space-y-3">
+              <h3 className="font-medium flex items-center gap-2">Periodic cell builder (PBC · plane wave)</h3>
+              <p className="text-caption text-muted">
+                Two bounded offline periodic lanes: k-point Gaussian-basis PBC DFT/HF (explicitly not plane-wave)
+                and plane-wave Kohn-Sham LDA/LSDA with local pseudopotential. Results are computational evidence only,
+                never claimable hardware output.
+              </p>
+              <TextArea label="Cell vectors (Å): ax ay az; bx by bz; cx cy cz" rows={3} value={cellText}
+                onChange={(e) => { setCellText(e.target.value); setError(null); }}
+                placeholder="4.0 0 0; 0 4.0 0; 0 0 4.0" />
+              <p className="text-caption text-muted" role="status">
+                {cellPreview.ok
+                  ? `Cell parsed; volume ${formatDecimal(cellPreview.cell.volumeAngstrom3, 4)} Å³.`
+                  : `Cell input issue: ${cellPreview.error}`}
+              </p>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded border p-3 space-y-2" aria-label="Gaussian PBC DFT/HF builder">
+                  <h4 className="font-medium">Gaussian PBC DFT/HF</h4>
+                  <p className="text-caption text-muted">
+                    Uses the canonical geometry, basis, charge and spin above (closed-shell only; ≤6 atoms, ≤16 k-points).
+                  </p>
+                  <Select label="PBC driver" value={pbcDriver}
+                    options={[{ value: 'dft', label: 'dft' }, { value: 'rhf', label: 'rhf' }]}
+                    onChange={(e) => { setPbcDriver(e.target.value as 'dft' | 'rhf'); setError(null); }} />
+                  {pbcDriver === 'dft' && (
+                    <Select label="PBC functional" value={pbcFunctional}
+                      options={[{ value: 'lda,vwn', label: 'lda,vwn' }, { value: 'pbe', label: 'pbe' }, { value: 'b3lyp', label: 'b3lyp' }]}
+                      onChange={(e) => { setPbcFunctional(e.target.value); setError(null); }} />
+                  )}
+                  <Field label="PBC k-point mesh" value={pbcMeshText}
+                    onChange={(e) => { setPbcMeshText(e.target.value); setError(null); }} placeholder="2, 1, 1" />
+                  <Button disabled={!built.ok || !cellPreview.ok || busy !== null} onClick={() => void runPbcDft()}>
+                    Run Gaussian PBC DFT/HF
+                  </Button>
+                  {selected && selected.kind === 'periodic_pbc_dft' && (
+                    <div className="text-body space-y-1">
+                      <p>Band gap: {formatHartree(typeof selected.payload.band_gap_hartree === 'number' ? selected.payload.band_gap_hartree : null)} · {formatEv(typeof selected.payload.band_gap_ev === 'number' ? selected.payload.band_gap_ev : null)} · {String(selected.payload.gap_type ?? '—')}</p>
+                      <p>Direct gap: {formatHartree(typeof selected.payload.direct_band_gap_hartree === 'number' ? selected.payload.direct_band_gap_hartree : null)} · {formatEv(typeof selected.payload.direct_band_gap_ev === 'number' ? selected.payload.direct_band_gap_ev : null)}</p>
+                      <p>Total energy: {formatHartree(typeof selected.payload.total_energy_hartree === 'number' ? selected.payload.total_energy_hartree : null)} · {String(selected.payload.n_electrons ?? '—')} e⁻ · {String(selected.payload.n_kpoints ?? '—')} k-points</p>
+                      <p className="text-caption text-muted">Basis: {String(selected.payload.basis_kind ?? '—')} · plane_wave={String(selected.payload.plane_wave)} · finite k-mesh model, not a plane-wave calculation.</p>
+                    </div>
+                  )}
+                </div>
+                <div className="rounded border p-3 space-y-2" aria-label="Plane-wave Kohn-Sham DFT builder">
+                  <h4 className="font-medium">Plane-wave KS-DFT</h4>
+                  <TextArea label="Plane-wave atoms: charge [symbol] fx fy fz" rows={3} value={pwAtomsText}
+                    onChange={(e) => { setPwAtomsText(e.target.value); setError(null); }}
+                    placeholder="1 H 0 0 0; 1 H 0 0 0.25" />
+                  <p className="text-caption text-muted" role="status">
+                    {pwAtomsPreview.ok ? `${pwAtomsPreview.atoms.length} plane-wave atom(s) parsed.` : `Atom input issue: ${pwAtomsPreview.error}`}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select label="Plane-wave pseudopotential" value={pwModel}
+                      options={[{ value: 'gaussian', label: 'gaussian' }, { value: 'empty_core', label: 'empty_core' }]}
+                      onChange={(e) => { setPwModel(e.target.value as 'empty_core' | 'gaussian'); setError(null); }} />
+                    <Field label="Plane-wave cutoff (Ha)" value={pwCutoff} onChange={(e) => { setPwCutoff(e.target.value); setError(null); }} />
+                    <Field label="Plane-wave k-point mesh" value={pwMeshText} onChange={(e) => { setPwMeshText(e.target.value); setError(null); }} />
+                    <Field label="Plane-wave electrons" value={pwElectrons} onChange={(e) => { setPwElectrons(e.target.value); setError(null); }} />
+                    <Field label="Plane-wave spin (2S)" value={pwSpin} onChange={(e) => { setPwSpin(e.target.value); setError(null); }} />
+                    {pwModel === 'gaussian' ? (
+                      <>
+                        <Field label="Gaussian depth (Ha)" value={pwDepth} onChange={(e) => { setPwDepth(e.target.value); setError(null); }} />
+                        <Field label="Gaussian width σ (bohr)" value={pwSigma} onChange={(e) => { setPwSigma(e.target.value); setError(null); }} />
+                      </>
+                    ) : (
+                      <Field label="Empty-core radius (bohr)" value={pwCoreRadius} onChange={(e) => { setPwCoreRadius(e.target.value); setError(null); }} />
+                    )}
+                  </div>
+                  <p className="text-caption text-muted">Local pseudopotential only (no pseudopotential database, no l≥4 nonlocal projectors); neutral cells only support total/free energy.</p>
+                  <Button disabled={busy !== null} onClick={() => void runPlaneWaveDft()}>
+                    Run plane-wave DFT
+                  </Button>
+                  {selected && selected.kind === 'plane_wave_dft' && (
+                    <div className="text-body space-y-1">
+                      <p>Band gap: {formatHartree(typeof selected.payload.band_gap_hartree === 'number' ? selected.payload.band_gap_hartree : null)} · {formatEv(typeof selected.payload.band_gap_ev === 'number' ? selected.payload.band_gap_ev : null)} · {String(selected.payload.gap_type ?? '—')}</p>
+                      <p>Direct gap: {formatHartree(typeof selected.payload.direct_band_gap_hartree === 'number' ? selected.payload.direct_band_gap_hartree : null)} · {formatEv(typeof selected.payload.direct_band_gap_ev === 'number' ? selected.payload.direct_band_gap_ev : null)}</p>
+                      <p>
+                        Total energy: {typeof selected.payload.total_energy_hartree === 'number'
+                          ? formatHartree(selected.payload.total_energy_hartree)
+                          : `refused (${String(selected.payload.total_energy_refusal ?? 'non-neutral cell or unavailable')})`}
+                        {' '}· {String(selected.payload.n_kpoints ?? '—')} k-points
+                      </p>
+                      <p className="text-caption text-muted">
+                        Pseudopotential: {String(((selected.payload.pseudopotential as Record<string, unknown> | undefined)?.model) ?? '—')} ·
+                        nonlocal projectors {String(selected.payload.nonlocal_projector_count ?? 0)} ·
+                        max plane waves {String(selected.payload.plane_wave_basis_max ?? '—')}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
           {tab === 'spectrum' && (

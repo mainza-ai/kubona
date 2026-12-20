@@ -292,6 +292,7 @@ _BOHR_PER_ANGSTROM = 1.0 / 0.529177210903
 _MAX_SURFACE_HOPPING_STATES = 3
 _MAX_SURFACE_HOPPING_CAS_DIM = 36
 _MAX_SURFACE_HOPPING_TEMPERATURE_K = 5000.0
+_MAX_FSSH_ENSEMBLE_TRAJECTORIES = 8
 
 
 def _sa_casscf_properties(
@@ -598,7 +599,42 @@ def _rescale_velocity_after_hop(
     return v_new, float(mu), None
 
 
-def _run_surface_hopping_aimd(
+
+
+def _langevin_velocity_update(
+    velocity: Any,
+    masses_me: Any,
+    *,
+    temperature_k: float,
+    friction_per_fs: float,
+    timestep_fs: float,
+    rng: Any,
+) -> Any:
+    """Exact Ornstein-Uhlenbeck Langevin velocity update over one timestep.
+
+    v' = exp(-gamma dt) v + sqrt((1-exp(-2 gamma dt)) k_B T / m) xi, with the
+    mass-weighted center-of-mass drift projected out so translational motion
+    stays bounded. This is a stochastic thermostat; it exchanges kinetic heat
+    with a bath and therefore does not conserve mechanical total energy.
+    """
+    import numpy as np
+
+    v = np.asarray(velocity, dtype=float)
+    masses = np.asarray(masses_me, dtype=float)
+    gamma_dt = float(friction_per_fs) * float(timestep_fs)
+    c1 = math.exp(-gamma_dt)
+    if float(temperature_k) <= 0.0:
+        noise = np.zeros_like(v)
+    else:
+        sigma = np.sqrt(
+            max(0.0, 1.0 - c1 * c1) * _KB_HARTREE_PER_K * float(temperature_k) / masses[:, None]
+        )
+        noise = sigma * np.asarray(rng.normal(0.0, 1.0, size=v.shape), dtype=float)
+    out = c1 * v + noise
+    com_v = np.sum(masses[:, None] * out, axis=0) / float(np.sum(masses))
+    return out - com_v[None, :]
+
+def _run_single_surface_hopping_aimd(
     *,
     norm: dict[str, Any],
     atom: str,
@@ -615,9 +651,10 @@ def _run_surface_hopping_aimd(
     initial_state: int,
     ncas: int,
     nelecas: int,
-    store: Any | None,
+    thermostat: str = "none",
+    friction_per_fs: float = 0.1,
 ) -> dict[str, Any]:
-    """Bounded FSSH with SA-CASSCF energies/gradients/derivative couplings (gas phase, 2-3 atoms)."""
+    """Bounded single-trajectory FSSH with SA-CASSCF energies/gradients/NACs (gas phase)."""
     import time as _time
     import numpy as np
 
@@ -710,6 +747,11 @@ def _run_surface_hopping_aimd(
                         active = int(chosen_state)
                         v_new_pre = v_after_hop
                     hop_events.append(hop_decision)
+            if thermostat == "langevin":
+                v_new_pre = _langevin_velocity_update(
+                    v_new_pre, masses_me, temperature_k=float(temperature_k),
+                    friction_per_fs=float(friction_per_fs), timestep_fs=float(timestep_fs), rng=rng,
+                )
             vel = v_new_pre
             c = c_new
             ke = kinetic_energy(vel)
@@ -762,11 +804,14 @@ def _run_surface_hopping_aimd(
         "electronic_state": 0,
         "excitation_method": None,
         "method": (
-            f"Surface-hopping nonadiabatic NVE AIMD (FSSH, SA-CASSCF({n_states} states, "
-            f"CAS({nelecas},{ncas})), midpoint unitary electronic propagator, velocity Verlet; {basis}, gas phase)"
+            f"Surface-hopping nonadiabatic {'Langevin' if thermostat == 'langevin' else 'NVE'} AIMD "
+            f"(FSSH, SA-CASSCF({n_states} states, CAS({nelecas},{ncas})), midpoint unitary electronic propagator, "
+            f"velocity Verlet{', Langevin thermostat' if thermostat == 'langevin' else ''}; {basis}, gas phase)"
         ),
         "integrator": "velocity_verlet_fssh_sa_casscf",
         "surface_hopping": True,
+        "thermostat": thermostat,
+        "friction_per_fs": float(friction_per_fs),
         "n_states": int(n_states),
         "initial_state": int(initial_state),
         "final_active_state": int(final["active_state"]),
@@ -806,32 +851,251 @@ def _run_surface_hopping_aimd(
             "propagator (4 substeps), Tully fewest-switches "
             "hop probabilities and velocity rescaling along the derivative coupling to conserve energy. Single "
             "stochastic trajectory with deterministic seed, not an ensemble or state-resolved experiment; no "
-            "PCM solvent, nuclear quantum/SQD sampling, thermostat, or hardware/QPU claim; state ordering may change "
+            "PCM solvent, nuclear quantum/SQD sampling, or hardware/QPU claim; state ordering may change "
             "near crossings and excited-state SA-CASSCF gradients are limited to the chosen active space."
+            + (" Langevin thermostat couples nuclear velocities to a stochastic bath at the target temperature "
+               "(COM drift removed); mechanical total energy is not conserved by design."
+               if thermostat == "langevin" else " NVE integration has no thermostat.")
         ),
         "execution_time_ms": (_time.perf_counter() - t0) * 1000.0,
         "error_message": "",
     }
+    if thermostat == "langevin":
+        out["evidence_class"] = "surface_hopping_sa_casscf_fssh_langevin"
+    return out
+
+
+def _run_surface_hopping_aimd(
+    *,
+    norm: dict[str, Any],
+    atom: str,
+    symbols: list[str],
+    masses_amu: Any,
+    coords0_ang: Any,
+    basis: str,
+    charge: int,
+    steps: int,
+    timestep_fs: float,
+    temperature_k: float,
+    seed: int,
+    n_states: int,
+    initial_state: int,
+    ncas: int,
+    nelecas: int,
+    n_trajectories: int = 1,
+    thermostat: str = "none",
+    friction_per_fs: float = 0.1,
+    store: Any | None = None,
+) -> dict[str, Any]:
+    """Run one or an ensemble of bounded FSSH trajectories and attach provenance once."""
+    import numpy as np
+
+    common = dict(
+        norm=norm, atom=atom, symbols=symbols, masses_amu=masses_amu,
+        coords0_ang=coords0_ang, basis=basis, charge=charge, steps=steps,
+        timestep_fs=timestep_fs, temperature_k=temperature_k, n_states=n_states,
+        initial_state=initial_state, ncas=ncas, nelecas=nelecas,
+        thermostat=thermostat, friction_per_fs=float(friction_per_fs),
+    )
+    if int(n_trajectories) == 1:
+        out = _run_single_surface_hopping_aimd(**common, seed=int(seed))
+        if not out.get("success"):
+            return out
+        payload = {
+            "n_atoms": len(symbols), "integrator": out["integrator"],
+            "surface_hopping": True, "thermostat": thermostat,
+            "friction_per_fs": float(friction_per_fs), "n_states": int(n_states),
+            "initial_state": int(initial_state), "final_active_state": int(out["final_active_state"]),
+            "active_space": out["active_space"],
+            "spin_penalty_shift": out["spin_penalty_shift"],
+            "state_spin_squared_initial": out["state_spin_squared_initial"],
+            "state_spin_squared_final": out["state_spin_squared_final"],
+            "timestep_fs": float(timestep_fs), "steps": int(steps),
+            "temperature_target_kelvin": float(temperature_k), "seed": int(seed),
+            "initial_geometry_angstrom": out["initial_geometry_angstrom"],
+            "final_geometry_angstrom": out["final_geometry_angstrom"],
+            "total_energy_initial_hartree": float(out["total_energy_initial_hartree"]),
+            "total_energy_final_hartree": float(out["total_energy_final_hartree"]),
+            "total_energy_drift_mha": float(out["total_energy_drift_mha"]),
+            "hop_events": out["hop_events"],
+            "state_populations_final": out["state_populations_final"],
+        }
+        try:
+            return attach_provenance(out, norm, store=store, payloads={"aimd_summary": payload})
+        except Exception as exc:  # noqa: BLE001
+            return {"success": False, "kind": "chemistry_aimd",
+                    "error": f"provenance/artifact store failed: {exc}",
+                    "error_code": getattr(exc, "code", "internal")}
+
+    # Deterministic independent trajectory seeds: trajectory 0 uses the base seed
+    # for single-trajectory continuity; subsequent seeds are spawned deterministically.
+    base_seed = int(seed)
+    seeds = [base_seed]
+    for idx in range(1, int(n_trajectories)):
+        ss = np.random.SeedSequence([base_seed & 0xFFFFFFFF, int(idx)])
+        seeds.append(int(ss.generate_state(1, dtype=np.uint32)[0]))
+    if len(set(seeds)) != len(seeds):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "derived ensemble trajectory seeds collided; choose another base seed",
+                "error_code": "invalid_problem"}
+
+    raw_trajectories: list[dict[str, Any]] = []
+    for idx, tseed in enumerate(seeds):
+        res = _run_single_surface_hopping_aimd(**common, seed=int(tseed))
+        if not res.get("success"):
+            return {
+                **res,
+                "ensemble_trajectory_index": int(idx),
+                "ensemble_trajectory_seed": int(tseed),
+            }
+        res["trajectory_index"] = int(idx)
+        res["trajectory_seed"] = int(tseed)
+        raw_trajectories.append(res)
+
+    first = raw_trajectories[0]
+    pops = np.asarray([t["state_populations_final"] for t in raw_trajectories], dtype=float)
+    pops_mean = pops.mean(axis=0)
+    pops_std = pops.std(axis=0)
+    drifts_mha = np.asarray([t["total_energy_drift_mha"] for t in raw_trajectories], dtype=float)
+    active_states = [int(t["final_active_state"]) for t in raw_trajectories]
+    counts = {str(s): int(active_states.count(s)) for s in range(int(n_states))}
+    total_hops = [
+        {"trajectory_index": int(t["trajectory_index"]), "trajectory_seed": int(t["trajectory_seed"]), **h}
+        for t in raw_trajectories for h in t["hop_events"]
+    ]
+    accepted_total = int(sum(int(t["accepted_hop_count"]) for t in raw_trajectories))
+    frustrated_total = int(sum(int(t["frustrated_hop_count"]) for t in raw_trajectories))
+    summary = {
+        "n_trajectories": int(n_trajectories),
+        "trajectory_seeds": [int(x) for x in seeds],
+        "state_populations_mean": [float(x) for x in pops_mean],
+        "state_populations_std": [float(x) for x in pops_std],
+        "final_active_state_counts": counts,
+        "accepted_hop_count_total": accepted_total,
+        "frustrated_hop_count_total": frustrated_total,
+        "total_energy_drift_mha_mean": float(np.mean(drifts_mha)),
+        "total_energy_drift_mha_max_abs": float(np.max(np.abs(drifts_mha))),
+        "temperature_initial_kelvin_mean": float(np.mean([t["temperature_initial_kelvin"] for t in raw_trajectories])),
+        "temperature_final_kelvin_mean": float(np.mean([t["temperature_final_kelvin"] for t in raw_trajectories])),
+        "thermostat": thermostat, "friction_per_fs": float(friction_per_fs),
+        "all_trajectories_succeeded": True,
+    }
+    trajectory_summaries = [
+        {
+            "trajectory_index": int(t["trajectory_index"]),
+            "trajectory_seed": int(t["trajectory_seed"]),
+            "final_active_state": int(t["final_active_state"]),
+            "state_populations_final": [float(x) for x in t["state_populations_final"]],
+            "total_energy_drift_mha": float(t["total_energy_drift_mha"]),
+            "accepted_hop_count": int(t["accepted_hop_count"]),
+            "frustrated_hop_count": int(t["frustrated_hop_count"]),
+            "final_geometry_angstrom": t["final_geometry_angstrom"],
+        }
+        for t in raw_trajectories
+    ]
+    out: dict[str, Any] = {
+        "success": True,
+        "kind": "chemistry_aimd",
+        "result_version": "experiment-result-v1",
+        "molecule": first["molecule"],
+        "atom": atom,
+        "basis": basis,
+        "charge": charge,
+        "spin": 0,
+        "n_atoms": len(symbols),
+        "symbols": symbols,
+        "masses_amu": [round(float(x), 8) for x in masses_amu],
+        "environment_model": "gas_phase",
+        "solvent": None,
+        "solvent_eps": None,
+        "electronic_state": 0,
+        "excitation_method": None,
+        "method": (
+            f"Surface-hopping nonadiabatic {'Langevin' if thermostat == 'langevin' else 'NVE'} AIMD ensemble "
+            f"({int(n_trajectories)} independent deterministic FSSH trajectories, SA-CASSCF({n_states} states, "
+            f"CAS({nelecas},{ncas})), midpoint unitary electronic propagator, velocity Verlet"
+            f"{', Langevin thermostat' if thermostat == 'langevin' else ''}; {basis}, gas phase)"
+        ),
+        "integrator": first["integrator"],
+        "surface_hopping": True,
+        "thermostat": thermostat,
+        "friction_per_fs": float(friction_per_fs),
+        "n_states": int(n_states),
+        "initial_state": int(initial_state),
+        "n_trajectories": int(n_trajectories),
+        "trajectory_seeds": [int(x) for x in seeds],
+        "final_active_state": None,
+        "final_active_state_counts": counts,
+        "state_spin_squared_initial": first["state_spin_squared_initial"],
+        "state_spin_squared_final": first["state_spin_squared_final"],
+        "spin_penalty_shift": first["spin_penalty_shift"],
+        "spin_target_s_squared": first["spin_target_s_squared"],
+        "active_space": first["active_space"],
+        "timestep_fs": float(timestep_fs),
+        "steps": int(steps),
+        "temperature_target_kelvin": float(temperature_k),
+        "seed": base_seed,
+        "initial_geometry_angstrom": first["initial_geometry_angstrom"],
+        "final_geometry_angstrom": None,
+        "final_geometries_angstrom": [t["final_geometry_angstrom"] for t in raw_trajectories],
+        "total_energy_initial_hartree": float(np.mean([t["total_energy_initial_hartree"] for t in raw_trajectories])),
+        "total_energy_final_hartree": float(np.mean([t["total_energy_final_hartree"] for t in raw_trajectories])),
+        "total_energy_drift_hartree": float(np.mean(drifts_mha)) / 1000.0,
+        "total_energy_drift_mha": float(np.mean(drifts_mha)),
+        "total_energy_drift_mha_max_abs": float(np.max(np.abs(drifts_mha))),
+        "drift_aggregation": "mean; see ensemble.total_energy_drift_mha_max_abs for worst trajectory",
+        "temperature_initial_kelvin": summary["temperature_initial_kelvin_mean"],
+        "temperature_final_kelvin": summary["temperature_final_kelvin_mean"],
+        "max_force_hartree_per_bohr": float(max(t["max_force_hartree_per_bohr"] for t in raw_trajectories)),
+        "max_displacement_angstrom": float(max(t["max_displacement_angstrom"] for t in raw_trajectories)),
+        "trajectory": None,
+        "trajectories": raw_trajectories,
+        "hop_events": total_hops,
+        "accepted_hop_count": accepted_total,
+        "frustrated_hop_count": frustrated_total,
+        "state_populations_final": [float(x) for x in pops_mean],
+        "state_populations_final_std": [float(x) for x in pops_std],
+        "ensemble": summary,
+        "measured": False,
+        "hardware": False,
+        "claimable": False,
+        "evidence_class": "surface_hopping_sa_casscf_fssh_ensemble",
+        "limitations": (
+            "Bounded gas-phase FSSH nonadiabatic NVE AIMD ensemble on 2-3 atoms with explicit SA-CASSCF "
+            f"active space (ncas<={ncas}, determinant dim<= {_MAX_SURFACE_HOPPING_CAS_DIM}); each trajectory "
+            "uses closed-shell singlet spin-penalty restricted SA-CASSCF state energies with S^2 verification, "
+            "analytic state gradients and PySCF derivative-coupling vectors with electron translations factors, "
+            "unitary midpoint-exponential electronic propagation (4 substeps), Tully fewest-switches hop "
+            "probabilities and energy-conserving velocity rescaling. Independent deterministic trajectory seeds "
+            "are derived from the base seed; population means/stds and active-state counts are empirical "
+            "finite-ensemble estimates (<=8 trajectories), not converged ensemble averages or state-resolved "
+            "experiments. No PCM solvent, nuclear quantum/SQD sampling, or hardware/QPU claim; state ordering "
+            "may change near crossings and each trajectory's active space is fixed."
+            + (" Langevin thermostat couples nuclear velocities to a stochastic bath at the target temperature "
+               "(COM drift removed); mechanical total energy is not conserved by design."
+               if thermostat == "langevin" else " NVE integration has no thermostat.")
+        ),
+        "execution_time_ms": float(sum(t["execution_time_ms"] for t in raw_trajectories)),
+        "error_message": "",
+    }
+    if thermostat == "langevin":
+        out["evidence_class"] = "surface_hopping_sa_casscf_fssh_ensemble_langevin"
     try:
         return attach_provenance(
             out, norm, store=store,
             payloads={"aimd_summary": {
                 "n_atoms": len(symbols), "integrator": out["integrator"],
-                "surface_hopping": True, "n_states": int(n_states),
-                "initial_state": int(initial_state), "final_active_state": int(final["active_state"]),
-                "active_space": out["active_space"],
+                "surface_hopping": True, "ensemble": True,
+                "thermostat": thermostat, "friction_per_fs": float(friction_per_fs),
+                "n_trajectories": int(n_trajectories), "n_states": int(n_states),
+                "initial_state": int(initial_state), "active_space": out["active_space"],
                 "spin_penalty_shift": out["spin_penalty_shift"],
-                "state_spin_squared_initial": out["state_spin_squared_initial"],
-                "state_spin_squared_final": out["state_spin_squared_final"],
                 "timestep_fs": float(timestep_fs), "steps": int(steps),
-                "temperature_target_kelvin": float(temperature_k), "seed": int(seed),
-                "initial_geometry_angstrom": out["initial_geometry_angstrom"],
-                "final_geometry_angstrom": out["final_geometry_angstrom"],
-                "total_energy_initial_hartree": float(total0),
-                "total_energy_final_hartree": float(final["total_energy_hartree"]),
-                "total_energy_drift_mha": drift * 1000.0,
-                "hop_events": hop_events,
-                "state_populations_final": out["state_populations_final"],
+                "temperature_target_kelvin": float(temperature_k), "seed": base_seed,
+                "trajectory_seeds": [int(x) for x in seeds],
+                "ensemble_summary": summary,
+                "trajectory_summaries": trajectory_summaries,
+                "hop_events": total_hops,
             }},
         )
     except Exception as exc:  # noqa: BLE001
@@ -852,6 +1116,9 @@ def run_aimd(
     surface_hopping: bool = False,
     n_states: int = 2,
     initial_state: int = 0,
+    n_trajectories: int = 1,
+    thermostat: str = "none",
+    friction_per_fs: float = 0.1,
     ncas: int | None = None,
     nelecas: int | None = None,
     store: Any | None = None,
@@ -916,6 +1183,32 @@ def run_aimd(
     if isinstance(seed, bool) or not isinstance(seed, int):
         return {"success": False, "kind": "chemistry_aimd",
                 "error": "seed must be an integer", "error_code": "invalid_problem"}
+    if isinstance(n_trajectories, bool) or not isinstance(n_trajectories, int) \
+            or not (1 <= n_trajectories <= _MAX_FSSH_ENSEMBLE_TRAJECTORIES):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": f"n_trajectories must be an integer in [1,{_MAX_FSSH_ENSEMBLE_TRAJECTORIES}]",
+                "error_code": "invalid_problem"}
+    if n_trajectories > 1 and not surface_hopping:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "multi-trajectory ensembles currently require surface_hopping=True",
+                "error_code": "unsupported_input"}
+    if not isinstance(thermostat, str):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "thermostat must be 'none' or 'langevin'", "error_code": "invalid_problem"}
+    thermostat_norm = thermostat.strip().lower()
+    if thermostat_norm not in ("none", "langevin"):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "thermostat must be none or langevin", "error_code": "invalid_problem"}
+    try:
+        if isinstance(friction_per_fs, bool):
+            raise TypeError("bool")
+        friction_f = float(friction_per_fs)
+    except (TypeError, ValueError):
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "friction_per_fs must be numeric", "error_code": "invalid_problem"}
+    if not math.isfinite(friction_f) or friction_f < 1e-4 or friction_f > 10.0:
+        return {"success": False, "kind": "chemistry_aimd",
+                "error": "friction_per_fs must be in [1e-4,10]", "error_code": "invalid_problem"}
     if isinstance(electronic_state, bool) or not isinstance(electronic_state, int) \
             or electronic_state < 0 or electronic_state > _MAX_AIMD_EXCITED_STATE:
         return {"success": False, "kind": "chemistry_aimd",
@@ -1009,7 +1302,9 @@ def run_aimd(
             coords0_ang=coords0_ang, basis=basis, charge=charge,
             steps=int(steps), timestep_fs=float(dt_fs), temperature_k=float(temp_k),
             seed=int(seed), n_states=int(n_states), initial_state=int(initial_state),
-            ncas=int(ncas_use), nelecas=int(nelecas_use), store=store,
+            ncas=int(ncas_use), nelecas=int(nelecas_use),
+            n_trajectories=int(n_trajectories),
+            thermostat=thermostat_norm, friction_per_fs=friction_f, store=store,
         )
 
     def encode(coords_ang: np.ndarray) -> str:
@@ -1110,6 +1405,11 @@ def run_aimd(
                 raise RuntimeError(f"electronic-structure/gradient did not converge at MD step {step}")
             f_new = -g_new
             vel = vel + 0.5 * dt_au * f_new / masses_me[:, None]
+            if thermostat_norm == "langevin":
+                vel = _langevin_velocity_update(
+                    vel, masses_me, temperature_k=temp_k,
+                    friction_per_fs=friction_f, timestep_fs=dt_fs, rng=rng,
+                )
             ke = kinetic_energy(vel)
             total = e_new + ke
             disp = float(np.max(np.linalg.norm(pos - prev_pos, axis=1)) / bohr_per_ang)
@@ -1153,15 +1453,18 @@ def run_aimd(
         "vertical_excitation_energy_final_ev": final.get("vertical_excitation_energy_ev"),
         "method": (
             (
-                f"Adiabatic excited-state Born-Oppenheimer NVE AIMD "
+                f"Adiabatic excited-state Born-Oppenheimer {'Langevin' if thermostat_norm == 'langevin' else 'NVE'} AIMD "
                 f"({method_norm.upper()} root {int(electronic_state)}, RHF analytic excited-state gradients, "
-                f"velocity Verlet, {basis}, gas phase)"
+                f"velocity Verlet{', Langevin thermostat' if thermostat_norm == 'langevin' else ''}, {basis}, gas phase)"
                 if electronic_state > 0 else
-                f"Born-Oppenheimer NVE AIMD (RHF/ROHF analytic gradients, velocity Verlet, {basis}"
+                f"Born-Oppenheimer {'Langevin' if thermostat_norm == 'langevin' else 'NVE'} AIMD "
+                f"(RHF/ROHF analytic gradients, velocity Verlet{', Langevin thermostat' if thermostat_norm == 'langevin' else ''}, {basis}"
                 + (f", IEF-PCM {solvent['name']} eps={float(solvent['eps']):g})" if solvent else ", gas phase)")
             )
         ),
         "integrator": "velocity_verlet_nve",
+        "thermostat": thermostat_norm,
+        "friction_per_fs": float(friction_f),
         "timestep_fs": float(dt_fs),
         "steps": int(steps),
         "temperature_target_kelvin": float(temp_k),
@@ -1181,13 +1484,15 @@ def run_aimd(
         "hardware": False,
         "claimable": False,
         "evidence_class": (
-            f"born_oppenheimer_aimd_{method_norm}_state_{int(electronic_state)}"
-            if electronic_state > 0 else "born_oppenheimer_aimd_rhf_gradients"
+            (f"born_oppenheimer_aimd_{method_norm}_state_{int(electronic_state)}"
+             if electronic_state > 0 else "born_oppenheimer_aimd_rhf_gradients")
+            + ("_langevin" if thermostat_norm == "langevin" else "")
         ),
         "limitations": (
             "Bounded Born-Oppenheimer NVE AIMD (2-3 atoms, <=16 steps) with classical "
-            "Maxwell-Boltzmann initial velocities and analytic nuclear gradients; no thermostat, "
-            "nuclear quantum/SQD sampling, or auto-relaxation. "
+            "Maxwell-Boltzmann initial velocities and analytic nuclear gradients; no thermostat "
+            "unless thermostat='langevin' is explicitly requested, and no nuclear quantum/SQD "
+            "sampling or auto-relaxation. "
             + (
                 f"Excited-state trajectory follows the selected {method_norm.upper()} root "
                 f"{int(electronic_state)} adiabatically on its potential surface; nonadiabatic "
@@ -1201,6 +1506,9 @@ def run_aimd(
                 "dielectric constant (no explicit solvent molecules/dynamics). "
                 if solvent else "Gas-phase model only. "
             )
+            + ("Langevin thermostat updates velocities by an exact Ornstein-Uhlenbeck step at the target "
+               "temperature (COM drift removed); mechanical total energy is not conserved and the reported "
+               "energy drift reflects bath exchange. " if thermostat_norm == "langevin" else "")
             + "Energy drift is reported, not assumed zero."
         ),
         "execution_time_ms": (_time.perf_counter() - t0) * 1000.0,
@@ -1213,6 +1521,7 @@ def run_aimd(
                 "n_atoms": len(symbols), "integrator": "velocity_verlet_nve",
                 "timestep_fs": float(dt_fs), "steps": int(steps),
                 "temperature_target_kelvin": float(temp_k), "seed": int(seed),
+                "thermostat": thermostat_norm, "friction_per_fs": float(friction_f),
                 "environment_model": out["environment_model"],
                 "solvent": out["solvent"], "solvent_eps": out["solvent_eps"],
                 "electronic_state": out["electronic_state"],

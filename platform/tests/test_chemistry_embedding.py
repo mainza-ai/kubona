@@ -383,10 +383,42 @@ def test_dmet_open_shell_single_fragment_one_shot_and_self_consistent(tmp_path, 
     assert o2["energy"] < o2["dmet"]["reference_energy_hartree"]
     assert 0.0 < o2["delta_vs_full_fci_mha"] < 15.0
 
-    # Refusals: open-shell CCSD impurity, solvent DMET, self-consistent fragment cap.
+    # Generalized spin-orbital CCSD impurity (one-shot and self-consistent).
+    ccsd = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1], dmet_mode="one_shot", impurity_solver="ccsd",
+    ))
+    assert ccsd["success"] is True, ccsd
+    assert ccsd["embedding_scheme"] == "dmet_oneshot_ccsd_open_shell_v1"
+    assert ccsd["evidence_class"] == "dmet_oneshot_ccsd_open_shell"
+    assert ccsd["solver"] == "spin_orbital_ccsd_impurity"
+    assert ccsd["dmet"]["impurity_solver"] == "spin_orbital_ccsd_impurity"
+    assert ccsd["dmet"]["impurity_ccsd_converged"] is True
+    assert ccsd["dmet"]["impurity_fci_converged"] is None
+    assert ccsd["dmet"]["impurity_hf_energy_hartree"] is not None
+    assert ccsd["dmet"]["impurity_correlation_energy_hartree"] < 0.0
+    assert ccsd["dmet"]["impurity_hf_energy_hartree"] + ccsd["dmet"]["impurity_correlation_energy_hartree"] == pytest.approx(
+        ccsd["energy"], abs=1e-8)
+    # The two-electron OH impurity is exactly represented by CCSD and reproduces FCI.
+    assert ccsd["energy"] == pytest.approx(oneshot["energy"], abs=1e-8)
+    assert 0.0 < ccsd["delta_vs_full_fci_mha"] < 10.0
+    ccsd_sc = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1], dmet_mode="self_consistent", impurity_solver="ccsd",
+    ))
+    assert ccsd_sc["success"] is True, ccsd_sc
+    assert ccsd_sc["embedding_scheme"] == "dmet_self_consistent_ccsd_open_shell_v1"
+    assert ccsd_sc["evidence_class"] == "dmet_self_consistent_ccsd_open_shell"
+    assert ccsd_sc["solver"] == "spin_orbital_ccsd_impurity"
+    ccsd_sc_meta = ccsd_sc["dmet"]["self_consistency"]
+    assert ccsd_sc_meta["converged"] is True and ccsd_sc_meta["optimizer_success"] is True
+    assert ccsd_sc_meta["residual_frobenius"] <= ccsd_sc_meta["tolerance"]
+    assert abs(ccsd_sc["energy"] - ccsd["energy"]) * 1000.0 < 1.5
+    assert ccsd_sc["delta_vs_full_fci_mha"] < 15.0
+    assert ccsd_sc["provenance_schema"] == "kubona.chemistry.provenance/v1"
+
+    # Refusals: invalid open-shell solver, solvent DMET, self-consistent fragment cap.
     assert run_fragment_embedding(_open_shell_spec(
-        "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1], impurity_solver="ccsd",
-    ))["error_code"] == "unsupported_method"
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1], impurity_solver="bogus",
+    ))["error_code"] == "invalid_problem"
     assert run_fragment_embedding(_open_shell_spec(
         "O 0 0 0; H 0 0 0.97", spin=1, fragment_atoms=[1],
         method={"driver": "rohf", "basis": "sto-3g", "solvent": "water"},
@@ -453,6 +485,73 @@ def test_dmet_open_shell_multifragment_one_shot_and_self_consistent(tmp_path, mo
     assert abs(sc["total_energy_hartree"] - sc["full_system_fci_energy_hartree"]) < 1e-8
     assert abs(sc["total_energy_hartree"] - one["total_energy_hartree"]) < 1e-8
     assert sc["provenance_schema"] == "kubona.chemistry.provenance/v1"
+
+    # Multi-fragment generalized spin-orbital CCSD (one-shot and self-consistent).
+    h3_ccsd = run_fragment_embedding(_open_shell_spec(
+        "H 0 0 0; H 0 0 1.0; H 0 0 2.5", spin=1,
+        fragment_groups=[[0], [1], [2]], dmet_mode="one_shot", impurity_solver="ccsd",
+    ))
+    assert h3_ccsd["success"] is True, h3_ccsd
+    assert h3_ccsd["embedding_scheme"] == "dmet_multifragment_oneshot_ccsd_open_shell_v1"
+    assert h3_ccsd["evidence_class"] == "dmet_multifragment_oneshot_ccsd_open_shell"
+    assert h3_ccsd["solver"] == "spin_orbital_ccsd_impurity"
+    assert h3_ccsd["dmet"]["impurity_solver"] == "spin_orbital_ccsd_impurity"
+    assert h3_ccsd["dmet"]["impurity_ccsd_converged"] is True
+    assert h3_ccsd["dmet"]["impurity_fci_converged"] is None
+    assert all(fr["impurity_solver"] == "spin_orbital_ccsd_impurity" for fr in h3_ccsd["dmet"]["fragments"])
+    assert all(fr["impurity_ccsd_converged"] is True for fr in h3_ccsd["dmet"]["fragments"])
+    assert abs(h3_ccsd["total_energy_hartree"] - h3_ccsd["full_system_fci_energy_hartree"]) < 2.5e-3
+    assert h3_ccsd["total_energy_hartree"] == pytest.approx(
+        enuc + sum(fr["fragment_energy_hartree"] for fr in h3_ccsd["dmet"]["fragments"]), abs=1e-8)
+
+    oh_full_ccsd = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_groups=[[0, 1]], dmet_mode="one_shot", impurity_solver="ccsd",
+    ))
+    assert oh_full_ccsd["success"] is True, oh_full_ccsd
+    assert oh_full_ccsd["full_system_fci_energy_hartree"] is not None
+    assert abs(oh_full_ccsd["total_energy_hartree"] - oh_full_ccsd["full_system_fci_energy_hartree"]) < 1e-5
+    assert oh_full_ccsd["delta_vs_full_fci_mha"] < 0.01
+
+    h2p_ccsd = run_fragment_embedding({**h2p, "dmet_mode": "one_shot", "impurity_solver": "ccsd"})
+    assert h2p_ccsd["success"] is True, h2p_ccsd
+    assert abs(h2p_ccsd["total_energy_hartree"] - h2p_ccsd["full_system_fci_energy_hartree"]) < 1e-8
+    sc_ccsd = run_fragment_embedding({**h2p, "dmet_mode": "self_consistent", "impurity_solver": "ccsd"})
+    assert sc_ccsd["success"] is True, sc_ccsd
+    assert sc_ccsd["embedding_scheme"] == "dmet_multifragment_self_consistent_ccsd_open_shell_v1"
+    assert sc_ccsd["evidence_class"] == "dmet_multifragment_self_consistent_ccsd_open_shell"
+    assert sc_ccsd["solver"] == "spin_orbital_ccsd_impurity"
+    assert sc_ccsd["dmet"]["self_consistency"]["converged"] is True
+    assert sc_ccsd["dmet"]["self_consistency"]["residual_frobenius"] <= sc_ccsd["dmet"]["self_consistency"]["tolerance"]
+    assert abs(sc_ccsd["total_energy_hartree"] - sc_ccsd["full_system_fci_energy_hartree"]) < 1e-8
+
+    # Raised open-shell impurity cap: H2O+ full partition (735 determinants > previous 512 cap).
+    h2o_plus = _open_shell_spec(
+        "O 0 0 0; H 0.757 0.586 0; H -0.757 0.586 0", spin=1, charge=1,
+        fragment_groups=[[0, 1, 2]], dmet_mode="one_shot", impurity_solver="fci",
+    )
+    h2o_plus_fci = run_fragment_embedding(h2o_plus)
+    assert h2o_plus_fci["success"] is True, h2o_plus_fci
+    assert h2o_plus_fci["dmet"]["impurity_determinant_dim"] == 735
+    assert h2o_plus_fci["full_system_fci_energy_hartree"] is not None
+    assert abs(h2o_plus_fci["total_energy_hartree"] - h2o_plus_fci["full_system_fci_energy_hartree"]) < 1e-6
+    h2o_plus_ccsd = run_fragment_embedding({**h2o_plus, "impurity_solver": "ccsd"})
+    assert h2o_plus_ccsd["success"] is True, h2o_plus_ccsd
+    assert h2o_plus_ccsd["dmet"]["impurity_ccsd_converged"] is True
+    assert h2o_plus_ccsd["dmet"]["impurity_determinant_dim"] == 735
+    assert abs(h2o_plus_ccsd["total_energy_hartree"] - h2o_plus_fci["total_energy_hartree"]) < 1e-3
+
+    # Spin-orbital and determinant caps (20 spin orbitals / 2048 determinants) fail closed.
+    oh_big = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; H 0 0 0.97", spin=1, fragment_groups=[[0, 1]],
+        method={"driver": "rohf", "basis": "6-31g"}, dmet_mode="one_shot",
+    ))
+    assert oh_big["success"] is False and oh_big["error_code"] == "unsupported_active_space"
+    assert "22 spin orbitals" in oh_big["error"] and "cap 20" in oh_big["error"]
+    o2_plus = run_fragment_embedding(_open_shell_spec(
+        "O 0 0 0; O 0 0 1.21", spin=1, charge=1, fragment_groups=[[0, 1]], dmet_mode="one_shot",
+    ))
+    assert o2_plus["success"] is False and o2_plus["error_code"] == "unsupported_active_space"
+    assert "5400" in o2_plus["error"] and "cap 2048" in o2_plus["error"]
 
     # Self-consistency parameter/fragment caps fail closed.
     cap = run_fragment_embedding(_open_shell_spec(

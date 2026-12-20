@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-19
+updated: 2026-12-20
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -19,6 +19,28 @@ status: living
 >
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
+
+> ⚑ Update (2026-12-20): **quantum chemistry frontier continuation (current pass).**
+> `origin/develop` adds production-grade slices: open-shell generalized
+> spin-orbital CCSD DMET impurities (one-shot/self-consistent single- and
+> multi-fragment democratic Eq. 28 energies) with raised caps <=20 spin
+> orbitals / <=2048 determinants; caller-supplied normalized plane-wave
+> nonlocal Gaussian solid-harmonic projectors for l=0..3 (s/p/d/f, envelope
+> theorem/orthonormality/translation tests); deterministic FSSH ensembles <=8
+> and exact Ornstein-Uhlenbeck Langevin thermostat options for ground/excited
+> AIMD and FSSH; open-shell ROHF CASSCF active-space candidates; and a validated
+> Chemistry Studio PBC & plane-wave cell-builder tab with system-coupled run
+> titles and WCAG audit. Generated counts live in `docs/repo-counts.md` (96
+> reviewed MCP tools). Remaining items are external/operator/evidence blockers
+> recorded in `docs/quantum-chemistry-program.md` §8–9: PCM DMET, PCM/polarizable
+> excited-state gradients/state tracking/nuclear quantum sampling, l>=4
+> plane-wave projectors and curated materials database (licensed external data),
+> true multi-node network transport, absent optional packages
+> (CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC/TREXIO/qcelemental), approved external
+> datasets/tier-2 publication/human deposit/N-01…N-06 evidence, Studio visual
+> baselines/manual screen-reader sign-off, D-05 second modality, R2 0.193 mHa
+> open with no spend, and Lean chemistry pack. No “first-in-history” claim is
+> made. The 2026-12-19/18 snapshots below are historical.
 
 > ⚑ Update (2026-12-19): **quantum chemistry frontier execution (current pass).**
 > `origin/develop` now carries production-grade implementations for the

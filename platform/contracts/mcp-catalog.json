@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "122e9464d8a0543d62041e9732f108a0457c82c660b36937d59e43fdbee27bab",
+  "digest": "1ec6e24c76764511f531c60aa3daf8f7f33d6d56fbd71de8d11abd36190d8b94",
   "tools": [
     {
       "name": "compile_circuit",
@@ -1355,7 +1355,7 @@
       },
       "server": "execution",
       "verdict": "keep",
-      "trust_property": "Sole discovery path for MCP-only clients (~200 bytes; skill covers repo agents) — reviewed, kept deliberately",
+      "trust_property": "Sole discovery path for MCP-only clients (~200 bytes; skill covers repo agents) \u2014 reviewed, kept deliberately",
       "error_codes": [
         "unauthorized",
         "internal"
@@ -3086,7 +3086,7 @@
     },
     {
       "name": "run_chemistry_aimd",
-      "description": "Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state; opt-in gas-phase closed-shell SA-CASSCF FSSH surface hopping with explicit active space; 2-3 atoms, <=16 steps).",
+      "description": "Bounded Born-Oppenheimer NVE/Langevin AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state; opt-in gas-phase closed-shell SA-CASSCF FSSH surface hopping with explicit active space, optional deterministic multi-trajectory ensemble <=8 and Langevin thermostat; 2-3 atoms, <=16 steps).",
       "inputSchema": {
         "properties": {
           "problem": {
@@ -3138,6 +3138,21 @@
             "default": 0,
             "title": "Initial State",
             "type": "integer"
+          },
+          "n_trajectories": {
+            "default": 1,
+            "title": "N Trajectories",
+            "type": "integer"
+          },
+          "thermostat": {
+            "default": "none",
+            "title": "Thermostat",
+            "type": "string"
+          },
+          "friction_per_fs": {
+            "default": 0.1,
+            "title": "Friction Per Fs",
+            "type": "number"
           }
         },
         "required": [
@@ -3148,7 +3163,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded gas-phase NVE AIMD (RHF/ROHF, adiabatic TDA/TDHF, or closed-shell singlet SA-CASSCF FSSH surface hopping with derivative couplings/ETFs and energy-conserving hops; classic simulation only, claimable=false).",
+      "trust_property": "Bounded gas-phase NVE AIMD (RHF/ROHF, adiabatic TDA/TDHF, or closed-shell singlet SA-CASSCF FSSH surface hopping with derivative couplings/ETFs and energy-conserving hops, optional deterministic multi-trajectory ensemble; classic simulation only, claimable=false).",
       "error_codes": [
         "bad_request",
         "unauthorized",
@@ -3249,7 +3264,7 @@
     },
     {
       "name": "run_chemistry_plane_wave_dft",
-      "description": "Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal s-wave Gaussian projectors, collinear spin polarization, Fermi-Dirac smearing and neutral-cell Ewald total/free energy; l>0 projectors/database absent; no hardware claim.",
+      "description": "Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal Gaussian solid-harmonic projectors (l=0..3), collinear spin polarization, Fermi-Dirac smearing and neutral-cell Ewald total/free energy; l>=4/database absent; no hardware claim.",
       "inputSchema": {
         "properties": {
           "spec": {
@@ -3266,7 +3281,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal s-wave Gaussian projectors, spin/Fermi-Dirac options, and neutral-cell periodic Ewald total/free energy; l>0 projectors/database absent; no hardware claim.",
+      "trust_property": "Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal Gaussian solid-harmonic projectors (l=0..3), spin/Fermi-Dirac options, and neutral-cell periodic Ewald total/free energy; l>=4 projectors/database absent; no hardware claim.",
       "error_codes": [
         "bad_request",
         "unauthorized",
@@ -4182,7 +4197,7 @@
     },
     {
       "name": "world_probe",
-      "description": "Cost estimate for a measurement. Never executes — dispatch stays human-driven.",
+      "description": "Cost estimate for a measurement. Never executes \u2014 dispatch stays human-driven.",
       "inputSchema": {
         "properties": {
           "session_id": {

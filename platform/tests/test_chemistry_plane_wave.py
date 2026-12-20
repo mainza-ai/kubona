@@ -442,3 +442,124 @@ def test_plane_wave_nonlocal_s_wave_gaussian_projectors_and_refusals(tmp_path, m
         out = run_plane_wave_dft({**base, "nonlocal_pseudopotential": bad})
         assert out["success"] is False, (bad, out)
         assert out["error_code"] in ("invalid_problem", "unsupported_input", "resource_constraint")
+
+def test_plane_wave_nonlocal_higher_l_solid_harmonic_projectors(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    from kubona.chemistry.plane_wave import (
+        _NONLOCAL_HARMONICS,
+        _gaussian_moment_integral,
+        _normalized_solid_harmonic,
+    )
+
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    # Real solid-harmonic bases are complete orthonormal sets under the Gaussian metric.
+    sigma = 0.8
+    for l_val in range(4):
+        assert len(_NONLOCAL_HARMONICS[l_val]) == 2 * l_val + 1
+        normalized = [_normalized_solid_harmonic(l_val, idx, sigma)[1] for idx in range(2 * l_val + 1)]
+        for i, pi in enumerate(normalized):
+            for j, pj in enumerate(normalized):
+                overlap = 0.0
+                for e1, c1 in pi:
+                    for e2, c2 in pj:
+                        overlap += c1 * c2 * _gaussian_moment_integral(
+                            (e1[0] + e2[0], e1[1] + e2[1], e1[2] + e2[2]), sigma)
+                expected = 1.0 if i == j else 0.0
+                assert overlap == pytest.approx(expected, abs=1e-12)
+
+    base = {
+        "cell_angstrom": _cell(4.0),
+        "atoms": [
+            {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.0]},
+            {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.25]},
+        ],
+        "kpoints_mesh": [1, 1, 1], "cutoff_hartree": 3.0, "n_electrons": 2,
+        "pseudopotential": {"model": "gaussian", "depth_hartree": 0.5, "sigma_bohr": 0.8},
+        "max_iterations": 40, "mixing": 0.35, "tolerance": 1e-6,
+    }
+
+    def nl(l_val, depth=0.01, atoms=(0,)):
+        return {"projectors": [
+            {"coefficient_hartree": depth, "width_bohr": 0.8, "angular_momentum": l_val}
+        ], "atom_indices": list(atoms)}
+
+    baseline = run_plane_wave_dft(base)
+    assert baseline["success"] is True, baseline
+    for l_val, name_list in (
+        (1, ["px", "py", "pz"]),
+        (2, ["dxy", "dyz", "dxz", "dx2-y2", "d3z2-r2"]),
+        (3, ["fx3", "fy3", "fz3", "fxyz", "fx(y2-z2)", "fy(z2-x2)", "fz(x2-y2)"]),
+    ):
+        spec = {**base, "nonlocal_pseudopotential": nl(l_val)}
+        res = run_plane_wave_dft(spec)
+        assert res["success"] is True, res
+        assert res["nonlocal_projector_count"] == 2 * l_val + 1
+        spec_out = res["nonlocal_pseudopotential"]
+        assert spec_out["form"] == "normalized_solid_harmonic_gaussian_separable"
+        assert spec_out["angular_momenta"] == [l_val]
+        assert spec_out["total_projectors"] == 2 * l_val + 1
+        assert [p["harmonic"] for p in spec_out["components"]] == name_list
+        terms = res["energy_terms_hartree"]
+        # Positive semidefinite separable projector coefficient -> non-negative energy.
+        assert terms["nonlocal_hartree"] >= 0.0
+        summed_terms = sum(terms[k] for k in (
+            "kinetic_hartree", "hartree_hartree", "xc_hartree",
+            "local_external_hartree", "ion_ion_ewald_hartree", "nonlocal_hartree",
+        ))
+        assert summed_terms == pytest.approx(terms["total_hartree"], abs=1e-10)
+        # Envelope theorem holds for the whole l-subspace projector: dE/dD = E_nl / D.
+        h = 1e-4
+        plus = run_plane_wave_dft({**base, "nonlocal_pseudopotential": nl(l_val, 0.01 + h)})
+        minus = run_plane_wave_dft({**base, "nonlocal_pseudopotential": nl(l_val, 0.01 - h)})
+        assert plus["success"] and minus["success"]
+        deriv = (plus["total_energy_hartree"] - minus["total_energy_hartree"]) / (2.0 * h)
+        assert deriv == pytest.approx(terms["nonlocal_hartree"] / 0.01, abs=5e-6)
+        # Attractive channel lowers the energy; periodic lattice translation invariant.
+        neg = run_plane_wave_dft({**base, "nonlocal_pseudopotential": nl(l_val, -0.01)})
+        assert neg["success"] is True, neg
+        assert neg["energy_terms_hartree"]["nonlocal_hartree"] <= 0.0
+        assert neg["total_energy_hartree"] <= baseline["total_energy_hartree"]
+        shifted = run_plane_wave_dft({
+            **base,
+            "atoms": [
+                {"charge": 1, "symbol": "H", "fractional": [1.0, 0.0, 0.0]},
+                {"charge": 1, "symbol": "H", "fractional": [0.0, 0.0, 0.25]},
+            ],
+            "nonlocal_pseudopotential": nl(l_val, 0.01, [0]),
+        })
+        assert shifted["success"] is True, shifted
+        assert shifted["total_energy_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-7)
+        assert shifted["homo_hartree"] == pytest.approx(res["homo_hartree"], abs=1e-7)
+        repeat = run_plane_wave_dft(spec)
+        assert repeat["total_energy_hartree"] == pytest.approx(res["total_energy_hartree"], abs=1e-10)
+
+    # Combined s+p+d+f saturates the 16-atomic-projector cap for one atom.
+    combined = run_plane_wave_dft({
+        **base,
+        "nonlocal_pseudopotential": {"projectors": [
+            {"coefficient_hartree": 0.01, "width_bohr": 0.8, "angular_momentum": l_val}
+            for l_val in range(4)
+        ], "atom_indices": [0]},
+    })
+    assert combined["success"] is True, combined
+    assert combined["nonlocal_projector_count"] == 16
+    assert combined["nonlocal_pseudopotential"]["angular_momenta"] == [0, 1, 2, 3]
+    assert combined["nonlocal_pseudopotential"]["total_projectors"] == 16
+    assert "16 nonlocal solid-harmonic projector" in combined["method"]
+    two_atoms = run_plane_wave_dft({
+        **base,
+        "nonlocal_pseudopotential": {"projectors": [
+            {"coefficient_hartree": 0.01, "width_bohr": 0.8, "angular_momentum": l_val}
+            for l_val in range(4)
+        ], "atom_indices": [0, 1]},
+    })
+    assert two_atoms["success"] is False and two_atoms["error_code"] == "resource_constraint"
+
+    # Fail closed: unsupported l>=4 and malformed angular-momentum values.
+    high_l = run_plane_wave_dft({**base, "nonlocal_pseudopotential": nl(4)})
+    assert high_l["success"] is False and high_l["error_code"] == "unsupported_method"
+    for bad_l in (True, "1", 1.0, -1, None):
+        bad = run_plane_wave_dft({**base, "nonlocal_pseudopotential": {
+            "projectors": [{"coefficient_hartree": 0.01, "width_bohr": 0.8, "angular_momentum": bad_l}],
+        }})
+        assert bad["success"] is False and bad["error_code"] == "invalid_problem", (bad_l, bad)

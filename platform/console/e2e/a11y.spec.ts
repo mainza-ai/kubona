@@ -73,4 +73,8 @@ test('WCAG 2 A/AA automated audit on core surfaces', async ({ page }) => {
   await expect(page.getByText(/No parsed coordinates yet/)).toBeVisible();
   await expect(page.getByText(/No orbital grid loaded/)).toBeVisible();
   await audit(page, 'chemistry-studio-3d');
+  await page.getByRole('tab', { name: /PBC & plane wave/ }).click();
+  await expect(page.getByText(/Periodic cell builder/)).toBeVisible();
+  await expect(page.getByText(/Cell parsed; volume/)).toBeVisible();
+  await audit(page, 'chemistry-studio-periodic');
 });

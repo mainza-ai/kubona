@@ -356,3 +356,168 @@ def test_surface_hopping_aimd_sa_casscf_couplings_and_refusals(tmp_path, monkeyp
     odd_cas = _h2o_active_spec()
     odd_cas["method"]["active_space"] = {"ncas": 2, "nelecas": 3}
     assert run_aimd(odd_cas, surface_hopping=True)["error_code"] == "unsupported_active_space"
+
+def test_surface_hopping_ensemble_aggregates_and_is_deterministic(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = _h2o_active_spec()
+    kwargs = dict(
+        steps=2, timestep_fs=0.5, temperature_k=3000.0, seed=7,
+        surface_hopping=True, n_states=2, initial_state=0, ncas=2, nelecas=2,
+        n_trajectories=2,
+    )
+    res = run_aimd(spec, **kwargs)
+    assert res["success"] is True, res
+    assert res["n_trajectories"] == 2
+    assert len(res["trajectory_seeds"]) == 2
+    assert res["trajectory_seeds"][0] == 7
+    assert res["trajectory_seeds"][0] != res["trajectory_seeds"][1]
+    assert len(res["trajectories"]) == 2
+    assert [t["trajectory_index"] for t in res["trajectories"]] == [0, 1]
+    assert [t["trajectory_seed"] for t in res["trajectories"]] == res["trajectory_seeds"]
+    for t in res["trajectories"]:
+        assert len(t["trajectory"]) == 3
+        assert t["final_geometry_angstrom"] is not None
+        assert 0.0 <= t["total_energy_drift_mha"] < 5.0
+    assert res["evidence_class"] == "surface_hopping_sa_casscf_fssh_ensemble"
+    assert "ensemble" in res["method"] and "2 independent" in res["method"]
+    assert res["final_active_state"] is None and res["final_geometry_angstrom"] is None
+    assert len(res["final_geometries_angstrom"]) == 2
+    assert res["trajectory"] is None and len(res["trajectories"]) == 2
+    ens = res["ensemble"]
+    assert ens["n_trajectories"] == 2 and ens["trajectory_seeds"] == res["trajectory_seeds"]
+    assert ens["all_trajectories_succeeded"] is True
+    assert sum(ens["final_active_state_counts"].values()) == 2
+    assert ens["accepted_hop_count_total"] == res["accepted_hop_count"]
+    assert ens["frustrated_hop_count_total"] == res["frustrated_hop_count"]
+    assert ens["total_energy_drift_mha_max_abs"] == pytest.approx(
+        max(abs(t["total_energy_drift_mha"]) for t in res["trajectories"]), abs=1e-9)
+    assert ens["total_energy_drift_mha_mean"] == pytest.approx(
+        sum(t["total_energy_drift_mha"] for t in res["trajectories"]) / 2.0, abs=1e-9)
+    assert res["total_energy_drift_mha"] == pytest.approx(ens["total_energy_drift_mha_mean"], abs=1e-9)
+    assert res["total_energy_drift_mha_max_abs"] == pytest.approx(ens["total_energy_drift_mha_max_abs"], abs=1e-9)
+    pops = [t["state_populations_final"] for t in res["trajectories"]]
+    for s_idx in range(2):
+        mean = sum(p[s_idx] for p in pops) / 2.0
+        assert ens["state_populations_mean"][s_idx] == pytest.approx(mean, abs=1e-10)
+        assert res["state_populations_final"][s_idx] == pytest.approx(mean, abs=1e-10)
+        assert ens["state_populations_std"][s_idx] == pytest.approx(
+            math.sqrt(sum((p[s_idx] - mean) ** 2 for p in pops) / 2.0), abs=1e-10)
+        assert res["state_populations_final"][s_idx] + ens["state_populations_mean"][s_idx] == pytest.approx(
+            2.0 * mean, abs=1e-10)
+    assert sum(res["state_populations_final"]) == pytest.approx(1.0, abs=1e-6)
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    from kubona.chemistry.artifacts import ArtifactStore
+    summary_entry = next(e for e in res["artifact_manifest"] if e["kind"] == "payload_aimd_summary")
+    summary = ArtifactStore().get_json(summary_entry["sha256"])
+    assert summary["ensemble"] is True and summary["n_trajectories"] == 2
+    assert summary["ensemble_summary"] == ens
+    assert len(summary["trajectory_summaries"]) == 2
+    assert summary["trajectory_summaries"][0]["trajectory_seed"] == res["trajectory_seeds"][0]
+    assert res["measured"] is False and res["hardware"] is False and res["claimable"] is False
+
+    repeat = run_aimd(spec, **kwargs)
+    assert repeat["success"] is True
+    assert repeat["trajectory_seeds"] == res["trajectory_seeds"]
+    assert repeat["ensemble"]["final_active_state_counts"] == ens["final_active_state_counts"]
+    assert repeat["ensemble"]["state_populations_mean"] == pytest.approx(ens["state_populations_mean"], abs=1e-6)
+    assert repeat["ensemble"]["total_energy_drift_mha_mean"] == pytest.approx(
+        ens["total_energy_drift_mha_mean"], abs=1e-6)
+    for a, b in zip(repeat["trajectories"], res["trajectories"]):
+        assert a["final_active_state"] == b["final_active_state"]
+        assert a["state_populations_final"] == pytest.approx(b["state_populations_final"], abs=1e-6)
+
+    # Different base seed gives different derived trajectory seeds.
+    other_seed = run_aimd(spec, **{**kwargs, "seed": 11})
+    assert other_seed["success"] is True
+    assert other_seed["trajectory_seeds"] != res["trajectory_seeds"]
+
+    # Backward-compatible single trajectory retains the non-ensemble shape.
+    single = run_aimd(spec, **{**kwargs, "n_trajectories": 1})
+    assert single["success"] is True
+    assert "trajectories" not in single and single["evidence_class"] == "surface_hopping_sa_casscf_fssh"
+    assert single["trajectory"][-1]["step"] == 2
+
+    # Langevin thermostat works for FSSH ensembles too and is reported explicitly.
+    thermal = run_aimd(spec, **{**kwargs, "thermostat": "langevin", "friction_per_fs": 0.2})
+    assert thermal["success"] is True, thermal
+    assert thermal["evidence_class"] == "surface_hopping_sa_casscf_fssh_ensemble_langevin"
+    assert thermal["thermostat"] == "langevin" and thermal["friction_per_fs"] == 0.2
+    assert thermal["ensemble"]["thermostat"] == "langevin"
+    assert "Langevin" in thermal["method"] and "not conserved" in thermal["limitations"]
+    assert all(math.isfinite(t["total_energy_drift_mha"]) for t in thermal["trajectories"])
+
+    # Validation/refusals are fail-closed before dynamics.
+    for bad_n in (0, 9, True, False, 1.5, "2", None):
+        out = run_aimd(spec, **{**kwargs, "n_trajectories": bad_n})
+        assert out["success"] is False and out["error_code"] == "invalid_problem", (bad_n, out)
+    assert run_aimd(spec, n_trajectories=2)["error_code"] == "unsupported_input"
+    for bad_thermo in ("bogus", "Langevin2", 1, True, None):
+        out = run_aimd(spec, **{**kwargs, "thermostat": bad_thermo})
+        assert out["success"] is False and out["error_code"] == "invalid_problem", (bad_thermo, out)
+    for bad_fric in (0.0, -0.1, 11.0, True, "fast", float("nan")):
+        out = run_aimd(spec, **{**kwargs, "thermostat": "langevin", "friction_per_fs": bad_fric})
+        assert out["success"] is False and out["error_code"] == "invalid_problem", (bad_fric, out)
+
+def test_aimd_langevin_thermostat_is_deterministic_and_fail_closed(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = _h2_spec()
+    kwargs = dict(steps=4, timestep_fs=0.25, temperature_k=300.0, seed=7,
+                  thermostat="langevin", friction_per_fs=2.0)
+    res = run_aimd(spec, **kwargs)
+    assert res["success"] is True, res
+    assert res["thermostat"] == "langevin" and res["friction_per_fs"] == 2.0
+    assert res["integrator"] == "velocity_verlet_nve"
+    assert res["evidence_class"] == "born_oppenheimer_aimd_rhf_gradients_langevin"
+    assert "Langevin AIMD" in res["method"] and "Langevin thermostat" in res["method"]
+    assert "not conserved" in res["limitations"] and "Ornstein-Uhlenbeck" in res["limitations"]
+    assert len(res["trajectory"]) == 5
+    for row in res["trajectory"]:
+        assert math.isfinite(row["total_energy_hartree"]) and math.isfinite(row["temperature_kelvin"])
+        assert row["kinetic_energy_hartree"] >= 0.0
+    assert math.isfinite(res["total_energy_drift_mha"])
+    assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
+    from kubona.chemistry.artifacts import ArtifactStore
+    summary_entry = next(e for e in res["artifact_manifest"] if e["kind"] == "payload_aimd_summary")
+    summary = ArtifactStore().get_json(summary_entry["sha256"])
+    assert summary["thermostat"] == "langevin" and summary["friction_per_fs"] == 2.0
+
+    repeat = run_aimd(spec, **kwargs)
+    assert repeat["success"] is True
+    _assert_trajectories_close(repeat["trajectory"], res["trajectory"], abs_tol=2e-8)
+    other_seed = run_aimd(spec, **{**kwargs, "seed": 11})
+    assert other_seed["success"] is True
+    assert other_seed["trajectory"][-1]["positions_angstrom"] != res["trajectory"][-1]["positions_angstrom"]
+    # Default remains the NVE lane without a thermostat.
+    nve = run_aimd(spec, steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7)
+    assert nve["thermostat"] == "none" and nve["evidence_class"] == "born_oppenheimer_aimd_rhf_gradients"
+    # Excited-state Langevin is also explicit and keeps its state label.
+    exc = run_aimd(spec, steps=2, timestep_fs=0.25, temperature_k=300.0, seed=7,
+                   electronic_state=1, excitation_method="tda", thermostat="langevin", friction_per_fs=1.0)
+    assert exc["success"] is True, exc
+    assert exc["evidence_class"] == "born_oppenheimer_aimd_tda_state_1_langevin"
+    assert exc["thermostat"] == "langevin"
+    assert "Langevin thermostat" in exc["method"]
+    # FSSH single trajectory thermostat.
+    fssh = run_aimd(_h2o_active_spec(), steps=2, timestep_fs=0.5, temperature_k=3000.0, seed=7,
+                    surface_hopping=True, n_states=2, initial_state=0, ncas=2, nelecas=2,
+                    thermostat="langevin", friction_per_fs=0.5)
+    assert fssh["success"] is True, fssh
+    assert fssh["evidence_class"] == "surface_hopping_sa_casscf_fssh_langevin"
+    assert fssh["thermostat"] == "langevin" and fssh["friction_per_fs"] == 0.5
+    assert "Langevin AIMD" in fssh["method"] and "Langevin thermostat" in fssh["limitations"]
+    fssh_repeat = run_aimd(_h2o_active_spec(), steps=2, timestep_fs=0.5, temperature_k=3000.0, seed=7,
+                           surface_hopping=True, n_states=2, initial_state=0, ncas=2, nelecas=2,
+                           thermostat="langevin", friction_per_fs=0.5)
+    assert fssh_repeat["success"] is True
+    for a, b in zip(fssh_repeat["trajectory"], fssh["trajectory"]):
+        assert a["populations"] == pytest.approx(b["populations"], abs=1e-6)
+        assert a["total_energy_hartree"] == pytest.approx(b["total_energy_hartree"], abs=1e-6)
+    # Refusals: invalid thermostat/friction fail closed before dynamics.
+    for bad_thermo in ("bogus", "Langevin2", 1, True, None):
+        out = run_aimd(spec, **{**kwargs, "thermostat": bad_thermo})
+        assert out["success"] is False and out["error_code"] == "invalid_problem"
+    for bad_fric in (0.0, -0.1, 11.0, True, "fast", float("nan")):
+        out = run_aimd(spec, **{**kwargs, "friction_per_fs": bad_fric})
+        assert out["success"] is False and out["error_code"] == "invalid_problem"

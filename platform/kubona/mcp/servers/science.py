@@ -770,8 +770,11 @@ def run_chemistry_aimd(
     surface_hopping: bool = False,
     n_states: int = 2,
     initial_state: int = 0,
+    n_trajectories: int = 1,
+    thermostat: str = "none",
+    friction_per_fs: float = 0.1,
 ) -> dict:
-    """Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF, adiabatic TDA/TDHF root 1-4, or gas-phase closed-shell SA-CASSCF FSSH surface hopping; 2-3 atoms, <=16 steps)."""
+    """Bounded Born-Oppenheimer NVE/Langevin AIMD (ground RHF/ROHF, adiabatic TDA/TDHF root 1-4, or gas-phase closed-shell SA-CASSCF FSSH surface hopping; optional deterministic multi-trajectory FSSH ensemble <=8 and Langevin thermostat; 2-3 atoms, <=16 steps)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
     if not isinstance(surface_hopping, bool):
@@ -782,6 +785,16 @@ def run_chemistry_aimd(
         return {"ok": False, "error_code": "bad_request", "error": "n_states must be an integer in [2,3]"}
     if isinstance(initial_state, bool) or not isinstance(initial_state, int) or not (0 <= initial_state <= 2):
         return {"ok": False, "error_code": "bad_request", "error": "initial_state must be an integer in [0,2]"}
+    if isinstance(n_trajectories, bool) or not isinstance(n_trajectories, int) or not (1 <= n_trajectories <= 8):
+        return {"ok": False, "error_code": "bad_request", "error": "n_trajectories must be an integer in [1,8]"}
+    if not isinstance(thermostat, str) or thermostat.strip().lower() not in ("none", "langevin"):
+        return {"ok": False, "error_code": "bad_request", "error": "thermostat must be none or langevin"}
+    try:
+        friction_f = float(friction_per_fs)
+    except (TypeError, ValueError):
+        return {"ok": False, "error_code": "bad_request", "error": "friction_per_fs must be numeric"}
+    if isinstance(friction_per_fs, bool) or not (1e-4 <= friction_f <= 10.0):
+        return {"ok": False, "error_code": "bad_request", "error": "friction_per_fs must be in [1e-4,10]"}
     method_norm = str(excitation_method or "tda").strip().lower()
     if method_norm not in ("tda", "tdhf"):
         return {"ok": False, "error_code": "bad_request", "error": "excitation_method must be tda or tdhf"}
@@ -801,7 +814,10 @@ def run_chemistry_aimd(
                                "excitation_method": method_norm,
                                "surface_hopping": bool(surface_hopping),
                                "n_states": int(n_states),
-                               "initial_state": int(initial_state)}
+                               "initial_state": int(initial_state),
+                               "n_trajectories": int(n_trajectories),
+                               "thermostat": thermostat.strip().lower(),
+                               "friction_per_fs": friction_f}
     return _request("POST", "/api/chemistry/aimd", payload=payload, timeout=180)
 
 
@@ -1106,7 +1122,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_aimd,
     name="run_chemistry_aimd",
-    description="Bounded Born-Oppenheimer NVE AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state; opt-in gas-phase closed-shell SA-CASSCF FSSH surface hopping with explicit active space; 2-3 atoms, <=16 steps).",
+    description="Bounded Born-Oppenheimer NVE/Langevin AIMD (ground RHF/ROHF or adiabatic TDA/TDHF root 1-4; gas phase or IEF-PCM ground state; opt-in gas-phase closed-shell SA-CASSCF FSSH surface hopping with explicit active space, optional deterministic multi-trajectory ensemble <=8 and Langevin thermostat; 2-3 atoms, <=16 steps).",
 )
 mcp.add_tool(
     run_chemistry_pbc_dft,
@@ -1116,7 +1132,7 @@ mcp.add_tool(
 mcp.add_tool(
     run_chemistry_plane_wave_dft,
     name="run_chemistry_plane_wave_dft",
-    description="Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal s-wave Gaussian projectors, collinear spin polarization, Fermi-Dirac smearing and neutral-cell Ewald total/free energy; l>0 projectors/database absent; no hardware claim.",
+    description="Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal Gaussian solid-harmonic projectors (l=0..3), collinear spin polarization, Fermi-Dirac smearing and neutral-cell Ewald total/free energy; l>=4/database absent; no hardware claim.",
 )
 mcp.add_tool(
     build_chemistry_publication,

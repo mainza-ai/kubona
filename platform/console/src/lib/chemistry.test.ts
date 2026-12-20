@@ -3,6 +3,12 @@ import {
   buildChemistryProblemDraft,
   buildLegacyPesSpec,
   buildLegacyReactionSpec,
+  buildPbcDftProblem,
+  buildPlaneWaveDftSpec,
+  formatEv,
+  parseKpointMesh,
+  parsePeriodicCell,
+  parsePlaneWaveAtoms,
   pesChartPoints,
   claimLadder,
   compareChemistryRuns,
@@ -324,5 +330,94 @@ describe('chemistry 3D geometry and orbital view helpers', () => {
       { index: 1, energyHartree: 0, occupation: 2, occupied: true },
     ], null);
     expect(flatLadder?.points.every((p) => Number.isFinite(p.y))).toBe(true);
+  });
+});
+
+describe('periodic PBC and plane-wave cell helpers', () => {
+  it('parses cells, k-point meshes and plane-wave atoms fail-closed', () => {
+    const cell = parsePeriodicCell('4 0 0; 0 4 0; 0 0 4');
+    expect(cell.ok).toBe(true);
+    if (cell.ok) {
+      expect(cell.cell.rows).toEqual([[4, 0, 0], [0, 4, 0], [0, 0, 4]]);
+      expect(cell.cell.volumeAngstrom3).toBeCloseTo(64, 10);
+    }
+    expect(parsePeriodicCell('4 0 0; 0 4 0').ok).toBe(false);
+    expect(parsePeriodicCell('4 0 0; 0 4 0; 0 0').ok).toBe(false);
+    expect(parsePeriodicCell('1 0 0; 2 0 0; 0 0 4').ok).toBe(false);
+    expect(parsePeriodicCell('4 0 0; 0 nan 0; 0 0 4').ok).toBe(false);
+    const mesh = parseKpointMesh('[2, 1, 1]', 8, 4);
+    expect(mesh).toEqual({ ok: true, mesh: [2, 1, 1] });
+    expect(parseKpointMesh('3 2 2', 8, 4).ok).toBe(false);
+    expect(parseKpointMesh('0 1 1', 8, 4).ok).toBe(false);
+    expect(parseKpointMesh('1.5 1 1', 8, 4).ok).toBe(false);
+    expect(parseKpointMesh('1 5 1', 8, 4).ok).toBe(false);
+    const atoms = parsePlaneWaveAtoms('1 H 0 0 0; 2 He 0.5 0 0.25');
+    expect(atoms.ok).toBe(true);
+    if (atoms.ok) {
+      expect(atoms.atoms).toHaveLength(2);
+      expect(atoms.atoms[0]).toEqual({ charge: 1, symbol: 'H', fractional: [0, 0, 0] });
+      expect(atoms.atoms[1]).toEqual({ charge: 2, symbol: 'He', fractional: [0.5, 0, 0.25] });
+    }
+    expect(parsePlaneWaveAtoms('1 H 0 0').ok).toBe(false);
+    expect(parsePlaneWaveAtoms('5 H 0 0 0').ok).toBe(false);
+    expect(parsePlaneWaveAtoms('1 HH77 0 0 0').ok).toBe(false);
+    expect(parsePlaneWaveAtoms('1 H 0 inf 0').ok).toBe(false);
+    expect(parsePlaneWaveAtoms('').ok).toBe(false);
+    expect(parsePlaneWaveAtoms('1 H 0 0 0; 1 H 0 0 0; 1 H 0 0 0; 1 H 0 0 0; 1 H 0 0 0').ok).toBe(false);
+  });
+
+  it('builds PBC canonical problems and plane-wave specs with bounded validation', () => {
+    const draft = sampleChemistryDraft();
+    const pbc = buildPbcDftProblem(draft, { cellText: '4 0 0; 0 4 0; 0 0 4', meshText: '2, 1, 1', driver: 'dft', functional: 'pbe' });
+    expect(pbc.ok).toBe(true);
+    if (pbc.ok) {
+      const system = pbc.spec.system as Record<string, unknown>;
+      const method = pbc.spec.method as Record<string, unknown>;
+      expect(system.periodic).toEqual({ cell: [[4, 0, 0], [0, 4, 0], [0, 0, 4]], pbc: [true, true, true], kpoints: { mesh: [2, 1, 1] } });
+      expect(system.spin).toBe(0);
+      expect(method).toEqual({ driver: 'dft', basis: 'sto-3g', functional: 'pbe' });
+    }
+    const rhf = buildPbcDftProblem(draft, { cellText: '4 0 0; 0 4 0; 0 0 4', meshText: '1 1 1', driver: 'rhf', functional: 'pbe' });
+    expect(rhf.ok).toBe(true);
+    if (rhf.ok) expect(rhf.spec.method).toEqual({ driver: 'rhf', basis: 'sto-3g' });
+    expect(buildPbcDftProblem(draft, { cellText: '1 0 0; 2 0 0; 0 0 4', meshText: '1 1 1', driver: 'dft', functional: 'pbe' }).ok).toBe(false);
+    expect(buildPbcDftProblem(draft, { cellText: '4 0 0; 0 4 0; 0 0 4', meshText: '5 2 2', driver: 'dft', functional: 'pbe' }).ok).toBe(false);
+    expect(buildPbcDftProblem(draft, { cellText: '4 0 0; 0 4 0; 0 0 4', meshText: '1 1 1', driver: 'dft', functional: 'made-up' }).ok).toBe(false);
+    expect(buildPbcDftProblem({ ...draft, spin: '1' }, { cellText: '4 0 0; 0 4 0; 0 0 4', meshText: '1 1 1', driver: 'dft', functional: 'lda,vwn' }).ok).toBe(false);
+    expect(buildPbcDftProblem({ ...draft, geometryData: 'H 0 0 0' }, { cellText: '4 0 0; 0 4 0; 0 0 4', meshText: '1 1 1', driver: 'rhf', functional: 'lda,vwn' }).ok).toBe(false);
+
+    const basePw = {
+      cellText: '4 0 0; 0 4 0; 0 0 4', atomsText: '1 H 0 0 0; 1 H 0 0 0.25',
+      meshText: '1, 1, 1', cutoffHartree: '3.0', nElectrons: '2', spin: '0',
+      model: 'gaussian' as const, depthHartree: '0.5', sigmaBohr: '0.8', coreRadiusBohr: '1.0',
+    };
+    const pw = buildPlaneWaveDftSpec(basePw);
+    expect(pw.ok).toBe(true);
+    if (pw.ok) {
+      expect(pw.spec.cell_angstrom).toEqual([[4, 0, 0], [0, 4, 0], [0, 0, 4]]);
+      expect(pw.spec.atoms).toEqual([
+        { charge: 1, symbol: 'H', fractional: [0, 0, 0] },
+        { charge: 1, symbol: 'H', fractional: [0, 0, 0.25] },
+      ]);
+      expect(pw.spec.pseudopotential).toEqual({ model: 'gaussian', depth_hartree: 0.5, sigma_bohr: 0.8 });
+      expect(pw.spec.cutoff_hartree).toBe(3);
+      expect(pw.spec.n_electrons).toBe(2);
+      expect(pw.spec.spin).toBe(0);
+    }
+    const emptyCore = buildPlaneWaveDftSpec({ ...basePw, model: 'empty_core', coreRadiusBohr: '1.2' });
+    expect(emptyCore.ok).toBe(true);
+    if (emptyCore.ok) expect(emptyCore.spec.pseudopotential).toEqual({ model: 'empty_core', core_radius_bohr_default: 1.2 });
+    expect(buildPlaneWaveDftSpec({ ...basePw, cutoffHartree: '0.2' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, cutoffHartree: 'abc' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, meshText: '3 2 2' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, nElectrons: '3', spin: '0' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, nElectrons: '2', spin: '1' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, nElectrons: '1', spin: '1' }).ok).toBe(true);
+    expect(buildPlaneWaveDftSpec({ ...basePw, depthHartree: '0' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, sigmaBohr: '9' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, model: 'empty_core', coreRadiusBohr: '9' }).ok).toBe(false);
+    expect(buildPlaneWaveDftSpec({ ...basePw, atomsText: '' }).ok).toBe(false);
+    expect(formatEv(null)).toBe('—');
+    expect(formatEv(1.3606)).toBe('1.3606 eV');
   });
 });

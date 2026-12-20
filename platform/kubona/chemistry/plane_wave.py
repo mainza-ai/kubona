@@ -9,10 +9,12 @@ periodic cell, with:
   * local pseudopotentials: Ashcroft empty-core Coulomb (charge Z and core
     radius r_c in Bohr) or short-range Gaussian wells (depth in Hartree, width
     sigma in Bohr); no external pseudopotential database is bundled,
-  * optional caller-supplied nonlocal s-wave Gaussian Kleinman-Bylander-type
-    separable projectors `sum_I D_p |beta_p(r-R_I)><beta_p(r-R_I)|`
-    (`nonlocal_pseudopotential` with explicit coefficient and width; <=16
-    projectors; no higher-l projectors or built-in elemental database),
+  * optional caller-supplied nonlocal Gaussian Kleinman-Bylander-type
+    separable projectors `sum_I D_p sum_m |beta_{plm}(r-R_I)><beta_{plm}(r-R_I)|`
+    for angular momentum l=0..3 (normalized real solid harmonics s/p/d/f;
+    `nonlocal_pseudopotential` with explicit coefficient, width and
+    `angular_momentum`; <=16 atomic projectors; l>=4 and built-in elemental
+    databases not supported),
   * Hartree potential on a periodic FFT grid and LDA exchange-correlation
     (Slater exchange + Perdew-Zunger correlation),
   * self-consistent field iteration with linear density mixing, fixed integer
@@ -26,8 +28,8 @@ periodic cell, with:
 
 Non-neutral cells keep total/free energy explicitly ``None`` with a
 ``total_energy_refusal`` reason instead of inventing an ambiguous jellium
-background convention. Nonlocal pseudopotentials, a curated elemental
-pseudopotential database and plane-wave cutoff extrapolation are not
+background convention. Higher-angular-momentum (l>=4) projectors, a curated
+elemental pseudopotential database and plane-wave cutoff extrapolation are not
 implemented; no hardware/QPU claim is made.
 """
 
@@ -55,6 +57,67 @@ class PlaneWaveError(ValueError):
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__(f"{code}: {message}")
+
+MAX_NONLOCAL_ANGULAR_MOMENTUM = 3
+
+# Real solid-harmonic polynomial bases in monomial form (exponents (ix,iy,iz)
+# -> coefficient), one complete orthonormal set per l after Gaussian
+# normalization.  These are the standard cubic harmonics; tests verify
+# orthonormality under the isotropic Gaussian inner product.
+_NONLOCAL_HARMONICS: dict[int, list[tuple[str, dict[tuple[int, int, int], float]]]] = {
+    0: [("s", {(0, 0, 0): 1.0})],
+    1: [
+        ("px", {(1, 0, 0): 1.0}),
+        ("py", {(0, 1, 0): 1.0}),
+        ("pz", {(0, 0, 1): 1.0}),
+    ],
+    2: [
+        ("dxy", {(1, 1, 0): 1.0}),
+        ("dyz", {(0, 1, 1): 1.0}),
+        ("dxz", {(1, 0, 1): 1.0}),
+        ("dx2-y2", {(2, 0, 0): 1.0, (0, 2, 0): -1.0}),
+        ("d3z2-r2", {(0, 0, 2): 2.0, (2, 0, 0): -1.0, (0, 2, 0): -1.0}),
+    ],
+    3: [
+        ("fx3", {(3, 0, 0): 2.0, (1, 2, 0): -3.0, (1, 0, 2): -3.0}),
+        ("fy3", {(0, 3, 0): 2.0, (2, 1, 0): -3.0, (0, 1, 2): -3.0}),
+        ("fz3", {(0, 0, 3): 2.0, (2, 0, 1): -3.0, (0, 2, 1): -3.0}),
+        ("fxyz", {(1, 1, 1): 1.0}),
+        ("fx(y2-z2)", {(1, 2, 0): 1.0, (1, 0, 2): -1.0}),
+        ("fy(z2-x2)", {(0, 1, 2): 1.0, (2, 1, 0): -1.0}),
+        ("fz(x2-y2)", {(2, 0, 1): 1.0, (0, 2, 1): -1.0}),
+    ],
+}
+
+
+def _gaussian_moment_integral(exponents: tuple[int, int, int], sigma: float) -> float:
+    """Exact product Gaussian moment integral over R^3 for exp(-r^2/sigma^2)."""
+    value = 1.0
+    for n in exponents:
+        if n % 2 != 0:
+            return 0.0
+        value *= float(sigma) ** (n + 1) * math.gamma((n + 1) / 2.0)
+    return value
+
+
+def _normalized_solid_harmonic(
+    angular_momentum: int,
+    harmonic_index: int,
+    sigma: float,
+) -> tuple[str, list[tuple[tuple[int, int, int], float]]]:
+    """Return name and normalized monomial coefficients for one real harmonic."""
+    components = _NONLOCAL_HARMONICS[int(angular_momentum)]
+    name, poly = components[int(harmonic_index)]
+    norm2 = 0.0
+    items = list(poly.items())
+    for e1, c1 in items:
+        for e2, c2 in items:
+            combined = (e1[0] + e2[0], e1[1] + e2[1], e1[2] + e2[2])
+            norm2 += float(c1) * float(c2) * _gaussian_moment_integral(combined, sigma)
+    if not math.isfinite(norm2) or norm2 <= 0.0:
+        raise PlaneWaveError("numerical_error", "nonlocal solid-harmonic normalization is invalid")
+    scale = 1.0 / math.sqrt(norm2)
+    return name, [(e, float(c) * scale) for e, c in items]
 
 
 def _finite(value: Any, name: str) -> float:
@@ -165,11 +228,11 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
         raw_proj = raw_nl.get("projectors")
         if not isinstance(raw_proj, list) or not raw_proj or len(raw_proj) > 4:
             raise PlaneWaveError("invalid_problem", "nonlocal_pseudopotential.projectors must be a list of 1..4 objects")
-        parsed_proj: list[dict[str, float]] = []
+        parsed_proj: list[dict[str, Any]] = []
         for idx, item in enumerate(raw_proj):
             if not isinstance(item, dict):
                 raise PlaneWaveError("invalid_problem", f"nonlocal_pseudopotential.projectors[{idx}] must be an object")
-            unknown_p = sorted(set(item) - {"coefficient_hartree", "width_bohr"})
+            unknown_p = sorted(set(item) - {"coefficient_hartree", "width_bohr", "angular_momentum"})
             if unknown_p:
                 raise PlaneWaveError("invalid_problem", f"nonlocal_pseudopotential.projectors[{idx}] has unknown keys {unknown_p}")
             coeff = _finite(item.get("coefficient_hartree"), f"nonlocal_pseudopotential.projectors[{idx}].coefficient_hartree")
@@ -178,7 +241,21 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
             width = _finite(item.get("width_bohr", 0.8), f"nonlocal_pseudopotential.projectors[{idx}].width_bohr")
             if not (0.1 <= width <= 5.0):
                 raise PlaneWaveError("invalid_problem", "nonlocal projector width_bohr must be in [0.1,5]")
-            parsed_proj.append({"coefficient_hartree": float(coeff), "width_bohr": float(width)})
+            raw_l = item.get("angular_momentum", 0)
+            if isinstance(raw_l, bool) or not isinstance(raw_l, int):
+                raise PlaneWaveError("invalid_problem", "nonlocal projector angular_momentum must be an integer in [0,3]")
+            if raw_l < 0:
+                raise PlaneWaveError("invalid_problem", "nonlocal projector angular_momentum must be in [0,3]")
+            if raw_l > MAX_NONLOCAL_ANGULAR_MOMENTUM:
+                raise PlaneWaveError(
+                    "unsupported_method",
+                    f"nonlocal projector angular_momentum={raw_l} is not implemented (supported l=0..{MAX_NONLOCAL_ANGULAR_MOMENTUM})",
+                )
+            parsed_proj.append({
+                "coefficient_hartree": float(coeff),
+                "width_bohr": float(width),
+                "angular_momentum": int(raw_l),
+            })
         raw_atom_indices = raw_nl.get("atom_indices")
         if raw_atom_indices is None:
             atom_indices = list(range(len(atoms)))
@@ -189,17 +266,31 @@ def _parse_spec(spec: dict[str, Any]) -> dict[str, Any]:
                     or len(set(raw_atom_indices)) != len(raw_atom_indices)):
                 raise PlaneWaveError("invalid_problem", "nonlocal_pseudopotential.atom_indices must be unique valid atom indices")
             atom_indices = [int(x) for x in raw_atom_indices]
-        if len(atom_indices) * len(parsed_proj) > 16:
+        component_count = sum(len(_NONLOCAL_HARMONICS[p["angular_momentum"]]) for p in parsed_proj)
+        if len(atom_indices) * component_count > 16:
             raise PlaneWaveError("resource_constraint", "nonlocal pseudopotential exceeds 16 atomic projectors")
         for ai in atom_indices:
             for proj in parsed_proj:
-                nl_projectors.append({
-                    "atom_index": int(ai),
-                    "coefficient_hartree": float(proj["coefficient_hartree"]),
-                    "width_bohr": float(proj["width_bohr"]),
-                })
-        nl_spec = {"projectors": parsed_proj, "atom_indices": atom_indices,
-                   "form": "normalized_s_wave_gaussian_separable", "total_projectors": len(nl_projectors)}
+                l_val = int(proj["angular_momentum"])
+                for harmonic_index, (harmonic_name, _poly) in enumerate(_NONLOCAL_HARMONICS[l_val]):
+                    nl_projectors.append({
+                        "atom_index": int(ai),
+                        "coefficient_hartree": float(proj["coefficient_hartree"]),
+                        "width_bohr": float(proj["width_bohr"]),
+                        "angular_momentum": l_val,
+                        "harmonic_index": int(harmonic_index),
+                        "harmonic": harmonic_name,
+                    })
+        all_s_wave = all(int(p["angular_momentum"]) == 0 for p in parsed_proj)
+        nl_spec = {
+            "projectors": parsed_proj,
+            "atom_indices": atom_indices,
+            "form": ("normalized_s_wave_gaussian_separable" if all_s_wave
+                     else "normalized_solid_harmonic_gaussian_separable"),
+            "angular_momenta": sorted({int(p["angular_momentum"]) for p in parsed_proj}),
+            "total_projectors": len(nl_projectors),
+            "components": nl_projectors,
+        }
     raw_ne = spec.get("n_electrons")
     if raw_ne is None:
         if model == "gaussian":
@@ -627,9 +718,21 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
                     if coeff == 0.0:
                         continue
                     sigma = float(proj["width_bohr"])
+                    l_val = int(proj.get("angular_momentum", 0))
+                    harmonic_index = int(proj.get("harmonic_index", 0))
                     tau = np.asarray(cfg["atoms"][ai]["cartesian_bohr"], dtype=float)
-                    norm = (2.0 * math.pi * sigma * sigma) ** 0.75 / math.sqrt(volume)
-                    ov = norm * np.exp(-0.5 * sigma * sigma * q2) * np.exp(1j * (q_vec @ tau))
+                    _hname, coeffs = _normalized_solid_harmonic(l_val, harmonic_index, sigma)
+                    poly_q = np.zeros(len(q_vec), dtype=float)
+                    for (ix, iy, iz), c in coeffs:
+                        poly_q += c * (q_vec[:, 0] ** ix) * (q_vec[:, 1] ** iy) * (q_vec[:, 2] ** iz)
+                    # FT of P_l(r) exp(-r^2/(2 sigma^2)) is
+                    # (-i sigma^2)^l P_l(q) (2 pi sigma^2)^(3/2) exp(-sigma^2 q^2/2).
+                    ft_const = (
+                        (2.0 * math.pi * sigma * sigma) ** 1.5
+                        * ((-1j * sigma * sigma) ** l_val)
+                    )
+                    ft_q = ft_const * poly_q * np.exp(-0.5 * sigma * sigma * q2)
+                    ov = np.exp(1j * (q_vec @ tau)) * np.conj(ft_q) / math.sqrt(volume)
                     vnl += coeff * np.outer(np.conj(ov), ov)
                 vnl = 0.5 * (vnl + vnl.conj().T)
                 if not np.all(np.isfinite(vnl)):
@@ -1113,7 +1216,12 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
              if int(cfg["spin"]) != 0 else
              "Plane-wave Kohn-Sham LDA solver (local pseudopotential, periodic FFT)")
             + (" with Fermi-Dirac smearing" if smearing > 0.0 else "")
-            + (f" and {len(cfg['nonlocal_projectors'])} nonlocal s-wave projector(s)" if cfg["nonlocal_projectors"] else "")
+            + (
+                (f" and {len(cfg['nonlocal_projectors'])} nonlocal s-wave projector(s)"
+                 if all(int(p.get("angular_momentum", 0)) == 0 for p in cfg["nonlocal_projectors"])
+                 else f" and {len(cfg['nonlocal_projectors'])} nonlocal solid-harmonic projector(s)")
+                if cfg["nonlocal_projectors"] else ""
+            )
             + (" and periodic Ewald total energy" if total_energy is not None else " (band structure; total energy refused for non-neutral cell)")
         ),
         "measured": False,
@@ -1124,9 +1232,10 @@ def run_plane_wave_dft(spec: dict[str, Any], *, store: Any | None = None) -> dic
         "limitations": (
             "Bounded plane-wave Kohn-Sham LDA/LSDA solver on <=4 atoms, <=8 k-points, "
             "<=192 plane waves per k, <=8192 FFT grid points; local empty-core or Gaussian "
-            "pseudopotentials plus optional caller-supplied nonlocal s-wave separable Gaussian "
-            "projectors (<=16 atomic projectors, coefficient in [-50,50] Ha, width in [0.1,5] bohr; "
-            "no l>0 projectors or built-in elemental pseudopotential database), "
+            "pseudopotentials plus optional caller-supplied nonlocal separable Gaussian "
+            "projectors for angular momentum l=0..3 (normalized real solid harmonics s/p/d/f; "
+            "<=16 atomic projectors, coefficient in [-50,50] Ha, width in [0.1,5] bohr; "
+            "l>=4 projectors and built-in elemental pseudopotential database not supported), "
             "optional collinear spin polarization (LSDA) and optional Fermi-Dirac smearing "
             "(fractional occupations; metallic gaps are null). For neutral cells "
             "(n_electrons == sum atom charges) the total energy sums kinetic, Hartree, "

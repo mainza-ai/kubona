@@ -275,16 +275,22 @@ def _boys_localized_candidate(
 def _casscf_candidate(
     mf: Any, norb: int, nelec: int, spin: int, ncas: int, nelecas: int,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """Bounded CASSCF orbital optimization candidate (closed-shell v1)."""
-    if int(spin) != 0:
-        return None, {"available": False, "reason": "CASSCF candidate is closed-shell RHF only in v1; open-shell refused"}
-    if ncas > 6 or norb > 30:
-        return None, {"available": False, "reason": f"CASSCF candidate capped at ncas<=6 and norb<=30 (got ncas={ncas}, norb={norb})"}
+    """Bounded CASSCF orbital optimization candidate (RHF or ROHF reference)."""
+    ncas_i, nelecas_i, spin_i = int(ncas), int(nelecas), int(spin)
+    if ncas_i < 1 or nelecas_i < 1 or nelecas_i > 2 * ncas_i:
+        return None, {"available": False, "reason": f"invalid CAS({nelecas_i},{ncas_i}) active-space size"}
+    if nelecas_i < spin_i or (nelecas_i - spin_i) % 2 != 0:
+        return None, {
+            "available": False,
+            "reason": f"CAS({nelecas_i},{ncas_i}) electron count incompatible with 2S={spin_i} parity",
+        }
+    if ncas_i > 6 or norb > 30:
+        return None, {"available": False, "reason": f"CASSCF candidate capped at ncas<=6 and norb<=30 (got ncas={ncas_i}, norb={norb})"}
     try:
         from pyscf import mcscf
         import numpy as np
         from .problem import sha256_hex
-        mc = mcscf.CASSCF(mf, int(ncas), int(nelecas))
+        mc = mcscf.CASSCF(mf, ncas_i, nelecas_i)
         mc.max_cycle = 100
         mc.conv_tol = 1e-8
         out = mc.kernel()
@@ -293,39 +299,49 @@ def _casscf_candidate(
         if not converged:
             return None, {
                 "available": False,
-                "reason": f"CASSCF({nelecas},{ncas}) did not converge within {mc.max_cycle} cycles; no optimized orbitals proposed",
+                "reason": f"CASSCF({nelecas_i},{ncas_i}) did not converge within {mc.max_cycle} cycles; no optimized orbitals proposed",
                 "casscf_energy_hartree": energy,
                 "converged": False,
             }
-        ncore = int(getattr(mc, "ncore", max(0, int(nelec) // 2 - int(nelecas) // 2)))
+        if spin_i == 0:
+            ncore = int(getattr(mc, "ncore", max(0, int(nelec) // 2 - nelecas_i // 2)))
+        else:
+            ncore = int(getattr(mc, "ncore", max(0, (int(nelec) - nelecas_i) // 2)))
         mo_coeff = np.asarray(mc.mo_coeff, dtype=float)
         if mo_coeff.ndim != 2 or mo_coeff.shape != (norb, norb):
             return None, {"available": False, "reason": f"unexpected CASSCF MO matrix shape {mo_coeff.shape}"}
-        selected = list(range(ncore, min(ncore + int(ncas), norb)))
-        if len(selected) != int(ncas):
-            return None, {"available": False, "reason": f"CASSCF active column range {ncore}:{ncore + ncas} exceeds {norb} orbitals"}
-        dm1_active = np.asarray(mc.fcisolver.make_rdm1(mc.ci, mc.ncas, mc.nelecas), dtype=float)
-        if dm1_active.shape != (ncas, ncas) or not np.all(np.isfinite(dm1_active)):
+        selected = list(range(ncore, min(ncore + ncas_i, norb)))
+        if len(selected) != ncas_i:
+            return None, {"available": False, "reason": f"CASSCF active column range {ncore}:{ncore + ncas_i} exceeds {norb} orbitals"}
+        dm1_raw = mc.fcisolver.make_rdm1(mc.ci, mc.ncas, mc.nelecas)
+        if isinstance(dm1_raw, (tuple, list)) and len(dm1_raw) == 2:
+            dm1_active = np.asarray(dm1_raw[0], dtype=float) + np.asarray(dm1_raw[1], dtype=float)
+        else:
+            dm1_active = np.asarray(dm1_raw, dtype=float)
+        if dm1_active.shape != (ncas_i, ncas_i) or not np.all(np.isfinite(dm1_active)):
             return None, {"available": False, "reason": "CASSCF active-space 1-RDM diagnostics unavailable/malformed"}
         nat_occ = [float(x) for x in sorted(np.linalg.eigvalsh(0.5 * (dm1_active + dm1_active.T)), reverse=True)]
+        if not all(math.isfinite(x) for x in nat_occ) or any(x < -1e-6 or x > 2.0 + 1e-6 for x in nat_occ):
+            return None, {"available": False, "reason": "CASSCF active-space natural occupations are outside [0,2]"}
         # Hash only the stable candidate-selection invariants; CASSCF solver
         # convergence can vary within tolerance across BLAS/thread schedules, so
         # optimizer outputs are reported as numeric diagnostics, not hashed.
+        reference_driver = "rhf" if spin_i == 0 else "rohf"
         selection_invariants = {
             "selection_method": "casscf_optimized",
             "selected_mo_indices": selected,
-            "ncore": ncore, "ncas": int(ncas), "nelecas": int(nelecas),
-            "reference_driver": "rhf",
+            "ncore": ncore, "ncas": ncas_i, "nelecas": nelecas_i,
+            "reference_driver": reference_driver,
         }
         invariants_sha256 = sha256_hex(
             json.dumps(selection_invariants, sort_keys=True, separators=(",", ":")).encode("utf-8")
         )
         candidate = {
-            "candidate_id": f"casscf_{ncas}o_{nelecas}e",
+            "candidate_id": f"casscf_{ncas_i}o_{nelecas_i}e",
             "selection_method": "casscf_optimized",
             "orbital_source": "casscf",
-            "ncas": int(ncas),
-            "nelecas": int(nelecas),
+            "ncas": ncas_i,
+            "nelecas": nelecas_i,
             "selected_mo_indices": selected,
             "ncore": ncore,
             "natural_occupations": nat_occ,
@@ -333,14 +349,15 @@ def _casscf_candidate(
             "casscf_converged": True,
             "casscf_invariants_sha256": invariants_sha256,
             "rationale": (
-                f"Converged CASSCF({nelecas},{ncas}) optimization from the RHF reference produced these optimized "
-                f"orbitals (active columns {ncore}:{ncore + ncas}); natural occupations sum to {sum(nat_occ):.4f}. "
-                "Shell occupations are rotated; verify the active space before adopting."
+                f"Converged CASSCF({nelecas_i},{ncas_i}) optimization from the {reference_driver.upper()} reference "
+                f"produced these optimized orbitals (active columns {ncore}:{ncore + ncas_i}); natural occupations "
+                f"sum to {sum(nat_occ):.4f}. Shell occupations are rotated; verify the active space before adopting."
             ),
         }
         return candidate, {
             "available": True,
             "converged": True,
+            "reference_driver": reference_driver,
             "casscf_energy_hartree": energy,
             "ncore": ncore,
             "active_natural_occupations": [round(x, 6) for x in nat_occ],
@@ -532,7 +549,7 @@ def run_active_space_selection(
             casscf_candidate = None
             casscf_diag = {
                 "available": False,
-                "reason": "CASSCF candidate not requested; set include_casscf=true (bounded closed-shell optimization)",
+                "reason": "CASSCF candidate not requested; set include_casscf=true (bounded RHF/ROHF optimization, ncas<=6, norb<=30)",
             }
         diagnostics["casscf"] = casscf_diag
         candidates = [_frontier_candidate(mf, norb, nelec, int(spin), ncas, nelecas)]

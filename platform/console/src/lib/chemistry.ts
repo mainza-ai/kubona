@@ -540,6 +540,254 @@ export function orbitalEnergyLadder(
 }
 
 
+
+
+// ---------------------------------------------------------------------------
+// Periodic PBC / plane-wave DFT cell builder (fail-closed pure helpers)
+// ---------------------------------------------------------------------------
+
+export interface ParsedPeriodicCell {
+  rows: [[number, number, number], [number, number, number], [number, number, number]];
+  volumeAngstrom3: number;
+}
+
+function finiteToken(token: string, name: string): { ok: true; value: number } | { ok: false; error: string } {
+  const trimmed = token.trim();
+  if (trimmed === '') return { ok: false, error: `${name} must be a finite number` };
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return { ok: false, error: `${name} must be a finite number` };
+  return { ok: true, value: n };
+}
+
+function integerToken(token: string, name: string, min: number, max: number): { ok: true; value: number } | { ok: false; error: string } {
+  const trimmed = token.trim();
+  if (!/^-?\d+$/.test(trimmed)) return { ok: false, error: `${name} must be an integer in [${min},${max}]` };
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n) || n < min || n > max) return { ok: false, error: `${name} must be an integer in [${min},${max}]` };
+  return { ok: true, value: n };
+}
+
+/** Parse "ax ay az; bx by bz; cx cy cz" Angstrom cell vectors and reject singular cells. */
+export function parsePeriodicCell(text: string): { ok: true; cell: ParsedPeriodicCell } | { ok: false; error: string } {
+  const rowsRaw = text.split(/[\n;]+/).map((part) => part.trim()).filter(Boolean);
+  if (rowsRaw.length !== 3) return { ok: false, error: 'cell must contain exactly three lattice vectors separated by ";" or newlines' };
+  const rows: number[][] = [];
+  for (let r = 0; r < 3; r += 1) {
+    const parts = rowsRaw[r].split(/[\s,]+/).filter(Boolean);
+    if (parts.length !== 3) return { ok: false, error: `cell row ${r + 1} must contain exactly three coordinates` };
+    const row: number[] = [];
+    for (let c = 0; c < 3; c += 1) {
+      const parsed = finiteToken(parts[c], `cell[${r + 1}][${c + 1}]`);
+      if (!parsed.ok) return parsed;
+      row.push(parsed.value);
+    }
+    rows.push(row);
+  }
+  const a = rows[0], b = rows[1], c = rows[2];
+  const det = a[0] * (b[1] * c[2] - b[2] * c[1])
+    - a[1] * (b[0] * c[2] - b[2] * c[0])
+    + a[2] * (b[0] * c[1] - b[1] * c[0]);
+  if (!Number.isFinite(det) || Math.abs(det) <= 1e-6) {
+    return { ok: false, error: 'cell lattice vectors are singular (|det| <= 1e-6 Å³)' };
+  }
+  return {
+    ok: true,
+    cell: {
+      rows: [rows[0] as [number, number, number], rows[1] as [number, number, number], rows[2] as [number, number, number]],
+      volumeAngstrom3: Math.abs(det),
+    },
+  };
+}
+
+/** Parse a 3-integer k-point mesh and enforce the lane's product/axis caps. */
+export function parseKpointMesh(
+  text: string,
+  maxProduct: number,
+  maxAxis: number,
+): { ok: true; mesh: [number, number, number] } | { ok: false; error: string } {
+  const cleaned = text.replace(/[\[\]()]/g, ' ').trim();
+  const parts = cleaned.split(/[\s,]+/).filter(Boolean);
+  if (parts.length !== 3) return { ok: false, error: 'k-point mesh must contain three integers' };
+  const mesh: number[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const parsed = integerToken(parts[i], `k-point mesh entry ${i + 1}`, 1, maxAxis);
+    if (!parsed.ok) return parsed;
+    mesh.push(parsed.value);
+  }
+  const product = mesh[0] * mesh[1] * mesh[2];
+  if (product > maxProduct) {
+    return { ok: false, error: `k-point mesh product ${product} exceeds cap ${maxProduct}` };
+  }
+  return { ok: true, mesh: [mesh[0], mesh[1], mesh[2]] };
+}
+
+export interface PlaneWaveAtomInput {
+  charge: number;
+  symbol?: string;
+  fractional: [number, number, number];
+}
+
+/** Parse "charge [symbol] fx fy fz" atom rows (1..4) for the plane-wave cell builder. */
+export function parsePlaneWaveAtoms(text: string): { ok: true; atoms: PlaneWaveAtomInput[] } | { ok: false; error: string } {
+  const rows = text.split(/[\n;]+/).map((part) => part.trim()).filter(Boolean);
+  if (rows.length < 1 || rows.length > 4) return { ok: false, error: 'plane-wave cell requires 1..4 atom rows' };
+  const atoms: PlaneWaveAtomInput[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const parts = rows[i].split(/[\s,]+/).filter(Boolean);
+    if (parts.length !== 4 && parts.length !== 5) {
+      return { ok: false, error: `atom row ${i + 1} must be "charge [symbol] fx fy fz"` };
+    }
+    const charge = integerToken(parts[0], `atom row ${i + 1} charge`, 1, 4);
+    if (!charge.ok) return charge;
+    let symbol: string | undefined;
+    let coordStart = 1;
+    if (parts.length === 5) {
+      symbol = parts[1];
+      if (!/^[A-Za-z][A-Za-z0-9]{0,2}$/.test(symbol)) {
+        return { ok: false, error: `atom row ${i + 1} symbol must be 1-3 letters/digits starting with a letter` };
+      }
+      coordStart = 2;
+    }
+    const fractional: number[] = [];
+    for (let c = 0; c < 3; c += 1) {
+      const parsed = finiteToken(parts[coordStart + c], `atom row ${i + 1} fractional[${c + 1}]`);
+      if (!parsed.ok) return parsed;
+      fractional.push(parsed.value);
+    }
+    atoms.push({
+      charge: charge.value,
+      ...(symbol ? { symbol } : {}),
+      fractional: [fractional[0], fractional[1], fractional[2]],
+    });
+  }
+  return { ok: true, atoms };
+}
+
+export interface PbcDftOptions {
+  cellText: string;
+  meshText: string;
+  driver: 'dft' | 'rhf';
+  functional: string;
+}
+
+/** Build a canonical periodic Gaussian-basis PBC DFT/HF problem from the draft and cell inputs. */
+export function buildPbcDftProblem(
+  draft: ChemistryDraft,
+  options: PbcDftOptions,
+): { ok: true; spec: Record<string, unknown> } | { ok: false; error: string } {
+  const built = buildChemistryProblemDraft(draft);
+  if (!built.ok) return built;
+  const problem = built.problem as {
+    schema: string;
+    system: {
+      formula?: string; charge: number; spin: number;
+      geometry: Record<string, unknown>;
+    };
+    method: { basis: string };
+  };
+  if (problem.system.spin !== 0) {
+    return { ok: false, error: 'PBC DFT lane supports closed-shell spin=0 only' };
+  }
+  const cell = parsePeriodicCell(options.cellText);
+  if (!cell.ok) return cell;
+  const mesh = parseKpointMesh(options.meshText, 16, 6);
+  if (!mesh.ok) return mesh;
+  const driver = options.driver;
+  if (driver !== 'dft' && driver !== 'rhf') return { ok: false, error: 'driver must be dft or rhf' };
+  const functional = options.functional.trim().toLowerCase();
+  if (driver === 'dft' && !['lda,vwn', 'pbe', 'b3lyp'].includes(functional)) {
+    return { ok: false, error: 'periodic DFT functional must be one of lda,vwn / pbe / b3lyp' };
+  }
+  return {
+    ok: true,
+    spec: {
+      schema: problem.schema,
+      system: {
+        ...(problem.system.formula ? { formula: problem.system.formula } : {}),
+        charge: problem.system.charge,
+        spin: problem.system.spin,
+        geometry: problem.system.geometry,
+        periodic: { cell: cell.cell.rows, pbc: [true, true, true], kpoints: { mesh: mesh.mesh } },
+      },
+      method: {
+        driver,
+        basis: problem.method.basis,
+        ...(driver === 'dft' ? { functional } : {}),
+      },
+    },
+  };
+}
+
+export interface PlaneWaveDftOptions {
+  cellText: string;
+  atomsText: string;
+  meshText: string;
+  cutoffHartree: string;
+  nElectrons: string;
+  spin: string;
+  model: 'empty_core' | 'gaussian';
+  depthHartree: string;
+  sigmaBohr: string;
+  coreRadiusBohr: string;
+}
+
+/** Build a bounded plane-wave Kohn-Sham DFT spec from cell/atom/pseudopotential inputs. */
+export function buildPlaneWaveDftSpec(options: PlaneWaveDftOptions): { ok: true; spec: Record<string, unknown> } | { ok: false; error: string } {
+  const cell = parsePeriodicCell(options.cellText);
+  if (!cell.ok) return cell;
+  const atoms = parsePlaneWaveAtoms(options.atomsText);
+  if (!atoms.ok) return atoms;
+  const mesh = parseKpointMesh(options.meshText, 8, 4);
+  if (!mesh.ok) return mesh;
+  const cutoff = finiteToken(options.cutoffHartree, 'cutoff_hartree');
+  if (!cutoff.ok) return cutoff;
+  if (cutoff.value < 0.5 || cutoff.value > 40.0) return { ok: false, error: 'cutoff_hartree must be in [0.5,40]' };
+  const ne = integerToken(options.nElectrons, 'n_electrons', 1, 384);
+  if (!ne.ok) return ne;
+  const spin = integerToken(options.spin, 'spin (2S)', 0, 4);
+  if (!spin.ok) return spin;
+  if (spin.value > ne.value || (ne.value - spin.value) % 2 !== 0) {
+    return { ok: false, error: 'spin must satisfy 2S <= n_electrons and matching electron parity' };
+  }
+  let pseudopotential: Record<string, unknown>;
+  if (options.model === 'empty_core') {
+    const rc = finiteToken(options.coreRadiusBohr, 'core_radius_bohr_default');
+    if (!rc.ok) return rc;
+    if (rc.value < 0 || rc.value > 8.0) return { ok: false, error: 'core_radius_bohr_default must be in [0,8]' };
+    pseudopotential = { model: 'empty_core', core_radius_bohr_default: rc.value };
+  } else if (options.model === 'gaussian') {
+    const depth = finiteToken(options.depthHartree, 'depth_hartree');
+    if (!depth.ok) return depth;
+    if (!(depth.value > 0 && depth.value <= 50.0)) return { ok: false, error: 'depth_hartree must be in (0,50]' };
+    const sigma = finiteToken(options.sigmaBohr, 'sigma_bohr');
+    if (!sigma.ok) return sigma;
+    if (sigma.value < 0.05 || sigma.value > 5.0) return { ok: false, error: 'sigma_bohr must be in [0.05,5]' };
+    pseudopotential = { model: 'gaussian', depth_hartree: depth.value, sigma_bohr: sigma.value };
+  } else {
+    return { ok: false, error: 'pseudopotential model must be empty_core or gaussian' };
+  }
+  return {
+    ok: true,
+    spec: {
+      cell_angstrom: cell.cell.rows,
+      atoms: atoms.atoms,
+      kpoints_mesh: mesh.mesh,
+      cutoff_hartree: cutoff.value,
+      n_electrons: ne.value,
+      spin: spin.value,
+      pseudopotential,
+      max_iterations: 40,
+      mixing: 0.35,
+      tolerance: 1e-6,
+    },
+  };
+}
+
+export function formatEv(value: number | null): string {
+  return value === null ? '—' : `${formatDecimal(value, 4)} eV`;
+}
+
+
 export interface GeometryPoint { symbol: string; x: number; y: number; z: number; }
 
 export function parseGeometryPreview(draft: ChemistryDraft): { points: GeometryPoint[]; note: string } {

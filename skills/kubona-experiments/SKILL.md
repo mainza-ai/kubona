@@ -5,7 +5,7 @@ description: Run quantum circuits, PySCF classical anchors, VQE/PES/QAOA/spin-ch
 
 # kubona-experiments: Anchors, Circuits & Discovery
 
-Version 2026-12-19. Use this skill whenever computing energies, compiling
+Version 2026-12-20. Use this skill whenever computing energies, compiling
 circuits, dispatching simulator or QPU jobs, or running structured experiments.
 
 ## Mandatory Scientific Protocol
@@ -50,24 +50,29 @@ Use `science` MCP tools (or Go HTTP API):
 - **Chemistry solver/workflow routes (offline/local, bearer-gated; no QPU spend):**
   `run_chemistry_nmr` (bounded gas-phase GIAO-RHF shielding, <=4 atoms/20 AOs),
   `run_fragment_embedding` (Boys CASCI/CCSD or closed-/open-shell single-/multi-fragment
-  DMET with exact FCI / closed-shell CCSD impurity, democratic Eq. 28 energy and
-  fail-closed caps), `run_chemistry_plane_wave_dft` (LDA/LSDA band solver with
-  neutral-cell Ewald total/free energy, optional caller-supplied s-wave nonlocal
-  Gaussian projectors; l>0 projectors/database absent), `run_chemistry_qpe`,
+  DMET with exact FCI / closed-shell restricted CCSD / open-shell generalized
+  spin-orbital CCSD impurity, spin-resolved democratic Eq. 28 energy, <=20 spin
+  orbitals / <=2048 determinants and fail-closed caps), `run_chemistry_pbc_dft`
+  (k-point Gaussian-basis PBC DFT/HF band gaps; explicitly not plane-wave),
+  `run_chemistry_plane_wave_dft` (LDA/LSDA band solver with neutral-cell Ewald
+  total/free energy and optional caller-supplied l=0..3 solid-harmonic Gaussian
+  nonlocal projectors; l>=4 projectors/database absent), `run_chemistry_qpe`,
   `run_chemistry_aimd` (ground RHF/ROHF, IEF-PCM ground, adiabatic TDA/TDHF, or
   gas-phase closed-shell spin-restricted SA-CASSCF FSSH surface hopping with
-  canonical MO/CI gauge, ETF derivative couplings and energy-rescaled hops),
+  canonical MO/CI gauge, ETF derivative couplings, energy-rescaled hops,
+  optional deterministic ensembles <=8 and optional Langevin thermostat),
   `run_vibrational_analysis`, `run_chemistry_qse`, `run_skqd`, `run_sqdrift`,
   `run_chemistry_worker_batch` (local parallel/HPC command adapter; optional
   `distributed_lanczos=true` matrix-free Lanczos row-block diagonalization),
   and chemistry publication build/verify/sign routes. Unsupported methods,
   absent optional packages (CASPT2/NEVPT2/SHCI/TrimCI/DMRG/AFQMC/TREXIO/qcelemental),
-  PCM DMET/nonadiabatic excited-solvent gradients, l>0 projectors and external
-  materials data fail closed; only explicit measured hardware results can be
-  claimable. Chemistry Studio provides canonical problem/active-space, DMET
-  embedding, NMR/export/vibrational, QSE/SKQD, PES/reaction/QPE/AIMD and a
-  validated 3D geometry/real MO-grid orbital view with fail-closed decoder and
-  overclaim locks.
+  PCM DMET, PCM/nonadiabatic excited-state gradients, state tracking, nuclear
+  quantum sampling, l>=4 projectors and external materials data fail closed;
+  only explicit measured hardware results can be claimable. Chemistry Studio
+  provides canonical problem/active-space (including RHF/ROHF CASSCF candidates),
+  DMET embedding, NMR/export/vibrational, QSE/SKQD, PES/reaction/QPE/AIMD,
+  PBC/plane-wave cell builders and a validated 3D geometry/real MO-grid orbital
+  view with system-coupled run titles, fail-closed decoder and overclaim locks.
 - **BioAlign evidence discipline:** `bio_align` computes C-alpha structural
   similarity (TM-align-style, TM-score/RMSD) or ranks a bounded target set.
   Its result is always `claimable: false`, `measured: false`,

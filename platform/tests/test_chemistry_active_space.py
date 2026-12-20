@@ -156,18 +156,48 @@ def test_boys_localized_and_casscf_candidates_are_real_and_deterministic(tmp_pat
     assert [(c["selection_method"], c["selected_mo_indices"], c.get("localized_mo_coeff_sha256"), c.get("casscf_invariants_sha256")) for c in res2["candidates"]] == [
         (c["selection_method"], c["selected_mo_indices"], c.get("localized_mo_coeff_sha256"), c.get("casscf_invariants_sha256")) for c in res["candidates"]
     ]
-    # Open-shell: both closed-shell-only candidates report unavailable honestly.
+    # Open-shell ROHF: CASSCF candidate is real/deterministic; Boys stays closed-shell-only.
     oh = run_active_space_selection({
         "schema": "kubona.chemistry.problem/v1",
         "system": {"formula": "OH", "charge": 0, "spin": 1,
                    "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}},
         "method": {"driver": "rohf", "basis": "sto-3g"},
-        "ncas": 2, "nelecas": 2,
+        "ncas": 3, "nelecas": 3, "include_casscf": True,
     })
     assert oh["success"] is True, oh
     assert oh["diagnostics"]["boys_localized"]["available"] is False
-    assert oh["diagnostics"]["casscf"]["available"] is False
-    assert "closed-shell" in oh["diagnostics"]["casscf"]["reason"]
+    assert "closed-shell" in oh["diagnostics"]["boys_localized"]["reason"]
+    assert oh["diagnostics"]["casscf"]["available"] is True
+    assert oh["diagnostics"]["casscf"]["converged"] is True
+    assert oh["diagnostics"]["casscf"]["reference_driver"] == "rohf"
+    assert oh["diagnostics"]["casscf"]["casscf_energy_hartree"] < oh["diagnostics"]["scf_energy_hartree"]
+    oh_casscf = next(c for c in oh["candidates"] if c["selection_method"] == "casscf_optimized")
+    assert oh_casscf["casscf_converged"] is True
+    assert len(oh_casscf["selected_mo_indices"]) == 3 and len(set(oh_casscf["selected_mo_indices"])) == 3
+    assert len(oh_casscf["natural_occupations"]) == 3
+    assert sum(oh_casscf["natural_occupations"]) == pytest.approx(3.0, abs=1e-5)
+    assert all(0.0 <= x <= 2.0 + 1e-6 for x in oh_casscf["natural_occupations"])
+    assert oh_casscf["casscf_invariants_sha256"] and len(oh_casscf["casscf_invariants_sha256"]) == 64
+    assert sum(1 for c in oh["candidates"] if c["selection_method"] == "casscf_optimized") == 1
+    oh_repeat = run_active_space_selection({
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {"formula": "OH", "charge": 0, "spin": 1,
+                   "geometry": {"format": "atom", "data": "O 0 0 0; H 0 0 0.97"}},
+        "method": {"driver": "rohf", "basis": "sto-3g"},
+        "ncas": 3, "nelecas": 3, "include_casscf": True,
+    })
+    assert oh_repeat["success"] is True
+    assert oh_repeat["diagnostics"]["casscf"]["casscf_invariants_sha256"] == oh["diagnostics"]["casscf"]["casscf_invariants_sha256"]
+    # Electron-count parity mismatch is refused by the CASSCF candidate helper.
+    from pyscf import gto, scf
+    from kubona.chemistry.active_space import _casscf_candidate
+    mol = gto.M(atom="O 0 0 0; H 0 0 0.97", basis="sto-3g", charge=0, spin=1, verbose=0)
+    mf = scf.ROHF(mol)
+    mf.verbose = 0
+    mf.kernel()
+    cand, diag = _casscf_candidate(mf, int(mol.nao_nr()), int(mol.nelectron), 1, 2, 2)
+    assert cand is None and diag["available"] is False
+    assert "parity" in diag["reason"]
 
 
 def test_active_space_orbital_grid_view_real_amplitudes_and_refusals(tmp_path, monkeypatch):
