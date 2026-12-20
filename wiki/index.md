@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-12-17
+updated: 2026-12-20
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (211 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (213 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -43,6 +43,8 @@ arrives, place it here first and it will find its page.
 | [[roadmap]] | Phases 0–6 read as **acceptance criteria**, not progress: gates, dependencies, team loading. |
 | [[implementation-gaps]] | Prototype gap register: what the scaffold does vs. what production requires. Code facts only. |
 | [[production-completion-and-live-audit-2026-12-13]] | 2026-12-13 close-out (dated): Wave J closed all 13 partial items, Wave K records five open live-audit follow-ups, schema 32 at that date, and the authenticated 22-surface browser sweep (71/71 functional E2E, zero live errors). |
+| [[live-functional-audit-2026-12-20]] | 2026-12-20 live functional audit (dated): real HTTP/API/MCP/browser tests on the live compose stack and isolated HEAD stack; findings F-01…F-09 (MCP scopes/expiry, chemistry envelopes, stale deployment, SQD claim policy, local LLM compose gap, OpenAPI, fidelity freshness, eval routing, anonymous console noise). |
+| [[live-audit-remediation-plan-2026-12-20]] | 2026-12-20 implementation plan derived from the live audit: L-01…L-11 work packages, acceptance tests, sequencing, and verification gates. |
 | [[platform-architecture-diagram]] | Mermaid map of the running platform (services, ports, stores, call paths). Current snapshot 2026-12-17: `200` routes / `234` OpenAPI paths / 280 operations, schema **36**, 9 MCP servers / 69 tools; the Mermaid diagram below was refreshed 2026-12-17. Refresh after any service/port/store change. |
 | [[audit-topology-map]] | Deployment topology: current 2026-12-17 correction (200 routes / 234 OpenAPI paths / schema 36 / 9 MCP servers / 69 tools; default services `bridge`/`preflight`/`kubonad`/`mcp`/`console` + opt-in profiles) over the verified 2026-10-29 Compose/UDS snapshot. Refresh after any compose/port/auth change. |
 | [[cloudroom-adoption-plan]] | Ordered implementation plan for Cloudroom-mined patterns (S1–S8, all landed 2026-10-17). |
@@ -74,8 +76,8 @@ Describes **how decided** something is — never how finished.
 | `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (211 pages = 49 entities · 139 concepts · 18 sources · 5 meta), 2026-12-17:**
-`settled` 6 · `adopted` 77 · `open-question` 0 pages · `candidate` 15 · `tracked` 73 ·
+**Census (213 pages = 49 entities · 141 concepts · 18 sources · 5 meta), 2026-12-20:**
+`settled` 6 · `adopted` 77 · `open-question` 0 pages · `candidate` 15 · `tracked` 75 ·
 `reference` 12 · `source` 18 · `living` 10 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
@@ -87,7 +89,7 @@ the same bar.
 
 **Machine-checkable:** `python3 scripts/wiki-lint.py --strict` enforces this vocabulary, the
 canonical `sources` keys, link and index integrity, and the no-`dev-docs`-anchors rule.
-Run it after any batch edit; clean (`211 pages`) on 2026-12-17.
+Run it after any batch edit; clean (`213 pages`) on 2026-12-20.
 
 ## Taxonomy note (Q-03, closed 2026-10-10): no `claim` page type
 

@@ -20,6 +20,19 @@ status: living
 > Code may exist without the design being decided. Where a statement below is really a
 > fact about the prototype rather than a design position, it says so.
 
+> ⚑ Update (2026-12-20): **live functional audit (independent of the chemistry continuation).**
+> A real-runtime audit of the live Compose stack and a fresh isolated production-mode stack at
+> `b5362388` found that core scientific rails pass (26/26 pipeline, 22/22 guided experiment kinds, real
+> NVIDIA cloud chat/copilot, 22-surface authenticated browser sweep clean, WCAG 2 A/AA clean, 96 MCP
+> tools listed) but the production MCP gateway cannot authorize tool calls with default service scopes
+> and its 24h token is not rotated while running (live token expired 35.4h); two chemistry routes
+> (`protocol-check`, `mlip-screen`) fail through the real bridge envelope; offline SQD claimability
+> contradicts Console/publication verification; the live Compose stack is 39 commits behind and its
+> ledger is polluted into `multi_lab` despite `KUBONA_SINGLE_LAB=1`; and Compose cannot reach the
+> running host local LLM. Full evidence and severity register: [[live-functional-audit-2026-12-20]].
+> Implementation work packages L-01…L-11: [[live-audit-remediation-plan-2026-12-20]]. No QPU/cloud
+> compute spend occurred; existing external blockers remain unchanged.
+
 > ⚑ Update (2026-12-20): **quantum chemistry frontier continuation (current pass).**
 > `origin/develop` adds production-grade slices: open-shell generalized
 > spin-orbital CCSD DMET impurities (one-shot/self-consistent single- and

@@ -1,7 +1,7 @@
 ---
 type: roadmap
 date: 2026-08-16
-updated: 2026-12-18
+updated: 2026-12-20
 tags: [kubona, plan, lean4]
 sources: [source-gap-analysis-plan, source-openai-math-corpus, source-lean-4-36-release-2026-11-29]
 status: living
@@ -70,6 +70,16 @@ status: living
 > live audit were open, and K-06..K-10 closed 2026-12-16. Read this roadmap as
 > historical sequencing.
 >
+> ⚑ **Live functional audit and remediation plan (2026-12-20):** the real-runtime audit of the running
+> Compose stack and fresh isolated HEAD found core science/console rails working but production MCP
+> gateway tool authorization/token rotation broken, two chemistry routes failing at the real bridge
+> envelope, offline SQD claimability inconsistent with Console/publication verifiers, stale polluted
+> live deployment (`39869a46`, `multi_lab` vs declared single-lab), Compose local-LLM reachability gap,
+> 25 chemistry routes missing from OpenAPI, stale-calibration fidelity ADMIT, missing eval routing
+> bootstrap, and anonymous local-private browser 401 noise. See [[live-functional-audit-2026-12-20]]
+> and the sequenced L-01…L-11 work packages in [[live-audit-remediation-plan-2026-12-20]]; no QPU/cloud
+> spend and existing external blockers unchanged.
+
 > ⚑ **Quantum chemistry frontier plan update (2026-12-18; refined for review):**
 > a code audit plus online/Lacuna research (dossier
 > `dev-docs/quantum-chemistry-2026-12-18/`, durable summary
