@@ -476,7 +476,28 @@ The audit remediation is complete only when:
 - **L-11 (docs/counts):** generated `docs/repo-counts.md`, CBOM, OpenAPI,
   console inventory, skills and wiki refreshed; isolated E2E guidance
   remains `scripts/e2e-isolated.py`.
-- **L-04 (live deployment):** tracked as the remaining operator/live step in
-  this plan — preserve/archive live state, reconcile declared single-lab
-  posture, deploy a pushed green `develop` commit, then run
-  `local-deployment-check.sh --expect-single-lab` and live zero-spend smoke.
+- **L-04 (live deployment):** pre-remediation state preserved before reset
+  (`/Users/mck/.kubona/reset-live-audit-20261220/kubona.db`, verified backup of
+  the 861 MB ledger with clean chain; full state volume archived as
+  `kubona-prod_kubona-state-archive-20261220T180939Z`). The reset script
+  uncovered and fixed an archive-copy permission bug (`cp -a` ran as the image's
+  non-root user into a fresh root-owned volume; now runs as `--user 0:0`).
+  Live stack rebuilt from `534b9bb2ab8e02c030887f3bef4f193c986d856b` (all four
+  images carry the commit label), reset to a clean single-lab ledger
+  (`local_private`, one `default` tenant), and `.env` active local provider
+  aligned to the running Strata engine/model (`strata` /
+  `qwen4-35b-a3b-compact`; no secrets exposed). Live checks passed:
+  `deploy-freshness.sh` ok, `local-deployment-check.sh --expect-single-lab`
+  exit 0, `/api/access` single_lab true, onboarding `launch_ready:true` with
+  `llm_eval` warn, OpenAPI 299 paths / 357 operations / 27 chemistry routes,
+  `/api/fidelity?device=ibm_fez` alias→`ibm_heron` REFUSE stale,
+  `/api/llm/discover` finds host Strata at 47831, gateway `/health` shows
+  valid rotating service token (600, 22 scopes), live MCP `tools/call`
+  succeeded for `check_active_space_consistency`, `fit_chemistry_mlip`, and
+  `get_classical_anchor` through the real bridge, local `/api/llm/test`
+  returned `200`/`OK` at `$0.00`, and a fresh lab create/login → session →
+  measured VQE (receipt, measured=true, claimable=false) → chemistry
+  protocol-check/anchor → manuscript → RO-Crate flow passed before a final
+  reset removed smoke data. Archive of cleanup state:
+  `kubona-prod_kubona-state-archive-20261220T181215Z` and
+  `/Users/mck/.kubona/reset-20261220-smoke-cleanup/kubona.db`.

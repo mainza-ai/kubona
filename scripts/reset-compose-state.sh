@@ -78,7 +78,7 @@ echo "reset-compose-state: stopping all state writers (kubonad, backup, mcp, bri
 
 echo "reset-compose-state: archiving the state volume"
 docker volume create "$ARCHIVE_VOL" >/dev/null
-docker run --rm -v "$STATE_VOL:/from:ro" -v "$ARCHIVE_VOL:/to" \
+docker run --rm --user 0:0 -v "$STATE_VOL:/from:ro" -v "$ARCHIVE_VOL:/to" \
   --entrypoint sh kubona/kubonad:prod -c 'cp -a /from/. /to/'
 
 echo "reset-compose-state: removing the live ledger files"

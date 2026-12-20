@@ -22,17 +22,18 @@ def test_codes_match_contract():
     # proposal lifecycle and steering codes below. `anchor_missing` carries
     # the typed need for accepting a verified claim without evidence. The
     # The count pins the contract size so silent catalog drift fails loudly.
-    # 72 is the current catalog: the 2026-11-30 set (69) plus the research/
+    # 73 is the current catalog: the 2026-11-30 set (69) plus the research/
     # reproduction and local-runtime codes wired by the completion program
-    # (runtime_not_configured among them). The named set pins *which* codes
-    # the console/agent rails depend on.
-    assert len(rows) == 72, f"catalog grew/shrank: {len(rows)} rows"
+    # (runtime_not_configured among them), plus L-09 `needs_evaluation` for
+    # typed LLM-route readiness. The named set pins *which* codes the
+    # console/agent rails depend on.
+    assert len(rows) == 73, f"catalog grew/shrank: {len(rows)} rows"
     assert {
         "credits_unavailable", "spend_limit_exceeded", "task_not_entitled",
         "anchor_missing", "revision_conflict", "precondition_required", "proposal_stale",
         "proposal_not_offered", "proposal_digest_mismatch",
         "proposal_unmintable", "loop_not_running", "delete_blocked",
-        "external_worker", "runner_unavailable",
+        "external_worker", "runner_unavailable", "needs_evaluation",
     } <= {r["code"] for r in rows}
     assert set(ERROR_CATALOG) == {r["code"] for r in rows}
     for code in ERROR_CATALOG:
