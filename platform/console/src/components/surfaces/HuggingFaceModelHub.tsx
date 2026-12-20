@@ -34,15 +34,16 @@ import {
   activateHFDownload,
   hasOperatorBearer,
 } from '@/lib/api';
-import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
+import { useAuthPhase } from '@/domain/auth-state';
 import { HFModelSummary,  HFDownloadTask } from '@/types';
 import { useFocusTrap } from '@/lib/useFocusTrap';
 
 export function HuggingFaceModelHub() {
   const authPhase = useAuthPhase();
-  const multiLabRequired = useMultiLabAuthRequired();
+  // /api/hf/* routes are bearer-gated in every deployment mode (the HF rail
+  // fans out to external network/disk writes), so anonymous/local-private
+  // shells must not fire the mount search or download poll.
   const deferredAuth =
-    multiLabRequired &&
     authPhase !== 'authenticated' &&
     !(typeof hasOperatorBearer === 'function' && hasOperatorBearer());
   const [query, setQuery] = useState('qwen2.5-coder');

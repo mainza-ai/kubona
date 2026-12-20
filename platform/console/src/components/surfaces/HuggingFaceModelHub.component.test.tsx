@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import React from 'react';
 import { HuggingFaceModelHub } from './HuggingFaceModelHub';
+import { setAuthPhase } from '@/domain/auth-state';
 
 // Migrated from react-test-renderer (HuggingFaceModelHub.download.test.tsx).
 // The old suite read `JSON.stringify(tree.toJSON())` — a serialization walk
@@ -115,7 +116,14 @@ async function openQuantPanel(screen: Awaited<ReturnType<typeof render>>) {
   await expect.element(screen.getByRole('dialog')).toBeInTheDocument();
 }
 
+beforeEach(() => {
+  // /api/hf/* is bearer-gated in every deployment mode; these operator flows
+  // run in the signed-in phase.
+  setAuthPhase('authenticated');
+});
+
 afterEach(() => {
+  setAuthPhase('anonymous');
   vi.unstubAllGlobals();
 });
 
@@ -163,7 +171,7 @@ describe('HuggingFaceModelHub crash guards + honest empty (real browser)', () =>
     stubHub((call) => {
       if (call.method === 'GET' && call.path === '/api/hf/search') {
         searches += 1;
-        return { ok: false, status: 401, json: async () => ({}), text: async () => 'no operator token' };
+        return { ok: false, status: 500, json: async () => ({}), text: async () => 'hub unavailable' };
       }
       return undefined;
     });
@@ -331,5 +339,15 @@ describe('HuggingFaceModelHub activation (F-20/E-03)', () => {
     await screen.getByRole('button', { name: /Activate big-q6k.gguf/ }).click();
     await expect.poll(() => screen.container.textContent ?? '').toContain('runtime_not_configured');
     expect(screen.container.textContent ?? '').not.toContain('Activated on');
+  });
+
+  it('defers hub search and download polling while anonymous (no 401 requests)', async () => {
+    setAuthPhase('anonymous');
+    const calls = stubHub(() => undefined);
+    const screen = await render(<HuggingFaceModelHub />);
+    await expect.poll(() => text(screen)).toContain('Sign in to search HuggingFace models');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls).toHaveLength(0);
+    expect(screen.getByRole('button', { name: /Search Hub/i }).element()).toBeDisabled();
   });
 });
