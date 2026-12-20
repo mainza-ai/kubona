@@ -493,8 +493,9 @@ The audit remediation is complete only when:
   `/api/fidelity?device=ibm_fez` alias→`ibm_heron` REFUSE stale,
   `/api/llm/discover` finds host Strata at 47831, gateway `/health` shows
   valid rotating service token (600, 22 scopes), live MCP `tools/call`
-  succeeded for `check_active_space_consistency`, `fit_chemistry_mlip`, and
-  `get_classical_anchor` through the real bridge, local `/api/llm/test`
+  succeeded for `check_active_space_consistency`, `fit_chemistry_mlip`,
+  `get_classical_anchor` (real bridge), `screen_chemistry_safety`,
+  `policy_summary`, and `list_provider_registry`, local `/api/llm/test`
   returned `200`/`OK` at `$0.00`, and a fresh lab create/login → session →
   measured VQE (receipt, measured=true, claimable=false) → chemistry
   protocol-check/anchor → manuscript → RO-Crate flow passed before a final

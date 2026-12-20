@@ -21,7 +21,7 @@ status: living
 > generated counts in `docs/repo-counts.md` (**225** HTTP route patterns,
 > **299** OpenAPI paths / **357** operations, **62** Go packages / **1,597**
 > Go tests, **313** Python + **10** bridge test files, **239** console test
-> files / **1,364** cases, **36** Rust tests, **9** MCP servers / **96** tools,
+> files / **1,365** cases, **36** Rust tests, **9** MCP servers / **96** tools,
 > **213** wiki pages, ledger schema **36**). Production MCP service scopes and
 > background token rotation, real-bridge chemistry envelopes, shared offline
 > claim policy/publication self-check, host-alias local LLM discovery/doctor,

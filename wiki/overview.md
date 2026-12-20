@@ -41,7 +41,7 @@ status: living
 > and quiet anonymous local-private Console. Current generated counts:
 > **225** route patterns, **299** OpenAPI paths / **357** operations, **62**
 > Go packages / **1,597** Go tests, **313** Python + **10** bridge test files,
-> **239** console test files / **1,364** cases, **36** Rust tests, **9** MCP
+> **239** console test files / **1,365** cases, **36** Rust tests, **9** MCP
 > servers / **96** tools, **213** wiki pages, ledger schema **36**. L-04 live
 > deployment reconciliation remains the operator/live action tracked in the
 > plan; no QPU/cloud spend occurred and external blockers are unchanged.

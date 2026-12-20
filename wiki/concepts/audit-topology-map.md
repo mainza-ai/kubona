@@ -15,7 +15,7 @@ status: living
 > ledger schema **36**, with **9** MCP servers / **96** tools (including
 > `crypto_audit` and default-off `literature`), **62** Go packages / **1,597**
 > Go tests, **313** Python + **10** bridge test files, **239** console files /
-> **1,364** cases, and **36** Rust tests. Production MCP uses explicit
+> **1,365** cases, and **36** Rust tests. Production MCP uses explicit
 > least-privilege service scopes with background token rotation; the gateway
 > is reachable in Compose with the loopback Host alias and per-probe discovery
 > diagnostics. The live Compose deployment still needs the L-04 preserve/

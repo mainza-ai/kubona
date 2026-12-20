@@ -12,7 +12,7 @@ sources: [source-frontier-repo-audit-2026]
 > ⚑ **Current snapshot (2026-12-20, live-audit remediation L-01…L-11).**
 > `develop` now carries **225** HTTP route patterns, **299** OpenAPI paths /
 > **357** operations, **62** Go packages / **1,597** Go tests, **313** Python
-> test files (+10 bridge), **239** console test files / **1,364** cases, **36**
+> test files (+10 bridge), **239** console test files / **1,365** cases, **36**
 > Rust tests, **9** MCP servers / **96** tools, **213** wiki pages, ledger
 > schema **36**. Production MCP service scopes + background token rotation,
 > route-complete OpenAPI coverage, local-LLM Host alias + probe diagnostics,
